@@ -577,6 +577,16 @@ namespace
             const DWORD tempLength = GetTempPathW(MAX_PATH, tempBase);
             if (tempLength == 0 || tempLength >= MAX_PATH)
                 return Fail("GetTempPathW failed (%lu)", GetLastError());
+            // A runner's TEMP can be an 8.3 short path (RUNNER~1); the managed route canonicalizes
+            // paths, so compare against the long form.
+            wchar_t tempLong[MAX_PATH] = {};
+            const DWORD longLength = GetLongPathNameW(tempBase, tempLong, MAX_PATH);
+            if (longLength > 0 && longLength < MAX_PATH)
+            {
+                wcscpy_s(tempBase, tempLong);
+                if (tempBase[wcslen(tempBase) - 1] != L'\\')
+                    wcscat_s(tempBase, L"\\");
+            }
             wchar_t saveRoot[MAX_PATH * 2] = {};
             swprintf_s(saveRoot, L"%lsck2net-test-host-saves-%lu", tempBase,
                        static_cast<unsigned long>(GetCurrentProcessId()));
