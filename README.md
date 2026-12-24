@@ -1,6 +1,6 @@
 # CK2SE
 
-CK2SE is a script extender for Crusader Kings 2. If you've ever used the Skyrim Script Extender (SKSE), this is the same concept applied to this venerable old game. CK2SE comes with the following modules:
+CK2SE is a script extender for Crusader Kings 2. If you've ever used the Skyrim Script Extender (SKSE), this is the same concept applied to this venerable old game. Source code and releases live at [github.com/uravglurker/ck2se](https://github.com/uravglurker/ck2se). CK2SE comes with the following modules:
 
 - **CK2SE**: The core of the framework. Just like SKSE, it loads DLL plugins into the game.
 - **CK2AL**: Address library allowing for various entry points for DLL plugins to hook into.
@@ -17,7 +17,7 @@ CK2SE is a script extender for Crusader Kings 2. If you've ever used the Skyrim 
 
 What you need: Windows x64 and Crusader Kings II Steam Version.
 
-1. Download `ck2se-<version>.zip` from [the GitHub releases page](../../releases).
+1. Download `ck2se-<version>.zip` from [the GitHub releases page](https://github.com/uravglurker/ck2se/releases).
 2. Extract it and copy the contents of its `ck2se-<version>/` folder (`CK2SE.exe` and the other runtime files) into the game folder, the folder that holds `CK2game.exe` (for example `<SteamLibrary>\steamapps\common\Crusader Kings II`).
 3. Run `CK2SE.exe` from the game folder. DLL mods will only load if you start the game via CK2SE, same as SKSE.
 
@@ -80,6 +80,8 @@ Run `ck2se --help` for every verb and option, including the live-game diagnostic
 Get the project building and compiling from a checkout:
 
 ```
+git clone https://github.com/uravglurker/ck2se.git
+cd ck2se
 ck2se build             # build the native and managed targets, stage dist\
 ck2se start             # launch the built launcher (build\bin\Release\CK2SE.exe) with the game (builds first only if missing; stays open printing CK2SE.log until the game exits)
 ck2se test              # build, then run every game-free test suite

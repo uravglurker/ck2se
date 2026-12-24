@@ -2,7 +2,9 @@
 
 ## Highlights
 
--
+- First public release: CK2SE launcher and plugin loader, CK2AL address library, the CK2NET C# mod runtime and the Port 1066 local HTTP API.
+- Run `CK2SE.exe` from your Crusader Kings II folder; the archive ships the runtime files only, with no mods or sample content.
+- Windows x64 and Crusader Kings II 3.3.3 (Steam) are required.
 
 ## Artifacts
 
@@ -37,4 +39,5 @@ options.
 
 ## Notes
 
--
+- CK2SE is a work in progress; see the README for the disclaimer, licence and installation details.
+- Do not use untrusted DLL mods: plugins run arbitrary native and managed code.
