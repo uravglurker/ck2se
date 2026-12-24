@@ -7,6 +7,8 @@
         <Ck2SeVersion Condition="'$(CK2SE_VERSION_OVERRIDE)' != ''">$(CK2SE_VERSION_OVERRIDE)</Ck2SeVersion>
         <Ck2SeVersion Condition="'$(Ck2SeVersion)' == '' and Exists('$(MSBuildThisFileDirectory)VERSION')">$([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)VERSION').Trim())</Ck2SeVersion>
         <Version Condition="'$(Ck2SeVersion)' != ''">$(Ck2SeVersion)</Version>
+        <!-- SourceLink refuses the 64-hex commit ids of a SHA-256 repository. -->
+        <EnableSourceLink>false</EnableSourceLink>
     </PropertyGroup>
 
 </Project>
