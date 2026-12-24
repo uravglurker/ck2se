@@ -19,8 +19,8 @@ env:
 
 jobs:
   tier_a:
-    name: Tier A (windows-latest)
-    runs-on: windows-latest
+    name: Tier A (windows-2022)
+    runs-on: windows-2022
     timeout-minutes: 45
     steps:
       - name: Checkout
