@@ -1,0 +1,8 @@
+{
+  "profiles": {
+    "Attach to Crusader Kings II": {
+      "commandName": "Attach",
+      "processName": "CK2game"
+    }
+  }
+}

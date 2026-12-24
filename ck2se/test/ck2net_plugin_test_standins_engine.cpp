@@ -1,0 +1,1739 @@
+// The decision, building, religion, culture and title-pool stand-ins.
+#include "ck2net_plugin_test_fixture.h"
+
+namespace ck2net_test {
+
+void __cdecl PluginLogFn(PluginHandle, std::uint32_t level, const char* format, ...) {
+    char text[1024];
+    va_list args;
+    va_start(args, format);
+    std::vsnprintf(text, sizeof(text), format, args);
+    va_end(args);
+    char line[1100];
+    std::snprintf(line, sizeof(line), "[%u] %s", level, text);
+    g_pluginLog.push_back(line);
+}
+
+int __cdecl StandInTrampolineCreator(void* context, char topLevel, void* arg2, void* arg3) {
+    (void)context;
+    (void)topLevel;
+    (void)arg2;
+    (void)arg3;
+    ++g_trampolineCalls;
+    return 0x5A5A;
+}
+
+int g_engineClauseMarker = 0x1233;
+
+bool g_stompEventDlc = false;
+void* g_eventUnderConstruction = nullptr;
+
+void __cdecl StandInTrampolineEffect(void* block, void* context, int id) {
+    (void)context;
+    (void)id;
+    ++g_effectTrampolineCalls;
+    if (block != nullptr) {
+        void* value = &g_engineClauseMarker;
+        TestPushBack(static_cast<unsigned char*>(block) + 0x10, &value);
+    }
+}
+
+unsigned long long __cdecl StandInTrampolinePump(void*, void*, void*) {
+    ++g_pumpTrampolineCalls;
+    return 1;
+}
+
+void __cdecl StandInTrampolineWorldCtor() {
+    ++g_worldCtorTrampolineCalls;
+}
+
+void __cdecl StandInWorldCtor() {
+    ++g_worldCtorTrampolineCalls;
+}
+
+void __cdecl TestPushBack(void* vector, void** value) {
+    if (g_stompEventDlc && g_eventUnderConstruction != nullptr &&
+        vector == static_cast<unsigned char*>(g_eventUnderConstruction) + 0x108) {
+        *reinterpret_cast<std::uint32_t*>(
+            static_cast<unsigned char*>(g_eventUnderConstruction) + 0x2B8) = 0x55555555u;
+    }
+    auto* fields = static_cast<void***>(vector);
+    void** begin = fields[0];
+    void** end = fields[1];
+    void** cap = fields[2];
+    if (end == cap) {
+        const std::size_t size = begin != nullptr ? static_cast<std::size_t>(end - begin) : 0;
+        void** grown = static_cast<void**>(::operator new(sizeof(void*) * (size + 4)));
+        for (std::size_t index = 0; index < size; ++index) grown[index] = begin[index];
+        fields[0] = grown;
+        end = grown + size;
+        fields[2] = grown + size + 4;
+    }
+    if (end != nullptr && *value != nullptr) *end = *value;
+    fields[1] = end + 1;
+    if (vector == g_parentEffectVector) g_effectParentPushed = 1;
+}
+
+
+std::uintptr_t g_decisionVtable[33];
+std::uintptr_t g_allowBlockVtable[17];
+std::uintptr_t g_decisionScoreVtable[24];
+alignas(16) unsigned char g_decisionManager[0x328];
+void* g_decisionFamilySentinel[4];
+void* g_decisionMapItems[16];
+int g_decisionMapCount = 0;
+int g_decisionAllocations = 0;
+int g_decisionFrees = 0;
+int g_decisionDestroys = 0;
+int g_decisionCtors = 0;
+
+void* __cdecl TestDecisionAlloc(std::size_t size) {
+    ++g_decisionAllocations;
+    return ::operator new(size);
+}
+
+void __cdecl TestDecisionFree(void* block) { ::operator delete(block); }
+
+void* __cdecl TestDecisionMapInsert(void* map, void* decision) {
+    if (g_decisionMapCount < 16) g_decisionMapItems[g_decisionMapCount++] = decision;
+    if (map != nullptr) ++*static_cast<std::uint32_t*>(map);
+    return decision;
+}
+
+void __cdecl TestDecisionVectorPush(void* vector, void** value) { TestPushBack(vector, value); }
+
+void* __cdecl StandInDecisionManager(void*, void*, void*, void*) {
+    return g_decisionManager;
+}
+
+// 0x140469990: the parser's own scope word -> int map, transcribed arm for arm (its default is 1).
+// The tokens are the real ones (key-token-map), so `court` (12570) is deliberately absent - the real
+// switch has no arm for it and falls through - and `owned` (12639) answers 17.
+struct DecisionFilterArm {
+    std::int32_t token;
+    std::int32_t value;
+};
+constexpr DecisionFilterArm kDecisionFilterArms[] = {
+    {12567, 6},   // sub_realm
+    {10994, 13},  // liege
+    {10038, 10},  // dynasty
+    {10040, 12},  // spouse
+    {10042, 15},  // friends
+    {10043, 16},  // rivals
+    {10140, 22},  // capital
+    {11060, 5},   // vassals
+    {11170, 8},   // realm
+    {11179, 23},  // primary_title
+    {11382, 29},  // independent_rulers
+    {12142, 14},  // religious_head
+    {13439, 25},  // society
+    {12640, 18},  // vassal_owned
+    {12568, 27},  // all
+    {12569, 3},   // home_court
+    {12575, 0},   // self
+    {12639, 17},  // owned
+    {12641, 19},  // sub_realm_owned
+    {12642, 20},  // realm_owned
+    {12643, 21},  // dynasty_owned
+    {13330, 24},  // vassal_wars
+    {13755, 2},   // court_including_me
+    {13457, 32},  // artifacts
+    {13756, 4},   // home_court_including_me
+    {13757, 11},  // dynasty_including_me
+    {13758, 28},  // all_including_me
+    {13759, 26},  // society_including_me
+    {13760, 9},   // realm_including_me
+    {13761, 7},   // sub_realm_including_me
+    {13879, 30},  // independent_rulers_including_me
+    {13880, 31},  // close_relatives
+};
+int g_decisionFilterCalls = 0;
+int g_decisionFilterToken = 0;
+std::int32_t __cdecl StandInDecisionTargetFilter(std::int32_t token) {
+    ++g_decisionFilterCalls;
+    g_decisionFilterToken = token;
+    for (const DecisionFilterArm& arm : kDecisionFilterArms) {
+        if (arm.token == token) return arm.value;
+    }
+    return 1;  // 0x140469990#L116: the one fall-through value
+}
+
+const char* MsStringText(const void* text) {
+    const auto* bytes = static_cast<const unsigned char*>(text);
+    std::size_t capacity = 0;
+    std::memcpy(&capacity, bytes + 0x18, sizeof(capacity));
+    if (capacity > 0xf) {
+        const char* data = nullptr;
+        std::memcpy(&data, bytes, sizeof(data));
+        return data;
+    }
+    return reinterpret_cast<const char*>(bytes);
+}
+
+alignas(16) unsigned char g_buildingStandIn[0x20];
+
+extern void* g_plotDefinition;
+extern char g_plotDefinitionName[64];
+
+void* __cdecl StandInLawFind(void*, const void* name) {
+    if (name == nullptr) return nullptr;
+    const char* text = MsStringText(name);
+    if (void* eventModifier = FindEventModifierStandIn(text)) return eventModifier;
+    if (g_plotDefinition != nullptr && g_plotDefinitionName[0] != '\0' &&
+        std::strcmp(text, g_plotDefinitionName) == 0)
+        return g_plotDefinition;
+    if (std::strcmp(text, "crown_authority_2") == 0) return g_lawStandIn;
+    if (std::strcmp(text, "ca_study") == 0) return g_buildingStandIn;
+    return StandInBuildingFind(nullptr, name);
+}
+
+void* __cdecl StandInBuildingRegistry() { return g_buildingStandIn; }
+
+void* g_lastBuildingObject = nullptr;
+alignas(16) unsigned char g_buildingClauseClassWord[0x10];
+alignas(16) unsigned char g_buildingRegistry[0x28];
+void* g_buildingRegistrySlot = nullptr;
+void* BuildingRegistrySlot() {
+    if (g_buildingRegistrySlot == nullptr) g_buildingRegistrySlot = g_buildingRegistry;
+    return &g_buildingRegistrySlot;
+}
+int g_buildingConstructs = 0;
+int g_buildingPrepares = 0;
+int g_buildingFinalises = 0;
+std::vector<std::string> g_buildingNames;
+
+void* __cdecl StandInBuildingCtor(void* self, void* text, unsigned int ordinal,
+                                  unsigned int holding) {
+    (void)text;
+    (void)holding;
+    ++g_buildingConstructs;
+    auto* bytes = static_cast<unsigned char*>(self);
+    std::memset(bytes, 0, kStandInBuildingSize);
+    *reinterpret_cast<std::uint32_t*>(bytes + 0x460) = ordinal;
+    // The desc string at +0x440 starts empty with the SSO capacity 15, as the engine's ctor
+    // leaves it; a later assign (0x140C34030 -> FUN_1400b1240) then has a valid object.
+    *reinterpret_cast<std::uint64_t*>(bytes + 0x450) = 0;
+    *reinterpret_cast<std::uint64_t*>(bytes + 0x458) = 15;
+    bytes[0x440] = 0;
+    *reinterpret_cast<void**>(bytes + 0x490) = g_buildingClauseClassWord;
+    *reinterpret_cast<void**>(bytes + 0x4F0) = g_buildingClauseClassWord;
+    *reinterpret_cast<std::uint32_t*>(bytes + 0x390) = 0x100u;
+    g_lastBuildingObject = self;
+    g_buildingNames.push_back(std::string(static_cast<const char*>(text != nullptr ? text : "")));
+    return self;
+}
+
+void __cdecl StandInBuildingPrepare(void* self) {
+    (void)self;
+    ++g_buildingPrepares;
+}
+
+void __cdecl StandInBuildingFinalise(void* self) {
+    (void)self;
+    ++g_buildingFinalises;
+}
+
+void* __cdecl StandInBuildingFind(void*, const void* name) {
+    if (name == nullptr) return nullptr;
+    const char* text = MsStringText(name);
+    for (std::size_t index = 0; index < g_buildingNames.size(); ++index) {
+        if (g_buildingNames[index] == text) return g_lastBuildingObject;
+    }
+    return nullptr;
+}
+
+int g_eventModifierConstructs = 0;
+void* g_lastEventModifierObject = nullptr;
+
+void* __cdecl StandInEventModifierCtor(void* self, void* text, unsigned int ordinal) {
+    (void)text;
+    (void)ordinal;
+    ++g_eventModifierConstructs;
+    std::memset(self, 0, kStandInEventModifierSize);
+    *reinterpret_cast<std::uint32_t*>(static_cast<unsigned char*>(self) + 0x390) = 0x100u;
+    g_lastEventModifierObject = self;
+    return self;
+}
+
+const ck2net::Ck2NetKindDesc g_standInEventModifierKind = {
+    "event_modifier",                    // kind: the wire name EventModifier.cs sends
+    0,                                   // loader: not modelled here
+    ck2net::Ck2NetWrapper::W0,           // wrapper
+    0x17,                                // dirIndex: event_modifiers, the census's index
+    ck2net::Ck2NetShape::A1,             // shape: one object, no nested kind
+    ck2net::Ck2NetNest::Field,           // nest
+    static_cast<std::uint32_t>(kStandInEventModifierSize),
+    kStandInEventModifierCtorId,         // ctor
+    0,                                   // prepare
+    0,                                   // finaliser
+    ck2net::Ck2NetScope::None,           // finaliserScope
+    {ck2net::content::building::kRegistryRva, 1u, 0u, 0u, 0u, 0u, 0x10u, 0x18u, 0x20u},
+    {ck2net::Ck2NetInsert::Vector, 0, ck2net::content::building::kPushId},
+    ck2net::Ck2NetIdRule::None, 0u, 4u, 0u, ck2net::Ck2NetIdScan::None,
+    0x348u,                              // nameOffset: the block's first string
+    ck2net::Ck2NetSave::None,            // save
+    ck2net::Ck2NetAfterInsert::None,     // afterInsert
+    nullptr, 0u,                         // fields, fieldCount: the block is not a field
+    "",                                  // requiresKinds
+    ck2net::Ck2NetStatus::Proved,        // status
+    "",                                  // ctorArgs
+};
+
+int g_buildingPotentialCalls = 0;
+int g_buildingTriggerCalls = 0;
+void* g_buildingPotentialScope = nullptr;
+void* g_buildingTriggerScope = nullptr;
+void* g_buildingScopeFrom = nullptr;
+void* g_buildingScopeFromfrom = nullptr;
+int g_buildingScopeFromfromKind = 0;
+int g_buildingPotentialAnswer = 1;
+int g_buildingTriggerAnswer = 1;
+
+void* (__cdecl* g_seamFrom)(int, void*) = nullptr;
+int (__cdecl* g_seamScopeLink)(void*, const char*, void**, int*) = nullptr;
+int (*g_seamProvinceTech)(int, const char*) = nullptr;
+int g_buildingProvinceTech = -1;
+void* g_buildingCapitalHolding = nullptr;
+int g_buildingCapitalHoldingKind = 0;
+
+unsigned char __cdecl TestBuildingPotentialBody(void* scope, void*, void* /*state*/) {
+    ++g_buildingPotentialCalls;
+    g_buildingPotentialScope = scope;
+    if (g_seamFrom != nullptr) g_buildingScopeFrom = g_seamFrom(1, scope);
+
+    if (g_seamScopeLink != nullptr) {
+        void* object = nullptr;
+        int kind = 0;
+        g_seamScopeLink(scope, "fromfrom", &object, &kind);
+        g_buildingScopeFromfrom = object;
+        g_buildingScopeFromfromKind = kind;
+        object = nullptr;
+        kind = 0;
+        g_seamScopeLink(scope, "capital_holding", &object, &kind);
+        g_buildingCapitalHolding = object;
+        g_buildingCapitalHoldingKind = kind;
+    }
+    if (g_seamProvinceTech != nullptr)
+        g_buildingProvinceTech = g_seamProvinceTech(42, "TECH_CONSTRUCTION");
+    return g_buildingPotentialAnswer != 0 ? 1 : 0;
+}
+
+unsigned char __cdecl TestBuildingTriggerBody(void* scope, void*, void* /*state*/) {
+    ++g_buildingTriggerCalls;
+    g_buildingTriggerScope = scope;
+    return g_buildingTriggerAnswer != 0 ? 1 : 0;
+}
+
+alignas(16) unsigned char g_religionRegistry[0x40];
+alignas(16) unsigned char g_religionCatholic[0x300];
+alignas(16) unsigned char g_religionOrthodox[0x300];
+alignas(16) unsigned char g_religionSunni[0x300];
+alignas(16) unsigned char g_religionGroupChristian[0x80];
+alignas(16) unsigned char g_religionGroupMuslim[0x80];
+alignas(16) unsigned char g_religionVtable[0x100];
+alignas(16) unsigned char g_religionInvalidSecret[0x300];
+alignas(16) unsigned char g_religionInvalidVtable[0x100];
+void* g_religionVector[8] = {nullptr, nullptr, nullptr, nullptr, nullptr, nullptr,
+                             nullptr, nullptr};
+void* g_religionGroupVector[2] = {nullptr, nullptr};
+
+unsigned char __cdecl StandInReligionValid(void*) { return 1; }
+unsigned char __cdecl StandInReligionInvalid(void*) { return 0; }
+
+void* __cdecl StandInReligionRegistry(void*, void*, void*, void*) { return g_religionRegistry; }
+
+void* __cdecl StandInReligionFind(void*, const void* name) {
+    if (name == nullptr) return nullptr;
+    if (std::strcmp(MsStringText(name), "catholic") == 0) return g_religionCatholic;
+    if (std::strcmp(MsStringText(name), "orthodox") == 0) return g_religionOrthodox;
+    if (std::strcmp(MsStringText(name), "sunni") == 0) return g_religionSunni;
+    return nullptr;
+}
+
+void* __cdecl StandInReligionGroupFind(void*, const void* name) {
+    if (name == nullptr) return nullptr;
+    if (std::strcmp(MsStringText(name), "christian") == 0) return g_religionGroupChristian;
+    if (std::strcmp(MsStringText(name), "muslim") == 0) return g_religionGroupMuslim;
+    return nullptr;
+}
+
+void PlaceReligionName(unsigned char* object, std::size_t offset, const char* name) {
+    const std::size_t length = std::strlen(name);
+    std::memcpy(object + offset, name, length + 1);
+    const std::uint64_t size = length;
+    const std::uint64_t capacity = 0xf;
+    std::memcpy(object + offset + 0x10, &size, sizeof(size));
+    std::memcpy(object + offset + 0x18, &capacity, sizeof(capacity));
+}
+
+void FillReligionFixtures() {
+    std::memset(g_religionRegistry, 0, sizeof(g_religionRegistry));
+    std::memset(g_religionCatholic, 0, sizeof(g_religionCatholic));
+    std::memset(g_religionOrthodox, 0, sizeof(g_religionOrthodox));
+    std::memset(g_religionSunni, 0, sizeof(g_religionSunni));
+    std::memset(g_religionGroupChristian, 0, sizeof(g_religionGroupChristian));
+    std::memset(g_religionGroupMuslim, 0, sizeof(g_religionGroupMuslim));
+    std::memset(g_religionVtable, 0, sizeof(g_religionVtable));
+    std::memset(g_religionInvalidSecret, 0, sizeof(g_religionInvalidSecret));
+    std::memset(g_religionInvalidVtable, 0, sizeof(g_religionInvalidVtable));
+
+    Place(g_religionVtable, ck2net::kReligionIsValidSlot,
+          reinterpret_cast<void*>(&StandInReligionValid));
+    Place(g_religionInvalidVtable, ck2net::kReligionIsValidSlot,
+          reinterpret_cast<void*>(&StandInReligionInvalid));
+    Place(g_religionCatholic, 0, static_cast<void*>(g_religionVtable));
+    Place(g_religionOrthodox, 0, static_cast<void*>(g_religionVtable));
+    Place(g_religionSunni, 0, static_cast<void*>(g_religionVtable));
+    Place(g_religionInvalidSecret, 0, static_cast<void*>(g_religionInvalidVtable));
+    PlaceReligionName(g_religionCatholic, ck2net::kReligionNameOffset, "catholic");
+    PlaceReligionName(g_religionOrthodox, ck2net::kReligionNameOffset, "orthodox");
+    PlaceReligionName(g_religionSunni, ck2net::kReligionNameOffset, "sunni");
+    PlaceReligionName(g_religionGroupChristian, ck2net::kReligionGroupNameOffset, "christian");
+    PlaceReligionName(g_religionGroupMuslim, ck2net::kReligionGroupNameOffset, "muslim");
+
+    const std::int32_t four = 4;
+    const std::int32_t seven = 7;
+    const std::int32_t five = 5;
+    const std::int32_t six = 6;
+    Place(g_religionCatholic, ck2net::kReligionOrdinalOffset, four);
+    Place(g_religionOrthodox, ck2net::kReligionOrdinalOffset, seven);
+    Place(g_religionSunni, ck2net::kReligionOrdinalOffset, five);
+    Place(g_religionInvalidSecret, ck2net::kReligionOrdinalOffset, six);
+    Place(g_religionCatholic, ck2net::kReligionGroupOffset,
+          static_cast<void*>(g_religionGroupChristian));
+    Place(g_religionOrthodox, ck2net::kReligionGroupOffset,
+          static_cast<void*>(g_religionGroupChristian));
+    Place(g_religionSunni, ck2net::kReligionGroupOffset,
+          static_cast<void*>(g_religionGroupMuslim));
+    Place(g_religionInvalidSecret, ck2net::kReligionGroupOffset,
+          static_cast<void*>(g_religionGroupMuslim));
+
+    g_religionVector[4] = g_religionCatholic;
+    g_religionVector[5] = g_religionSunni;
+    g_religionVector[7] = g_religionOrthodox;
+    g_religionGroupVector[0] = g_religionGroupChristian;
+    g_religionGroupVector[1] = g_religionGroupMuslim;
+    Place(g_religionRegistry, ck2net::kReligionRegistryBeginOffset,
+          static_cast<void*>(g_religionVector));
+    Place(g_religionRegistry, ck2net::kReligionRegistryEndOffset,
+          static_cast<void*>(g_religionVector + 8));
+    Place(g_religionRegistry, ck2net::kReligionRegistryGroupBeginOffset,
+          static_cast<void*>(g_religionGroupVector));
+    Place(g_religionRegistry, ck2net::kReligionRegistryGroupEndOffset,
+          static_cast<void*>(g_religionGroupVector + 1));
+}
+
+// The heresy links: sunni is catholic's child with no second link, so catholic has one heresy by
+// 0x140AD72C0#L69-L70's two compares; a test flips the second link to catholic to prove the exclusion.
+void FillHeresyFixtures() {
+    FillReligionFixtures();
+    Place(g_religionSunni, ck2net::kReligionParentOffset,
+          static_cast<void*>(g_religionCatholic));
+    Place(g_religionSunni, ck2net::kReligionSecondLinkOffset, nullptr);
+}
+
+int g_dlcPresentCalls = 0;
+std::string g_dlcPresentName;
+int g_dlcPresentAnswer = 0;
+std::vector<std::string> g_dlcActiveNames;
+
+unsigned char __cdecl StandInDlcPresent(const void* name) {
+    ++g_dlcPresentCalls;
+    g_dlcPresentName = name != nullptr ? MsStringText(name) : std::string();
+    if (!g_dlcActiveNames.empty()) {
+        for (const std::string& active : g_dlcActiveNames)
+            if (active == g_dlcPresentName) return 1;
+        return 0;
+    }
+    return g_dlcPresentAnswer != 0 ? 1 : 0;
+}
+
+int g_tokenIdCalls = 0;
+std::string g_tokenIdName;
+int g_nextFreshTokenId = 20000;
+
+int __cdecl StandInTokenId(const void* text) {
+    ++g_tokenIdCalls;
+    g_tokenIdName = text != nullptr ? MsStringText(text) : std::string();
+    if (g_tokenIdName == "childhood_event_targets") return 404;
+    if (g_tokenIdName == "realm") return 405;
+    if (g_tokenIdName == "all") return 406;
+    if (g_tokenIdName == "dynasty") return 407;
+    if (g_tokenIdName == "death_battle") return 11868;
+    // The two target-filter words the scoped-decision test writes, at the real token ids: `court` is
+    // not an arm of the parser's map (it falls through to 1), `owned` is (17).
+    if (g_tokenIdName == "court") return 12570;
+    if (g_tokenIdName == "owned") return 12639;
+    // The scoped-decision test's button_name, so the stored interned id is a known value.
+    if (g_tokenIdName == "study_button_key") return 4321;
+    // A name interned at load sits above the static table's last id (0x140C37D50#L64-L65); the
+    // read checks use this one at the first fresh id, above the stand-in static max (10405).
+    if (g_tokenIdName == "dynasty_choice") return 20000;
+    // The engine's token table is an interner, not a getter: 0x140C37D50#L64-L161 allocates a fresh id
+    // for a name it does not hold and returns it, so model that rather than a getter's -1.
+    return g_nextFreshTokenId++;
+}
+
+int g_tokenProbeCalls = 0;
+int g_tokenProbeMisses = 0;
+alignas(16) unsigned char g_tokenNameMapStandIn[0x10];
+
+// 0x1401849A0: the token table's non-inserting lookup. Only a word the table already holds has
+// a token id; anything else is -1, which is what lets the decision path tell a scope word the
+// engine knows from a typo the interner would happily allocate.
+int __cdecl StandInTokenProbe(const void* /*map*/, const char* word) {
+    ++g_tokenProbeCalls;
+    if (word == nullptr) {
+        ++g_tokenProbeMisses;
+        return -1;
+    }
+    if (std::strcmp(word, "court") == 0) return 12570;
+    if (std::strcmp(word, "owned") == 0) return 12639;
+    if (std::strcmp(word, "realm") == 0) return 405;
+    if (std::strcmp(word, "all") == 0) return 406;
+    if (std::strcmp(word, "dynasty") == 0) return 407;
+    ++g_tokenProbeMisses;
+    return -1;
+}
+
+int g_gameRuleSelectedCalls = 0;
+int g_gameRuleSelectedRule = 0;
+int g_gameRuleSelectedAnswer = -1;
+void* g_gameRuleSelectedManager = nullptr;
+bool g_gameRuleSelectedFromDb = false;
+
+// The rule DB stand-in: the record vector at +0x10 (0x90 stride), the identity u32 vector at
+// +0x28, and the state object the world's +0x530 points at (selection pairs at +0x10/+0x18/+0x20,
+// the defaults flag at +0x46). 0x14072FB30 builds exactly these three; 0x140730270 searches the
+// records by the id at +0x10 and 0x140730F40 reads the pairs.
+alignas(16) unsigned char g_gameRuleDb[0x60];
+alignas(16) unsigned char g_gameRuleRecords[0x90 * 8];
+alignas(16) unsigned char g_gameRuleIds[4 * 8];
+alignas(16) unsigned char g_gameRuleOptions[0x60 * 12];
+alignas(16) unsigned char g_gameRuleClassWord[0x20];
+int g_gameRuleCtorCalls = 0;
+int g_gameRuleValueGrows = 0;
+
+void* GameRuleDbSlot() { return g_gameRuleDb; }
+void* GameRuleClassWord() { return g_gameRuleClassWord; }
+
+// 0x14016A170: the 0x20-stride std::string vector grows by one element. This stand-in grows the
+// empty vector into a static arena; the applier's list adapter fills the slots itself.
+alignas(16) unsigned char g_contentStringListArena[0x20 * 16];
+int g_contentStringListUsed = 0;
+
+void ResetContentStringListStandIn() {
+    std::memset(g_contentStringListArena, 0, sizeof(g_contentStringListArena));
+    g_contentStringListUsed = 0;
+}
+
+void __cdecl StandInContentStringListGrow(void* header, std::size_t) {
+    auto* words = static_cast<unsigned char**>(header);
+    if (words[0] != nullptr) return;
+    unsigned char* begin = g_contentStringListArena;
+    words[0] = begin;
+    words[1] = begin;
+    words[2] = begin + sizeof(g_contentStringListArena);
+    ++g_contentStringListUsed;
+}
+
+void ResetGameRuleStandIn() {
+    ResetContentStringListStandIn();
+    std::memset(g_gameRuleDb, 0, sizeof(g_gameRuleDb));
+    std::memset(g_gameRuleRecords, 0, sizeof(g_gameRuleRecords));
+    std::memset(g_gameRuleIds, 0, sizeof(g_gameRuleIds));
+    std::memset(g_gameRuleOptions, 0, sizeof(g_gameRuleOptions));
+    std::memset(g_gameRuleClassWord, 0, sizeof(g_gameRuleClassWord));
+    g_gameRuleCtorCalls = 0;
+    g_gameRuleValueGrows = 0;
+    g_gameRuleSelectedFromDb = false;
+    g_gameRuleSelectedAnswer = -1;
+    g_gameRuleSelectedCalls = 0;
+    g_gameRuleSelectedRule = 0;
+    g_gameRuleSelectedManager = nullptr;
+    // Both vectors start truly empty (null begin/end/cap), so the first append grows.
+}
+
+// The record ctor 0x1407307E0: the class word at +0, 0x18e at +0x08, the id argument at +0x10,
+// empty strings at +0x30 and +0x50, the vectors at +0x18 and +0x70, and 0x100 at +0x88 - so
+// +0x89 starts set (participating) and +0x88 starts clear (not dlc-gated).
+void* __cdecl StandInGameRuleCtor(void* self, unsigned int id) {
+    if (self == nullptr) return nullptr;
+    ++g_gameRuleCtorCalls;
+    std::memset(self, 0, 0x90);
+    auto* bytes = static_cast<unsigned char*>(self);
+    void* classWord = g_gameRuleClassWord;
+    std::memcpy(bytes, &classWord, sizeof(classWord));
+    const std::uint32_t stamp = 0x18e;
+    std::memcpy(bytes + 0x08, &stamp, sizeof(stamp));
+    std::memcpy(bytes + 0x10, &id, sizeof(id));
+    const std::uint64_t capacity = 15;
+    std::memcpy(bytes + 0x48, &capacity, sizeof(capacity));
+    std::memcpy(bytes + 0x68, &capacity, sizeof(capacity));
+    bytes[0x89] = 1;
+    return self;
+}
+
+// 0x140732740: the by-value vector grows by one record; this stand-in only ever grows the empty
+// vector, which is the one append the harness makes.
+void __cdecl StandInGameRuleValueGrow(void* header) {
+    auto* words = static_cast<unsigned char**>(header);
+    if (words[0] != nullptr) return;
+    unsigned char* begin = g_gameRuleRecords;
+    words[0] = begin;
+    words[1] = begin;
+    words[2] = begin + sizeof(g_gameRuleRecords);
+    ++g_gameRuleValueGrows;
+}
+
+// 0x1400EB840: the identity u32 vector reallocates to a count of elements.
+void __cdecl StandInGameRuleIdGrow(void* header, std::size_t) {
+    auto* words = static_cast<unsigned char**>(header);
+    if (words[0] != nullptr) return;
+    unsigned char* begin = g_gameRuleIds;
+    words[0] = begin;
+    words[1] = begin;
+    words[2] = begin + sizeof(g_gameRuleIds);
+}
+
+// 0x140732810: the option vector grows by one 0x60-byte record.
+void __cdecl StandInGameRuleOptionGrow(void* header) {
+    auto* words = static_cast<unsigned char**>(header);
+    if (words[0] != nullptr) return;
+    unsigned char* begin = g_gameRuleOptions;
+    words[0] = begin;
+    words[1] = begin;
+    words[2] = begin + sizeof(g_gameRuleOptions);
+}
+
+// 0x140730270: the DB's binary search by the id at +0x10, over the records the loader sorted.
+void* __cdecl StandInGameRuleFind(void* db, unsigned int id, char participate) {
+    if (db == nullptr) return nullptr;
+    auto* bytes = static_cast<unsigned char*>(db);
+    unsigned char* begin = nullptr;
+    unsigned char* end = nullptr;
+    std::memcpy(&begin, bytes + 0x10, sizeof(begin));
+    std::memcpy(&end, bytes + 0x18, sizeof(end));
+    if (begin == nullptr || end == nullptr) return nullptr;
+    const std::size_t count = static_cast<std::size_t>(end - begin) / 0x90u;
+    std::size_t low = 0;
+    std::size_t high = count;
+    while (low < high) {
+        const std::size_t middle = low + (high - low) / 2;
+        std::uint32_t settled = 0;
+        std::memcpy(&settled, begin + middle * 0x90u + 0x10, sizeof(settled));
+        if (settled < id) low = middle + 1;
+        else high = middle;
+    }
+    if (low >= count) return nullptr;
+    unsigned char* record = begin + low * 0x90u;
+    std::uint32_t settled = 0;
+    std::memcpy(&settled, record + 0x10, sizeof(settled));
+    if (settled != id) return nullptr;
+    if (participate != 0 && record[0x89] == 0) return nullptr;
+    return record;
+}
+
+// 0x140730710: the loader's tail sets +0x89 on every record and rebuilds the group list. The
+// group list is the UI's index and no test reads it, so only the flag is modelled.
+void __cdecl StandInGameRuleFinalise(void* db) {
+    if (db == nullptr) return;
+    auto* bytes = static_cast<unsigned char*>(db);
+    unsigned char* begin = nullptr;
+    unsigned char* end = nullptr;
+    std::memcpy(&begin, bytes + 0x10, sizeof(begin));
+    std::memcpy(&end, bytes + 0x18, sizeof(end));
+    for (unsigned char* record = begin; record != nullptr && record < end; record += 0x90u)
+        record[0x89] = 1;
+}
+
+// 0x140730F40: the selection pairs at state+0x10 win; otherwise the record's default option id at
+// +0x14 picks the option (0x140730C60), and index 0 is the fallback. Every option id is the u32 at
+// option+0x10 in a 0x60-byte record.
+int ReadGameRuleSelectedOption(void* manager, int rule) {
+    void* found = StandInGameRuleFind(g_gameRuleDb, static_cast<unsigned int>(rule), 1);
+    if (found == nullptr) return -1;
+    auto* record = static_cast<unsigned char*>(found);
+    unsigned char* options = nullptr;
+    unsigned char* optionEnd = nullptr;
+    std::memcpy(&options, record + 0x18, sizeof(options));
+    std::memcpy(&optionEnd, record + 0x20, sizeof(optionEnd));
+    if (options == nullptr || optionEnd == nullptr || optionEnd - options < 0x60) return -1;
+    const std::size_t count = static_cast<std::size_t>(optionEnd - options) / 0x60u;
+
+    if (manager != nullptr) {
+        auto* state = static_cast<unsigned char*>(manager);
+        int* pair = nullptr;
+        int* pairEnd = nullptr;
+        std::memcpy(&pair, state + 0x10, sizeof(pair));
+        std::memcpy(&pairEnd, state + 0x18, sizeof(pairEnd));
+        for (; pair != nullptr && pair < pairEnd; pair += 2) {
+            if (pair[0] != rule) continue;
+            if (pair[1] != -1) return pair[1];
+            break;
+        }
+        std::size_t index = 0;
+        if (state[0x46] != 0) {
+            std::uint32_t wanted = 0;
+            std::memcpy(&wanted, record + 0x14, sizeof(wanted));
+            for (std::size_t scan = 0; scan < count; ++scan) {
+                std::uint32_t id = 0;
+                std::memcpy(&id, options + scan * 0x60u + 0x10, sizeof(id));
+                if (id == wanted) {
+                    index = scan;
+                    break;
+                }
+            }
+        }
+        if (index >= count) return -1;
+        std::uint32_t chosen = 0;
+        std::memcpy(&chosen, options + index * 0x60u + 0x10, sizeof(chosen));
+        return static_cast<int>(chosen);
+    }
+    return -1;
+}
+
+int __cdecl StandInGameRuleSelected(void* manager, int rule) {
+    ++g_gameRuleSelectedCalls;
+    g_gameRuleSelectedRule = rule;
+    g_gameRuleSelectedManager = manager;
+    if (g_gameRuleSelectedFromDb)
+        return ReadGameRuleSelectedOption(manager, rule);
+    return g_gameRuleSelectedAnswer;
+}
+
+alignas(16) unsigned char g_cultureRegistry[0x40];
+alignas(16) unsigned char g_cultureGreek[0x200];
+alignas(16) unsigned char g_cultureNorse[0x200];
+alignas(16) unsigned char g_cultureNoCulture[0x200];
+alignas(16) unsigned char g_cultureVtable[0x100];
+
+unsigned char __cdecl StandInCultureValid(void*) { return 1; }
+
+void* __cdecl StandInCultureRegistry(void*, void*, void*, void*) { return g_cultureRegistry; }
+
+void* __cdecl StandInCultureFind(void*, const void* name) {
+    if (name == nullptr) return nullptr;
+    if (std::strcmp(MsStringText(name), "greek") == 0) return g_cultureGreek;
+    if (std::strcmp(MsStringText(name), "norse") == 0) return g_cultureNorse;
+    return nullptr;
+}
+
+void FillCultureFixtures() {
+    std::memset(g_cultureRegistry, 0, sizeof(g_cultureRegistry));
+    std::memset(g_cultureGreek, 0, sizeof(g_cultureGreek));
+    std::memset(g_cultureNorse, 0, sizeof(g_cultureNorse));
+    std::memset(g_cultureNoCulture, 0, sizeof(g_cultureNoCulture));
+    std::memset(g_cultureVtable, 0, sizeof(g_cultureVtable));
+
+    Place(g_cultureVtable, ck2net::kCultureIsValidSlot,
+          reinterpret_cast<void*>(&StandInCultureValid));
+    Place(g_cultureGreek, 0, static_cast<void*>(g_cultureVtable));
+    Place(g_cultureNorse, 0, static_cast<void*>(g_cultureVtable));
+    PlaceReligionName(g_cultureGreek, ck2net::kCultureNameOffset, "greek");
+    PlaceReligionName(g_cultureNorse, ck2net::kCultureNameOffset, "norse");
+}
+
+
+
+
+
+alignas(16) unsigned char g_titlePool[0x40];          // the pool object
+unsigned char* g_titleBlocks = nullptr;               // the 8 blocks, one allocation
+unsigned char* g_titleCtitles = nullptr;              // one 0x100-byte CTitle per named id
+StandInTitleEntry* g_titleEntries = nullptr;          // 7,483 entries, the pool's entry array
+alignas(16) unsigned char g_emptyTitle[kStandInCtitleBytes];  // the empty-title object the cell holds
+void* g_titleBlockPointers[kStandInTitleBlocks] = {};
+
+bool g_missingTitleCells = false;       // withhold both globals the entries rest on
+bool g_missingEmptyTitleCell = false;   // withhold only the empty-title cell
+
+unsigned char* StandInTitleRecord(std::uint32_t id) {
+    const std::size_t blockBytes =
+        static_cast<std::size_t>(kStandInTitleBlockSlots) * ck2net::kTitleSlotStride;
+    return g_titleBlocks + static_cast<std::size_t>(id >> ck2net::kTitleBlockShift) * blockBytes +
+           static_cast<std::size_t>(id & ck2net::kTitleSlotMask) * ck2net::kTitleSlotStride;
+}
+
+void PlaceCtitleName(unsigned char* ctitle, const char* bytes, std::size_t length) {
+    std::memcpy(ctitle + ck2net::kTitleNameOffset, bytes, length);
+    ctitle[ck2net::kTitleNameOffset + length] = '\0';
+    const std::uint64_t size = length;
+    const std::uint64_t capacity = 0xf;
+    std::memcpy(ctitle + ck2net::kTitleNameOffset + 0x10, &size, sizeof(size));
+    std::memcpy(ctitle + ck2net::kTitleNameOffset + 0x18, &capacity, sizeof(capacity));
+}
+
+void BindStandInCtitle(unsigned char* object, std::uint32_t id) {
+    if (object == nullptr || !FillTitleFixtures() || id >= kStandInTitleCount) return;
+    const std::uint32_t word = id;
+    std::memcpy(object + ck2net::kTitleCtitleIdOffset, &word, sizeof(word));
+    char label[32];
+    std::snprintf(label, sizeof(label), "Title %u", id);
+    PlaceCtitleName(object, label, std::strlen(label));
+    unsigned char* record = StandInTitleRecord(id);
+    std::memcpy(record + ck2net::kTitleRecordCtitleOffset, &object, sizeof(void*));
+}
+
+bool FillTitleFixtures() {
+    if (g_titleBlocks != nullptr) {
+        char label[32];
+        std::snprintf(label, sizeof(label), "Title 3");
+        PlaceCtitleName(g_titleCtitles + 3 * kStandInCtitleBytes, label, std::strlen(label));
+        return true;
+    }
+
+    const std::size_t blockBytes =
+        static_cast<std::size_t>(kStandInTitleBlockSlots) * ck2net::kTitleSlotStride;
+    g_titleBlocks = static_cast<unsigned char*>(
+        VirtualAlloc(nullptr, blockBytes * kStandInTitleBlocks, MEM_COMMIT | MEM_RESERVE,
+                     PAGE_READWRITE));
+    g_titleCtitles = static_cast<unsigned char*>(
+        VirtualAlloc(nullptr, static_cast<std::size_t>(kStandInTitleNamed) * kStandInCtitleBytes,
+                     MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
+    g_titleEntries = static_cast<StandInTitleEntry*>(
+        VirtualAlloc(nullptr, static_cast<std::size_t>(kStandInTitleCount) *
+                                  sizeof(StandInTitleEntry),
+                     MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
+    if (g_titleBlocks == nullptr || g_titleCtitles == nullptr || g_titleEntries == nullptr) {
+        return false;
+    }
+
+    g_titleEmptyCell = nullptr;
+    std::memset(g_titlePool, 0, sizeof(g_titlePool));
+    std::memset(g_emptyTitle, 0, sizeof(g_emptyTitle));
+    std::memset(g_titleBlocks, 0, blockBytes * kStandInTitleBlocks);
+    std::memset(g_titleCtitles, 0,
+                static_cast<std::size_t>(kStandInTitleNamed) * kStandInCtitleBytes);
+    std::memset(g_titleEntries, 0, static_cast<std::size_t>(kStandInTitleCount) *
+                                      sizeof(StandInTitleEntry));
+
+    g_titleEmptyCell = g_emptyTitle;
+    const std::uint32_t noId = ck2net::kTitleMarkerFree;  // the empty CTitle carries no id word
+    std::memcpy(g_emptyTitle + ck2net::kTitleCtitleIdOffset, &noId, sizeof(noId));
+
+    for (std::uint32_t id = 0; id < kStandInTitleCount; ++id) {
+        unsigned char* record = StandInTitleRecord(id);
+        const std::uint32_t word = id;  // the low 24 bits are the slot, as the create path writes
+        std::memcpy(record + ck2net::kTitleRecordIdOffset, &word, sizeof(word));
+
+        const void* recordClass = g_titleRecordClass;
+        std::memcpy(record, &recordClass, sizeof(recordClass));
+        if (id < kStandInTitleNamed) {
+            unsigned char* ctitle =
+                g_titleCtitles + static_cast<std::size_t>(id) * kStandInCtitleBytes;
+            const void* ctitleClass = g_titleVtable;
+            std::memcpy(ctitle, &ctitleClass, sizeof(ctitleClass));
+            char label[32];
+            std::snprintf(label, sizeof(label), "Title %u", id);
+            PlaceCtitleName(ctitle, label, std::strlen(label));
+            std::memcpy(ctitle + ck2net::kTitleCtitleIdOffset, &word, sizeof(word));
+            std::memcpy(record + ck2net::kTitleRecordCtitleOffset, &ctitle, sizeof(void*));
+        } else if ((id & 1u) == 0) {
+            unsigned char* empty = g_emptyTitle;
+            std::memcpy(record + ck2net::kTitleRecordCtitleOffset, &empty, sizeof(void*));
+        } else {
+            void* none = nullptr;
+            std::memcpy(record + ck2net::kTitleRecordCtitleOffset, &none, sizeof(void*));
+        }
+        g_titleEntries[id].slot = record;
+    }
+
+    PlaceCtitleName(g_titleCtitles + 0 * kStandInCtitleBytes, "Mopsouest\xed" "a", 11);
+    PlaceCtitleName(g_titleCtitles + 1 * kStandInCtitleBytes, "J\xfclich", 6);
+
+    for (std::uint32_t id = 0; id < 2; ++id) {
+        const std::uintptr_t holderValue = id == 0 ? kStandInHolderA : kStandInHolderB;
+        std::memcpy(g_titleCtitles + static_cast<std::size_t>(id) * kStandInCtitleBytes +
+                        ck2net::kTitleHolderOffset,
+                    &holderValue, sizeof(holderValue));
+    }
+
+    for (std::uint32_t block = 0; block < kStandInTitleBlocks; ++block) {
+        g_titleBlockPointers[block] = g_titleBlocks + static_cast<std::size_t>(block) * blockBytes;
+    }
+    void* blockArray = g_titleBlockPointers;
+    std::memcpy(g_titlePool + ck2net::kTitlePoolBlocks, &blockArray, sizeof(blockArray));
+    const std::uint32_t blockCount = kStandInTitleBlocks;
+    std::memcpy(g_titlePool + ck2net::kTitlePoolBlockCount, &blockCount, sizeof(blockCount));
+    std::memcpy(g_titlePool + ck2net::kTitlePoolEntries, &g_titleEntries, sizeof(void*));
+    const std::uint32_t entryCount = kStandInTitleCount;
+    std::memcpy(g_titlePool + ck2net::kTitlePoolCount, &entryCount, sizeof(entryCount));
+    g_titlePoolCell = g_titlePool;
+    return true;
+}
+
+unsigned char __cdecl StandInEvaluateChildrenAnd(void* self, void* context) {
+    auto** begin = *reinterpret_cast<void***>(static_cast<unsigned char*>(self) + 0x10);
+    auto** end = *reinterpret_cast<void***>(static_cast<unsigned char*>(self) + 0x18);
+    for (auto** child = begin; begin != nullptr && child < end; ++child) {
+        if (*child == nullptr) continue;
+        auto slot = reinterpret_cast<unsigned char(__cdecl*)(void*, void*)>(
+            (*static_cast<void***>(*child))[6]);
+        if (slot(*child, context) == 0) return 0;
+    }
+    return 1;
+}
+
+int g_eventPreTriggerCtors = 0;
+int g_optionTriggerWordMode = 0;
+void* __cdecl StandInPreTriggerCtor(void* self) {
+    ++g_eventPreTriggerCtors;
+    std::memset(self, 0, 0x60);
+    *static_cast<void**>(self) = g_allowBlockVtable;
+    return self;
+}
+
+void DestroyBlockChildren(unsigned char* block) {
+    auto** begin = *reinterpret_cast<void***>(block + 0x10);
+    auto** end = *reinterpret_cast<void***>(block + 0x18);
+    for (auto** child = begin; begin != nullptr && child < end; ++child) {
+        if (*child == nullptr) continue;
+        auto destroy = reinterpret_cast<void* (__cdecl*)(void*, int)>(
+            (*static_cast<void***>(*child))[0]);
+        destroy(*child, 1);
+        *child = nullptr;
+    }
+    if (begin != nullptr) ::operator delete(begin);
+    *reinterpret_cast<void***>(block + 0x10) = nullptr;
+    *reinterpret_cast<void***>(block + 0x18) = nullptr;
+    *reinterpret_cast<void***>(block + 0x20) = nullptr;
+}
+
+void* __cdecl StandInDecisionDestroy(void* self, int flags) {
+    ++g_decisionDestroys;
+    auto* bytes = static_cast<unsigned char*>(self);
+    auto* potential = *reinterpret_cast<void**>(bytes + 0x3B8);
+    if (potential != nullptr) {
+        auto destroy = reinterpret_cast<void* (__cdecl*)(void*, int)>(
+            (*static_cast<void***>(potential))[0]);
+        destroy(potential, 1);
+        *reinterpret_cast<void**>(bytes + 0x3B8) = nullptr;
+    }
+    // The target slots: the two pointer clauses, the inline allow block, and the two weighted
+    // blocks' base triggers and modifier entries.
+    for (std::size_t offset : {std::size_t{0x3A8}, std::size_t{0x3B0}}) {
+        auto* clause = *reinterpret_cast<void**>(bytes + offset);
+        if (clause == nullptr) continue;
+        auto destroy = reinterpret_cast<void* (__cdecl*)(void*, int)>(
+            (*static_cast<void***>(clause))[0]);
+        destroy(clause, 1);
+        *reinterpret_cast<void**>(bytes + offset) = nullptr;
+    }
+    DestroyBlockChildren(bytes + 0x3C8);
+    for (std::size_t blockOffset : {std::size_t{0x728}, std::size_t{0x7B8}}) {
+        DestroyBlockChildren(bytes + blockOffset + 0x28);
+        auto** entries = *reinterpret_cast<void***>(bytes + blockOffset + 0x10);
+        auto** entriesEnd = *reinterpret_cast<void***>(bytes + blockOffset + 0x18);
+        for (auto** entry = entries; entries != nullptr && entry < entriesEnd; ++entry) {
+            if (*entry == nullptr) continue;
+            auto destroy = reinterpret_cast<unsigned char(__cdecl*)(void*, int)>(
+                (*static_cast<void***>(*entry))[0]);
+            destroy(*entry, 1);
+        }
+        if (entries != nullptr) ::operator delete(entries);
+        *reinterpret_cast<void***>(bytes + blockOffset + 0x10) = nullptr;
+        *reinterpret_cast<void***>(bytes + blockOffset + 0x18) = nullptr;
+        *reinterpret_cast<void***>(bytes + blockOffset + 0x20) = nullptr;
+    }
+    DestroyBlockChildren(bytes + 0x428);
+    DestroyBlockChildren(bytes + 0x4E8);
+    DestroyBlockChildren(bytes + 0x488);
+    DestroyBlockChildren(bytes + 0x608 + 0x28);
+    auto** scoreEntries = *reinterpret_cast<void***>(bytes + 0x608 + 0x10);
+    auto** scoreEntriesEnd = *reinterpret_cast<void***>(bytes + 0x608 + 0x18);
+    for (auto** entry = scoreEntries; scoreEntries != nullptr && entry < scoreEntriesEnd;
+         ++entry) {
+        if (*entry == nullptr) continue;
+        auto destroy = reinterpret_cast<unsigned char(__cdecl*)(void*, int)>(
+            (*static_cast<void***>(*entry))[0]);
+        destroy(*entry, 1);
+    }
+    if (scoreEntries != nullptr) ::operator delete(scoreEntries);
+    *reinterpret_cast<void***>(bytes + 0x608 + 0x10) = nullptr;
+    *reinterpret_cast<void***>(bytes + 0x608 + 0x18) = nullptr;
+    *reinterpret_cast<void***>(bytes + 0x608 + 0x20) = nullptr;
+    reinterpret_cast<std::string*>(bytes + 0x368)->~basic_string();
+    if ((flags & 1) != 0) {
+        ::operator delete(self);
+        ++g_decisionFrees;
+    }
+    return self;
+}
+
+void* __cdecl StandInDecisionCtor(void* self, void* name, unsigned char flag0, unsigned char flag1,
+                                  unsigned char flag2, unsigned char flag3, unsigned char flag4,
+                                  unsigned char flag5, unsigned char flag6, unsigned char flag7,
+                                  unsigned char flag8, unsigned char flag9, unsigned char flag10,
+                                  unsigned char flag11, unsigned char flag12) {
+    ++g_decisionCtors;
+    std::memset(self, 0, 0x940);
+    *static_cast<void**>(self) = g_decisionVtable;
+    new (static_cast<unsigned char*>(self) + 0x368) std::string(*static_cast<std::string*>(name));
+    *reinterpret_cast<void**>(static_cast<unsigned char*>(self) + 0x428) = g_allowBlockVtable;
+    *reinterpret_cast<void**>(static_cast<unsigned char*>(self) + 0x4E8) = g_effectVtable;
+    *reinterpret_cast<void**>(static_cast<unsigned char*>(self) + 0x488) = g_allowBlockVtable;
+    auto* score = static_cast<unsigned char*>(self) + 0x608;
+    *reinterpret_cast<void**>(score) = g_decisionScoreVtable;
+    *reinterpret_cast<std::uint32_t*>(score + 0x88) = 0x3f800000u;  // 1.0f
+    *reinterpret_cast<void**>(score + 0x28) = g_allowBlockVtable;
+
+    // The ctor stores one byte per section at +0x910..+0x91c (0x140464340#L104-L116) and builds
+    // the three target blocks: the inline third_party_allow at +0x3c8, the two weighted blocks at
+    // +0x728 (third_party_score, vtable 0x141004720) and +0x7b8 (ai_acceptance, 0x14102C698).
+    auto* bytes = static_cast<unsigned char*>(self);
+    bytes[0x910] = flag0;
+    bytes[0x911] = flag1;
+    bytes[0x912] = flag2;
+    bytes[0x913] = flag3;
+    bytes[0x914] = flag4;
+    bytes[0x915] = flag5;
+    bytes[0x916] = flag6;
+    bytes[0x917] = flag7;
+    bytes[0x918] = flag8;
+    bytes[0x919] = flag9;
+    bytes[0x91a] = flag10;
+    bytes[0x91b] = flag11;
+    bytes[0x91c] = flag12;
+    *reinterpret_cast<std::uint32_t*>(bytes + 0x8b4) = 0x1b;  // the ctor's filter default
+    *reinterpret_cast<std::uint32_t*>(bytes + 0x8bc) = 0x21;
+    *reinterpret_cast<std::uint32_t*>(bytes + 0x8c0) = 0x21;
+    *reinterpret_cast<std::uint32_t*>(bytes + 0x8b8) = 1;
+    *reinterpret_cast<std::uint32_t*>(bytes + 0x934) = 1;     // third_party defaults to from
+    *reinterpret_cast<void**>(bytes + 0x3c8) = g_allowBlockVtable;
+    auto* thirdPartyScore = bytes + 0x728;
+    *reinterpret_cast<void**>(thirdPartyScore) = g_decisionScoreVtable;
+    *reinterpret_cast<std::uint32_t*>(thirdPartyScore + 0x88) = 1;
+    *reinterpret_cast<void**>(thirdPartyScore + 0x28) = g_allowBlockVtable;
+    auto* acceptance = bytes + 0x7b8;
+    *reinterpret_cast<void**>(acceptance) = g_decisionScoreVtable;
+    *reinterpret_cast<std::uint32_t*>(acceptance + 0x88) = 1;
+    *reinterpret_cast<void**>(acceptance + 0x28) = g_allowBlockVtable;
+    *reinterpret_cast<std::uint32_t*>(acceptance + 0x90) = 0;
+    acceptance[0x94] = 1;
+    return self;
+}
+
+void BuildStandInDecisionEngine() {
+    for (std::uintptr_t& slot : g_decisionVtable)
+        slot = reinterpret_cast<std::uintptr_t>(&StandInBool);
+    g_decisionVtable[0] = reinterpret_cast<std::uintptr_t>(&StandInDecisionDestroy);
+    for (std::uintptr_t& slot : g_allowBlockVtable)
+        slot = reinterpret_cast<std::uintptr_t>(&StandInBool);
+    g_allowBlockVtable[0] = reinterpret_cast<std::uintptr_t>(&StandInDestroy);
+    g_allowBlockVtable[6] = reinterpret_cast<std::uintptr_t>(&StandInEvaluateChildrenAnd);
+    for (std::uintptr_t& slot : g_decisionScoreVtable)
+        slot = reinterpret_cast<std::uintptr_t>(&StandInBool);
+    g_decisionScoreVtable[6] = reinterpret_cast<std::uintptr_t>(&StandInEvaluateChildrenAnd);
+
+    std::memset(g_decisionManager, 0, sizeof(g_decisionManager));
+    g_decisionFamilySentinel[0] = reinterpret_cast<void*>(static_cast<std::uintptr_t>(0x5EED));
+    auto* fields = reinterpret_cast<void***>(g_decisionManager + 0x20);
+    fields[0] = g_decisionFamilySentinel;
+    fields[1] = g_decisionFamilySentinel + 1;
+    fields[2] = g_decisionFamilySentinel + 4;
+}
+
+int DecisionVectorCount() {
+    auto** begin = *reinterpret_cast<void***>(g_decisionManager + 0x20);
+    auto** end = *reinterpret_cast<void***>(g_decisionManager + 0x28);
+    return begin != nullptr ? static_cast<int>(end - begin) : 0;
+}
+
+void* DecisionVectorAt(int index) {
+    auto** begin = *reinterpret_cast<void***>(g_decisionManager + 0x20);
+    auto** end = *reinterpret_cast<void***>(g_decisionManager + 0x28);
+    if (begin == nullptr || index < 0 || begin + index >= end) return nullptr;
+    return begin[index];
+}
+
+// One section pair's listing vector (the pairs are 0x28-byte hash+vector blocks; see
+// kDecisionSectionPair* in the plugin).
+int DecisionSectionCount(std::size_t pairOffset) {
+    auto** begin = *reinterpret_cast<void***>(g_decisionManager + pairOffset + 0x10);
+    auto** end = *reinterpret_cast<void***>(g_decisionManager + pairOffset + 0x18);
+    return begin != nullptr ? static_cast<int>(end - begin) : 0;
+}
+
+void* DecisionSectionAt(std::size_t pairOffset, int index) {
+    auto** begin = *reinterpret_cast<void***>(g_decisionManager + pairOffset + 0x10);
+    auto** end = *reinterpret_cast<void***>(g_decisionManager + pairOffset + 0x18);
+    if (begin == nullptr || index < 0 || begin + index >= end) return nullptr;
+    return begin[index];
+}
+
+// A decision a .txt would have made: the loader's ctor with the section word's flag, pushed into
+// the same pair (0x14046BE80#L703-L705 and #L830-L831), so the test can compare the list the
+// registered decision joins with the one the parse built.
+void* SeedParsedDecision(std::size_t pairOffset, const char* name, int flagIndex) {
+    void* memory = TestDecisionAlloc(0x940);
+    std::string text(name);
+    unsigned char flags[13] = {};
+    if (flagIndex >= 0 && flagIndex < 13) flags[flagIndex] = 1;
+    void* object = StandInDecisionCtor(memory, &text, flags[0], flags[1], flags[2], flags[3],
+                                       flags[4], flags[5], flags[6], flags[7], flags[8], flags[9],
+                                       flags[10], flags[11], flags[12]);
+    auto* map = static_cast<unsigned char*>(g_decisionManager) + pairOffset;
+    TestDecisionMapInsert(map, object);
+    void* value = object;
+    TestPushBack(static_cast<unsigned char*>(g_decisionManager) + pairOffset + 0x10, &value);
+    return object;
+}
+
+void* DecisionMapFind(const char* name) {
+    for (int index = 0; index < g_decisionMapCount; ++index) {
+        auto* bytes = static_cast<unsigned char*>(g_decisionMapItems[index]);
+        const auto* text = reinterpret_cast<const std::string*>(bytes + 0x368);
+        if (text->compare(name) == 0) return g_decisionMapItems[index];
+    }
+    return nullptr;
+}
+
+int DecisionBlockChildren(void* decision, std::size_t blockOffset) {
+    if (decision == nullptr) return 0;
+    auto** begin = *reinterpret_cast<void***>(static_cast<unsigned char*>(decision) + blockOffset +
+                                              0x10);
+    auto** end = *reinterpret_cast<void***>(static_cast<unsigned char*>(decision) + blockOffset +
+                                            0x18);
+    return begin != nullptr ? static_cast<int>(end - begin) : 0;
+}
+
+
+std::uintptr_t g_eventVtableStandIn[8];
+std::uintptr_t g_eventOptionVtableStandIn[6];
+std::uintptr_t g_eventTextVtableStandIn[6];
+std::uintptr_t g_eventPickerVtableStandIn[6];
+
+// The minor-title registry: a 0x4b8 definition per title, and a hash object at +0x160 of the
+// database holding the vector the attach walks. Only the slots this harness reads are modelled:
+// the name at +0x298, the u16 ordinal at +0x2bc, is_voter / is_offmap_holder at +0x2be/+0x2bf,
+// and the four 0x60 clause blocks at +0x2f8, +0x358, +0x118 and +0x178.
+alignas(16) unsigned char g_minorTitleDatabase[0x200];
+alignas(16) unsigned char g_minorTitleObjects[kStandInMinorTitleObjectCount][kStandInMinorTitleSize];
+void* g_minorTitleObjectsUsed[kStandInMinorTitleObjectCount] = {};
+std::size_t g_minorTitleObjectCount = 0;
+alignas(16) unsigned char g_minorTitleBlockClass[0x60];
+void* g_minorTitleDatabaseSlot = nullptr;
+int g_giveMinorTitleCalls = 0;
+
+constexpr std::size_t kMinorTitleHashOffset = 0x160;
+constexpr std::size_t kJobTitleHashOffset = 0x88;
+constexpr std::size_t kMinorTitleNameOffset = 0x298;
+constexpr std::size_t kMinorTitleOrdinalOffset = 0x2bc;
+constexpr std::size_t kMinorTitleChildrenOffset = 0x10;
+constexpr std::size_t kMinorTitleClauseOffsets[4] = {0x2f8, 0x358, 0x118, 0x178};
+std::uintptr_t g_jobTitleVtable[16];
+void* g_plotDefinition = nullptr;
+char g_plotDefinitionName[64] = {};
+alignas(16) unsigned char g_plotManagerStandIn[0x30];
+
+void* __cdecl StandInPlotManager() { return g_plotManagerStandIn; }
+
+void* MinorTitleStandInSlot() {
+    if (g_minorTitleDatabaseSlot == nullptr) g_minorTitleDatabaseSlot = g_minorTitleDatabase;
+    return &g_minorTitleDatabaseSlot;
+}
+
+void ResetMinorTitleStandIn() {
+    std::memset(g_minorTitleDatabase, 0, sizeof(g_minorTitleDatabase));
+    std::memset(g_minorTitleObjects, 0, sizeof(g_minorTitleObjects));
+    std::memset(g_minorTitleBlockClass, 0, sizeof(g_minorTitleBlockClass));
+    g_minorTitleObjectCount = 0;
+    g_plotDefinition = nullptr;
+    g_plotDefinitionName[0] = '\0';
+    void* empty = nullptr;
+    std::memcpy(g_minorTitleDatabase + kMinorTitleHashOffset + 0x10, &empty, sizeof(empty));
+    std::memcpy(g_minorTitleDatabase + kMinorTitleHashOffset + 0x18, &empty, sizeof(empty));
+    std::memcpy(g_minorTitleDatabase + kMinorTitleHashOffset + 0x20, &empty, sizeof(empty));
+    std::memcpy(g_minorTitleDatabase + kJobTitleHashOffset + 0x10, &empty, sizeof(empty));
+    std::memcpy(g_minorTitleDatabase + kJobTitleHashOffset + 0x18, &empty, sizeof(empty));
+    std::memcpy(g_minorTitleDatabase + kJobTitleHashOffset + 0x20, &empty, sizeof(empty));
+}
+
+void SetMinorTitleStandInBlockClass(void* object) {
+    auto* bytes = static_cast<unsigned char*>(object);
+    for (std::size_t offset : kMinorTitleClauseOffsets) {
+        void* blockClass = g_minorTitleBlockClass;
+        std::memcpy(bytes + offset, &blockClass, sizeof(blockClass));
+    }
+}
+
+alignas(16) char g_standInTitleNameText[32][64];
+std::size_t g_standInTitleNameCursor = 0;
+
+// The name std::string at +0x298 with the MSVC layout ReadReligionName and the finder read:
+// names under 16 bytes are inline with capacity 15; longer ones point at the stable pool.
+void WriteStandInTitleName(void* object, const char* name) {
+    auto* bytes = static_cast<unsigned char*>(object) + kMinorTitleNameOffset;
+    std::memset(bytes, 0, 0x20);
+    const std::size_t nameSize = std::strlen(name);
+    if (nameSize < 16) {
+        std::memcpy(bytes, name, nameSize + 1);
+        const std::size_t capacity = 0xf;
+        std::memcpy(bytes + 0x10, &nameSize, sizeof(nameSize));
+        std::memcpy(bytes + 0x18, &capacity, sizeof(capacity));
+        return;
+    }
+    char* slot = g_standInTitleNameText[g_standInTitleNameCursor++ % 32];
+    std::memset(slot, 0, 64);
+    std::memcpy(slot, name, nameSize + 1);
+    const void* pointer = slot;
+    const std::size_t capacity = 63;
+    std::memcpy(bytes, &pointer, sizeof(pointer));
+    std::memcpy(bytes + 0x10, &nameSize, sizeof(nameSize));
+    std::memcpy(bytes + 0x18, &capacity, sizeof(capacity));
+}
+
+void* SeedTitleObject(const char* name, unsigned int ordinal, unsigned char voter,
+                      unsigned char offmap) {
+    if (g_minorTitleObjectCount >= kStandInMinorTitleObjectCount || name == nullptr)
+        return nullptr;
+    auto* object = g_minorTitleObjects[g_minorTitleObjectCount++];
+    std::memset(object, 0, kStandInMinorTitleSize);
+    WriteStandInTitleName(object, name);
+    const unsigned short id = static_cast<unsigned short>(ordinal);
+    std::memcpy(object + kMinorTitleOrdinalOffset, &id, sizeof(id));
+    object[kMinorTitleOrdinalOffset + 2] = voter;
+    object[kMinorTitleOrdinalOffset + 3] = offmap;
+    SetMinorTitleStandInBlockClass(object);
+    return object;
+}
+
+void* AppendTitleStandIn(std::size_t hashOffset, void* object) {
+    if (object == nullptr) return nullptr;
+    auto* vector = reinterpret_cast<std::uintptr_t*>(
+        g_minorTitleDatabase + hashOffset + 0x10);
+    if (vector[0] == 0) {
+        static void* minorSlots[kStandInMinorTitleObjectCount] = {};
+        static void* jobSlots[kStandInMinorTitleObjectCount] = {};
+        void** slots = hashOffset == kJobTitleHashOffset ? jobSlots : minorSlots;
+        vector[0] = reinterpret_cast<std::uintptr_t>(slots);
+        vector[1] = vector[0];
+    }
+    auto** slot = reinterpret_cast<void**>(vector[1]);
+    *slot = object;
+    vector[1] += sizeof(void*);
+    return object;
+}
+
+void* SeedMinorTitleStandIn(const char* name, unsigned int ordinal, unsigned char voter,
+                            unsigned char offmap) {
+    return AppendTitleStandIn(kMinorTitleHashOffset,
+                              SeedTitleObject(name, ordinal, voter, offmap));
+}
+
+// A job-title definition is a title object too: the name at +0x298, the u16 at +0x2bc, and a
+// vtable whose +0x40 is the IsValid the held object must pass.
+unsigned char __cdecl StandInJobTitleValid(void*) { return 1; }
+
+void* SeedJobTitleStandIn(const char* name, unsigned int ordinal) {
+    void* object = SeedTitleObject(name, ordinal, 0, 0);
+    if (object != nullptr) {
+        g_jobTitleVtable[8] = reinterpret_cast<std::uintptr_t>(&StandInJobTitleValid);
+        void* vtable = g_jobTitleVtable;
+        std::memcpy(object, &vtable, sizeof(vtable));
+    }
+    return AppendTitleStandIn(kJobTitleHashOffset, object);
+}
+
+void SetPlotDefinitionStandIn(const char* name, void* definition) {
+    g_plotDefinition = definition;
+    std::snprintf(g_plotDefinitionName, sizeof(g_plotDefinitionName), "%s",
+                  name != nullptr ? name : "");
+}
+
+int MinorTitleStandInChildren(void* object, std::size_t slotOffset) {
+    if (object == nullptr) return -1;
+    auto* container = static_cast<unsigned char*>(object) + slotOffset;
+    auto** begin = *reinterpret_cast<void***>(container + kMinorTitleChildrenOffset);
+    auto** end = *reinterpret_cast<void***>(container + kMinorTitleChildrenOffset + 8);
+    if (begin == nullptr || end == nullptr || end < begin) return 0;
+    return static_cast<int>(end - begin);
+}
+
+// The finder the plugin resolves for id 18147: it walks the hash it is handed and answers the
+// definition whose +0x298 string matches.
+void* __cdecl StandInMinorTitleFind(void* hash, const void* name) {
+    if (hash == nullptr || name == nullptr) return nullptr;
+    const char* text = MsStringText(name);
+    auto* bytes = static_cast<unsigned char*>(hash);
+    auto** begin = *reinterpret_cast<void***>(bytes + 0x10);
+    auto** end = *reinterpret_cast<void***>(bytes + 0x18);
+    if (begin == nullptr || end == nullptr) return nullptr;
+    for (auto** entry = begin; entry < end; ++entry) {
+        auto* object = static_cast<unsigned char*>(*entry);
+        if (object != nullptr &&
+            std::strcmp(MsStringText(object + kMinorTitleNameOffset), text) == 0)
+            return *entry;
+    }
+    return nullptr;
+}
+
+// The real ctor assigns the name at +0x298 and stores the short at +0x2bc (0x140A435B0#L86-L87);
+// this stand-in writes the same two slots so the applier-built definition is findable and carries
+// the ordinal the applier assigned.
+void* __cdecl StandInMinorTitleCtor(void* self, void* text, unsigned int ordinal) {
+    if (self == nullptr) return nullptr;
+    std::memset(self, 0, kStandInMinorTitleSize);
+    const char* name = text != nullptr ? MsStringText(text) : "";
+    WriteStandInTitleName(self, name);
+    const unsigned short id = static_cast<unsigned short>(ordinal);
+    std::memcpy(static_cast<unsigned char*>(self) + kMinorTitleOrdinalOffset, &id, sizeof(id));
+    SetMinorTitleStandInBlockClass(self);
+    return self;
+}
+
+void* __cdecl StandInMinorTitleInsert(void* registry, void* object) {
+    (void)registry;
+    return object;
+}
+
+// The entry ctor's stores the harness reads: the class word at +0, the localisation_key string
+// header at +0x10 (size 0, capacity 15), the trigger block class at +0x30 with its empty children
+// vector at +0x40, and the weight base the ctor writes as 1 at +0x118 (0x140462AC0#L24-L29).
+std::uintptr_t g_definedTextEntryVtable[8];
+
+void* __cdecl StandInDefinedTextEntryCtor(void* object) {
+    if (object == nullptr) return nullptr;
+    auto* bytes = static_cast<unsigned char*>(object);
+    std::memset(bytes, 0, 0x120);
+    void* word = g_definedTextEntryVtable;
+    std::memcpy(bytes, &word, sizeof(word));
+    const std::uint32_t stamp = 0x18e;
+    std::memcpy(bytes + 0x08, &stamp, sizeof(stamp));
+    const std::size_t capacity = 15;
+    std::memcpy(bytes + 0x10 + 0x18, &capacity, sizeof(capacity));
+    void* block = g_allowBlockVtable;
+    std::memcpy(bytes + 0x30, &block, sizeof(block));
+    std::memcpy(bytes + 0x38, &stamp, sizeof(stamp));
+    std::memcpy(bytes + 0x90, &block, sizeof(block));
+    const std::int32_t base = 1;
+    std::memcpy(bytes + 0x118, &base, sizeof(base));
+    return object;
+}
+
+// The test-side lookup by name, over the same hash the plugin's finder walks.
+void* FindMinorTitleStandIn(const char* name) {
+    if (name == nullptr) return nullptr;
+    std::string key(name);
+    return StandInMinorTitleFind(g_minorTitleDatabase + kMinorTitleHashOffset, &key);
+}
+
+// The two stores the give path's Execute makes (0x1401E9FF0#L148-L149 and #L182): the ordinal
+// indexes the record's byte array and the byte becomes 1. The held-titles vector push is not
+// modelled, because has_minor_title reads only the byte.
+void __cdecl StandInGiveMinorTitle(void* character, void* definition, int mode, int flag) {
+    (void)mode;
+    (void)flag;
+    if (character == nullptr || definition == nullptr) return;
+    void* record = nullptr;
+    std::memcpy(&record, static_cast<unsigned char*>(character) + 0x28, sizeof(record));
+    if (record == nullptr) return;
+    unsigned char* array = nullptr;
+    std::memcpy(&array, static_cast<unsigned char*>(record) + 0xd0, sizeof(array));
+    unsigned short ordinal = 0;
+    std::memcpy(&ordinal, static_cast<unsigned char*>(definition) + kMinorTitleOrdinalOffset,
+                sizeof(ordinal));
+    if (array != nullptr) array[ordinal] = 1;
+    ++g_giveMinorTitleCalls;
+}
+
+// The revoke writer (0x1401EAAB0): the same ordinal byte cleared to 0.
+void __cdecl StandInRevokeMinorTitle(void* character, void* definition, int kind) {
+    (void)kind;
+    if (character == nullptr || definition == nullptr) return;
+    void* record = nullptr;
+    std::memcpy(&record, static_cast<unsigned char*>(character) + 0x28, sizeof(record));
+    if (record == nullptr) return;
+    unsigned char* array = nullptr;
+    std::memcpy(&array, static_cast<unsigned char*>(record) + 0xd0, sizeof(array));
+    unsigned short ordinal = 0;
+    std::memcpy(&ordinal, static_cast<unsigned char*>(definition) + kMinorTitleOrdinalOffset,
+                sizeof(ordinal));
+    if (array != nullptr) array[ordinal] = 0;
+}
+
+// The opinion-modifier manager: the 0x290 lazy singleton behind DAT_141667390, with the name
+// hash and vector at +0x240. Only the slots the kind reads are modelled: count +0x240, 0x1ff
+// buckets +0x244/+0x248, vector +0x250/+0x258/+0x260, and each object's name at +0x10, loader
+// ordinal at +0x50 and opinion at +0x54 (0x1408B1C90#L86-L97, 0x1408B0CB0#L20/#L43/#L53,
+// 0x1408B1130#L31-L33).
+constexpr std::size_t kOpinionManagerSize = 0x290;
+constexpr std::size_t kOpinionHashOffset = 0x240;
+constexpr int kOpinionBucketCount = 0x1ff;
+constexpr std::size_t kOpinionNameOffset = 0x10;
+constexpr std::size_t kOpinionOrdinalOffset = 0x50;
+constexpr std::size_t kOpinionValueOffset = 0x54;
+
+alignas(16) unsigned char g_opinionManager[kOpinionManagerSize];
+alignas(16) unsigned char
+    g_opinionObjects[kStandInOpinionModifierCount][kStandInOpinionModifierSize];
+void* g_opinionBuckets[kOpinionBucketCount];
+struct OpinionNode {
+    void* object;
+    OpinionNode* next;
+};
+OpinionNode g_opinionNodes[kStandInOpinionModifierCount];
+int g_opinionNodeCount = 0;
+std::size_t g_opinionObjectCount = 0;
+void* g_opinionManagerSlot = nullptr;
+int g_opinionInserts = 0;
+
+std::uint32_t OpinionNameHash(const char* text) {
+    std::uint32_t hash = 0;
+    for (const char* cursor = text; cursor != nullptr && *cursor != '\0'; ++cursor)
+        hash = (static_cast<std::uint32_t>(static_cast<unsigned char>(*cursor)) + hash) * 0x3du;
+    return hash;
+}
+
+// The std::string at +0x10 of an object, as MSVC lays it out: data inline up to 15 bytes, size at
+// +0x20, capacity at +0x28.
+const char* OpinionObjectName(const void* object) {
+    const auto* bytes = static_cast<const unsigned char*>(object);
+    std::uint64_t capacity = 0;
+    std::memcpy(&capacity, bytes + 0x28, sizeof(capacity));
+    if (capacity < 16) return reinterpret_cast<const char*>(bytes + 0x10);
+    const char* data = nullptr;
+    std::memcpy(&data, bytes + 0x10, sizeof(data));
+    return data;
+}
+
+bool OpinionNameMatches(const void* object, const char* text) {
+    if (object == nullptr || text == nullptr) return false;
+    const char* name = OpinionObjectName(object);
+    if (name == nullptr) return false;
+    std::uint64_t length = 0;
+    std::memcpy(&length, static_cast<const unsigned char*>(object) + 0x20, sizeof(length));
+    return std::strlen(text) == length &&
+           std::memcmp(name, text, static_cast<std::size_t>(length)) == 0;
+}
+
+void* OpinionModifierStandInSlot() {
+    if (g_opinionManagerSlot == nullptr) g_opinionManagerSlot = g_opinionManager;
+    return &g_opinionManagerSlot;
+}
+
+void ResetOpinionModifierStandIn() {
+    std::memset(g_opinionManager, 0, sizeof(g_opinionManager));
+    std::memset(g_opinionObjects, 0, sizeof(g_opinionObjects));
+    std::memset(g_opinionBuckets, 0, sizeof(g_opinionBuckets));
+    std::memset(g_opinionNodes, 0, sizeof(g_opinionNodes));
+    g_opinionNodeCount = 0;
+    g_opinionObjectCount = 0;
+    g_opinionInserts = 0;
+    const int buckets = kOpinionBucketCount;
+    std::memcpy(g_opinionManager + kOpinionHashOffset + 4, &buckets, sizeof(buckets));
+    void* bucketArray = g_opinionBuckets;
+    std::memcpy(g_opinionManager + kOpinionHashOffset + 8, &bucketArray, sizeof(bucketArray));
+}
+
+// The real insert (FUN_1401AC860) hashes the name at +0x10 and prepends a node to the bucket.
+void* __cdecl StandInOpinionModifierInsert(void* registry, void* object) {
+    if (registry == nullptr || object == nullptr) return nullptr;
+    ++g_opinionInserts;
+    auto* bytes = static_cast<unsigned char*>(registry);
+    int bucketCount = 0;
+    void** buckets = nullptr;
+    std::memcpy(&bucketCount, bytes + 4, sizeof(bucketCount));
+    std::memcpy(&buckets, bytes + 8, sizeof(buckets));
+    if (buckets == nullptr || bucketCount <= 0) return object;
+    const char* name = OpinionObjectName(object);
+    const std::size_t index =
+        static_cast<std::size_t>(OpinionNameHash(name) % static_cast<std::uint32_t>(bucketCount));
+    OpinionNode* node = nullptr;
+    if (g_opinionNodeCount < kStandInOpinionModifierCount)
+        node = &g_opinionNodes[g_opinionNodeCount++];
+    if (node == nullptr) return object;
+    node->object = object;
+    node->next = static_cast<OpinionNode*>(buckets[index]);
+    buckets[index] = node;
+    return object;
+}
+
+// The real finder (FUN_1401AC900, id 4374) walks the same bucket and compares the name at +0x10.
+void* __cdecl StandInOpinionModifierFind(void* hash, const void* name) {
+    if (hash == nullptr || name == nullptr) return nullptr;
+    auto* bytes = static_cast<unsigned char*>(hash);
+    int bucketCount = 0;
+    void** buckets = nullptr;
+    std::memcpy(&bucketCount, bytes + 4, sizeof(bucketCount));
+    std::memcpy(&buckets, bytes + 8, sizeof(buckets));
+    if (buckets == nullptr || bucketCount <= 0) return nullptr;
+    const std::size_t index = static_cast<std::size_t>(
+        OpinionNameHash(MsStringText(name)) % static_cast<std::uint32_t>(bucketCount));
+    auto* node = static_cast<OpinionNode*>(buckets[index]);
+    while (node != nullptr) {
+        if (OpinionNameMatches(node->object, MsStringText(name))) return node->object;
+        node = node->next;
+    }
+    return nullptr;
+}
+
+// The real ctor (0x1408B0CB0) assigns the name std::string at +0x10 and stores the third argument,
+// the loader's running index, at +0x50; the opinion at +0x54 starts 0 (#L54).
+void* __cdecl StandInOpinionModifierCtor(void* self, void* text, unsigned int ordinal) {
+    if (self == nullptr) return nullptr;
+    std::memset(self, 0, kStandInOpinionModifierSize);
+    if (text != nullptr)
+        std::memcpy(static_cast<unsigned char*>(self) + kOpinionNameOffset, text, 0x20);
+    std::memcpy(static_cast<unsigned char*>(self) + kOpinionOrdinalOffset, &ordinal,
+                sizeof(ordinal));
+    return self;
+}
+
+void* SeedOpinionModifierStandIn(const char* name, unsigned int ordinal, int opinion) {
+    if (name == nullptr || g_opinionObjectCount >= kStandInOpinionModifierCount) return nullptr;
+    auto* object = g_opinionObjects[g_opinionObjectCount++];
+    std::memset(object, 0, kStandInOpinionModifierSize);
+    std::memset(object + kOpinionNameOffset, 0, 0x20);
+    const std::size_t length = std::strlen(name);
+    std::memcpy(object + kOpinionNameOffset, name, length);
+    const std::uint64_t size = length;
+    const std::uint64_t capacity = 15;
+    std::memcpy(object + kOpinionNameOffset + 0x10, &size, sizeof(size));
+    std::memcpy(object + kOpinionNameOffset + 0x18, &capacity, sizeof(capacity));
+    std::memcpy(object + kOpinionOrdinalOffset, &ordinal, sizeof(ordinal));
+    std::memcpy(object + kOpinionValueOffset, &opinion, sizeof(opinion));
+    void* element = object;
+    TestPushBack(g_opinionManager + kOpinionHashOffset + 0x10, &element);
+    StandInOpinionModifierInsert(g_opinionManager + kOpinionHashOffset, object);
+    return object;
+}
+
+void* FindOpinionModifierStandIn(const char* name) {
+    if (name == nullptr) return nullptr;
+    std::string key(name);
+    return StandInOpinionModifierFind(g_opinionManager + kOpinionHashOffset, &key);
+}
+
+int OpinionModifierStandInInserts() { return g_opinionInserts; }
+
+// The nickname DB on DAT_141667350: a 0x38-byte object of its own shape - 0x18e stamp at +0x08,
+// the definition vector at +0x10, and the name hash at +0x28 (count +0x28, 0x1ff buckets +0x2c,
+// bucket array +0x30). The hash is 0x28 bytes in, which is why this kind's registry.count is 0x28
+// while the insert still takes a hash header (0x140876820#L14-L27, 0x140876A10#L381-L388).
+constexpr std::size_t kNicknameDbSize = 0x38;
+constexpr std::size_t kNicknameNameOffset = 0x10;
+constexpr std::size_t kNicknameFlagOffset = 0x50;
+constexpr std::size_t kNicknameFactorOffset = 0x140;
+constexpr int kNicknameBucketCount = 0x1ff;
+constexpr int kStandInNicknameCount = 8;
+constexpr std::size_t kStandInNicknameSize = 0x148;
+
+alignas(16) unsigned char g_nicknameDb[kNicknameDbSize];
+alignas(16) unsigned char g_nicknameObjects[kStandInNicknameCount][kStandInNicknameSize];
+void* g_nicknameBuckets[kNicknameBucketCount];
+int g_nicknameObjectCount = 0;
+void* g_nicknameDbSlot = nullptr;
+int g_nicknameCtorCalls = 0;
+// The names are up to 15 bytes inline in the object; the harness's are longer ("nick_the_cuckoo"
+// is 16), so the stand-in keeps its own arena for the out-of-line case.
+alignas(16) char g_nicknameNameArena[0x100];
+std::size_t g_nicknameNameUsed = 0;
+
+void* NicknameDbSlot() { return &g_nicknameDbSlot; }
+int NicknameCtorCalls() { return g_nicknameCtorCalls; }
+std::size_t NicknameVectorCount() {
+    void** begin = nullptr;
+    void** end = nullptr;
+    std::memcpy(&begin, g_nicknameDb + 0x10, sizeof(begin));
+    std::memcpy(&end, g_nicknameDb + 0x18, sizeof(end));
+    if (begin == nullptr || end == nullptr) return 0;
+    return static_cast<std::size_t>(end - begin);
+}
+
+void ResetNicknameStandIn() {
+    std::memset(g_nicknameDb, 0, sizeof(g_nicknameDb));
+    std::memset(g_nicknameObjects, 0, sizeof(g_nicknameObjects));
+    std::memset(g_nicknameBuckets, 0, sizeof(g_nicknameBuckets));
+    std::memset(g_nicknameNameArena, 0, sizeof(g_nicknameNameArena));
+    g_nicknameObjectCount = 0;
+    g_nicknameCtorCalls = 0;
+    g_nicknameNameUsed = 0;
+    g_nicknameDbSlot = g_nicknameDb;
+    const int buckets = kNicknameBucketCount;
+    std::memcpy(g_nicknameDb + 0x2c, &buckets, sizeof(buckets));
+    void* bucketArray = g_nicknameBuckets;
+    std::memcpy(g_nicknameDb + 0x30, &bucketArray, sizeof(bucketArray));
+}
+
+// The name std::string at +0x10 in MSVC's layout: inline up to 15 bytes, otherwise a pointer with
+// the size at +0x20 and the capacity at +0x28.
+void SetNicknameName(void* object, const char* name) {
+    auto* bytes = static_cast<unsigned char*>(object);
+    const std::size_t length = std::strlen(name);
+    std::uint64_t size = length;
+    std::uint64_t capacity = 15;
+    if (length < 16) {
+        std::memcpy(bytes + kNicknameNameOffset, name, length);
+    } else {
+        char* copy = g_nicknameNameArena + g_nicknameNameUsed;
+        g_nicknameNameUsed += ((length + 16) / 16) * 16;
+        std::memcpy(copy, name, length);
+        void* pointer = copy;
+        std::memcpy(bytes + kNicknameNameOffset, &pointer, sizeof(pointer));
+        capacity = length;
+    }
+    std::memcpy(bytes + kNicknameNameOffset + 0x10, &size, sizeof(size));
+    std::memcpy(bytes + kNicknameNameOffset + 0x18, &capacity, sizeof(capacity));
+}
+
+// 0x140875F70: the 0x148-byte definition, the 0x18e stamp at +0x08, the name at +0x10, the
+// no-chance flag at +0x50 (1 from the ctor, cleared when `chance` is parsed at 0x140876150#L10-L12),
+// is_prefix clear at +0x51 and the factor 1 at +0x140 (#L38).
+void* __cdecl StandInNicknameCtor(void* self, const void* text) {
+    if (self == nullptr) return nullptr;
+    ++g_nicknameCtorCalls;
+    std::memset(self, 0, kStandInNicknameSize);
+    auto* bytes = static_cast<unsigned char*>(self);
+    const std::uint32_t stamp = 0x18e;
+    std::memcpy(bytes + 0x08, &stamp, sizeof(stamp));
+    const char* name = text != nullptr ? MsStringText(text) : "";
+    SetNicknameName(self, name);
+    bytes[kNicknameFlagOffset] = 1;
+    const std::uint32_t factor = 1;
+    std::memcpy(bytes + kNicknameFactorOffset, &factor, sizeof(factor));
+    return self;
+}
+
+// A definition the registry already holds, built the way the loader builds one: the name at +0x10,
+// pushed into the vector at +0x10 and hashed into the buckets at +0x28 (0x140876A10#L381-L388).
+void* SeedNicknameStandIn(const char* name) {
+    if (name == nullptr || g_nicknameObjectCount >= kStandInNicknameCount) return nullptr;
+    auto* object = g_nicknameObjects[g_nicknameObjectCount++];
+    auto* bytes = static_cast<unsigned char*>(object);
+    std::memset(object, 0, kStandInNicknameSize);
+    const std::uint32_t stamp = 0x18e;
+    std::memcpy(bytes + 0x08, &stamp, sizeof(stamp));
+    SetNicknameName(object, name);
+    bytes[kNicknameFlagOffset] = 1;
+    void* element = object;
+    TestPushBack(g_nicknameDb + 0x10, &element);
+    StandInOpinionModifierInsert(g_nicknameDb + 0x28, object);
+    return object;
+}
+
+// The event-modifier manager behind DAT_1417726D8 (0xc78 bytes, 0x140870E00): the name hash and
+// vector at +0, and the 0x420 definition entry the loader builds (0x1408700E0). Only the slots
+// this harness reads are modelled: the name at +0x368, the icon at +0x340, and the shared block
+// at +0 (slots at +0x28+4*slot, has-value +0x391).
+constexpr std::size_t kEventModifierManagerSize = 0xc78;
+constexpr std::size_t kEventModifierNameOffset = 0x368;
+constexpr std::size_t kEventModifierIconOffset = 0x340;
+constexpr std::size_t kEventModifierBlockOffset = 0x28;
+constexpr std::size_t kEventModifierValueOffset = 0x391;
+constexpr std::size_t kEventModifierSlotCount = 191;
+constexpr int kEventModifierBucketCount = 0x1ff;
+
+alignas(16) unsigned char g_eventModifierManager[kEventModifierManagerSize];
+alignas(16) unsigned char g_eventModifierObjects[kStandInEventModifierObjectCount]
+                                              [kStandInEventModifierObjectSize];
+void* g_eventModifierBuckets[kEventModifierBucketCount];
+struct EventModifierNode {
+    void* object;
+    EventModifierNode* next;
+};
+EventModifierNode g_eventModifierNodes[kStandInEventModifierObjectCount];
+int g_eventModifierNodeCount = 0;
+std::size_t g_eventModifierObjectCount = 0;
+void* g_eventModifierManagerSlot = nullptr;
+int g_eventModifierInserts = 0;
+
+// The std::string at +0x368 of a definition: data inline up to 15 bytes, size at +0x378,
+// capacity at +0x380.
+const char* EventModifierObjectName(const void* object) {
+    const auto* bytes = static_cast<const unsigned char*>(object);
+    std::uint64_t capacity = 0;
+    std::memcpy(&capacity, bytes + 0x380, sizeof(capacity));
+    if (capacity < 16) return reinterpret_cast<const char*>(bytes + kEventModifierNameOffset);
+    const char* data = nullptr;
+    std::memcpy(&data, bytes + kEventModifierNameOffset, sizeof(data));
+    return data;
+}
+
+bool EventModifierNameMatches(const void* object, const char* text) {
+    if (object == nullptr || text == nullptr) return false;
+    const char* name = EventModifierObjectName(object);
+    if (name == nullptr) return false;
+    std::uint64_t length = 0;
+    std::memcpy(&length, static_cast<const unsigned char*>(object) + 0x378, sizeof(length));
+    return std::strlen(text) == length &&
+           std::memcmp(name, text, static_cast<std::size_t>(length)) == 0;
+}
+
+void* EventModifierStandInSlot() {
+    if (g_eventModifierManagerSlot == nullptr)
+        g_eventModifierManagerSlot = g_eventModifierManager;
+    return &g_eventModifierManagerSlot;
+}
+
+void ResetEventModifierStandIn() {
+    std::memset(g_eventModifierManager, 0, sizeof(g_eventModifierManager));
+    std::memset(g_eventModifierObjects, 0, sizeof(g_eventModifierObjects));
+    std::memset(g_eventModifierBuckets, 0, sizeof(g_eventModifierBuckets));
+    std::memset(g_eventModifierNodes, 0, sizeof(g_eventModifierNodes));
+    g_eventModifierNodeCount = 0;
+    g_eventModifierObjectCount = 0;
+    g_eventModifierInserts = 0;
+    const int buckets = kEventModifierBucketCount;
+    std::memcpy(g_eventModifierManager + 4, &buckets, sizeof(buckets));
+    void* bucketArray = g_eventModifierBuckets;
+    std::memcpy(g_eventModifierManager + 8, &bucketArray, sizeof(bucketArray));
+}
+
+// The engine's in-place definition ctor (0x1408700E0): the block starts at +0 with the has-value
+// byte 1 (0x14086CD20#L157), the icon starts -1 (#L59), and the name is the std::string at
+// +0x368 (0x140870910#L58).
+void* __cdecl StandInEventModifierDefinitionCtor(void* self, void* text, unsigned int ordinal) {
+    (void)ordinal;
+    if (self == nullptr) return nullptr;
+    std::memset(self, 0, kStandInEventModifierObjectSize);
+    if (text != nullptr)
+        std::memcpy(static_cast<unsigned char*>(self) + kEventModifierNameOffset, text, 0x20);
+    const std::int32_t icon = -1;
+    std::memcpy(static_cast<unsigned char*>(self) + kEventModifierIconOffset, &icon,
+                sizeof(icon));
+    static_cast<unsigned char*>(self)[kEventModifierValueOffset] = 1;
+    const std::int32_t cap = -1;
+    std::memcpy(static_cast<unsigned char*>(self) + 0x418, &cap, sizeof(cap));
+    return self;
+}
+
+// The real insert (0x140874C60): hash the name vtable+0x38 returns (+0x368) and prepend a node.
+void* __cdecl StandInEventModifierDefinitionInsert(void* registry, void* object) {
+    if (registry == nullptr || object == nullptr) return nullptr;
+    ++g_eventModifierInserts;
+    auto* bytes = static_cast<unsigned char*>(registry);
+    int bucketCount = 0;
+    void** buckets = nullptr;
+    std::memcpy(&bucketCount, bytes + 4, sizeof(bucketCount));
+    std::memcpy(&buckets, bytes + 8, sizeof(buckets));
+    if (buckets == nullptr || bucketCount <= 0) return object;
+    const std::size_t index = static_cast<std::size_t>(
+        OpinionNameHash(EventModifierObjectName(object)) %
+        static_cast<std::uint32_t>(bucketCount));
+    EventModifierNode* node = nullptr;
+    if (g_eventModifierNodeCount < kStandInEventModifierObjectCount)
+        node = &g_eventModifierNodes[g_eventModifierNodeCount++];
+    if (node == nullptr) return object;
+    node->object = object;
+    node->next = static_cast<EventModifierNode*>(buckets[index]);
+    buckets[index] = node;
+    return object;
+}
+
+void* FindEventModifierStandIn(const char* name) {
+    if (name == nullptr) return nullptr;
+    const std::size_t index = static_cast<std::size_t>(
+        OpinionNameHash(name) % static_cast<std::uint32_t>(kEventModifierBucketCount));
+    auto* node = static_cast<EventModifierNode*>(g_eventModifierBuckets[index]);
+    while (node != nullptr) {
+        if (EventModifierNameMatches(node->object, name)) return node->object;
+        node = node->next;
+    }
+    return nullptr;
+}
+
+int EventModifierStandInInserts() { return g_eventModifierInserts; }
+
+}  // namespace ck2net_test

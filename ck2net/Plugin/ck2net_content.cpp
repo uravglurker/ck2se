@@ -1,0 +1,1949 @@
+#include "ck2net_internal.h"
+#include "ck2net_character_internal.h"
+#include "ck2net_modifier_table.g.h"
+
+#include <algorithm>
+
+namespace ck2net_internal {
+
+// The embedded modifier block sits at offset 0: an i32[191] at +0x28, stored as object+0x28+4*slot.
+// A store must also clear the +0x391 byte, or the value is in the slot and never read (0x14086D420#L77).
+constexpr std::size_t kModifierSlotArrayOffset = 0x28;   // i32[191]
+constexpr std::size_t kModifierSlotCount = 191;
+constexpr std::size_t kModifierHasValueOffset = 0x391;   // 0 = the block holds a value
+
+struct ModifierBlockKindRow {
+    const char* kind;
+    const char* locator;
+};
+
+// Hand-written on purpose: modifier-keys.csv carries the key -> descriptor slot evidence, not
+// the claim that this kind's object embeds the block at +0, which needs its own ctor or
+// loader body per kind.
+constexpr ModifierBlockKindRow kModifierBlockKinds[] = {
+    {"artifact",
+     "0x140177430#L8 (the ctor calls FUN_14086ffd0 on the object) -> 0x14086FFD0#L19 "
+     "(FUN_14086cd20(param_1), so the block is at +0); 0x140177E70#L248 (the handler's "
+     "default arm hands the object to FUN_14086D420, whose store is #L91)"},
+    {"bloodline",
+     "0x1401816D0#L14 (the ctor calls FUN_14086ffd0 on the object) -> 0x14086FFD0#L19 "
+     "(FUN_14086cd20(param_1), so the block is at +0); 0x140181B40#L253 (the default arm "
+     "tail-jumps through the shim 0x140870C40 to FUN_14086D420, store #L91)"},
+    {"building",
+     "0x140188160#L27 (the ctor calls FUN_14086cd20 on the object, so the block is at +0); "
+     "0x140189DF0#L233 (the handler's default arm calls FUN_14086D420, store #L91); "
+     "0x14086F6E0#L28-L37 (the holding's accumulation adds the object's 191 slots into its "
+     "own block, per active building at 0x1409FD020#L313, into holding+0xf*8 at #L319)"},
+    {"event_modifier",
+     "0x140872BF0#L235-L236 (the event_modifiers loader allocates the 0x420 entry and calls "
+     "FUN_1408700e0(entry, name)) -> 0x1408700E0#L19 (FUN_14086cd20(param_1), so the block "
+     "is at +0); the 0x398 instance class of the same kind reaches the same layout the other "
+     "way - 0x140866A00#L14 allocates its own object and copies a built block into it through "
+     "0x14086F3D0#L18-L23, which writes the slots at +0x28. That ctor takes no name and "
+     "returns a new object, so it is not the in-place contract ContentConstruct calls: "
+     "register the 0x420 definition (0x1408700E0), never 0x140866A00. 0x14086FCF0#L15 (the "
+     "per-key handler hands every key but `tag` to FUN_14086D420, store #L91)"},
+    {"law",
+     "0x140464340#L30 (the ctor calls FUN_14086cd20 on the object, so the block is at +0); "
+     "0x140466370#L385 (the handler's default arm calls FUN_14086D420, store #L91)"},
+    {"offmap_policy",
+     "0x14038DE10#L212 (the loader calls FUN_1408700e0(obj, name) on the 0x440 object it "
+     "just allocated) -> 0x1408700E0#L19 (FUN_14086cd20(param_1), so the block is at +0); "
+     "0x140897EC0#L222 (the handler's default arm tail-jumps through the shim 0x140870C40 to "
+     "FUN_14086D420, store #L91)"},
+    {"offmap_status",
+     "0x14038E480#L212 (the loader calls FUN_1408700e0(obj, name) on the 0x440 object it "
+     "just allocated) -> 0x1408700E0#L19 (FUN_14086cd20(param_1), so the block is at +0); "
+     "0x140897EC0#L222 (the handler's default arm tail-jumps through the shim 0x140870C40 to "
+     "FUN_14086D420, store #L91)"},
+    {"society",
+     "0x140367250#L28 (the ctor calls FUN_14086cd20 on the object, so the block is at +0); "
+     "0x1403690E0#L92 (the handler's default arm calls FUN_14086D420, store #L91)"},
+    {"trait",
+     "0x140AA4300#L25 (the ctor calls FUN_1408700e0 on the object) -> 0x1408700E0#L19 "
+     "(FUN_14086cd20(param_1), so the block is at +0); the same ctor builds two more blocks at "
+     "param_1 + 0xb8 and +0x13c (#L122-L123, qwords, so +0x5c0 and +0x9e0), and the one the "
+     "vocabulary keys land in is the first: 0x140AA4C00#L772 hands param_1 - not a member - "
+     "to the shim 0x140870C40, whose tail jump reaches FUN_14086D420's store at #L91"},
+    {"triggered_modifier",
+     "0x140874280#L340 (the loader calls FUN_1408700e0(obj, name) on the 0x4e8 object it "
+     "just allocated) -> 0x1408700E0#L19 (FUN_14086cd20(param_1), so the block is at +0); "
+     "0x140873EA0#L37 (the handler's default arm calls FUN_14086D420, store #L91)"},
+};
+constexpr std::size_t kModifierBlockKindRows =
+    sizeof(kModifierBlockKinds) / sizeof(kModifierBlockKinds[0]);
+
+constexpr bool ModifierSlotsFitTheArray() {
+    for (std::size_t index = 0; index < kModifierSlotRows; ++index) {
+        if (kModifierSlots[index].slot >= kModifierSlotCount) return false;
+    }
+    return true;
+}
+static_assert(ModifierSlotsFitTheArray(), "a modifier slot must be inside the i32[191] array");
+
+const ModifierSlotRow* FindModifierSlot(const char* script) {
+    if (script == nullptr) return nullptr;
+    for (std::size_t index = 0; index < kModifierSlotRows; ++index) {
+        if (std::strcmp(kModifierSlots[index].script, script) == 0)
+            return &kModifierSlots[index];
+    }
+    return nullptr;
+}
+
+const ModifierBlockKindRow* FindModifierBlockKind(const char* kind) {
+    if (kind == nullptr) return nullptr;
+    for (std::size_t index = 0; index < kModifierBlockKindRows; ++index) {
+        if (std::strcmp(kModifierBlockKinds[index].kind, kind) == 0)
+            return &kModifierBlockKinds[index];
+    }
+    return nullptr;
+}
+
+const ck2net::Ck2NetKindDesc* ContentKindDesc(const char* kind) {
+    if (kind == nullptr) return nullptr;
+    for (std::uint32_t index = 0; index < ck2net::content::kKindCount; ++index) {
+        if (std::strcmp(ck2net::content::kKinds[index]->kind, kind) == 0)
+            return ck2net::content::kKinds[index];
+    }
+    return nullptr;
+}
+
+// The content manifest kinds: the canonical name GET /game/content reports, the singular alias
+// the filter also accepts, and the content descriptor whose append state applies to the kind.
+struct ContentKindDef {
+    const char* canonical;
+    const char* alias;
+    const char* descriptor;
+};
+
+constexpr ContentKindDef kContentKindDefs[] = {
+    {"events", "event", nullptr},
+    {"event_blocks", "event_block", nullptr},
+    {"decisions", "decision", nullptr},
+    {"buildings", "building", "building"},
+    {"event_modifiers", "event_modifier", "event_modifier"},
+    {"opinion_modifiers", "opinion_modifier", "opinion_modifier"},
+    {"minor_titles", "minor_title", "minor_title"},
+    {"game_rules", "game_rule", "game_rule"},
+    {"nicknames", "nickname", "nickname"},
+    {"defined_text", "defined_text", nullptr},
+    {"on_actions", "on_action", nullptr},
+    {"namespaces", "namespace", nullptr},
+};
+constexpr std::size_t kContentKindDefsCount =
+    sizeof(kContentKindDefs) / sizeof(kContentKindDefs[0]);
+
+bool SameTextNoCase(const char* left, const char* right) {
+    if (left == nullptr || right == nullptr) return false;
+    while (*left != '\0' && *right != '\0') {
+        char a = *left++;
+        char b = *right++;
+        if (a >= 'A' && a <= 'Z') a = static_cast<char>(a - 'A' + 'a');
+        if (b >= 'A' && b <= 'Z') b = static_cast<char>(b - 'A' + 'a');
+        if (a != b) return false;
+    }
+    return *left == '\0' && *right == '\0';
+}
+
+int FindContentKindDef(const char* name) {
+    if (name == nullptr || name[0] == '\0') return -1;
+    for (std::size_t index = 0; index < kContentKindDefsCount; ++index) {
+        if (SameTextNoCase(name, kContentKindDefs[index].canonical) ||
+            SameTextNoCase(name, kContentKindDefs[index].alias))
+            return static_cast<int>(index);
+    }
+    return -1;
+}
+
+const char* CanonicalKindForDescriptor(const char* descriptor) {
+    if (descriptor == nullptr) return nullptr;
+    for (std::size_t index = 0; index < kContentKindDefsCount; ++index) {
+        if (kContentKindDefs[index].descriptor != nullptr &&
+            std::strcmp(kContentKindDefs[index].descriptor, descriptor) == 0)
+            return kContentKindDefs[index].canonical;
+    }
+    return nullptr;
+}
+
+const char* LedgerModOrAnonymous(const char* modId) {
+    return modId != nullptr && modId[0] != '\0' ? modId : "?";
+}
+
+ContentLedgerItem* LatestLedgerItem(const char* modId, const char* kind, const char* name) {
+    for (std::size_t index = g_contentLedger.size(); index > 0; --index) {
+        ContentLedgerItem& item = g_contentLedger[index - 1];
+        if (std::strcmp(item.modId, modId) == 0 && std::strcmp(item.kind, kind) == 0 &&
+            std::strcmp(item.name, name) == 0)
+            return &item;
+    }
+    return nullptr;
+}
+
+void AppendLedgerItem(const char* modId, const char* kind, const char* name, int stage, int id) {
+    ContentLedgerItem item;
+    std::snprintf(item.modId, sizeof(item.modId), "%s", LedgerModOrAnonymous(modId));
+    std::snprintf(item.kind, sizeof(item.kind), "%s", kind);
+    std::snprintf(item.name, sizeof(item.name), "%s", name);
+    item.id = id;
+    item.stage = stage;
+    g_contentLedger.push_back(std::move(item));
+}
+
+void NoteContentDeclared(const char* modId, const char* kind, const char* name, int id) {
+    if (kind == nullptr || kind[0] == '\0' || name == nullptr || name[0] == '\0') return;
+    AppendLedgerItem(modId, kind, name, kContentStageDeclared, id);
+}
+
+void NoteContentRecorded(const char* modId, const char* kind, const char* name) {
+    if (kind == nullptr || kind[0] == '\0' || name == nullptr || name[0] == '\0') return;
+    const char* mod = LedgerModOrAnonymous(modId);
+    if (ContentLedgerItem* item = LatestLedgerItem(mod, kind, name)) {
+        if (item->stage < kContentStageRecorded) item->stage = kContentStageRecorded;
+        return;
+    }
+    AppendLedgerItem(mod, kind, name, kContentStageRecorded, -1);
+}
+
+void NoteContentApplied(const char* modId, const char* kind, const char* name, int id) {
+    if (kind == nullptr || kind[0] == '\0' || name == nullptr || name[0] == '\0') return;
+    const char* mod = LedgerModOrAnonymous(modId);
+    if (ContentLedgerItem* item = LatestLedgerItem(mod, kind, name)) {
+        if (item->stage < kContentStageApplied) item->stage = kContentStageApplied;
+        if (id >= 0) item->id = id;
+        return;
+    }
+    AppendLedgerItem(mod, kind, name, kContentStageApplied, id);
+}
+
+// Precedence: a kind's own handler reads a field before the default arm reaches the block.
+const ModifierSlotRow* FindKindBlockField(const char* kind, const char* script) {
+    if (FindModifierBlockKind(kind) == nullptr) return nullptr;
+    const ModifierSlotRow* row = FindModifierSlot(script);
+    if (row == nullptr) return nullptr;
+    const ck2net::Ck2NetKindDesc* desc = ContentKindDesc(kind);
+    if (desc == nullptr) return row;
+    for (std::uint32_t index = 0; index < desc->fieldCount; ++index) {
+        if (std::strcmp(desc->fields[index].script, script) == 0) return nullptr;
+    }
+    return row;
+}
+
+bool ModifierKeyWithoutSlot(const char* kind, const char* script) {
+    if (FindModifierBlockKind(kind) == nullptr) return false;
+    if (FindModifierSlot(script) != nullptr) return false;
+    const ck2net::Ck2NetKindDesc* desc = ContentKindDesc(kind);
+    if (desc == nullptr) return true;
+    for (std::uint32_t index = 0; index < desc->fieldCount; ++index) {
+        if (std::strcmp(desc->fields[index].script, script) == 0) return false;
+    }
+    return true;
+}
+
+void ReportUnplacedModifierKey(const char* kind, const char* modId, const char* name,
+                               const char* field) {
+    static std::vector<std::string> said;
+    std::string key;
+    key.assign(kind);
+    key.push_back('\n');
+    key.append(field);
+    for (const std::string& line : said) {
+        if (line == key) return;
+    }
+    said.push_back(std::move(key));
+    Log(0, "%s '%s' (mod '%s'): modifier key '%s' is recorded in the bag but the modifier "
+           "block has no slot this build can place - not written to the engine object",
+        kind, name, modId, field);
+}
+
+// The wire carries the member's float in the integer slot; the engine's store is x1000, rounded half away from zero.
+bool ModifierStoreValue(std::uint32_t type, std::int64_t wire, std::int32_t* milli) {
+    if (type != static_cast<std::uint32_t>(ck2net::Ck2NetValueType::Float)) return false;
+    const std::int32_t bits = static_cast<std::int32_t>(wire);
+    float value = 0.0f;
+    std::memcpy(&value, &bits, sizeof(value));
+    *milli = static_cast<std::int32_t>(std::lround(value * 1000.0f));
+    return true;
+}
+
+void WriteModifierBlockValue(void* object, const ModifierSlotRow& row, std::int32_t milli) {
+    auto* bytes = static_cast<unsigned char*>(object);
+    std::memcpy(bytes + kModifierSlotArrayOffset + row.slot * sizeof(std::int32_t), &milli,
+                sizeof(milli));
+    bytes[kModifierHasValueOffset] = 0;
+}
+
+bool AppendBlockValue(PendingContentDeclaration& declaration, const char* kind, const char* modId,
+                      const char* name, const ModifierSlotRow& row,
+                      const ck2net::content::DeclaredField& wire) {
+    std::int32_t milli = 0;
+    if (!ModifierStoreValue(wire.type, wire.integer, &milli)) {
+        Log(2, "%s '%s' (mod '%s'): modifier key '%s' arrived with wire type %u, not the "
+               "member's float - not written to the block",
+            kind, name, modId, wire.field, wire.type);
+        return false;
+    }
+    PendingBlockValue value;
+    value.script = wire.field;
+    value.slot = row.slot;
+    value.milli = milli;
+    declaration.block.push_back(std::move(value));
+    return true;
+}
+
+void WriteDefinitionModifierBlock(const ck2net::Ck2NetKindDesc& kind, void* object,
+                                  const char* name) {
+    if (object == nullptr || name == nullptr || g_pendingContent.empty()) return;
+    for (const PendingContentDeclaration& declaration : g_pendingContent) {
+        if (declaration.block.empty()) continue;
+        if (declaration.kind != kind.kind || declaration.name != name) continue;
+        for (const PendingBlockValue& value : declaration.block) {
+            const ModifierSlotRow row{value.script.c_str(), value.slot, ""};
+            WriteModifierBlockValue(object, row, value.milli);
+            Log(0, "%s '%s' (mod '%s'): %s written into the embedded modifier block at +0x%x "
+                   "(slot %u, i32 x1000 = %d; the parser's own store is 0x14086D420#L91)",
+                kind.kind, name, declaration.modId.c_str(), value.script.c_str(),
+                static_cast<unsigned>(kModifierSlotArrayOffset + value.slot * sizeof(std::int32_t)),
+                value.slot, value.milli);
+        }
+    }
+}
+
+int __cdecl TableDeclareContent(const char* kind, const char* modId, const char* name, int order,
+                                int hasOrder, const ck2net::content::DeclaredField* fields,
+                                int fieldCount) {
+    const char* canonicalKind = CanonicalKindForDescriptor(kind);
+    if (canonicalKind != nullptr && modId != nullptr && modId[0] != '\0' && name != nullptr &&
+        name[0] != '\0')
+        NoteContentDeclared(modId, canonicalKind, name);
+    if (kind == nullptr || kind[0] == '\0' || modId == nullptr || modId[0] == '\0' ||
+        name == nullptr || name[0] == '\0' || fieldCount < 0 ||
+        (fieldCount > 0 && fields == nullptr)) {
+        Log(2, "content declaration refused: kind, mod, name or field array is missing");
+        return 0;
+    }
+
+    PendingContentDeclaration declaration;
+    declaration.kind = kind;
+    declaration.modId = modId;
+    declaration.name = name;
+    declaration.order = order;
+    declaration.hasOrder = hasOrder != 0;
+
+    for (int index = 0; index < fieldCount; ++index) {
+        const ck2net::content::DeclaredField& wire = fields[index];
+        if (wire.field == nullptr || wire.field[0] == '\0') {
+            Log(2, "content declaration '%s' (mod '%s', kind '%s') refused: a field has no name",
+                name, modId, kind);
+            return 0;
+        }
+        if (const ModifierSlotRow* row = FindKindBlockField(kind, wire.field)) {
+            AppendBlockValue(declaration, kind, modId, name, *row, wire);
+            continue;
+        }
+        if (ModifierKeyWithoutSlot(kind, wire.field)) {
+            ReportUnplacedModifierKey(kind, modId, name, wire.field);
+            continue;
+        }
+        PendingContentField field;
+        field.field = wire.field;
+        field.type = wire.type;
+        field.integer = wire.integer;
+        if (wire.text != nullptr)
+            field.text = wire.text;
+        for (std::uint32_t item = 0; item < wire.itemCount; ++item) {
+            if (wire.items != nullptr && wire.items[item] != nullptr)
+                field.items.emplace_back(wire.items[item]);
+        }
+        declaration.fields.push_back(std::move(field));
+    }
+
+    g_pendingContent.push_back(std::move(declaration));
+    if (canonicalKind != nullptr) NoteContentRecorded(modId, canonicalKind, name);
+    return 1;
+}
+
+void* ContentResolveId(std::uint32_t id) {
+    return g_addressLibrary != nullptr
+               ? reinterpret_cast<void*>(g_addressLibrary->LookupByID(id))
+               : nullptr;
+}
+
+
+// The descriptor's rva is an offset into the game image, and the host process is the game. In any
+// other host the sum is a wild pointer, so the rva is bounded by the main module's own
+// SizeOfImage first: a rva past it cannot name anything this process maps. The guard is the PE
+// header every module carries, read behind SEH because a truncated or foreign module must refuse
+// rather than fault.
+void* ContentResolveRva(std::uint32_t rva) {
+#if defined(CK2NET_TEST_SEAMS)
+    // The harness cannot resolve an image rva (it is not the game), so one named rva can be
+    // pointed at a stand-in before the registry override takes every other one.
+    if (rva == g_contentRvaOverrideRva && g_contentRvaOverrideValue != nullptr)
+        return g_contentRvaOverrideValue;
+    if (g_contentRegistryOverride != nullptr) return g_contentRegistryOverride;
+#endif
+    HMODULE main = GetModuleHandleW(nullptr);
+    if (main == nullptr) return nullptr;
+    auto* base = reinterpret_cast<unsigned char*>(main);
+    __try {
+        auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(base);
+        if (dos->e_magic != IMAGE_DOS_SIGNATURE) return nullptr;
+        auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS64*>(base + dos->e_lfanew);
+        if (nt->Signature != IMAGE_NT_SIGNATURE) return nullptr;
+        if (rva >= nt->OptionalHeader.SizeOfImage) return nullptr;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return nullptr;
+    }
+    return base + rva;
+}
+
+void* ContentResolveRegistry(const ck2net::Ck2NetKindDesc& kind) {
+    void* root = ContentResolveRva(kind.registry.rva);
+    if (root == nullptr) return nullptr;
+    if (kind.registry.indirect != 0) {
+        root = *static_cast<void**>(root);
+        if (root == nullptr) return nullptr;
+    }
+    return static_cast<unsigned char*>(root) + kind.registry.add;
+}
+
+void* ContentAllocate(std::uint32_t size) {
+    auto allocate = reinterpret_cast<void*(__cdecl*)(std::size_t)>(
+        ContentResolveId(kIdContentOperatorNew));
+    return allocate != nullptr ? allocate(size) : nullptr;
+}
+
+void ContentDeallocate(void*) {}
+
+void ContentConstruct(const ck2net::Ck2NetKindDesc& kind, void* object, const char* name,
+                      std::uint32_t ordinal, const std::int64_t* values,
+                      std::uint32_t valueCount) {
+    auto assign = reinterpret_cast<void(__cdecl*)(void*, const char*, std::size_t)>(
+        ContentResolveId(kIdContentStringAssign));
+    void* ctor = ContentResolveId(kind.ctor);
+    if (assign == nullptr || ctor == nullptr)
+        return;
+
+    alignas(16) unsigned char text[0x20] = {};
+// A zeroed string says capacity 0, which makes assign reallocate; 15 keeps a short name inline.
+    *reinterpret_cast<std::size_t*>(text + 0x18) = 15;
+    assign(text, name, std::strlen(name));
+
+    // `$id`: the ctor takes the object's identity and nothing else. The identity is the token id
+    // of the name (0x140C37D50), which is the word the kind's registry searches on (game_rule:
+    // the binary search over +0x10 at 0x140730270#L17-L40).
+    if (kind.ctorArgs != nullptr && std::strcmp(kind.ctorArgs, "$id") == 0) {
+        auto intern = reinterpret_cast<std::uint32_t(__cdecl*)(void*)>(
+            ContentResolveId(kIdTokenId));
+        if (intern == nullptr)
+            return;
+        const std::uint32_t id = intern(text);
+        reinterpret_cast<void(__cdecl*)(void*, std::uint32_t)>(ctor)(object, id);
+        WriteDefinitionModifierBlock(kind, object, name);
+        return;
+    }
+
+    switch (valueCount) {
+    case 0:
+        reinterpret_cast<void(__cdecl*)(void*, void*, std::uint32_t)>(ctor)(object, text,
+                                                                            ordinal);
+        break;
+    case 1:
+        reinterpret_cast<void(__cdecl*)(void*, void*, std::uint32_t, std::uint32_t)>(ctor)(
+            object, text, ordinal, static_cast<std::uint32_t>(values[0]));
+        break;
+    case 2:
+        reinterpret_cast<void(__cdecl*)(void*, void*, std::uint32_t, std::uint32_t,
+                                       std::uint32_t)>(ctor)(
+            object, text, ordinal, static_cast<std::uint32_t>(values[0]),
+            static_cast<std::uint32_t>(values[1]));
+        break;
+    case 3:
+        reinterpret_cast<void(__cdecl*)(void*, void*, std::uint32_t, std::uint32_t,
+                                       std::uint32_t, std::uint32_t)>(ctor)(
+            object, text, ordinal, static_cast<std::uint32_t>(values[0]),
+            static_cast<std::uint32_t>(values[1]), static_cast<std::uint32_t>(values[2]));
+        break;
+    default:
+        break;
+    }
+
+    WriteDefinitionModifierBlock(kind, object, name);
+}
+
+void ContentPrepare(const ck2net::Ck2NetKindDesc& kind, void* object) {
+    auto prepare = reinterpret_cast<void(__cdecl*)(void*)>(ContentResolveId(kind.prepare));
+    if (prepare != nullptr)
+        prepare(object);
+}
+
+void ContentInsertHash(const ck2net::Ck2NetKindDesc& kind, void* registry, void* object) {
+    auto insert = reinterpret_cast<void(__cdecl*)(void*, void*)>(
+        ContentResolveId(kind.insert.helper));
+    // The insert takes the hash header, which is registry.count bytes into the registry object: 0
+    // for the managers whose hash starts the object (opinion_modifier), 0x28 for the nickname DB,
+    // whose vector comes first (0x140876A10#L381-L388 inserts on DAT_141667350 + 0x28).
+    if (insert != nullptr)
+        insert(static_cast<unsigned char*>(registry) + kind.registry.count, object);
+}
+
+void ContentInsertVector(const ck2net::Ck2NetKindDesc& kind, void* registry, void* object) {
+    if (kind.insert.kind == ck2net::Ck2NetInsert::Value) {
+        // Shape E: the vector holds the record itself, so the append copies `size` bytes into
+        // `end` after growing, and the same identity id goes into the parallel u32 vector the
+        // loader keeps beside it (0x14072FB30#L276-L328). The allocated record is then dead: the
+        // vector owns its bytes and nothing destroys the source.
+        struct VectorHeader {
+            unsigned char* begin;
+            unsigned char* end;
+            unsigned char* cap;
+        };
+        auto grow = reinterpret_cast<void(__cdecl*)(void*)>(
+            ContentResolveId(kind.insert.push));
+        auto* header = reinterpret_cast<VectorHeader*>(
+            static_cast<unsigned char*>(registry) + kind.registry.begin);
+        if (header->end == header->cap) {
+            if (grow == nullptr)
+                return;
+            grow(header);
+            if (header->end == header->cap)
+                return;
+        }
+        std::memcpy(header->end, object, kind.size);
+        header->end += kind.size;
+
+        if (kind.idVector != 0) {
+            auto growIds = reinterpret_cast<void(__cdecl*)(void*, std::size_t)>(
+                ContentResolveId(kIdContentIdentityGrow));
+            auto* ids = reinterpret_cast<VectorHeader*>(
+                static_cast<unsigned char*>(registry) + kind.idVector);
+            if (ids->end == ids->cap) {
+                if (growIds == nullptr)
+                    return;
+                // FUN_1400EB840 takes the new element count; one more is the loader's floor.
+                const std::size_t used = static_cast<std::size_t>(ids->end - ids->begin) /
+                                         sizeof(std::uint32_t);
+                growIds(ids, used + 1);
+                if (ids->end == ids->cap)
+                    return;
+            }
+            std::uint32_t id = 0;
+            std::memcpy(&id, static_cast<unsigned char*>(object) + kind.idField,
+                        kind.idWidth != 0 ? kind.idWidth : sizeof(id));
+            std::memcpy(ids->end, &id, sizeof(id));
+            ids->end += sizeof(id);
+        }
+        return;
+    }
+
+    auto push = reinterpret_cast<void(__cdecl*)(void*, void*)>(
+        ContentResolveId(kind.insert.push));
+    if (push == nullptr)
+        return;
+    void* element = object;
+    push(static_cast<unsigned char*>(registry) + kind.registry.begin, &element);
+}
+
+bool ContentFinalise(const ck2net::Ck2NetKindDesc& kind, void* object) {
+    auto finalise = reinterpret_cast<void(__cdecl*)(void*)>(ContentResolveId(kind.finaliser));
+    if (finalise == nullptr)
+        return false;
+    __try {
+        finalise(object);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+    return true;
+}
+
+bool ContentFinaliseCollection(const ck2net::Ck2NetKindDesc& kind, void* registry) {
+    auto finalise = reinterpret_cast<void(__cdecl*)(void*)>(ContentResolveId(kind.finaliser));
+    if (finalise == nullptr)
+        return false;
+    __try {
+        finalise(registry);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+    return true;
+}
+
+bool ContentWriteString(const ck2net::Ck2NetKindDesc& kind, void* object,
+                        const ck2net::Ck2NetFieldDesc& field,
+                        const ck2net::content::DeclaredField& value, char* error,
+                        std::size_t capacity) {
+    auto assign = reinterpret_cast<void(__cdecl*)(void*, const char*, std::size_t)>(
+        ContentResolveId(kIdContentStringAssign));
+    if (assign == nullptr) {
+        std::snprintf(error, capacity, "std::string::assign unresolved");
+        return false;
+    }
+    if (field.offset + 0x20 > kind.size) {
+        std::snprintf(error, capacity, "string field exceeds the object");
+        return false;
+    }
+    if (value.text == nullptr) {
+        std::snprintf(error, capacity, "string field has no value");
+        return false;
+    }
+    assign(static_cast<unsigned char*>(object) + field.offset, value.text,
+           std::strlen(value.text));
+    return true;
+}
+
+bool ContentWriteStringList(const ck2net::Ck2NetKindDesc& kind, void* object,
+                            const ck2net::Ck2NetFieldDesc& field,
+                            const ck2net::content::DeclaredField& value, char* error,
+                            std::size_t capacity) {
+    auto assign = reinterpret_cast<void(__cdecl*)(void*, const char*, std::size_t)>(
+        ContentResolveId(kIdContentStringAssign));
+    auto grow = reinterpret_cast<void(__cdecl*)(void*, std::size_t)>(
+        ContentResolveId(kIdContentGrowStringList));
+    if (assign == nullptr || grow == nullptr) {
+        std::snprintf(error, capacity, "the string-list adapter is not resolved");
+        return false;
+    }
+    if (field.offset + 0x18 > kind.size) {
+        std::snprintf(error, capacity, "string-list field exceeds the object");
+        return false;
+    }
+
+    struct VectorHeader {
+        unsigned char* begin;
+        unsigned char* end;
+        unsigned char* cap;
+    };
+    auto* header = reinterpret_cast<VectorHeader*>(
+        static_cast<unsigned char*>(object) + field.offset);
+    for (std::uint32_t index = 0; index < value.itemCount; ++index) {
+        if (header->end == header->cap)
+            grow(header, 1);
+        if (header->end == nullptr) {
+            std::snprintf(error, capacity, "the string-list vector has no end");
+            return false;
+        }
+        unsigned char* slot = header->end;
+        std::memset(slot, 0, 0x20);
+        *reinterpret_cast<std::size_t*>(slot + 0x18) = 15;
+        assign(slot, value.items[index], std::strlen(value.items[index]));
+        header->end += 0x20;
+    }
+    return true;
+}
+
+// A game rule's options are 0x60-byte records inline in the rule's vector: the class word at +0,
+// 0x18e at +0x08 (the rule key handler's template, 0x140730910#L97-L109), the option's own name
+// id at +0x10, its text key at +0x18 and its desc key at +0x38 (0x140730D30#L33-L70), then
+// achievements at +0x58 and alt_start_achievements at +0x59 (0x1407310F0#L21-L26).
+constexpr std::size_t kContentOptionSize = 0x60;
+constexpr std::size_t kContentOptionIdOffset = 0x10;
+constexpr std::size_t kContentOptionTextOffset = 0x18;
+constexpr std::size_t kContentOptionDescOffset = 0x38;
+constexpr std::uint32_t kContentOptionStamp = 0x18e;
+
+bool ContentWriteOptionList(const ck2net::Ck2NetKindDesc& kind, void* object,
+                            const ck2net::Ck2NetFieldDesc& field,
+                            const ck2net::content::DeclaredField& value, char* error,
+                            std::size_t capacity) {
+    if (value.items == nullptr || value.itemCount == 0) {
+        std::snprintf(error, capacity, "a rule needs at least one option");
+        return false;
+    }
+    if (value.itemCount % 3 != 0) {
+        std::snprintf(error, capacity, "options arrive three strings at a time: name, text, desc");
+        return false;
+    }
+    if (field.offset + 0x18 > kind.size) {
+        std::snprintf(error, capacity, "the option list exceeds the object");
+        return false;
+    }
+    auto assign = reinterpret_cast<void(__cdecl*)(void*, const char*, std::size_t)>(
+        ContentResolveId(kIdContentStringAssign));
+    auto intern = reinterpret_cast<std::uint32_t(__cdecl*)(void*)>(
+        ContentResolveId(kIdTokenId));
+    auto grow = reinterpret_cast<void(__cdecl*)(void*)>(
+        ContentResolveId(kIdGameRuleOptionGrow));
+    void* classWord = ContentResolveRva(static_cast<std::uint32_t>(kIdGameRuleOptionVtableRva));
+    if (assign == nullptr || intern == nullptr || grow == nullptr || classWord == nullptr) {
+        std::snprintf(error, capacity, "the option seam did not resolve");
+        return false;
+    }
+
+    struct VectorHeader {
+        unsigned char* begin;
+        unsigned char* end;
+        unsigned char* cap;
+    };
+    auto* header = reinterpret_cast<VectorHeader*>(static_cast<unsigned char*>(object) +
+                                                   field.offset);
+    for (std::uint32_t index = 0; index < value.itemCount; index += 3) {
+        const char* name = value.items[index] != nullptr ? value.items[index] : "";
+        const char* text = value.items[index + 1] != nullptr ? value.items[index + 1] : "";
+        const char* desc = value.items[index + 2] != nullptr ? value.items[index + 2] : "";
+
+        alignas(16) unsigned char key[0x20] = {};
+        *reinterpret_cast<std::size_t*>(key + 0x18) = 15;
+        assign(key, name, std::strlen(name));
+        const std::uint32_t id = intern(key);
+        // The option's identity is the token id of its name, so a repeat is the same word twice.
+        for (unsigned char* cursor = header->begin; cursor != nullptr && cursor < header->end;
+             cursor += kContentOptionSize) {
+            std::uint32_t settled = 0;
+            std::memcpy(&settled, cursor + kContentOptionIdOffset, sizeof(settled));
+            if (settled == id) {
+                std::snprintf(error, capacity, "option '%s' is declared twice", name);
+                return false;
+            }
+        }
+
+        if (header->end == header->cap) {
+            grow(header);
+            if (header->end == header->cap) {
+                std::snprintf(error, capacity, "the option vector did not grow");
+                return false;
+            }
+        }
+        unsigned char* slot = header->end;
+        std::memset(slot, 0, kContentOptionSize);
+        std::memcpy(slot, &classWord, sizeof(classWord));
+        std::memcpy(slot + 0x08, &kContentOptionStamp, sizeof(kContentOptionStamp));
+        std::memcpy(slot + kContentOptionIdOffset, &id, sizeof(id));
+        *reinterpret_cast<std::size_t*>(slot + kContentOptionTextOffset + 0x18) = 15;
+        assign(slot + kContentOptionTextOffset, text, std::strlen(text));
+        *reinterpret_cast<std::size_t*>(slot + kContentOptionDescOffset + 0x18) = 15;
+        assign(slot + kContentOptionDescOffset, desc, std::strlen(desc));
+        slot[0x58] = 1;
+        slot[0x59] = 1;
+        header->end = slot + kContentOptionSize;
+    }
+    return true;
+}
+
+bool ContentWriteField(const ck2net::Ck2NetKindDesc& kind, void* object,
+                       const ck2net::Ck2NetFieldDesc& field,
+                       const ck2net::content::DeclaredField& value, char* error,
+                       std::size_t capacity) {
+    if (field.write == nullptr) {
+        std::snprintf(error, capacity, "field has no writer");
+        return false;
+    }
+    const std::string writer(field.write);
+    if (writer == "raw") {        if (field.width == 0 || field.width > sizeof(value.integer) ||
+            field.offset + field.width > kind.size) {
+            std::snprintf(error, capacity, "raw field has an invalid offset or width");
+            return false;
+        }
+        std::memcpy(static_cast<unsigned char*>(object) + field.offset, &value.integer,
+                    field.width);
+        return true;
+    }
+    if (writer == "engine-string" || writer == "loc-key")
+        return ContentWriteString(kind, object, field, value, error, capacity);
+    if (writer == "engine-string-list")
+        return ContentWriteStringList(kind, object, field, value, error, capacity);
+    if (writer == "engine-option-list")
+        return ContentWriteOptionList(kind, object, field, value, error, capacity);
+    std::snprintf(error, capacity, "writer '%s' is not implemented in this build", field.write);
+    return false;
+}
+
+void* ContentFindName(const ck2net::Ck2NetKindDesc& kind, void* registry, const char* name) {
+    // The title DB carries four name hashes, each with its own finder; the generic registry find
+    // walks the building-shaped one and would misread the minor-title hash at +0x160. The
+    // opinion-modifier hash at manager+0x240 has object names at +0x10 and no vtable name getter,
+    // which the building finder at 0x14017C760 calls (+0x38), so it uses the plain hash lookup.
+    auto assign = reinterpret_cast<void(__cdecl*)(void*, const char*, std::size_t)>(
+        ContentResolveId(kIdContentStringAssign));
+    if (assign == nullptr)
+        return nullptr;
+    alignas(16) unsigned char text[0x20] = {};
+    *reinterpret_cast<std::size_t*>(text + 0x18) = 15;
+    assign(text, name, std::strlen(name));
+
+    if (std::strcmp(kind.kind, "game_rule") == 0) {
+        // The rule DB is keyed by the token id of the name, not by a name string: the interner
+        // hands the id over and 0x140730270 binary-searches the records by the id at +0x10.
+        auto intern = reinterpret_cast<std::uint32_t(__cdecl*)(void*)>(
+            ContentResolveId(kIdTokenId));
+        auto byId = reinterpret_cast<void*(__cdecl*)(void*, std::uint32_t, char)>(
+            ContentResolveId(kIdGameRuleFind));
+        if (intern == nullptr || byId == nullptr)
+            return nullptr;
+        return byId(registry, intern(text), 1);
+    }
+
+    const bool minorTitle = std::strcmp(kind.kind, "minor_title") == 0;
+    // Kinds whose objects name themselves with the std::string at +0x10 and expose no vtable name
+    // getter use the plain name-hash lookup 0x1401AC900: opinion_modifier, and nickname, whose root
+    // is the DB object itself with the hash at +0x28 (registry.count names that offset).
+    const bool plainHash = std::strcmp(kind.kind, "opinion_modifier") == 0 ||
+                           std::strcmp(kind.kind, "nickname") == 0;
+    auto find = reinterpret_cast<void*(__cdecl*)(void*, void*)>(
+        ContentResolveId(minorTitle ? kIdMinorTitleFindName
+                                    : plainHash ? kIdContentFindNameHash
+                                                : kIdContentFindName));
+    if (find == nullptr)
+        return nullptr;
+    return find(plainHash ? static_cast<unsigned char*>(registry) + kind.registry.count : registry,
+                text);
+}
+
+std::uint32_t ContentMaxOrdinal(const ck2net::Ck2NetKindDesc& kind, void* registry) {
+    if (registry == nullptr)
+        return 0;
+    // The id is read at the width the ctor stores it: minor_title writes a short at +0x2bc, and the
+    // two bytes beside it (+0x2be/+0x2bf) are is_voter/is_offmap_holder, not part of the ordinal.
+    const std::size_t width = kind.idWidth != 0 ? kind.idWidth : sizeof(std::uint32_t);
+    auto* begin = *reinterpret_cast<unsigned char**>(
+        static_cast<unsigned char*>(registry) + kind.registry.begin);
+    auto* end = *reinterpret_cast<unsigned char**>(
+        static_cast<unsigned char*>(registry) + kind.registry.end);
+    std::uint32_t maximum = 0;
+    for (unsigned char* cursor = begin; cursor != nullptr && cursor < end; cursor += 8) {
+        auto* object = *reinterpret_cast<void**>(cursor);
+        if (object == nullptr)
+            continue;
+        std::uint32_t value = 0;
+        std::memcpy(&value, static_cast<unsigned char*>(object) + kind.idField, width);
+        if (value > maximum)
+            maximum = value;
+    }
+    return maximum;
+}
+
+void ContentLog(int level, const char* line) { Log(level, "%s", line); }
+
+namespace {
+
+// DAT_141665E68 holds the heap vector of providers (0x140808EE0#L31-L37); the vector object is
+// what the loader appends to. A harness has no image, so it hands the vector itself.
+void* DefinedTextRegistry() {
+#if defined(CK2NET_TEST_SEAMS)
+    if (g_definedTextRegistryOverride != nullptr) return g_definedTextRegistryOverride;
+    // A harness that pointed ContentResolveRva at some other kind's stand-in registry has not
+    // supplied the localisation vector: answer null rather than read that registry as the cell.
+    if (g_contentRegistryOverride != nullptr) return nullptr;
+#endif
+    auto* cell = static_cast<void**>(ContentResolveRva(kDefinedTextRegistryRva));
+    return cell != nullptr ? *cell : nullptr;
+}
+
+// A std::string the engine will own: the loader's inline provider init sets capacity 15 and size 0
+// before it assigns (0x140463530#L222-L237), and the entry ctor does the same. Assigning through
+// the engine's own std::string::assign keeps the allocation on the engine's CRT.
+void DefinedTextInitText(void* assign, void* text, const char* value) {
+    auto fn = reinterpret_cast<void(__cdecl*)(void*, const char*, std::size_t)>(assign);
+    auto* bytes = static_cast<unsigned char*>(text);
+    std::memset(bytes, 0, 0x20);
+    const std::size_t capacity = 15;
+    std::memcpy(bytes + 0x18, &capacity, sizeof(capacity));
+    fn(bytes, value, std::strlen(value));
+}
+
+// The entry's trigger is a clause the port builds from its own trigger body - the same factory
+// decisions and events use - and it joins the trigger block's children at entry+0x40.
+void* MakeDefinedTextTrigger(const char* name, void* body, void* state) {
+    unsigned char token[ck2net::kTokenRecordSize] = {};
+    const std::int32_t unknownKind = ck2net::kUnknownWordKind;
+    std::memcpy(token, &unknownKind, sizeof(unknownKind));
+    std::snprintf(reinterpret_cast<char*>(token) + sizeof(unknownKind),
+                  ck2net::kTokenRecordSize - sizeof(unknownKind), "%s", name);
+    return MakeDecisionClause(name, CK2NET_CLAUSE_TRIGGER, body, state, token);
+}
+
+}  // namespace
+
+unsigned char __cdecl TableRegisterDefinedText(const char* kind, const char* modId,
+                                               const char* name,
+                                               const DefinedTextEntrySpec* entries,
+                                               int entryCount, const char* fallbackKey,
+                                               unsigned char random) {
+    if (kind == nullptr || kind[0] == '\0' || std::strcmp(kind, "defined_text") != 0) {
+        Log(2, "a defined_text registration named the kind '%s' - this entry registers "
+               "defined_text only, refused",
+            kind != nullptr ? kind : "?");
+        return 0;
+    }
+    if (name == nullptr || name[0] == '\0') {
+        Log(2, "a defined_text provider was registered without a name - refused");
+        return 0;
+    }
+    if (modId == nullptr || modId[0] == '\0') {
+        Log(2, "defined_text '%s' was registered outside a mod's Configure - refused", name);
+        return 0;
+    }
+    NoteContentDeclared(modId, "defined_text", name);
+    if (entryCount < 0 || (entryCount > 0 && entries == nullptr)) {
+        Log(2, "defined_text '%s' (mod '%s') was registered with no entry array - refused", name,
+            modId);
+        return 0;
+    }
+    for (int index = 0; index < entryCount; ++index) {
+        const DefinedTextEntrySpec& entry = entries[index];
+        if (entry.localisationKey == nullptr || entry.localisationKey[0] == '\0') {
+            Log(2, "defined_text '%s' (mod '%s') refused: entry %d has no localisation key", name,
+                modId, index + 1);
+            return 0;
+        }
+        if ((entry.triggerBody == nullptr) != (entry.triggerState == nullptr)) {
+            Log(2, "defined_text '%s' (mod '%s') refused: entry %d needs a trigger body and its "
+                   "state",
+                name, modId, index + 1);
+            return 0;
+        }
+        if (entry.reserved != 0) {
+            Log(2, "defined_text '%s' (mod '%s') refused: entry %d carries a non-zero reserved "
+                   "word",
+                name, modId, index + 1);
+            return 0;
+        }
+    }
+    for (const PendingDefinedTextRegistration& pending : g_pendingDefinedTexts) {
+        if (pending.name == name) {
+            Log(2, "defined_text '%s' (mod '%s') is already declared by this build - one line, "
+                   "refused",
+                name, modId);
+            return 0;
+        }
+    }
+
+    PendingDefinedTextRegistration pending;
+    pending.modId = modId;
+    pending.name = name;
+    pending.random = random != 0;
+    if (fallbackKey != nullptr) pending.fallback = fallbackKey;
+    pending.entries.reserve(static_cast<std::size_t>(entryCount));
+    for (int index = 0; index < entryCount; ++index) {
+        PendingDefinedTextEntry entry;
+        entry.key = entries[index].localisationKey;
+        entry.triggerBody = entries[index].triggerBody;
+        entry.triggerState = entries[index].triggerState;
+        entry.weight = entries[index].weight;
+        pending.entries.push_back(std::move(entry));
+    }
+
+    Log(0, "defined_text '%s' (mod '%s'): %d entr%s recorded for the append window (fallback "
+           "%s, random %s)",
+        name, modId, entryCount, entryCount == 1 ? "y" : "ies",
+        pending.fallback.empty() ? "none" : pending.fallback.c_str(),
+        pending.random ? "yes" : "no");
+    g_pendingDefinedTexts.push_back(std::move(pending));
+    NoteContentRecorded(modId, "defined_text", name);
+    return 1;
+}
+
+void BuildDefinedTexts() {
+    if (g_pendingDefinedTexts.empty()) return;
+
+    void* registry = DefinedTextRegistry();
+    if (registry == nullptr) {
+        Log(2, "defined_text: the provider vector is not in this process (a host that is not the "
+               "game owns no localisation registry) - nothing of this kind is built");
+        return;
+    }
+    void* assign = ContentResolveId(kIdContentStringAssign);
+    auto entryCtor = reinterpret_cast<void*(__cdecl*)(void*)>(
+        ContentResolveId(kIdDefinedTextEntryCtor));
+#if defined(CK2NET_TEST_SEAMS)
+    void* providerWord = g_definedTextProviderVtableOverride;
+    void* entryWord = g_definedTextEntryVtableOverride;
+#else
+    void* providerWord = nullptr;
+    void* entryWord = nullptr;
+#endif
+    if (providerWord == nullptr) providerWord = ContentResolveRva(kDefinedTextProviderVtableRva);
+    if (entryWord == nullptr) entryWord = ContentResolveRva(kDefinedTextEntryVtableRva);
+    if (assign == nullptr || entryCtor == nullptr || g_pushBack == nullptr ||
+        g_clause == nullptr || providerWord == nullptr || entryWord == nullptr) {
+        Log(2, "defined_text: a builder dependency did not resolve (string %d, entry ctor %d, "
+               "push_back %d, clause class %d, provider class %d, entry class %d) - nothing of "
+               "this kind is built",
+            assign != nullptr ? 1 : 0, entryCtor != nullptr ? 1 : 0, g_pushBack != nullptr ? 1 : 0,
+            g_clause != nullptr ? 1 : 0, providerWord != nullptr ? 1 : 0,
+            entryWord != nullptr ? 1 : 0);
+        return;
+    }
+
+    for (const PendingDefinedTextRegistration& pending : g_pendingDefinedTexts) {
+        auto* provider = static_cast<unsigned char*>(ContentAllocate(kDefinedTextProviderSize));
+        if (provider == nullptr) {
+            Log(2, "defined_text '%s' (mod '%s'): no memory for the %zu byte object - nothing "
+                   "built",
+                pending.name.c_str(), pending.modId.c_str(), kDefinedTextProviderSize);
+            continue;
+        }
+        // The loader's inline sequence (0x140463530#L208-L216): vtable, class word, the name
+        // string, then the three members the block handler fills.
+        std::memset(provider, 0, kDefinedTextProviderSize);
+        std::memcpy(provider, &providerWord, sizeof(providerWord));
+        const std::uint32_t stamp = kDefinedTextClassWord;
+        std::memcpy(provider + 0x08, &stamp, sizeof(stamp));
+        DefinedTextInitText(assign, provider + kDefinedTextNameOffset, pending.name.c_str());
+
+        bool complete = true;
+        for (const PendingDefinedTextEntry& entry : pending.entries) {
+            auto* object = static_cast<unsigned char*>(ContentAllocate(kDefinedTextEntrySize));
+            if (object == nullptr) {
+                complete = false;
+                break;
+            }
+            entryCtor(object);
+            if (*reinterpret_cast<void**>(object) != entryWord) {
+                Log(2, "defined_text '%s' (mod '%s'): the entry constructor did not produce the "
+                       "resolved class (got %p, expected %p) - the provider is not appended",
+                    pending.name.c_str(), pending.modId.c_str(), *reinterpret_cast<void**>(object),
+                    entryWord);
+                complete = false;
+                break;
+            }
+            DefinedTextInitText(assign, object + kDefinedTextKeyOffset, entry.key.c_str());
+            std::memcpy(object + kDefinedTextWeightBaseOffset, &entry.weight, sizeof(entry.weight));
+            if (entry.triggerBody != nullptr) {
+                void* clause =
+                    MakeDefinedTextTrigger(pending.name.c_str(), entry.triggerBody,
+                                           entry.triggerState);
+                if (clause == nullptr) {
+                    Log(2, "defined_text '%s' (mod '%s'): entry '%s' trigger could not be built "
+                           "as a clause - the provider is not appended",
+                        pending.name.c_str(), pending.modId.c_str(), entry.key.c_str());
+                    complete = false;
+                    break;
+                }
+                void* child = clause;
+                g_pushBack(object + kDefinedTextTriggerOffset + kBlockChildrenOffset, &child);
+                if (!VectorHas(object + kDefinedTextTriggerOffset + kBlockChildrenOffset, clause)) {
+                    DestroyDecisionClause(clause);
+                    Log(2, "defined_text '%s' (mod '%s'): entry '%s' trigger was not appended to "
+                           "its block - the provider is not appended",
+                        pending.name.c_str(), pending.modId.c_str(), entry.key.c_str());
+                    complete = false;
+                    break;
+                }
+            }
+            void* value = object;
+            g_pushBack(provider + kDefinedTextEntryVectorOffset, &value);
+            if (!VectorHas(provider + kDefinedTextEntryVectorOffset, object)) {
+                Log(2, "defined_text '%s' (mod '%s'): entry '%s' was not appended to the provider "
+                       "- the provider is not appended",
+                    pending.name.c_str(), pending.modId.c_str(), entry.key.c_str());
+                complete = false;
+                break;
+            }
+        }
+
+        if (complete && !pending.fallback.empty()) {
+            auto* fallback = static_cast<unsigned char*>(ContentAllocate(kDefinedTextEntrySize));
+            if (fallback == nullptr) {
+                complete = false;
+            } else {
+                entryCtor(fallback);
+                DefinedTextInitText(assign, fallback + kDefinedTextKeyOffset,
+                                    pending.fallback.c_str());
+                std::memcpy(provider + kDefinedTextFallbackOffset, &fallback, sizeof(fallback));
+            }
+        }
+        if (complete) {
+            // use_first_valid is the inversion of Random: Random = true is the engine default
+            // (+0x50 = 0), Random = false is the .txt's use_first_valid = yes (+0x50 = 1).
+            provider[kDefinedTextUseFirstValidOffset] = pending.random ? 0 : 1;
+            void* value = provider;
+            g_pushBack(registry, &value);
+            if (!VectorHas(registry, provider)) {
+                Log(2, "defined_text '%s' (mod '%s'): the provider was not appended to the "
+                       "registry - nothing of this kind is built",
+                    pending.name.c_str(), pending.modId.c_str());
+                complete = false;
+            }
+        }
+        if (complete) {
+            NoteContentApplied(pending.modId.c_str(), "defined_text", pending.name.c_str());
+            Log(0, "defined_text '%s' (mod '%s'): %zu entry(ies) built, fallback %s, "
+                   "random %s",
+                pending.name.c_str(), pending.modId.c_str(), pending.entries.size(),
+                pending.fallback.empty() ? "none" : "yes",
+                pending.random ? "yes" : "no");
+        } else {
+            Log(2, "defined_text '%s' (mod '%s'): the provider is incomplete and was not "
+                   "appended",
+                pending.name.c_str(), pending.modId.c_str());
+        }
+    }
+}
+
+// Defined with the building registration below; ApplyContent calls it after the applier.
+void AttachBuildingClauses();
+
+void ApplyContent() {
+    const bool hasFields = !g_pendingContent.empty();
+    const bool hasTexts = !g_pendingDefinedTexts.empty();
+    if (!hasFields && !hasTexts)
+        return;
+    if (!hasFields && hasTexts && DefinedTextRegistry() == nullptr) {
+        // A host without the game's provider vector cannot build this kind. One refusal line, and
+        // the window stays open so a host that later supplies the vector (a harness) can apply.
+        BuildDefinedTexts();
+        return;
+    }
+    if (g_contentApplied.exchange(true))
+        return;
+
+    ck2net::content::Host host{};
+    host.kinds = ck2net::content::kKinds;
+    host.kindCount = ck2net::content::kKindCount;
+#if defined(CK2NET_TEST_SEAMS)
+    if (g_contentKindsOverride != nullptr) {
+        host.kinds = g_contentKindsOverride;
+        host.kindCount = g_contentKindCountOverride;
+    }
+#endif
+    host.engine.resolveId = &ContentResolveId;
+    host.engine.resolveRva = &ContentResolveRva;
+    host.engine.allocate = &ContentAllocate;
+    host.engine.deallocate = &ContentDeallocate;
+    host.engine.construct = &ContentConstruct;
+    host.engine.prepare = &ContentPrepare;
+    host.engine.insertHash = &ContentInsertHash;
+    host.engine.insertVector = &ContentInsertVector;
+    host.engine.finalise = &ContentFinalise;
+    host.engine.finaliseCollection = &ContentFinaliseCollection;
+    host.engine.writeField = &ContentWriteField;
+    host.engine.findName = &ContentFindName;
+    host.engine.maxOrdinal = &ContentMaxOrdinal;
+// No reset: the engine discards the shipped objects too; a finaliser failure marks the kind partial.
+    host.engine.reset = nullptr;
+    host.log = &ContentLog;
+
+    ck2net::content::Applier applier(host);
+    for (const PendingContentDeclaration& stored : g_pendingContent) {
+        std::vector<ck2net::content::DeclaredField> wire;
+        wire.reserve(stored.fields.size());
+        std::vector<std::vector<const char*>> itemPointers;
+        itemPointers.reserve(stored.fields.size());
+        for (const PendingContentField& field : stored.fields) {
+            itemPointers.emplace_back();
+            for (const std::string& item : field.items)
+                itemPointers.back().push_back(item.c_str());
+            ck2net::content::DeclaredField declared{};
+            declared.field = field.field.c_str();
+            declared.type = field.type;
+            declared.integer = field.integer;
+            declared.text = field.text.empty() ? nullptr : field.text.c_str();
+            declared.items = itemPointers.back().empty() ? nullptr : itemPointers.back().data();
+            declared.itemCount = static_cast<std::uint32_t>(itemPointers.back().size());
+            wire.push_back(declared);
+        }
+        ck2net::content::Declaration declaration{};
+        declaration.modId = stored.modId.c_str();
+        declaration.name = stored.name.c_str();
+        declaration.order = stored.order;
+        declaration.hasOrder = stored.hasOrder ? 1 : 0;
+        declaration.fields = wire.empty() ? nullptr : wire.data();
+        declaration.fieldCount = static_cast<std::uint32_t>(wire.size());
+        applier.Declare(stored.kind.c_str(), declaration);
+    }
+
+    const std::size_t appended = applier.ApplyAll();
+    g_contentAppendRan.store(true, std::memory_order_release);
+    g_contentAppendStates.clear();
+    for (std::uint32_t index = 0; index < host.kindCount; ++index) {
+        const ck2net::Ck2NetKindDesc* kind = host.kinds[index];
+        if (kind == nullptr) continue;
+        const ck2net::content::KindState state = applier.StateOf(kind->kind);
+        ContentAppendKindState stored;
+        std::snprintf(stored.kind, sizeof(stored.kind), "%s", kind->kind);
+        stored.state = static_cast<int>(state);
+        g_contentAppendStates.push_back(stored);
+        if (state != ck2net::content::KindState::Appended &&
+            state != ck2net::content::KindState::Partial)
+            continue;
+        const char* canonical = CanonicalKindForDescriptor(kind->kind);
+        if (canonical == nullptr) continue;
+        for (ContentLedgerItem& item : g_contentLedger) {
+            if (item.stage < kContentStageRecorded) continue;
+            if (std::strcmp(item.kind, canonical) == 0) item.stage = kContentStageApplied;
+        }
+    }
+    Log(0, "content append: %zu kind(s) from %zu declaration(s)", appended,
+        g_pendingContent.size());
+    AttachBuildingClauses();
+    AttachMinorTitleClauses();
+    BuildDefinedTexts();
+}
+
+
+void __cdecl WorldCtorDetour() {
+    ck2net::WorldEpochBump();
+    WorldCtorFn original = g_worldCtorOriginal;
+    if (original != nullptr) original();
+}
+
+bool InstallWorldEpoch() {
+    if (g_worldCtorInstalled) return true;
+    std::uintptr_t address = 0;
+    if (!ResolveId(kIdWorldCtor, "the world constructor (the load epoch)", address))
+        return false;
+    if (g_trampoline == nullptr ||
+        !g_trampoline->InstallByID(g_handle, kIdWorldCtor,
+                                   reinterpret_cast<void*>(&WorldCtorDetour),
+                                   &g_worldCtorHook)) {
+        Log(2, "the world constructor (id %llu) could not be hooked - a load epoch is not "
+               "available, so the world id set stays unwired rather than reusing a stale "
+               "array across a save/load",
+            static_cast<unsigned long long>(kIdWorldCtor));
+        return false;
+    }
+    g_worldCtorOriginal = ck2se::hook_original<WorldCtorFn>(g_worldCtorHook);
+    g_worldCtorInstalled = true;
+    Log(0, "detour installed: world constructor 0x%llx (id %llu), the load epoch",
+        static_cast<unsigned long long>(address),
+        static_cast<unsigned long long>(kIdWorldCtor));
+    return true;
+}
+
+void ContentAfterConfigure() {
+    g_contentConfigured.store(true, std::memory_order_release);
+    if (g_contentApplied.load(std::memory_order_acquire))
+        return;
+    if (g_contentWindowFired.load(std::memory_order_acquire)) {
+        ApplyContent();
+        return;
+    }
+    if (!g_contentWindowInstalled) {
+        Log(1, "content append: the window detour is not installed; applying after "
+               "Configure");
+        ApplyContent();
+    }
+}
+
+namespace {
+
+// Manifest append-state codes (GET /game/content): 0 kind registered directly, 1 the content
+// append has not run, 2 appended, 3 refused, 4 partial (objects appended, finaliser failed),
+// 5 append ran with nothing of that kind declared.
+int ContentAppendStateCode(const ContentKindDef& def) {
+    if (def.descriptor == nullptr) return 0;
+    if (!g_contentAppendRan.load(std::memory_order_acquire)) return 1;
+    for (const ContentAppendKindState& state : g_contentAppendStates) {
+        if (std::strcmp(state.kind, def.descriptor) != 0) continue;
+        if (state.state == static_cast<int>(ck2net::content::KindState::Appended)) return 2;
+        if (state.state == static_cast<int>(ck2net::content::KindState::Refused)) return 3;
+        if (state.state == static_cast<int>(ck2net::content::KindState::Partial)) return 4;
+        return 5;
+    }
+    return 5;
+}
+
+struct ManifestItem {
+    std::string name;
+    int id = -1;
+    int stage = kContentStageDeclared;
+};
+
+struct ManifestKind {
+    std::size_t kindIndex = 0;
+    int declared = 0;
+    int recorded = 0;
+    int applied = 0;
+    int appendState = 0;
+    std::vector<ManifestItem> items;
+};
+
+struct ManifestRange {
+    std::string name;
+    int base = 0;
+    int next = 0;
+    int kind = 0;  // 1 namespace, 2 event block
+};
+
+struct ManifestMod {
+    std::string modId;
+    std::vector<ManifestKind> kinds;
+    std::vector<ManifestRange> ranges;
+};
+
+constexpr int kManifestHeaderBytes = 32;
+constexpr int kManifestModBytes = 24;
+constexpr int kManifestKindBytes = 32;
+constexpr int kManifestItemBytes = 16;
+constexpr int kManifestRangeBytes = 16;
+
+}  // namespace
+
+unsigned char __cdecl ReadContent(const char* kindUtf8, void* outBuffer, int outCapacity,
+                                  int* outWrittenBytes) {
+    if (outWrittenBytes != nullptr) *outWrittenBytes = 0;
+    const bool filtered = kindUtf8 != nullptr && kindUtf8[0] != '\0';
+    const int filterKind = filtered ? FindContentKindDef(kindUtf8) : -1;
+    if (filtered && filterKind < 0) return 6;
+
+    try {
+        std::vector<std::string> modIds;
+        for (const ContentLedgerItem& entry : g_contentLedger) {
+            bool seen = false;
+            for (const std::string& mod : modIds) {
+                if (mod == entry.modId) {
+                    seen = true;
+                    break;
+                }
+            }
+            if (!seen) modIds.emplace_back(entry.modId);
+        }
+        std::sort(modIds.begin(), modIds.end());
+
+        std::vector<ManifestMod> mods;
+        for (const std::string& modId : modIds) {
+            ManifestMod mod;
+            mod.modId = modId;
+            for (std::size_t index = 0; index < kContentKindDefsCount; ++index) {
+                if (filtered && static_cast<int>(index) != filterKind) continue;
+                const ContentKindDef& def = kContentKindDefs[index];
+                ManifestKind kind;
+                kind.kindIndex = index;
+                for (const ContentLedgerItem& entry : g_contentLedger) {
+                    if (std::strcmp(entry.modId, modId.c_str()) != 0) continue;
+                    if (std::strcmp(entry.kind, def.canonical) != 0) continue;
+                    ManifestItem item;
+                    item.name = entry.name;
+                    item.id = entry.id;
+                    item.stage = entry.stage;
+                    kind.items.push_back(std::move(item));
+                    ++kind.declared;
+                    if (entry.stage >= kContentStageRecorded) ++kind.recorded;
+                    if (entry.stage >= kContentStageApplied) ++kind.applied;
+                }
+                kind.appendState = ContentAppendStateCode(def);
+                mod.kinds.push_back(std::move(kind));
+            }
+
+            for (const IdNamespace& range : g_idNamespaces) {
+                if (std::strcmp(range.owner, modId.c_str()) != 0) continue;
+                ManifestRange out;
+                out.name = range.name;
+                out.kind = 1;
+                out.base = range.base;
+                out.next = range.base;
+                for (const EventRecord& event : g_events) {
+                    if (event.id >= range.base && event.id < range.base + kNamespaceBlock &&
+                        event.id + 1 > out.next)
+                        out.next = event.id + 1;
+                }
+                mod.ranges.push_back(std::move(out));
+            }
+            for (const EventBlock& block : g_eventBlocks) {
+                if (std::strcmp(block.modId, modId.c_str()) != 0) continue;
+                ManifestRange out;
+                out.name = block.modId;
+                out.kind = 2;
+                out.base = block.base;
+                out.next = block.next;
+                mod.ranges.push_back(std::move(out));
+            }
+            mods.push_back(std::move(mod));
+        }
+
+        int totalKinds = 0;
+        int totalItems = 0;
+        int totalRanges = 0;
+        for (const ManifestMod& mod : mods) {
+            totalKinds += static_cast<int>(mod.kinds.size());
+            totalRanges += static_cast<int>(mod.ranges.size());
+            for (const ManifestKind& kind : mod.kinds)
+                totalItems += static_cast<int>(kind.items.size());
+        }
+        const std::size_t modsOffset = kManifestHeaderBytes;
+        const std::size_t kindsOffset =
+            modsOffset + static_cast<std::size_t>(mods.size()) * kManifestModBytes;
+        const std::size_t itemsOffset =
+            kindsOffset + static_cast<std::size_t>(totalKinds) * kManifestKindBytes;
+        const std::size_t rangesOffset =
+            itemsOffset + static_cast<std::size_t>(totalItems) * kManifestItemBytes;
+        const std::size_t stringsOffset =
+            rangesOffset + static_cast<std::size_t>(totalRanges) * kManifestRangeBytes;
+
+        std::vector<unsigned char> bytes(stringsOffset, 0);
+        auto putInt = [&bytes](std::size_t at, int value) {
+            std::memcpy(bytes.data() + at, &value, sizeof(value));
+        };
+        auto putString = [&bytes](const char* text) -> int {
+            const int at = static_cast<int>(bytes.size());
+            const std::size_t length = text != nullptr ? std::strlen(text) : 0;
+            if (length > 0) bytes.insert(bytes.end(), text, text + length);
+            bytes.push_back(0);
+            return at;
+        };
+
+        std::size_t kindCursor = kindsOffset;
+        std::size_t itemCursor = itemsOffset;
+        std::size_t rangeCursor = rangesOffset;
+        for (std::size_t index = 0; index < mods.size(); ++index) {
+            const ManifestMod& mod = mods[index];
+            const std::size_t record = modsOffset + index * kManifestModBytes;
+            putInt(record + 0, putString(mod.modId.c_str()));
+            putInt(record + 4, static_cast<int>(mod.kinds.size()));
+            putInt(record + 8, static_cast<int>(kindCursor));
+            putInt(record + 12, static_cast<int>(mod.ranges.size()));
+            putInt(record + 16, static_cast<int>(rangeCursor));
+            putInt(record + 20, 0);
+            for (const ManifestKind& kind : mod.kinds) {
+                const std::size_t at = kindCursor;
+                kindCursor += kManifestKindBytes;
+                putInt(at + 0, putString(kContentKindDefs[kind.kindIndex].canonical));
+                putInt(at + 4, kind.declared);
+                putInt(at + 8, kind.recorded);
+                putInt(at + 12, kind.applied);
+                putInt(at + 16, static_cast<int>(kind.items.size()));
+                putInt(at + 20, static_cast<int>(itemCursor));
+                putInt(at + 24, kind.appendState);
+                putInt(at + 28, 0);
+                for (const ManifestItem& item : kind.items) {
+                    putInt(itemCursor + 0, putString(item.name.c_str()));
+                    putInt(itemCursor + 4, item.id);
+                    putInt(itemCursor + 8, item.stage);
+                    putInt(itemCursor + 12, 0);
+                    itemCursor += kManifestItemBytes;
+                }
+            }
+            for (const ManifestRange& range : mod.ranges) {
+                putInt(rangeCursor + 0, putString(range.name.c_str()));
+                putInt(rangeCursor + 4, range.base);
+                putInt(rangeCursor + 8, range.next);
+                putInt(rangeCursor + 12, range.kind);
+                rangeCursor += kManifestRangeBytes;
+            }
+        }
+
+        putInt(0, 1);
+        putInt(4, kManifestHeaderBytes);
+        putInt(8, static_cast<int>(mods.size()));
+        putInt(12, static_cast<int>(modsOffset));
+        putInt(16, g_contentConfigured.load(std::memory_order_acquire) ? 1 : 0);
+        putInt(20, g_contentAppendRan.load(std::memory_order_acquire) ? 1 : 0);
+        putInt(24, g_eventIndexRebuildRan.load(std::memory_order_acquire) ? 1 : 0);
+        putInt(28, g_eventIndexDirty ? 1 : 0);
+
+        const int required = static_cast<int>(bytes.size());
+        if (outWrittenBytes != nullptr) *outWrittenBytes = required;
+        if (outBuffer == nullptr || outCapacity < required) return 4;
+        std::memcpy(outBuffer, bytes.data(), static_cast<std::size_t>(required));
+        return 0;
+    } catch (...) {
+        return 5;
+    }
+}
+
+// --- game rules (ABI 182) and DLC (ABI 183) reads ---------------------------------------------
+
+namespace {
+
+constexpr std::size_t kMaxEngineString = 4096;
+constexpr std::size_t kMaxRuleCount = 4096;
+constexpr std::size_t kMaxRuleOptionCount = 1024;
+constexpr std::size_t kMaxDlcCount = 1024;
+constexpr std::size_t kMaxReadName = 256;
+constexpr std::size_t kRuleRecordOptionsEndOffset = 0x20;
+constexpr std::size_t kRuleDlcOffset = 0x50;
+constexpr std::size_t kRuleActiveOffset = 0x89;
+constexpr std::size_t kRuleOptionSize = 0x60;
+constexpr std::size_t kRuleOptionIdOffset = 0x10;
+constexpr std::size_t kRuleOptionTextOffset = 0x18;
+constexpr std::size_t kRuleOptionDescOffset = 0x38;
+constexpr std::size_t kRuleOptionAchievementsOffset = 0x58;
+constexpr std::size_t kRuleOptionAltAchievementsOffset = 0x59;
+
+struct EngineStringRaw {
+    char inlineText[16];
+    const char* heap;
+    std::size_t size;
+};
+
+bool ReadEngineStringRaw(const void* object, std::size_t offset,
+                         EngineStringRaw& out) noexcept {
+    if (object == nullptr) return false;
+    out.heap = nullptr;
+    out.size = 0;
+    __try {
+        const auto* bytes = static_cast<const unsigned char*>(object) + offset;
+        std::size_t size = 0;
+        std::size_t capacity = 0;
+        std::memcpy(&size, bytes + 0x10, sizeof(size));
+        std::memcpy(&capacity, bytes + 0x18, sizeof(capacity));
+        if (size > kMaxEngineString) return false;
+        if (capacity < 16) {
+            if (size > 15) return false;
+            std::memcpy(out.inlineText, bytes, 16);
+        } else {
+            const char* heap = nullptr;
+            std::memcpy(&heap, bytes, sizeof(heap));
+            if (heap == nullptr) return false;
+            out.heap = heap;
+        }
+        out.size = size;
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+bool CopyEngineStringRaw(const EngineStringRaw& raw, char* buffer,
+                         std::size_t capacity) noexcept {
+    if (raw.size > capacity) return false;
+    if (raw.size == 0) return true;
+    __try {
+        const char* text = raw.heap != nullptr ? raw.heap : raw.inlineText;
+        std::memcpy(buffer, text, raw.size);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+    return true;
+}
+
+// MSVC std::string at object+offset: inline buffer when capacity < 16, else a heap pointer.
+bool ReadEngineString(const void* object, std::size_t offset, std::string& out) {
+    out.clear();
+    EngineStringRaw raw{};
+    if (!ReadEngineStringRaw(object, offset, raw)) return false;
+    if (raw.size == 0) return true;
+    char buffer[kMaxEngineString];
+    if (!CopyEngineStringRaw(raw, buffer, sizeof(buffer))) return false;
+    out.assign(buffer, raw.size);
+    return true;
+}
+
+// The id -> interned name array 0x141667590 holds 0x1fffe cells (0x141667590..0x141767580).
+// 0x141667588 is the STATIC table's last id (0x140C37A40#L120-L123); interning a new name gives
+// static_max + 1 + dynamic count (0x140C37D50#L64-L65), bounded only by the token space 0x1fffd.
+constexpr std::uint32_t kTokenSpaceMaxId = 0x1fffd;
+
+bool TokenNameText(std::uint32_t token, std::string& out) {
+    out.clear();
+    const auto& engine = ck2net::character_host::g_engine;
+    if (engine.tokenNameArray == nullptr) return false;
+    const void* cell = nullptr;
+    __try {
+        if (token <= kTokenSpaceMaxId) {
+            const auto* cells = reinterpret_cast<const std::uintptr_t*>(engine.tokenNameArray);
+            cell = reinterpret_cast<const void*>(cells[token]);
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+    if (cell == nullptr) return false;
+    return ReadEngineString(cell, 0, out);
+}
+
+// 0x140730F40 over the world's +0x530 game-rule state: the rule's selected option id, -1 none.
+bool CallRuleSelected(void* manager, int ruleId, int& chosen) noexcept {
+    const auto& engine = ck2net::character_host::g_engine;
+    if (engine.gameRuleSelected == nullptr) return false;
+    __try {
+        chosen = reinterpret_cast<int(__cdecl*)(void*, int)>(engine.gameRuleSelected)(manager,
+                                                                                       ruleId);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+    return true;
+}
+
+// 0x1408E4A20: the engine's own HasDlc over the name.
+bool CallDlcPresentForName(const std::string& name, bool& active) noexcept {
+    const auto& engine = ck2net::character_host::g_engine;
+    if (engine.dlcPresent == nullptr) return false;
+    __try {
+        active = reinterpret_cast<unsigned char(__cdecl*)(const std::string*)>(
+                     engine.dlcPresent)(&name) != 0;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+    return true;
+}
+
+void* DlcListHeader() noexcept {
+#if defined(CK2NET_TEST_SEAMS)
+    if (g_dlcListUnavailable) return nullptr;
+    if (g_dlcListOverride != nullptr) return g_dlcListOverride;
+#endif
+    return ContentResolveRva(kDlcListRva);
+}
+
+struct GameRuleOptionRead {
+    std::uint32_t id = 0;
+    std::string name;
+    std::string text;
+    std::string desc;
+    bool achievements = false;
+    bool altStartAchievements = false;
+};
+
+struct GameRuleRead {
+    std::string name;
+    std::uint32_t ruleId = 0;
+    std::string title;
+    std::string dlc;
+    int valueId = -1;
+    int valueIndex = -1;
+    std::string valueName;
+    std::string valueText;
+    bool active = false;
+    std::vector<GameRuleOptionRead> options;
+};
+
+unsigned char CollectGameRules(const std::string& requested, std::vector<GameRuleRead>& out) {
+    out.clear();
+    const auto& engine = ck2net::character_host::g_engine;
+    if (engine.gameRuleSelected == nullptr || engine.tokenNameArray == nullptr) {
+        Log(2, "game rules: the selection reader (0x140730F40) or the token name array "
+               "(0x141667590) is not resolved - GET /game/gamerules answers 503");
+        return 5;
+    }
+    void* db = ContentResolveRva(ck2net::content::game_rule::kRegistryRva);
+    if (db == nullptr) {
+        Log(2, "game rules: the rule DB at main+0x%x is not in this module - GET /game/gamerules "
+               "answers 503",
+            static_cast<unsigned>(ck2net::content::game_rule::kRegistryRva));
+        return 5;
+    }
+    void* world = nullptr;
+    if (engine.worldPointerCell == nullptr ||
+        !ck2net::character_host::SafeRead(engine.worldPointerCell, 0, world) ||
+        world == nullptr) {
+        Log(2, "game rules: the world pointer cell (0x141666CA0) is unresolved or no world is "
+               "constructed - GET /game/gamerules answers 503");
+        return 5;
+    }
+    void* manager = static_cast<unsigned char*>(world) + ck2net::kWorldGameRulesOffset;
+
+    const unsigned char* begin = nullptr;
+    const unsigned char* end = nullptr;
+    if (!ck2net::character_host::SafeRead(db, ck2net::content::game_rule::kKind.registry.begin,
+                                          begin) ||
+        !ck2net::character_host::SafeRead(db, ck2net::content::game_rule::kKind.registry.end,
+                                          end)) {
+        Log(2, "game rules: the rule DB record vector at +0x%x/+0x%x could not be read",
+            static_cast<unsigned>(ck2net::content::game_rule::kKind.registry.begin),
+            static_cast<unsigned>(ck2net::content::game_rule::kKind.registry.end));
+        return 5;
+    }
+    if (begin == nullptr && end == nullptr) return 0;
+    if (begin == nullptr || end == nullptr || end < begin) {
+        Log(2, "game rules: the rule DB record vector is inconsistent (begin %p, end %p)",
+            static_cast<const void*>(begin), static_cast<const void*>(end));
+        return 5;
+    }
+    const std::size_t span = static_cast<std::size_t>(end - begin);
+    if (span % ck2net::content::game_rule::kSize != 0) {
+        Log(2, "game rules: the rule DB vector span %zu is not a multiple of the %u-byte record",
+            span, static_cast<unsigned>(ck2net::content::game_rule::kSize));
+        return 5;
+    }
+    const std::size_t ruleCount = span / ck2net::content::game_rule::kSize;
+    if (ruleCount > kMaxRuleCount) {
+        Log(2, "game rules: the rule DB holds %zu records, over the %zu cap", ruleCount,
+            kMaxRuleCount);
+        return 5;
+    }
+
+    for (std::size_t index = 0; index < ruleCount; ++index) {
+        const unsigned char* record = begin + index * ck2net::content::game_rule::kSize;
+        GameRuleRead rule;
+        if (!ck2net::character_host::SafeRead(record, ck2net::content::game_rule::kIdField,
+                                              rule.ruleId)) {
+            Log(2, "game rules: rule record %zu at %p could not be read", index,
+                static_cast<const void*>(record));
+            return 5;
+        }
+        if (!TokenNameText(rule.ruleId, rule.name) || rule.name.empty()) {
+            Log(2, "game rules: rule record %zu has token id %u with no interned name in the "
+                   "token id -> name array",
+                index, static_cast<unsigned>(rule.ruleId));
+            return 5;
+        }
+        if (!requested.empty() && rule.name != requested) continue;
+        (void)ReadEngineString(record, ck2net::content::game_rule::kOffsetTitle, rule.title);
+        (void)ReadEngineString(record, kRuleDlcOffset, rule.dlc);
+        std::uint8_t activeByte = 0;
+        if (!ck2net::character_host::SafeRead(record, kRuleActiveOffset, activeByte)) {
+            Log(2, "game rules: rule id %u active byte at +0x%zx could not be read",
+                static_cast<unsigned>(rule.ruleId), kRuleActiveOffset);
+            return 5;
+        }
+        rule.active = activeByte != 0;
+
+        const unsigned char* optionsBegin = nullptr;
+        const unsigned char* optionsEnd = nullptr;
+        if (!ck2net::character_host::SafeRead(
+                record, ck2net::content::game_rule::kOffsetOptions, optionsBegin) ||
+            !ck2net::character_host::SafeRead(record, kRuleRecordOptionsEndOffset,
+                                              optionsEnd)) {
+            Log(2, "game rules: rule id %u option vector header at +0x%x could not be read",
+                static_cast<unsigned>(rule.ruleId),
+                static_cast<unsigned>(ck2net::content::game_rule::kOffsetOptions));
+            return 5;
+        }
+        std::size_t optionCount = 0;
+        if (optionsBegin != nullptr || optionsEnd != nullptr) {
+            if (optionsBegin == nullptr || optionsEnd == nullptr || optionsEnd < optionsBegin) {
+                Log(2, "game rules: rule id %u option vector is inconsistent (begin %p, end %p)",
+                    static_cast<unsigned>(rule.ruleId), static_cast<const void*>(optionsBegin),
+                    static_cast<const void*>(optionsEnd));
+                return 5;
+            }
+            const std::size_t optionSpan = static_cast<std::size_t>(optionsEnd - optionsBegin);
+            if (optionSpan % kRuleOptionSize != 0) {
+                Log(2, "game rules: rule id %u option vector span %zu is not a multiple of %zu",
+                    static_cast<unsigned>(rule.ruleId), optionSpan, kRuleOptionSize);
+                return 5;
+            }
+            optionCount = optionSpan / kRuleOptionSize;
+            if (optionCount > kMaxRuleOptionCount) {
+                Log(2, "game rules: rule id %u holds %zu options, over the %zu cap",
+                    static_cast<unsigned>(rule.ruleId), optionCount, kMaxRuleOptionCount);
+                return 5;
+            }
+        }
+
+        rule.options.reserve(optionCount);
+        for (std::size_t optionIndex = 0; optionIndex < optionCount; ++optionIndex) {
+            const unsigned char* option = optionsBegin + optionIndex * kRuleOptionSize;
+            GameRuleOptionRead item;
+            if (!ck2net::character_host::SafeRead(option, kRuleOptionIdOffset, item.id)) {
+                Log(2, "game rules: rule id %u option %zu could not be read",
+                    static_cast<unsigned>(rule.ruleId), optionIndex);
+                return 5;
+            }
+            if (!TokenNameText(item.id, item.name)) item.name.clear();
+            (void)ReadEngineString(option, kRuleOptionTextOffset, item.text);
+            (void)ReadEngineString(option, kRuleOptionDescOffset, item.desc);
+            std::uint8_t achievements = 0;
+            std::uint8_t altAchievements = 0;
+            if (!ck2net::character_host::SafeRead(option, kRuleOptionAchievementsOffset,
+                                                  achievements) ||
+                !ck2net::character_host::SafeRead(option, kRuleOptionAltAchievementsOffset,
+                                                  altAchievements)) {
+                Log(2, "game rules: rule id %u option %zu flags at +0x%zx could not be read",
+                    static_cast<unsigned>(rule.ruleId), optionIndex,
+                    kRuleOptionAchievementsOffset);
+                return 5;
+            }
+            item.achievements = achievements != 0;
+            item.altStartAchievements = altAchievements != 0;
+            rule.options.push_back(std::move(item));
+        }
+
+        int chosen = -1;
+        if (!CallRuleSelected(manager, static_cast<int>(rule.ruleId), chosen)) {
+            Log(2, "game rules: the selected-option reader (0x140730F40) faulted for rule id %u",
+                static_cast<unsigned>(rule.ruleId));
+            return 5;
+        }
+        if (chosen >= 0) {
+            rule.valueId = chosen;
+            std::string chosenName;
+            const bool chosenNamed =
+                TokenNameText(static_cast<std::uint32_t>(chosen), chosenName);
+            for (std::size_t optionIndex = 0; optionIndex < rule.options.size(); ++optionIndex) {
+                if (static_cast<int>(rule.options[optionIndex].id) != chosen) continue;
+                rule.valueIndex = static_cast<int>(optionIndex);
+                if (!chosenNamed) chosenName = rule.options[optionIndex].name;
+                rule.valueText = rule.options[optionIndex].text;
+                break;
+            }
+            if (chosenNamed) rule.valueName = chosenName;
+        }
+        out.push_back(std::move(rule));
+    }
+    if (!requested.empty() && out.empty()) return 7;
+    return 0;
+}
+
+const char* CanonicalDlcName(const char* requested) noexcept {
+    struct Alias {
+        const char* spelling;
+        const char* canonical;
+    };
+    // The three spellings the has_dlc parse accepts besides the list's own names (0x140B3C6D0).
+    static const Alias kAliases[] = {
+        {"Reapers", "The Reaper's Due"},
+        {"Mystics", "Monks And Mystics"},
+        {"Monks and Mystics", "Monks And Mystics"},
+    };
+    for (const Alias& alias : kAliases) {
+        if (std::strcmp(requested, alias.spelling) == 0) return alias.canonical;
+    }
+    return requested;
+}
+
+struct DlcRead {
+    std::string name;
+    bool active = false;
+};
+
+unsigned char CollectDlc(const std::string& requested, std::vector<DlcRead>& out) {
+    out.clear();
+    const auto& engine = ck2net::character_host::g_engine;
+    if (engine.dlcPresent == nullptr) return 5;
+    void* header = DlcListHeader();
+    if (header == nullptr) return 5;
+    const unsigned char* begin = nullptr;
+    const unsigned char* end = nullptr;
+    if (!ck2net::character_host::SafeRead(header, 0, begin) ||
+        !ck2net::character_host::SafeRead(header, 8, end)) {
+        return 5;
+    }
+    if (begin == nullptr && end == nullptr) return requested.empty() ? 0 : 7;
+    if (begin == nullptr || end == nullptr || end < begin) return 5;
+    const std::size_t span = static_cast<std::size_t>(end - begin);
+    if (span % kDlcListRowSize != 0) return 5;
+    const std::size_t count = span / kDlcListRowSize;
+    if (count > kMaxDlcCount) return 5;
+
+    const std::string wanted =
+        requested.empty() ? std::string() : std::string(CanonicalDlcName(requested.c_str()));
+    for (std::size_t index = 0; index < count; ++index) {
+        const unsigned char* row = begin + index * kDlcListRowSize;
+        DlcRead entry;
+        if (!ReadEngineString(row, 0, entry.name) || entry.name.empty()) return 5;
+        if (!wanted.empty() && entry.name != wanted) continue;
+        if (!CallDlcPresentForName(entry.name, entry.active)) return 5;
+        out.push_back(std::move(entry));
+    }
+    if (!wanted.empty() && out.empty()) return 7;
+    return 0;
+}
+
+}  // namespace
+
+unsigned char __cdecl ReadGameRules(const char* nameUtf8, void* outBuffer, int outCapacity,
+                                    int* outWrittenBytes) {
+    if (outWrittenBytes != nullptr) *outWrittenBytes = 0;
+    try {
+        if (outCapacity < 0) return 6;
+        std::string requested;
+        if (nameUtf8 != nullptr && nameUtf8[0] != '\0') {
+            const std::size_t length = std::strlen(nameUtf8);
+            if (length > kMaxReadName) return 6;
+            requested.assign(nameUtf8, length);
+        }
+        std::vector<GameRuleRead> rules;
+        const unsigned char collected = CollectGameRules(requested, rules);
+        if (collected != 0) return collected;
+
+        std::size_t totalOptions = 0;
+        for (const GameRuleRead& rule : rules) totalOptions += rule.options.size();
+        const std::size_t headerBytes = 24;
+        const std::size_t ruleRecordBytes = 48;
+        const std::size_t optionRecordBytes = 24;
+        const std::size_t rulesOffset = headerBytes;
+        const std::size_t optionsOffset = rulesOffset + rules.size() * ruleRecordBytes;
+        const std::size_t stringsOffset = optionsOffset + totalOptions * optionRecordBytes;
+
+        std::vector<unsigned char> bytes(stringsOffset, 0);
+        auto putInt = [&bytes](std::size_t at, int value) {
+            std::memcpy(bytes.data() + at, &value, sizeof(value));
+        };
+        auto putString = [&bytes](const std::string& text) -> int {
+            if (text.empty()) return -1;
+            const int at = static_cast<int>(bytes.size());
+            bytes.insert(bytes.end(), text.begin(), text.end());
+            bytes.push_back(0);
+            return at;
+        };
+
+        putInt(0, 1);
+        putInt(4, static_cast<int>(headerBytes));
+        putInt(8, static_cast<int>(ruleRecordBytes));
+        putInt(12, static_cast<int>(optionRecordBytes));
+        putInt(16, static_cast<int>(rules.size()));
+        putInt(20, static_cast<int>(rulesOffset));
+
+        std::size_t optionCursor = optionsOffset;
+        for (std::size_t index = 0; index < rules.size(); ++index) {
+            const GameRuleRead& rule = rules[index];
+            const std::size_t at = rulesOffset + index * ruleRecordBytes;
+            putInt(at + 0, putString(rule.name));
+            putInt(at + 4, static_cast<int>(rule.ruleId));
+            putInt(at + 8, putString(rule.title));
+            putInt(at + 12, putString(rule.dlc));
+            putInt(at + 16, rule.valueId);
+            putInt(at + 20, rule.valueIndex);
+            putInt(at + 24, putString(rule.valueName));
+            putInt(at + 28, putString(rule.valueText));
+            putInt(at + 32, static_cast<int>(rule.options.size()));
+            putInt(at + 36, rule.options.empty() ? -1 : static_cast<int>(optionCursor));
+            putInt(at + 40, rule.active ? 1 : 0);
+            putInt(at + 44, 0);
+            for (const GameRuleOptionRead& option : rule.options) {
+                putInt(optionCursor + 0, static_cast<int>(option.id));
+                putInt(optionCursor + 4, putString(option.name));
+                putInt(optionCursor + 8, putString(option.text));
+                putInt(optionCursor + 12, putString(option.desc));
+                bytes[optionCursor + 16] = option.achievements ? 1 : 0;
+                bytes[optionCursor + 17] = option.altStartAchievements ? 1 : 0;
+                putInt(optionCursor + 20, 0);
+                optionCursor += optionRecordBytes;
+            }
+        }
+
+        const int required = static_cast<int>(bytes.size());
+        if (outWrittenBytes != nullptr) *outWrittenBytes = required;
+        if (outBuffer == nullptr || outCapacity < required) return 4;
+        std::memcpy(outBuffer, bytes.data(), static_cast<std::size_t>(required));
+        return 0;
+    } catch (...) {
+        return 5;
+    }
+}
+
+unsigned char __cdecl ReadDlc(const char* nameUtf8, void* outBuffer, int outCapacity,
+                              int* outWrittenBytes) {
+    if (outWrittenBytes != nullptr) *outWrittenBytes = 0;
+    try {
+        if (outCapacity < 0) return 6;
+        std::string requested;
+        if (nameUtf8 != nullptr && nameUtf8[0] != '\0') {
+            const std::size_t length = std::strlen(nameUtf8);
+            if (length > kMaxReadName) return 6;
+            requested.assign(nameUtf8, length);
+        }
+        std::vector<DlcRead> entries;
+        const unsigned char collected = CollectDlc(requested, entries);
+        if (collected != 0) return collected;
+
+        const std::size_t headerBytes = 20;
+        const std::size_t recordBytes = 12;
+        const std::size_t recordsOffset = headerBytes;
+        const std::size_t stringsOffset = recordsOffset + entries.size() * recordBytes;
+        std::vector<unsigned char> bytes(stringsOffset, 0);
+        auto putInt = [&bytes](std::size_t at, int value) {
+            std::memcpy(bytes.data() + at, &value, sizeof(value));
+        };
+        auto putString = [&bytes](const std::string& text) -> int {
+            if (text.empty()) return -1;
+            const int at = static_cast<int>(bytes.size());
+            bytes.insert(bytes.end(), text.begin(), text.end());
+            bytes.push_back(0);
+            return at;
+        };
+
+        putInt(0, 1);
+        putInt(4, static_cast<int>(headerBytes));
+        putInt(8, static_cast<int>(recordBytes));
+        putInt(12, static_cast<int>(entries.size()));
+        putInt(16, static_cast<int>(recordsOffset));
+        for (std::size_t index = 0; index < entries.size(); ++index) {
+            const std::size_t at = recordsOffset + index * recordBytes;
+            putInt(at + 0, putString(entries[index].name));
+            putInt(at + 4, entries[index].active ? 1 : 0);
+            putInt(at + 8, 0);
+        }
+
+        const int required = static_cast<int>(bytes.size());
+        if (outWrittenBytes != nullptr) *outWrittenBytes = required;
+        if (outBuffer == nullptr || outCapacity < required) return 4;
+        std::memcpy(outBuffer, bytes.data(), static_cast<std::size_t>(required));
+        return 0;
+    } catch (...) {
+        return 5;
+    }
+}
+
+}  // namespace ck2net_internal

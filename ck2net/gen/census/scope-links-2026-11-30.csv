@@ -1,0 +1,439 @@
+key,token_id,group,vocabulary,dispatch,dedicated,class_name,slot,kind,kind_basis,locator,note
+(unnamed-0xc),12,unclassified,nav,nav-switch,0,,out+0xa0,unknown,,0x1406DB670#L2248,arm writes the event-target slot out+0xa0 (L2248-2255) - no ABI kind reads it; also no name so not keyable
+father,10021,unclassified,nav,nav-switch,0,,character,character,body,0x1406DB670#L485,
+mother,10022,unclassified,nav,nav-switch,0,,character,character,body,0x1406DB670#L510,
+spouse,10040,unclassified,nav,nav-switch,0,,character,character,body,0x1406DB670#L527,
+employer,10046,unclassified,nav,nav-switch,0,,character,character,body,0x1406DB670#L563,
+holder,10051,unclassified,nav,nav-switch,0,,none,character,body,0x1406DB670#L569,
+new_character,10072,unclassified,nav,nav-switch,0,,character,character,body,0x1406DB670#L572,writes out+0x48 (FUN_1400eba10) from the +0x50 character at L572-574
+owner,10126,unclassified,nav,nav-switch,0,,character,character,body,0x1406DB670#L570,the same arm as holder (L570 -> caseD_2743) - FUN_1406e2710 writes out+0x48
+controller,10127,unclassified,nav,nav-switch,0,,character,character,body,0x1406DB670#L576,
+capital,10140,unclassified,nav,nav-switch,0,,province-id,province,body,0x1406DB670#L579,
+location,10172,unclassified,nav,nav-switch,0,,province-id,province,body,0x1406DB670#L583,
+country,10217,unclassified,nav,nav-switch,0,,object,title,body,0x1406DB670#L586,FUN_1401adcc0 returns the realm title vector first element -> out+0x60 (FUN_1406d4cc0) - was character
+siege,10237,unclassified,nav,nav-switch,0,,out+0x90,unknown,,0x1406DB670#L590,arm writes a war participant at out+0x90 (FUN_1406e4df0) - not one of the four scope slots
+leader,10239,unclassified,nav,nav-switch,0,,character,character,body,0x1406DB670#L593,writes out+0x48 (FUN_1406e54c0)
+attacker,10285,unclassified,nav,nav-switch,0,,character,character,body,0x1406DB670#L474,
+defender,10286,unclassified,nav,nav-switch,0,,character,character,body,0x1406DB670#L606,
+combat,10297,unclassified,nav,nav-switch,0,,out+0x90,unknown,,0x1406DB670#L617,arm writes a war participant at out+0x90 (FUN_1406e42f0) - not one of the four scope slots
+from,10392,unclassified,nav,nav-switch,0,,context,context,body,0x1406DB670#L620,
+root,10426,unclassified,nav,nav-switch,0,,context,context,body,0x1406DB670#L623,
+prev,10427,unclassified,nav,nav-switch,0,,context,context,body,0x1406DB670#L626,
+regent,10484,unclassified,nav,nav-switch,0,,none,character,body,0x1406DB670#L629,
+capital_scope,10486,unclassified,nav,nav-switch,0,,none,province,body,0x1406DB670#L634,
+sea_zone,10528,unclassified,nav,nav-switch,0,,province-id,province,body,0x1406DB670#L636,arm sets the +0x10 marker and writes the province id at +0x14 (FUN_1406e6650) - slot column corrected from character
+ruler,10580,unclassified,nav,nav-switch,0,,character,character,body,0x1406DB670#L600,
+governor,10619,unclassified,nav,nav-switch,0,,character,character,body,0x1406DB670#L650,
+rightful_religious_head_scope,10720,unclassified,nav,nav-switch,0,,character,character,body,0x1406DB670#L661,writes out+0x48 (L661-663 -> L1730 FUN_1400eba10)
+father_even_if_dead,10736,unclassified,nav,nav-switch,0,,character,character,body,0x1406DB670#L665,
+mother_even_if_dead,10737,unclassified,nav,nav-switch,0,,none,character,body,0x1406DB670#L645,
+spouse_even_if_dead,10742,unclassified,nav,nav-switch,0,,none,character,body,0x1406DB670#L671,
+lover,10743,unclassified,nav,nav-switch,0,,character,character,body,0x1406DB670#L690,FUN_14032cc70 -> out+0x48 (L690-713) - locator corrected from the gate file
+capital_holding,10885,unclassified,nav,nav-switch,0,,object,title,body,0x1406DB670#L691,
+current_heir,10957,unclassified,nav,nav-switch,0,,character,character,body,0x1406DB670#L469,
+liege,10994,unclassified,nav,nav-switch,0,,none,character,body,0x1406DB670#L370,
+host,11055,unclassified,nav,nav-switch,0,,character,character,body,0x1406DB670#L374,
+guardian,11097,unclassified,nav,nav-switch,0,,character,character,body,0x1406DB670#L380,
+realm,11170,unclassified,nav,nav-switch,0,,object,title,body,0x1406DB670#L399,FUN_1400d6150 returns the realm title vector first element -> out+0x60 (FUN_1406d4cc0)
+holder_scope,11171,unclassified,nav,nav-switch,0,,character,character,body,0x1406DB670#L403,
+primary_title,11179,unclassified,nav,nav-switch,0,,object,title,body,0x1406DB670#L407,
+plot_target_char,11185,unclassified,nav,nav-switch,0,,character,character,body,0x1406DB670#L434,writes param_1[9] = out+0x48 (FUN_1406e61b0)
+plot_target_title,11186,unclassified,nav,nav-switch,0,,object,title,body,0x1406DB670#L437,
+plot_target_province,11187,unclassified,nav,nav-switch,0,,province-id,province,body,0x1406DB670#L440,
+heir_under_seniority_law,11195,unclassified,nav,nav-switch,0,,character,character,body,0x1406DB670#L451,writes out+0x48 from title+0x4b0 (FUN_1406e6570)
+heir_under_primogeniture_law,11196,unclassified,nav,nav-switch,0,,character,character,body,0x1406DB670#L454,writes out+0x48 from title+0x4b0 (FUN_1406e65e0)
+heir_under_ultimogeniture_law,11197,unclassified,nav,nav-switch,0,,character,character,body,0x1406DB670#L455,writes out+0x48 from title+0x4b0 (FUN_1406e65e0)
+crownlaw_title,11205,unclassified,nav,nav-switch,0,,object,title,body,0x1406DB670#L458,
+dejure_liege_title,11206,unclassified,nav,nav-switch,0,,object,title,body,0x1406DB670#L461,
+thirdparty_scope,11250,unclassified,nav,nav-switch,0,,character,character,body,0x1406DB670#L359,writes out+0x48 (L359-367 -> L1990 -> L1939 FUN_1400eba10)
+thirdparty_title_scope,11251,unclassified,nav,nav-switch,0,,object,title,body,0x1406DB670#L92,
+duchy,11261,unclassified,nav,nav-switch,0,,object,title,body,0x1406DB670#L98,
+kingdom,11262,unclassified,nav,nav-switch,0,,object,title,body,0x1406DB670#L101,
+county,11263,unclassified,nav,nav-switch,0,,object,title,body,0x1406DB670#L104,
+enemy,11297,unclassified,nav,nav-switch,0,,out+0x90,unknown,,0x1406DB670#L107,arm writes a war participant at out+0x90 (FUN_1406e5430) - not one of the four scope slots
+religion_head,11482,unclassified,nav,nav-switch,0,,character,character,body,0x1406DB670#L110,
+parent_religion_head,11483,unclassified,nav,nav-switch,0,,character,character,body,0x1406DB670#L113,
+top_liege,11701,unclassified,nav,nav-switch,0,,character,character,body,0x1406DB670#L87,
+crusade_target,11706,unclassified,nav,nav-switch,0,,object,title,body,0x1406DB670#L125,FUN_1406e5b00 stores *(*(crusade+0x1a90)+0x30)+0x188 at out+0x60 - a title (game:events/crusade_events.txt#L312)
+prevprev,11733,unclassified,nav,nav-switch,0,,context,context,body,0x1406DB670#L130,
+fromfrom,11734,unclassified,nav,nav-switch,0,,context,context,body,0x1406DB670#L133,
+father_of_unborn,11769,unclassified,nav,nav-switch,0,,character,character,body,0x1406DB670#L136,stores FUN_140b919e0(node) into param_3[9] = out+0x48 (L140-162)
+real_father,11770,unclassified,nav,nav-switch,0,,character,character,body,0x1406DB670#L167,
+most_participating_attacker,11786,unclassified,nav,nav-switch,0,,character,character,body,0x1406DB670#L183,writes param_1[9] = out+0x48 (FUN_1406e5030)
+most_participating_defender,11787,unclassified,nav,nav-switch,0,,character,character,body,0x1406DB670#L186,writes param_1[9] = out+0x48 (FUN_1406e5180)
+empire,11810,unclassified,nav,nav-switch,0,,object,title,body,0x1406DB670#L189,
+killer,11858,unclassified,nav,nav-switch,0,,character,character,body,0x1406DB670#L192,
+liege_before_war,11890,unclassified,nav,nav-switch,0,,character,character,body,0x1406DB670#L195,writes param_1[9] = out+0x48 (FUN_1406e64c0)
+supported_claimant,11949,unclassified,nav,nav-switch,0,,character,character,body,0x1406DB670#L198,writes out+0x48 (FUN_1406e4110)
+supported_claimant_title,11950,unclassified,nav,nav-switch,0,,object,title,body,0x1406DB670#L201,
+succ_law_title,11975,unclassified,nav,nav-switch,0,,object,title,body,0x1406DB670#L120,
+family_palace,12014,unclassified,nav,nav-switch,0,,object,title,body,0x1406DB670#L212,FUN_1400b2cc0 returns the title whose +0x9d5 bit 2 is set -> out+0x60
+trade_post_owner,12021,unclassified,nav,nav-switch,0,,character,character,body,0x1406DB670#L222,writes param_1[9] = out+0x48 (FUN_1406e66d0 arg 3)
+invasion_target,12039,unclassified,nav,nav-switch,0,,character,character,body,0x1406DB670#L226,writes param_1[9] = out+0x48 (FUN_1406e6940)
+new_title,12055,unclassified,nav,nav-switch,0,,object,title,body,0x1406DB670#L230,
+consort,12064,unclassified,nav,nav-switch,0,,character,character,body,0x1406DB670#L239,
+best_crusade_claimant,12218,unclassified,nav,nav-switch,0,,character,character,body,0x1406DB670#L208,writes param_1[9] = out+0x48 (FUN_1406e69d0)
+betrothed,12229,unclassified,nav,nav-switch,0,,character,character,body,0x1406DB670#L287,
+originator,12237,unclassified,nav,nav-switch,0,,context,context,body,0x1406DB670#L322,FUN_1406e3a20 clones the outermost from-scope into the whole out context
+fromfromfrom,12238,unclassified,nav,nav-switch,0,,context,context,body,0x1406DB670#L326,FUN_1406e3210 clones the third from-scope into the whole out context
+reincarnation_scope,12278,unclassified,nav,nav-switch,0,,character,character,body,0x1406DB670#L330,realm+0xd58 -> out+0x48 (L338-344)
+dynasty_head,12362,unclassified,nav,nav-switch,0,,character,character,body,0x1406DB670#L348,FUN_140521ed0 -> out+0x48 (L348-353)
+newest_acquired_title,12445,unclassified,nav,nav-switch,0,,object,title,body,0x1406DB670#L64,FUN_140496a20 picks a title out of the realm title vector -> out+0x60 (FUN_1406d4cc0)
+newest_acquired_county_or_barony,12446,unclassified,nav,nav-switch,0,,object,title,body,0x1406DB670#L721,realm title vector via FUN_140496a20 tier 2 -> out+0x60 (FUN_1406d4cc0)
+highest_ranked_relative,12478,unclassified,nav,nav-switch,0,,character,character,body,0x1406DB670#L727,FUN_140201800 -> out+0x48 (L729-730)
+biggest_realm_size_relative,12479,unclassified,nav,nav-switch,0,,character,character,body,0x1406DB670#L732,FUN_140201e80 -> out+0x48 (L733-734)
+title_to_get_rid_of,12523,unclassified,nav,nav-switch,0,,object,title,body,0x1406DB670#L736,realm title vector via FUN_140496a20 tier 2 index 1 -> out+0x60 (FUN_1406d4cc0)
+fromfromfromfrom,12563,unclassified,nav,nav-switch,0,,context,context,body,0x1406DB670#L741,FUN_1406e3370 clones the fourth from-scope into the whole out context
+band_creator,12673,unclassified,nav,nav-switch,0,,character,character,body,0x1406DB670#L744,writes param_1[9] = out+0x48 (FUN_1406e2a70)
+left_flank_leader,12675,unclassified,nav,nav-switch,0,,character,character,body,0x1406DB670#L747,writes param_1[9] = out+0x48 (FUN_1406e2b80 arg 0)
+center_flank_leader,12676,unclassified,nav,nav-switch,0,,character,character,body,0x1406DB670#L750,writes param_1[9] = out+0x48 (FUN_1406e2b80 arg 1)
+right_flank_leader,12677,unclassified,nav,nav-switch,0,,character,character,body,0x1406DB670#L753,writes param_1[9] = out+0x48 (FUN_1406e2b80 arg 2)
+most_participating_crusader,12681,unclassified,nav,nav-switch,0,,character,character,body,0x1406DB670#L756,writes param_1[9] = out+0x48 (FUN_1406e52d0)
+defacto_liege_title,12700,unclassified,nav,nav-switch,0,,object,title,body,0x1406DB670#L759,
+mercenary_employer,12707,unclassified,nav,nav-switch,0,,character,character,body,0x1406DB670#L716,writes param_1[9] = out+0x48 (FUN_1406e2af0)
+strongest_clan_vassal,12758,unclassified,nav,nav-switch,0,,character,character,body,0x1406DB670#L782,out+0x48 via *(*(selector+0x20)+0x498) (L1151 LAB_1406dc945 / L1635)
+weakest_clan_vassal,12759,unclassified,nav,nav-switch,0,,character,character,body,0x1406DB670#L813,out+0x48 via *(*(selector+0x20)+0x498) (L1151 LAB_1406dc945 / L1635)
+clan_title,12801,unclassified,nav,nav-switch,0,,object,title,body,0x1406DB670#L846,FUN_1406e5b80 stores the clan registry entry +0x20 (the object the clan arms read +0x498 from) at out+0x60 with the +0x948 refcount - a title
+fort_owner,12830,unclassified,nav,nav-switch,0,,character,character,body,0x1406DB670#L849,writes param_1[9] = out+0x48 (FUN_1406e66d0 arg 7)
+weakest_clan,12850,unclassified,nav,nav-switch,0,,character,character,body,0x1406DB670#L852,out+0x48 via *(*(selector+0x20)+0x498) (L1151 LAB_1406dc945 / L1635)
+strongest_clan,12851,unclassified,nav,nav-switch,0,,character,character,body,0x1406DB670#L883,out+0x48 via *(*(selector+0x20)+0x498) (L1151 LAB_1406dc945 / L1635)
+weakest_clan_except_me,12852,unclassified,nav,nav-switch,0,,character,character,body,0x1406DB670#L934,out+0x48 via *(*(selector+0x20)+0x498) (L1151 LAB_1406dc945 / L1635)
+strongest_clan_except_me,12853,unclassified,nav,nav-switch,0,,character,character,body,0x1406DB670#L988,out+0x48 via *(*(selector+0x20)+0x498) (L1151 LAB_1406dc945 / L1635)
+weakest_clan_vassal_except_me,12854,unclassified,nav,nav-switch,0,,character,character,body,0x1406DB670#L1039,out+0x48 via *(*(selector+0x20)+0x498) (L1151 LAB_1406dc945 / L1635)
+strongest_clan_vassal_except_me,12855,unclassified,nav,nav-switch,0,,character,character,body,0x1406DB670#L1095,out+0x48 via *(*(selector+0x20)+0x498) (L1151 LAB_1406dc945 / L1635)
+most_prestigious_clan,12856,unclassified,nav,nav-switch,0,,character,character,body,0x1406DB670#L1157,out+0x48 via *(*(selector+0x20)+0x498) (L1151 LAB_1406dc945 / L1635)
+least_prestigious_clan,12857,unclassified,nav,nav-switch,0,,character,character,body,0x1406DB670#L1211,out+0x48 via *(*(selector+0x20)+0x498) (L1151 LAB_1406dc945 / L1635)
+most_prestigious_clan_vassal,12858,unclassified,nav,nav-switch,0,,character,character,body,0x1406DB670#L1265,out+0x48 via *(*(selector+0x20)+0x498) (L1151 LAB_1406dc945 / L1635)
+least_prestigious_clan_vassal,12859,unclassified,nav,nav-switch,0,,character,character,body,0x1406DB670#L1296,out+0x48 via *(*(selector+0x20)+0x498) (L1151 LAB_1406dc945 / L1635)
+most_prestigious_clan_except_me,12860,unclassified,nav,nav-switch,0,,character,character,body,0x1406DB670#L1327,out+0x48 via *(*(selector+0x20)+0x498) (L1151 LAB_1406dc945 / L1635)
+least_prestigious_clan_except_me,12861,unclassified,nav,nav-switch,0,,character,character,body,0x1406DB670#L1368,out+0x48 via *(*(selector+0x20)+0x498) (L1151 LAB_1406dc945 / L1635)
+most_prestigious_clan_vassal_except_me,12862,unclassified,nav,nav-switch,0,,character,character,body,0x1406DB670#L1419,out+0x48 via *(*(selector+0x20)+0x498) (L1151 LAB_1406dc945 / L1635)
+least_prestigious_clan_vassal_except_me,12863,unclassified,nav,nav-switch,0,,character,character,body,0x1406DB670#L1473,out+0x48 via *(*(selector+0x20)+0x498) (L1151 LAB_1406dc945 / L1635)
+blood_brother,12905,unclassified,nav,nav-switch,0,,object,title,body,0x1406DB670#L1529,FUN_1406e5c50 stores the registry entry +0x20 that equals the title slot at out+0x60 (game:common/objectives/00_factions.txt#L7104)
+least_populous_clan_vassal,12916,unclassified,nav,nav-switch,0,,character,character,body,0x1406DB670#L1532,out+0x48 via *(*(selector+0x20)+0x498) (L1151 LAB_1406dc945 / L1635)
+most_populous_clan_vassal,12917,unclassified,nav,nav-switch,0,,character,character,body,0x1406DB670#L1546,out+0x48 via *(*(selector+0x20)+0x498) (L1151 LAB_1406dc945 / L1635)
+least_populous_clan,12918,unclassified,nav,nav-switch,0,,character,character,body,0x1406DB670#L1575,out+0x48 via *(*(selector+0x20)+0x498) (L1151 LAB_1406dc945 / L1635)
+most_populous_clan,12919,unclassified,nav,nav-switch,0,,character,character,body,0x1406DB670#L1589,out+0x48 via *(*(selector+0x20)+0x498) (L1151 LAB_1406dc945 / L1635)
+least_populous_clan_vassal_except_me,12920,unclassified,nav,nav-switch,0,,character,character,body,0x1406DB670#L1603,out+0x48 via *(*(selector+0x20)+0x498) (L1151 LAB_1406dc945 / L1635)
+most_populous_clan_vassal_except_me,12921,unclassified,nav,nav-switch,0,,character,character,body,0x1406DB670#L1637,out+0x48 via *(*(selector+0x20)+0x498) (L1151 LAB_1406dc945 / L1635)
+least_populous_clan_except_me,12922,unclassified,nav,nav-switch,0,,character,character,body,0x1406DB670#L1665,out+0x48 via *(*(selector+0x20)+0x498) (L1151 LAB_1406dc945 / L1635)
+most_populous_clan_except_me,12923,unclassified,nav,nav-switch,0,,character,character,body,0x1406DB670#L1695,out+0x48 via *(*(selector+0x20)+0x498) (L1151 LAB_1406dc945 / L1635)
+suzerain,12964,unclassified,nav,nav-switch,0,,character,character,body,0x1406DB670#L1725,
+preferred_war_target,13057,unclassified,nav,nav-switch,0,,character,character,body,0x1406DB670#L767,FUN_140262b00 -> out+0x48 (L768-779)
+root_from,13069,scope,nav+collection,nav-switch,0,,context,context,body,0x1406DB670#L2279,
+root_fromfrom,13070,scope,nav+collection,nav-switch,0,,context,context,body,0x1406DB670#L2283,
+root_fromfromfrom,13071,scope,nav+collection,nav-switch,0,,context,context,body,0x1406DB670#L2287,
+root_fromfromfromfrom,13072,scope,nav+collection,nav-switch,0,,context,context,body,0x1406DB670#L2275,
+educator,13122,unclassified,nav,nav-switch,0,,character,character,body,0x1406DB670#L2293,
+real_father_even_if_dead,13204,unclassified,nav,nav-switch,0,,character,character,body,0x1406DB670#L2312,char+0x58 -> out+0x48 (L2312-2315 -> L642)
+hospital_owner,13326,unclassified,nav,nav-switch,0,,character,character,body,0x1406DB670#L2317,writes param_1[9] = out+0x48 (FUN_1406e66d0 arg 8)
+society,13439,unclassified,nav,nav-switch,0,,out+0xa0,unknown,,0x1406DB670#L2273,arm writes the society object at out+0xa0 (L2324-2337 -> LAB_1406de54f) - no ABI kind reads it
+discovered_society,13525,unclassified,nav,nav-switch,0,,out+0xa0,unknown,,0x1406DB670#L2340,arm writes out+0xa0 (L2344 -> LAB_1406de3da) - no ABI kind reads it
+quest_target,13532,unclassified,nav,nav-switch,0,,varies,unknown,,0x1406DB670#L2349,FUN_140a0ca20 dispatches on *(quest+0x10): out+0x14+marker at 0 / out+0x60 at 1 / out+0x48 at 2 - kind varies
+artifact_owner,13620,unclassified,nav,nav-switch,0,,character,character,body,0x1406DB670#L2361,artifact+0xd8 -> out+0x48 (L2365)
+new_artifact,13639,unclassified,nav,nav-switch,0,,out+0x18,unknown,,0x1406DB670#L2369,arm writes an artifact id at out+0x18 (L2380-2392) - no ABI slot
+original_artifact_owner,13641,unclassified,nav,nav-switch,0,,character,character,body,0x1406DB670#L2394,artifact+0xe0 -> out+0x48 (L2394-2406)
+original_owner,13666,unclassified,nav,nav-switch,0,,character,character,body,0x1406DB670#L2395,artifact+0xe0 -> out+0x48 (L2394-2406)
+secret_religious_cult,13678,unclassified,nav,nav-switch,0,,out+0xa0,unknown,,0x1406DB670#L2410,arm writes out+0xa0 (L2410-2426 -> LAB_1406de54f) - no ABI kind reads it
+religion_scope,13681,unclassified,nav,nav-switch,0,,out+0x28,unknown,,0x1406DB670#L2428,arm writes a religion object at out+0x28 (L2447) - a value not a scope
+secret_religion_scope,13682,unclassified,nav,nav-switch,0,,out+0x28,unknown,,0x1406DB670#L2451,arm writes a religion object at out+0x28 (L2459) - a value not a scope
+true_religion_scope,13683,unclassified,nav,nav-switch,0,,out+0x28,unknown,,0x1406DB670#L2463,arm writes a religion object at out+0x28 (L2470) - a value not a scope
+culture_scope,13684,unclassified,nav,nav-switch,0,,out+0x20,unknown,,0x1406DB670#L2474,arm writes a culture object at out+0x20 (L2488) - a value not a scope
+governor_title,13693,unclassified,nav,nav-switch,0,,object,title,body,0x1406DB670#L2492,
+offmap_power,13696,unclassified,nav,nav-switch,0,,out+0x30,unknown,,0x1406DB670#L2502,arm writes an id at out+0x30 (FUN_1406d24a0) - no ABI slot
+offmap_ruler,13752,unclassified,nav,nav-switch,0,,character,character,body,0x1406DB670#L2262,offmap+0xd0 -> out+0x48 (L2267)
+offmap_prev_ruler,13832,unclassified,nav,nav-switch,0,,character,character,body,0x1406DB670#L2022,offmap+0xd8 -> out+0x48 (L2027)
+player_heir,13897,unclassified,nav,nav-switch,0,,character,character,body,0x1406DB670#L2032,
+founder,13999,unclassified,nav,nav-switch,0,,character,character,body,0x1406DB670#L2018,
+gfx_culture_scope,14004,unclassified,nav,nav-switch,0,,out+0x20,unknown,,0x1406DB670#L1901,arm writes a culture object at out+0x20 (L1906) - a value not a scope
+true_father,14035,unclassified,nav,nav-switch,0,,none,character,body,0x1406DB670#L1912,
+true_father_even_if_dead,14036,unclassified,nav,nav-switch,0,,character,character,body,0x1406DB670#L1922,
+twin,14037,unclassified,nav,nav-switch,0,,character,character,body,0x1406DB670#L1933,
+twin_even_if_dead,14038,unclassified,nav,nav-switch,0,,character,character,body,0x1406DB670#L1941,
+previous_artifact_owner,14183,unclassified,nav,nav-switch,0,,character,character,body,0x1406DB670#L1946,artifact -> previous owner -> out+0x48 (L1951 -> L1990)
+new_bloodline,14189,unclassified,nav,nav-switch,0,,out+0x34,bloodline,body,0x1406DB670#L1953,
+parent_religion,14191,unclassified,nav,nav-switch,0,,out+0x28,unknown,,0x1406DB670#L1970,arm writes a religion object at out+0x28 (L1976) - a value not a scope
+crusade_beneficiary,14221,unclassified,nav,nav-switch,0,,character,character,body,0x1406DB670#L1980,FUN_140450df0 -> out+0x48 (L1986-1991)
+crusade_target_char,14225,unclassified,nav,nav-switch,0,,character,character,body,0x1406DB670#L1992,crusade+0x1a90 +0x18 -> out+0x48 (L1996-1997)
+crusade_target_title,14226,unclassified,nav,nav-switch,0,,object,title,body,0x1406DB670#L2000,
+official_crusade_recipient,14235,unclassified,nav,nav-switch,0,,character,character,body,0x1406DB670#L2008,crusade+0x1a90 +0x28 -> out+0x48 (L2012-2013)
+crusader_king,14270,unclassified,nav,nav-switch,0,,character,character,body,0x1406DB670#L1891,crusade+0x98 -> out+0x48 (L1895-1896)
+crusade_religion_targeting_us,14272,unclassified,nav,nav-switch,0,,out+0x28,unknown,,0x1406DB670#L1742,arm writes a religion object at out+0x28 (L1747) - a value not a scope
+wonder,14411,unclassified,nav,nav-switch,0,,out+0x3c,unknown,,0x1406DB670#L1752,arm writes a wonder id at out+0x3c (L1772 and L1801) - no ABI kind reads it; was title
+original_wonder_owner,14415,unclassified,nav,nav-switch,0,,character,character,body,0x1406DB670#L1806,wonder+0x8b8 +0x20 -> out+0x48 (L1825-1830 -> L2052)
+previous_wonder_owner,14418,unclassified,nav,nav-switch,0,,character,character,body,0x1406DB670#L1832,FUN_140bff270(wonder) -> out+0x48 (L1852-1856 -> L2301)
+wonder_owner,14419,unclassified,nav,nav-switch,0,,character,character,body,0x1406DB670#L1860,FUN_140932530(wonder+0x158) -> out+0x48 (L1884)
+first_on_top,412,scope,collection,unknown,?,,unknown,unknown,,ck2net/gen/census/key-dispatch.csv,outside every factory table range (dispatch=unknown): no arm
+any_rival,10017,scope,collection,both,1,,dedicated-arm,character,body,0x140B25580#L92,
+any_friend,10018,scope,collection,both,1,,dedicated-arm,character,body,0x140B24FE0#L92,
+random_friend,10019,scope,collection,effect_switch,1,,dedicated-arm,character,body,0x14058C2B0#L70,
+random_rival,10020,scope,collection,effect_switch,1,,dedicated-arm,character,body,0x14058C530#L70,
+last_ruler_term,10050,scope,collection,default,0,,generic-arm,unknown,,0x140AB6590#L4447-L4451,no arm in either factory (dispatch=default): the factory's default arm builds the generic composite (0x140AB6590#L4447-L4451) which evaluates its children in the current scope - no element kind
+any_courtier,10066,scope,collection,both,1,CAnyScopeTrigger,dedicated-arm,character,body,0x140AF68B0#L95,
+last_start_date,10264,scope,collection,unknown,?,,unknown,unknown,,ck2net/gen/census/key-dispatch.csv,outside every factory table range (dispatch=unknown): no arm
+last_control_change,10318,scope,collection,default,0,,generic-arm,unknown,,0x140AB6590#L4447-L4451,no arm in either factory (dispatch=default): the factory's default arm builds the generic composite (0x140AB6590#L4447-L4451) which evaluates its children in the current scope - no element kind
+last_war,10342,scope,collection,default,0,,generic-arm,unknown,,0x140AB6590#L4447-L4451,no arm in either factory (dispatch=default): the factory's default arm builds the generic composite (0x140AB6590#L4447-L4451) which evaluates its children in the current scope - no element kind
+last_send_diplomat,10343,scope,collection,default,0,,generic-arm,unknown,,0x140AB6590#L4447-L4451,no arm in either factory (dispatch=default): the factory's default arm builds the generic composite (0x140AB6590#L4447-L4451) which evaluates its children in the current scope - no element kind
+any_neighbor_province,10421,scope,collection,both,1,CAnyScopeTrigger,dedicated-arm,province,body,0x140AECAC0#L106,
+any_neighbor_country,10422,scope,collection,default,0,,generic-arm,unknown,,0x140AB6590#L4447-L4451,no arm in either factory (dispatch=default): the factory's default arm builds the generic composite (0x140AB6590#L4447-L4451) which evaluates its children in the current scope - no element kind
+any_country,10501,scope,collection,default,0,,generic-arm,unknown,,0x140AB6590#L4447-L4451,no arm in either factory (dispatch=default): the factory's default arm builds the generic composite (0x140AB6590#L4447-L4451) which evaluates its children in the current scope - no element kind
+random_country,10502,scope,collection,default,0,,generic-arm,unknown,,0x140AB6590#L4447-L4451,no arm in either factory (dispatch=default): the factory's default arm builds the generic composite (0x140AB6590#L4447-L4451) which evaluates its children in the current scope - no element kind
+random_demesne_province,10503,scope,collection,effect_switch,1,CRandomProvinceScopeTrigger,dedicated-arm,province,class,ck2net/gen/census/key-dispatch.csv,
+last_command_date,10532,scope,collection,default,0,,generic-arm,unknown,,0x140AB6590#L4447-L4451,no arm in either factory (dispatch=default): the factory's default arm builds the generic composite (0x140AB6590#L4447-L4451) which evaluates its children in the current scope - no element kind
+random_neighbor_province,10559,scope,collection,effect_switch,1,CRandomProvinceScopeTrigger,dedicated-arm,province,class,ck2net/gen/census/key-dispatch.csv,
+from_country,10570,scope,collection,default,0,,generic-arm,unknown,,0x140AB6590#L4447-L4451,no arm in either factory (dispatch=default): the factory's default arm builds the generic composite (0x140AB6590#L4447-L4451) which evaluates its children in the current scope - no element kind
+from_province,10571,scope,collection,default,0,,generic-arm,unknown,,0x140AB6590#L4447-L4451,no arm in either factory (dispatch=default): the factory's default arm builds the generic composite (0x140AB6590#L4447-L4451) which evaluates its children in the current scope - no element kind
+any_owned,10574,scope,collection,default,0,,generic-arm,unknown,,0x140AB6590#L4447-L4451,no arm in either factory (dispatch=default): the factory's default arm builds the generic composite (0x140AB6590#L4447-L4451) which evaluates its children in the current scope - no element kind
+from_character,10578,scope,collection,default,0,,generic-arm,unknown,,0x140AB6590#L4447-L4451,no arm in either factory (dispatch=default): the factory's default arm builds the generic composite (0x140AB6590#L4447-L4451) which evaluates its children in the current scope - no element kind
+any_province,10620,scope,collection,trigger_switch,1,,dedicated-arm,province,body,0x140AE7DC0#L28,
+any_character,10621,scope,collection,trigger_switch,1,CAnyCharacterScopeTrigger,dedicated-arm,character,class,ck2net/gen/census/key-dispatch.csv,
+random_character,10623,scope,collection,default,0,,generic-arm,unknown,,0x140AB6590#L4447-L4451,no arm in either factory (dispatch=default): the factory's default arm builds the generic composite (0x140AB6590#L4447-L4451) which evaluates its children in the current scope - no element kind
+any_child,10640,scope,collection,both,1,CAnyChildScopeTrigger,dedicated-arm,character,class,ck2net/gen/census/key-dispatch.csv,
+random_empty_neighbor_province,10642,scope,collection,default,0,,generic-arm,unknown,,0x140AB6590#L4447-L4451,no arm in either factory (dispatch=default): the factory's default arm builds the generic composite (0x140AB6590#L4447-L4451) which evaluates its children in the current scope - no element kind
+any_empty_neighbor_province,10643,scope,collection,trigger_switch,1,CAnyScopeTrigger,dedicated-arm,province,body,0x140AED450#L105,
+random_list,10646,scope,collection,effect_switch,1,,dedicated-arm,unknown,,ck2net/gen/census/key-dispatch.csv,not a collection: a weighted list of child effects - no element
+random_child,10667,scope,collection,default,0,,generic-arm,unknown,,0x140AB6590#L4447-L4451,no arm in either factory (dispatch=default): the factory's default arm builds the generic composite (0x140AB6590#L4447-L4451) which evaluates its children in the current scope - no element kind
+any_claim,10716,scope,collection,both,1,CAnyScopeTrigger,dedicated-arm,title,body,0x140AF2350#L131,
+random_claim,10717,scope,collection,effect_switch,1,CRandomTitleScopeTrigger,dedicated-arm,title,class,ck2net/gen/census/key-dispatch.csv,
+any_ward,10738,scope,collection,both,1,,dedicated-arm,character,body,0x140B21850#L105,
+random_ward,10739,scope,collection,effect_switch,1,CRandomScopeTrigger,dedicated-arm,character,body,0x140589870#L67,
+any_previous_holder,10805,scope,collection,trigger_switch,1,CAnyScopeTrigger,dedicated-arm,character,body,0x140AEB040#L138,
+random_trade_post,10814,scope,collection,effect_switch,1,CRandomExtraHoldingEffect,dedicated-arm,title,class,ck2net/gen/census/key-dispatch.csv,
+any_trade_post,10815,scope,collection,both,1,CAnySettlementScopeTrigger,dedicated-arm,province,body,0x140AEE310#L168,
+last_victory,10821,scope,collection,default,0,,generic-arm,unknown,,0x140AB6590#L4447-L4451,no arm in either factory (dispatch=default): the factory's default arm builds the generic composite (0x140AB6590#L4447-L4451) which evaluates its children in the current scope - no element kind
+last_stability_boost,10822,scope,collection,default,0,,generic-arm,unknown,,0x140AB6590#L4447-L4451,no arm in either factory (dispatch=default): the factory's default arm builds the generic composite (0x140AB6590#L4447-L4451) which evaluates its children in the current scope - no element kind
+any_garrisoned_province,10833,scope,collection,default,0,,generic-arm,unknown,,0x140AB6590#L4447-L4451,no arm in either factory (dispatch=default): the factory's default arm builds the generic composite (0x140AB6590#L4447-L4451) which evaluates its children in the current scope - no element kind
+random_garrisoned_province,10836,scope,collection,default,0,,generic-arm,unknown,,0x140AB6590#L4447-L4451,no arm in either factory (dispatch=default): the factory's default arm builds the generic composite (0x140AB6590#L4447-L4451) which evaluates its children in the current scope - no element kind
+from_ruler_dynasty,10842,scope,collection,trigger_switch,1,,dedicated-arm,unknown,,0x140B1DED0#L1,not a collection: compares two dynasties and returns a bool
+random_sibling,10843,scope,collection,effect_switch,1,CRandomScopeTrigger,dedicated-arm,character,body,0x14058B6B0#L163,
+random_sea_province,10849,scope,collection,default,0,,generic-arm,unknown,,0x140AB6590#L4447-L4451,no arm in either factory (dispatch=default): the factory's default arm builds the generic composite (0x140AB6590#L4447-L4451) which evaluates its children in the current scope - no element kind
+any_sea_province,10851,scope,collection,default,0,,generic-arm,unknown,,0x140AB6590#L4447-L4451,no arm in either factory (dispatch=default): the factory's default arm builds the generic composite (0x140AB6590#L4447-L4451) which evaluates its children in the current scope - no element kind
+last_mission_cancel,10910,scope,collection,default,0,,generic-arm,unknown,,0x140AB6590#L4447-L4451,no arm in either factory (dispatch=default): the factory's default arm builds the generic composite (0x140AB6590#L4447-L4451) which evaluates its children in the current scope - no element kind
+last_mission,10911,scope,collection,default,0,,generic-arm,unknown,,0x140AB6590#L4447-L4451,no arm in either factory (dispatch=default): the factory's default arm builds the generic composite (0x140AB6590#L4447-L4451) which evaluates its children in the current scope - no element kind
+any_sibling,10943,scope,collection,both,1,CAnySiblingScopeTrigger,dedicated-arm,character,class,ck2net/gen/census/key-dispatch.csv,
+any_spouse,10944,scope,collection,both,1,CAnySpouseScopeTrigger,dedicated-arm,character,class,ck2net/gen/census/key-dispatch.csv,
+any_spouse_even_if_dead,10945,scope,collection,trigger_switch,1,CAnySpouseScopeTrigger,dedicated-arm,character,class,ck2net/gen/census/key-dispatch.csv,
+random_spouse,10946,scope,collection,effect_switch,1,CRandomScopeTrigger,dedicated-arm,character,body,0x14058BAB0#L64,
+any_dynasty_member,10962,scope,collection,both,1,CAnyDynastyMemberTrigger,dedicated-arm,character,class,ck2net/gen/census/key-dispatch.csv,
+random_events,10992,scope,collection,default,0,,generic-arm,unknown,,0x140AB6590#L4447-L4451,no arm in either factory (dispatch=default): the factory's default arm builds the generic composite (0x140AB6590#L4447-L4451) which evaluates its children in the current scope - no element kind
+from_dynasty_prefix,11006,scope,collection,default,0,,generic-arm,unknown,,0x140AB6590#L4447-L4451,no arm in either factory (dispatch=default): the factory's default arm builds the generic composite (0x140AB6590#L4447-L4451) which evaluates its children in the current scope - no element kind
+from_dynasty_suffix,11007,scope,collection,default,0,,generic-arm,unknown,,0x140AB6590#L4447-L4451,no arm in either factory (dispatch=default): the factory's default arm builds the generic composite (0x140AB6590#L4447-L4451) which evaluates its children in the current scope - no element kind
+last_crusade,11120,scope,collection,default,0,,generic-arm,unknown,,0x140AB6590#L4447-L4451,no arm in either factory (dispatch=default): the factory's default arm builds the generic composite (0x140AB6590#L4447-L4451) which evaluates its children in the current scope - no element kind
+any_plot_backer,11128,scope,collection,both,1,CAnyScopeTrigger,dedicated-arm,character,body,0x140AF7DE0#L121,
+any_faction_backer,11129,scope,collection,both,1,CAnyFactionBackerTrigger,dedicated-arm,character,class,ck2net/gen/census/key-dispatch.csv,
+from_title,11180,scope,collection,default,0,,generic-arm,unknown,,0x140AB6590#L4447-L4451,no arm in either factory (dispatch=default): the factory's default arm builds the generic composite (0x140AB6590#L4447-L4451) which evaluates its children in the current scope - no element kind
+from_scope,11223,scope,collection,default,0,,generic-arm,unknown,,0x140AB6590#L4447-L4451,no arm in either factory (dispatch=default): the factory's default arm builds the generic composite (0x140AB6590#L4447-L4451) which evaluates its children in the current scope - no element kind
+from_from_scope,11224,scope,collection,default,0,,generic-arm,unknown,,0x140AB6590#L4447-L4451,no arm in either factory (dispatch=default): the factory's default arm builds the generic composite (0x140AB6590#L4447-L4451) which evaluates its children in the current scope - no element kind
+prev_scope,11225,scope,collection,default,0,,generic-arm,unknown,,0x140AB6590#L4447-L4451,no arm in either factory (dispatch=default): the factory's default arm builds the generic composite (0x140AB6590#L4447-L4451) which evaluates its children in the current scope - no element kind
+root_scope,11226,scope,collection,default,0,,generic-arm,unknown,,0x140AB6590#L4447-L4451,no arm in either factory (dispatch=default): the factory's default arm builds the generic composite (0x140AB6590#L4447-L4451) which evaluates its children in the current scope - no element kind
+random_courtier,11253,scope,collection,effect_switch,1,CRandomScopeTrigger,dedicated-arm,character,body,0x140589EE0#L81,
+random_vassal,11254,scope,collection,effect_switch,1,CRandomScopeTrigger,dedicated-arm,character,body,0x14058AB50#L74,
+any_demesne_title,11301,scope,collection,both,1,CAnyScopeTrigger,dedicated-arm,title,body,0x140AEF8E0#L137,
+any_demesne_province,11302,scope,collection,both,1,CAnyScopeTrigger,dedicated-arm,province,body,0x140AEDA80#L139,
+any_realm_title,11303,scope,collection,trigger_switch,1,CAnyScopeTrigger,dedicated-arm,title,body,0x140AF2AC0#L181,
+any_realm_province,11304,scope,collection,both,1,CAnyScopeTrigger,dedicated-arm,province,body,0x140AEF130#L136,
+any_backed_character,11413,scope,collection,both,1,CAnyScopeTrigger,dedicated-arm,character,body,0x140AF8B90#L127,
+random_province_lord,11460,scope,collection,default,0,,generic-arm,unknown,,0x140AB6590#L4447-L4451,no arm in either factory (dispatch=default): the factory's default arm builds the generic composite (0x140AB6590#L4447-L4451) which evaluates its children in the current scope - no element kind
+any_province_lord,11461,scope,collection,both,1,CAnyScopeTrigger,dedicated-arm,character,body,0x140AE6920#L87,
+any_province_holding,11462,scope,collection,both,1,CAnyScopeTrigger,dedicated-arm,title,body,0x140AE64D0#L80,
+random_province_holding,11463,scope,collection,effect_switch,1,CRandomTitleScopeTrigger,dedicated-arm,title,class,ck2net/gen/census/key-dispatch.csv,
+random_province_character,11464,scope,collection,effect_switch,1,CRandomScopeTrigger,dedicated-arm,character,body,0x140588F60#L95,
+any_province_character,11465,scope,collection,both,1,CAnyScopeTrigger,dedicated-arm,character,body,0x140AE7060#L100,
+random_plot_backer,11467,scope,collection,effect_switch,1,CRandomScopeTrigger,dedicated-arm,character,body,0x14058CA20#L89,
+random_backed_character,11468,scope,collection,effect_switch,1,CRandomScopeTrigger,dedicated-arm,character,body,0x14058CD00#L95,
+any_realm_lord,11491,scope,collection,both,1,CAnyScopeTrigger,dedicated-arm,character,body,0x140AE83F0#L89,
+any_realm_character,11492,scope,collection,both,1,CAnyScopeTrigger,dedicated-arm,character,body,0x140AE88F0#L96,
+any_vassal,11493,scope,collection,both,1,CAnyScopeTrigger,dedicated-arm,character,body,0x140AEA7E0#L76,
+random_realm_lord,11494,scope,collection,effect_switch,1,CRandomScopeTrigger,dedicated-arm,character,body,0x14058DB80#L106,
+random_realm_character,11495,scope,collection,effect_switch,1,CRandomScopeTrigger,dedicated-arm,character,body,0x14058DEB0#L99,
+random_traits,11518,scope,collection,default,0,,generic-arm,unknown,,0x140AB6590#L4447-L4451,no arm in either factory (dispatch=default): the factory's default arm builds the generic composite (0x140AB6590#L4447-L4451) which evaluates its children in the current scope - no element kind
+random_demesne_title,11537,scope,collection,effect_switch,1,CRandomTitleEffect,dedicated-arm,title,class,ck2net/gen/census/key-dispatch.csv,
+any_liege,11553,scope,collection,both,1,CAnyScopeTrigger,dedicated-arm,character,body,0x140AEAC40#L66,
+random_dynasty_member,11558,scope,collection,effect_switch,1,CRandomScopeTrigger,dedicated-arm,character,body,0x14058E420#L88,
+any_attacker,11587,scope,collection,both,1,,dedicated-arm,character,body,0x140AEC590#L58,
+any_defender,11588,scope,collection,both,1,,dedicated-arm,character,body,0x140AEC590#L58,
+any_host_courtier,11592,scope,collection,both,1,CAnyScopeTrigger,dedicated-arm,character,body,0x140AF7840#L92,
+random_host_courtier,11593,scope,collection,effect_switch,1,CRandomScopeTrigger,dedicated-arm,character,body,0x14058A8C0#L75,
+any_pretender_title,11594,scope,collection,trigger_switch,1,CAnyScopeTrigger,dedicated-arm,title,body,0x140AF4720#L132,
+any_heir_title,11595,scope,collection,trigger_switch,1,CAnyScopeTrigger,dedicated-arm,title,body,0x140AF4E90#L132,
+last_leader,11608,scope,collection,default,0,,generic-arm,unknown,,0x140AB6590#L4447-L4451,no arm in either factory (dispatch=default): the factory's default arm builds the generic composite (0x140AB6590#L4447-L4451) which evaluates its children in the current scope - no element kind
+last_objective,11652,scope,collection,default,0,,generic-arm,unknown,,0x140AB6590#L4447-L4451,no arm in either factory (dispatch=default): the factory's default arm builds the generic composite (0x140AB6590#L4447-L4451) which evaluates its children in the current scope - no element kind
+any_war,11666,scope,collection,both,1,CAnyScopeTrigger,dedicated-arm,unknown,,0x140AEBE00#L76,arm writes a war object at +0x88 which no ABI kind reads - refused like section 7.2.1
+any_title,11668,scope,collection,effect_switch,1,CRandomTitleScopeTrigger,dedicated-arm,title,class,ck2net/gen/census/key-dispatch.csv,
+any_title_under,11669,scope,collection,effect_switch,1,,dedicated-arm,title,body,0x140582FD0#L260,
+any_independent_ruler,11675,scope,collection,both,1,CAnyScopeTrigger,dedicated-arm,character,body,0x140AE9560#L86,
+any_current_enemy,11676,scope,collection,both,1,CAnyScopeTrigger,dedicated-arm,character,body,0x140AEA210#L88,
+random_independent_ruler,11677,scope,collection,effect_switch,1,CRandomScopeTrigger,dedicated-arm,character,body,0x1405853D0#L82,
+random_current_enemy,11678,scope,collection,effect_switch,1,CRandomScopeTrigger,dedicated-arm,character,body,0x14058EA30#L68,
+random_realm_province,11743,scope,collection,effect_switch,1,CRandomProvinceScopeTrigger,dedicated-arm,province,class,ck2net/gen/census/key-dispatch.csv,
+any_playable_ruler,11745,scope,collection,both,1,CAnyScopeTrigger,dedicated-arm,character,body,0x140AE9C30#L102,
+random_playable_ruler,11746,scope,collection,effect_switch,1,CRandomScopeTrigger,dedicated-arm,character,body,0x14058E700#L102,
+any_de_jure_vassal,11779,scope,collection,effect_switch,1,CRandomScopeTrigger,dedicated-arm,character,body,0x14057C320#L102,
+any_de_jure_vassal_title,11780,scope,collection,both,1,CAnyScopeTrigger,dedicated-arm,title,body,0x140AF0B20#L199,
+any_direct_de_jure_vassal_title,11781,scope,collection,both,1,CAnyScopeTrigger,dedicated-arm,title,body,0x140AF1A40#L137,
+random_direct_de_jure_vassal_title,11782,scope,collection,effect_switch,1,CRandomTitleScopeTrigger,dedicated-arm,title,class,ck2net/gen/census/key-dispatch.csv,
+last_change,11893,scope,collection,default,0,,generic-arm,unknown,,0x140AB6590#L4447-L4451,no arm in either factory (dispatch=default): the factory's default arm builds the generic composite (0x140AB6590#L4447-L4451) which evaluates its children in the current scope - no element kind
+any_potential_tribal_county,11912,scope,collection,both,1,CAnyScopeTrigger,dedicated-arm,title,body,0x140AF5600#L145,
+random_potential_tribal_county,11913,scope,collection,effect_switch,1,CRandomTitleScopeTrigger,dedicated-arm,title,class,ck2net/gen/census/key-dispatch.csv,
+first_type,11931,scope,collection,default,0,,generic-arm,unknown,,0x140AB6590#L4447-L4451,no arm in either factory (dispatch=default): the factory's default arm builds the generic composite (0x140AB6590#L4447-L4451) which evaluates its children in the current scope - no element kind
+first_amount,11941,scope,collection,default,0,,generic-arm,unknown,,0x140AB6590#L4447-L4451,no arm in either factory (dispatch=default): the factory's default arm builds the generic composite (0x140AB6590#L4447-L4451) which evaluates its children in the current scope - no element kind
+any_claimant,11968,scope,collection,both,1,CAnyScopeTrigger,dedicated-arm,character,body,0x140AE7590#L70,
+from_potential,11973,scope,collection,default,0,,generic-arm,unknown,,0x140AB6590#L4447-L4451,no arm in either factory (dispatch=default): the factory's default arm builds the generic composite (0x140AB6590#L4447-L4451) which evaluates its children in the current scope - no element kind
+last_dlcs,11991,scope,collection,default,0,,generic-arm,unknown,,0x140AB6590#L4447-L4451,no arm in either factory (dispatch=default): the factory's default arm builds the generic composite (0x140AB6590#L4447-L4451) which evaluates its children in the current scope - no element kind
+last_mods,11992,scope,collection,default,0,,generic-arm,unknown,,0x140AB6590#L4447-L4451,no arm in either factory (dispatch=default): the factory's default arm builds the generic composite (0x140AB6590#L4447-L4451) which evaluates its children in the current scope - no element kind
+any_consort,12061,scope,collection,both,1,,dedicated-arm,character,body,0x140B24160#L88,
+random_consort,12062,scope,collection,effect_switch,1,CRandomScopeTrigger,dedicated-arm,character,body,0x14058BCF0#L68,
+any_lover,12302,scope,collection,both,1,,dedicated-arm,character,body,0x140B248F0#L89,
+random_lover,12303,scope,collection,effect_switch,1,CRandomScopeTrigger,dedicated-arm,character,body,0x14058C060#L67,
+last_used_id,12313,scope,collection,default,0,,generic-arm,unknown,,0x140AB6590#L4447-L4451,no arm in either factory (dispatch=default): the factory's default arm builds the generic composite (0x140AB6590#L4447-L4451) which evaluates its children in the current scope - no element kind
+any_allied_character,12382,scope,collection,both,1,CAnyAlliedCharacterTrigger,dedicated-arm,character,class,ck2net/gen/census/key-dispatch.csv,
+random_allied_character,12383,scope,collection,effect_switch,1,CRandomScopeTrigger,dedicated-arm,character,body,0x14058CFE0#L82,
+first_event,12391,scope,collection,default,0,,generic-arm,unknown,,0x140AB6590#L4447-L4451,no arm in either factory (dispatch=default): the factory's default arm builds the generic composite (0x140AB6590#L4447-L4451) which evaluates its children in the current scope - no element kind
+first_intrigue_event,12401,scope,collection,default,0,,generic-arm,unknown,,0x140AB6590#L4447-L4451,no arm in either factory (dispatch=default): the factory's default arm builds the generic composite (0x140AB6590#L4447-L4451) which evaluates its children in the current scope - no element kind
+first_backer_opinions,12402,scope,collection,default,0,,generic-arm,unknown,,0x140AB6590#L4447-L4451,no arm in either factory (dispatch=default): the factory's default arm builds the generic composite (0x140AB6590#L4447-L4451) which evaluates its children in the current scope - no element kind
+prev_chronicle_position,12440,scope,collection,default,0,,generic-arm,unknown,,0x140AB6590#L4447-L4451,no arm in either factory (dispatch=default): the factory's default arm builds the generic composite (0x140AB6590#L4447-L4451) which evaluates its children in the current scope - no element kind
+prev_chapter_position,12441,scope,collection,default,0,,generic-arm,unknown,,0x140AB6590#L4447-L4451,no arm in either factory (dispatch=default): the factory's default arm builds the generic composite (0x140AB6590#L4447-L4451) which evaluates its children in the current scope - no element kind
+prev_entry_position,12442,scope,collection,default,0,,generic-arm,unknown,,0x140AB6590#L4447-L4451,no arm in either factory (dispatch=default): the factory's default arm builds the generic composite (0x140AB6590#L4447-L4451) which evaluates its children in the current scope - no element kind
+any_plotter,12458,scope,collection,both,1,,dedicated-arm,character,body,0x140B48110#L102,
+any_known_plotter,12459,scope,collection,both,1,,dedicated-arm,character,body,0x140B486D0#L99,
+any_unknown_plotter,12460,scope,collection,both,1,,dedicated-arm,character,body,0x140B48B40#L99,
+random_plotter,12461,scope,collection,effect_switch,1,CRandomPlotterScopeTrigger,dedicated-arm,character,body,0x14057DF70#L72,
+random_known_plotter,12462,scope,collection,effect_switch,1,CRandomPlotterScopeTrigger,dedicated-arm,character,body,0x14057E350#L70,
+random_unknown_plotter,12463,scope,collection,effect_switch,1,CRandomPlotterScopeTrigger,dedicated-arm,character,body,0x14057E5E0#L70,
+any_unique_dynasty_vassal,12513,scope,collection,effect_switch,1,CRandomScopeTrigger,dedicated-arm,character,body,0x14058B390#L103,
+any_opinion_modifier_target,12578,scope,collection,both,1,,dedicated-arm,character,body,0x140B25B10#L110,
+random_opinion_modifier_target,12579,scope,collection,effect_switch,1,,dedicated-arm,character,body,0x14058C7B0#L75,
+random_realm_title,12624,scope,collection,effect_switch,1,CRandomTitleEffect,dedicated-arm,title,class,ck2net/gen/census/key-dispatch.csv,
+any_close_relative,12631,scope,collection,both,1,,dedicated-arm,character,body,0x140B23130#L110,
+random_unit,12660,scope,collection,effect_switch,1,CRandomUnitEffect,dedicated-arm,unknown,,0x140590080#L74,arm writes a unit object at +0x98 which no ABI kind reads - refused like section 7.2.1
+any_unit,12661,scope,collection,both,1,CAnyUnitTrigger,dedicated-arm,unknown,,0x140AEEB20#L145,arm writes a unit object at +0x98 which no ABI kind reads - refused like section 7.2.1
+random_army,12662,scope,collection,effect_switch,1,CRandomUnitEffect,dedicated-arm,unknown,,0x140590080#L74,arm writes a unit object at +0x98 which no ABI kind reads - refused like section 7.2.1
+any_army,12663,scope,collection,both,1,CAnyUnitTrigger,dedicated-arm,unknown,,0x140AEEB20#L145,arm writes a unit object at +0x98 which no ABI kind reads - refused like section 7.2.1
+random_fleet,12664,scope,collection,effect_switch,1,CRandomUnitEffect,dedicated-arm,unknown,,0x140590080#L74,arm writes a unit object at +0x98 which no ABI kind reads - refused like section 7.2.1
+any_fleet,12665,scope,collection,both,1,CAnyUnitTrigger,dedicated-arm,unknown,,0x140AEEB20#L145,arm writes a unit object at +0x98 which no ABI kind reads - refused like section 7.2.1
+any_mercenary_band,12672,scope,collection,both,1,,dedicated-arm,title,body,0x140B4A180#L89,
+any_defacto_liege,12698,scope,collection,both,1,CAnyScopeTrigger,dedicated-arm,title,body,0x140AF3E60#L135,
+any_dejure_liege,12699,scope,collection,both,1,CAnyScopeTrigger,dedicated-arm,title,body,0x140AF35A0#L145,
+random_trade_route_province,12733,scope,collection,effect_switch,1,,dedicated-arm,province,body,0x1405D55F0#L42,
+any_trade_route_province,12734,scope,collection,both,1,,dedicated-arm,province,body,0x140B4C4B0#L101,
+any_suzerain,12753,scope,collection,effect_switch,1,,dedicated-arm,character,body,0x1405D6E40#L157,
+any_landed_title,12813,scope,collection,trigger_switch,1,,dedicated-arm,title,body,0x140AE8080#L35,
+random_province,12814,scope,collection,default,0,,generic-arm,unknown,,0x140AB6590#L4447-L4451,no arm in either factory (dispatch=default): the factory's default arm builds the generic composite (0x140AB6590#L4447-L4451) which evaluates its children in the current scope - no element kind
+random_landed_title,12815,scope,collection,default,0,,generic-arm,unknown,,0x140AB6590#L4447-L4451,no arm in either factory (dispatch=default): the factory's default arm builds the generic composite (0x140AB6590#L4447-L4451) which evaluates its children in the current scope - no element kind
+random_fort,12828,scope,collection,effect_switch,1,CRandomExtraHoldingEffect,dedicated-arm,title,class,ck2net/gen/census/key-dispatch.csv,
+any_fort,12829,scope,collection,both,1,CAnySettlementScopeTrigger,dedicated-arm,province,body,0x140AEE310#L168,
+random_color,12865,scope,collection,default,0,,generic-arm,unknown,,0x140AB6590#L4447-L4451,no arm in either factory (dispatch=default): the factory's default arm builds the generic composite (0x140AB6590#L4447-L4451) which evaluates its children in the current scope - no element kind
+first_count_vassals,12879,scope,collection,default,0,,generic-arm,unknown,,0x140AB6590#L4447-L4451,no arm in either factory (dispatch=default): the factory's default arm builds the generic composite (0x140AB6590#L4447-L4451) which evaluates its children in the current scope - no element kind
+any_feud_rival_clan,12891,scope,collection,both,1,CAnyNomadClanTrigger,dedicated-arm,title,body,0x140B4A650#L176,
+any_non_aggression_pact_character,13008,scope,collection,trigger_switch,1,CAnyNonAggressionPactCharacterTrigger,dedicated-arm,character,class,ck2net/gen/census/key-dispatch.csv,
+any_voter,13025,scope,collection,both,1,CAnyScopeTrigger,dedicated-arm,character,body,0x140AF9170#L121,
+random_voter,13026,scope,collection,effect_switch,1,CRandomScopeTrigger,dedicated-arm,character,body,0x14058D560#L75,
+random_non_aggression_pact_character,13039,scope,collection,effect_switch,1,CRandomScopeTrigger,dedicated-arm,character,body,0x14058D2A0#L82,
+first_favor_status,13074,scope,collection,default,0,,generic-arm,unknown,,0x140AB6590#L4447-L4451,no arm in either factory (dispatch=default): the factory's default arm builds the generic composite (0x140AB6590#L4447-L4451) which evaluates its children in the current scope - no element kind
+first_favor_month_start,13076,scope,collection,default,0,,generic-arm,unknown,,0x140AB6590#L4447-L4451,no arm in either factory (dispatch=default): the factory's default arm builds the generic composite (0x140AB6590#L4447-L4451) which evaluates its children in the current scope - no element kind
+any_de_jure_liege_title,13078,scope,collection,trigger_switch,1,CAnyScopeTrigger,dedicated-arm,title,body,0x140AF02D0#L132,
+any_favor_ower,13094,scope,collection,trigger_switch,1,CAnyHoldsFavorTrigger,dedicated-arm,character,body,0x140B51C30#L144,
+random_favor_ower,13095,scope,collection,default,0,,generic-arm,unknown,,0x140AB6590#L4447-L4451,no arm in either factory (dispatch=default): the factory's default arm builds the generic composite (0x140AB6590#L4447-L4451) which evaluates its children in the current scope - no element kind
+any_favor_holder,13096,scope,collection,trigger_switch,1,CAnyHoldsFavorTrigger,dedicated-arm,character,body,0x140B51500#L149,
+random_favor_holder,13097,scope,collection,default,0,,generic-arm,unknown,,0x140AB6590#L4447-L4451,no arm in either factory (dispatch=default): the factory's default arm builds the generic composite (0x140AB6590#L4447-L4451) which evaluates its children in the current scope - no element kind
+from_type,13120,scope,collection,default,0,,generic-arm,unknown,,0x140AB6590#L4447-L4451,no arm in either factory (dispatch=default): the factory's default arm builds the generic composite (0x140AB6590#L4447-L4451) which evaluates its children in the current scope - no element kind
+any_child_even_if_dead,13205,scope,collection,trigger_switch,1,CAnyChildScopeTrigger,dedicated-arm,character,class,ck2net/gen/census/key-dispatch.csv,
+random_child_even_if_dead,13206,scope,collection,default,0,,generic-arm,unknown,,0x140AB6590#L4447-L4451,no arm in either factory (dispatch=default): the factory's default arm builds the generic composite (0x140AB6590#L4447-L4451) which evaluates its children in the current scope - no element kind
+any_dynasty_member_even_if_dead,13207,scope,collection,trigger_switch,1,CAnyDynastyMemberTrigger,dedicated-arm,character,class,ck2net/gen/census/key-dispatch.csv,
+random_dynasty_member_even_if_dead,13208,scope,collection,default,0,,generic-arm,unknown,,0x140AB6590#L4447-L4451,no arm in either factory (dispatch=default): the factory's default arm builds the generic composite (0x140AB6590#L4447-L4451) which evaluates its children in the current scope - no element kind
+any_sibling_even_if_dead,13209,scope,collection,trigger_switch,1,CAnySiblingScopeTrigger,dedicated-arm,character,class,ck2net/gen/census/key-dispatch.csv,
+random_sibling_even_if_dead,13210,scope,collection,default,0,,generic-arm,unknown,,0x140AB6590#L4447-L4451,no arm in either factory (dispatch=default): the factory's default arm builds the generic composite (0x140AB6590#L4447-L4451) which evaluates its children in the current scope - no element kind
+random_spouse_even_if_dead,13211,scope,collection,default,0,,generic-arm,unknown,,0x140AB6590#L4447-L4451,no arm in either factory (dispatch=default): the factory's default arm builds the generic composite (0x140AB6590#L4447-L4451) which evaluates its children in the current scope - no element kind
+any_hospital,13319,scope,collection,trigger_switch,1,CAnySettlementScopeTrigger,dedicated-arm,province,body,0x140AEE310#L168,
+any_courtier_or_vassal,13336,scope,collection,trigger_switch,1,CAnyScopeTrigger,dedicated-arm,character,body,0x140AF6FB0#L87,
+random_courtier_or_vassal,13337,scope,collection,default,0,,generic-arm,unknown,,0x140AB6590#L4447-L4451,no arm in either factory (dispatch=default): the factory's default arm builds the generic composite (0x140AB6590#L4447-L4451) which evaluates its children in the current scope - no element kind
+any_player,13338,scope,collection,trigger_switch,1,CAnyScopeTrigger,dedicated-arm,character,body,0x140AF6310#L129,
+random_player,13339,scope,collection,default,0,,generic-arm,unknown,,0x140AB6590#L4447-L4451,no arm in either factory (dispatch=default): the factory's default arm builds the generic composite (0x140AB6590#L4447-L4451) which evaluates its children in the current scope - no element kind
+random_hospital,13349,scope,collection,default,0,,generic-arm,unknown,,0x140AB6590#L4447-L4451,no arm in either factory (dispatch=default): the factory's default arm builds the generic composite (0x140AB6590#L4447-L4451) which evaluates its children in the current scope - no element kind
+random_close_relative,13412,scope,collection,default,0,,generic-arm,unknown,,0x140AB6590#L4447-L4451,no arm in either factory (dispatch=default): the factory's default arm builds the generic composite (0x140AB6590#L4447-L4451) which evaluates its children in the current scope - no element kind
+any_society_member,13432,scope,collection,trigger_switch,1,,dedicated-arm,character,body,0x140B62390#L167,
+random_society_member,13433,scope,collection,default,0,,generic-arm,unknown,,0x140AB6590#L4447-L4451,no arm in either factory (dispatch=default): the factory's default arm builds the generic composite (0x140AB6590#L4447-L4451) which evaluates its children in the current scope - no element kind
+all_society_members,13434,scope,collection,default,0,,generic-arm,unknown,,0x140AB6590#L4447-L4451,no arm in either factory (dispatch=default): the factory's default arm builds the generic composite (0x140AB6590#L4447-L4451) which evaluates its children in the current scope - no element kind
+any_artifact,13448,scope,collection,trigger_switch,1,,dedicated-arm,unknown,,0x140B5D7E0#L88,arm writes an artifact id at +0x18 which no ABI kind reads - refused like section 7.2.1
+random_artifact,13450,scope,collection,default,0,,generic-arm,unknown,,0x140AB6590#L4447-L4451,no arm in either factory (dispatch=default): the factory's default arm builds the generic composite (0x140AB6590#L4447-L4451) which evaluates its children in the current scope - no element kind
+any_quester_targeting_this,13463,scope,collection,trigger_switch,1,,dedicated-arm,character,body,0x140B60180#L42,
+random_quester_targeting_this,13472,scope,collection,default,0,,generic-arm,unknown,,0x140AB6590#L4447-L4451,no arm in either factory (dispatch=default): the factory's default arm builds the generic composite (0x140AB6590#L4447-L4451) which evaluates its children in the current scope - no element kind
+any_quester,13473,scope,collection,trigger_switch,1,,dedicated-arm,character,body,0x140B607A0#L42,
+random_quester,13474,scope,collection,default,0,,generic-arm,unknown,,0x140AB6590#L4447-L4451,no arm in either factory (dispatch=default): the factory's default arm builds the generic composite (0x140AB6590#L4447-L4451) which evaluates its children in the current scope - no element kind
+any_quest_target_of_this,13475,scope,collection,default,0,,generic-arm,unknown,,0x140AB6590#L4447-L4451,no arm in either factory (dispatch=default): the factory's default arm builds the generic composite (0x140AB6590#L4447-L4451) which evaluates its children in the current scope - no element kind
+random_quest_target_of_this,13476,scope,collection,default,0,,generic-arm,unknown,,0x140AB6590#L4447-L4451,no arm in either factory (dispatch=default): the factory's default arm builds the generic composite (0x140AB6590#L4447-L4451) which evaluates its children in the current scope - no element kind
+any_quest_target,13477,scope,collection,trigger_switch,1,,dedicated-arm,unknown,,0x140B60CD0#L1,not a collection: delegates to 0x140B61060 which fills a vector - no child context
+random_quest_target,13478,scope,collection,default,0,,generic-arm,unknown,,0x140AB6590#L4447-L4451,no arm in either factory (dispatch=default): the factory's default arm builds the generic composite (0x140AB6590#L4447-L4451) which evaluates its children in the current scope - no element kind
+any_controlled_unit,13576,scope,collection,trigger_switch,1,,dedicated-arm,unknown,,0x140B66050#L105,arm writes a unit object at +0x98 which no ABI kind reads - refused like section 7.2.1
+random_controlled_unit,13577,scope,collection,default,0,,generic-arm,unknown,,0x140AB6590#L4447-L4451,no arm in either factory (dispatch=default): the factory's default arm builds the generic composite (0x140AB6590#L4447-L4451) which evaluates its children in the current scope - no element kind
+prev_status,13703,scope,collection,trigger_switch,1,CPrevOffmapStatusTrigger,dedicated-arm,unknown,,0x140B6ADB0#L1,not a collection: compares the offmap status object - no child context
+prev_policy,13705,scope,collection,trigger_switch,1,CPrevOffmapPolicyTrigger,dedicated-arm,unknown,,0x140B6B6F0#L1,not a collection: compares the offmap policy object - no child context
+prev_policy_flag,13712,scope,collection,trigger_switch,1,CPrevOffmapPolicyFlagTrigger,dedicated-arm,unknown,,0x140B6C850#L1,not a collection: compares an offmap policy flag - no child context
+prev_status_flag,13714,scope,collection,trigger_switch,1,CPrevOffmapStatusFlagTrigger,dedicated-arm,unknown,,0x140B6BFD0#L1,not a collection: compares an offmap status flag - no child context
+prev_holder,13726,scope,collection,default,0,,generic-arm,unknown,,0x140AB6590#L4447-L4451,no arm in either factory (dispatch=default): the factory's default arm builds the generic composite (0x140AB6590#L4447-L4451) which evaluates its children in the current scope - no element kind
+all_including_me,13758,scope,collection,default,0,,generic-arm,unknown,,0x140AB6590#L4447-L4451,no arm in either factory (dispatch=default): the factory's default arm builds the generic composite (0x140AB6590#L4447-L4451) which evaluates its children in the current scope - no element kind
+any_neighbor_independent_ruler,13819,scope,collection,trigger_switch,1,,dedicated-arm,character,body,0x140AE7970#L44,
+random_neighbor_independent_ruler,13820,scope,collection,default,0,,generic-arm,unknown,,0x140AB6590#L4447-L4451,no arm in either factory (dispatch=default): the factory's default arm builds the generic composite (0x140AB6590#L4447-L4451) which evaluates its children in the current scope - no element kind
+any_pupil,13883,scope,collection,trigger_switch,1,,dedicated-arm,character,body,0x140B22040#L111,
+random_pupil,13884,scope,collection,effect_switch,1,,dedicated-arm,unknown,,0x140580FA0#L1,not a collection: delegates to 0x1404281C0 which fills a vector - no child context
+any_tributary,13895,scope,collection,trigger_switch,1,,dedicated-arm,character,body,0x140AE7970#L44,
+random_tributary,13896,scope,collection,default,0,,generic-arm,unknown,,0x140AB6590#L4447-L4451,no arm in either factory (dispatch=default): the factory's default arm builds the generic composite (0x140AB6590#L4447-L4451) which evaluates its children in the current scope - no element kind
+any_connected_province,13923,scope,collection,trigger_switch,1,,dedicated-arm,province,body,0x140B72A20#L40,
+random_connected_province,13924,scope,collection,default,0,,generic-arm,unknown,,0x140AB6590#L4447-L4451,no arm in either factory (dispatch=default): the factory's default arm builds the generic composite (0x140AB6590#L4447-L4451) which evaluates its children in the current scope - no element kind
+any_disconnected_province,13925,scope,collection,trigger_switch,1,,dedicated-arm,province,body,0x140B72A20#L40,
+random_disconnected_province,13926,scope,collection,default,0,,generic-arm,unknown,,0x140AB6590#L4447-L4451,no arm in either factory (dispatch=default): the factory's default arm builds the generic composite (0x140AB6590#L4447-L4451) which evaluates its children in the current scope - no element kind
+first_alternate_start,13938,scope,collection,default,0,,generic-arm,unknown,,0x140AB6590#L4447-L4451,no arm in either factory (dispatch=default): the factory's default arm builds the generic composite (0x140AB6590#L4447-L4451) which evaluates its children in the current scope - no element kind
+all_descendants,13942,scope,collection,default,0,,generic-arm,unknown,,0x140AB6590#L4447-L4451,no arm in either factory (dispatch=default): the factory's default arm builds the generic composite (0x140AB6590#L4447-L4451) which evaluates its children in the current scope - no element kind
+any_bloodline,13956,scope,collection,trigger_switch,1,,dedicated-arm,bloodline,body,0x140B76870#L124,
+random_bloodline,13957,scope,collection,default,0,,generic-arm,unknown,,0x140AB6590#L4447-L4451,no arm in either factory (dispatch=default): the factory's default arm builds the generic composite (0x140AB6590#L4447-L4451) which evaluates its children in the current scope - no element kind
+any_bloodline_member,13958,scope,collection,trigger_switch,1,,dedicated-arm,character,body,0x140B75660#L120,
+random_bloodline_member,13959,scope,collection,default,0,,generic-arm,unknown,,0x140AB6590#L4447-L4451,no arm in either factory (dispatch=default): the factory's default arm builds the generic composite (0x140AB6590#L4447-L4451) which evaluates its children in the current scope - no element kind
+any_kill_list_character,13991,scope,collection,trigger_switch,1,,dedicated-arm,character,body,0x140B20940#L114,
+random_kill_list_character,13992,scope,collection,default,0,,generic-arm,unknown,,0x140AB6590#L4447-L4451,no arm in either factory (dispatch=default): the factory's default arm builds the generic composite (0x140AB6590#L4447-L4451) which evaluates its children in the current scope - no element kind
+any_bloodline_member_including_dead,13995,scope,collection,trigger_switch,1,,dedicated-arm,character,body,0x140B75660#L120,
+random_bloodline_member_including_dead,13996,scope,collection,default,0,,generic-arm,unknown,,0x140AB6590#L4447-L4451,no arm in either factory (dispatch=default): the factory's default arm builds the generic composite (0x140AB6590#L4447-L4451) which evaluates its children in the current scope - no element kind
+any_owned_bloodline,13997,scope,collection,trigger_switch,1,CAnyBloodlineTrigger,dedicated-arm,bloodline,body,0x140B75F90#L121,
+random_owned_bloodline,13998,scope,collection,default,0,,generic-arm,unknown,,0x140AB6590#L4447-L4451,no arm in either factory (dispatch=default): the factory's default arm builds the generic composite (0x140AB6590#L4447-L4451) which evaluates its children in the current scope - no element kind
+first_succession_favor_month_start,14118,scope,collection,default,0,,generic-arm,unknown,,0x140AB6590#L4447-L4451,no arm in either factory (dispatch=default): the factory's default arm builds the generic composite (0x140AB6590#L4447-L4451) which evaluates its children in the current scope - no element kind
+random_default,14158,scope,collection,default,0,,generic-arm,unknown,,0x140AB6590#L4447-L4451,no arm in either factory (dispatch=default): the factory's default arm builds the generic composite (0x140AB6590#L4447-L4451) which evaluates its children in the current scope - no element kind
+any_artifact_owner,14181,scope,collection,both,1,CAnyCharacterScopeTrigger,dedicated-arm,character,class,ck2net/gen/census/key-dispatch.csv,
+random_artifact_owner,14182,scope,collection,effect_switch,1,CRandomScopeTrigger,dedicated-arm,character,body,0x14060FC70#L85,
+any_religion_distance,14207,scope,collection,trigger_switch,1,,dedicated-arm,unknown,,0x140AD1260#L1,not a collection: compares religion distances - no child context
+any_unit_leader,14227,scope,collection,both,1,CAnyCharacterScopeTrigger,dedicated-arm,character,class,ck2net/gen/census/key-dispatch.csv,
+random_unit_leader,14228,scope,collection,effect_switch,1,CRandomScopeTrigger,dedicated-arm,character,body,0x140611210#L199,
+any_crusade_participant,14232,scope,collection,both,1,,dedicated-arm,character,body,0x140AE7970#L44,
+random_crusade_participant,14233,scope,collection,effect_switch,1,,dedicated-arm,character,body,0x140450E30#L30,
+last_changer,14240,scope,collection,default,0,,generic-arm,unknown,,0x140AB6590#L4447-L4451,no arm in either factory (dispatch=default): the factory's default arm builds the generic composite (0x140AB6590#L4447-L4451) which evaluates its children in the current scope - no element kind
+any_crusade_defender,14265,scope,collection,both,1,,dedicated-arm,character,body,0x140AE7970#L44,
+random_crusade_defender,14266,scope,collection,effect_switch,1,,dedicated-arm,unknown,,0x140613990#L1,not a collection: collects into a vector (0x1400ce6e0) - no child context
+any_eldership_title,14310,scope,collection,trigger_switch,1,,dedicated-arm,title,body,0x140B8A4B0#L95,
+random_eldership_title,14311,scope,collection,default,0,,generic-arm,unknown,,0x140AB6590#L4447-L4451,no arm in either factory (dispatch=default): the factory's default arm builds the generic composite (0x140AB6590#L4447-L4451) which evaluates its children in the current scope - no element kind
+any_elector_character,14312,scope,collection,trigger_switch,1,,dedicated-arm,character,body,0x140B8A9B0#L87,
+random_elector_character,14313,scope,collection,default,0,,generic-arm,unknown,,0x140AB6590#L4447-L4451,no arm in either factory (dispatch=default): the factory's default arm builds the generic composite (0x140AB6590#L4447-L4451) which evaluates its children in the current scope - no element kind
+any_pretender,14314,scope,collection,trigger_switch,1,,dedicated-arm,character,body,0x140B8AED0#L91,
+random_pretender,14315,scope,collection,default,0,,generic-arm,unknown,,0x140AB6590#L4447-L4451,no arm in either factory (dispatch=default): the factory's default arm builds the generic composite (0x140AB6590#L4447-L4451) which evaluates its children in the current scope - no element kind
+last_event_shown,14353,scope,collection,unknown,?,,unknown,unknown,,ck2net/gen/census/key-dispatch.csv,outside every factory table range (dispatch=unknown): no arm
+first_event_upcoming,14361,scope,collection,unknown,?,,unknown,unknown,,ck2net/gen/census/key-dispatch.csv,outside every factory table range (dispatch=unknown): no arm
+first_event_active,14362,scope,collection,unknown,?,,unknown,unknown,,ck2net/gen/census/key-dispatch.csv,outside every factory table range (dispatch=unknown): no arm
+any_wonder,14412,scope,collection,trigger_switch,1,,dedicated-arm,unknown,,0x140B76FF0#L124,arm writes a wonder id at +0x3c which no ABI kind reads - refused like section 7.2.1
+any_owned_wonder,14413,scope,collection,default,0,,generic-arm,unknown,,0x140AB6590#L4447-L4451,no arm in either factory (dispatch=default): the factory's default arm builds the generic composite (0x140AB6590#L4447-L4451) which evaluates its children in the current scope - no element kind
+any_realm_wonder,14414,scope,collection,trigger_switch,1,CAnyOwnedWonderTrigger,dedicated-arm,unknown,,0x140B77A40#L135,arm writes a wonder id at +0x3c which no ABI kind reads - refused like section 7.2.1
+any_wonder_owner,14416,scope,collection,trigger_switch,1,,dedicated-arm,character,body,0x140AE7970#L44,
+any_previous_wonder_owner,14417,scope,collection,trigger_switch,1,,dedicated-arm,character,body,0x140AE7970#L44,
+any_wonder_upgrade,14420,scope,collection,trigger_switch,1,,dedicated-arm,unknown,,0x140B77F20#L133,arm writes an id at +0x40 which no ABI kind reads - refused like section 7.2.1
+any_owned_wonder_upgrade,14421,scope,collection,default,0,,generic-arm,unknown,,0x140AB6590#L4447-L4451,no arm in either factory (dispatch=default): the factory's default arm builds the generic composite (0x140AB6590#L4447-L4451) which evaluates its children in the current scope - no element kind
+any_realm_wonder_upgrade,14422,scope,collection,trigger_switch,1,CAnyRealmWonderUpgradeTrigger,dedicated-arm,unknown,,0x140B78A30#L148,arm writes an id at +0x40 which no ABI kind reads - refused like section 7.2.1
+random_wonder,14436,scope,collection,default,0,,generic-arm,unknown,,0x140AB6590#L4447-L4451,no arm in either factory (dispatch=default): the factory's default arm builds the generic composite (0x140AB6590#L4447-L4451) which evaluates its children in the current scope - no element kind
+random_owned_wonder,14437,scope,collection,default,0,,generic-arm,unknown,,0x140AB6590#L4447-L4451,no arm in either factory (dispatch=default): the factory's default arm builds the generic composite (0x140AB6590#L4447-L4451) which evaluates its children in the current scope - no element kind
+random_realm_wonder,14438,scope,collection,default,0,,generic-arm,unknown,,0x140AB6590#L4447-L4451,no arm in either factory (dispatch=default): the factory's default arm builds the generic composite (0x140AB6590#L4447-L4451) which evaluates its children in the current scope - no element kind
+random_wonder_owner,14439,scope,collection,default,0,,generic-arm,unknown,,0x140AB6590#L4447-L4451,no arm in either factory (dispatch=default): the factory's default arm builds the generic composite (0x140AB6590#L4447-L4451) which evaluates its children in the current scope - no element kind
+random_previous_wonder_owner,14440,scope,collection,default,0,,generic-arm,unknown,,0x140AB6590#L4447-L4451,no arm in either factory (dispatch=default): the factory's default arm builds the generic composite (0x140AB6590#L4447-L4451) which evaluates its children in the current scope - no element kind
+random_wonder_upgrade,14441,scope,collection,default,0,,generic-arm,unknown,,0x140AB6590#L4447-L4451,no arm in either factory (dispatch=default): the factory's default arm builds the generic composite (0x140AB6590#L4447-L4451) which evaluates its children in the current scope - no element kind
+random_owned_wonder_upgrade,14442,scope,collection,default,0,,generic-arm,unknown,,0x140AB6590#L4447-L4451,no arm in either factory (dispatch=default): the factory's default arm builds the generic composite (0x140AB6590#L4447-L4451) which evaluates its children in the current scope - no element kind
+random_realm_wonder_upgrade,14443,scope,collection,default,0,,generic-arm,unknown,,0x140AB6590#L4447-L4451,no arm in either factory (dispatch=default): the factory's default arm builds the generic composite (0x140AB6590#L4447-L4451) which evaluates its children in the current scope - no element kind
+any_upgrade_on_wonder,14452,scope,collection,trigger_switch,1,CAnyUpgradeOnWonderTrigger,dedicated-arm,unknown,,0x140B78F90#L134,arm writes an id at +0x40 which no ABI kind reads - refused like section 7.2.1
+random_upgrade_on_wonder,14453,scope,collection,default,0,,generic-arm,unknown,,0x140AB6590#L4447-L4451,no arm in either factory (dispatch=default): the factory's default arm builds the generic composite (0x140AB6590#L4447-L4451) which evaluates its children in the current scope - no element kind
+any_demesne_wonder_upgrade,14505,scope,collection,trigger_switch,1,CAnyOwnedWonderUpgradeTrigger,dedicated-arm,unknown,,0x140B784C0#L159,arm writes an id at +0x40 which no ABI kind reads - refused like section 7.2.1
+random_demesne_wonder_upgrade,14506,scope,collection,default,0,,generic-arm,unknown,,0x140AB6590#L4447-L4451,no arm in either factory (dispatch=default): the factory's default arm builds the generic composite (0x140AB6590#L4447-L4451) which evaluates its children in the current scope - no element kind
+any_demesne_wonder,14507,scope,collection,trigger_switch,1,CAnyOwnedWonderTrigger,dedicated-arm,unknown,,0x140B77540#L138,arm writes a wonder id at +0x3c which no ABI kind reads - refused like section 7.2.1
+random_demesne_wonder,14508,scope,collection,default,0,,generic-arm,unknown,,0x140AB6590#L4447-L4451,no arm in either factory (dispatch=default): the factory's default arm builds the generic composite (0x140AB6590#L4447-L4451) which evaluates its children in the current scope - no element kind

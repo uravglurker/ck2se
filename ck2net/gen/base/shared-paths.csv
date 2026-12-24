@@ -1,0 +1,54 @@
+entity,path,script,verdict,alias,fix_path,fix_cs_type,exemption,note
+character,@0x1ca:u16,age,alias,canonical,,,,Age is the direct u16 read at +0x1ca (0x140B1C040#L16): the canonical name for the age field. Body: 0x140B1C040#L16.
+character,@0x1ca:u16,age_diff,alias,synonym:Age,,,,"reads two characters' +0x1ca and compares the difference (0x140AFAEE0#L21): the same age field, one name. Body: 0x140AFAEE0#L21."
+character,@0x1ca:u16,is_adult,alias,synonym:Age,,,,"reads +0x1ca and compares it to the adult threshold (0x140B1C1F0#L44): the same age field, a predicate over it. Body: 0x140B1C1F0#L44."
+character,@0x1ca:u16,is_marriage_adult,alias,synonym:Age,,,,"reads +0x1ca and compares it to the marriage-adult threshold (0x140B1C3F0#L45): the same age field, a predicate over it. Body: 0x140B1C3F0#L45."
+character,@0x28*@0x128:i64,ambition_succeeds,error,,,,command,the load is the plot/ambition object pointer at record+0x128; the effect calls FUN_1401beea0 on it and reads no scalar (0x1405A4200#L49). Body: 0x1405A4200#L49.
+character,@0x28*@0x128:i64,plot_succeeds,error,,,,command,the load is the same object pointer; the effect calls FUN_1401bf5e0 on it (0x1405A40F0#L49). Body: 0x1405A40F0#L49.
+character,@0x28*@0x128:i64,plot_power,error,,,,predicate,the load is the object pointer; the value comes from FUN_140373bb0(pointer) (0x140B0F070#L25). Body: 0x140B0F070#L25.
+character,@0x28:i64,among_most_powerful_vassals,error,,,,predicate,the load is the character's record pointer; the answer is FUN_140421a30() gated by record+0xd6d bit0 (0x140B528F0#L13). Body: 0x140B528F0#L13.
+character,@0x28:i64,clr_character_flag,error,,,,command,the load is the record pointer; the effect calls FUN_140700e70(record+0x70) (0x140569D50#L52). Body: 0x140569D50#L52.
+character,@0x28:i64,free_court_slots,error,,,,predicate,the loads are record pointer and record+0xb0; the answer is a difference of two calls on the court object (0x140B8CB20#L27). Body: 0x140B8CB20#L27.
+character,@0x28:i64,has_full_court,error,,,,predicate,the same record and court objects; the answer compares two calls (0x140B8C5E0#L26). Body: 0x140B8C5E0#L26.
+character,@0x28:i64,is_capital,error,,@0x28*@0xb0*@0xf4:u16,ushort,,the uVar2==0 branch loads record+0xb0 then +0xf4 (the capital province id); record+0x28 alone is only the prefix (0x140ADC180#L27). Body: 0x140ADC180#L27.
+character,@0x28:i64,is_fort_decision_potential,error,,,,predicate,the load is the record pointer; the answer is a decision-system call gated by record+0xd6f bit3 (0x140B44BF0#L156). Body: 0x140B44BF0#L156.
+character,@0x28:i64,is_hospital_decision_potential,error,,,,predicate,same record pointer and decision-system call (0x140B44BF0#L156). Body: 0x140B44BF0#L156.
+character,@0x28:i64,is_settlement_decision_potential,error,,,,predicate,same record pointer and decision-system call (0x140B43AE0#L148). Body: 0x140B43AE0#L148.
+character,@0x28:i64,is_title_decision_potential,error,,,,predicate,same record pointer and decision-system call (0x140B42BB0#L148). Body: 0x140B42BB0#L148.
+character,@0x28:i64,is_trade_post_decision_potential,error,,,,predicate,same record pointer and decision-system call (0x140B44BF0#L156). Body: 0x140B44BF0#L156.
+character,@0x28:i64,num_of_courtiers,error,,,,predicate,the loads are record pointer and record+0xb0; the count is FUN_140494b00(court object) (0x140B8C860#L26). Body: 0x140B8C860#L26.
+character,@0x28:i64,set_character_flag,error,,,,command,the load is the record pointer; the effect calls FUN_140700d00(record+0x70) (0x140569C10#L52). Body: 0x140569C10#L52.
+character,@0x28*@0x20c:i32,cancel_pregnancy,error,,,,command,the i32 at record+0x20c is only the effect's guard; the effect mutates through engine calls (0x14060C330#L66). Body: 0x14060C330#L66.
+character,@0x28*@0x20c:i32,is_pregnant,keep,,,,,reads the i32 at record+0x20c and tests it (0x140AD6630#L54): the field is the observation. Body: 0x140AD6630#L54.
+character,@0xc0:i64,clr_dynasty_flag,error,,,,command,the load is the dynasty pointer at character+0xc0; the effect calls FUN_140700e70(dynasty+0x140) (0x140569FB0#L49). Body: 0x140569FB0#L49.
+character,@0xc0:i64,dynastic_prestige,error,,,,predicate,the load is the dynasty pointer; the value comes from FUN_14051fc00(pointer) (0x140B0FAC0#L17). Body: 0x140B0FAC0#L17.
+character,@0xc0:i64,dynasty,alias,canonical,,,,CDynastyTrigger compares character+0xc0 with the resolved dynasty argument (0x140B0DD80#L40); the save writes this node as dnt (save-member-map#L289). Body: 0x140B0DD80#L40.
+character,@0xc0:i64,family,alias,synonym:Dynasty,,,,"the same CDynastyTrigger body and the same +0xc0 compare (0x140B0DD80#L40): one field, a second name. Body: 0x140B0DD80#L40."
+character,@0xc0:i64,set_dynasty_flag,error,,,,command,the load is the dynasty pointer; the effect calls FUN_140700d00(dynasty+0x140) (0x140569E90#L49). Body: 0x140569E90#L49.
+character,@0x28*@0xd6c:u8,diplomatic_immunity,mask,mask,@0x28*@0xd6c:u8&0x10,bool,,reads record+0xd6c bit4 (0x140AD1B30#L45). Body: 0x140AD1B30#L45.
+character,@0x28*@0xd6c:u8,is_dying,mask,mask,@0x28*@0xd6c:u8&0x1,bool,,reads record+0xd6c bit0 (0x140AD5CC0#L47). Body: 0x140AD5CC0#L47.
+character,@0x28*@0xd6c:u8,is_playable,mask,mask,@0x28*@0xd6c:u8&0x80,bool,,reads record+0xd6c bit7 (0x140B1CF60#L51). Body: 0x140B1CF60#L51.
+character,@0x28*@0xd6c:u8,was_conceived_a_bastard,mask,mask,@0x28*@0xd6c:u8&0x8,bool,,reads record+0xd6c bit3 (0x140AD6890#L57). Body: 0x140AD6890#L57.
+character,@0x52:u8,has_embargo,error,,,,predicate,"the +0x52 read is on the object FUN_14025c5b0 returned, not on the character; the path names the wrong object (0x140AE2520#L51). Body: 0x140AE2520#L51."
+character,@0x52:u8,reverse_has_embargo,error,,,,predicate,the same body and the same call-result +0x52 read; the key only swaps the two characters (0x140AE2520#L51). Body: 0x140AE2520#L51.
+character,@0x1d0:i8,immortal,alias,synonym:ImmortalAge,,,,reads character+0x1d0 as a nonzero test (0x140B5A540#L42); the save writes the same byte as immortal (save-member-map#L368). Body: 0x140B5A540#L42.
+character,@0x1d0:i8,immortal_age,alias,canonical,,,,reads the i8 at character+0x1d0 as the age value (0x140B84230#L53): the canonical name for the byte. Body: 0x140B84230#L53.
+character,@0x28*@0xa94:u32,is_in_society,keep,,,,,reads the society id at record+0xa94 and tests it against -1 (0x140B5B040#L45): the field is the observation. Body: 0x140B5B040#L45.
+character,@0x28*@0xa94:u32,is_society_grandmaster,error,,,,predicate,the id is looked up in the society table; the answer is a field of the looked-up object (0x140B64AD0#L72). Body: 0x140B64AD0#L72.
+character,@0x28*@0xa94:u32,society_is_criminal,error,,,,predicate,the id is looked up; the answer is the object's +0x3dd byte (0x140B67A00#L45). Body: 0x140B67A00#L45.
+character,@0x28*@0xa94:u32,society_is_devil_worshiper,error,,,,predicate,the id is looked up; the answer is the object's +0x3de byte (0x140B67690#L45). Body: 0x140B67690#L45.
+character,@0x28*@0xa94:u32,society_member_of,error,,,,predicate,the id is looked up; the answer compares the looked-up object pointer (0x140B5B2A0#L41). Body: 0x140B5B2A0#L41.
+character,@0x28*@0xd6d:u8,is_incapable,mask,mask,@0x28*@0xd6d:u8&0x4,bool,,reads record+0xd6d bit2 (0x140B5A720#L43). Body: 0x140B5A720#L43.
+character,@0x28*@0xd6d:u8,is_pilgrim,mask,mask,@0x28*@0xd6d:u8&0x8,bool,,reads record+0xd6d bit3 (0x140B5A920#L43). Body: 0x140B5A920#L43.
+character,@0xb8:i32,is_older_than,alias,synonym:YearOfBirth,,,,"reads the birth day count at character+0xb8 for both characters (0x140B1BDA0#L19): the same field, a comparison over it. Body: 0x140B1BDA0#L19."
+character,@0xb8:i32%year,year_of_birth,alias,canonical,,,,reads the packed date at character+0xb8 and answers its year through the engine's unpack (FUN_1400b27c0; 0x140B6A670#L17): the canonical name for the date's year. Body: 0x140B6A670#L17.
+character,@0x28*@0x1f4:i64,monthly_income,open,open:income-x12,,,,reads the yearly income field at record+0x1f4 with a x12 operand (0x140B05E60#L83); Body: 0x140B05E60#L83.
+character,@0x28*@0x1f4:i64,yearly_income,open,open:income-x12,,,,reads the same field without the x12 (0x140B06250#L83); Body: 0x140B06250#L83.
+character,@0x28*@0xb0*@0x8:i64,num_of_forts,error,,,,predicate,the load is the holdings vector begin; the count is (end-begin)>>2 of the fort vector at container+0xf0 (0x140AFD9A0#L62). Body: 0x140AFD9A0#L62.
+character,@0x28*@0xb0*@0x8:i64,num_of_hospitals,error,,,,predicate,the load is the holdings vector begin; the count is the hospital vector at container+0x120 (0x140AFD9A0#L62). Body: 0x140AFD9A0#L62.
+character,@0x28*@0xb0*@0x8:i64,num_of_trade_posts,error,,,,predicate,the load is the holdings vector begin; the count is the trade-post vector at container+0x150 (0x140AFD9A0#L62). Body: 0x140AFD9A0#L62.
+character,@0x28*@0xb0*@0x8:i64,risks_minor_clan_rising,error,,,,predicate,the load is the court object; the answer is FUN_1404a4770(pointer) (0x140AE0EA0#L49). Body: 0x140AE0EA0#L49.
+character,@0x1b0:i64,race,keep,,,,,reads the graphical-culture pointer at character+0x1b0 and compares it with the resolved race argument (0x140ADE470#L49): the field is the observation. Body: 0x140ADE470#L49.
+character,@0x1b0:i64,set_graphical_culture,error,,,,command,the effect writes a pointer to character+0x1b0 and reads nothing; the raw getter was the store operand (0x1405D0360#L54). Body: 0x1405D0360#L54.
+character,@0x28*@0x1b4:i64,treasury,alias,synonym:WealthQ15,,,,reads the int64 Q15 at record+0x1b4; the save writes one key (wealth) for both names (save-member-map#L617). Body: 0x140B132B0#L26.
+character,@0x28*@0x1b4:i64,wealth,alias,canonical,,,,reads the int64 Q15 at record+0x1b4 (0x140B132B0#L26): the canonical name for the treasury field and the raw units behind the double Character.Wealth property (the hand member). Body: 0x140B132B0#L26.

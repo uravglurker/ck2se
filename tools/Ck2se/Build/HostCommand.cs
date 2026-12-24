@@ -1,0 +1,356 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text;
+
+namespace Ck2se.Build;
+
+public sealed partial class BuildContext
+{
+    private sealed record HostFixture(string Name, string Project, string Assembly, string[] Extra, bool NoDeps);
+
+    private HostFixture[] HostFixtures()
+    {
+        return new[]
+        {
+            new HostFixture("good", PathOf("ck2net", "Host", "test-mods", "Good", "Good.csproj"), "Good", Array.Empty<string>(), false),
+            new HostFixture("bad", PathOf("ck2net", "Host", "test-mods", "Bad", "Bad.csproj"), "Bad", Array.Empty<string>(), false),
+            new HostFixture("native", PathOf("ck2net", "Host", "test-mods", "Native", "Native.csproj"), "Native", new[] { "StandinWrapper.dll" }, false),
+            new HostFixture("native-dup", PathOf("ck2net", "Host", "test-mods", "NativeDup", "NativeDup.csproj"), "NativeDup", new[] { "StandinWrapper.dll" }, true),
+            new HostFixture("preserved", PathOf("ck2net", "Host", "test-mods", "Preserved", "Preserved.csproj"), "Preserved", Array.Empty<string>(), false),
+            new HostFixture("roundtrip", PathOf("ck2net", "Host", "test-mods", "RoundTrip", "RoundTrip.csproj"), "RoundTrip", Array.Empty<string>(), false),
+            new HostFixture("http", PathOf("ck2net", "Host", "test-mods", "Http", "Http.csproj"), "Http", Array.Empty<string>(), false),
+            new HostFixture("httpdup", PathOf("ck2net", "Host", "test-mods", "HttpDup", "HttpDup.csproj"), "HttpDup", Array.Empty<string>(), false),
+            new HostFixture("hearthlight", PathOf("samples", "Hearthlight", "Hearthlight.csproj"), "Hearthlight", Array.Empty<string>(), false),
+        };
+    }
+
+    private static void WriteAsciiFile(string path, string content)
+    {
+        string? parent = Path.GetDirectoryName(path);
+        if (!string.IsNullOrEmpty(parent))
+        {
+            Directory.CreateDirectory(parent);
+        }
+
+        File.WriteAllText(path, content, Encoding.ASCII);
+    }
+
+    private static void CopyFileChecked(string source, string destination, string missingMessage)
+    {
+        if (!File.Exists(source))
+        {
+            throw new BuildException(missingMessage);
+        }
+
+        string? parent = Path.GetDirectoryName(destination);
+        if (!string.IsNullOrEmpty(parent))
+        {
+            Directory.CreateDirectory(parent);
+        }
+
+        File.Copy(source, destination, true);
+    }
+
+    private void CopyHostFixture(HostFixture fixture, string modsDir)
+    {
+        string source = Path.Combine(Path.GetDirectoryName(fixture.Project) ?? "", "bin", "Release", "net10.0");
+        string target = Path.Combine(modsDir, fixture.Name);
+        if (!Directory.Exists(source))
+        {
+            throw new BuildException($"mod output not found at '{source}'.");
+        }
+
+        if (Directory.Exists(target))
+        {
+            Directory.Delete(target, true);
+        }
+
+        Directory.CreateDirectory(target);
+        foreach (string suffix in new[] { ".dll", ".pdb", ".deps.json", ".runtimeconfig.json" })
+        {
+            if (fixture.NoDeps && suffix == ".deps.json")
+            {
+                continue;
+            }
+
+            string file = fixture.Assembly + suffix;
+            string path = Path.Combine(source, file);
+            CopyFileChecked(path, Path.Combine(target, file), $"expected mod file '{path}' is missing.");
+        }
+
+        foreach (string file in fixture.Extra)
+        {
+            string path = Path.Combine(source, file);
+            CopyFileChecked(path, Path.Combine(target, file), $"expected dependency '{path}' is missing.");
+        }
+
+        if (File.Exists(Path.Combine(target, "Ck2Net.Api.dll")))
+        {
+            throw new BuildException($"fixture '{fixture.Name}' ships Ck2Net.Api.dll; the host provides it.");
+        }
+    }
+
+    private void CopyGoodHostFixture(string modsDir, string target, string[] extra)
+    {
+        string good = Path.Combine(modsDir, "good");
+        if (Directory.Exists(target))
+        {
+            Directory.Delete(target, true);
+        }
+
+        Directory.CreateDirectory(target);
+        foreach (string pattern in new[] { "*.dll", "*.deps.json", "*.runtimeconfig.json" })
+        {
+            foreach (string file in Directory.GetFiles(good, pattern, SearchOption.TopDirectoryOnly))
+            {
+                File.Copy(file, Path.Combine(target, Path.GetFileName(file)), true);
+            }
+        }
+
+        foreach (string file in extra)
+        {
+            File.Copy(file, Path.Combine(target, Path.GetFileName(file)), true);
+        }
+    }
+
+    private void AssertManagedPayload(string managedDir)
+    {
+        foreach (string name in new[] { "CK2NET.Host.dll", "CK2NET.Host.deps.json", "CK2NET.Host.runtimeconfig.json", "Ck2Net.Api.dll" })
+        {
+            string path = Path.Combine(managedDir, name);
+            if (!File.Exists(path))
+            {
+                throw new BuildException($"managed payload incomplete: '{path}' is missing.");
+            }
+        }
+
+        string runtimeConfig = Path.Combine(managedDir, "CK2NET.Host.runtimeconfig.json");
+        if (File.ReadAllText(runtimeConfig).IndexOf("Microsoft.AspNetCore.App", StringComparison.Ordinal) < 0)
+        {
+            throw new BuildException($"managed runtimeconfig does not name Microsoft.AspNetCore.App: {runtimeConfig}");
+        }
+    }
+
+    private void HostBuild(bool clean, bool run)
+    {
+        string buildDir = PathOf("build", "bin", Config, "ck2net");
+        string managedDir = Path.Combine(buildDir, "managed");
+        string fixturesDir = PathOf("build", "ck2net-fixtures");
+        string modsDir = Path.Combine(fixturesDir, "mods");
+        WriteLine($"[ck2net] dotnet:  {Toolchain.DotnetExe}");
+        WriteLine($"[ck2net] nethost: {Toolchain.HostPackNativeDir}");
+
+        if (clean)
+        {
+            if (!DryRun)
+            {
+                RemoveTree(PathOf("build"));
+            }
+
+            InvokeCMakeConfigure();
+            InvokeTool(
+                $"native build: cmake --build --preset {Preset}",
+                Toolchain.CMakeExe,
+                new[] { "--build", "--preset", Preset });
+            if (!DryRun)
+            {
+                RemoveTree(buildDir);
+            }
+        }
+
+        if (!DryRun)
+        {
+            Directory.CreateDirectory(buildDir);
+            Directory.CreateDirectory(managedDir);
+        }
+
+        // Fixture and sample projects resolve Ck2Net.Api through CK2SE_DIR; point it at the
+        // folder this build writes so a standalone run works on a clean checkout.
+        Environment.SetEnvironmentVariable("CK2SE_DIR", managedDir);
+
+        WriteLine("[ck2net] managed host");
+        InvokeTool(
+            "dotnet build ck2net managed host",
+            Toolchain.DotnetExe,
+            new[]
+            {
+                "build", PathOf("ck2net", "Host", "Managed", "CK2NET.Host.csproj"),
+                "-c", "Release", "-o", managedDir, "--nologo",
+            });
+
+        WriteLine("[ck2net] native stand-in and harness");
+        if (!clean && !File.Exists(PathOf("build", "CMakeCache.txt")))
+        {
+            InvokeCMakeConfigure();
+        }
+
+        InvokeTool(
+            $"native build: cmake --build --preset {Preset} --target ck2net_standin --target test-host",
+            Toolchain.CMakeExe,
+            new[] { "--build", "--preset", Preset, "--target", "ck2net_standin", "--target", "test-host" });
+        if (!DryRun && !File.Exists(Path.Combine(managedDir, "ck2net_standin.dll")))
+        {
+            throw new BuildException($"native stand-in build failed: ck2net_standin.dll is missing from '{managedDir}'.");
+        }
+
+        HostFixture[] fixtures = HostFixtures();
+        WriteLine("[ck2net] test mods");
+        foreach (HostFixture fixture in fixtures)
+        {
+            InvokeTool(
+                $"dotnet build fixture {fixture.Name}",
+                Toolchain.DotnetExe,
+                new[] { "build", fixture.Project, "-c", "Release", "--nologo" });
+        }
+
+        string helperProject = PathOf("ck2net", "Host", "test-mods", "Helper", "Helper.csproj");
+        InvokeTool(
+            "dotnet build fixture helper",
+            Toolchain.DotnetExe,
+            new[] { "build", helperProject, "-c", "Release", "--nologo" });
+
+        if (DryRun)
+        {
+            WriteLine("[ck2net] dry-run: fixture copies, managed payload check and fixture runs skipped");
+            return;
+        }
+
+        string legacyMods = Path.Combine(buildDir, "mods");
+        if (Directory.Exists(legacyMods))
+        {
+            Directory.Delete(legacyMods, true);
+        }
+
+        if (Directory.Exists(modsDir))
+        {
+            Directory.Delete(modsDir, true);
+        }
+
+        Directory.CreateDirectory(modsDir);
+        foreach (HostFixture fixture in fixtures)
+        {
+            CopyHostFixture(fixture, modsDir);
+        }
+
+        // The duplicate fixture carries its own copy of the native library. The loader must warn
+        // and use the host's; with no .deps.json the mod's folder would otherwise be the probe.
+        File.Copy(Path.Combine(managedDir, "ck2net_standin.dll"), Path.Combine(modsDir, "native-dup", "ck2net_standin.dll"), true);
+
+        // Name the entry so the folder's native/helper dlls are not scanned as mod candidates,
+        // exactly as a mod that ships a package must (docs/ck2net.md, The mod folder).
+        WriteAsciiFile(Path.Combine(modsDir, "native", "mod.json"), "{ \"entry\": \"Native.dll\" }");
+        WriteAsciiFile(Path.Combine(modsDir, "native-dup", "mod.json"), "{ \"entry\": \"NativeDup.dll\" }");
+
+        string helperDll = PathOf("ck2net", "Host", "test-mods", "Helper", "bin", "Release", "net10.0", "Helper.dll");
+        if (!File.Exists(helperDll))
+        {
+            throw new BuildException($"expected helper assembly '{helperDll}' is missing.");
+        }
+
+        CopyGoodHostFixture(modsDir, Path.Combine(modsDir, "mixed"), new[] { helperDll });
+        CopyGoodHostFixture(modsDir, Path.Combine(modsDir, "mixed-entry"), new[] { helperDll });
+        CopyGoodHostFixture(modsDir, Path.Combine(modsDir, "dup"), Array.Empty<string>());
+        WriteAsciiFile(Path.Combine(modsDir, "mixed-entry", "mod.json"), "{ \"entry\": \"Good.dll\" }");
+
+        AssertManagedPayload(managedDir);
+        WriteLine($"[ck2net] built {Path.Combine(buildDir, "test-host.exe")}");
+
+        if (run)
+        {
+            RunHostFixtures(buildDir, fixturesDir, managedDir);
+        }
+    }
+
+    private void RunHostFixture(string harness, string workingDirectory, string[] args)
+    {
+        InvokeTool("test-host " + string.Join(" ", args), harness, args, workingDirectory);
+    }
+
+    private void RunHostFixtures(string buildDir, string fixturesDir, string managedDir)
+    {
+        AssertManagedPayload(managedDir);
+        int fixtureRuns = 0;
+        string harness = Path.Combine(buildDir, "test-host.exe");
+        BeginOutputCapture();
+        try
+        {
+            WriteLine("[ck2net] run: good, bad, then good+bad");
+            RunHostFixture(harness, fixturesDir, new[] { "mods\\good" });
+            RunHostFixture(harness, fixturesDir, new[] { "mods\\bad" });
+            RunHostFixture(harness, fixturesDir, new[] { "mods\\good", "mods\\bad" });
+            fixtureRuns += 3;
+
+            WriteLine("[ck2net] run: helper assembly, mod.json entry, duplicate id");
+            RunHostFixture(harness, fixturesDir, new[] { "mods\\mixed" });
+            RunHostFixture(harness, fixturesDir, new[] { "mods\\mixed-entry" });
+            RunHostFixture(harness, fixturesDir, new[] { "mods\\good", "mods\\dup" });
+            fixtureRuns += 3;
+
+            WriteLine("[ck2net] run: preserved event ids (namespace + ordinal through the managed surface)");
+            RunHostFixture(harness, fixturesDir, new[] { "mods\\preserved" });
+            fixtureRuns += 1;
+
+            WriteLine("[ck2net] run: the hearthlight sample (its registrations reach the table)");
+            string sampleLog = Path.Combine(Path.GetTempPath(), "hearthlight-host-run.log");
+            int sampleCode = RunTee(harness, new[] { "mods\\hearthlight" }, fixturesDir, sampleLog);
+            if (sampleCode != 0)
+            {
+                throw new BuildException($"test-host.exe mods\\hearthlight failed with exit code {sampleCode}.");
+            }
+
+            fixtureRuns += 1;
+
+            WriteLine("[ck2net] sample witness: the sample's declarations against what its Configure registered");
+            InvokeTool(
+                "dotnet run Ck2Net.Surface --sample-witness",
+                Toolchain.DotnetExe,
+                new[]
+                {
+                    "run", "--project", PathOf("ck2net", "Surface", "Ck2Net.Surface.csproj"),
+                    "-c", "Release", "--", "--sample-witness", PathOf("samples", "Hearthlight"), sampleLog,
+                });
+
+            WriteLine("[ck2net] run: event-target round trip across a fire");
+            RunHostFixture(harness, fixturesDir, new[] { "mods\\roundtrip" });
+            fixtureRuns += 1;
+
+            WriteLine("[ck2net] run: native dependency, one host copy");
+            RunHostFixture(harness, fixturesDir, new[] { "mods\\good", "mods\\native", "mods\\native-dup" });
+            fixtureRuns += 1;
+
+            WriteLine("[ck2net] run: HTTP host (default 127.0.0.1:1066, routes, duplicate, loopback, shutdown)");
+            string? savedHttpPort = Environment.GetEnvironmentVariable("CK2NET_HTTP_PORT");
+            try
+            {
+                Environment.SetEnvironmentVariable("CK2NET_HTTP_PORT", null);
+                RunHostFixture(harness, fixturesDir, new[] { "--http", "mods\\http", "mods\\httpdup" });
+                WriteLine("[ck2net] run: HTTP host fails closed when the port is already bound");
+                RunHostFixture(harness, fixturesDir, new[] { "--http-busy" });
+                fixtureRuns += 2;
+            }
+            finally
+            {
+                if (savedHttpPort is not null)
+                {
+                    Environment.SetEnvironmentVariable("CK2NET_HTTP_PORT", savedHttpPort);
+                }
+            }
+
+            WriteLine($"[ck2net] test-host fixtures: {fixtureRuns} run(s) passed");
+        }
+        finally
+        {
+            EndOutputCapture();
+        }
+    }
+
+    public void HostVerb()
+    {
+        InitializeToolchain();
+        InvokeStep(
+            Options.Run ? "ck2net host build and test-host fixtures" : "ck2net host build",
+            () => HostBuild(Options.Clean, Options.Run));
+    }
+}

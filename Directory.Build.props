@@ -1,0 +1,12 @@
+<Project>
+
+    <!-- One version source: the repository-root VERSION file. The ck2se version
+         option sets CK2SE_VERSION_OVERRIDE for a release/package override; the v1 API compatibility
+         stub under ck2net/test/compat/ApiV1 keeps its explicit 1.0.0 on purpose. -->
+    <PropertyGroup>
+        <Ck2SeVersion Condition="'$(CK2SE_VERSION_OVERRIDE)' != ''">$(CK2SE_VERSION_OVERRIDE)</Ck2SeVersion>
+        <Ck2SeVersion Condition="'$(Ck2SeVersion)' == '' and Exists('$(MSBuildThisFileDirectory)VERSION')">$([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)VERSION').Trim())</Ck2SeVersion>
+        <Version Condition="'$(Ck2SeVersion)' != ''">$(Ck2SeVersion)</Version>
+    </PropertyGroup>
+
+</Project>

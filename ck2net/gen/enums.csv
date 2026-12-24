@@ -1,0 +1,10 @@
+enum,name,value,locator,status
+holding_category,castle,0,0x14018B820#L340-L375,proved
+holding_category,city,1,0x14018B820#L340-L375,inferred
+holding_category,temple,2,0x14018B820#L340-L375,proved
+holding_category,trade_post,3,0x14018B820#L340-L375,proved
+holding_category,family_palace,4,0x14018B820#L340-L375,proved
+holding_category,tribal,5,0x14018B820#L340-L375,proved
+holding_category,nomad,6,0x14018B820#L340-L375,proved
+holding_category,fort,7,0x14018B820#L340-L375,inferred
+holding_category,hospital,8,0x14018B820#L340-L375,proved

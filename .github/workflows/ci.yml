@@ -1,0 +1,133 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+  DOTNET_NOLOGO: "1"
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: "1"
+
+jobs:
+  tier_a:
+    name: Tier A (windows-latest)
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up .NET SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      # No tracked project has a PackageReference today; cache the global
+      # packages folder so a future dependency restores without a cold start.
+      # Build outputs (build/, bin/, obj/, dist/) and generated files are never
+      # cached: the generator --check gates and the publication gate run on a
+      # clean tree every time.
+      - name: Cache NuGet packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: ${{ runner.os }}-nuget-${{ hashFiles('global.json', 'Directory.Build.props', '**/*.csproj') }}
+          restore-keys: |
+            ${{ runner.os }}-nuget-
+
+      - name: Tier A build and tests
+        id: tier_a
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $log = Join-Path $env:RUNNER_TEMP 'tier-a.log'
+          & .\ck2se.cmd test 2>&1 |
+            ForEach-Object { "$_" } |
+            Tee-Object -FilePath $log
+          $code = $LASTEXITCODE
+          "exit_code=$code" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          exit $code
+
+      - name: Job summary
+        if: always()
+        shell: pwsh
+        env:
+          TIER_A_EXIT: ${{ steps.tier_a.outputs.exit_code }}
+        run: |
+          $log = Join-Path $env:RUNNER_TEMP 'tier-a.log'
+          $lines = @()
+          if (Test-Path -LiteralPath $log) { $lines = @(Get-Content -LiteralPath $log) }
+
+          $summary = New-Object System.Collections.Generic.List[string]
+          $summary.Add('## CK2SE CI: Tier A (game-free)')
+          $summary.Add('')
+          if ($env:TIER_A_EXIT -eq '0') {
+            $summary.Add('Result: **passed** (`.\ck2se.cmd test`, exit 0)')
+          }
+          elseif ($env:TIER_A_EXIT) {
+            $summary.Add("Result: **failed** (ck2se test exit $($env:TIER_A_EXIT))")
+          }
+          else {
+            $summary.Add('Result: **incomplete** (the Tier A step did not finish)')
+          }
+          $summary.Add('')
+
+          $rows = New-Object System.Collections.Generic.List[object]
+          $inTestSummary = $false
+          foreach ($line in $lines) {
+            if ($line -match '^\[build\] test summary:\s*$') { $inTestSummary = $true; continue }
+            if ($inTestSummary) {
+              if ($line -match '^\[build\]   (.+)$') {
+                $body = $Matches[1]
+                $suite = if ($body.Length -gt 40) { $body.Substring(0, 40).Trim() } else { $body.Trim() }
+                $count = if ($body.Length -gt 41) { $body.Substring(41).Trim() } else { '' }
+                if ($suite -and $count) { $rows.Add([pscustomobject]@{ Suite = $suite; Count = $count }) }
+              }
+              else { $inTestSummary = $false }
+            }
+          }
+          if ($rows.Count -gt 0) {
+            $summary.Add('| Suite | Result |')
+            $summary.Add('| --- | --- |')
+            foreach ($row in $rows) { $summary.Add("| $($row.Suite) | $($row.Count) |") }
+            $summary.Add('')
+          }
+          else {
+            $summary.Add('No test summary was printed; see the Tier A job log.')
+            $summary.Add('')
+          }
+
+          $dist = Join-Path $env:GITHUB_WORKSPACE 'dist'
+          if (Test-Path -LiteralPath $dist) {
+            $files = @(Get-ChildItem -LiteralPath $dist -Recurse -File)
+            $bytes = ($files | Measure-Object -Property Length -Sum).Sum
+            if (-not $bytes) { $bytes = 0 }
+            $summary.Add(('Staged `dist/`: {0} file(s), {1:N0} bytes ({2:N2} MiB)' -f $files.Count, $bytes, ($bytes / 1MB)))
+            $zips = @(Get-ChildItem -LiteralPath $dist -Filter 'ck2se-*.zip' -File -ErrorAction SilentlyContinue)
+            foreach ($zip in $zips) {
+              $summary.Add(('Release archive `{0}`: {1:N0} bytes ({2:N2} MiB)' -f $zip.Name, $zip.Length, ($zip.Length / 1MB)))
+            }
+          }
+          if ($env:TIER_A_EXIT -ne '0') {
+            $tail = @($lines | Select-Object -Last 25)
+            if ($tail.Count -gt 0) {
+              $summary.Add('')
+              $summary.Add('<details><summary>Last 25 log lines</summary>')
+              $summary.Add('')
+              $summary.Add('```text')
+              foreach ($t in $tail) { $summary.Add([string]$t) }
+              $summary.Add('```')
+              $summary.Add('')
+              $summary.Add('</details>')
+            }
+          }
+          $summary | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Encoding utf8

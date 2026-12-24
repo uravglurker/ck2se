@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <!-- The sample's helper vocabulary tests, without the game. See docs/samples/hearthlight.md for the command.
+         Ck2Net.Api comes from the same host build the mod is compiled against and is copied
+         beside the test executable; the deployed mod folder ships no copy. -->
+    <PropertyGroup>
+        <OutputType>Exe</OutputType>
+        <TargetFramework>net10.0</TargetFramework>
+        <AssemblyName>HearthlightTests</AssemblyName>
+        <RootNamespace>HearthlightTests</RootNamespace>
+        <Nullable>enable</Nullable>
+        <ImplicitUsings>disable</ImplicitUsings>
+        <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+        <Ck2NetApiDir Condition="'$(Ck2NetApiDir)' == '' and '$(CK2SE_DIR)' != '' and Exists('$(CK2SE_DIR)\Ck2Net.Api.dll')">$(CK2SE_DIR)</Ck2NetApiDir>
+        <Ck2NetApiDir Condition="'$(Ck2NetApiDir)' == '' and Exists('$(MSBuildThisFileDirectory)..\..\build\bin\Release\ck2net\managed\Ck2Net.Api.dll')">$(MSBuildThisFileDirectory)..\..\build\bin\Release\ck2net\managed</Ck2NetApiDir>
+        <Ck2NetApiDir Condition="'$(Ck2NetApiDir)' == '' and Exists('$(MSBuildThisFileDirectory)..\..\build\bin\Debug\ck2net\managed\Ck2Net.Api.dll')">$(MSBuildThisFileDirectory)..\..\build\bin\Debug\ck2net\managed</Ck2NetApiDir>
+        <Ck2NetApiDir Condition="'$(Ck2NetApiDir)' == ''">$(MSBuildThisFileDirectory)..\..\build\bin\Release\ck2net\managed</Ck2NetApiDir>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <Reference Include="Ck2Net.Api">
+            <HintPath>$(Ck2NetApiDir)\Ck2Net.Api.dll</HintPath>
+        </Reference>
+    </ItemGroup>
+
+    <ItemGroup>
+        <ProjectReference Include="..\Hearthlight\Hearthlight.csproj" />
+    </ItemGroup>
+
+</Project>

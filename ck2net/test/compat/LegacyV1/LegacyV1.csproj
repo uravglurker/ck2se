@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <!-- The v1-API event block as it compiled against v1: Configure carries an
+         EventDefinition token, and no assembly here has that type. Private=false keeps the
+         stub out of the mod folder, so the folder holds the mod alone and the host supplies
+         Ck2Net.Api. -->
+    <PropertyGroup>
+        <TargetFramework>net10.0</TargetFramework>
+        <AssemblyName>LegacyV1</AssemblyName>
+        <Nullable>enable</Nullable>
+        <ImplicitUsings>disable</ImplicitUsings>
+        <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+        <EnableDynamicLoading>true</EnableDynamicLoading>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <ProjectReference Include="..\ApiV1\Ck2Net.Api.V1.csproj" Private="false" />
+    </ItemGroup>
+
+</Project>

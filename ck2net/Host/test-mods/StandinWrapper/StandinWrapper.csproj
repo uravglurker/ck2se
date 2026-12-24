@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <!-- Harness fixture: the managed wrapper of a package that owns a native library, the
+         shape Microsoft.Data.Sqlite -> SQLitePCLRaw -> e_sqlite3 has. The P/Invoke names
+         the library without a path; the host owns the one copy. -->
+    <PropertyGroup>
+        <TargetFramework>net10.0</TargetFramework>
+        <AssemblyName>StandinWrapper</AssemblyName>
+        <Nullable>enable</Nullable>
+        <ImplicitUsings>disable</ImplicitUsings>
+        <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    </PropertyGroup>
+
+</Project>

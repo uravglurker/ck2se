@@ -1,0 +1,226 @@
+using System;
+using System.Collections.Generic;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using System.Text;
+using Ck2Net.Api.Content;
+
+namespace Ck2Net.Api
+{
+    internal static unsafe partial class Ck2NetRuntime
+    {
+        /// <summary>A stored character id -&gt; the live object, through the engine's by-id registry.</summary>
+        internal static unsafe bool CharacterById(int id, out nint character)
+        {
+            character = 0;
+            if (!_bound || id <= 0)
+                return false;
+            nint resolved = 0;
+            if (Host.CharacterById(id, &resolved) == 0 || resolved == 0)
+                return false;
+            character = resolved;
+            return true;
+        }
+
+        internal static byte Abdicate(nint character, byte value) =>
+            Host.Abdicate(character, value);
+
+        internal static byte Banish(nint character) => Host.Banish(character);
+
+        internal static int ScopeProvince(nint character) => Host.ScopeProvince(character);
+
+        internal static nint ScopeFromfromTitle(nint character) =>
+            Host.ScopeFromfromTitle(character);
+
+        internal static byte IsMarried(nint character) => Host.Married(character);
+
+        internal static byte SameSex(nint character, nint other) => Host.SameSex(character, other);
+
+        internal static byte IsOppositeSex(nint character, nint other) =>
+            Host.OppositeSex(character, other);
+
+        internal static byte IsAi(nint character) => Host.Ai(character);
+
+        internal static byte HasHeresies(nint character) => Host.HasHeresies(character);
+
+        internal static byte IsFriend(nint character, nint other) => Host.IsFriend(character, other);
+
+        internal static byte IsRival(nint character, nint other) => Host.IsRival(character, other);
+
+        internal static byte IsSibling(nint character, nint other) => Host.IsSibling(character, other);
+
+        internal static byte IsLiegeOrAbove(nint character, nint other) =>
+            Host.IsLiegeOrAbove(character, other);
+
+        internal static byte IsAtLocation(nint character, int province) =>
+            Host.IsAtLocation(character, province);
+
+        internal static byte IsAlive(nint character) => Host.IsAlive(character);
+
+        internal static byte IsPowerfulVassal(nint character) => Host.IsPowerfulVassal(character);
+
+        internal static int LocationProvince(nint character) => Host.LocationProvince(character);
+
+        internal static unsafe byte SocietyMemberOf(nint character, string society)
+        {
+            fixed (byte* utf8 = Utf8Z(society))
+                return Host.SocietyMemberOf(character, (nint)utf8);
+        }
+
+        internal static int SocietyRank(nint character) => Host.SocietyRank(character);
+
+        internal static unsafe byte SocietyRankIs(nint character, string society, int rank)
+        {
+            fixed (byte* utf8 = Utf8Z(society))
+                return Host.SocietyRankIs(character, (nint)utf8, rank);
+        }
+
+        internal static byte IsLover(nint character, nint other) => Host.IsLover(character, other);
+
+        internal static byte IsFemale(nint character) => Host.IsFemale(character);
+
+        internal static byte IsPatrician(nint character) => Host.IsPatrician(character);
+
+        internal static byte IsHeretic(nint character) => Host.IsHeretic(character);
+
+        internal static byte IsCloseRelative(nint character, nint other) =>
+            Host.IsCloseRelative(character, other);
+
+        internal static byte IsMotherOf(nint character, nint other) =>
+            Host.IsMotherOf(character, other);
+
+        internal static unsafe byte HasDlc(nint character, string name)
+        {
+            fixed (byte* utf8 = Utf8Z(name))
+                return Host.HasDlc(character, (nint)utf8);
+        }
+
+        internal static unsafe byte HasGameRule(nint character, string rule, string option)
+        {
+            fixed (byte* ruleUtf8 = Utf8Z(rule))
+            fixed (byte* optionUtf8 = Utf8Z(option))
+                return Host.HasGameRule(character, (nint)ruleUtf8, (nint)optionUtf8);
+        }
+
+        internal static unsafe byte HasMinorTitle(nint character, string name)
+        {
+            fixed (byte* utf8 = Utf8Z(name))
+                return Host.HasMinorTitle(character, (nint)utf8);
+        }
+
+        internal static unsafe byte HasJobTitle(nint character, string name)
+        {
+            fixed (byte* utf8 = Utf8Z(name))
+                return Host.HasJobTitle(character, (nint)utf8);
+        }
+
+        internal static unsafe byte HasPlot(nint character, string name)
+        {
+            fixed (byte* utf8 = Utf8Z(name))
+                return Host.HasPlot(character, (nint)utf8);
+        }
+
+        internal static int NumOfCountTitles(nint character) => Host.NumOfCountTitles(character);
+
+        internal static byte IsPrisoner(nint character) => Host.Prisoner(character);
+
+        internal static byte AddFertility(nint character, int milli) =>
+            Host.AddFertility(character, milli);
+
+        internal static byte AddMilitaryTechPoints(nint character, int milli) =>
+            Host.AddMilitaryTechPoints(character, milli);
+
+        internal static byte AddEconomyTechPoints(nint character, int milli) =>
+            Host.AddEconomyTechPoints(character, milli);
+
+        internal static byte AddCultureTechPoints(nint character, int milli) =>
+            Host.AddCultureTechPoints(character, milli);
+
+        internal static unsafe byte Die(nint character, string? reason, nint killer)
+        {
+            if (reason is null)
+                return Host.Death(character, 0, killer);
+            fixed (byte* utf8 = Utf8Z(reason))
+                return Host.Death(character, (nint)utf8, killer);
+        }
+
+        internal static unsafe byte GiveNickname(nint character, string name)
+        {
+            fixed (byte* utf8 = Utf8Z(name))
+                return Host.GiveNickname(character, (nint)utf8);
+        }
+
+        internal static unsafe byte AddProvinceModifier(int provinceId, string name, int days)
+        {
+            fixed (byte* utf8 = Utf8Z(name))
+                return Host.AddProvinceModifier(provinceId, (nint)utf8, days);
+        }
+
+        internal static unsafe byte RemoveProvinceModifier(int provinceId, string name)
+        {
+            fixed (byte* utf8 = Utf8Z(name))
+                return Host.RemoveProvinceModifier(provinceId, (nint)utf8);
+        }
+
+        /// <summary>`create_character = { ... }`: one native creator call, the handle it returns is
+        /// the world-owned character. A null pointer is one of the pre-flight refusals; it says
+        /// nothing about a fault inside the creator after the character is registered.</summary>
+        internal static unsafe Character? CreateCharacter(nint scope, CreateCharacterSpec spec)
+        {
+            if (!_bound)
+                return null;
+            var pins = new List<GCHandle>();
+            nint Pin(string? text)
+            {
+                if (string.IsNullOrEmpty(text))
+                    return 0;
+                GCHandle handle = GCHandle.Alloc(Utf8Z(text!), GCHandleType.Pinned);
+                pins.Add(handle);
+                return handle.AddrOfPinnedObject();
+            }
+            try
+            {
+                IReadOnlyList<string>? traits = spec.Traits;
+                int traitCount = traits?.Count ?? 0;
+                nint[] traitPointers = new nint[traitCount];
+                for (int index = 0; index < traitCount; ++index)
+                    traitPointers[index] = Pin(traits![index]);
+                fixed (nint* traitArray = traitPointers)
+                {
+                    CharacterAttributes attributes = spec.Attributes ?? default;
+                    var native = new CreateCharacterSpecNative
+                    {
+                        Age = spec.Age,
+                        Female = spec.Female ? 1 : 0,
+                        RandomTraits = spec.RandomTraits ? 1 : 0,
+                        HasAttributes = spec.Attributes.HasValue ? 1 : 0,
+                        Diplomacy = attributes.Diplomacy,
+                        Martial = attributes.Martial,
+                        Stewardship = attributes.Stewardship,
+                        Intrigue = attributes.Intrigue,
+                        Learning = attributes.Learning,
+                        TraitCount = traitCount,
+                        Name = Pin(spec.Name),
+                        Culture = Pin(spec.Culture),
+                        Religion = Pin(spec.Religion),
+                        Dynasty = spec.Dynasty,
+                        Dna = Pin(spec.Dna),
+                        Traits = traitCount == 0 ? 0 : (nint)traitArray,
+                        Father = spec.Father.HasValue ? spec.Father.Value.RawPointer : 0,
+                        Mother = spec.Mother.HasValue ? spec.Mother.Value.RawPointer : 0,
+                    };
+                    nint pointer = Host.CreateCharacter(scope, &native);
+                    if (pointer == 0)
+                        return null;
+                    int id = Host.GetId(pointer);
+                    return new Character(new Scope(pointer, ScopeKind.Character, id > 0 ? id : 0));
+                }
+            }
+            finally
+            {
+                foreach (GCHandle handle in pins)
+                    handle.Free();
+            }
+        }
+    }
+}

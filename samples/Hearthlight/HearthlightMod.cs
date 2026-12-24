@@ -1,0 +1,30 @@
+using Ck2Net.Api;
+using Hearthlight.Content;
+using Hearthlight.Decisions;
+using Hearthlight.Events;
+using Hearthlight.Hooks;
+
+namespace Hearthlight
+{
+    /// <summary>The sample mod: a ruler's wayside hearth, written as C# content for CK2NET.</summary>
+    [Ck2NetMod("hearthlight")]
+    public sealed class HearthlightMod : Ck2NetMod
+    {
+        public override void Configure(ICk2Net net)
+        {
+            HearthEvents.Register(net);
+            HearthHooks.Register(net);
+            HearthDecisions.Register(net);
+            HearthBuildings.Register(net);
+            HearthEventModifiers.Register(net);
+            HearthOpinionModifiers.Register(net);
+            HearthMinorTitles.Register(net);
+            HearthNicknames.Register(net);
+            HearthGameRules.Register(net);
+            HearthDefinedText.Register(net);
+            net.Log("hearthlight: registered 5 events, 2 decisions, 5 trigger/effect keys, "
+                + "a yearly on_action event, 2 buildings, 2 event modifiers, 2 opinion modifiers, "
+                + "a minor title, a nickname, a game rule and 2 defined_text providers");
+        }
+    }
+}

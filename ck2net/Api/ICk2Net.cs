@@ -1,0 +1,309 @@
+using System;
+
+namespace Ck2Net.Api
+{
+    /// <summary>The registration surface handed to Configure.</summary>
+    public interface ICk2Net
+    {
+        /// <summary>Writes one line through the host's Log entry (ABI 13) at info level.</summary>
+        void Log(string line);
+
+        /// <summary>The HTTP route surface: handlers run on server threads and must not touch game objects.</summary>
+        HttpApi HttpApi { get; }
+
+        /// <summary>Registers a trigger body: a predicate on the character scope - it runs wherever the engine reads it, so no side effects (use Effect).</summary>
+        string Trigger(string name, Func<Character, bool> body);
+        string Trigger(string name, Func<Character, int, bool> body);
+        string Trigger(string name, Func<Character, bool, bool> body);
+        string Trigger(string name, Func<Character, string, bool> body);
+        string Trigger(string name, Func<Character, Character, bool> body);
+
+        string Effect(string name, Action<Character> body);
+        string Effect(string name, Action<Character, int> body);
+        string Effect(string name, Action<Character, bool> body);
+        string Effect(string name, Action<Character, string> body);
+        string Effect(string name, Action<Character, Character> body);
+
+        /// <summary>Replaces an existing trigger key (a shipped engine key or one a .txt mod defined): the body answers instead of the engine's clause, whose own slot does not run.</summary>
+        string OverrideTrigger(string key, Func<Character, bool> body);
+
+        /// <summary>Wraps an existing trigger key: the body runs around the engine's clause, and calling its second argument (<c>Func&lt;bool&gt;</c>) invokes the original slot and returns its answer.</summary>
+        string WrapTrigger(string key, Func<Character, Func<bool>, bool> body);
+
+        /// <summary>Replaces an existing effect key: the body runs instead of the engine's clause, whose own slot does not run.</summary>
+        string OverrideEffect(string key, Action<Character> body);
+
+        /// <summary>Wraps an existing effect key: the body runs around the engine's clause, and calling its second argument (<c>Action</c>) invokes the original slot.</summary>
+        string WrapEffect(string key, Action<Character, Action> body);
+
+        /// <summary>Runs body every time the engine fires the action, with the action's scope as a Character.</summary>
+        string OnAction(OnActionKind action, Action<ActionContext> body);
+
+        /// <summary>Runs body every time the engine fires the on_action name: the escape hatch for an action a later engine build adds beyond OnActionKind.</summary>
+        string OnAction(string name, Action<ActionContext> body);
+
+        /// <summary>Appends eventName to the events list of the action, so the engine gates it on the event's own trigger the way the source line did.</summary>
+        string AddActionEvent(OnActionKind action, string eventName);
+
+        /// <summary>Appends eventName to the events list of the on_action actionName: the escape hatch for an action a later engine build adds beyond OnActionKind.</summary>
+        string AddActionEvent(string actionName, string eventName);
+
+        /// <summary>Builds a decision and hands it to the engine: the row lists when Potential is true, its button is live when Allow is true, and a click runs Effect.</summary>
+        string Decision(string name, Action<Decision> body);
+
+        /// <summary>Takes or finds the engine's id range for script namespace name and hands it back once: its Event(ordinal, body) is the only way to register an event.</summary>
+        EventNamespace Namespace(string name);
+
+        /// <summary>Records one building definition for the native loader.</summary>
+        string Building(string name, Action<Building> body);
+
+        /// <summary>Records one minor title definition for the native loader, with its four clause bodies.</summary>
+        string MinorTitle(string name, Action<MinorTitle> body);
+
+        /// <summary>Records one opinion modifier definition for the native loader.</summary>
+        string OpinionModifier(string name, Action<OpinionModifier> body);
+
+        /// <summary>Records one event modifier definition for the native loader.</summary>
+        string EventModifier(string name, Action<EventModifier> body);
+
+        /// <summary>Records one nickname definition for the native loader: the name is the whole definition and its localisation key.</summary>
+        string Nickname(string name, Action<Nickname> body);
+
+        /// <summary>Records one artifact definition for the native loader.</summary>
+        string Artifact(string name, Action<Artifact> body);
+
+        /// <summary>Records one game rule for the native loader: its title key, its groups and at least one option. `has_game_rule` answers the option the player holds.</summary>
+        string GameRule(string name, Action<GameRule> body);
+
+        /// <summary>Records one defined_text provider for the native loader: the name is the [GetXxx]
+        /// reference key, and its entries (a localisation_key, an optional trigger, an optional
+        /// weight) are the text, in source order, with an optional fallback; Random picks weighted
+        /// (true, the engine default) or first-valid (false).</summary>
+        string DefinedText(string name, Action<DefinedText> body);
+    }
+
+    /// <summary>The host's implementation of ICk2Net.</summary>
+    public sealed class Ck2NetRegistry : ICk2Net
+    {
+        private readonly HttpApi _httpApi = new(new HttpRouteRegistry(), string.Empty);
+
+        internal Ck2NetRegistry()
+        {
+        }
+
+        public void Log(string line) => Ck2NetRuntime.WriteLog(line);
+
+        public HttpApi HttpApi => _httpApi;
+
+        public string Trigger(string name, Func<Character, bool> body) =>
+            AddTrigger(name, body, Ck2NetRuntime.ValueKind.None);
+
+        public string Trigger(string name, Func<Character, int, bool> body) =>
+            AddTrigger(name, body, Ck2NetRuntime.ValueKind.Int);
+
+        public string Trigger(string name, Func<Character, bool, bool> body) =>
+            AddTrigger(name, body, Ck2NetRuntime.ValueKind.Bool);
+
+        public string Trigger(string name, Func<Character, string, bool> body) =>
+            AddTrigger(name, body, Ck2NetRuntime.ValueKind.String);
+
+        public string Trigger(string name, Func<Character, Character, bool> body) =>
+            AddTrigger(name, body, Ck2NetRuntime.ValueKind.Scope);
+
+        public string Effect(string name, Action<Character> body) =>
+            AddEffect(name, body, Ck2NetRuntime.ValueKind.None);
+
+        public string Effect(string name, Action<Character, int> body) =>
+            AddEffect(name, body, Ck2NetRuntime.ValueKind.Int);
+
+        public string Effect(string name, Action<Character, bool> body) =>
+            AddEffect(name, body, Ck2NetRuntime.ValueKind.Bool);
+
+        public string Effect(string name, Action<Character, string> body) =>
+            AddEffect(name, body, Ck2NetRuntime.ValueKind.String);
+
+        public string Effect(string name, Action<Character, Character> body) =>
+            AddEffect(name, body, Ck2NetRuntime.ValueKind.Scope);
+
+        public string OverrideTrigger(string key, Func<Character, bool> body)
+        {
+            ArgumentNullException.ThrowIfNull(key);
+            ArgumentNullException.ThrowIfNull(body);
+            return Ck2NetRuntime.RegisterTriggerOverride(key, false,
+                Ck2NetRuntime.TriggerBody(Ck2NetRuntime.ValueKind.None), Ck2NetRuntime.Store(body));
+        }
+
+        public string WrapTrigger(string key, Func<Character, Func<bool>, bool> body)
+        {
+            ArgumentNullException.ThrowIfNull(key);
+            ArgumentNullException.ThrowIfNull(body);
+            return Ck2NetRuntime.RegisterTriggerOverride(key, true,
+                Ck2NetRuntime.TriggerWrapBody(), Ck2NetRuntime.Store(body));
+        }
+
+        public string OverrideEffect(string key, Action<Character> body)
+        {
+            ArgumentNullException.ThrowIfNull(key);
+            ArgumentNullException.ThrowIfNull(body);
+            return Ck2NetRuntime.RegisterEffectOverride(key, false,
+                Ck2NetRuntime.EffectBody(Ck2NetRuntime.ValueKind.None), Ck2NetRuntime.Store(body));
+        }
+
+        public string WrapEffect(string key, Action<Character, Action> body)
+        {
+            ArgumentNullException.ThrowIfNull(key);
+            ArgumentNullException.ThrowIfNull(body);
+            return Ck2NetRuntime.RegisterEffectOverride(key, true,
+                Ck2NetRuntime.EffectWrapBody(), Ck2NetRuntime.Store(body));
+        }
+
+        public string OnAction(OnActionKind action, Action<ActionContext> body) =>
+            OnAction(action.ScriptName(), body);
+
+        public string OnAction(string name, Action<ActionContext> body)
+        {
+            ArgumentNullException.ThrowIfNull(name);
+            ArgumentNullException.ThrowIfNull(body);
+            Ck2NetRuntime.RegisterAction(name, Ck2NetRuntime.ActionBody(),
+                Ck2NetRuntime.Store(body));
+            return name;
+        }
+
+        public string AddActionEvent(OnActionKind action, string eventName) =>
+            AddActionEvent(action.ScriptName(), eventName);
+
+        public string AddActionEvent(string actionName, string eventName)
+        {
+            ArgumentNullException.ThrowIfNull(actionName);
+            ArgumentNullException.ThrowIfNull(eventName);
+            Ck2NetRuntime.AddActionEvent(actionName, eventName);
+            return eventName;
+        }
+
+        public string Decision(string name, Action<Decision> body)
+        {
+            ArgumentNullException.ThrowIfNull(name);
+            ArgumentNullException.ThrowIfNull(body);
+
+            var definition = new Decision(name);
+            body(definition);
+            Ck2NetRuntime.RegisterDecision(name, definition);
+            return name;
+        }
+
+        public EventNamespace Namespace(string name)
+        {
+            ArgumentNullException.ThrowIfNull(name);
+            return Ck2NetRuntime.RegisterEventNamespace(name);
+        }
+
+        public string Building(string name, Action<Building> body)
+        {
+            ArgumentNullException.ThrowIfNull(name);
+            ArgumentNullException.ThrowIfNull(body);
+
+            var definition = new Building(name);
+            body(definition);
+            Ck2NetRuntime.DeclareContent(name, definition);
+            return name;
+        }
+
+        public string MinorTitle(string name, Action<MinorTitle> body)
+        {
+            ArgumentNullException.ThrowIfNull(name);
+            ArgumentNullException.ThrowIfNull(body);
+
+            var definition = new MinorTitle(name);
+            body(definition);
+            Ck2NetRuntime.DeclareContent(name, definition);
+            return name;
+        }
+
+        public string OpinionModifier(string name, Action<OpinionModifier> body)
+        {
+            ArgumentNullException.ThrowIfNull(name);
+            ArgumentNullException.ThrowIfNull(body);
+
+            var definition = new OpinionModifier(name);
+            body(definition);
+            Ck2NetRuntime.DeclareContent(name, definition);
+            return name;
+        }
+
+        public string EventModifier(string name, Action<EventModifier> body)
+        {
+            ArgumentNullException.ThrowIfNull(name);
+            ArgumentNullException.ThrowIfNull(body);
+
+            var definition = new EventModifier(name);
+            body(definition);
+            Ck2NetRuntime.DeclareContent(name, definition);
+            return name;
+        }
+
+        /// <summary>The nickname kind needs nothing but its name: `nick_the_cuckoo = {}` is a whole
+        /// definition and the text comes from the localisation key of the same name.</summary>
+        public string Nickname(string name, Action<Nickname> body)
+        {
+            ArgumentNullException.ThrowIfNull(name);
+            ArgumentNullException.ThrowIfNull(body);
+
+            var definition = new Nickname(name);
+            body(definition);
+            Ck2NetRuntime.DeclareContent(name, definition);
+            return name;
+        }
+
+        public string Artifact(string name, Action<Artifact> body)
+        {
+            ArgumentNullException.ThrowIfNull(name);
+            ArgumentNullException.ThrowIfNull(body);
+
+            var definition = new Artifact(name);
+            body(definition);
+            Ck2NetRuntime.DeclareContent(name, definition);
+            return name;
+        }
+
+        public string GameRule(string name, Action<GameRule> body)
+        {
+            ArgumentNullException.ThrowIfNull(name);
+            ArgumentNullException.ThrowIfNull(body);
+
+            var definition = new GameRule(name);
+            body(definition);
+            Ck2NetRuntime.DeclareContent(name, definition);
+            return name;
+        }
+
+        /// <summary>A defined_text provider: the name is the [GetXxx] reference key, and the body
+        /// adds the entries in source order, the fallback text and Random (true weights, false
+        /// answers the first qualifying entry).</summary>
+        public string DefinedText(string name, Action<DefinedText> body)
+        {
+            ArgumentNullException.ThrowIfNull(name);
+            ArgumentNullException.ThrowIfNull(body);
+
+            var definition = new DefinedText(name);
+            body(definition);
+            Ck2NetRuntime.DeclareContent(name, definition);
+            return name;
+        }
+
+        private static string AddTrigger<TDelegate>(string name, TDelegate body, Ck2NetRuntime.ValueKind kind)
+            where TDelegate : Delegate
+        {
+            ArgumentNullException.ThrowIfNull(name);
+            ArgumentNullException.ThrowIfNull(body);
+            return Ck2NetRuntime.RegisterTrigger(name, kind, Ck2NetRuntime.TriggerBody(kind), Ck2NetRuntime.Store(body));
+        }
+
+        private static string AddEffect<TDelegate>(string name, TDelegate body, Ck2NetRuntime.ValueKind kind)
+            where TDelegate : Delegate
+        {
+            ArgumentNullException.ThrowIfNull(name);
+            ArgumentNullException.ThrowIfNull(body);
+            return Ck2NetRuntime.RegisterEffect(name, kind, Ck2NetRuntime.EffectBody(kind), Ck2NetRuntime.Store(body));
+        }
+    }
+}

@@ -1,0 +1,51 @@
+{
+  "$schema": "http://json.schemastore.org/template",
+  "author": "CK2SE",
+  "classifications": [ "Crusader Kings II", "Mod", "C#" ],
+  "identity": "CK2SE.Ck2Net.Mod",
+  "name": "CK2NET mod",
+  "description": "A Crusader Kings II mod whose triggers, effects, decisions and events are C#, built against Ck2Net.Api and loaded by the CK2NET plugin.",
+  "shortName": "ck2net",
+  "tags": {
+    "language": "C#",
+    "type": "project"
+  },
+  "sourceName": "Foo",
+  "preferNameDirectory": true,
+  "symbols": {
+    "id": {
+      "type": "parameter",
+      "datatype": "string",
+      "replaces": "modid",
+      "isRequired": true,
+      "description": "The mod id: the mod folder under ModsRoot, the [Ck2NetMod] id, and the prefix of every script key the mod registers."
+    },
+    "displayName": {
+      "type": "parameter",
+      "datatype": "string",
+      "replaces": "ModName",
+      "isRequired": true,
+      "description": "The mod's display name shown by the CK2 launcher."
+    },
+    "codeName": {
+      "type": "parameter",
+      "datatype": "string",
+      "replaces": "CodeName",
+      "isRequired": true,
+      "description": "C# identifier for the namespace and mod class, derived from the display name."
+    }
+  },
+  "sources": [
+    {
+      "modifiers": [
+        {
+          "exclude": [
+            ".template.config/**",
+            "bin/**",
+            "obj/**"
+          ]
+        }
+      ]
+    }
+  ]
+}

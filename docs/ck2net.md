@@ -1,0 +1,949 @@
+# CK2NET: writing a C# mod
+
+CK2NET is the C# mod layer for Crusader Kings II 3.3.3. A mod is one C# class library compiled against the host's `Ck2Net.Api.dll` and loaded by the CK2NET core plugin. It registers script triggers and effects, defines decisions, events and content (buildings, minor titles, opinion and event modifiers, nicknames, game rules and `defined_text` providers), listens to on_actions, can override or wrap existing script keys, and can serve its own HTTP routes. A `.txt` file then uses a registered key the way it uses a shipped one. The author writes no offset, pointer cast or `ck2se` header unless they opt into Tier 3 (`Pointer`).
+
+Related documents: [ck2net-templates.md](ck2net-templates.md) (scaffold, project layout, build, deploy - start here), [samples/hearthlight.md](samples/hearthlight.md) (worked sample), [ck2net-http.md](ck2net-http.md) (HTTP API and routes), [testing.md](testing.md) and [build.md](build.md) (running a game, build verbs, test tiers), [ABI.md](ABI.md) (native host table; maintainers only), [README.md](../README.md), [ck2se.md](ck2se.md), [plugins/wasd-pan.md](plugins/wasd-pan.md).
+
+## Core concepts
+
+- **The mod class.** One class derives from `Ck2NetMod` and carries `[Ck2NetMod("<id>")]`. `Configure(ICk2Net net)` is the only place a mod registers anything. The host finds the class, reads its id and calls `Configure` once.
+- **`Configure` runs late - after the game's script registry is ready** (on a real run, after the campaign's script parse). A `.txt` word the game did not recognise at parse time still resolves to a key you register, so a key used before the mod existed works. Registration is append-only: no update and no unregister.
+- **Script keys** are `<mod id>_<name>`, lower-case, at most 511 characters; the mod id prefixes every trigger and effect key. Event ids are `<namespace>.<ordinal>`. See [Names](#names).
+- **Scopes and handles.** Script bodies run on a `Character` scope handle; `Title` and `Province` handles are reached by navigation and event targets. A handle is valid only for the duration of the call and must not be stored. Definition handles (`Trait`, `Culture`, `Religion`) and `EventTarget` live for the whole load and may be kept. See [The scope handle](#the-scope-handle).
+- **Tiers.** Tier 1 is the typed API (`me.Piety`, `me.HasTrait`, `me.FireEvent`). Tier 2 is `me.Check(text)` / `me.Do(text)`: a named scripted trigger or effect, else a script expression parsed per call. Tier 3 is `me.Pointer`, the raw game object with no guarantees. See [Three escape hatches](#three-escape-hatches).
+- **Adding behaviour.** A trigger is a function script calls. A decision and an event are objects the engine lists and opens, built through `net`. Content definitions (`net.Building` and the rest) are recorded at `Configure` and applied after it. On_actions have their own context. Existing keys can be overridden or wrapped. See [The registry](#the-registry), [Defining content](#defining-content) and [Overriding a key](#overriding-a-key).
+- **No state in a save.** Nothing on the mod class is saved. State that must survive a save lives in the game's own variables and flags - which is why the example counts prayers in a character variable.
+- **Logs.** A refusal or a caught exception writes one line to `CK2SE.log` naming the mod and key, deduped where the same mistake repeats.
+
+## Quick start
+
+1. Create the mod from the repository root:
+
+   ```
+   ck2se new-mod Example --deploy
+   ```
+
+   This scaffolds `Example`, builds it and copies it into the CK2 mod folder as `example` (the folder name lowercased, the mod id that prefixes every script key; `--name` sets the display name). The project files, the `dotnet new` route and all build options are in [ck2net-templates.md](ck2net-templates.md).
+
+2. Edit `ExampleMod.cs` - the one class that registers everything:
+
+   ```csharp
+   using Ck2Net.Api;
+
+   [Ck2NetMod("example")]
+   public sealed class ExampleMod : Ck2NetMod
+   {
+       public override void Configure(ICk2Net net)
+       {
+           // Script calls this trigger example_ready.
+           net.Trigger("ready", (Character me) => me.IsLanded && me.Piety >= 10);
+           // example_piety_at_least = 10: the number on the right arrives as amount.
+           net.Trigger("piety_at_least", (Character me, int amount) => me.Piety >= amount);
+           // example_pray = yes: one variable point per call.
+           net.Effect("pray", (Character me) =>
+           {
+               me.AddVariable("prayers", 1);
+               me.Piety += 1;
+               if (me.GetVariable("prayers") >= 10 && !me.HasTrait("zealous"))
+                   me.AddTrait("zealous");
+           });
+       }
+   }
+   ```
+
+   `example_ready`, `example_piety_at_least` and `example_pray` are now ordinary script keys. Every call in the body is Tier 1; there is no script text.
+
+3. Build and enable it:
+
+   ```
+   dotnet build Example\Example.csproj -p:DeployMod=true
+   CK2SE.exe -mod example
+   ```
+
+   Tick `example` in the CK2 launcher's mod list too, so the game mounts its localisation and script files. `CK2NET` is a core plugin beside `CK2SE.dll`; there is no `ck2net` mod to enable.
+
+The compiled assembly, its `.deps.json` and `mod.json` (`{"entry": "Example.dll"}`) live in the mod folder under `ck2se\net`; without `mod.json` the host tries every DLL there in name order.
+
+### Compatibility
+
+Compile against the host's own `Ck2Net.Api.dll`. A mod whose load fails because it references a retired `Ck2Net.Api` type is logged with one line naming the retired type and its replacement, then `ck2net: mod '<id>' was rejected: ...` and `skipped`, and the loader moves on. Other load failures log the raw rejection.
+
+### Native dependencies
+
+A mod must not ship a native library its managed packages load (for example `e_sqlite3.dll`): the host owns one copy in `plugins\managed\`; a copy under `ck2se\net\` is ignored with one warning.
+
+## The scope handle
+
+`Character` is an opaque handle: a window onto a character, not the character and not a reference that keeps it alive. **A handle is valid only for the duration of the call.** A hook body runs synchronously on the game's thread, and the call returns when it is done; storing a handle in a field, closure, dictionary key, `Task` or timer and using it later is undefined, because the game may have destroyed or reused the character. There is no `Character.FromId`; use `Characters.ById(id)` and re-resolve. Passing a handle to a helper inside the call is fine. Definition handles and `EventTarget` are the exception: they live for the whole load. The scope parameter a body receives is always valid; `IsValid` is for handles that can come back empty (`From`, `Prev`, a scope-typed value, a navigation result).
+
+The table lists the hand-written `Character` members. Generated Base members (`Age`, `Id`, the raw `...Milli` and `...Q15` fields and the rest of `ck2net/Api/Entities/Character.g.cs`) are described under [What a setter does](#what-a-setter-does).
+
+| Member | Meaning |
+| --- | --- |
+| `IsValid` | a live character. A null, destroyed or empty handle answers false |
+| `Id`, `Age` | `int`: runtime character id (assigned once at creation) and age (read only) |
+| `Piety`, `Prestige` | `double` in script units: the stored int is thousandths (raw `PietyMilli`, `PrestigeMilli`). **Not rounded**: 399900 reads 399.9, so `me.Prestige >= 400` answers what script's raw int compare answers |
+| `Wealth` | `double` gold from the Q15 store (`raw / 32768.0`; raw `WealthQ15`, `Treasury`). A write adds the nearest whole Q15 delta through the engine's income mutation, so `me.Wealth = me.Wealth` calls nothing. It does not bump the player's `money_in` observer. An empty handle refuses with one line |
+| `Fertility`, `Health` | `double` in script units, **read only** (the engine recomputes both from their base; raw `FertilityMilli`, `HealthMilli`). `AddFertility` writes the base; the save's `fer` and `health` keys print the **base** slots, `BaseFertility` and `BaseHealth`, never these |
+| `Score` | `double` in script units (raw `ScoreMilli`), read only; no trigger or effect key mutates it |
+| `Diplomacy`, `Martial`, `Stewardship`, `Intrigue`, `Learning` | `int`: the attribute total (base + modifiers + penalty, floored at 0). **Read only** |
+| `BaseDiplomacy`, `BaseMartial`, `BaseStewardship`, `BaseIntrigue`, `BaseLearning` | `sbyte`: the stored base, the only writable member of each pair, so `me.BaseDiplomacy += 1` compiles and `me.Diplomacy += 1` does not. A write runs the engine's own `change_diplomacy = value - current` (Tier 2), so call it from a body |
+| `IsLanded`, `IsRuler`, `InCommand` | `bool`: primary title valid; the character's first realm title valid; `in_command = yes` (a dead handle answers false) |
+| `SocietyMemberOf(name)` | `bool`: `society_member_of = <society>` by interned name. A character in no society, or an unknown name, answers false |
+| `SocietyRank` | `int`: the value `society_rank` compares, `-1` when the character is not a member. `society_rank = N` means `N <= rank`; `society_rank == N` is equality; guard `SocietyRank >= 0` before translating `!=` or `<` |
+| `SocietyRankIs(society, rank)` | `bool`: `society_rank = { society = X rank == N }`. Equality only; another society answers false even at the same rank |
+| `HasTrait(name)`, `HasTrait(Trait)` | the `trait` test; the `Trait` form takes a resolved definition |
+| `Traits`, `NumOfTraits` | `TraitSpan` of live trait ids; `NumOfTraits` is `Traits.Count` |
+| `HasFlag(name)` | the flag probe; a name the character does not hold is false and does not create the flag |
+| `HasVariable(name)`, `GetVariable(name)` | `HasVariable`: the name exists in the character's variable store. `GetVariable`: `double` in script units (stored int32 over 1000, unrounded, `0` when unset; raw `GetVariableMilli`). Guard with `HasVariable` where 0 must not be the answer (`check_variable` is false on an unset variable) |
+| `AddVariable(name, double)`, `SetVariable(name, double)` | the game's variable store in script units: `SetVariable(name, 5)` stores 5000 and `AddVariable` adds 5000, so `check_variable = { which = x value = 5 }` agrees. `AddVariable` adds to an unset name as 0 and wraps on overflow; `SetVariable` replaces in place and stamps no date. Raw forms `AddVariableMilli`, `SetVariableMilli`. A stored 0 does not survive a save |
+| `AddTrait(name)`, `RemoveTrait(name)`, `SetFlag(name)`, `ClearFlag(name)` | writes |
+| `OpinionOf(other)` | `int`: opinion of `other`, clamped -100..100, 100 for self; `int.MinValue` when either handle is not live |
+| `AddOpinion(other, value)` | `opinion = { who = other value = value }`: `value` one-point rows of the default temporary opinion type; a zero or negative `value` is refused with one line |
+| `AddOpinion(other, modifier, years, months)` | one row of the named opinion-modifier definition, expiring after `years` (wins over `months`), or eternal when neither is given. An unknown modifier is refused |
+| `AddFriend(other)`, `AddRival(other)`, `AddLover(other)` | `add_friend`, `add_rival`: mutual writers, both directions in one call. `add_lover`: the one-direction writer called both ways, so `IsLover` holds on both sides |
+| `AddBetrothal(other)` | `add_betrothal`: divorces each side's last spouse, then writes both betrothal slots and fires `on_betrothal` on both sides |
+| `RevealPlot(discoverer = null)` | `reveal_plot`: reveals this character's own plot. `discoverer` is the right-hand character; null is `reveal_plot = yes` |
+| `Random(min, max)` | `int`: `min` inclusive, `max` exclusive. See [Determinism](#determinism) |
+| `Check(nameOrText)` / `Do(nameOrText)` | Tier 2. See [Three escape hatches](#three-escape-hatches) |
+| `FireEvent(name)` | fires any event the engine can name in this character's scope, with the event chain a script fire builds. Overloads: `(name)`, `(name, chain => { chain.FROM = ...; })`, `(name, days, random = 0)`. See [Firing](#firing) |
+| `SaveAsTarget(EventTarget)`, `Target<T>(EventTarget)`, `Target(EventTarget)` | event targets. See [Event targets](#event-targets) |
+| `Scope<T>(key)`, `Scope(key)`, `TryScope<T>(key, out T)` | scope navigation. See [Scope navigation (v2)](#scope-navigation-v2) |
+| `Root`, `From`, `Prev`, `Fromfrom` | chain slots. See [Scope stack and event chain](#scope-stack-and-event-chain) |
+| `Liege`, `HolderScope`, `Owner` | `Character` handles: the `liege`, `holder_scope` and `owner` links |
+| `Capital` | `Province` handle: the `capital` link |
+| `CapitalHolding` | `Title` handle: the `capital_holding` link, read only |
+| `ScopeProvince` | `Province` handle: the province the call's context is scoped to; empty when there is none or outside a body |
+| `FromfromTitle` | `Title` handle: the title the call's FROMFROM scope carries |
+| `Titles` | `TitleSpan`: titles this character holds |
+| `Vassals`, `Children`, `Courtiers`, `Siblings`, `DynastyMembers`, `RealmCharacters`, `CourtiersOrVassals` | `CharacterSpan`: the character's sets. See [Walking a character's sets](#walking-a-characters-sets) |
+| `DemesneProvinces` | `ProvinceSpan`: held county titles mapped to their province ids |
+| `Religion`, `SecretReligion`, `TrueReligion`, `ReligionGroup`, `SecretReligionGroup`, `TrueReligionGroup` | `ReligionInstance` / `ReligionGroupInstance` handles: the faith at its registry ordinal and script name, and its group. The true faith falls back to the public one; a secret faith has no group of its own |
+| `HasReligion(name)`, `HasReligion(Religion)`, `HasReligionGroup(name)`, `HasSecretReligionGroup(name)`, `HasTrueReligionGroup(name)` | the `religion` and `religion_group` tests: resolve the name and compare by identity. Unknown name is false |
+| `SetReligion(religion)`, `SetReligion(name)` | `religion = <religion>` as an effect: writes the public faith after the engine's Holy Order leader guard. The `unsafe_religion` bypass and a non-religion or dead handle write nothing. Returns `bool` |
+| `ControlsReligion` | `bool`: `controls_religion` - head of the religion followed |
+| `Culture`, `HasCulture(name)`, `HasCulture(Culture)` | the culture as a `CultureInstance` (script name, no ordinal) and the `culture = name` test by identity |
+| `HasCultureGroup(name)`, `CultureGroupInstance` | the `culture_group = name` test and the group handle |
+| `SetCulture(culture)`, `SetCulture(name)` | `culture = <culture>` as an effect: writes the culture; the independent-ruler arm refreshes realm title names. A dead handle or non-culture writes nothing. Returns `bool` |
+| `SameCultureAs(other)` | `culture = FROM`: resolves the other scope, compares culture pointers; false for a refused row, null field or the no-culture singleton |
+| `SameDynastyAs(other)`, `IsLowborn` | `dynasty = FROM` compares raw pointers with no validity gate, so two dynasty-less characters answer true; `is_lowborn` is true when the dynasty is not a real dynasty (`dynasty = none` is the same answer) |
+| `HasLaw(name)` | `bool`: the character's realm holds this law |
+| `HasTier(TitleRank)` | `bool`: `tier = rank`; `TitleRank.None` is always false |
+| `IsMarried`, `IsFemale`, `IsAi`, `IsPowerfulVassal`, `IsPrisoner` | `is_married = yes` (two-operand form absent); `is_female = yes`; `ai = yes` (negated player bit, empty handle false); `is_powerful_vassal = yes`; `prisoner = yes` (a record flag, not a captor link) |
+| `SameSexAs(other)`, `IsOppositeSexTo(other)` | `same_sex = <scope>` (non-live handle false) and its complement `is_opposite_sex = <scope>` |
+| `HasHeresies` | `bool`: `has_heresies = yes`; a live heresy of the character's religion |
+| `HasDlc(name)`, `HasGameRule(name, value)` | both scope-free: `has_dlc = "Name"` (`Reapers`, `Mystics`, `Monks and Mystics` are mapped aliases) and `has_game_rule = { name = X value = Y }`; an unknown name, rule or option is false |
+| `IsFriend(other)`, `IsRival(other)`, `IsLover(other)` | `is_friend`/`is_rival` (destroyed handle or self false); `IsLover(other)`: `is_lover = <scope>`, walks the **other** handle's lover set (dead `other` false; one-operand form absent) |
+| `IsSibling(other)`, `IsCloseRelative(other)`, `IsMotherOf(child)` | `sibling = <scope>` (shared live father or mother, half siblings count); `is_close_relative = <scope>` (accepted relation codes, excluding friends/rivals/lovers); `is_mother = <scope>` |
+| `IsLiegeOrAbove(other)` | `bool`: `is_liege_or_above = <scope>`; walks the liege chain to the argument. The `_of` spellings are not members |
+| `IsAtLocation(province)`, `IsAtLocation(other)`, `LocationProvince` | `bool`: `at_location = <scope>`, compared by province id; both argument forms agree. An unlanded courtier resolves through its court head. `LocationProvince` is the province id, `-1` when unavailable |
+| `IsAlive` | `bool`: `is_alive = yes` (death bit clear and world date inside the birth/death window). Not `IsValid`: a live handle whose death date passed is false |
+| `IsPatrician`, `IsHeretic` | `is_patrician = yes` on a character (family-palace title valid); `is_heretic = yes` (public religion has a valid parent) |
+| `HasMinorTitle(name)`, `HasJobTitle(name)`, `HasPlot(name)` | `has_minor_title` / `has_job_title` / `has_plot` by name; unknown or no match is false. The one-operand forms and `has_plot`'s scope-target form have no member |
+| `NumOfCountTitles` | `int`: `num_of_count_titles` - held titles whose rank is County. Compare in C#, e.g. `me.NumOfCountTitles >= 2`; the `_in_realm` keys are not exposed |
+| `Imprison()`, `Abdicate(value = true)`, `Banish()` | `imprison = yes` (one-operand prison action), `abdicate = yes/no` (the engine's abdicate effect), `banish = yes` (one-operand). Each returns `bool`; a dead handle or unresolved body answers false |
+| `AddFertility(delta)` | `fertility = <delta>` as an effect: adds the delta in script units to the base and runs the engine setter, which recomputes the effective value. A dead handle writes nothing |
+| `AddMilitaryTechPoints(points)`, `AddEconomyTechPoints(points)`, `AddCultureTechPoints(points)` | `military_techpoints` / `economy_techpoints` / `culture_techpoints` in a character scope: adds in script units to the character's **realm** tech-point pool (thousandths), floored at 0. A character with no realm writes nothing |
+| `Die(reason, killer)` | `death = { death_reason = <type> killer = <character> }` as an effect. `reason` is a `Death` definition or null (natural death); `killer` is the credited character. Any reason name is accepted but should be a death type. An already-dead character is refused |
+| `GiveNickname(nickname)`, `GiveNickname(name)` | `give_nickname = <name>`; queues the engine's own nickname request. Null or empty writes nothing |
+| `ScaledWealth(X)`, `ScaledWealthIs(X)` | `scaled_wealth = X` as an effect (X of the character's yearly income, not a fixed number; amounts below one gold are lifted to one gold; the player's `money_in` observer is not ported) and as a trigger (the treasury holds X of the yearly income; a dead handle is false) |
+| `HasModifier(name)`, `AddModifier(name, days = 0, hidden = false)`, `RemoveModifier(name)`, `RemoveModifiers()` | `has_character_modifier`; `add_character_modifier` (`days <= 0` means no expiry, unknown name false; the four-argument overload adds the block's `inherit = yes`); `remove_character_modifier`; removes every character modifier |
+| `CreateCharacter(spec)` | `create_character = { ... }`. See [Creating a character](#creating-a-character) |
+| `Pointer` | Tier 3. See [Three escape hatches](#three-escape-hatches) |
+
+`who = <target>` is not an effect and has no member: in an `opinion` block it is the target the effect is about, and in C# that target is the first argument (`me.AddOpinion(other, ...)`, `me.AddBetrothal(other)`, `me.AddLover(other)`), not a `Who()` member. `reveal_plot`'s bare right-hand character is the same idea: `RevealPlot(discoverer)`, with `RevealPlot()` for `reveal_plot = yes`. A member that reads a computed value has no setter; the base member beside it is the only write. A name test logs one line per miss, deduped per set; a null or empty name logs nothing.
+
+**Variables are thousandths on both sides.** Script stores `set_variable = { which = x value = 5 }` as 5000, `check_variable` compares 5000 to 5000, and the save prints `x=5.000`. The `...Milli` members are the raw int32 with no conversion; `global_` and `local_` prefixes are not special, and a variable holding 0 is not written to a save. The fixed-point helpers are `ModifierBlock.ToMilliUnits(float)`, and `ScriptUnits.ToMilliUnits`, `ScriptUnits.FromMilliUnits`, `ScriptUnits.ToQ15Units` and `ScriptUnits.FromQ15Units`. **Flags** are keyed by the name followed by the character id with no separator: `"hearth"` on character 23 keys `"hearth23"`, so `"hearth1"` on 23 and `"hearth"` on 123 collide. `SetFlag` interns the key (the table never reclaims it); `HasFlag` and `ClearFlag` only look up.
+
+**Religion and culture are definition objects, compared by pointer.** A `ReligionInstance` is a live handle, not a content `Religion`. `SecretReligion` and `TrueReligion` are separate state: a character that never converted has an empty secret religion, and an empty handle answers false for every `secret_religion = X`. `Dynasty` has no handle, no name form and no kind. `Root`, `From`, `Prev` and `Fromfrom` read the call's chain slots, not a link from this handle: `me.Root` and `other.Root` are the same character inside one call. See [Scope stack and event chain](#scope-stack-and-event-chain).
+
+### Creating a character
+
+`Character.CreateCharacter(spec)` is the `create_character = { ... }` effect. It returns the new `Character` (owned by the world, valid for the call like any handle), or null when refused. A null spec uses the defaults.
+
+| `CreateCharacterSpec` member | Meaning |
+| --- | --- |
+| `Age` | `int`; a negative value picks a random age, 0 is a newborn |
+| `Female` | `bool`: `female = yes` |
+| `RandomTraits` | `bool`: `random_traits = yes` |
+| `Attributes` | `CharacterAttributes?`: five attribute values `{ diplomacy martial stewardship intrigue learning }`; 0 is skipped and above 100 is clamped |
+| `Name` | `string?`: written into the character's name; null keeps the engine's generated name |
+| `Culture`, `Religion` | `string?`: names resolved in the registries; null or empty takes the scope character's own |
+| `Dynasty` | `long`: numeric dynasty id; 0 is NONE |
+| `Dna` | `string?`: bytes stored in the character's DNA vector |
+| `Traits` | `IReadOnlyList<string>?`: trait names added through the engine's add-trait writer |
+| `Father`, `Mother` | `Character?`: the parents; null leaves the engine's empty parent |
+
+A null scope, a scope with no court head, an unknown culture or religion, or an unresolved engine writer is refused with one line and a null return before the creator is called, so a pre-flight null is never a half-built character. A fault inside the creator after it registers the object can leave a registered character the body did not finish.
+
+### Every character field the engine stores in thousandths
+
+One rule: a character member over a store scaled by 1000 reads and writes script units. Every such store is in this table; anything absent is not thousandths.
+
+| Member | Unit | The member answers |
+| --- | --- | --- |
+| `Prestige` / `PrestigeMilli` | thousandths | `double` script units both ways; the raw row is the generated `PrestigeMilli` |
+| `Piety` / `PietyMilli` | thousandths | same, same raw row |
+| `Wealth` / `WealthQ15` | Q15 | `double` gold: `raw / 32768.0`, written as the nearest whole Q15 delta |
+| `Fertility` / `FertilityMilli` | thousandths | `double`, read only; the engine recomputes the effective slot from the ctor's 500 base |
+| `Health` / `HealthMilli` | thousandths | `double`, read only; the ctor starts at 5000 |
+| `GetVariable` / `AddVariable` / `SetVariable` | thousandths | `double` script units; the raw members are the `...Milli` forms |
+| `BaseFertility` | thousandths | raw `int`, **not converted by design**: the save's `fer` slot, ctor starts at 500 |
+| `BaseHealth` | thousandths | raw `int`, **not converted by design**: the save's `health` slot (5.000 stores 5000), the base of the recompute |
+| `Diplomacy`..`Learning` / `BaseDiplomacy`.. | thousandths | `int`: the total already divides by 1000; the base is an attribute point, not a script unit |
+| `Score` / `ScoreMilli` | thousandths | `double`, read only: `ScoreMilli` is the raw row and `Score` converts with `ScriptUnits.FromMilliUnits` |
+| `ModifierBlock` accessors (`Fertility`, `Health`, `Prestige`, ...) | thousandths | `float`, script units: converted to the engine's x1000 with half-away-from-zero rounding, so `-0.1` is stored as `-100` |
+
+### Definition handles
+
+A trait, culture and religion are **definitions**, not per-character instances: resolving a name is a registry lookup, so `me.HasTrait("genius")` inside a loop pays for it once per character. The definition handle resolves the name once and tests with no second lookup:
+
+```csharp
+Trait genius = Trait.Get("genius");             // one lookup; IsValid false for an unknown name
+foreach (Character courtier in me.Courtiers)
+    if (courtier.HasTrait(genius)) { ... }      // the id test, no registry lookup
+```
+
+| Type | `Get` answers | The test |
+| --- | --- | --- |
+| `Trait` | `IsValid` and `Id`, the engine trait id stored in the character's trait vector | `HasTrait(Trait)`: the vector scan by id |
+| `Culture` | `IsValid` only - its script name is its identity | `HasCulture(Culture)`: pointer identity |
+| `Religion` | `IsValid` and `Id`, the registry ordinal | `HasReligion(Religion)`: pointer identity |
+
+`Get` never returns null: an unknown name answers a handle with `IsValid` false (and `Id` -1 for `Trait`/`Religion`) and one deduped warning line. A `Trait`, `Culture` or `Religion` a mod constructs to declare content is a registry record, not a resolved engine object, so it reads `IsValid` false and a test handed one answers false. A definition is one object for the whole load, so - unlike a `Character` - it may be cached and reused across calls.
+
+## What a setter does
+
+A generated Base property assignment stores what the right-hand side asked for. Each generated member has a mechanism and no setter compiles that does nothing:
+
+- **raw** - a plain store, the way the game's save reader writes it (for example `PietyMilli`);
+- **do** - no direct writer exists, so `TrySet<Name>` reads the current value and runs the engine's own `<key> = value - current` effect through Tier 2. It runs through the caller's context, so call it from a body; a failed getter read refuses it before any text is built;
+- **refuse** - nothing is stored; one log line names the reason (`write-none`, `no-mutator`, `identity`, `derived`).
+
+`TrySet<Name>` answers true when the store, the mutator or the effect succeeded and false for a refusal. The property setter discards that answer, so a refused assignment is silent to the caller and leaves one line in `CK2SE.log`:
+
+```
+base member 'Character.BaseFertility' set refused: no-mutator - nothing written
+```
+
+Of the generated `Character` members (`ck2net/Api/Entities/Character.g.cs`), three rows write: `PietyMilli`, `PrestigeMilli` and `ActivatePlot` (raw); five run an effect: `BaseDiplomacy`, `BaseMartial`, `BaseStewardship`, `BaseIntrigue`, `BaseLearning`; the rest refuse. Readable rows include `Age`, `Id`, `IsValid`, the raw `...Milli`/`...Q15` fields, `YearOfBirth`, `NumOfArtifacts`, `NumOfClaims`, `NumOfFriends`, `NumOfRivals`, `NumOfPlotBackers`, `MonthlyIncome`, `YearlyIncome`, `RealmSize`, `IsPregnant`, `IsDying`, `Immortal`, `IsPlayable`, `DiplomaticImmunity`, the five `Ai*` personality bytes, the `Is*` flags and more; the full list is in the file itself. A failed read comes back as a sentinel, never a neutral value: `int.MinValue`, `sbyte.MinValue`, `ushort.MaxValue`, `byte.MaxValue` or `false` - the same answer for an empty handle, a refusal and a fault. Boolean members also have `Try<Name>(out bool)` that reports whether the read succeeded; other getters answer only the sentinel.
+
+## Scope navigation (v2)
+
+A body's scope is a `Character`, and navigation starts there: one call resolves one navigation key to another scope.
+
+```csharp
+Character liege = me.Scope<Character>("liege");        // one link, typed; default() when empty
+Scope     title = me.Scope("primary_title");           // erased: the pointer and the kind
+if (me.TryScope("primary_title", out Title t)) { ... } // the bool form, same call
+```
+
+`Scope<T>` is one native call plus a kind compare and allocates nothing per call. `T` is `Character`, `Title`, `Province` or `BloodlineInstance`; any other type is an argument error. `Scope(key)` makes the same call and returns the erased handle. The key is the script spelling: any case is accepted (folded to lower), it must be ASCII and at most 511 bytes, and an empty key is refused like a typo.
+
+| Native answer | Api result |
+| --- | --- |
+| the handle resolves, and its kind is `T` | the handle |
+| the handle resolves, and its kind is another | `default(T)` and one warning line naming the key and both kinds |
+| the key is a link but did not resolve | `default(T)`, no line |
+| not a navigation key, or its arm writes no slot | `default(T)` and one warning line naming the key |
+
+An empty relationship - `father` on a character with no father - is the third row and therefore silent. A typo, a value or trait word, or a key whose arm writes no slot this entry can hand back (`society`, `siege`, `wonder` and 14 others) is the fourth row and one line; the first 16 distinct refusals are remembered and not written again. `Scope` exposes `Kind` (`ScopeKind`), `IsValid` and `Pointer` (Tier 3). A handle of a kind other than the one asked for never comes back through the typed call.
+
+### Handles
+
+`IsValidScope` is the one place every handle asks: `Character` its validity bit (a null, destroyed or empty handle is invalid), `Title` the resolved title's validity test, `Province` the world's province table (the handle *is* the id), `BloodlineInstance` answers invalid until its entry ships. A build whose world pointer did not resolve answers invalid with one line for a province; a province or bloodline `Pointer` is the id, not an address. `ScopeKind` is `None`, `Character`, `Title`, `Province`, `Bloodline`, `Object`. Kind 5 (`Object`) is reserved and no scope link produces it; an event-target entry may hold it and the erased read reports it, with `IsValid` false and no typed handle. `Society` and `War` are not handles. Every handle is call-scoped like `Character`.
+
+### Titles: id and name
+
+A title is two objects: a record in the engine's paged title pool and the `CTitle` its data lives on. The pool slot is the id, so a title's identity is its index.
+
+| Member | Meaning |
+| --- | --- |
+| `Id` | the pool slot, read when the handle was produced (`-1` on an empty handle or an object the pool does not own) |
+| `Name` | the title text decoded from Windows-1252 to UTF-8, `null` - never `""` - when the record has no title data or a byte is undefined, with one log line |
+| `IsValid` | the engine's own landed-title test |
+| `Rank` | `TitleRank`: `Barony`, `County`, `Duchy`, `Kingdom`, `Empire`, or `None` for an empty title or a kind outside 1..5 |
+| `Holder` | the character the title names as holder, as a `Character` handle; `default` for an unheld title. A dead holder is still answered; `IsValid` refuses it |
+| `Province` | the county's province id; `0` for a title whose tier is not County. This is the id `DemesneProvinces` maps each held county through; a holding (barony) answers `0` here |
+| `HasBuilding(name)` | `bool`: `has_building` in title scope, over the holding's building list |
+| `AddBuilding(name)` | `bool`: `add_building = <name>`, through the engine's settlement writer. False for an unknown name, for a building whose holding type is not this title's, and for a non-title handle |
+| `RemoveBuilding(name)` | `bool`: `remove_building = <name>`; a name the holding does not have is a no-op |
+| `Get(id)` | resolves a title by pool id; a bad id is `default`, with one line naming it (first 16 distinct ids) |
+| `SaveAsTarget(target)` | stores this title in the call's event-target table |
+| `Pointer` | Tier 3: a pool record for `Get`, the `CTitle` for a walk or a scope link |
+
+### Provinces: modifier effects and technology
+
+A province handle is its id, so `Province.Id` is what the province-modifier effects key on. The effects resolve the province object from the world's province table and call the engine's writer.
+
+| Member | Meaning |
+| --- | --- |
+| `Id` | the map's province id (the handle's value) |
+| `IsValid` | the world's province table holds an entry at this id |
+| `AddModifier(name, days = -1)` | `add_province_modifier = { name = X duration = Y }`; `days` is the duration, negative means no expiry (the default). An id outside the table or an unknown name writes nothing |
+| `RemoveModifier(name)` | `remove_province_modifier = X`; removes the matching modifier by name |
+| `TechLevel(name)` | `int`: this province's level in one technology by script name (`province.TechLevel("TECH_CONSTRUCTION")` is what `TECH_CONSTRUCTION >= N` compares). `-1` for an unknown technology or an id outside the table, with one log line for the name |
+| `Culture`, `Religion` | `CultureInstance` / `ReligionInstance`: the province's culture and religion (with ordinal and group); invalid for an id outside the table or when the getter answers no valid object |
+| `SameCultureAs(other)` | `bool`: this province's culture against `other`'s. An empty handle or either side with no live culture is false |
+| `SameReligionAs(other)` | `bool`: this province's religion against `other`'s public faith. An empty handle or either side with no live faith is false (a deliberate fail-closed difference from the raw pointer compare) |
+| `SaveAsTarget(target)` | stores this province id in the call's event-target table |
+| `Pointer` | Tier 3: the province id as a value |
+
+This game build defines `TECH_CONSTRUCTION` and **not** `TECH_TEMPLE_CONSTRUCTION` (commented out in the shipped file), so a port of a building that tests it reads `-1` and logs the name. `TECH_CASTLE_CONSTRUCTION` and `TECH_CITY_CONSTRUCTION` are the same array at other indices; only the name differs.
+
+## Walking a character's sets
+
+Script's `any_vassal`, `any_child`, `any_courtier` and the `num_of_*` family cannot say "all of my titles". C# exposes the sets as struct enumerators over handles (`TitleSpan`, `CharacterSpan`, `ProvinceSpan`, `TraitSpan`):
+
+```csharp
+int counties = 0;
+foreach (Title title in me.Titles)
+    if (title.Rank == TitleRank.County && title.Province > 0)
+        ++counties;
+
+if (me.Vassals.Count > 100) return false;      // bail before walking a large realm
+if (me.Courtiers.Any(courtier => courtier.HasTrait("charitable"))) { ... }
+```
+
+Each span offers `Count` (the live count), `GetEnumerator` (a struct enumerator: `foreach` allocates nothing) and `ToArray()` (an opt-in snapshot: one array allocation). `CharacterSpan` also offers `Any(predicate)`: the same walk `Count` makes, no snapshot, stopping at the first passing element - use it for the `any_*` trigger form. `TitleSpan`, `ProvinceSpan` and `TraitSpan` have no `Any`; write a `foreach` (LINQ boxes the struct enumerator).
+
+| Member | Element | The set |
+| --- | --- | --- |
+| `Titles` | `Title` | the realm's title vector (the engine's `num_of_titles`) |
+| `Vassals` | `Character` | the realm's vassal vector (`num_of_vassals`) |
+| `Children` | `Character` | the character's own child vector (`any_child`) |
+| `Courtiers` | `Character` | the court head's realm court vectors (`any_courtier`) |
+| `Siblings` | `Character` | the father's and mother's child vectors, deduped, self excluded (`any_sibling`) |
+| `DynastyMembers` | `Character` | the dynasty's member vector, self excluded (`any_dynasty_member`) |
+| `RealmCharacters` | `Character` | the realm's court, then each realm lord's court (`any_realm_character`) |
+| `CourtiersOrVassals` | `Character` | the court head's realm court vectors and vassal vector (`any_courtier_or_vassal`) |
+| `Traits` | `int` (a trait id) | the character's trait vector (`num_of_traits`) |
+| `DemesneProvinces` | `Province` | computed: held county titles mapped through `Title.Province` |
+
+**The trigger's set minus its scope exclusion, and the container does not inherit that.** `any_courtier` and `any_courtier_or_vassal` skip the script's `prev`, and `any_realm_character` skips `root`, because script has no other way to say "not the scope I came from". A C# receiver is an argument, so the container keeps the honest set - `c.Courtiers` may hold `prev`, `me.RealmCharacters` holds `me`. Filter the walk (`Where(c => c != me)`) when a port needs the trigger's exact set. **Courtiers are the host's court, not the character's own**: a courtier set reads the character whose court this one is in and walks that character's realm court vectors; an independent ruler's head is itself. `num_of_courtiers` is a different question (ruler-only, with an age and sex filter). An empty set answers 0, not a fabricated default.
+
+**Siblings and dynasty members filter by liveness.** The engine's `any_sibling` and `any_dynasty_member` only offer a member whose record is live and inside the world date window; `Siblings` and `DynastyMembers` apply the same filter and exclude self. A destroyed character has empty sets. **There is no `Friends` container**: the cached friend vector and `is_friend` disagree for a dead friend, so friends are only the pair test `IsFriend(other)`; `any_friend` is not ported. `RealmCharacters` picks the character's own realm when it holds a title, else the court head's. `DemesneProvinces` walks held county titles in the realm title vector's order, not province-id order.
+
+### The mutation contract
+
+**A body may mutate the set it is walking.** The enumerator holds an index and the character handle, never a pointer into the container: each `MoveNext` asks for the live element at that index and the host re-reads the live bounds. A `push_back` that reallocates is safe (an appended element is visited when it lands at or after the current index); a removal shifts the rest and shrinks the end, so the walk ends at the live end and removing by index while indexing skips the element that moved into the hole. The walk visits the live set, not a snapshot; `ToArray()` is the snapshot. The engine's own bodies compute the count once at entry; the Api re-reads the end too, which is the one deliberate difference (a body that shrinks a set mid-walk is handled).
+
+### Cost
+
+A plain `foreach` allocates nothing per walk and costs one host call per element; LINQ adds a boxed enumerator and is several times slower per element. A 1000-title walk inside a trigger evaluated for 1000 characters is about 25 ms, and the engine may evaluate it every day tick. Check `Count` first and bail early.
+
+### Picking one
+
+`random_courtier`, `random_sibling`, `random_realm_character` and `random_courtier_or_vassal` are one element of a set the containers already walk. Draw from the scope's own stream and walk to the slot, as the Hearthlight sample's `Pick.TryPick` does (`samples/Hearthlight/Vocabulary/Pick.cs`):
+
+```csharp
+if (Pick.TryPick(me.Courtiers, me, out Character guest))
+    guest.SaveAsTarget(GuestTarget);
+```
+
+`TryPick` reads `Count` once, returns false on an empty set before any draw (so an empty set never reaches `Random(0, 0)`), draws `scope.Random(0, count)` and walks to that slot. The draw is a wrap of `me.Random`, the host's RNG, not the engine's context stream; a scheduled fire's window draws from the engine stream. The span is the live set, so it can draw `prev` or `me` where the trigger would have skipped that element; filter first when a port needs the trigger's exact draw. `At(set, draw)` is the public overload for a handed-in draw. The other picks name their own set: `random_vassal` is the `Vassals` container; `random_demesne_title` is a filter over `Titles`; `random_ward` is a filter over courtiers whose guardian is the scoped character; `random_child` has no effect arm in this build, so no container is named for it. `random = { chance = 50 { ... } }`, `random_list` and `if = { limit = ... }` are just C# control flow in the fired scope; the Hearthlight sample's `Vocabulary/WeightedList.cs` is one `random_list` shape (weighted arms in order, optional factor triggers, one draw from `scope.Random(0, total)`, at most one arm's effect).
+
+### Scored target walks (`score_value`)
+
+`score_value = { ... }` inside a scope-change effect clause (`any_courtier = { ... }`, `any_child = { ... }`) is not a trigger clause, and there is **no Api member for an engine-backed `score_value` or `scripted_score_value`** today. A ported walk written as a C# predicate takes the first candidate that passes where the engine scores every candidate and keeps the highest, so a port of an authored `score_value` block writes a C# score function beside the walk (`OrderByDescending` is stable in .NET, so `FirstOrDefault` returns the earliest on a tie, as the engine does), transliterating the base value and `modifier`/`mult_modifier`/`additive_modifier` entries and their triggers. Where a clause depends on a scripted trigger the port does not carry, record the divergence rather than approximating silently.
+
+## The world as ids
+
+Script cannot say "the whole character set". The engine's `any_character` walks its whole character vector, and a full pass is 4-12 ms at 15k characters, so a per-character trigger that scans the world is 15,000 passes in one frame. The world is exposed as **ids, materialised once per game day**:
+
+```csharp
+int geniuses = 0;
+foreach (CharacterId id in Characters.Ids)
+{
+    Character c = id.ById();          // the engine's by-id registry, ~0.2 us
+    if (c.IsValid && c.HasTrait("genius"))
+        ++geniuses;
+}
+
+CharacterId[] mine = Characters.ToArray();   // the day's ids, kept across calls
+
+foreach (ProvinceId id in Provinces.Ids)     // the map's provinces, keyed by id
+    if (id.ById().IsValid) { ... }
+```
+
+This is bucket A of the engine's factory (the one the engine's own bodies read), not every character the factory ever built. Reading `Count` is not a scan, so `Count` plus one `foreach` is one scan; two loops are two. **The array holds ids, not handles**: a character's id is a u32 assigned once at creation, so a stored list stays valid and is re-resolved with `Characters.ById(id)`; a dead character keeps its id, so `ById` answers an empty handle. A `ProvinceId` is the map id. `ById` resolves inside a body (the engine's resolver is called with a context cloned from the body's own); outside a body there is no context to clone and `ById` answers the empty handle with one line, while the enumeration itself still works.
+
+**One array per day, and the day is the engine's.** A save or load bumps a load epoch, so a freed world reallocated at the same address still rematerialises; a birth inside the day appears on the next day. **A second scan by the same caller in a day is attributed, not blocked:** it writes one line and still serves the array (one line per source, mod and day). The caller is the mod whose `Configure` or body is running. One walk per day, then the array read costs about 0.05 ms for 15k ids.
+
+## The registry
+
+`Trigger`, `Effect`, `OnAction`, `AddActionEvent`, `Decision`, `Namespace`, `Building`, `MinorTitle`, `OpinionModifier`, `EventModifier`, `Nickname`, `Artifact`, `GameRule`, `DefinedText`, the four override methods, `Log` and `HttpApi` live on the `ICk2Net` object `Configure` receives:
+
+| Call | What script writes or does |
+| --- | --- |
+| `net.Trigger("ready", (Character me) => ...)` | `example_ready = yes` |
+| `net.Trigger("piety_at_least", (Character me, int n) => ...)` | `example_piety_at_least = 10` |
+| `net.Trigger("neglected_by", (Character me, Character other) => ...)` | `example_neglected_by = liege` |
+| `net.Effect("pray", (Character me) => { ... })` | `example_pray = yes` |
+| `net.Effect("drift", (Character me, int n) => { ... })` | `example_drift = 2` |
+| `net.OnAction(OnActionKind.OnBirth, (ActionContext ctx) => { ... })` | nothing: the engine fires the action |
+| `net.AddActionEvent(OnActionKind.OnYearlyPulse, "example.2")` | `events = { example.2 }` under `on_yearly_pulse` |
+
+`Trigger` and `Effect` come in five overloads each, by the right-hand value: no value, `int`, `bool`, `string` and a scope (`Character`). They answer the script key `<mod id>_<name>`.
+
+**The first parameter is the scope handle, and its type is the contract.** `(Character me)` means character scope only; used where the scope is a title, a province or nothing, the host logs one line and the trigger is false or the effect skipped. The parameter name is yours; only the type is read.
+
+**The optional second parameter is the script's right-hand value**: `int` the number, `bool` the yes/no as written, `string` the literal text, or a scope type - `(Character me, Character other)` - the object the word on the right names, resolved as a scope link from the calling scope. A word that is not a navigation key, a link that does not resolve, and a link that produces another kind are each one log line and a false trigger / skipped effect - never a guessed handle.
+
+The key must be written `key = <value>` in one statement: a block body, a missing `=`, or a value of another kind is one error line and the trigger answers false. A quoted string, a number, a title literal, `event_target:name`, `c_<id>` and the context tokens `this`/`prevprevprev`/`prevprevprevprev` carry no navigation id this build resolves as a scope value. A two-parameter lambda that ignores the value (`(me, v) => true`) does not compile: the value type is ambiguous, so write it.
+
+**What the right-hand side does with no second parameter.** The value is not delivered. Write `= yes`; on a trigger `= no` is the inversion, the way `is_landed = no` works: the body is answered as if the key had written `= yes` and the answer is negated, so `NOT = { key = no }` equals `key = yes`. An effect has no answer to invert. Once a `bool` parameter is present there is no inversion: `= no` arrives as `false`. Triggers return `bool`, effects return `void`.
+
+**A key may be registered at any time, and a word already parsed still finds it.** A word the engine did not recognise at parse time is resolved **when the clause evaluates**: the engine builds a raw-text owner for it, and CK2NET looks the first word up in the registry by name. An unregistered word still falls through to the engine's own diagnostic. The right-hand side is read back from the captured text: `= <number>`, `= yes|no`, the rest of the statement for a string (inner spaces survive, outer ones are trimmed), and a word for a scope value. Only `=` is a CK2NET key: any other operator (`>=`, `<`, `==`) is refused with one line naming it, and a block right-hand side is not a scalar value. The host clears the mod id when `Configure` returns, so a kept `ICk2Net` cannot add a key afterwards (the registration is refused). `net.Log(line)` writes one info line to `CK2SE.log` exactly as given; the Api adds no prefix. `net.HttpApi` is the route surface; see [ck2net-http.md](ck2net-http.md) and [HTTP routes](#http-routes).
+
+## Defining content
+
+A registration answers the identifier the engine files the definition under, and that is what a reference elsewhere uses. A trigger is a function script calls. A decision and an event are objects the engine lists and opens, so they are defined rather than hooked: `net.Decision` and `net.Namespace(...).Event` build and register the object, which the engine reads like one parsed from `.txt`. Each call goes in `Configure`. Content definitions are a third shape: `net.Building`, `net.MinorTitle`, `net.OpinionModifier`, `net.EventModifier`, `net.Nickname`, `net.GameRule` and `net.DefinedText` record one definition and its fields; the host applies them after `Configure` at the content append window, in deterministic mod order.
+
+### Decision
+
+The decision stores no title and no description; both are localisation keys derived from the name: the title is `<name>_named` (falling back to `<name>`) and the description is `<name>_desc`.
+
+```csharp
+net.Decision("example_hearth", d =>
+{
+    d.Potential = me => me.IsLanded;
+    d.Allow     = me => me.Wealth >= 100;
+    d.Effect    = me =>
+    {
+        me.Wealth -= 100;
+        me.FireEvent("example.1");  // the event registered under namespace example, ordinal 1
+    };
+});
+```
+
+`Potential` decides whether the row lists, `Allow` whether its button is live, `Effect` runs on the click; both conditions are optional and true when omitted.
+
+`d.DiplomacyIcon = "GFX_decision_execute"` sets the gfx the row draws with; unset keeps the engine default. `Filter`, `AiTargetFilter` and `ButtonName` are sent after registration; a null or empty field skips, an unknown scope name logs one line and leaves its slot at the default. `IsHighPrio` (`is_high_prio`) writes the flag read by the `important_button` tooltip and flipped by the `important_decision` toggle.
+
+`EffectTooltip` sets the effect's tooltip line: `EffectTooltip.Custom("study_usage")` makes the row's tooltip that localised line, and `EffectTooltip.Hidden` describes nothing. A managed effect body has no tooltip of its own, so this property supplies the line, independent of the effect; the same property exists on `EventOption`. `AllowTooltip` sets the line the `info_icon` conditions hover shows for the `Allow` condition: `d.AllowTooltip = "key"` wraps the registered allow clause in the engine's trigger `custom_tooltip`, the same class a script `custom_tooltip` inside `allow` builds, rendering the localised key with the engine's pass/fail bullet and indentation (an undefined key shows the key text). The wrapped condition keeps its answer. It needs an `Allow` condition (a decision with none logs a warning and refuses the wrap), and an empty string is refused. `Potential` is not part of the conditions hover, so it has no tooltip property. Event and option conditions have no tooltip line in this build (the engine's builder never describes those trigger blocks, and a C# trigger clause describes no line of its own), so the API adds no condition-tooltip property to `Event` or `EventOption`, and `?tooltips=1` shows no event condition text; a named trigger (`net.Trigger`) also shows no line.
+
+When a tooltip wraps one statement of the effect rather than the whole effect, use `d.EffectBody` (or `o.EffectBody`) instead of `Effect`: it builds the effect from ordered statements. `body.Do(me => ...)` appends a plain statement; `body.Custom("key", inner => ...)` wraps its inner statements in a custom tooltip line; `body.Hidden(inner => ...)` wraps them in a hidden tooltip. A wrapper holds one child or several (all execute in order), and an empty body or wrapper is legal:
+
+```csharp
+d.EffectBody = effect =>
+{
+    effect.Do(me => me.SetFlag("do_not_disturb"));
+    effect.Custom("example_tooltip_usage", tooltip =>
+        tooltip.Hidden(hidden => hidden.Do(me => me.FireEvent("example.1"))));
+};
+```
+
+`Effect` and `EffectBody` are alternatives for one effect: setting both logs one line and uses `EffectBody`, and a composed body cannot wrap an effect block that already holds clauses.
+
+**An automatic effect tooltip cannot be reproduced from managed code.** In script, `tooltip = { X }` is parse-time sugar: the parser reads the block and the engine builds a localised line from the effect tokens. By the time a managed `me => ...` body runs, the parse is gone and the effect has already happened, so nothing can ask the engine to describe a native effect. Port it as `EffectTooltip.Custom(key)` or `EffectTooltip.Hidden` (or `.Custom`/`.Hidden` inside `EffectBody`), never as code inside the tooltip block; a `custom_tooltip = { text = ... hidden_tooltip = { ... } }` shape keeps its two wrappers through `EffectBody`. For a bulk port, every automatic tooltip becomes a key the port writes, or a recorded "no tooltip" divergence.
+
+### Event
+
+```csharp
+EventNamespace example = net.Namespace("example");
+string exampleTaxEvent = example.Event(1, e =>
+{
+    e.Title = "example_tax_event_title";
+    e.Desc  = "example_tax_event_desc";
+    e.Trigger = me => me.Wealth >= 100;  // the pre-trigger gate
+    e.Option(o =>
+    {
+        o.Text    = "example_tax_ok";
+        o.Trigger = me => me.IsLanded;  // the option gate
+        o.Effect  = me => me.SetFlag("example_tax_paid");
+    });
+});
+```
+
+`example.Event(1, ...)` returns `"example.1"`, the script id the event is filed at. `Title`, `Desc` and `Text` are localisation keys, never the text itself. `Title` is optional; this host requires `Desc` exactly when the window opens. One description per event; the list form a `.txt` event may use to pick text per condition is not wired. Options are stored in declaration order and a pick runs only that option's effect; each option needs a text key and an event holds at most 16 options. The default kind is `character_event`. An event with **no option** is legal only when its window never opens (an invisible, hide-window event); this host refuses a visible event with no option as its own policy, because the window would open with nothing to click.
+
+### Slots
+
+Each clause slot takes a C# lambda with one parameter, the scope - no right-hand value.
+
+| Slot | Type | If omitted |
+| --- | --- | --- |
+| `d.Potential` | `Character -> bool` | true, the row lists |
+| `d.Allow` | `Character -> bool` | true, the button is live |
+| `d.AllowTooltip` | localisation key (`string?`) for the `Allow` condition line | the condition describes no line |
+| `d.Effect` | `Character -> void` | nothing |
+| `d.EffectBody`, `o.EffectBody` | `EffectBody` statements: `Do`, `Custom`, `Hidden` | not used; `Effect` is the body |
+| `e.Trigger` | `Character -> bool` | true, the event may fire |
+| `e.Immediate` | `Character -> void` | nothing |
+| `e.HideWindow` | `bool` | false, the window opens |
+| `o.Trigger` | `Character -> bool` | true, the option may be picked |
+| `o.Effect` | `Character -> void` | nothing |
+| `d.EffectTooltip`, `o.EffectTooltip` | `EffectTooltip.Custom(key)` / `.Hidden` | unwrapped (describes nothing) |
+
+`e.Trigger` is the pre-trigger gate the engine evaluates before the event fires; `o.Trigger` is evaluated on the option, and a false answer leaves that option out of the choice. A definition whose slots are all lambdas contains no script text at all, and a body may still call Tier 2 inside it.
+
+### Firing
+
+`me.FireEvent("example.1")` (the id `example.Event(1, ...)` returned) fires the event now, in the character the call names. The name resolves the way a script reference does: the engine's own id table first (a bare number, or `<namespace>.<ordinal>` against the block the parse or `net.Namespace` filed), then this build's records for a name no parse had. A vanilla event, another mod's `.txt` event and this mod's own fire the same way. A name in neither is one log line and no fire, naming both places it looked. An event that declares `MeanTimeToHappen` is also offered by the engine's daily MTTH roll.
+
+The receiver is the body's scope, and it need not be the caller's: `courtier.FireEvent("example.1")` runs the event in the courtier while the calling body's own scope is unchanged - how a mod fires an event on a child from an effect on the parent.
+
+**The fired event's chain is the one a script fire builds.** At the top of the fired event, THIS and ROOT are the receiving character, PREV is the fired event itself (a managed body's `me.Prev` reads it as empty; script's outermost `prev` resolves it as THIS), and FROM is **the firing body's base scope**, because that is who sent it. A name saved before the fire is still readable in the fired body. Firing on a character is the managed scope change:
+
+```csharp
+courtier.FireEvent("example.1");   // THIS, ROOT and PREV are that character; FROM is this body's base scope
+
+Character sender = me.Target<Character>(ChosenChild);
+courtier.FireEvent("example.1", chain => { chain.FROM = sender; });   // FROM = that child
+```
+
+**`FireEvent(name, chain => { chain.FROM = sender; })` names the FROM slot.** The callback exists for a port whose script block stood inside `FROM = { ... }` and now runs in a body on another scope. Only FROM is settable; the callback runs before the fire and anything it leaves unset keeps the defaults above. A sender that is not a live character is one log line and no fire. A dead handle is refused with one line, and the fire depth is capped (an option effect firing its own event past the cap is refused with one line).
+
+`me.FireEvent("example.1", days: 3)` and `..., days: 1, random: 2)` are the delayed form, the port's `character_event = { id = X days = N random = M }`: the fire lands `days` to `days + random - 1` days from now, drawing from the same context stream as a script fire. A delayed fire is the one case where a host event id reaches a save, as the id text the engine has always written (`delayed_event = { event="<namespace>.<n>" ... }`). A negative `days` or `random` is refused with one line and returns false; `days: 0` fires now. The delayed form keeps the default chain (there is no callback).
+
+The caller names the event, never its kind: the host reads the kind stored on the event and picks the window. `character_event`, `narrative_event`, `letter_event`, `long_character_event` and `society_quest_event` share one effect class (a character scope), so the call is identical; a `.txt` narrative or letter event keeps its own window, while a C# event is kind 0 unless `Event.Kind` is set. A `province_event` is the one kind with a different class (it asserts a province); that arm is not shipped, so it is refused by name. **The kind is the block name.** `e.Kind = EventKind.Narrative` writes the kind and picks the window: `Character` (0, the default, `character_event` -> `EventWindowCharacter`), `LongCharacter` (1, `long_character_event` -> `EventWindowLongCharacter`), `Narrative` (2, `narrative_event` -> `EventWindowNarrative`), `Letter` (3, `letter_event` -> `EventWindowLetter`), `Province` (4, `province_event` -> `EventWindowProvince`, refused to fire), `DiploResponse` (5, `diploresponse_event` -> `EventWindowLetter`), `Unit` (6, `unit_event` -> `EventWindowCharacter`), `SocietyQuest` (7, `society_quest_event` -> `EventWindowSocietyQuest`).
+
+**Picture and border are written where the parser writes them.** `e.Picture = "GFX_evt_lovers"` appends one picture entry (with no trigger, so it always matches); `e.Border = "GFX_event_normal_frame_diplomacy"` assigns the border string. Both are name-keyed and applied after registration; only one picture entry is appended (the first value wins). The parser's own "Non-existent image" check is not repeated, so a name that resolves to nothing is written and not reported.
+
+### An event's name
+
+An event that keeps an id in a script namespace is named by that id: `example.1000`. The dot is the engine's own separator: its formatter splits the stored text there, a save writes `delayed_event = { event="emf_siege.100" ... }`, and the localisation keys a mod ships are spelled from it (`EVTDESC_example.1001`).
+
+```csharp
+EventNamespace example = net.Namespace("example");
+string event1000 = example.Event(1000, e => { ... });   // filed and named example.1000
+```
+
+The handle derives the name; no member takes a name beside the ordinal. The ordinal is the block's own number, `0..99999`. A call on a namespace with no id range in this load is one refusal line. There is no bare-name registration form: `EventNamespace.Event(ordinal, ...)` is the only way to register an event, and every event name is `<namespace>.<ordinal>`. `EventNamespace` exposes `Name`, `Base` and `IsValid`. **An event's localisation keys are the author's.** The host derives no key from the name: `Title` and `Desc` are exactly the keys the engine's window reads, and a `.txt` may write a bare string (`desc = EVTDESC_puer.1001`) or a block. The `EVTDESC_`/`EVTNAME_` prefixes are the `.csv` convention, not something the engine builds, so a port writes the key its mod already ships.
+
+### Event targets
+
+`save_event_target_as = chosen_child` stores the current scope under a name, and `event_target:chosen_child` reads it back. The port declares the name once and passes the same value both ways:
+
+```csharp
+static readonly EventTarget ChosenChild = EventTarget.Declare("chosen_child");
+
+me.SaveAsTarget(ChosenChild);                        // event A's immediate
+Character child = me.Target<Character>(ChosenChild); // event B, fired from A
+if (child.IsValid) { ... }
+
+courtier.SaveAsTarget(ChosenChild);             // the picked courtier, not me: the handle is the subject
+```
+
+`EventTarget` is the name, not a handle: it may live in a field for the life of the process. The generic read names the handle once, at the call site, and answers a value of that kind, valid only for the duration of the call. A body that does not know what the mod saved uses the erased form and branches on the kind:
+
+```csharp
+Scope target = me.Target(ChosenChild);          // same one read, the kind the entry holds
+if (target.Kind == ScopeKind.Province && target.IsValid) { ... }
+```
+
+A saved kind other than `T`'s is `default(T)` - the empty handle, exactly a script kind mismatch, never an error. The slot lives on the evaluation context, so a save is readable in the next body of the same chain: an event's `immediate` and its options share a context, a fire from a body builds the fired event's chain from that context, a delayed fire clones the context and the clone copies the table, and a body runs in the context it was invoked with - so `random_courtier = { save_event_target_as = chosen_child }` saves the courtier, and so does `courtier.SaveAsTarget(ChosenChild)`. Outside that chain the name is unset, as in script.
+
+**A save names its character, title or province; a read names the target and nothing else.** Each handle saves itself (`courtier`, `title`, `province`) through the engine's arm, which picks the payload slot from the subject. A character save accepts any live character, a title save any live title, a province save any id the world's province table holds; a handle that is not live is one line and nothing is saved. A read is not tied to the receiver either: `from.Target<Character>(ChosenChild)` answers what `me.Target<Character>(ChosenChild)` answers. A title read materializes the title object (a `Title.Get` handle wraps the pool record, so their `Pointer`s differ in a game). A slot the entry names but this surface has no handle for - kind 5, `ScopeKind.Object` - is empty on the generic read and reported by the erased read (`IsValid` false). **Unset and dead are one answer: not resolved.** Every read answers the empty handle for a name nobody saved, a dead character and an entry that holds nothing; a name nobody ever saved logs the engine's `Undefined event target: <name>` line (the read never interns a name), and an engine fault is one "an engine call faulted" line.
+
+### Keeping the original event ids
+
+A mod that replaces a `.txt` source keeps that source's ids, so `puer.1000` still means what it meant. `net.Namespace("puer")` takes or finds the engine's range for that name once; each event is filed at the ordinal the original wrote. The range is the parse's own when the load declared `namespace = puer`, and one from the same counter when it did not. One mod owns a range: a second asking for the name gets an invalid handle and one line. `base + ordinal` must be inside the 100000-id block. A namespace name is the part before the dot and must obey the key text rule. That is a **convention of this plugin, not a rule of the engine**: the game has no notion of which mod a piece of content belongs to.
+
+**A taken id is an override, not a refusal**: a C# event filed at an id a `.txt` mod already defined replaces that event, with one line naming what was replaced - the engine's own duplicate rule. A later registration at an id this Api already built (a second assembly or a reload) is an override too: the take-over moves the new definition onto the surviving object and the line names the replaced event and both mods. One case is still refused: an id the engine holds when the take-over address did not resolve. A save writes an event id as `namespace.ordinal` text, so the event filed at the same ordinal in the same namespace is the same event to anything reading that save.
+
+### Lifecycle
+
+A definition is built and registered once, on the first pump tick that finds the script registry ready (inside `Configure`); after `Configure` it is append-only - no update and no unregister - and it, its clauses and everything a slot captured live until the process exits. A slot's lambda is part of the engine object: **everything the lambda captures lives as long as the process does.** Capture constants; a captured `Character` handle is invalid once its call returns. The decisions container is initialised from the application object (its initialiser runs the shipped decision loader three times), so a decision that goes missing after a load is the first thing to check.
+
+### Localisation
+
+A definition supplies keys, so the mod folder needs the file that answers them:
+
+```
+localisation/example.csv
+#CODE;ENGLISH;FRENCH;GERMAN;;SPANISH;;;;;;;;;x
+example_hearth;Tend the Hearth;;;;;;;;;;;;;x
+example_hearth_desc;Spend gold to tend the hearth beside the road.;;;;;;;;;;;;;x
+example_tax_event_title;The Hearth Tax;;;;;;;;;;;;;x
+example_tax_event_desc;The reeve has come for his money.;;;;;;;;;;;;;x
+example_tax_ok;Pay;;;;;;;;;;;;;x
+```
+
+Semicolon-separated, one row per key: key, English, then the shipped columns, `x` last. A decision's keys are derived from the name, so spell the name exactly; the title tries `<name>_named` first. A name that derives a key no row supplies is a blank line in the window, not an error.
+
+### Targeted decisions (title, settlement, third party)
+
+`Decision.Section` is the decision's block word and its *scope*: `TitleDecisions` offers the decision on a title, `SettlementDecisions` on a settlement in the province view, and `TargettedDecisions`/`TargetedDecisions` on a third-party character. A decision whose section is anything but `Decisions` - or that fills any target slot - goes through the scoped registration; one that carries a target slot on a plain `decisions` block is refused with one line (this host's policy: the engine only warns, and only when `filter` is 0).
+
+```csharp
+net.Decision("example_welcome", d =>
+{
+    d.Section         = DecisionSection.TargettedDecisions;
+    d.Filter          = "court";          // who may be picked, a scope word
+    d.AiTargetFilter  = "court";          // who the AI evaluates
+    d.FromPotential   = me => me.IsRuler && me.Age >= 16;   // the taker, before any target
+    d.Potential       = me => me.HasTrait("possessed");     // the target
+    d.Allow           = me => !me.InCommand;
+    d.Effect          = me => me.SetFlag("cure_started");
+});
+```
+
+Scope discipline: `from_potential` runs in the **deciding character's** scope before any target is enumerated; `potential`, `allow` and `effect` run in the **target's** scope, with the taker in `FROM`. `third_party_score` and `ai_acceptance` use the same `DecisionScore` shape as `ai_will_do`; `ai_acceptance` adds `YesThreshold` and `ShowMaybeForHuman`. The icon and filter keys are real parser arms: `DiplomacyIcon` (`diplomacy_icon`), `ButtonName` (`button_name`), `Filter` (`filter`), `AiTargetFilter` (`ai_target_filter`); `IconReligion` (`icon_religion`) is recorded, not sent. `AiChance` is one block: `AiChance.Factor`, `.Trigger`, `.Modifier`.
+
+**Units differ on purpose**: a decision score block's base `Factor` is a 1.0-scale `float`, while each `EventTimeModifier.Factor` is a `float` in thousandths (1000 = 1.0x; the Api rounds to the int the engine stores); the same split applies to `EventOption.AiChance.Factor` (1.0-scale) versus its `Modifier` entries (thousandths). `Event.Immediate` runs **before** the engine walks the options, so it runs on every fire. `After` and `FailTriggerEffect` have no writer, and `MajorTrigger` is not that shape: those keys are not implemented. Everything else on the classes has no writer yet or is deliberately absent: `Decision.IconReligion`, `AiCheckInterval`, `HideInDecisionsList`, `IsInSociety`, `IsMercenary`, `OnlyIndependent`, `OnlyPlayable`, `OnlyRulers` and `Event.Gender`, `Event.Offmap`, the list-form entries and the other generated bag properties are recorded on the definition but never sent (see [What the host writes today](#what-the-host-writes-today)). `tooltip_info` is dropped: its three forms only feed the describe pass, so the player loses one hint line and nothing that runs; `EffectTooltip.Custom` already supplies that line.
+
+### Generated content types (content kinds)
+
+One type per content kind: `Ck2Net.Api.Building` (and `MinorTitle`, `OpinionModifier`, `EventModifier`, `Nickname`, `GameRule`, `DefinedText`, `Artifact`) is a field bag: base properties record `(script name, value)` pairs; a clause slot holds a delegate with one parameter, so a definition declared from C# carries no script text. `ContentDefinition.Values` is what a loader receives; `ContentDefinition.List` is the shared list helper (one `string[]` snapshot per assignment).
+
+The kinds this build applies are **building, minor_title, opinion_modifier, event_modifier, game_rule, nickname and defined_text**. `net.Artifact` is declared on the Api but this build has no artifact kind descriptor, so a declaration is skipped with one line at the append. A kind whose save form includes the ordinal carries one set-only `Order` that records the deterministic append index the save depends on: `Building` has it; `MinorTitle`, `OpinionModifier`, `EventModifier`, `Nickname` and `GameRule` do not. `Order` is required for a kind saved by ordinal, and each mod's orders must be unique (a duplicate refuses the kind).
+
+**Fields each kind carries, and what an unknown one does:**
+
+- `net.Building` checks each field at registration: a modifier-block key is recorded for the embedded block; a field not in the building descriptor is logged once per field at info level and left out, and the rest of the building still registers. A generated property whose `TrySet` refuses (`ConvertToCastle`, `ConvertToCity`, `ConvertToTemple`, `ConvertToTribal`) logs its refusal at assignment and records nothing.
+- `net.MinorTitle` refuses the whole registration at `Configure` with one error line (`field '<x>' has no row in the minor_title content table, so nothing can place it`) when a recorded field is not in the minor-title descriptor; nothing of that title is queued.
+- The generic kinds (`net.OpinionModifier`, `net.EventModifier`, `net.GameRule`, `net.Nickname`) record their fields at `Configure`; the shared applier validates them at the append and refuses the whole kind at the first field not in its descriptor (`field '<x>' is not in the descriptor`), or marked loader-owned. A modifier-block key on `event_modifier` goes to the block; an unplaced modifier key is logged and left out; every other key is a descriptor field. A nickname's generated `Chance` property records `chance`, which no descriptor row carries, so setting it refuses the nickname at the append.
+- A host that is not the game refuses content by name: each descriptor's registry address is checked against the main module image, so in a non-game host the registry resolves to nothing and the kind answers 0 with one line naming it.
+
+The native loader is wired for two kinds with clause slots (`net.Building` and `net.MinorTitle`) plus the bespoke `net.DefinedText`; for the other kinds `DeclareContent` records the declaration and setting a member records the field. Regenerate with `gen-content` in `tools/Ck2se/Tools`; `--check` runs before the ck2net build and fails on drift (see [generators.md](generators.md) and [build.md](build.md)).
+
+### A building definition and its clauses
+
+`net.Building("hl_wayside_hearth", b => { ... })` is the content kind that ships end to end: the definition is inserted into the engine's building registry at the content append window, then its two clause bodies are attached.
+
+| Member | Key | Meaning |
+| --- | --- | --- |
+| `GoldCost` | `gold_cost` | `double`, script units (stored x1000) |
+| `BuildTime` | `build_time` | `int`, plain days |
+| `Holding` | `holding_type` | `HoldingCategory` enum, required (ctor argument) |
+| `ExtraTechBuildingStart` | `extra_tech_building_start` | `double`, script units |
+| `Prerequisites` | `prerequisites` | `IList<string>` of building names; each resolved before anything is built |
+| `NotIfXExists` | `not_if_x_exists` | `IList<string>` of building names, each resolved before anything is built |
+| `AddNumberToName` | `add_number_to_name` | `bool`; the ctor defaults to yes, which is why script spells `= no` |
+| `LiegePiety` | `liege_piety` | `double`, script units |
+| `LiegePrestige` | `liege_prestige` | `double`, script units |
+| `MilitaryTechpoints` | `military_techpoints` | `double`, script units |
+| `EconomyTechpoints` | `economy_techpoints` | `double`, script units |
+| `CultureTechpoints` | `culture_techpoints` | `double`, script units |
+| `Desc` | `desc` | `string`, a localisation key (not prose) |
+| `UpgradesFrom` | `upgrades_from` | `string`, a building name resolved before build |
+| `AiCreationFactor` | `ai_creation_factor` | `int`, as written |
+
+The member is the script value in **both** directions: `b.GoldCost = 350` stores 350000 and answers 350; `build_time` is a plain integer. Script units are `double`; a value the engine itself stores as a 32-bit float (a decision's `Factor`) stays `float`. A generated building property not in the table (for example `Capital` or `AiFeudalModifier`) records its field; at registration the plugin logs it once and leaves it out, and the rest of the building still registers.
+
+Two rules ride along: the cost triple is exclusive in the parser, but the loader writes what the mod recorded, so two costs both survive where the parse keeps the last; and `add_number_to_name` defaults to yes, which is why both originals spell `= no`. `upgrades_from` is a reference: the name is checked against the batch and the registry before anything is built, and one line naming the definition and the name refuses the kind when it misses (the same check `prerequisites` and `not_if_x_exists` get). **`desc` is a localisation key, not prose.** The UI reads the string back as a key (and builds the `_muslim` variant, falling back to the base key). The key is **not** derived from the building name: the base game's `ct_wall_1` points at `ca_wall_1_desc`, so a port must set the key and ship it in localisation. `monthly_character_piety` and `tech_growth_modifier_culture` are not fields of the building struct; they belong to the embedded modifier block.
+
+The two clauses are the engine's own: `Potential` (`potential`, `Func<Character, bool>`) is the building's potential block and `Trigger` (`trigger`, `Func<Character, bool>`) its trigger block. Both run through the same clause class an event's trigger body uses, so `Check`/`Do`, `me.From`, scope navigation and every character member work unchanged. **The scope is the holding's province, not a character**: the parameter is **empty**; `me.From` is the **ruler**; `Character.ScopeProvince` reads the province id as a typed `Province`; `Character.FromfromTitle` reads the FROMFROM scope's title as a typed `Title` (on the AI/available-building path the second hop sits at its own top, so `FROMFROM` is false there). A second `net.Building` of the same name in this build is refused, as is a body without its state.
+
+**A name the registry already answers is written into, not shadowed.** A `.txt` mod redefining a building gets the loader's own behaviour: the last object wins at lookup. To avoid one name answering two objects, a declaration whose name the registry already answers skips the insert and writes its fields onto the object that is there; the clause attach then resolves as it always did. Two declarations of one name from this build are still refused (one `Configure` asking twice is a mod bug).
+
+### A minor title definition and its four clauses
+
+`net.MinorTitle("hearthlight_keeper_of_the_hearth", t => { ... })` is the second content kind that ships end to end: the definition is inserted into the minor-title hash inside the title database at the content append window, and then its four clause bodies are attached.
+
+| Member | Key | Meaning |
+| --- | --- | --- |
+| `GrantLimit` | `grant_limit` | `int` |
+| `RealmInName` | `realm_in_name` | `bool` |
+| `ShowAsTitle` | `show_as_title` | `bool` |
+| `Message` | `message` | `bool` |
+| `OpinionEffect` | `opinion_effect` | `int` |
+| `MonthlySalary` | `monthly_salary` | `double`, script units, stored Q15 |
+| `MonthlyPrestige` | `monthly_prestige` | `double`, script units, stored x1000 |
+
+`MonthlySalary` is a second fixed-point store: the engine stores the number as `value * 0x8000`, rounded half away from zero. So `t.MonthlySalary = 0.05` stores **1638** and reads back 0.04998779296875 - "0.05" is the script's spelling, not an exact round trip. `MonthlyPrestige` is thousandths: `t.MonthlyPrestige = 0.02` stores **20**.
+
+The four clauses are the engine's own: `AllowedToHold` (`allowed_to_hold`) and `AllowedToGrant` (`allowed_to_grant`) are pre-trigger blocks (`Func<Character, bool>`); `GainEffect` (`gain_effect`) and `LoseEffect` (`lose_effect`) are effect blocks (`Action<Character>`). The two `allowed_to_*` keys are read by the kind's own handler; the two effects are read by the shared title handler. **The ordinal is the title's identity, not a decoration.** `has_minor_title` resolves the name in this hash and tests the character's ordinal byte array, and a title appended here continues above the highest shipped ordinal. `is_unique` is not carried: setting `IsUnique` logs a `no-mutator` refusal once, records nothing, and the declaration still registers with the engine default. `Message` is carried. Any other generated property not in the table records its field, and the registration is refused at `Configure` with one line - not a silent drop.
+
+### An opinion modifier definition and its opinion value
+
+`net.OpinionModifier("library_pos", m => { m.Opinion = 5; })` appends to the opinion manager's opinion-modifier registry. Its one carried field is `Opinion` (`opinion`, `int`, script points); the engine's opinion total reads that value directly, so a definition appended this way is worth exactly what it declared. The engine's own handler also takes `authority` and the duration/flag keys (`months`/`years`, `inherit`, the four `*_reason` booleans, `crime`, `stacking`, `decay`, `obedient`, ...); none is a field row, so a declaration that names one is refused at the append like any other unlisted key - one line naming the field, and the whole `opinion_modifier` kind is refused, nothing appended. A definition continues above the highest shipped ordinal.
+
+### An event modifier definition: an icon and the shared modifier block
+
+`net.EventModifier("hearthlight_hearth_glow", m => { m.Icon = 1; m.Modifiers.MonthlyCharacterPrestige = 0.05f; })` appends to the event-modifier manager. The icon is a field of the entry (`int`, default -1); every stat key is a slot in the embedded `ModifierBlock`. `Ck2Net.Api.ModifierBlock` exposes the 191 built-in slots as typed properties (`ck2net/Api/Entities/ModifierBlock.g.cs`), the script-defined names on the string accessor, and every value in script units: `-0.1` is stored as `-100` (half away from zero). `b.Modifiers.MonthlyCharacterPiety = -0.1` records `(-0.1, monthly_character_piety)` in the bag and the applier writes the slot in the same window as every other field.
+
+The ten kinds with a modifier block are `artifact`, `bloodline`, `building`, `event_modifier`, `law`, `offmap_policy`, `offmap_status`, `society`, `trait` and `triggered_modifier`; only `building` and `event_modifier` are declarable through `ICk2Net` in this build. Their blocks sit at the same offset, so one writer handles all of them. The vocabulary keys the Hearthlight definitions use (member and script key):
+
+| Member | Key |
+| --- | --- |
+| `Modifiers.TechGrowthModifierMilitary` | `tech_growth_modifier_military` |
+| `Modifiers.TechGrowthModifierEconomy` | `tech_growth_modifier_economy` |
+| `Modifiers.TechGrowthModifierCulture` | `tech_growth_modifier_culture` |
+| `Modifiers.MonthlyCharacterWealth` | `monthly_character_wealth` |
+| `Modifiers.MonthlyCharacterPrestige` | `monthly_character_prestige` |
+| `Modifiers.MonthlyCharacterPiety` | `monthly_character_piety` |
+| `Modifiers.Martial` | `martial` |
+| `Modifiers.Intrigue` | `intrigue` |
+| `Modifiers.Diplomacy` | `diplomacy` |
+| `Modifiers.Stewardship` | `stewardship` |
+| `Modifiers.Learning` | `learning` |
+| `Modifiers.Fertility` | `fertility` |
+| `Modifiers.Health` | `health` |
+| `Modifiers.DiseaseDefence` | `disease_defence` |
+
+A key with no row in this build's table (say `ambitious_opinion`, a script-defined key) is one log line per (kind, key) naming the kind, the definition and the field, and is not written - never a guessed slot. The refusal is per key, not per declaration, so every other key of the definition is still written. A kind's own handler still wins over the block: a law's `vassal_opinion` stays the law's field.
+
+### A game rule definition
+
+`net.GameRule("hearthlight_hearth_rule", rule => { ... })` records one game rule. `has_game_rule` (and `Character.HasGameRule`) asks the rule's selected option id and compares it with the option name's token id, so an option's `name` is the word the rule value carries.
+
+```csharp
+net.GameRule("hearthlight_hearth_rule", rule =>
+{
+    rule.TitleKey = "HEARTHLIGHT_RULE_TITLE";
+    rule.Groups.Add("RULE_GROUP_HEARTHLIGHT");
+    rule.AddOption("generous", "HEARTHLIGHT_RULE_GENEROUS", "HEARTHLIGHT_RULE_GENEROUS_DESC");
+    rule.AddOption("strict", "HEARTHLIGHT_RULE_STRICT", "HEARTHLIGHT_RULE_STRICT_DESC");
+});
+```
+
+| Member | Key | Meaning |
+| --- | --- | --- |
+| `TitleKey` | `name` | the title's localisation key (the read-only `Title` returns the same) |
+| `Groups` | `group` | the rule's groups; a rule may sit in several |
+| `AddOption(name, text, desc)` | `option` | one option: `name` is the option's id (the word `has_game_rule` compares), `text` and `desc` are localisation keys |
+
+At least one option is required: a rule with no option is refused by the applier. An appended record carries a fresh, hence largest, token id, so binary search stays valid.
+
+### defined_text providers
+
+`net.DefinedText("GetHearthGuest", d => { ... })` registers a `defined_text` provider. The name is the `[GetXxx]` reference key the localisation renderer resolves by linear scan. Each entry names a localisation key, an optional trigger and a weight factor (1 by default); `d.Fallback("key")` sets the text when no entry qualifies; `d.Random` keeps the engine's weighted choice (`true`, the default) or answers the first qualifying entry (`false`, the `.txt` file's `use_first_valid = yes`).
+
+```csharp
+net.DefinedText("GetHearthGuest", d =>
+{
+    d.Entry("hearthlight_guest_kind", t => t.HasTrait("kind") || t.HasTrait("charitable"), 2);
+    d.Entry("hearthlight_guest_vagrant", t => t.HasTrait("proud"), 1);
+    d.Entry("hearthlight_guest_plain", t => !t.IsAi);
+    d.Fallback("hearthlight_guest_fallback");
+    d.Random = false;
+});
+```
+
+An entry with a null trigger qualifies unconditionally; an entry with no weight gets weight 1. The host builds the engine's provider and its entries and appends them to the live localisation vector; a host that is not the game refuses the entry by name.
+
+### Nicknames
+
+A nickname is its name: `net.Nickname("nick_hearthlight_hospitable", _ => { })`. The empty block `nick_the_cuckoo = {}` is a complete definition, and the text comes from the localisation key of the same name. This kind carries **no fields**: the generated `Chance` property and any other key are unknown to the descriptor and refuse the kind. The three optional keys the `.txt` accepts (`allow`, `chance`, `is_prefix`) are not carried; a mod that writes one is refused rather than silently ignored. A name the registry already holds is refused. Grant the nickname with `Character.GiveNickname`.
+
+## What the host writes today
+
+Event registration goes through `RegisterEventNamespace` and `RegisterEventAt`: the name, namespace and ordinal, the title key, the description key, the event trigger, the `hide_window` bit, the option list (each option's text, effect and trigger), the immediate body, the picture and border, the event kind, `mean_time_to_happen` and its modifier entries, `is_triggered_only`, and each option's `ai_chance`. `RegisterDecision` marshals the potential, allow and effect bodies; a decision that declares a section or a target slot goes through `RegisterDecisionScoped`, which also writes the section placement, the five target slots and the third-party filters. Second calls after registration write the remaining fields: `SetDecisionFields` (`filter`, `ai_target_filter`, `button_name`), `SetDecisionHighPriority` (`is_high_prio`), `SetDecisionConditionTooltip` (`AllowTooltip`), and on events `SetEffectTooltip`, `SetEffectStatements` (`EffectBody`), `SetEventImmediate`, `SetEventTriggeredOnly`, `SetEventKind`, `SetEventVisuals`, `SetEventTime`, `SetEventTimeModifiers`, `SetEventOptionScore`.
+
+| Field | Used to | State in this build |
+| --- | --- | --- |
+| `ai_check_interval` | pace the AI's own use | recorded, not sent |
+| group, icon, button_name | place the row and choose its art | `diplomacy_icon`, `button_name` and `is_high_prio` are sent; `icon_religion` and `group` are recorded only |
+| picture, border | choose the image | `Event.Picture` and `Event.Border` are sent |
+| a second title or desc entry | pick text per condition | not wired (`TitleEntries`/`DescEntries`/`PictureEntries` are lists the registration never reads) |
+| `weight_multiplier` | weight an MTTH event | refused at registration |
+
+`mean_time_to_happen` is written onto the event; a non-triggered-only event with no religion scope and none of `only_playable` / `is_part_of_plot` / `only_rulers` lands in the daily vector the character tick walks; a triggered-only one is never offered; `weight_multiplier` is refused. A script fires one of these events only through a `namespace.ordinal` reference (or a saved id), which is why the preserved namespace matters; otherwise the host fires it from C# by the name `Event` returned. `is_triggered_only` is the author's when the definition writes it: `true` keeps the event out of the pool and `false` puts it in, in both cases after the MTTH has been written; when the definition does not mention it, MTTH set means pool and no MTTH means triggered-only. `true` beside a live MTTH block logs one line (the MTTH is carried but never offered). Clearing it is refused when the engine's courtier-MTTH gate is 0 or did not resolve.
+
+`Event.Kind` (0..7) is written by event name; a kind outside 0..7 is one line and leaves the field alone. `EventOption.AiChance` goes through `SetEventOptionScore`: base factor, optional trigger and modifier entries, addressed by event name and option declaration index. `EffectTooltip` on a decision or an option goes through `SetEffectTooltip`: `custom_tooltip` (key) or `hidden_tooltip`, refusing a foreign definition or a block not holding exactly the registered clause. `Decision.AllowTooltip` goes through `SetDecisionConditionTooltip`, wrapping the one allow clause in the trigger `custom_tooltip` class; a C# trigger clause describes no line of its own, so a condition line is always this wrapper, never auto-generated text.
+
+### The event and decision types (generated)
+
+`net.Namespace(...).Event` and `net.Decision` fill `Ck2Net.Api.Event`, `Ck2Net.Api.EventOption` and `Ck2Net.Api.Decision`, generated from the census of every key the engine's `events/` and `decisions/` accept. `ICk2Net` has no `Event` method; events register only through `EventNamespace.Event`.
+
+| Registered slot | Read from | What the native side does |
+| --- | --- | --- |
+| title key, description key, `hide_window` | `Event.Title`, `.Desc`, `.HideWindow` | builds the text entries and sets the hide-window bit |
+| `is_triggered_only` | `Event.IsTriggeredOnly` | sets or clears the triggered-only bit, after the MTTH; unset leaves the derivation to the time block |
+| event trigger | `Event.Trigger` | one trigger clause in the pre-trigger block |
+| options (text key, effect), option trigger | `Event.Options`, `EventOption.Trigger` | one option object per entry in declaration order |
+| option ai_chance | `EventOption.AiChance` | weighted `CEventModifier` on the option |
+| immediate | `Event.Immediate` | the textless option-shaped container |
+| potential, allow, effect | `Decision.Potential`, `.Allow`, `.Effect` | the decision's three clauses |
+| allow condition tooltip | `Decision.AllowTooltip` | wraps the allow clause in the trigger `custom_tooltip` class after registration |
+| ai_will_do, revoke_allowed | `Decision.AiWillDo`, `.RevokeAllowed` | the weighted block and its clause |
+| section, from_potential, third_party_*, ai_acceptance, third-party filters | `Decision.Section`, `.FromPotential`, `.ThirdPartyPotential`, `.ThirdPartyAllow`, `.ThirdPartyScore`, `.AiAcceptance`, `.ThirdPartyFilter`, `.AiThirdPartyFilter`, `.ThirdParty` | section pair, the five target slots, and the third-party filters through the scope map |
+| filter, ai_target_filter, button_name, icon | `Decision.Filter`, `.AiTargetFilter`, `.ButtonName`, `.DiplomacyIcon` | written after registration: scope words through the parser's map, `button_name` as an interned token id, the icon gfx name |
+
+`Event.Options` is an `IList<EventOption>`; `e.Option(o => ...)` appends one and answers it. `Event.MeanTimeToHappen` is an `EventTimeBlock` (`Months`, `Days`, `Years`, `Factor` and the `Modifier` list); `Event.MeanTimeToHappenModifier` is the same list under its own name. `EventTimeModifier.Factor` is a `float` in thousandths (`1000f` is 1.0x) and `Trigger` an optional `Func<Character, bool>`. `Event.WeightMultiplier` is refused at registration: a definition declaring both `MeanTimeToHappen` and `WeightMultiplier`, or only `WeightMultiplier`, logs one line and registers nothing.
+
+`Decision.AiWillDo` is a `DecisionScore` (`Factor` float 1.0-scale, `Trigger`, `Modifier`); `Decision.ThirdPartyScore` the same; `Decision.AiAcceptance` an `AcceptanceScore` with `YesThreshold` and `ShowMaybeForHuman` in addition. `Decision.Section` takes a `DecisionSection`: `Decisions`, `PlotDecisions`, `DynastyDecisions`, `VassalDecisions`, `HolyOrderDecisions`, `TargettedDecisions`/`TargetedDecisions`, `TitleDecisions`, `SettlementDecisions`, `TradePostDecisions`, `FortDecisions`, `HospitalDecisions`, `SocietyDecisions`, `OffmapDecisions`. `Decision.Modifier(name, value)` records a fallback pair in the bag and is not sent.
+
+## Failures
+
+A definition that cannot be built - a slot that throws while the host builds the clause, or a name this mod already used - is one log line with the mod id and the definition name, and it is skipped the way a failing hook is; the rest of `Configure` runs. Because the host builds the whole object before registering anything, a skipped definition leaves no row, no id and no window behind. An exception thrown from a trigger or effect body is caught by the host in managed code and written as one log entry in `CK2SE.log`: mod id, hook name, script key, scope id, then the exception detail and the managed stack trace. A trigger that throws evaluates to false; an effect that throws is skipped. A native fault is contained as a failed call: the read answers `-2` and the getter turns that into its own sentinel (`int.MinValue`, `sbyte.MinValue`, `byte.MaxValue` or `false`). What escapes: a stack overflow, an allocation that exhausts the process, the fail-fast codes such as heap corruption, and a fault in a trigger's evaluate, which is not contained.
+
+A mod whose `Configure` throws is rejected: the loader logs `ck2net: mod '<id>' was rejected: ...` then `ck2net: mod '<id>' skipped` and unloads the mod's load context; the native plugin rolls the key table and the override table back to their marks with one line naming how many registrations were dropped.
+
+## Determinism
+
+No `System.Random`, no `DateTime.Now`, no `Guid.NewGuid`, no clock or tick count, no threads, `Task` or `Timer`: a body runs synchronously to completion, and a mod that rolls its own dice is outside anything the host can make reproducible. `me.Random(min, max)` returns an `int`, `min` inclusive and `max` exclusive. The host keeps one process-global 64-bit splitmix64 state, seeded once from the first caller's character id; every character shares it and each call advances it. A fresh process that loads the same save and makes the same calls in the same order replays the same sequence (the state itself is not saved). An empty range (`max <= min`) is a mod error: one log line and `min`. The stream is game-thread only: a call from another thread is refused with one log line and answers `min` without touching the state. A script fire's context stream is separate; see [Picking one](#picking-one).
+
+## Three escape hatches
+
+In ascending order of reach and descending order of safety:
+
+| Tier | Surface | What it costs |
+| --- | --- | --- |
+| 1 | typed members: `me.HasTrait("brave")`, `me.Piety` | none; the recommended path |
+| 2 | `me.Check(nameOrText)` / `me.Do(nameOrText)`: a shipped trigger/effect by name, else an expression | name: the engine's lookup and evaluation, no parse; expression: one parse per call |
+| 3 | `me.Pointer` and `unsafe` | every promise in this document |
+
+**Tier 2** has one entry point per side and two behaviours. Given a bare name, `Check`/`Do` resolve it in the engine's own `scripted_triggers` / `scripted_effects` table and evaluate the block the engine parsed at load: no text is parsed, no clause is built, and the cost is one hash lookup and one evaluation. The name is exactly what the mod wrote in `common/scripted_triggers` or `common/scripted_effects` (no mod prefix). A name the engine's factory would claim earlier - a native key arm, a trait or a technology - goes to the parser instead, so a named trigger or effect can never answer differently from the same name written in script. Anything that is not a bare name - `piety >= 50`, `OR = { ... }`, an effect block - falls through to the engine's parser: one parse per call, no compile-time checking, and a typo that only fails at runtime.
+
+```csharp
+// Tier 2, the normal use: the engine's own scripted trigger and effect, by name.
+if (me.Check("can_be_mercenary_leader_potential_trigger") && me.HasTrait("zealous"))
+{
+    me.Do("reset_religion_features_effect");
+}
+
+// Last resort: an expression nobody named. Prefer the typed form on the same line.
+if (me.Check("piety >= 50")) { ... }   // me.Piety >= 50
+me.Do("wealth = 100");                 // me.Wealth += 100
+```
+
+Build an expression string from typed values with `+`; interpolation needs `{{` and `}}` for the script's own braces. Each call evaluates on a clone of the calling body's context, so `ROOT`, `FROM` and `PREV` are the body's own; outside a hook call there is no body context and the call refuses with one line. The failure answers are fixed:
+
+- an unresolved name is not an error: it may be an expression, so it goes to the parser, and only the parser's rejection answers false / runs nothing;
+- a syntax error, an unknown trigger key, a missing context and an engine fault all make `Check` false and `Do` run nothing, with one line of ours; the engine's parser may print its own line too;
+- a refusal is logged once per distinct (mod, text hash, reason), with the running count (`[refusal #12]`); a successful parse names its keys, one line per key first reached, bounded to 8192 keys; a clause that is simply false answers false and logs nothing;
+- `Do` is strict: a text holding the empty sentinel is refused as a whole, so one typo runs none of it - a deliberate departure from the engine's partial execution;
+- `Check` reads one clause. Two statements are not a block - wrap them in `AND = { }` or `OR = { }`.
+
+**Tier 3** is `me.Pointer` (and the `Pointer` on every other handle), the raw game object for the author who is also a maintainer. Nothing validates it, no layout is promised across a build, and a read through it is not a member answer: no row, no witness, and none of the containment above wraps it. No promise in this document holds.
+
+## Names
+
+The script key is `<mod id>_<name>`: the id in `[Ck2NetMod("example")]` and the string passed to `Trigger` or `Effect`. Only the mod id prefixes the keys; CK2's `namespace` plays no part. Do not pick an id and name that together spell a shipped key. Keys are lower-case, at most 511 characters, and neither the id nor the name may begin with a digit or a hyphen: the lexer turns such a word into a number, so the key never reaches the registry. After the first character, digits are legal; a dot is legal in an event id but not in a key or namespace name. The host matches exactly and case-sensitively, so write it lower-case in the registration and the `.txt`. Decision and event names use the same rule; a namespace name is the part before the dot and may not contain a dot. The `KeyTextProblem` / decision-name check reports the first failing rule (empty, leading digit, leading hyphen, upper-case letter, character outside `[a-z0-9_.]`, longer than 511 bytes).
+
+## A second context, same registry
+
+**A hook is a named context plus a registration.** `Trigger` and `Effect` are two contexts; `OnAction` is the third, the engine's on_action context, which carries a scope and a name instead of a right-hand value. It shares the scope handle, the failure policy, the naming rule and the registry.
+
+```csharp
+net.OnAction(OnActionKind.OnBirth, (ActionContext ctx) =>
+{
+    if (ctx.Scope.IsValid)
+        ctx.Scope.SetFlag("newborn");
+});
+```
+
+`ctx.Scope` is the character the engine fired the action for; `ctx.Action` is the name the body was registered under. `OnActionKind` names every action the build defines - `on_birth`, `on_death`, `on_yearly_pulse` and the rest of `common/on_actions/00_on_actions.txt`, the interaction response lists such as `OFFER_PEACE_INTERACTION_ACCEPT_EVENT` included - and that is the whole set, because the engine owns the fire points. The string overloads (`net.OnAction("on_birth", ...)`, `net.AddActionEvent("on_birth", "example.2")`) are the escape hatch for an action a later engine build adds. The host resolves the name once, at `Configure`, so a typo is one log line and no listener rather than a fire that never comes. The listener is a detour on the engine's single `COnAction::Fire`: it reads the action's name, runs every listener registered under it in registration order, then calls the original - which lets a listener coexist with a parsed on_action of the same name. A body that fires another action re-enters, and the host caps the nesting at 8. A body that throws is logged like every other body and the fire continues.
+
+**A listener body is not the action's own `events` list.** An entry in that list is a `CEvent*` the engine walks in order and gates on the event's own trigger, while a body's `me.FireEvent(name)` calls the fire directly and never reads that gate. A ported `events = { X }` line therefore goes through `AddActionEvent`, not a listener body: it appends the event after everything the parse resolved, so the engine evaluates its trigger exactly as the source did. `net.AddActionEvent(OnActionKind.OnYearlyPulse, "example.2")` is the whole call and answers the event name it appended; a refusal logs one line with its reason. Ordering: the inline block runs before the list when its children are non-empty; an action whose block declares only `events`/`random_events` leaves it empty, and a listener's body runs before both.
+
+## Overriding a key
+
+A mod can replace or wrap a trigger or effect key the engine already ships or a `.txt` mod defined, instead of introducing a new `<mod id>_<name>` key. The override names the script key exactly (no mod prefix) and is registered in `Configure`:
+
+```csharp
+net.OverrideTrigger("is_landed", (Character me) => false);              // replace the engine's answer
+net.WrapTrigger("is_landed", (Character me, Func<bool> original) =>
+    me.HasTrait("zealous") || original());                              // wrap around the original
+net.OverrideEffect("add_trait", (Character me) => me.AddVariable("seen", 1));
+net.WrapEffect("add_trait", (Character me, Action original) =>
+{
+    me.AddVariable("traits_added", 1);
+    original();
+});
+```
+
+| What you call | What script writes | What runs |
+| --- | --- | --- |
+| `OverrideTrigger(key, body)` | `key = <value>` (trigger) | `body` instead of the engine's clause; the engine's own Evaluate slot is not called |
+| `WrapTrigger(key, body)` | `key = <value>` (trigger) | `body` around the engine's clause; calling the second argument (`Func<bool>`) invokes the engine's original Evaluate slot and returns its answer |
+| `OverrideEffect(key, body)` | `key = <value>` (effect) | `body` instead of the engine's clause; the engine's own Execute slot is not called |
+| `WrapEffect(key, body)` | `key = <value>` (effect) | `body` around the engine's clause; calling the second argument (`Action`) invokes the engine's original Execute slot |
+
+**What can be overridden.** Any key the dispatch census resolves to one clause class, and any loaded `scripted_trigger` / `scripted_effect` key the engine's own scripted table answers for its side. An override resolves the key's class when it is registered: a native arm key is looked up in the generated table; a key the census does not file as an arm is looked up as a bare local name in the engine's scripted-trigger/effect tables through the same precedence `Check`/`Do` uses. A key whose class is unresolvable, ambiguous, is an arm whose factory overwrites the constructor's vtable, or is on a side the census cannot resolve (`both` effect sides, base-ctor classes) is **refused with one log line at registration and nothing is patched**. A duplicate override of the same key and side is refused with one line naming the mod that already claimed it; an override registered outside a mod's `Configure` is refused the same way.
+
+**How it works.** The registered class vtable is copied once per (shape, class); the copy's trigger Evaluate (slot 6) or effect Execute (slot 12) is replaced with a detour that reads the clause's word from its name, runs the matching override's body, and calls the saved original slot for every other clause of that class. The engine's own vtable is never written. The body runs with the clause module's attribution, scope resolution and effect fault containment. The C# body overloads are scope-only: the value of the script statement is not delivered to the override body (a wrapper reaches the original through its second argument). `CallOriginalTrigger` and `CallOriginalEffect` are the entries the wrapper delegate uses; outside an active wrapper they return false / do nothing.
+
+**Precedence.** CK2NET's override beats an engine-shipped or `.txt`-defined key because the detour runs before the original slot. For a `.txt` mod's `scripted_trigger` / `scripted_effect`, the engine has already applied its own rule (the later definition in load order wins) by the time `Configure` runs; a wrapper's original is that surviving definition. Between two CK2NET mods overriding the same key and side, the first registration wins and the second is refused with a line naming the first mod - the result does not depend on configure order beyond that deterministic first claim.
+
+**Cost.** One class vtable copy and one slot patch per class, at registration. Per evaluation of any clause of an overridden class: one name read and one name compare per key overridden in that class, then either the matched body or a direct call of the saved original. The name work applies to every clause of that class, not only the overridden key, which is the trade for catching clauses the engine parsed before `Configure` ran. If a reserve fails, one warning line is logged and later clauses of an overridden class keep the engine vtable.
+
+## Scope stack and event chain
+
+Two different structures fill the context's chain slots; they are not one list of members. **The scope stack** is about THIS, `Prev` and `Root`. Each time the engine enters a scope it pushes it; `Prev` is one level up the stack, `Root` is the bottom, and THIS is the body's current scope. Worked example: a province trigger entering `owner` then `top_liege` has THIS = `top_liege`, `Prev` = `owner`, `PREVPREV` = `ROOT`. In C# the body's `me` parameter is THIS; there is no `This` member. **The event chain** is a different structure: `From` is who fired this event or decision (the caller), `Fromfrom` is that caller's caller, up to four hops. It is meaningful only when another event or decision fired this one - an event fired by an on_action has no event-chain `From`, it has what the action supplies. `ROOT_FROM` in script is shorthand for `ROOT = { FROM = { } }`, not `Fromfrom = { FROM = { } }`.
+
+| Member | Structure | Reads, and when it is empty |
+| --- | --- | --- |
+| `Root` | scope stack, bottom | the context's root slot, then that context's character. Empty when the slot is null, or when the target has no character (a character-scoped root whose slot self-links answers THIS) |
+| `Prev` | scope stack, one level up | the context's prev slot, then its character. Empty when the slot is null or self-links (top of the stack) |
+| `From` | event chain, one hop | the context's from slot, then its character. Empty when the slot is null or self-links. For a fired event this is the caller (see [Firing](#firing)) |
+| `Fromfrom` | event chain, two hops | the from slot twice, then the second hop's character. The self hop fails and a context with no character answers empty |
+| `FromfromTitle` | event chain, two hops, title slot | the same two hops, then the second hop's title pointer; empty on a null hop, self hop or null slot |
+
+### What a managed body sees
+
+A managed body does not push a scope stack and is not entered by the parse: the engine calls its clause's Evaluate or Execute with its current evaluation context. The host takes `me` from that context's character slot and reads the chain slots above through the call's context; nothing in the host sets those slots for the managed body. So inside a managed body `me.Prev` is whatever the engine had in the prev slot at that moment, `me.Root` whatever it had in the root slot, and `me` is the context's character. A fresh context's copy starts all three chain slots pointing at itself, and the building browser's stack literals set them explicitly: with a self-link, `Prev` and `From` read as the empty handle, and a character-less root (the building province) makes `Root` empty too. A reused context can carry old chain pointers; a managed body has no stack of its own and must not assume one was pushed for it. What the engine actually put there is the clause kind's value in the tables below.
+
+### Does a fire from C# fill the event chain's From?
+
+Yes. `Character.FireEvent` builds the same pre-arm context a script `character_event = { id = X }` does: a shallow clone of the calling context with its character slot set to the receiving character, its root and prev slots self-linked, and its from slot a chain copy of the firing body's base scope. At the top of the fired event, THIS and ROOT are the receiving character, PREV is the fired event itself at the top (a managed body's `me.Prev` reads that self-link as the empty handle; script's outermost `prev` resolves it as THIS), and FROM is the firing body's base scope - the event chain's caller. A fire from a C# body is such a fire: the receiver is THIS/ROOT, not FROM. `chain => { chain.FROM = sender; }` replaces the FROM node's character; THIS/ROOT/PREV keep the default, and the delayed form keeps the default chain. An on_action fire is not this path: it has no event-chain FROM and supplies what the action supplies.
+
+### What each clause kind puts in the slots
+
+`Prev` stays the scope stack's one-up slot; the tables name `Root` (the scope stack's bottom) and `From` (the event chain's caller, with `Fromfrom` one hop further).
+
+| Clause kind | ROOT (scope stack bottom) |
+| --- | --- |
+| Event (clauses inside a fired event) | the receiving character (the on_action case has what the action supplies) |
+| Decision | decision taker |
+| Targeted decision | targeted decision target (the taker is in FROM) |
+| Objective | objective plotter |
+| CB | CB claimant |
+| Building | building province - a province-scoped root, not a character scope, so `Character.Root` answers the empty handle and `ScopeProvince` carries the province |
+| job_action | job_action councillor |
+
+| Clause kind | FROM (event chain caller) | FROMFROM |
+| --- | --- | --- |
+| Event | event sender - the firing event/decision's base scope, or an explicit `chain.FROM`; an on_action fire has no event-chain FROM, it has what the action supplies | the sender's own FROM (the caller's caller) |
+| Targeted decision | targeted decision taker | - |
+| Objective | objective target | - |
+| CB | CB defender | - |
+| Building | building baron - the ruler character context | the holding: the FROM context's title, the holding title (`FromfromTitle`); `Fromfrom` as a Character is empty there |
+| job_action | job_action ruler | - |
+
+## Threading
+
+A hook body runs on the game thread, synchronously to completion. The HTTP server runs handlers on its own threads; a handler must not touch game objects or handles from there. Use `request.OnGameThread(() => ...)` to marshal work to the pump tick and wait for a copied plain value. `me.Random` is game-thread only: the state advances in call order on the game thread, and a call from another thread is refused with one log line answering `min` without touching the stream. The full HTTP thread-safety contract is in [ck2net-http.md](ck2net-http.md).
+
+## HTTP routes
+
+`net.HttpApi` is a view of the host's HTTP route table, usable in `Configure`: `MapGet`, `MapPost`, `MapPost<TBody>`, the async variants and `Group(prefix)`. A handler returns `HttpResult.Ok(...)`, `Created`, `Accepted`, `NoContent`, `BadRequest`, `NotFound`, `Conflict`, `Unavailable` or `Error`; `HttpRequest` carries `Route`, `Query`, `RouteValue`, `QueryValue`, `Body<T>`, `IsOnGameThread` and `OnGameThread`. Registration outside `Configure` is refused; a duplicate method and template is refused with one line naming the mod that registered it first. Routes answer from the moment the managed host starts, while mod `Configure` waits for the script registry.
+
+```csharp
+net.HttpApi.MapGet("/example/status", request =>
+    HttpResult.Ok(new { ready = true }));
+
+// ExampleBody is a plain class with a public Value property.
+net.HttpApi.MapPost<ExampleBody>("/example/echo/{tag}", (request, body) =>
+    HttpResult.Ok(new { tag = request.RouteValue("tag"), value = body.Value }));
+```
+
+The route reference, the built-in `/game/*` routes, the port and bind rules and the threading contract are in [ck2net-http.md](ck2net-http.md).
+
+## Reading a memory image
+
+`Ck2Net.Surface` can also answer the same member questions from a **memory image**: one minidump of the process, read offline, with no game running. This is a maintainer and reverse-engineering tool, not part of using the API.
+
+```
+dotnet run --project ck2net\Surface\Ck2Net.Surface.csproj -c Release -- --image [image directory]
+dotnet run --project ck2net\Surface\Ck2Net.Surface.csproj -c Release -- --run <out.csv> [image dir]
+dotnet run --project ck2net\Surface\Ck2Net.Surface.csproj -c Release -- --diff <old.csv> <new.csv>
+dotnet run --project ck2net\Surface\Ck2Net.Surface.csproj -c Release -- --expect <run.csv> [witness.csv]
+```
+
+An image directory holds the capture and its `image.json` manifest; no capture is in this repository (a directory argument or `CK2NET_IMAGE` names one you made). Without one, `--image` reports a skip. Fixed character fields, titles and hand rows are served; writes, live registries, walks, vtable calls, registrations, fires and game-thread entries are refused by name, one line per (entry, reason). A read failure is named (`not in the image` or `runs past the end of the dumped range`), never answered as zero. Values are evidence of what a member holds, not proof of where it lives.
+
+## Testing without the game
+
+No game is needed to build or test a mod. From the repository root:
+
+```
+ck2se build               # build everything, stage dist\
+ck2se test                # build + every Tier A (game-free) suite
+ck2se host                # host, Api, fixtures, sample
+ck2se host --run          # + fixture runs, sample run, sample witness
+```
+
+From PowerShell prefix the commands with `.\` (`.\ck2se test`). `ck2se test` runs the Surface `--self-test` and `--validate`, the compatibility harness, the host fixture runs, the sample witness, and the other Tier A suites. `ck2se host --run` loads the built sample from `build\ck2net-fixtures\mods\hearthlight` and writes its log to `%TEMP%\hearthlight-host-run.log`. These harnesses prove load, registration and shape; only a run inside the game proves live behaviour. Test tiers, requirements and output layout are in [testing.md](testing.md) and [build.md](build.md). To run a mod in the game, start the game through `CK2SE.exe` with `-mod <mod>` (the bare mod name, last on the command line) so CK2NET loads its assembly, and tick the mod in the CK2 launcher's mod list so the game mounts its localisation and script files too. The `CK2NET` plugin itself is a core plugin and needs no `-mod` entry. See [README.md](../README.md) for install and launch.
+
+## Host ABI
+
+[ABI.md](ABI.md) is the generated table of the native/managed host contract. A mod author never needs it; it is for maintaining the host. Append rows to `ck2net/gen/abi.csv` and regenerate with `gen-abi`; `ck2se build` runs the check (see [generators.md](generators.md) and [releasing.md](releasing.md)).
+
+## Legal and licensing
+
+CK2SE and CK2NET are unofficial, fan-made projects, not affiliated with or endorsed by Paradox Interactive. Crusader Kings II is a trademark of Paradox Interactive. Game files and assets are not part of this repository; users must own a legitimate copy of the game. CK2SE and CK2NET are licensed under the MIT + NO CLAUDE License (MITNC-1.0); see [LICENSE](../LICENSE) and [NOTICE](../NOTICE).

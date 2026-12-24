@@ -1,0 +1,117 @@
+# Generators
+
+The `tools/Ck2se/Tools` .NET 10 console project builds the committed tables from
+tracked CSV inputs. No generator needs a game install, a build output or the
+original analysis directories. Every generator accepts `--check`: it writes
+nothing and fails when a committed output differs from what it would write.
+
+The `ck2al-generate` subcommand reads `ck2al/gen/function-index.csv`,
+`globals.csv`, `ledger.csv`, `names.csv`, the shared census `vtable-classes.csv`
+and a CK2 3.3.3 `CK2game.exe` (`--exe` or `CK2_GAME_EXE`). It writes
+`ck2al/dist/ck2al-3-3-3-0.bin`, the views under `ck2al/gen/out` (`ck2al-3-3-3-0.csv`,
+`ck2al-manifest.csv`, `ck2al-data.csv`, `ck2al-index.md`) and the frozen ledger;
+`ck2al-ledger-test` drives it over temporary copies of those inputs
+([ck2al.md](ck2al.md)).
+
+## Data layout
+
+- `ck2net/gen/`: hand-curated contract tables `abi.csv`, `kinds.csv`,
+  `fields.csv`, `enums.csv`.
+- `ck2net/gen/base/`: inputs `bases.csv`, `overrides.csv`, `seeds.csv`,
+  `shared-paths.csv`, `enums.csv`, `exemptions.csv`; generated
+  `members.csv`, `modifier-keys.csv`, `native-keys.csv`.
+- `ck2net/gen/census/`: LF-normalized evidence censuses (SHA-256 over the
+  tracked bytes). Some columns carry legacy analysis-corpus locator labels and
+  note ids for bodies that are not shipped; the bodies are never read.
+- `ck2al/gen/names.csv`: curated CK2AL names and metadata keyed by id; the
+  single naming input `ck2al-generate` reads (names applied to the ledger in
+  place, metadata appended to the manifest/data views, index generated).
+- `ck2al/gen/out` (e.g. `ck2al-manifest.csv`, `ck2al-index.md`): tracked CK2AL
+  id to entry address and documented names; the generators use the manifest for
+  witness and vtable class ids.
+- `ck2net/data/`: Surface offline-check evidence. `save-member-map.csv` joins a
+  save to members (derived evidence, placeholder save name shared with the corpus
+  fixture); `definition-references-2026-12-02.csv` is the definition-kind parse
+  the offline definition pass reads.
+
+| Census file | Bytes | SHA-256 |
+| --- | ---: | --- |
+| `content-fields-2026-11-30.csv` | 91507 | `06fb857dad7eb74b420f7f0fd4b2ee3a028b83320b079419afbca3ea173b1b59` |
+| `content-kinds-2026-11-30.csv` | 12066 | `e57b316fc4ae44fd7146fad1bded5728350a4f361fd5e5441964108cb620c599` |
+| `events-decisions-2026-12-01.csv` | 25917 | `21daf85c5d4cb89a73eec70f55b246b297fc62415f1cdd855906c2cfce6d8592` |
+| `factory-arms.csv` | 20998 | `2b06ad3201c607393c6fd353b707377bcc09d6ed50a8e3775872574a20969d40` |
+| `key-dispatch.csv` | 808861 | `b9cb232c9ff35b31435840f19f8614868461fcfdec1cf6bc4882287d6edafc4b` |
+| `key-token-map.csv` | 242030 | `eb0cdfc7599db37c4660e51db9bdd2b49e21b81be55cd3b44095ceb14fc1c909` |
+| `modifier-keys-2026-12-01.csv` | 145946 | `88d73d6706fda2ad71f749c6dcae081a9445dba77fa7dde05c73328c79379668` |
+| `runtime-members-2026-11-30.csv` | 2388890 | `24085dad770ed8e41d1e9e42a9142ce52b5182f0031c21498fedf99ea59f9dc1` |
+| `scope-links-2026-11-30.csv` | 75113 | `2d50f7674807bf9e22b2e41babf82a6f15dab4ce16f89043ecbc7ea866589338` |
+| `vtable-classes.csv` | 7792429 | `f30c8faabd4702a2d2bc67fd347083afa1a1099e6d521c25c9e3592c0f814064` |
+| `writer-bodies.csv` | 240 | `6e5dff223daee21ffe29a7f19dcbfd0a381d3d447505cf9f8f3e011e4faf2a7b` |
+
+Total tracked size of `ck2net/gen/census/`: 11,603,997 bytes.
+
+## Commands
+
+Every command resolves inputs from the repository root (the parent of `tools/`).
+Tables marked "native, C#" exist under `ck2net/Host/native/gen/` and
+`ck2net/Api/` (plus Surface and test-host copies for `gen-abi`).
+
+| Command | Inputs | Outputs |
+| --- | --- | --- |
+| `gen-abi` | `ck2net/gen/abi.csv` (every non-empty `docs` key must be a heading in `ck2net.md`, or in `ck2net-http.md` for an HTTP route key; every function word checked in `ck2net/Plugin/ck2net.cpp`) | ABI tables (native, C#, Surface, test-host) and the bounded body of `docs/ABI.md` |
+| `gen-content` | `kinds.csv`, `fields.csv`, `enums.csv`, `base/bases.csv` | content tables (native, C#) |
+| `import-base-members` | censuses (`runtime-members`, `content-fields`, `content-kinds`, `scope-links`, `modifier-keys`, `events-decisions`), `base/` inputs, `enums.csv`, `fields.csv`, the manifest | `base/members.csv`, `base/modifier-keys.csv` |
+| `gen-native-keys` | `key-dispatch.csv`, `vtable-classes.csv`, `key-token-map.csv`, `writer-bodies.csv`, `base/members.csv`, `bases.csv`, `exemptions.csv`, the manifest | `base/native-keys.csv` |
+| `gen-base-types` | `base/bases.csv`, `members.csv`, `enums.csv`, `modifier-keys.csv`, `native-keys.csv`, `enums.csv`, `kinds.csv`, `fields.csv`, `events-decisions`, `key-dispatch.csv`, the manifest | `Provenance.g.cs`, `Enums.g.cs`, `<Base>.g.cs`, `ModifierBlock.g.cs`; native provenance, base and modifier tables |
+| `gen-scope-links` | `scope-links-2026-11-30.csv` | `ck2net_scope_link_table.h` |
+| `gen-override-table` | `key-dispatch.csv`, `vtable-classes.csv`, `factory-arms.csv`, the manifest | `ck2net_override_table.h` |
+| `gen-key-precedence` | `key-dispatch.csv` | `ck2net_key_precedence.h` |
+| `import-ck2al-names` | ck2net tables (members, native-keys, vtable-classes, key-dispatch, scope-links), `ledger.csv`, `globals.csv`, `names.csv` | `ck2al/gen/names.csv` (`--check` drift and validation gate) |
+| `ck2al-generate` | `ck2al/gen/{function-index,globals,ledger,names}.csv`, `vtable-classes.csv`, `CK2game.exe` | `ck2al-3-3-3-0.bin`, the views under `ck2al/gen/out` (`ck2al-3-3-3-0.csv`, `ck2al-manifest.csv`, `ck2al-data.csv`, `ck2al-index.md`), ledger |
+
+`gen-base-types` lives in `GenBaseTypesModel.cs`, `GenBaseTypesRules.cs` and
+`GenBaseTypesRender.cs`; `import-base-members` in `ImportBaseMembersSources.cs`,
+`ImportBaseMembersRows.cs` and `ImportBaseMembersOutput.cs` (all under
+`tools/Ck2se/Tools/`).
+
+Derived censuses: `factory-arms.csv` (`factory`, `token_id`, `overwrites`)
+records per factory arm whether the arm block writes a derived vtable (trigger
+855 cases, 111 overwrite; effect 486, 124; 1341 rows, 235 overwrite arms).
+`gen-override-table` emits 1261 keys: 1007 resolved, 254 unbound, with 111
+trigger and 86 effect overwritten arms omitted. `writer-bodies.csv` records the
+locator path and line count of the eight writer bodies `gen-native-keys` cites;
+`--coverage` checks each cited line exists.
+
+Gates: `check-base-coverage` (no writes) fails when a key or field has neither a
+Base member nor a reasoned exemption row; `gen-native-keys --coverage` enforces
+the native-key rules; `gen-base-types --coverage` checks every event/decision
+census key has a manifest row.
+
+## Regenerating
+
+Build once, then run the DLL from the repository root:
+
+```
+dotnet build tools/Ck2se/Tools -c Release
+dotnet tools/Ck2se/Tools/bin/Release/net10.0/Ck2se.Tools.dll <command>
+```
+
+Regenerate in this order: `import-base-members`, `gen-native-keys`,
+`gen-base-types`, `gen-content`, `gen-abi`, `gen-scope-links`,
+`gen-override-table`, `gen-key-precedence`. `import-base-members` writes the
+manifests `gen-native-keys` and `gen-base-types` read; `gen-native-keys` writes
+the file `gen-base-types` reads. `gen-base-types --scaffold` creates a missing
+hand partial (`<Base>.cs`) once; every other generated file is rewritten
+wholesale. Do not edit generated files by hand.
+
+Check every gate: `gen-abi --check`, `gen-scope-links --check`,
+`gen-override-table --check`, `gen-key-precedence --check`, `gen-content --check`,
+`import-base-members --check`, `gen-base-types --check --coverage`,
+`gen-native-keys --check --coverage`, `check-base-coverage`.
+
+CK2AL is game-required (`--exe` or `CK2_GAME_EXE`): edit `ck2al/gen/names.csv`
+(verify with `import-ck2al-names --check`), then regenerate with
+`ck2al-generate --exe <CK2game.exe>` (`--check` for the gate) and run
+`ck2al-ledger-test <CK2game.exe>`. Tool tests: `dotnet run --project
+tools/Ck2se/ToolsTests -c Release`. `ck2se build` runs the same generator gates
+before compiling; `ck2se test` runs the tool tests and the publication gate.

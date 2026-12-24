@@ -1,0 +1,1620 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Reflection;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using Ck2Net.Api;
+using Ck2Net.Api.Content;
+
+namespace Ck2Net.Surface;
+
+/// <summary>The registration failure path.</summary>
+internal static unsafe class RegistrationSelfTest
+{
+    private static int _failures;
+
+    // The stand-in's answer, and what the Api handed it: the pair the checks inspect.
+    private static bool _accept = true;
+    private static nint _body;
+    private static nint _state;
+    private static string _registeredName = string.Empty;
+    private static string _decisionName = string.Empty;
+    private static string _eventAtName = string.Empty;
+    private static int _fireEventCalls;
+    private static string _fireEventName = string.Empty;
+
+    private static nint _decisionBody;
+    private static nint _decisionState;
+    private static int _decisionSection;
+    private static nint _decisionFromPotential;
+    private static int _decisionScopedCalls;
+    private static string _decisionSpecFilter = string.Empty;
+    private static int _decisionSpecThirdPartyFrom = -2;
+    private static int _decisionSpecAcceptance = -1;
+    private static string _decisionFieldName = string.Empty;
+    private static string _decisionFieldFilter = string.Empty;
+    private static string _decisionFieldAiTarget = string.Empty;
+    private static string _decisionFieldButton = string.Empty;
+    private static int _decisionFieldCalls;
+    private static string _decisionHighPriorityName = string.Empty;
+    private static int _decisionHighPriorityValue = -1;
+    private static int _decisionHighPriorityCalls;
+    private static nint _eventOptionBody;
+    private static nint _eventOptionState;
+    private static nint _eventSecondOptionBody;
+    private static nint _eventSecondOptionState;
+
+    // What SetEventTime was handed for the last event: the ABI entry the MTTH path uses.
+    private static int _eventTimeKind;
+    private static int _eventTimeDays;
+    private static int _eventTimeCalls;
+    // What SetEventTriggeredOnly was handed, whether it was called at all, and the entry that ran last.
+    private static int _eventTriggeredOnlyValue = -1;
+    private static int _eventTriggeredOnlyCalls;
+    private static string _lastEventEntry = "";
+    private static int _eventKind = -1;
+    private static int _eventKindCalls;
+    private static int _eventAtCalls;
+    private static int _namespaceBase = 1000;
+    private static string _eventPicture = string.Empty;
+    private static string _eventBorder = string.Empty;
+    private static int _eventTimeModifierCalls;
+    private static int _eventTimeModifierCount;
+    private static int _decisionExtraCalls;
+    private static int _decisionExtraSlot;
+    private static float _decisionExtraFactor;
+    private static int _decisionExtraCount;
+    private static float _aiWillDoFactor;
+    private static int _aiWillDoCount;
+    private static int _optionScoreCalls;
+    private static int _optionScoreIndex;
+    private static float _optionScoreFactor;
+    private static int _optionScoreCount;
+
+    // What AddActionEvent was handed: the action, the event, and how many times it ran.
+    private static int _actionEventCalls;
+    private static string _actionEventName = string.Empty;
+    private static string _actionEventEventName = string.Empty;
+
+    private static int _tooltipCalls;
+    private static int _conditionTooltipCalls;
+    private static string _conditionTooltipName = string.Empty;
+    private static string? _conditionTooltipText;
+    private static bool _rejectConditionTooltip;
+    private static int _tooltipOptionIndex;
+    private static int _tooltipShape;
+    private static string? _tooltipText;
+    private static nint _decisionEffectBody;
+    private static nint _decisionEffectState;
+    private static readonly List<StatementCallRecord> _statementCalls = new();
+    private static readonly List<int> _eventTimeModifierFactors = new();
+    private static readonly List<bool> _eventTimeModifierBodies = new();
+
+    private sealed class StatementNodeRecord
+    {
+        public int Kind;
+        public int Children;
+        public bool HasBody;
+        public string? TextKey;
+    }
+
+    private sealed class StatementCallRecord
+    {
+        public string Name = string.Empty;
+        public int OptionIndex;
+        public List<StatementNodeRecord> Nodes = new();
+    }
+
+    private static readonly nint FakeCharacter = (nint)0x1000;
+    private const int FakeCharacterId = 42;
+
+    // Every line the runtime wrote through the stand-in Log entry.
+    private static readonly List<string> _logLines = new();
+
+    // What the artifact registration handed DeclareContent, copied out during the call.
+    private static string _declaredKind = "";
+    private static string _declaredMod = "";
+    private static string _declaredName = "";
+    private static int _declaredOrder;
+    private static int _declaredHasOrder;
+    private static int _declaredCalls;
+    private static readonly List<CapturedField> _declaredFields = new();
+
+    private static nint _buildingPotentialBody;
+    private static nint _minorTitleHoldBody;
+    private static nint _minorTitleGrantBody;
+    private static nint _minorTitleGainBody;
+    private static nint _minorTitleLoseBody;
+    private static nint _buildingPotentialState;
+    private static nint _buildingTriggerBody;
+    private static nint _buildingTriggerState;
+
+    private const int ValueTypeInt32 = 1;
+    private const int ValueTypeFloat = 4;
+
+    private static readonly FieldInfo BodiesField = typeof(Ck2NetRuntime).GetField(
+        "Bodies", BindingFlags.NonPublic | BindingFlags.Static)!;
+
+    internal static int Run()
+    {
+        Ck2NetRuntime.Table previous = default;
+        bool hadPrevious = false;
+        try
+        {
+            previous = Ck2NetRuntime.Host;
+            hadPrevious = true;
+        }
+        catch (InvalidOperationException)
+        {
+        }
+
+        try
+        {
+            var table = new Ck2NetRuntime.Table
+            {
+                Version = Ck2NetRuntime.Version,
+                RegisterTrigger =
+                    (delegate* unmanaged[Cdecl]<nint, int, nint, nint, byte>)&StandInRegister,
+                RegisterEffect =
+                    (delegate* unmanaged[Cdecl]<nint, int, nint, nint, byte>)&StandInRegister,
+                RegisterAction =
+                    (delegate* unmanaged[Cdecl]<nint, nint, nint, byte>)&StandInRegisterAction,
+                RegisterDecision =
+                    (delegate* unmanaged[Cdecl]<nint, nint, nint, nint, nint, nint, nint, byte>)&StandInRegisterDecision,
+                RegisterDecisionScoped =
+                    (delegate* unmanaged[Cdecl]<nint, nint, nint, nint, nint, nint, nint, nint, byte>)&StandInRegisterDecisionScoped,
+                RegisterEvent =
+                    (delegate* unmanaged[Cdecl]<nint, nint, nint, nint, nint, int, nint, int, byte>)&StandInRegisterEvent,
+                RegisterEventNamespace = (delegate* unmanaged[Cdecl]<nint, int>)&StandInRegisterEventNamespace,
+                RegisterEventAt =
+                    (delegate* unmanaged[Cdecl]<nint, nint, int, nint, nint, nint, nint, int, nint, int, byte>)&StandInRegisterEventAt,
+                SetEventKind =
+                    (delegate* unmanaged[Cdecl]<nint, int, byte>)&StandInSetEventKind,
+                SetEventVisuals =
+                    (delegate* unmanaged[Cdecl]<nint, nint, nint, byte>)&StandInSetEventVisuals,
+                SetDecisionFields =
+                    (delegate* unmanaged[Cdecl]<nint, nint, nint, nint, byte>)&StandInSetDecisionFields,
+                SetDecisionHighPriority =
+                    (delegate* unmanaged[Cdecl]<nint, int, byte>)&StandInSetDecisionHighPriority,
+                SetEventTime =
+                    (delegate* unmanaged[Cdecl]<nint, int, int, byte>)&StandInSetEventTime,
+                SetEventTriggeredOnly =
+                    (delegate* unmanaged[Cdecl]<nint, int, byte>)&StandInSetEventTriggeredOnly,
+                SetEventTimeModifiers =
+                    (delegate* unmanaged[Cdecl]<nint, nint, int, byte>)&StandInSetEventTimeModifiers,
+                SetDecisionExtra =
+                    (delegate* unmanaged[Cdecl]<nint, int, float, nint, nint, nint, int, byte>)&StandInSetDecisionExtra,
+                SetEventOptionScore =
+                    (delegate* unmanaged[Cdecl]<nint, int, float, nint, nint, nint, int, byte>)&StandInSetEventOptionScore,
+                SetEffectTooltip =
+                    (delegate* unmanaged[Cdecl]<nint, int, int, nint, byte>)&StandInSetEffectTooltip,
+                SetDecisionConditionTooltip =
+                    (delegate* unmanaged[Cdecl]<nint, nint, byte>)&StandInSetDecisionConditionTooltip,
+                SetEffectStatements =
+                    (delegate* unmanaged[Cdecl]<nint, int, nint, int, byte>)&StandInSetEffectStatements,
+                DeclareContent =
+                    (delegate* unmanaged[Cdecl]<nint, nint, nint, int, int, nint, int, int>)&StandInDeclareContent,
+                RegisterBuilding =
+                    (delegate* unmanaged[Cdecl]<nint, nint, nint, int, int, nint, int, nint, nint, nint, nint, byte>)&StandInRegisterBuilding,
+                RegisterMinorTitle =
+                    (delegate* unmanaged[Cdecl]<nint, nint, nint, int, int, nint, int, nint, nint, nint, nint, nint, nint, nint, nint, byte>)&StandInRegisterMinorTitle,
+                GetId = (delegate* unmanaged[Cdecl]<nint, int>)&StandInGetId,
+                Log = (delegate* unmanaged[Cdecl]<int, byte*, int, void>)&StandInLog,
+                AddActionEvent =
+                    (delegate* unmanaged[Cdecl]<nint, nint, byte>)&StandInAddActionEvent,
+                RegisterDefinedText =
+                    (delegate* unmanaged[Cdecl]<nint, nint, nint, nint, int, nint, byte, byte>)&StandInRegisterDefinedText,
+                FireEvent =
+                    (delegate* unmanaged[Cdecl]<nint, nint, byte>)&StandInFireEvent,
+            };
+            Ck2NetRuntime.FillUnsetTableWords(ref table);
+            Check(Ck2NetRuntime.AllWordsFilled(table),
+                "every word of the bound stand-in table is non-null");
+            int bound = Ck2NetRuntime.Rebind((nint)(&table));
+            Check(bound == Ck2NetRuntime.BindOk, $"the stand-in table binds (result {bound})");
+            if (bound == Ck2NetRuntime.BindOk)
+                RunChecks();
+        }
+        finally
+        {
+            // Later harnesses answer from the table they bound; this one hands it back.
+            if (hadPrevious)
+            {
+                Ck2NetRuntime.Table restored = previous;
+                Ck2NetRuntime.Rebind((nint)(&restored));
+            }
+        }
+
+        Console.WriteLine(_failures == 0
+            ? "registration self-test: ok"
+            : "registration self-test: " + _failures + " failure(s)");
+        return _failures == 0 ? 0 : 1;
+    }
+
+    private static void RunChecks()
+    {
+        Ck2NetRuntime.BeginMod("regtest");
+        try
+        {
+            ICk2Net net = Ck2NetRuntime.Registry;
+            int bodiesBefore = Bodies().Count;
+
+            // Taken: the state stays alive and is recorded under the mod and script key.
+            _accept = true;
+            string keptKey = net.Trigger("kept", (Character me) => true);
+            nint kept = _state;
+            Check(keptKey == "regtest_kept", "net.Trigger answers the script key regtest_kept (got '" + keptKey + "')");
+            Check(kept != 0 && Alive(kept), "the accepted trigger's state handle is alive");
+            Check(Bodies().Count == bodiesBefore + 1 && Bodies().Contains(kept),
+                "the accepted trigger is recorded against its state");
+
+            // Refused: the Api drops the handle it just made and records nothing.
+            _accept = false;
+            net.Trigger("kept", (Character me) => true);
+            nint refused = _state;
+            Check(refused != 0 && refused != kept,
+                "the refused registration made its own state before the host answered");
+            Check(!Alive(refused), "the refused registration's state handle is released");
+            Check(Bodies().Count == bodiesBefore + 1 && !Bodies().Contains(refused),
+                "the refused registration leaves no body record and leaks nothing");
+
+            _accept = true;
+            net.Trigger("kept", (Character me) => true);
+            nint retried = _state;
+            Check(retried != 0, "the retry makes a state before the host answers");
+            Check(Alive(retried) && Bodies().Contains(retried),
+                "the retry's state is alive and recorded as its own body");
+            Check(Bodies().Count == bodiesBefore + 2,
+                "the retry adds one record: the refusal left nothing behind");
+
+            // An effect goes through the same release.
+            int beforeEffect = Bodies().Count;
+            _accept = false;
+            string goneKey = net.Effect("gone", (Character me) => { });
+            Check(goneKey == "regtest_gone", "net.Effect answers the script key regtest_gone (got '" + goneKey + "')");
+            Check(!Alive(_state) && Bodies().Count == beforeEffect,
+                "a refused effect releases its state and records nothing");
+            _accept = true;
+
+            _logLines.Clear();
+            _eventTimeKind = 0;
+            _eventTimeDays = 0;
+            // An event id is a namespace and an ordinal: one handle, one ordinal per fixture.
+            EventNamespace events = net.Namespace("regtest");
+            int timeCallsBefore = _eventTimeCalls;
+            string firstEventId = events.Event(1, e =>
+            {
+                e.Title = "mtth_event_title";
+                e.Desc = "mtth_event_desc";
+                e.MeanTimeToHappen.Days = 30;
+                e.Option(o => o.Text = "mtth_event_ok");
+            });
+            Check(firstEventId == "regtest.1",
+                "EventNamespace.Event answers the event id regtest.1 (got '" + firstEventId + "')");
+            Check(_eventAtName == firstEventId,
+                "the id EventNamespace.Event answers is the name RegisterEventAt filed (host saw '" + _eventAtName + "')");
+            _fireEventCalls = 0;
+            _fireEventName = string.Empty;
+            var receiver = new Character(new Scope(FakeCharacter, ScopeKind.Character, FakeCharacterId));
+            bool fired = receiver.FireEvent(firstEventId);
+            Check(fired && _fireEventCalls == 1 && _fireEventName == firstEventId,
+                "firing the returned value reaches FireEvent with the same id (saw '" + _fireEventName + "')");
+            Check(_logLines.Count == 0, "an event that declares mean_time_to_happen is accepted");
+            Check(_eventTimeCalls == timeCallsBefore + 1 && _eventTimeKind == 1 &&
+                      _eventTimeDays == 30,
+                "the host is handed mean_time_to_happen as kind 1 and the 30-day base");
+            Check(_eventKind == 0, "an event that names no kind is handed kind 0, the ctor's own default");
+
+            _eventKind = -1;
+            events.Event(2, e =>
+            {
+                e.Title = "narrative_event_title";
+                e.Desc = "narrative_event_desc";
+                e.Kind = EventKind.Narrative;
+                e.Option(o => o.Text = "narrative_event_ok");
+            });
+            Check(_eventKind == 2, "a declared EventKind.Narrative reaches the host as kind 2");
+
+            _eventPicture = string.Empty;
+            _eventBorder = string.Empty;
+            events.Event(3, e =>
+            {
+                e.Title = "visual_event_title";
+                e.Desc = "visual_event_desc";
+                e.Picture = "GFX_evt_lovers";
+                e.Border = "GFX_event_normal_frame_diplomacy";
+                e.Option(o => o.Text = "visual_event_ok");
+            });
+            Check(_eventPicture == "GFX_evt_lovers" &&
+                      _eventBorder == "GFX_event_normal_frame_diplomacy",
+                "the picture and the border the definition recorded reach the host");
+
+            _eventTimeKind = 0;
+            _eventTimeDays = 0;
+            events.Event(4, e =>
+            {
+                e.Title = "mtth_months_title";
+                e.Desc = "mtth_months_desc";
+                e.MeanTimeToHappen.Months = 4;
+                e.MeanTimeToHappen.Days = 7;
+                e.Option(o => o.Text = "mtth_months_ok");
+            });
+            Check(_eventTimeKind == 1 && _eventTimeDays == 7,
+                "the last time scalar set is the base the host receives");
+            events.Event(5, e =>
+            {
+                e.Title = "mtth_years_title";
+                e.Desc = "mtth_years_desc";
+                e.MeanTimeToHappen.Years = 2;
+                e.Option(o => o.Text = "mtth_years_ok");
+            });
+            Check(_eventTimeKind == 1 && _eventTimeDays == 730,
+                "years become n*365 days, the parser's own arithmetic");
+
+            _logLines.Clear();
+            _lastEventEntry = "";
+            _eventTriggeredOnlyCalls = 0;
+            _eventTriggeredOnlyValue = -1;
+            events.Event(20, e =>
+            {
+                e.Title = "triggered_false_title";
+                e.Desc = "triggered_false_desc";
+                e.IsTriggeredOnly = false;
+                e.Option(o => o.Text = "triggered_false_ok");
+            });
+            Check(_eventTriggeredOnlyCalls == 1 && _eventTriggeredOnlyValue == 0,
+                "a definition that writes is_triggered_only = false reaches the host as 0");
+
+            _lastEventEntry = "";
+            _eventTriggeredOnlyCalls = 0;
+            _eventTriggeredOnlyValue = -1;
+            events.Event(21, e =>
+            {
+                e.Title = "triggered_true_title";
+                e.Desc = "triggered_true_desc";
+                e.IsTriggeredOnly = true;
+                e.Option(o => o.Text = "triggered_true_ok");
+            });
+            Check(_eventTriggeredOnlyCalls == 1 && _eventTriggeredOnlyValue == 1,
+                "a definition that writes is_triggered_only = true reaches the host as 1");
+
+            _lastEventEntry = "";
+            _eventTriggeredOnlyCalls = 0;
+            _eventTriggeredOnlyValue = -1;
+            events.Event(22, e =>
+            {
+                e.Title = "triggered_unset_title";
+                e.Desc = "triggered_unset_desc";
+                e.MeanTimeToHappen.Days = 30;
+                e.Option(o => o.Text = "triggered_unset_ok");
+            });
+            Check(_eventTriggeredOnlyCalls == 0 && _eventTimeKind == 1 && _eventTimeDays == 30,
+                "an MTTH event that never mentions is_triggered_only leaves the derivation to the time block");
+
+            _lastEventEntry = "";
+            _eventTriggeredOnlyCalls = 0;
+            _eventTriggeredOnlyValue = -1;
+            events.Event(23, e =>
+            {
+                e.Title = "triggered_mtth_title";
+                e.Desc = "triggered_mtth_desc";
+                e.MeanTimeToHappen.Days = 60;
+                e.IsTriggeredOnly = true;
+                e.Option(o => o.Text = "triggered_mtth_ok");
+            });
+            Check(_eventTriggeredOnlyCalls == 1 && _eventTriggeredOnlyValue == 1 &&
+                      _eventTimeKind == 1 && _eventTimeDays == 60 &&
+                      _lastEventEntry == "triggered-only",
+                "is_triggered_only = true beside a mean_time_to_happen is the last entry: the time block is still set");
+            Check(_logLines.Count == 0,
+                "an honoured is_triggered_only writes no line: " + string.Join(" | ", _logLines));
+
+            _logLines.Clear();
+            _eventTimeModifierCalls = 0;
+            _eventTimeModifierCount = 0;
+            _eventTimeModifierFactors.Clear();
+            _eventTimeModifierBodies.Clear();
+            events.Event(6, e =>
+            {
+                e.Title = "mtth_modifier_title";
+                e.Desc = "mtth_modifier_desc";
+                e.MeanTimeToHappen.Days = 30;
+                e.MeanTimeToHappenModifier.Add(new EventTimeModifier
+                {
+                    Factor = 950f,
+                    Trigger = me => me.Wealth > 100,
+                });
+                e.MeanTimeToHappenModifier.Add(new EventTimeModifier { Factor = 2000f });
+                e.Option(o => o.Text = "mtth_modifier_ok");
+            });
+            Check(_logLines.Count == 0 && _eventTimeModifierCalls == 1 &&
+                      _eventTimeModifierCount == 2,
+                "a mean_time_to_happen modifier list is handed to the host as two entries");
+            Check(_eventTimeModifierFactors.Count == 2 && _eventTimeModifierFactors[0] == 950 &&
+                      _eventTimeModifierFactors[1] == 2000,
+                "the factors are the engine's thousandths store (950 = 0.95x)");
+            Check(_eventTimeModifierBodies.Count == 2 && _eventTimeModifierBodies[0] &&
+                      !_eventTimeModifierBodies[1],
+                "the first entry carries its trigger body, the unconditional entry carries none");
+
+            // The same refusal covers the other spelling.
+            _logLines.Clear();
+            events.Event(7, e =>
+            {
+                e.Title = "weight_event_title";
+                e.Desc = "weight_event_desc";
+                e.WeightMultiplier.Years = 1;
+                e.Option(o => o.Text = "weight_event_ok");
+            });
+            Check(_logLines.Count == 1 && _logLines[0].Contains("weight_multiplier"),
+                "an event that declares weight_multiplier is refused the same way");
+
+            // The two refusals the namespace route still makes: a handle with no range, and
+            // an ordinal outside the ids a block numbers. Neither reaches the host.
+            _logLines.Clear();
+            int eventCallsBefore = _eventAtCalls;
+            _namespaceBase = -1;
+            EventNamespace detached = net.Namespace("detached");
+            _namespaceBase = 1000;
+            detached.Event(1, e => e.Title = "detached_event_title");
+            Check(!detached.IsValid && _logLines.Count == 1 &&
+                  _logLines[0].Contains("has no id range"),
+                "an event on a namespace handle with no range is refused with one line: " +
+                string.Join(" | ", _logLines));
+
+            _logLines.Clear();
+            events.Event(100000, e => e.Title = "wide_event_title");
+            Check(_logLines.Count == 1 && _logLines[0].Contains("outside the 0..99999"),
+                "an ordinal outside the namespace block is refused with one line: " +
+                string.Join(" | ", _logLines));
+            Check(_eventAtCalls == eventCallsBefore,
+                "neither refused event reaches the host's registration entry");
+
+            _accept = true;
+            net.Trigger("throws", (Character me) => throw new InvalidOperationException("regtest"));
+            nint triggerState = _state;
+            nint triggerBody = _body;
+            byte answered = ((delegate* unmanaged[Cdecl]<nint, nint, nint, byte>)triggerBody)(
+                0, 0, triggerState);
+            Check(answered == 0, "a throwing trigger answers false and its throw is logged");
+
+            net.Effect("throws_too", (Character me) => throw new InvalidOperationException("regtest"));
+            nint effectState = _state;
+            nint effectBody = _body;
+            ((delegate* unmanaged[Cdecl]<nint, nint, nint, void>)effectBody)(0, 0, effectState);
+            Check(true, "a throwing effect returns through its thunk");
+
+            _logLines.Clear();
+            _accept = true;
+            string attributedDecision = net.Decision("attributed_decision", d =>
+            {
+                d.Potential = me => throw new InvalidOperationException("decision");
+            });
+            Check(attributedDecision == "attributed_decision" && _decisionName == attributedDecision,
+                "net.Decision answers the name RegisterDecision filed (returned '" + attributedDecision +
+                "', host saw '" + _decisionName + "')");
+            byte decisionAnswer = ((delegate* unmanaged[Cdecl]<nint, nint, nint, byte>)_decisionBody)(
+                FakeCharacter, 0, _decisionState);
+            Check(decisionAnswer == 0, "a throwing decision Potential answers false");
+            Check(_logLines.Count == 1 &&
+                  _logLines[0].Contains("mod 'regtest'") &&
+                  _logLines[0].Contains("decision 'attributed_decision'") &&
+                  _logLines[0].Contains("slot 'potential'") &&
+                  _logLines[0].Contains($"threw at character {FakeCharacterId}"),
+                "a decision Potential failure names the mod, the definition, the slot and the scope: " +
+                string.Join(" | ", _logLines));
+
+            _logLines.Clear();
+            _decisionExtraCalls = 0;
+            _decisionExtraSlot = 0;
+            _decisionExtraFactor = 0;
+            _decisionExtraCount = -1;
+            _aiWillDoFactor = 0;
+            _aiWillDoCount = -1;
+            net.Decision("score_decision", d =>
+            {
+                d.Potential = me => true;
+                d.AiWillDo.Factor = 1.5f;
+                d.AiWillDo.Trigger = me => true;
+                d.AiWillDo.Modifier.Add(new EventTimeModifier
+                {
+                    Factor = 750f,
+                    Trigger = me => true,
+                });
+                d.RevokeAllowed = me => false;
+            });
+            Check(_logLines.Count == 0 && _decisionExtraCalls == 2,
+                "a decision hands its ai_will_do and revoke_allowed to the host");
+            Check(_aiWillDoFactor == 1.5f && _aiWillDoCount == 1,
+                "the ai_will_do call carries the 1.5 base factor and one modifier entry");
+            Check(_decisionExtraSlot == 2 && _decisionExtraFactor == 0 &&
+                      _decisionExtraCount == 0,
+                "the second call is the revoke_allowed slot");
+
+            Check(_decisionHighPriorityCalls == 0,
+                "decisions without is_high_prio never call SetDecisionHighPriority");
+            _logLines.Clear();
+            _decisionSection = 0;
+            _decisionFromPotential = 0;
+            _decisionScopedCalls = 0;
+            _decisionFieldCalls = 0;
+            _decisionFieldFilter = string.Empty;
+            _decisionFieldAiTarget = string.Empty;
+            _decisionFieldButton = string.Empty;
+            net.Decision("scoped_decision", d =>
+            {
+                d.Section = DecisionSection.TargettedDecisions;
+                d.Filter = "court";
+                d.AiTargetFilter = "court";
+                d.ButtonName = "study_button";
+                d.IsHighPrio = true;
+                d.FromPotential = me => me.IsLanded;
+                d.ThirdPartyAllow = me => true;
+                d.ThirdPartyScore = new DecisionScore { Factor = 2f };
+                d.AiAcceptance = new AcceptanceScore { Factor = 3f, YesThreshold = 50 };
+            });
+            Check(_decisionScopedCalls == 1 && _decisionSection == (int)DecisionSection.TargettedDecisions,
+                "a decision with a target section takes the scoped entry with that section token");
+            Check(_decisionFromPotential != 0,
+                "the scoped entry receives the from_potential body, not a bag value");
+            Check(_decisionSpecFilter == string.Empty && _decisionSpecThirdPartyFrom == -1 &&
+                      _decisionSpecAcceptance == 50,
+                "the spec carries the ctor's third_party default and yes_threshold, not the plain filter");
+            Check(_decisionFieldCalls == 1 && _decisionFieldName == "scoped_decision" &&
+                      _decisionFieldFilter == "court" && _decisionFieldAiTarget == "court" &&
+                      _decisionFieldButton == "study_button",
+                "SetDecisionFields carries the filter, ai_target_filter and button_name after registration");
+            Check(_decisionHighPriorityCalls == 1 && _decisionHighPriorityName == "scoped_decision" &&
+                      _decisionHighPriorityValue == 1,
+                "SetDecisionHighPriority carries IsHighPrio true after registration");
+
+            net.Decision("plain_priority_off", d => { d.IsHighPrio = false; d.Effect = me => { }; });
+            Check(_decisionHighPriorityCalls == 2 &&
+                      _decisionHighPriorityName == "plain_priority_off" &&
+                      _decisionHighPriorityValue == 0,
+                "SetDecisionHighPriority carries an explicit IsHighPrio false as 0");
+
+            _logLines.Clear();
+            _optionScoreCalls = 0;
+            _optionScoreIndex = -1;
+            _optionScoreFactor = 0;
+            _optionScoreCount = -1;
+            events.Event(8, e =>
+            {
+                e.Title = "attributed_event_title";
+                e.Desc = "attributed_event_desc";
+                e.Option(o =>
+                {
+                    o.Text = "attributed_event_ok";
+                    o.Effect = me => throw new InvalidOperationException("event");
+                    o.AiChance.Factor = 1.5f;
+                    o.AiChance.Modifier.Add(new EventTimeModifier { Factor = 500f });
+                    o.AiChance.Modifier.Add(new EventTimeModifier { Factor = 2500f });
+                });
+                e.Option(o =>
+                {
+                    o.Text = "attributed_event_ok2";
+                    o.Effect = me => throw new InvalidOperationException("event two");
+                });
+            });
+            Check(_optionScoreCalls == 1 && _optionScoreIndex == 0 &&
+                      _optionScoreFactor == 1.5f && _optionScoreCount == 2,
+                "an event option's ai_chance reaches the host with its 1.5 base and two entries");
+            ((delegate* unmanaged[Cdecl]<nint, nint, nint, void>)_eventOptionBody)(
+                FakeCharacter, 0, _eventOptionState);
+            Check(_logLines.Count == 1 &&
+                  _logLines[0].Contains("mod 'regtest'") &&
+                  _logLines[0].Contains("event 'regtest.8'") &&
+                  _logLines[0].Contains("slot 'option 1 effect'") &&
+                  _logLines[0].Contains($"threw at character {FakeCharacterId}"),
+                "an event option failure names the mod, the event, the option slot and the scope: " +
+                string.Join(" | ", _logLines));
+
+            _logLines.Clear();
+            ((delegate* unmanaged[Cdecl]<nint, nint, nint, void>)_eventSecondOptionBody)(
+                FakeCharacter, 0, _eventSecondOptionState);
+            Check(_logLines.Count == 1 &&
+                  _logLines[0].Contains("event 'regtest.8'") &&
+                  _logLines[0].Contains("slot 'option 2 effect'"),
+                "the second option is slot 2, so the 1-based index is proved: " +
+                string.Join(" | ", _logLines));
+
+            _logLines.Clear();
+            _accept = false;
+            net.Decision("refused_decision", d =>
+            {
+                d.Potential = me => throw new InvalidOperationException("refused decision");
+            });
+            nint refusedDecisionState = _decisionState;
+            Check(refusedDecisionState != 0 && !Alive(refusedDecisionState) &&
+                  !Bodies().Contains(refusedDecisionState),
+                "a refused decision releases its state and writes no slot record");
+            byte refusedDecisionAnswer =
+                ((delegate* unmanaged[Cdecl]<nint, nint, nint, byte>)_decisionBody)(
+                    FakeCharacter, 0, refusedDecisionState);
+            Check(refusedDecisionAnswer == 0, "the refused decision's thunk still answers false");
+            Check(_logLines.Count == 1 &&
+                  _logLines[0].StartsWith($"ck2net: body threw at character {FakeCharacterId}") &&
+                  !_logLines[0].Contains("slot"),
+                "a state with no record falls back to the unattributed line: " +
+                string.Join(" | ", _logLines));
+
+            _logLines.Clear();
+            events.Event(9, e =>
+            {
+                e.Title = "refused_event_title";
+                e.Desc = "refused_event_desc";
+                e.Option(o =>
+                {
+                    o.Text = "refused_event_ok";
+                    o.Effect = me => throw new InvalidOperationException("refused event");
+                });
+            });
+            nint refusedEventState = _eventOptionState;
+            Check(refusedEventState != 0 && !Alive(refusedEventState) &&
+                  !Bodies().Contains(refusedEventState),
+                "a refused event releases its state and writes no slot record");
+            ((delegate* unmanaged[Cdecl]<nint, nint, nint, void>)_eventOptionBody)(
+                FakeCharacter, 0, refusedEventState);
+            Check(_logLines.Count == 1 &&
+                  _logLines[0].StartsWith($"ck2net: body threw at character {FakeCharacterId}") &&
+                  !_logLines[0].Contains("slot"),
+                "a refused event's body falls back to the unattributed line: " +
+                string.Join(" | ", _logLines));
+
+            _accept = true;
+            _logLines.Clear();
+            _tooltipCalls = 0;
+            _tooltipOptionIndex = -1;
+            _tooltipShape = 0;
+            _tooltipText = "sentinel";
+            net.Decision("tooltip_decision", d =>
+            {
+                d.Effect = me => { };
+                d.EffectTooltip = EffectTooltip.Custom("study_usage");
+            });
+            Check(_tooltipCalls == 1 && _tooltipOptionIndex == -1 && _tooltipShape == 1 &&
+                      _tooltipText == "study_usage",
+                "a decision's custom_tooltip reaches the host entry with the decision slot and its key: " +
+                $"calls {_tooltipCalls}, slot {_tooltipOptionIndex}, shape {_tooltipShape}, key '{_tooltipText}'");
+            Check(_logLines.Count == 0,
+                "an accepted wrapper writes no line: " + string.Join(" | ", _logLines));
+
+            _tooltipCalls = 0;
+            _tooltipOptionIndex = -1;
+            _tooltipShape = 0;
+            _tooltipText = "sentinel";
+            events.Event(10, e =>
+            {
+                e.Title = "tooltip_event_title";
+                e.Desc = "tooltip_event_desc";
+                e.Option(o =>
+                {
+                    o.Text = "tooltip_event_ok";
+                    o.Effect = me => { };
+                    o.EffectTooltip = EffectTooltip.Hidden;
+                });
+                e.Option(o =>
+                {
+                    o.Text = "tooltip_event_ok2";
+                    o.Effect = me => { };
+                });
+            });
+            Check(_tooltipCalls == 1 && _tooltipOptionIndex == 0 && _tooltipShape == 2 &&
+                      _tooltipText == null,
+                "an option's hidden_tooltip reaches the host entry with the option index and no key: " +
+                $"calls {_tooltipCalls}, slot {_tooltipOptionIndex}, shape {_tooltipShape}, key '{_tooltipText}'");
+
+            // A tooltip-only option is legal script: custom_tooltip = { text = key } with no
+            // clause under it. The line is the whole body, so the wrapper must reach the entry.
+            _logLines.Clear();
+            _tooltipCalls = 0;
+            _tooltipOptionIndex = -1;
+            _tooltipShape = 0;
+            _tooltipText = "sentinel";
+            _eventOptionBody = -1;
+            _eventOptionState = -1;
+            events.Event(11, e =>
+            {
+                e.Title = "line_only_title";
+                e.Desc = "line_only_desc";
+                e.Option(o =>
+                {
+                    o.Text = "poem_no";
+                    o.EffectTooltip = EffectTooltip.Custom("poem_no_reg");
+                });
+            });
+            Check(_eventOptionBody == 0 && _eventOptionState == 0,
+                "the tooltip-only option still registers with no effect body");
+            Check(_tooltipCalls == 1 && _tooltipOptionIndex == 0 && _tooltipShape == 1 &&
+                      _tooltipText == "poem_no_reg",
+                "a custom_tooltip with no effect to wrap reaches the host entry with its key: " +
+                $"calls {_tooltipCalls}, slot {_tooltipOptionIndex}, shape {_tooltipShape}, key '{_tooltipText}'");
+            Check(_logLines.Count == 0,
+                "a tooltip-only option is not dropped and writes no line: " +
+                string.Join(" | ", _logLines));
+
+            // A hidden tooltip with no effect is still the option's line: it reaches the entry
+            // and the option registers.
+            _logLines.Clear();
+            _tooltipCalls = 0;
+            _tooltipOptionIndex = -1;
+            _tooltipShape = 0;
+            _tooltipText = "sentinel";
+            _eventAtCalls = 0;
+            events.Event(12, e =>
+            {
+                e.Title = "hidden_only_title";
+                e.Desc = "hidden_only_desc";
+                e.Option(o =>
+                {
+                    o.Text = "hidden_only_ok";
+                    o.EffectTooltip = EffectTooltip.Hidden;
+                });
+            });
+            Check(_eventAtCalls == 1 && _tooltipCalls == 1 && _tooltipOptionIndex == 0 &&
+                      _tooltipShape == 2 && _tooltipText == null,
+                "a hidden tooltip with no effect reaches the host entry with the option index and " +
+                $"no key: calls {_tooltipCalls}, slot {_tooltipOptionIndex}, shape {_tooltipShape}, key '{_tooltipText}'");
+            Check(_logLines.Count == 0,
+                "a hidden tooltip with no effect is not dropped and writes no line: " +
+                string.Join(" | ", _logLines));
+
+            // A decision's tooltip with no effect is still its line: it reaches the entry.
+            _logLines.Clear();
+            _tooltipCalls = 0;
+            _tooltipOptionIndex = 1;
+            _tooltipShape = 0;
+            _tooltipText = "sentinel";
+            net.Decision("tooltip_without_effect", d =>
+            {
+                d.EffectTooltip = EffectTooltip.Hidden;
+            });
+            Check(_tooltipCalls == 1 && _tooltipOptionIndex == -1 && _tooltipShape == 2 &&
+                      _tooltipText == null,
+                "a decision tooltip with no effect reaches the host entry with the decision slot " +
+                $"and no key: calls {_tooltipCalls}, slot {_tooltipOptionIndex}, shape {_tooltipShape}, key '{_tooltipText}'");
+            Check(_logLines.Count == 0,
+                "a decision tooltip with no effect is not dropped and writes no line: " +
+                string.Join(" | ", _logLines));
+
+            _conditionTooltipCalls = 0;
+            _conditionTooltipName = string.Empty;
+            _conditionTooltipText = "sentinel";
+            net.Decision("condition_tooltip_decision", d =>
+            {
+                d.Allow = me => true;
+                d.AllowTooltip = "condition_line_key";
+            });
+            Check(_conditionTooltipCalls == 1 && _conditionTooltipName == "condition_tooltip_decision" &&
+                      _conditionTooltipText == "condition_line_key",
+                "a decision's AllowTooltip reaches SetDecisionConditionTooltip with its name and key: " +
+                $"calls {_conditionTooltipCalls}, name '{_conditionTooltipName}', key '{_conditionTooltipText}'");
+            Check(_logLines.Count == 0,
+                "an accepted condition tooltip writes no line: " + string.Join(" | ", _logLines));
+
+            _conditionTooltipCalls = 0;
+            net.Decision("condition_without_tooltip", d => { d.Allow = me => true; });
+            Check(_conditionTooltipCalls == 0,
+                "a decision without AllowTooltip never calls SetDecisionConditionTooltip");
+
+            _conditionTooltipCalls = 0;
+            _logLines.Clear();
+            _rejectConditionTooltip = true;
+            net.Decision("condition_tooltip_refused", d =>
+            {
+                d.Allow = me => true;
+                d.AllowTooltip = "condition_line_key";
+            });
+            _rejectConditionTooltip = false;
+            Check(_conditionTooltipCalls == 1,
+                "a refused condition tooltip still makes its one call before the refusal line");
+            Check(_logLines.Count == 1 &&
+                  _logLines[0].Contains("decision 'condition_tooltip_refused'") &&
+                  _logLines[0].Contains("condition tooltip could not be set"),
+                "a refused condition tooltip is one warning line naming the decision: " +
+                string.Join(" | ", _logLines));
+
+            bool emptyKeyRejected = false;
+            try
+            {
+                _ = new Decision("ignored") { AllowTooltip = string.Empty };
+            }
+            catch (ArgumentException)
+            {
+                emptyKeyRejected = true;
+            }
+            Check(emptyKeyRejected, "an empty AllowTooltip string is refused like a custom tooltip key");
+            _logLines.Clear();
+
+            // A composed effect body: the statements reach the host in source order and each
+            // wrapper keeps its own child count, so the nested source shape is not flattened.
+            _logLines.Clear();
+            _statementCalls.Clear();
+            _decisionEffectBody = -1;
+            _decisionEffectState = -1;
+            net.Decision("statement_decision", d =>
+            {
+                d.EffectBody = body =>
+                {
+                    body.Do(me => { });
+                    body.Custom("study_usage", tooltip =>
+                        tooltip.Hidden(hidden => hidden.Do(me => { })));
+                };
+            });
+            Check(_statementCalls.Count == 1 &&
+                  _statementCalls[0].Name == "statement_decision" &&
+                  _statementCalls[0].OptionIndex == -1 &&
+                  _statementCalls[0].Nodes.Count == 4,
+                "a composed decision body reaches SetEffectStatements with its four nodes in order: " +
+                Calls());
+            Check(_decisionEffectBody == 0 && _decisionEffectState == 0,
+                "a composed decision body sends no single effect clause to RegisterDecision");
+            {
+                List<StatementNodeRecord> nodes = _statementCalls[0].Nodes;
+                Check(nodes[0].Kind == 0 && nodes[0].Children == 0 && nodes[0].HasBody &&
+                      nodes[0].TextKey == null,
+                    "the first statement is a plain body (set_character_flag)");
+                Check(nodes[1].Kind == 1 && nodes[1].Children == 1 && !nodes[1].HasBody &&
+                      nodes[1].TextKey == "study_usage",
+                    "the second statement is a custom_tooltip holding exactly one child: " + Calls());
+                Check(nodes[2].Kind == 2 && nodes[2].Children == 1 && !nodes[2].HasBody &&
+                      nodes[2].TextKey == null,
+                    "the custom_tooltip's child is a hidden_tooltip holding exactly one child: " + Calls());
+                Check(nodes[3].Kind == 0 && nodes[3].Children == 0 && nodes[3].HasBody &&
+                      nodes[3].TextKey == null,
+                    "the hidden_tooltip's child is the plain fire body");
+            }
+            Check(_logLines.Count == 0,
+                "an accepted composed body writes no line: " + string.Join(" | ", _logLines));
+
+            // Both nest orders on options: custom inside hidden and hidden inside custom.
+            _logLines.Clear();
+            _statementCalls.Clear();
+            _eventAtCalls = 0;
+            events.Event(13, e =>
+            {
+                e.Title = "statement_event_title";
+                e.Desc = "statement_event_desc";
+                e.Option(o =>
+                {
+                    o.Text = "custom_inside_hidden";
+                    o.EffectBody = body =>
+                        body.Hidden(tooltip =>
+                            tooltip.Custom("custom_key", inner => inner.Do(me => { })));
+                });
+                e.Option(o =>
+                {
+                    o.Text = "hidden_inside_custom";
+                    o.EffectBody = body =>
+                        body.Custom("outer_key", tooltip =>
+                            tooltip.Hidden(inner => inner.Do(me => { })));
+                });
+            });
+            Check(_eventAtCalls == 1 && _statementCalls.Count == 2 &&
+                  _statementCalls[0].OptionIndex == 0 && _statementCalls[1].OptionIndex == 1 &&
+                  _statementCalls[0].Nodes.Count == 3 && _statementCalls[1].Nodes.Count == 3,
+                "two composed options each reach SetEffectStatements with their own index and three nodes: " + Calls());
+            if (_statementCalls.Count == 2 && _statementCalls[0].Nodes.Count == 3 &&
+                _statementCalls[1].Nodes.Count == 3)
+            {
+                List<StatementNodeRecord> customInsideHidden = _statementCalls[0].Nodes;
+                Check(customInsideHidden[0].Kind == 2 && customInsideHidden[0].Children == 1 &&
+                      customInsideHidden[1].Kind == 1 && customInsideHidden[1].Children == 1 &&
+                      customInsideHidden[1].TextKey == "custom_key" &&
+                      customInsideHidden[2].Kind == 0 && customInsideHidden[2].HasBody,
+                    "custom inside hidden keeps one child at each wrapper: " + Calls());
+                List<StatementNodeRecord> hiddenInsideCustom = _statementCalls[1].Nodes;
+                Check(hiddenInsideCustom[0].Kind == 1 && hiddenInsideCustom[0].Children == 1 &&
+                      hiddenInsideCustom[0].TextKey == "outer_key" &&
+                      hiddenInsideCustom[1].Kind == 2 && hiddenInsideCustom[1].Children == 1 &&
+                      hiddenInsideCustom[2].Kind == 0 && hiddenInsideCustom[2].HasBody,
+                    "hidden inside custom keeps one child at each wrapper: " + Calls());
+            }
+            Check(_eventOptionBody == 0 && _eventOptionState == 0,
+                "a composed option sends no single effect clause to RegisterEvent");
+            Check(_logLines.Count == 0,
+                "accepted composed options write no line: " + string.Join(" | ", _logLines));
+
+            // A wrapper over two statements is supported: the host sees a wrapper with two
+            // children and both bodies, never a silently flattened statement list.
+            _logLines.Clear();
+            _statementCalls.Clear();
+            net.Decision("two_statement_wrapper", d =>
+            {
+                d.EffectBody = body =>
+                    body.Custom("line", tooltip =>
+                    {
+                        tooltip.Do(me => { });
+                        tooltip.Do(me => { });
+                    });
+            });
+            Check(_statementCalls.Count == 1 && _statementCalls[0].Nodes.Count == 3 &&
+                  _statementCalls[0].Nodes[0].Kind == 1 &&
+                  _statementCalls[0].Nodes[0].Children == 2 &&
+                  _statementCalls[0].Nodes[0].TextKey == "line" &&
+                  _statementCalls[0].Nodes[1].Kind == 0 && _statementCalls[0].Nodes[1].HasBody &&
+                  _statementCalls[0].Nodes[2].Kind == 0 && _statementCalls[0].Nodes[2].HasBody,
+                "a custom_tooltip over two statements reaches the host with two children: " + Calls());
+            Check(_logLines.Count == 0,
+                "a supported two-statement wrapper writes no line: " + string.Join(" | ", _logLines));
+
+            // The whole-effect EffectTooltip property over a two-statement composed body is
+            // refused with one line, not flattened onto the first statement.
+            _logLines.Clear();
+            _statementCalls.Clear();
+            _tooltipCalls = 0;
+            net.Decision("tooltip_over_two_statements", d =>
+            {
+                d.EffectBody = body =>
+                {
+                    body.Do(me => { });
+                    body.Do(me => { });
+                };
+                d.EffectTooltip = EffectTooltip.Custom("line");
+            });
+            Check(_tooltipCalls == 0 && _logLines.Count == 1 &&
+                  _logLines[0].Contains("effect tooltip refused") &&
+                  _logLines[0].Contains("2 top-level statements"),
+                "EffectTooltip over a two-statement composed body is refused with one line: " +
+                string.Join(" | ", _logLines));
+
+            // Empty bodies stay legal: no statements, or a line-only wrapper with no child.
+            _logLines.Clear();
+            _statementCalls.Clear();
+            _decisionEffectBody = -1;
+            net.Decision("empty_body_decision", d => d.EffectBody = _ => { });
+            Check(_statementCalls.Count == 0 && _logLines.Count == 0 &&
+                  _decisionEffectBody == 0,
+                "an empty composed body registers with no statement call and no refusal line");
+
+            _logLines.Clear();
+            _statementCalls.Clear();
+            net.Decision("line_only_statement", d =>
+            {
+                d.EffectBody = body => body.Custom("line_only_key", _ => { });
+            });
+            Check(_statementCalls.Count == 1 && _statementCalls[0].Nodes.Count == 1 &&
+                  _statementCalls[0].Nodes[0].Kind == 1 &&
+                  _statementCalls[0].Nodes[0].Children == 0 &&
+                  _statementCalls[0].Nodes[0].TextKey == "line_only_key" &&
+                  _logLines.Count == 0,
+                "a custom wrapper with no child reaches the host as a line-only wrapper: " + Calls());
+
+            _logLines.Clear();
+            _statementCalls.Clear();
+            _eventAtCalls = 0;
+            events.Event(14, e =>
+            {
+                e.Title = "empty_option_title";
+                e.Desc = "empty_option_desc";
+                e.Option(o =>
+                {
+                    o.Text = "empty_option_ok";
+                    o.EffectBody = _ => { };
+                });
+            });
+            Check(_eventAtCalls == 1 && _statementCalls.Count == 0 && _logLines.Count == 0,
+                "an empty composed option body still registers and writes no line");
+
+            CheckArtifactRegistration(net);
+            CheckBuildingRegistration(net);
+            CheckContentNames(net);
+            CheckActionEventRegistration(net);
+        }
+        finally
+        {
+            Ck2NetRuntime.EndMod();
+        }
+    }
+
+    /// <summary>The content registration path.</summary>
+    private static void CheckArtifactRegistration(ICk2Net net)
+    {
+        _declaredFields.Clear();
+        _declaredCalls = 0;
+        Artifact? built = null;
+        string artifactName = net.Artifact("loot_axe", artifact =>
+        {
+            built = artifact;
+            artifact.Quality = 3;
+            artifact.Modifiers.Martial = 2f;
+            artifact.Order = 7;
+        });
+
+        Check(artifactName == "loot_axe" && _declaredName == artifactName,
+            "net.Artifact answers the name DeclareContent filed (returned '" + artifactName +
+            "', host saw '" + _declaredName + "')");
+        Check(_declaredCalls == 1, "the host's DeclareContent ran exactly once");
+        Check(_declaredKind == "artifact", "net.Artifact declares the kind 'artifact' (got '" + _declaredKind + "')");
+        Check(_declaredMod == "regtest" && _declaredName == "loot_axe",
+            "net.Artifact hands the host the mod id and the registry name");
+
+        Check(built is not null && built.Name == "loot_axe",
+            "the artifact's identity is the registry name it was registered under");
+        Check(built is not null && built.Title == "loot_axe" && built.Description == "loot_axe_desc",
+            "the title and description are the loc keys derived from the name");
+        Check(built is not null && built.Quality == 3,
+            "the field reads back through the generated bag");
+        Check(built is not null && built.Modifiers.Martial == 2f,
+            "the modifier reads back through the modifier block");
+
+        Check(_declaredHasOrder == 1 && _declaredOrder == 7,
+            "artifact is saved by ordinal, so the append index reaches the host");
+
+        bool quality = false;
+        bool martial = false;
+        foreach (CapturedField field in _declaredFields)
+        {
+            if (field.Name == "quality")
+                quality = field.Type == ValueTypeInt32 && field.Integer == 3;
+            else if (field.Name == "martial")
+                martial = field.Type == ValueTypeFloat &&
+                    BitConverter.Int32BitsToSingle((int)field.Integer) == 2f;
+        }
+        Check(_declaredFields.Count == 2 && quality,
+            "the int field reaches the host as Int32 under its script key");
+        Check(martial, "the modifier reaches the host as Float under its script key, in script units");
+    }
+
+    /// <summary>The building kind's own registration.</summary>
+    private static void CheckBuildingRegistration(ICk2Net net)
+    {
+        _declaredFields.Clear();
+        _declaredCalls = 0;
+        _buildingPotentialBody = 0;
+        _buildingPotentialState = 0;
+        _buildingTriggerBody = 0;
+        _buildingTriggerState = 0;
+        Building? built = null;
+        string buildingName = net.Building("ca_library", building =>
+        {
+            built = building;
+            building.GoldCost = 300;
+            building.BuildTime = 730;
+            building.Holding = HoldingCategory.City;
+            building.Order = 100;
+            building.Potential = me => me.From.IsLanded;
+            building.Trigger = me => !me.IsValid;
+        });
+
+        Check(buildingName == "ca_library" && _declaredName == buildingName,
+            "net.Building answers the name RegisterBuilding filed (returned '" + buildingName +
+            "', host saw '" + _declaredName + "')");
+        Check(_declaredCalls == 1, "a building reaches its own registration entry exactly once");
+        Check(_declaredKind == "building",
+            "net.Building declares the kind 'building' (got '" + _declaredKind + "')");
+        Check(_declaredMod == "regtest" && _declaredName == "ca_library",
+            "net.Building hands the host the mod id and the registry name");
+        Check(_declaredHasOrder == 1 && _declaredOrder == 100,
+            "a building is saved by ordinal, so the append index reaches the host");
+
+        Check(built is not null && built.Name == "ca_library",
+            "the building's identity is the registry name it was registered under");
+        Check(built is not null && built.GoldCost == 300 && CapturedInt("gold_cost") == 300000,
+            "GoldCost = 300: written 300, stored 300000, read back 300 - one unit at the member, " +
+            "the engine's int in the bag");
+        Check(built is not null && built.BuildTime == 730 && CapturedInt("build_time") == 730,
+            "BuildTime = 730 is 730 days at both ends: build_time is not a thousandth key");
+        Check(built is not null && built.Holding == HoldingCategory.City,
+            "the ctor argument reads back through the generated bag");
+        Check(_buildingPotentialBody != 0 && _buildingPotentialState != 0 &&
+                  _buildingTriggerBody != 0 && _buildingTriggerState != 0,
+            "both clause bodies reach the entry with a state");
+        Check(_buildingPotentialState != _buildingTriggerState,
+            "the two bodies keep their own state, not one shared handle");
+
+        bool holding = false;
+        foreach (CapturedField field in _declaredFields)
+        {
+            if (field.Name == "holding_type")
+                holding = field.Type == ValueTypeInt32 && field.Integer == (int)HoldingCategory.City;
+        }
+        Check(CapturedFieldType("gold_cost") == ValueTypeInt32 &&
+                  CapturedFieldType("build_time") == ValueTypeInt32 && holding,
+            "the bag reaches the entry as Int32 under each script key, the ctor argument included");
+    }
+
+    /// <summary>The on_action seam: an enum member reaches the ABI entry as the game's own spelling.</summary>
+    private static void CheckActionEventRegistration(ICk2Net net)
+    {
+        _logLines.Clear();
+        _registeredName = string.Empty;
+        string actionName = net.OnAction(OnActionKind.OnBiYearlyPulse, (ActionContext ctx) => { });
+        Check(actionName == "on_bi_yearly_pulse" && _registeredName == actionName,
+            "OnActionKind.OnBiYearlyPulse reaches the action entry as exactly 'on_bi_yearly_pulse': " +
+            $"got '{_registeredName}', returned '{actionName}'");
+
+        _logLines.Clear();
+        _actionEventCalls = 0;
+        _actionEventName = string.Empty;
+        _actionEventEventName = string.Empty;
+        string appended = net.AddActionEvent("on_bi_yearly_pulse", "puer.1000");
+        Check(appended == "puer.1000" && _actionEventCalls == 1 &&
+              _actionEventName == "on_bi_yearly_pulse" &&
+              _actionEventEventName == "puer.1000",
+            "net.AddActionEvent answers the event it appended and reaches the append entry with both names: " +
+            $"returned '{appended}', calls {_actionEventCalls}, action '{_actionEventName}', event '{_actionEventEventName}'");
+        Check(_logLines.Count == 0,
+            "an accepted append writes no line: " + string.Join(" | ", _logLines));
+
+        _actionEventCalls = 0;
+        _actionEventName = string.Empty;
+        _actionEventEventName = string.Empty;
+        net.AddActionEvent(OnActionKind.OnAdulthood, "puer.1055");
+        Check(_actionEventCalls == 1 &&
+              _actionEventName == "on_adulthood" &&
+              _actionEventEventName == "puer.1055",
+            "AddActionEvent(OnActionKind.OnAdulthood, \"puer.1055\") reaches the append entry as that pair: " +
+            $"calls {_actionEventCalls}, action '{_actionEventName}', event '{_actionEventEventName}'");
+    }
+
+    /// <summary>Each remaining content member answers the name it declared and the host received it.</summary>
+    private static void CheckContentNames(ICk2Net net)
+    {
+        _declaredCalls = 0;
+        string minorTitle = net.MinorTitle("title_test", t => { });
+        CheckContentName(minorTitle, "title_test", "net.MinorTitle");
+        string opinionModifier = net.OpinionModifier("opinion_test", m => { });
+        CheckContentName(opinionModifier, "opinion_test", "net.OpinionModifier");
+        string eventModifier = net.EventModifier("modifier_test", m => { });
+        CheckContentName(eventModifier, "modifier_test", "net.EventModifier");
+        string nickname = net.Nickname("nick_test", n => { });
+        CheckContentName(nickname, "nick_test", "net.Nickname");
+        string gameRule = net.GameRule("rule_test", r => { });
+        CheckContentName(gameRule, "rule_test", "net.GameRule");
+        string definedText = net.DefinedText("text_test", t => { });
+        CheckContentName(definedText, "text_test", "net.DefinedText");
+    }
+
+    private static void CheckContentName(string returned, string expected, string what)
+    {
+        Check(returned == expected, what + " answers the name it was declared with (got '" + returned + "')");
+        Check(_declaredName == returned,
+            what + " filed the returned name with the host (returned '" + returned +
+            "', host saw '" + _declaredName + "')");
+    }
+
+    /// <summary>The integer a captured declaration carried for one script key, or long.MinValue.</summary>
+    private static long CapturedInt(string name)
+    {
+        foreach (CapturedField field in _declaredFields)
+        {
+            if (field.Name == name)
+                return field.Integer;
+        }
+        return long.MinValue;
+    }
+
+    /// <summary>The wire type a captured declaration carried for one script key, or -1.</summary>
+    private static int CapturedFieldType(string name)
+    {
+        foreach (CapturedField field in _declaredFields)
+        {
+            if (field.Name == name)
+                return field.Type;
+        }
+        return -1;
+    }
+
+    /// <summary>One DeclaredField decoded while the call is live.</summary>
+    private readonly struct CapturedField
+    {
+        internal CapturedField(string name, int type, long integer)
+        {
+            Name = name;
+            Type = type;
+            Integer = integer;
+        }
+
+        internal string Name { get; }
+
+        internal int Type { get; }
+
+        internal long Integer { get; }
+    }
+
+    /// <summary>The DeclaredField wire record (48 bytes, standard-layout) the host receives.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    private struct DeclaredFieldWire
+    {
+        public nint Field;
+        public int Type;
+        public int Reserved;
+        public long Integer;
+        public nint Text;
+        public nint Items;
+        public int ItemCount;
+        public int ItemsReserved;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static int StandInDeclareContent(nint kind, nint modId, nint name, int order,
+        int hasOrder, nint fields, int fieldCount)
+    {
+        _declaredKind = Marshal.PtrToStringUTF8(kind) ?? "";
+        _declaredMod = Marshal.PtrToStringUTF8(modId) ?? "";
+        _declaredName = Marshal.PtrToStringUTF8(name) ?? "";
+        _declaredOrder = order;
+        _declaredHasOrder = hasOrder;
+        _declaredCalls += 1;
+
+        _declaredFields.Clear();
+        for (int index = 0; index < fieldCount; ++index)
+        {
+            DeclaredFieldWire wire = ((DeclaredFieldWire*)fields)[index];
+            string fieldName = Marshal.PtrToStringUTF8(wire.Field) ?? "";
+            _declaredFields.Add(new CapturedField(fieldName, wire.Type, wire.Integer));
+        }
+        return 1;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte StandInRegisterAction(nint name, nint body, nint state)
+    {
+        _registeredName = Marshal.PtrToStringUTF8(name) ?? string.Empty;
+        _body = body;
+        _state = state;
+        return _accept ? (byte)1 : (byte)0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte StandInRegister(nint name, int kind, nint body, nint state)
+    {
+        _registeredName = Marshal.PtrToStringUTF8(name) ?? string.Empty;
+        _body = body;
+        _state = state;
+        return _accept ? (byte)1 : (byte)0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte StandInRegisterBuilding(nint kind, nint modId, nint name, int order,
+        int hasOrder, nint fields, int fieldCount, nint potentialBody, nint potentialState,
+        nint triggerBody, nint triggerState)
+    {
+        _declaredKind = Marshal.PtrToStringUTF8(kind) ?? "";
+        _declaredMod = Marshal.PtrToStringUTF8(modId) ?? "";
+        _declaredName = Marshal.PtrToStringUTF8(name) ?? "";
+        _declaredOrder = order;
+        _declaredHasOrder = hasOrder;
+        _declaredCalls += 1;
+        _buildingPotentialBody = potentialBody;
+        _buildingPotentialState = potentialState;
+        _buildingTriggerBody = triggerBody;
+        _buildingTriggerState = triggerState;
+
+        _declaredFields.Clear();
+        for (int index = 0; index < fieldCount; ++index)
+        {
+            DeclaredFieldWire wire = ((DeclaredFieldWire*)fields)[index];
+            string fieldName = Marshal.PtrToStringUTF8(wire.Field) ?? "";
+            _declaredFields.Add(new CapturedField(fieldName, wire.Type, wire.Integer));
+        }
+        return 1;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte StandInRegisterMinorTitle(nint kind, nint modId, nint name, int order,
+        int hasOrder, nint fields, int fieldCount, nint holdBody, nint holdState, nint grantBody,
+        nint grantState, nint gainBody, nint gainState, nint loseBody, nint loseState)
+    {
+        _declaredKind = Marshal.PtrToStringUTF8(kind) ?? "";
+        _declaredMod = Marshal.PtrToStringUTF8(modId) ?? "";
+        _declaredName = Marshal.PtrToStringUTF8(name) ?? "";
+        _declaredOrder = order;
+        _declaredHasOrder = hasOrder;
+        _declaredCalls += 1;
+        _minorTitleHoldBody = holdBody;
+        _minorTitleGrantBody = grantBody;
+        _minorTitleGainBody = gainBody;
+        _minorTitleLoseBody = loseBody;
+        _declaredFields.Clear();
+        for (int index = 0; index < fieldCount; ++index)
+        {
+            DeclaredFieldWire wire = ((DeclaredFieldWire*)fields)[index];
+            string fieldName = Marshal.PtrToStringUTF8(wire.Field) ?? "";
+            _declaredFields.Add(new CapturedField(fieldName, wire.Type, wire.Integer));
+        }
+        return 1;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte StandInRegisterDecision(nint name, nint potentialBody, nint potentialState,
+        nint allowBody, nint allowState, nint effectBody, nint effectState)
+    {
+        _decisionName = Marshal.PtrToStringUTF8(name) ?? string.Empty;
+        _decisionBody = potentialBody;
+        _decisionState = potentialState;
+        _decisionEffectBody = effectBody;
+        _decisionEffectState = effectState;
+        return _accept ? (byte)1 : (byte)0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte StandInRegisterDecisionScoped(nint name, nint potentialBody,
+        nint potentialState, nint allowBody, nint allowState, nint effectBody, nint effectState,
+        nint spec)
+    {
+        _decisionName = Marshal.PtrToStringUTF8(name) ?? string.Empty;
+        _decisionBody = potentialBody;
+        _decisionState = potentialState;
+        _decisionEffectBody = effectBody;
+        _decisionEffectState = effectState;
+        if (spec != 0)
+        {
+            Ck2NetRuntime.DecisionScopeSpecNative scope =
+                *(Ck2NetRuntime.DecisionScopeSpecNative*)spec;
+            ++_decisionScopedCalls;
+            _decisionSection = scope.SectionToken;
+            _decisionFromPotential = scope.FromPotentialBody;
+            _decisionSpecFilter = scope.Filter == 0 ? string.Empty : Marshal.PtrToStringUTF8(scope.Filter) ?? string.Empty;
+            _decisionSpecThirdPartyFrom = scope.ThirdPartyFrom;
+            _decisionSpecAcceptance = scope.AcceptanceThreshold;
+        }
+        return _accept ? (byte)1 : (byte)0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte StandInSetDecisionFields(nint name, nint filter, nint aiTargetFilter,
+        nint buttonName)
+    {
+        _decisionFieldName = name == 0 ? string.Empty : Marshal.PtrToStringUTF8(name) ?? string.Empty;
+        _decisionFieldFilter = filter == 0 ? string.Empty : Marshal.PtrToStringUTF8(filter) ?? string.Empty;
+        _decisionFieldAiTarget = aiTargetFilter == 0 ? string.Empty : Marshal.PtrToStringUTF8(aiTargetFilter) ?? string.Empty;
+        _decisionFieldButton = buttonName == 0 ? string.Empty : Marshal.PtrToStringUTF8(buttonName) ?? string.Empty;
+        ++_decisionFieldCalls;
+        return _accept ? (byte)1 : (byte)0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte StandInSetDecisionHighPriority(nint name, int highPriority)
+    {
+        _decisionHighPriorityName = name == 0 ? string.Empty : Marshal.PtrToStringUTF8(name) ?? string.Empty;
+        _decisionHighPriorityValue = highPriority;
+        ++_decisionHighPriorityCalls;
+        return _accept ? (byte)1 : (byte)0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte StandInSetEffectTooltip(nint name, int optionIndex, int shape, nint textKey)
+    {
+        ++_tooltipCalls;
+        _tooltipOptionIndex = optionIndex;
+        _tooltipShape = shape;
+        _tooltipText = textKey == 0 ? null : Marshal.PtrToStringUTF8(textKey);
+        return (byte)1;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte StandInSetDecisionConditionTooltip(nint name, nint textKey)
+    {
+        ++_conditionTooltipCalls;
+        _conditionTooltipName = name == 0 ? string.Empty : Marshal.PtrToStringUTF8(name) ?? string.Empty;
+        _conditionTooltipText = textKey == 0 ? null : Marshal.PtrToStringUTF8(textKey);
+        return _accept && !_rejectConditionTooltip ? (byte)1 : (byte)0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte StandInSetEffectStatements(nint name, int optionIndex, nint statements,
+        int count)
+    {
+        var call = new StatementCallRecord
+        {
+            Name = Marshal.PtrToStringUTF8(name) ?? string.Empty,
+            OptionIndex = optionIndex,
+        };
+        for (int index = 0; index < count; ++index)
+        {
+            Ck2NetRuntime.EffectStatementSpecNative spec =
+                ((Ck2NetRuntime.EffectStatementSpecNative*)statements)[index];
+            call.Nodes.Add(new StatementNodeRecord
+            {
+                Kind = spec.Kind,
+                Children = spec.Children,
+                HasBody = spec.Body != 0,
+                TextKey = spec.TextKey == 0 ? null : Marshal.PtrToStringUTF8(spec.TextKey),
+            });
+        }
+        _statementCalls.Add(call);
+        return _accept ? (byte)1 : (byte)0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte StandInRegisterEvent(nint name, nint titleKey, nint descKey, nint triggerBody,
+        nint triggerState, int hideWindow, nint specs, int count)
+    {
+        CaptureOptions(specs, count);
+        return _accept ? (byte)1 : (byte)0;
+    }
+
+    // The option array is valid only for the call, so the body/state pairs are copied now.
+    private static void CaptureOptions(nint specs, int count)
+    {
+        if (count > 0)
+        {
+            EventOptionSpec option = ((EventOptionSpec*)specs)[0];
+            _eventOptionBody = option.Body;
+            _eventOptionState = option.State;
+        }
+        if (count > 1)
+        {
+            EventOptionSpec option = ((EventOptionSpec*)specs)[1];
+            _eventSecondOptionBody = option.Body;
+            _eventSecondOptionState = option.State;
+        }
+    }
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static int StandInRegisterEventNamespace(nint name) => _namespaceBase;
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte StandInRegisterEventAt(nint name, nint namespaceName, int ordinal, nint titleKey,
+        nint descKey, nint triggerBody, nint triggerState, int hideWindow, nint specs, int count)
+    {
+        _eventAtName = Marshal.PtrToStringUTF8(name) ?? string.Empty;
+        ++_eventAtCalls;
+        CaptureOptions(specs, count);
+        return _accept ? (byte)1 : (byte)0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte StandInSetEventVisuals(nint name, nint picture, nint border)
+    {
+        _eventPicture = picture != 0 ? Marshal.PtrToStringUTF8(picture) ?? "" : string.Empty;
+        _eventBorder = border != 0 ? Marshal.PtrToStringUTF8(border) ?? "" : string.Empty;
+        return _accept ? (byte)1 : (byte)0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte StandInSetEventKind(nint name, int kind)
+    {
+        ++_eventKindCalls;
+        _eventKind = kind;
+        return _accept ? (byte)1 : (byte)0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte StandInSetEventTriggeredOnly(nint name, int triggeredOnly)
+    {
+        _lastEventEntry = "triggered-only";
+        ++_eventTriggeredOnlyCalls;
+        _eventTriggeredOnlyValue = triggeredOnly;
+        return _accept ? (byte)1 : (byte)0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte StandInSetEventTime(nint name, int timeKind, int timeDays)
+    {
+        _lastEventEntry = "time";
+        ++_eventTimeCalls;
+        _eventTimeKind = timeKind;
+        _eventTimeDays = timeDays;
+        return _accept ? (byte)1 : (byte)0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte StandInSetEventTimeModifiers(nint name, nint specs, int count)
+    {
+        ++_eventTimeModifierCalls;
+        _eventTimeModifierCount = count;
+        _eventTimeModifierFactors.Clear();
+        _eventTimeModifierBodies.Clear();
+        for (int index = 0; index < count; index += 1)
+        {
+            EventTimeModifierSpec spec = ((EventTimeModifierSpec*)specs)[index];
+            _eventTimeModifierFactors.Add(spec.Factor);
+            _eventTimeModifierBodies.Add(spec.Body != 0);
+        }
+        return _accept ? (byte)1 : (byte)0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte StandInSetDecisionExtra(nint name, int slotKind, float factor, nint body,
+        nint state, nint specs, int count)
+    {
+        ++_decisionExtraCalls;
+        _decisionExtraSlot = slotKind;
+        _decisionExtraFactor = factor;
+        _decisionExtraCount = count;
+        if (slotKind == 1)
+        {
+            _aiWillDoFactor = factor;
+            _aiWillDoCount = count;
+        }
+        return _accept ? (byte)1 : (byte)0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte StandInSetEventOptionScore(nint name, int optionIndex, float factor,
+        nint body, nint state, nint specs, int count)
+    {
+        ++_optionScoreCalls;
+        _optionScoreIndex = optionIndex;
+        _optionScoreFactor = factor;
+        _optionScoreCount = count;
+        return _accept ? (byte)1 : (byte)0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte StandInRegisterDefinedText(nint kind, nint modId, nint name, nint entries,
+        int entryCount, nint fallback, byte random)
+    {
+        _declaredKind = Marshal.PtrToStringUTF8(kind) ?? "";
+        _declaredMod = Marshal.PtrToStringUTF8(modId) ?? "";
+        _declaredName = Marshal.PtrToStringUTF8(name) ?? "";
+        _declaredCalls += 1;
+        return 1;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte StandInFireEvent(nint name, nint character)
+    {
+        ++_fireEventCalls;
+        _fireEventName = Marshal.PtrToStringUTF8(name) ?? string.Empty;
+        return _accept ? (byte)1 : (byte)0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte StandInAddActionEvent(nint actionName, nint eventName)
+    {
+        ++_actionEventCalls;
+        _actionEventName = Marshal.PtrToStringUTF8(actionName) ?? string.Empty;
+        _actionEventEventName = Marshal.PtrToStringUTF8(eventName) ?? string.Empty;
+        return _accept ? (byte)1 : (byte)0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static int StandInGetId(nint character) => FakeCharacterId;
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static void StandInLog(int level, byte* text, int length)
+    {
+        _logLines.Add(text != null && length > 0
+            ? Marshal.PtrToStringUTF8((nint)text, length) ?? ""
+            : "");
+    }
+
+    private static string Calls()
+    {
+        if (_statementCalls.Count == 0)
+            return "(no statement calls)";
+        var lines = new List<string>();
+        foreach (StatementCallRecord call in _statementCalls)
+        {
+            var nodes = new List<string>();
+            foreach (StatementNodeRecord node in call.Nodes)
+            {
+                nodes.Add($"{node.Kind}:{node.Children}:{(node.HasBody ? "body" : "-")}:" +
+                          (node.TextKey ?? "-"));
+            }
+            lines.Add($"{call.Name}@{call.OptionIndex}[{string.Join(",", nodes)}]");
+        }
+        return string.Join(" ", lines);
+    }
+
+    /// <summary>Whether a state handle is still a live GCHandle: a released one throws.</summary>
+    private static bool Alive(nint state)
+    {
+        if (state == 0)
+            return false;
+        try
+        {
+            return GCHandle.FromIntPtr(state).Target is not null;
+        }
+        catch (InvalidOperationException)
+        {
+            return false;
+        }
+    }
+
+    private static IDictionary Bodies() =>
+        (IDictionary)BodiesField.GetValue(null)!;
+
+    private static void Check(bool ok, string what)
+    {
+        Console.WriteLine("  " + (ok ? "ok   " : "FAIL ") + " " + what);
+        if (!ok)
+            _failures++;
+    }
+}

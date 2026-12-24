@@ -1,0 +1,95 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <PropertyGroup>
+        <TargetFramework>net10.0</TargetFramework>
+        <AssemblyName>Foo</AssemblyName>
+        <RootNamespace>CodeName</RootNamespace>
+        <Nullable>enable</Nullable>
+        <ImplicitUsings>disable</ImplicitUsings>
+        <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+        <!-- Writes the .deps.json the host needs to resolve the mod's own assemblies. -->
+        <EnableDynamicLoading>true</EnableDynamicLoading>
+        <!-- The mod folder and the [Ck2NetMod] id: the same value in Foo.cs, in the
+             localisation keys in localisation/Foo.csv, in the path in launcher.mod and in
+             the copy target below, so renaming one means renaming all of them. -->
+        <ModId>modid</ModId>
+
+        <!-- Machine paths live outside this folder: %LOCALAPPDATA%\CK2SE\modid.build.json,
+             written by ck2se new-mod or by this project's mod.cmd configure. Pass
+             -p:Ck2NetBuildConfig=<file> or set CK2SE_BUILD_CONFIG to use another file. -->
+        <Ck2NetBuildConfig Condition="'$(Ck2NetBuildConfig)' == '' and '$(CK2SE_BUILD_CONFIG)' != ''">$(CK2SE_BUILD_CONFIG)</Ck2NetBuildConfig>
+        <Ck2NetBuildConfig Condition="'$(Ck2NetBuildConfig)' == '' and '$(LOCALAPPDATA)' != ''">$(LOCALAPPDATA)\CK2SE\modid.build.json</Ck2NetBuildConfig>
+        <_Ck2NetConfigText Condition="'$(Ck2NetBuildConfig)' != '' and Exists('$(Ck2NetBuildConfig)')">$([System.IO.File]::ReadAllText('$(Ck2NetBuildConfig)'))</_Ck2NetConfigText>
+        <_Ck2NetConfigApiEscaped Condition="'$(_Ck2NetConfigText)' != ''">$([System.Text.RegularExpressions.Regex]::Match($(_Ck2NetConfigText), '"apiDir"\s*:\s*"((?:[^"\\]|\\.)*)"').Groups[1].Value)</_Ck2NetConfigApiEscaped>
+        <_Ck2NetConfigApiDir Condition="'$(_Ck2NetConfigApiEscaped)' != ''">$([System.Text.RegularExpressions.Regex]::Unescape($(_Ck2NetConfigApiEscaped)))</_Ck2NetConfigApiDir>
+        <_Ck2NetConfigModsRootEscaped Condition="'$(_Ck2NetConfigText)' != ''">$([System.Text.RegularExpressions.Regex]::Match($(_Ck2NetConfigText), '"modsRoot"\s*:\s*"((?:[^"\\]|\\.)*)"').Groups[1].Value)</_Ck2NetConfigModsRootEscaped>
+        <_Ck2NetConfigModsRoot Condition="'$(_Ck2NetConfigModsRootEscaped)' != ''">$([System.Text.RegularExpressions.Regex]::Unescape($(_Ck2NetConfigModsRootEscaped)))</_Ck2NetConfigModsRoot>
+
+        <!-- The host loads its own Ck2Net.Api, so the project compiles against that exact
+             copy: a different one fails at load with a version error. Ck2NetApiDir
+             resolves in order: -p:Ck2NetApiDir, a CK2SE_DIR folder holding the dll, the
+             build config apiDir, then the host build of a CK2SE checkout above this
+             folder. CheckApi stops the build and names the fix. -->
+        <Ck2NetRepoRoot>$([MSBuild]::GetDirectoryNameOfFileAbove('$(MSBuildProjectDirectory)', 'ck2se.cmd'))</Ck2NetRepoRoot>
+        <Ck2NetInRepo Condition="'$(Ck2NetRepoRoot)' != '' and Exists('$(Ck2NetRepoRoot)\ck2net\gen')">true</Ck2NetInRepo>
+        <Ck2NetApiDir Condition="'$(Ck2NetApiDir)' == '' and '$(CK2SE_DIR)' != '' and Exists('$(CK2SE_DIR)\Ck2Net.Api.dll')">$(CK2SE_DIR)</Ck2NetApiDir>
+        <Ck2NetApiDir Condition="'$(Ck2NetApiDir)' == '' and '$(_Ck2NetConfigApiDir)' != ''">$(_Ck2NetConfigApiDir)</Ck2NetApiDir>
+        <Ck2NetApiDir Condition="'$(Ck2NetApiDir)' == '' and '$(Ck2NetInRepo)' == 'true' and Exists('$(Ck2NetRepoRoot)\build\bin\Release\ck2net\managed\Ck2Net.Api.dll')">$(Ck2NetRepoRoot)\build\bin\Release\ck2net\managed</Ck2NetApiDir>
+        <Ck2NetApiDir Condition="'$(Ck2NetApiDir)' == '' and '$(Ck2NetInRepo)' == 'true' and Exists('$(Ck2NetRepoRoot)\build\bin\Debug\ck2net\managed\Ck2Net.Api.dll')">$(Ck2NetRepoRoot)\build\bin\Debug\ck2net\managed</Ck2NetApiDir>
+        <Ck2NetApiDir Condition="'$(Ck2NetApiDir)' == '' and '$(Ck2NetInRepo)' == 'true'">$(Ck2NetRepoRoot)\build\bin\Release\ck2net\managed</Ck2NetApiDir>
+
+        <!-- Where CK2 looks for mods: the launcher lists every .mod file in this folder and
+             mounts the folder its path names. ModsRoot resolves in order: -p:ModsRoot, the
+             CK2SE_MODS_ROOT environment variable, the build config modsRoot, then the
+             Documents folder under %USERPROFILE%; where Documents is redirected (OneDrive,
+             another drive), set modsRoot in mod.cmd configure or pass -p:ModsRoot. -->
+        <ModsRoot Condition="'$(ModsRoot)' == '' and '$(CK2SE_MODS_ROOT)' != ''">$(CK2SE_MODS_ROOT)</ModsRoot>
+        <ModsRoot Condition="'$(ModsRoot)' == '' and '$(_Ck2NetConfigModsRoot)' != ''">$(_Ck2NetConfigModsRoot)</ModsRoot>
+        <ModsRoot Condition="'$(ModsRoot)' == ''">$(USERPROFILE)\Documents\Paradox Interactive\Crusader Kings II\mod</ModsRoot>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <!-- Private=false: the mod folder ships no copy of the Api; the host provides it. -->
+        <Reference Include="Ck2Net.Api">
+            <HintPath>$(Ck2NetApiDir)\Ck2Net.Api.dll</HintPath>
+            <Private>false</Private>
+        </Reference>
+    </ItemGroup>
+
+    <Target Name="CheckApi" BeforeTargets="ResolveAssemblyReferences"
+            Condition="'$(Ck2NetApiDir)' == '' or !Exists('$(Ck2NetApiDir)\Ck2Net.Api.dll')">
+        <Error Condition="'$(Ck2NetApiDir)' == ''"
+               Text="Ck2Net.Api.dll was not found. Run 'mod.cmd configure' in this project, pass -p:Ck2NetApiDir=&lt;folder holding Ck2Net.Api.dll&gt;, set CK2SE_DIR to that folder, or scaffold the mod with ck2se new-mod." />
+        <Error Condition="'$(Ck2NetApiDir)' != ''"
+               Text="Ck2Net.Api.dll was not found in '$(Ck2NetApiDir)'. Run 'mod.cmd configure' to update the machine paths, or pass -p:Ck2NetApiDir=&lt;folder holding Ck2Net.Api.dll&gt; or set CK2SE_DIR to that folder." />
+    </Target>
+
+    <!-- Opt-in deploy: dotnet build -p:DeployMod=true (or mod.cmd deploy) puts the mod
+         where CK2NET scans: <ModsRoot>\<ModId>\ck2se\net\, plus the folder's descriptor,
+         localisation and the launcher .mod beside it. A plain build only compiles. -->
+    <Target Name="DeployMod" AfterTargets="Build" Condition="'$(DeployMod)' == 'true'">
+        <ItemGroup>
+            <ModFile Include="$(TargetPath)" />
+            <ModFile Include="$(TargetDir)$(AssemblyName).deps.json"
+                     Condition="Exists('$(TargetDir)$(AssemblyName).deps.json')" />
+            <ModFile Include="$(MSBuildThisFileDirectory)mod.json" />
+            <ModLocalisation Include="$(MSBuildThisFileDirectory)localisation\*.csv" />
+        </ItemGroup>
+        <RemoveDir Directories="$(ModsRoot)\$(ModId)" />
+        <MakeDir Directories="$(ModsRoot)\$(ModId)\ck2se\net" />
+        <MakeDir Directories="$(ModsRoot)\$(ModId)\localisation" />
+        <Copy SourceFiles="@(ModFile)" DestinationFolder="$(ModsRoot)\$(ModId)\ck2se\net" />
+        <Copy SourceFiles="$(MSBuildThisFileDirectory)descriptor.mod"
+              DestinationFolder="$(ModsRoot)\$(ModId)" />
+        <Copy SourceFiles="$(MSBuildThisFileDirectory)launcher.mod"
+              DestinationFiles="$(ModsRoot)\$(ModId).mod" />
+        <Copy SourceFiles="@(ModLocalisation)"
+              DestinationFolder="$(ModsRoot)\$(ModId)\localisation" />
+    </Target>
+
+    <Target Name="DeployModHint" AfterTargets="Build" Condition="'$(DeployMod)' != 'true'">
+        <Message Importance="high"
+                 Text="DeployMod is off: $(AssemblyName).dll was built and nothing was copied to ModsRoot '$(ModsRoot)'. Deploy with 'mod.cmd deploy' or -p:DeployMod=true." />
+    </Target>
+
+</Project>

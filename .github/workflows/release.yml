@@ -1,0 +1,116 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to build (default: VERSION file)"
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up .NET SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Resolve version
+        id: version
+        shell: pwsh
+        env:
+          DISPATCH_VERSION: ${{ inputs.version }}
+        run: |
+          $pattern = '^[0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?([+-][0-9A-Za-z][0-9A-Za-z.+-]*)?$'
+          $fileVersion = (Get-Content -Raw VERSION).Trim()
+          if ($env:GITHUB_EVENT_NAME -eq 'push') {
+            $tag = $env:GITHUB_REF_NAME
+            if ($tag -notmatch '^v(.+)$') { throw "tag '$tag' must start with v" }
+            $version = $Matches[1]
+            if ($version -notmatch $pattern -or $version -match '\.\.') {
+              throw "tag '$tag' is not a valid version: use vX.Y.Z with optional .tweak, -prerelease or +build"
+            }
+            if ($version -ne $fileVersion) {
+              throw "tag version '$version' does not match VERSION '$fileVersion'; bump VERSION in the tagged commit"
+            }
+            Write-Host "tag release version: $version"
+          }
+          else {
+            $version = "$env:DISPATCH_VERSION".Trim()
+            if (-not $version) { $version = $fileVersion }
+            if ($version -notmatch $pattern -or $version -match '\.\.') {
+              throw "version '$version' is not valid: use major.minor.patch with optional .tweak, -prerelease or +build"
+            }
+            Write-Host "dispatch release version: $version"
+          }
+          "version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          "tag=v$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+
+      - name: Build release package
+        shell: pwsh
+        run: |
+          $version = "${{ steps.version.outputs.version }}"
+          $fileVersion = (Get-Content -Raw VERSION).Trim()
+          $cliArgs = @('release')
+          if ($version -ne $fileVersion) { $cliArgs += @('--version', $version) }
+          & .\ck2se.cmd @cliArgs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Verify artifacts
+        shell: pwsh
+        run: |
+          $version = "${{ steps.version.outputs.version }}"
+          & .\ck2se.cmd verify-artifacts --version $version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Prepare release notes
+        shell: pwsh
+        run: |
+          $version = "${{ steps.version.outputs.version }}"
+          $zipName = "ck2se-$version.zip"
+          $sidecar = "dist/$zipName.sha256"
+          if (-not (Test-Path -LiteralPath $sidecar -PathType Leaf)) { throw "missing checksum sidecar $sidecar" }
+          $sha = ((Get-Content -Raw $sidecar).Trim() -split '\s+')[0]
+          $notes = Get-Content -Raw .github/release-notes-template.md
+          $notes = $notes.Replace('@VERSION@', $version).Replace('@ZIP@', $zipName).Replace('@SHA256@', $sha)
+          New-Item -ItemType Directory -Force -Path build | Out-Null
+          Set-Content -LiteralPath "build/release-notes-$version.md" -Value $notes -Encoding utf8 -NoNewline
+          Write-Host "release notes for $version, zip sha256 $sha"
+
+      - name: Upload workflow artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ck2se-${{ steps.version.outputs.version }}
+          path: |
+            dist/ck2se-${{ steps.version.outputs.version }}.zip
+            dist/ck2se-${{ steps.version.outputs.version }}.zip.sha256
+            build/release-notes-${{ steps.version.outputs.version }}.md
+
+      - name: Create GitHub release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $version = "${{ steps.version.outputs.version }}"
+          $tag = "v$version"
+          $zip = "dist/ck2se-$version.zip"
+          $sidecar = "dist/ck2se-$version.zip.sha256"
+          $notes = "build/release-notes-$version.md"
+          $releaseArgs = @('release', 'create', $tag, $zip, $sidecar, '--title', "CK2SE $version", '--notes-file', $notes)
+          if ($version -match '-') { $releaseArgs += '--prerelease' }
+          if ($env:GITHUB_EVENT_NAME -ne 'push') { $releaseArgs += @('--target', $env:GITHUB_SHA) }
+          & gh @releaseArgs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

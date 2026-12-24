@@ -1,0 +1,17 @@
+NOTICE
+
+CK2SE and CK2NET are unofficial, fan-made projects. They are not affiliated
+with or endorsed by Paradox Interactive.
+
+Crusader Kings II is a trademark of Paradox Interactive. Game files and assets
+are not part of this repository; users must own a legitimate copy of the game.
+
+CK2SE and CK2NET are licensed under the MIT + NO CLAUDE License (MITNC-1.0);
+see `LICENSE` for the full terms. MITNC-1.0 is source-available and not
+OSI-approved Open Source.
+
+Third-party components:
+
+- nlohmann/json (MIT License), Copyright (c) 2013-2022 Niels Lohmann.
+  Vendored at `ck2se/third_party/nlohmann/json.hpp`; licence text at
+  `ck2se/third_party/nlohmann/LICENSE.MIT`.

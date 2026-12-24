@@ -1,0 +1,100 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using System.Text;
+using Ck2Net.Api;
+
+namespace Ck2Net.Surface;
+
+internal sealed unsafe partial class ImageHost
+{
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte HasModifierEntry(nint character, nint name) =>
+        RefuseByte("HasModifier", "the modifier list and its registry are live engine state");
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte AddModifierEntry(nint character, nint name, int days, byte hidden) =>
+        RefuseByte("AddModifier", "a write to a frozen image would corrupt the evidence");
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte RemoveModifierEntry(nint character, nint name) =>
+        RefuseByte("RemoveModifier", "a write to a frozen image would corrupt the evidence");
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte RemoveModifiersEntry(nint character) =>
+        RefuseByte("RemoveModifiers", "a write to a frozen image would corrupt the evidence");
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static int DeclareContentEntry(nint kind, nint modId, nint name, int order,
+        int hasOrder, nint fields, int fieldCount) =>
+        RefuseInt("DeclareContent", "an image has no engine registry to append to");
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte RegisterDefinedTextEntry(nint kind, nint modId, nint name, nint entries,
+        int entryCount, nint fallbackKey, byte random) =>
+        RefuseByte("RegisterDefinedText",
+            "a defined_text provider is appended to the engine's live localisation vector, which a frozen image does not own");
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte ReadContentEntry(nint kindUtf8, nint outBuffer, int outCapacity,
+        int* outWrittenBytes)
+    {
+        if (outWrittenBytes != null) *outWrittenBytes = 0;
+        RefuseInt("ReadContent",
+            "a frozen image has no plugin registration ledger or live game thread");
+        return 5;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte ReadGameRulesEntry(nint nameUtf8, nint outBuffer, int outCapacity,
+        int* outWrittenBytes)
+    {
+        if (outWrittenBytes != null) *outWrittenBytes = 0;
+        RefuseInt("ReadGameRules",
+            "a frozen image has no live game-rule selection state or game thread");
+        return 5;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte ReadDlcEntry(nint nameUtf8, nint outBuffer, int outCapacity,
+        int* outWrittenBytes)
+    {
+        if (outWrittenBytes != null) *outWrittenBytes = 0;
+        RefuseInt("ReadDlc", "a frozen image has no engine DLC registry or game thread");
+        return 5;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte ConsoleCommandEntry(nint commandUtf8, nint outputUtf8, int outputCapacity,
+        int* outOutputBytes)
+    {
+        if (outOutputBytes != null) *outOutputBytes = 0;
+        RefuseInt("ConsoleCommand", "a frozen image has no live game thread or console window");
+        return 5;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte MinorTitleRouteEntry(int operation, int characterId, nint titleUtf8,
+        int grant, nint outBuffer, int outCapacity, int* outWrittenBytes, int* outOrdinal,
+        int* outHeld)
+    {
+        if (outWrittenBytes != null) *outWrittenBytes = 0;
+        if (outOrdinal != null) *outOrdinal = 0;
+        if (outHeld != null) *outHeld = 0;
+        RefuseInt("MinorTitleRoute",
+            "a frozen image has no live game thread, title database or character records");
+        return 5;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte ReadCharacterOpinionEntry(int characterId, int otherId, nint outBuffer,
+        int outCapacity, int* outWrittenBytes)
+    {
+        if (outWrittenBytes != null) *outWrittenBytes = 0;
+        RefuseInt("ReadCharacterOpinion",
+            "a frozen image has no live game thread or opinion rows");
+        return 5;
+    }
+}

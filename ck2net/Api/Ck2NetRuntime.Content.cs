@@ -1,0 +1,631 @@
+using System;
+using System.Collections.Generic;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using System.Text;
+using Ck2Net.Api.Content;
+
+namespace Ck2Net.Api
+{
+    internal static unsafe partial class Ck2NetRuntime
+    {
+        internal const int ReligionPublic = 0;
+        internal const int ReligionSecret = 1;
+        internal const int ReligionTrue = 2;
+
+        internal const int ReligionNameOfReligion = 0;
+        internal const int ReligionNameOfGroup = 1;
+
+        internal const int ReligionNameOfCultureGroup = 2;
+
+        /// <summary>The character's religion of one kind, resolved in one native call: the object, its registry ordinal (-1 when the registry does not hold it there) and its group.</summary>
+        internal static bool ReligionOf(nint character, int kind, out nint religion, out int id,
+            out nint group)
+        {
+            religion = 0;
+            id = -1;
+            group = 0;
+            if (character == 0)
+                return false;
+
+            int ordinal = -1;
+            nint object_ = 0;
+            nint group_ = 0;
+            int found = Host.ReligionOf(character, kind, &ordinal, &object_, &group_);
+            if (found == 0 || object_ == 0)
+                return false;
+
+            religion = object_;
+            id = ordinal;
+            group = group_;
+            return true;
+        }
+
+        /// <summary>One object's own name - a religion's or a group's - read live.</summary>
+        internal static unsafe string ReligionName(nint object_, int kind)
+        {
+            if (object_ == 0)
+                return string.Empty;
+
+            const int capacity = 200;
+            byte* buffer = stackalloc byte[capacity];
+            int written = Host.ReligionName(object_, kind, buffer, capacity);
+            if (written <= 0)
+                return string.Empty;
+            return Encoding.UTF8.GetString(buffer, written);
+        }
+
+        /// <summary>A script name -&gt; the object the registry holds it as.</summary>
+        internal static unsafe bool ReligionNamed(string name, int kind, out nint object_)
+        {
+            object_ = 0;
+            if (string.IsNullOrEmpty(name))
+                return false;
+
+            nint resolved = 0;
+            fixed (byte* utf8 = Utf8Z(name))
+            {
+                if (Host.ReligionNamed((nint)utf8, kind, &resolved) != 0 && resolved != 0)
+                {
+                    object_ = resolved;
+                    return true;
+                }
+            }
+            ReportReligionName(name, kind);
+            return false;
+        }
+
+        private const int ReligionReportedMax = 16;
+
+        private static readonly ulong[] ReligionReported = new ulong[ReligionReportedMax];
+
+        private static int _religionReportedCount;
+
+        private static void ReportReligionName(string name, int kind)
+        {
+            ulong hash = 1469598103934665603UL;
+            hash = Mix(hash, (ulong)kind + 1UL);
+            for (int index = 0; index < name.Length; ++index)
+                hash = Mix(hash, name[index]);
+
+            if (!FirstReport(ReligionReported, ref _religionReportedCount, hash))
+                return;
+
+            LogLine(1,
+                kind == ReligionNameOfGroup
+                    ? $"ck2net: religion_group '{name}' is not a group in this build's registry - answering false"
+                    : $"ck2net: religion '{name}' is not a religion in this build's registry - answering false");
+        }
+
+        /// <summary>The character's culture, resolved in one native call: the object at +0x170 that passes its own IsValid. false for an empty character.</summary>
+        internal static bool CultureOf(nint character, out nint culture)
+        {
+            culture = 0;
+            if (character == 0)
+                return false;
+
+            nint object_ = 0;
+            if (Host.CultureOf(character, &object_) == 0 || object_ == 0)
+                return false;
+
+            culture = object_;
+            return true;
+        }
+
+        /// <summary>The province's culture, resolved in one native call: the object the engine's own
+        /// province getter answers (0x140930E70) and that passes its own IsValid. false for an id
+        /// outside the world's province table, an object the getter cannot read, or no live world.</summary>
+        internal static unsafe bool ProvinceCultureOf(int provinceId, out nint culture)
+        {
+            culture = 0;
+            if (!_bound || provinceId <= 0)
+                return false;
+
+            nint object_ = 0;
+            if (Host.ProvinceCulture(provinceId, &object_) == 0 || object_ == 0)
+                return false;
+
+            culture = object_;
+            return true;
+        }
+
+        /// <summary>The province's religion: the object the engine's own province getter answers
+        /// (0x140931360), with its registry ordinal and group, when it passes its own IsValid.</summary>
+        internal static unsafe bool ProvinceReligionOf(int provinceId, out nint religion, out int id,
+            out nint group)
+        {
+            religion = 0;
+            id = -1;
+            group = 0;
+            if (!_bound || provinceId <= 0)
+                return false;
+
+            int ordinal = -1;
+            nint object_ = 0;
+            nint group_ = 0;
+            if (Host.ProvinceReligion(provinceId, &ordinal, &object_, &group_) == 0 || object_ == 0)
+                return false;
+
+            religion = object_;
+            id = ordinal;
+            group = group_;
+            return true;
+        }
+
+        /// <summary>`culture = &lt;culture&gt;` on a character: the engine's own setter
+        /// (0x1401FA4A0 through the effect body 0x14059F840#L45-L62); 1 written.</summary>
+        internal static byte SetCulture(nint character, nint culture) =>
+            Host.SetCulture(character, culture);
+
+        /// <summary>`religion = &lt;religion&gt;` on a character: the engine's own setter
+        /// (0x1401F90F0 through the effect body 0x140563970#L58-L121); 1 written.</summary>
+        internal static byte SetReligion(nint character, nint religion) =>
+            Host.SetReligion(character, religion);
+
+        /// <summary>A culture's own name, read live off the object.</summary>
+        internal static unsafe string CultureName(nint object_)
+        {
+            if (object_ == 0)
+                return string.Empty;
+
+            const int capacity = 200;
+            byte* buffer = stackalloc byte[capacity];
+            int written = Host.CultureName(object_, buffer, capacity);
+            if (written <= 0)
+                return string.Empty;
+            return Encoding.UTF8.GetString(buffer, written);
+        }
+
+        /// <summary>A script name -&gt; the culture the registry holds it as.</summary>
+        internal static unsafe bool CultureNamed(string name, out nint culture)
+        {
+            culture = 0;
+            if (string.IsNullOrEmpty(name))
+                return false;
+
+            nint resolved = 0;
+            fixed (byte* utf8 = Utf8Z(name))
+            {
+                if (Host.CultureNamed((nint)utf8, &resolved) != 0 && resolved != 0)
+                {
+                    culture = resolved;
+                    return true;
+                }
+            }
+            ReportCultureName(name);
+            return false;
+        }
+
+        private const int CultureReportedMax = 16;
+
+        private static readonly ulong[] CultureReported = new ulong[CultureReportedMax];
+
+        private static int _cultureReportedCount;
+
+        private static void ReportCultureName(string name)
+        {
+            ulong hash = 1469598103934665603UL;
+            for (int index = 0; index < name.Length; ++index)
+                hash = Mix(hash, name[index]);
+
+            if (!FirstReport(CultureReported, ref _cultureReportedCount, hash))
+                return;
+
+            LogLine(1,
+                $"ck2net: culture '{name}' is not a culture in this build's registry - answering false");
+        }
+
+        /// <summary>A culture group's own name, read live off the object at +0x58, through the name entry with the culture-group kind.</summary>
+        internal static string CultureGroupName(nint object_) =>
+            ReligionName(object_, ReligionNameOfCultureGroup);
+
+        /// <summary>A group name -&gt; the object the culture registry's group list holds it as.</summary>
+        internal static unsafe bool CultureGroupNamed(string name, out nint group)
+        {
+            group = 0;
+            if (string.IsNullOrEmpty(name))
+                return false;
+
+            nint resolved = 0;
+            fixed (byte* utf8 = Utf8Z(name))
+            {
+                if (Host.ReligionNamed((nint)utf8, ReligionNameOfCultureGroup, &resolved) != 0 &&
+                    resolved != 0)
+                {
+                    group = resolved;
+                    return true;
+                }
+            }
+            ReportCultureGroupName(name);
+            return false;
+        }
+
+        // Same bounded set as the other two name reports.
+        private const int CultureGroupReportedMax = 16;
+
+        private static readonly ulong[] CultureGroupReported = new ulong[CultureGroupReportedMax];
+
+        private static int _cultureGroupReportedCount;
+
+        private static void ReportCultureGroupName(string name)
+        {
+            ulong hash = 1469598103934665603UL;
+            for (int index = 0; index < name.Length; ++index)
+                hash = Mix(hash, name[index]);
+
+            if (!FirstReport(CultureGroupReported, ref _cultureGroupReportedCount, hash))
+                return;
+
+            LogLine(1,
+                $"ck2net: culture_group '{name}' is not a group in this build's registry - answering false");
+        }
+
+        /// <summary>Resolves a title by its pool id, in one native call.</summary>
+        internal static unsafe bool TitleGet(int id, out nint title)
+        {
+            title = 0;
+            nint resolved = 0;
+            if (Host.TitleGet(id, &resolved) == 0 || resolved == 0)
+                return false;
+            title = resolved;
+            return true;
+        }
+
+        /// <summary>A title's name, read live off the CTitle the record points at. null when the record has no title data (a null CTitle or the empty-title object) and when the engine's bytes.</summary>
+        internal static unsafe string? TitleName(nint title)
+        {
+            if (title == 0)
+                return null;
+
+            const int capacity = 512;
+            byte* buffer = stackalloc byte[capacity];
+            int written = Host.TitleName(title, buffer, capacity);
+            if (written < 0)
+                return null;
+            return Encoding.UTF8.GetString(buffer, written);
+        }
+
+        /// <summary>The pool slot an object already carries, or -1 when the pool does not own it.</summary>
+        internal static int TitleId(nint title) => title == 0 ? -1 : Host.TitleId(title);
+
+        /// <summary>The character the CTitle's +0x498 names, or 0 for no holder and for a title with no title data. 0x140A61850#L1056-L1079</summary>
+        internal static nint TitleHolder(nint title) => title == 0 ? 0 : Host.TitleHolder(title);
+
+        /// <summary>The county's province id at the title's CTitle +0x3e4 (ABI entry 56), or 0 for a non-county title and a null handle. 0x140B2BFC0#L63-L81</summary>
+        internal static int TitleProvince(nint title) => title == 0 ? 0 : Host.TitleProvince(title);
+
+        /// <summary>The `has_building` test in title scope: the holding's own building vector scanned for the definition the name resolves to (ABI entry 64).</summary>
+        internal static unsafe bool TitleHasBuilding(nint title, string name)
+        {
+            if (title == 0 || name.Length == 0)
+                return false;
+            fixed (byte* utf8 = Utf8Z(name))
+                return Host.TitleHasBuilding(title, (nint)utf8) != 0;
+        }
+
+        /// <summary>`add_building` in title scope: the holding's own building vector gains the
+        /// definition the name resolves to, through the settlement writer the effect calls
+        /// (0x14056D010#L92). False for a null handle, an unknown name, or a building of another
+        /// holding type (the effect does nothing there: 0x14056D010#L80).</summary>
+        internal static unsafe bool TitleAddBuilding(nint title, string name)
+        {
+            if (title == 0 || string.IsNullOrEmpty(name))
+                return false;
+            fixed (byte* utf8 = Utf8Z(name))
+                return Host.TitleAddBuilding(title, (nint)utf8) != 0;
+        }
+
+        /// <summary>`remove_building` in title scope: the same vector loses the definition
+        /// (0x14056D5F0#L84).</summary>
+        internal static unsafe bool TitleRemoveBuilding(nint title, string name)
+        {
+            if (title == 0 || string.IsNullOrEmpty(name))
+                return false;
+            fixed (byte* utf8 = Utf8Z(name))
+                return Host.TitleRemoveBuilding(title, (nint)utf8) != 0;
+        }
+
+        /// <summary>Wraps a registered decision's effect (optionIndex -1) or one option's effect in the engine's own tooltip class (ABI entry 63).</summary>
+        internal static unsafe void SetEffectTooltip(string name, int optionIndex, EffectTooltip tooltip)
+        {
+            if (tooltip.TooltipKind == EffectTooltip.Kind.None)
+                return;
+
+            string? textKey = tooltip.TextKey;
+            fixed (byte* nameUtf8 = Utf8Z(name))
+            fixed (byte* textUtf8 = textKey != null ? Utf8Z(textKey) : null)
+            {
+                byte set = Host.SetEffectTooltip((nint)nameUtf8, optionIndex,
+                    (int)tooltip.TooltipKind, (nint)textUtf8);
+                if (set != 0)
+                    return;
+            }
+
+            string wrapper = tooltip.TooltipKind == EffectTooltip.Kind.Custom
+                ? "custom_tooltip"
+                : "hidden_tooltip";
+            string slot = optionIndex < 0
+                ? "its effect"
+                : $"option {optionIndex + 1}'s effect";
+            LogLine(1, $"ck2net: mod '{CurrentModId}': '{name}' {slot} could not be wrapped in a {wrapper} - the body still runs and describes nothing");
+        }
+
+        /// <summary>A trait name -&gt; the engine id (the u32 at trait+0xe8c) and the trait object, in one native call.</summary>
+        internal static unsafe bool TraitNamed(string name, out int id, out nint trait)
+        {
+            id = -1;
+            trait = 0;
+            if (string.IsNullOrEmpty(name))
+                return false;
+
+            int resolvedId = -1;
+            nint resolved = 0;
+            fixed (byte* utf8 = Utf8Z(name))
+            {
+                if (Host.TraitNamed((nint)utf8, &resolvedId, &resolved) != 0 && resolved != 0)
+                {
+                    id = resolvedId;
+                    trait = resolved;
+                    return true;
+                }
+            }
+            ReportTraitName(name);
+            return false;
+        }
+
+        /// <summary>The character's u16 trait vector, asked for one already-resolved id: the same comparison the name form makes, without the registry lookup.</summary>
+        internal static bool HasTraitId(nint character, int id) =>
+            character != 0 && id >= 0 && Host.HasTraitId(character, id) != 0;
+
+        /// <summary>A religion object's registry ordinal, or -1 for a null object and one the registry does not hold at the index the object claims.</summary>
+        internal static int ReligionId(nint religion) =>
+            religion == 0 ? -1 : Host.ReligionId(religion);
+
+        private const int TraitReportedMax = 16;
+
+        private static readonly ulong[] TraitReported = new ulong[TraitReportedMax];
+
+        private static int _traitReportedCount;
+
+        private static void ReportTraitName(string name)
+        {
+            ulong hash = 1469598103934665603UL;
+            for (int index = 0; index < name.Length; ++index)
+                hash = Mix(hash, name[index]);
+
+            if (!FirstReport(TraitReported, ref _traitReportedCount, hash))
+                return;
+
+            LogLine(1,
+                $"ck2net: trait '{name}' is not a trait in this build's registry - answering an invalid handle");
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        internal struct ContentFieldSpec
+        {
+            public nint Field;
+            public int Type;
+            public int Reserved;
+            public long Integer;
+            public nint Text;
+            public nint Items;
+            public int ItemCount;
+            public int ItemsReserved;
+        }
+
+        private static int ContentValueType(object? value) => value switch
+        {
+            sbyte => 0,
+            int => 1,
+            long => 2,
+            bool => 3,
+            float => 4,
+            string => 5,
+            string[] => 6,
+            _ => 1,
+        };
+
+        /// <summary>Hands one content definition to the native host.</summary>
+        internal static unsafe void DeclareContent(string name, ContentDefinition definition)
+        {
+            ArgumentNullException.ThrowIfNull(name);
+            ArgumentNullException.ThrowIfNull(definition);
+            if (!_bound)
+                return;
+
+            string modId = CurrentModId;
+            if (modId.Length == 0)
+            {
+                LogLine(LogLevelError,
+                    $"ck2net: {definition.ContentKind} '{name}' declared outside a mod's Configure - refused");
+                return;
+            }
+
+            var values = new Dictionary<string, ContentValue>(StringComparer.Ordinal);
+            int order = 0;
+            bool hasOrder = false;
+            foreach (ContentValue value in definition.Values)
+            {
+                if (string.Equals(value.Field, "$order", StringComparison.Ordinal))
+                {
+                    if (value.Value is int recordedOrder)
+                    {
+                        order = recordedOrder;
+                        hasOrder = true;
+                    }
+                    continue;
+                }
+                values[value.Field] = value;
+            }
+
+            var allocations = new List<nint>();
+            nint Utf8(string? text)
+            {
+                if (text == null)
+                    return 0;
+                nint pointer = Marshal.StringToCoTaskMemUTF8(text);
+                allocations.Add(pointer);
+                return pointer;
+            }
+
+            var specs = new ContentFieldSpec[values.Count];
+            try
+            {
+                int index = 0;
+                foreach (KeyValuePair<string, ContentValue> pair in values)
+                {
+                    ContentValue value = pair.Value;
+                    ContentFieldSpec spec = default;
+                    spec.Field = Utf8(pair.Key);
+                    spec.Type = ContentValueType(value.Value);
+                    switch (value.Value)
+                    {
+                    case string text:
+                        spec.Text = Utf8(text);
+                        break;
+                    case string[] items:
+                        var pointers = new nint[items.Length];
+                        for (int item = 0; item < items.Length; ++item)
+                            pointers[item] = Utf8(items[item]);
+                        nint block = Marshal.AllocCoTaskMem(IntPtr.Size * items.Length);
+                        allocations.Add(block);
+                        Marshal.Copy(pointers, 0, block, items.Length);
+                        spec.Items = block;
+                        spec.ItemCount = items.Length;
+                        break;
+                    case bool boolean:
+                        spec.Integer = boolean ? 1 : 0;
+                        break;
+                    case int number:
+                        spec.Integer = number;
+                        break;
+                    case long wide:
+                        spec.Integer = wide;
+                        break;
+                    case sbyte small:
+                        spec.Integer = small;
+                        break;
+                    case byte tiny:
+                        spec.Integer = tiny;
+                        break;
+                    case float single:
+                        spec.Integer = BitConverter.SingleToInt32Bits(single);
+                        break;
+                    }
+                    specs[index++] = spec;
+                }
+
+                fixed (byte* kindUtf8 = Utf8Z(definition.ContentKind))
+                fixed (byte* modUtf8 = Utf8Z(modId))
+                fixed (byte* nameUtf8 = Utf8Z(name))
+                fixed (ContentFieldSpec* fieldSpecs = specs)
+                {
+                    if (definition is Building building)
+                    {
+                        nint potentialBody =
+                            building.Potential != null ? TriggerBody(ValueKind.None) : 0;
+                        nint potentialState =
+                            building.Potential != null ? Store(building.Potential) : 0;
+                        nint triggerBody =
+                            building.Trigger != null ? TriggerBody(ValueKind.None) : 0;
+                        nint triggerState = building.Trigger != null ? Store(building.Trigger) : 0;
+                        byte registered = Host.RegisterBuilding(
+                            (nint)kindUtf8, (nint)modUtf8, (nint)nameUtf8, order,
+                            hasOrder ? 1 : 0, (nint)fieldSpecs, specs.Length, potentialBody,
+                            potentialState, triggerBody, triggerState);
+                        if (registered == 0)
+                        {
+                            ReleaseState(potentialState);
+                            ReleaseState(triggerState);
+                            return;
+                        }
+                        RecordSlot(potentialState, "building", name, "potential");
+                        RecordSlot(triggerState, "building", name, "trigger");
+                        return;
+                    }
+                    if (definition is MinorTitle minorTitle)
+                    {
+                        nint holdBody =
+                            minorTitle.AllowedToHold != null ? TriggerBody(ValueKind.None) : 0;
+                        nint holdState =
+                            minorTitle.AllowedToHold != null ? Store(minorTitle.AllowedToHold) : 0;
+                        nint grantBody =
+                            minorTitle.AllowedToGrant != null ? TriggerBody(ValueKind.None) : 0;
+                        nint grantState =
+                            minorTitle.AllowedToGrant != null ? Store(minorTitle.AllowedToGrant) : 0;
+                        nint gainBody =
+                            minorTitle.GainEffect != null ? EffectBody(ValueKind.None) : 0;
+                        nint gainState =
+                            minorTitle.GainEffect != null ? Store(minorTitle.GainEffect) : 0;
+                        nint loseBody =
+                            minorTitle.LoseEffect != null ? EffectBody(ValueKind.None) : 0;
+                        nint loseState =
+                            minorTitle.LoseEffect != null ? Store(minorTitle.LoseEffect) : 0;
+                        byte registered = Host.RegisterMinorTitle(
+                            (nint)kindUtf8, (nint)modUtf8, (nint)nameUtf8, order,
+                            hasOrder ? 1 : 0, (nint)fieldSpecs, specs.Length, holdBody, holdState,
+                            grantBody, grantState, gainBody, gainState, loseBody, loseState);
+                        if (registered == 0)
+                        {
+                            ReleaseState(holdState);
+                            ReleaseState(grantState);
+                            ReleaseState(gainState);
+                            ReleaseState(loseState);
+                            return;
+                        }
+                        RecordSlot(holdState, "minor_title", name, "allowed_to_hold");
+                        RecordSlot(grantState, "minor_title", name, "allowed_to_grant");
+                        RecordSlot(gainState, "minor_title", name, "gain_effect");
+                        RecordSlot(loseState, "minor_title", name, "lose_effect");
+                        return;
+                    }
+                    if (definition is DefinedText definedText)
+                    {
+                        IReadOnlyList<DefinedTextEntry> entries = definedText.Entries;
+                        var entrySpecs = new DefinedTextEntrySpecNative[entries.Count];
+                        var entryStates = new List<(int Index, nint State)>();
+                        for (int entryIndex = 0; entryIndex < entries.Count; ++entryIndex)
+                        {
+                            DefinedTextEntry entry = entries[entryIndex];
+                            entrySpecs[entryIndex].LocalisationKey = Utf8(entry.LocalisationKey);
+                            entrySpecs[entryIndex].Weight = entry.Weight;
+                            if (entry.Trigger != null)
+                            {
+                                entrySpecs[entryIndex].TriggerBody = TriggerBody(ValueKind.None);
+                                nint state = Store(entry.Trigger);
+                                entrySpecs[entryIndex].TriggerState = state;
+                                entryStates.Add((entryIndex, state));
+                            }
+                        }
+                        nint fallback =
+                            definedText.FallbackKey != null ? Utf8(definedText.FallbackKey) : 0;
+                        fixed (DefinedTextEntrySpecNative* entryPointers = entrySpecs)
+                        {
+                            byte registered = Host.RegisterDefinedText(
+                                (nint)kindUtf8, (nint)modUtf8, (nint)nameUtf8,
+                                (nint)entryPointers, entrySpecs.Length, fallback,
+                                definedText.Random ? (byte)1 : (byte)0);
+                            if (registered == 0)
+                            {
+                                foreach ((int _, nint state) in entryStates)
+                                    ReleaseState(state);
+                                return;
+                            }
+                        }
+                        foreach ((int entryIndex, nint state) in entryStates)
+                            RecordSlot(state, "defined_text", name,
+                                $"entry {entryIndex + 1} trigger");
+                        return;
+                    }
+                    Host.DeclareContent((nint)kindUtf8, (nint)modUtf8, (nint)nameUtf8,
+                        order, hasOrder ? 1 : 0, (nint)fieldSpecs, specs.Length);
+                }
+            }
+            finally
+            {
+                foreach (nint pointer in allocations)
+                    Marshal.FreeCoTaskMem(pointer);
+            }
+        }
+    }
+}

@@ -1,0 +1,55 @@
+#CODE;ENGLISH;FRENCH;GERMAN;;SPANISH;;;;;;;;;x
+hl_wayside_hearth;Wayside Hearth;;;;;;;;;;;;;x
+hearthlight_wayside_hearth_desc;A small roofed hearth beside the road, kept lit for travellers who arrive after dark.;;;;;;;;;;;;;x
+hl_pilgrims_rest;Pilgrim's Rest;;;;;;;;;;;;;x
+hearthlight_pilgrims_rest_desc;A hall and sleeping benches where pilgrims and envoys may stay the night in safety.;;;;;;;;;;;;;x
+hearthlight_hearth_glow;Hearth Glow;;;;;;;;;;;;;x
+hearthlight_road_weary;Weary from the Road;;;;;;;;;;;;;x
+hearthlight_shared_meal;Shared a Meal;;;;;;;;;;;;;x
+hearthlight_cold_farewell;Cold Farewell;;;;;;;;;;;;;x
+hearthlight_keeper_of_the_hearth;Keeper of the Hearth;;;;;;;;;;;;;x
+hearthlight_keeper_of_the_hearth_desc;The courtier who keeps the wayside hearth lit and its guests fed.;;;;;;;;;;;;;x
+nick_hearthlight_hospitable;the Hospitable;;;;;;;;;;;;;x
+RULE_GROUP_HEARTHLIGHT;Hearthlight;;;;;;;;;;;;;x
+HEARTHLIGHT_RULE_TITLE;Wayside Hearths;;;;;;;;;;;;;x
+HEARTHLIGHT_RULE_GENEROUS;Generous Hosts;;;;;;;;;;;;;x
+HEARTHLIGHT_RULE_GENEROUS_DESC;Hearths are kept open to all, and a generous ruler's table never turns a traveller away.;;;;;;;;;;;;;x
+HEARTHLIGHT_RULE_STRICT;Strict Hosts;;;;;;;;;;;;;x
+HEARTHLIGHT_RULE_STRICT_DESC;Hearths serve only those the ruler judges worthy.;;;;;;;;;;;;;x
+hearthlight_guest_kind;Kindly Traveller;;;;;;;;;;;;;x
+hearthlight_guest_vagrant;Proud Wanderer;;;;;;;;;;;;;x
+hearthlight_guest_plain;Quiet Traveller;;;;;;;;;;;;;x
+hearthlight_guest_fallback;a stranger;;;;;;;;;;;;;x
+hearthlight_welcome_warm;Warmly welcomed;;;;;;;;;;;;;x
+hearthlight_welcome_courteous;Courteously greeted;;;;;;;;;;;;;x
+hearthlight_welcome_plain;Greeted at the door;;;;;;;;;;;;;x
+hearthlight_event_1_title;The Wayside Hearth;;;;;;;;;;;;;x
+hearthlight_event_1_desc;Smoke rises from the little hearth beside the road, and a party of tired travellers waits at the gate. A word from me would fill their bowls or send them on.;;;;;;;;;;;;;x
+hearthlight_event_1_option_feed;Share our meal (Costs 5 gold);;;;;;;;;;;;;x
+hearthlight_event_1_option_farewell;Send them on with a blessing;;;;;;;;;;;;;x
+hearthlight_event_1_option_news;Ask for news of the road;;;;;;;;;;;;;x
+hearthlight_tooltip_feed_guest;A guest is fed at the hearth and remembers the kindness.;;;;;;;;;;;;;x
+hearthlight_tooltip_farewell;A courteous farewell and a small gift of alms.;;;;;;;;;;;;;x
+hearthlight_event_2_title;A Seat by the Fire;;;;;;;;;;;;;x
+hearthlight_event_2_desc;One of the guests, [GetHearthGuest], settles on the bench beside the hearth and looks to me for leave to stay.;;;;;;;;;;;;;x
+hearthlight_event_2_option_feast;Let them eat their fill;;;;;;;;;;;;;x
+hearthlight_event_2_option_song;Ask for a song of the road;;;;;;;;;;;;;x
+hearthlight_tooltip_feast_guest;A full meal and a warm fire lift our guest's spirits.;;;;;;;;;;;;;x
+hearthlight_event_4_title;The Yearly Bounty;;;;;;;;;;;;;x
+hearthlight_event_4_desc;The hearth has served us well this year. A vassal's loyalty, or a courtier's service, deserves a sign of my favour.;;;;;;;;;;;;;x
+hearthlight_event_4_option_reward;Reward a loyal servant (Costs 10 gold);;;;;;;;;;;;;x
+hearthlight_event_4_option_keep;Keep the bounty for the hearth (Costs 5 piety);;;;;;;;;;;;;x
+hearthlight_tooltip_reward_vassal;Gold and a kind word pass to a loyal servant.;;;;;;;;;;;;;x
+hearthlight_event_5_title;A Gift from the Hearth;;;;;;;;;;;;;x
+hearthlight_event_5_desc;My ruler has remembered me with a gift from the wayside hearth. The court will talk of this kindness for a season.;;;;;;;;;;;;;x
+hearthlight_event_5_option_accept;Accept the gift with thanks;;;;;;;;;;;;;x
+hearthlight_event_5_option_decline;Accept the gift quietly;;;;;;;;;;;;;x
+hearthlight_tooltip_keeper_blessing;The honour warms both table and name.;;;;;;;;;;;;;x
+hearthlight_tend_the_hearth_named;Tend the Wayside Hearth;;;;;;;;;;;;;x
+hearthlight_tend_the_hearth_desc;Spend gold and time on the hearth beside the road, so travellers may rest and speak well of my house.;;;;;;;;;;;;;x
+hearthlight_tooltip_tend_hearth;The hearth is lit and a guest is invited.;;;;;;;;;;;;;x
+hearthlight_tooltip_tend_the_hearth_allow;Requires 10 gold, 5 piety, no command and no active regent.;;;;;;;;;;;;;x
+hearthlight_welcome_traveller_named;Welcome a Traveller;;;;;;;;;;;;;x
+hearthlight_welcome_traveller_desc;Invite a court character to the wayside hearth for a meal and a night's shelter.;;;;;;;;;;;;;x
+hearthlight_tooltip_welcome_traveller;A traveller is welcomed at the hearth.;;;;;;;;;;;;;x
+hearthlight_tooltip_welcome_traveller_allow;Requires the taker to have 5 gold and 5 piety.;;;;;;;;;;;;;x

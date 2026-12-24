@@ -1,0 +1,248 @@
+using System;
+using System.Collections.Generic;
+using System.Reflection;
+using Ck2Net.Api;
+using Ck2Net.Api.Content;
+
+namespace Ck2Net.Surface;
+
+/// <summary>The generated-content harness: the pair-recording contract the generated Base's bag promises - a scalar and a list, each recorded on read and on write.</summary>
+internal static class ContentSelfTest
+{
+    private static int _failures;
+
+    internal static int Run()
+    {
+        CheckBuildingSurfaceEndToEnd();
+        CheckBuildingUnits();
+        CheckBagStrictRead();
+        CheckOrderRecordsTheAppendIndex();
+        CheckNameSavedKindHasNoOrder();
+        CheckSharedListWrapperContract();
+        CheckDefinedTextSurface();
+
+        Console.WriteLine(_failures == 0
+            ? "content self-test: ok"
+            : $"content self-test: {_failures} failure(s)");
+        return _failures == 0 ? 0 : 1;
+    }
+
+    /// <summary>One definable kind end to end: Building is the surface for the rows ck2net/gen/fields.csv carries for it - the ctor+mod enum Holding.</summary>
+    private static void CheckBuildingSurfaceEndToEnd()
+    {
+        var building = new Building("castle");
+        Check(building.ContentKind == "building", "Building.ContentKind is the manifest id 'building'");
+
+        building.Holding = HoldingCategory.City;
+        building.Prerequisites = new[] { "ca_wall_1", "ca_wall_2" };
+        building.NotIfXExists = new[] { "ca_wall_3" };
+
+        // Directions: every one of the three rows is a public get and a public set.
+        foreach (string member in new[] { "Holding", "Prerequisites", "NotIfXExists" })
+        {
+            PropertyInfo? property = typeof(Building).GetProperty(member, BindingFlags.Public | BindingFlags.Instance);
+            Check(property?.GetMethod is { IsPublic: true } && property.SetMethod is { IsPublic: true },
+                "Building." + member + " is a public get and a public set");
+        }
+
+        // The enum records its integer (the row is enum:holding_category), not the boxed enum.
+        Check(Recorded(building, "holding_type") is int and 1,
+            "Holding records holding_type as the enum's integer");
+        Check(building.Holding == HoldingCategory.City, "Holding reads the recorded value back");
+
+        Check(Recorded(building, "prerequisites") is string[] { Length: 2 } prerequisites &&
+            prerequisites[0] == "ca_wall_1" && prerequisites[1] == "ca_wall_2",
+            "Prerequisites records one snapshot holding both names in order");
+        Check(building.Prerequisites.Count == 2 && building.Prerequisites[0] == "ca_wall_1" &&
+            building.Prerequisites[1] == "ca_wall_2",
+            "Prerequisites reads the recorded list back");
+
+        Check(Recorded(building, "not_if_x_exists") is string[] { Length: 1 } opposite &&
+            opposite[0] == "ca_wall_3",
+            "NotIfXExists records one snapshot holding the cleared name");
+        Check(building.NotIfXExists.Count == 1 && building.NotIfXExists[0] == "ca_wall_3",
+            "NotIfXExists reads the recorded list back");
+
+        // After every read above: the getters recorded nothing.
+        Check(building.Values.Count == 3,
+            "three assignments record exactly three pairs (" + building.Values.Count + ")");
+    }
+
+    /// <summary>The building numbers in script units.</summary>
+    private static void CheckBuildingUnits()
+    {
+        var building = new Building("ca_keep");
+        building.GoldCost = 350;
+        Check(Recorded(building, "gold_cost") is int and 350000 && building.GoldCost == 350,
+            "GoldCost = 350 is 350000 in the engine's store and 350 read back - one value, two units");
+
+        building.LiegePiety = 0.25;
+        Check(Recorded(building, "liege_piety") is int and 250 && building.LiegePiety == 0.25,
+            "LiegePiety = 0.25 is 250 stored and 0.25 read back: a decimal keeps its unit");
+
+        building.MilitaryTechpoints = 0.02;
+        Check(Recorded(building, "military_techpoints") is int and 20 &&
+                  building.MilitaryTechpoints == 0.02,
+            "a whole-numbered store still takes a fraction: 0.02 tech points is 20 stored");
+
+        building.BuildTime = 1100;
+        Check(Recorded(building, "build_time") is int and 1100 && building.BuildTime == 1100,
+            "BuildTime = 1100 is 1100 days in the store and 1100 read back - the odd member");
+
+        var loaded = new Building("ca_library");
+        Record(loaded, "gold_cost", 350000);
+        Check(loaded.GoldCost == 350,
+            "a stored 350000 reads as 350 whether a setter or the engine's parser put it there");
+    }
+
+    /// <summary>A wrong-typed bag value is a generator bug, not a conversion: the read names the field and both types.</summary>
+    private static void CheckBagStrictRead()
+    {
+        var building = new Building("ca_keep");
+        Record(building, "build_time", 1100.5);
+        try
+        {
+            _ = building.BuildTime;
+            Check(false, "a wrong-typed bag value throws instead of converting");
+        }
+        catch (InvalidCastException error)
+        {
+            Check(error.Message.Contains("build_time", StringComparison.Ordinal) &&
+                  error.Message.Contains("Double", StringComparison.Ordinal) &&
+                  error.Message.Contains("Int32", StringComparison.Ordinal),
+                "a wrong-typed bag value names the field and both types: " + error.Message);
+        }
+    }
+
+    /// <summary>The defined_text provider: the name is the [GetXxx] reference key, and the entries
+    /// keep the source order, the optional trigger and the fallback/Random the engine reads. The
+    /// entries are their own list, not a field bag.</summary>
+    private static void CheckDefinedTextSurface()
+    {
+        var provider = new DefinedText("GetSocietyName");
+        Check(provider.ContentKind == "defined_text", "DefinedText.ContentKind is the manifest id 'defined_text'");
+        Check(provider.Name == "GetSocietyName", "DefinedText.Name reads the declared reference key back");
+
+        provider.Entry("military_knights", t => t.SocietyMemberOf("military_knights"));
+        provider.Entry("military_knights1");
+        provider.Fallback("military_knights_fallback");
+        bool defaultRandom = provider.Random;
+        provider.Random = false;
+
+        Check(provider.Values.Count == 0,
+            "an entry list is not a field bag: a defined_text declaration records no ContentValue");
+        Check(provider.Entries.Count == 2 &&
+              provider.Entries[0].LocalisationKey == "military_knights" &&
+              provider.Entries[1].LocalisationKey == "military_knights1",
+            "DefinedText.Entries keeps the entries in source order with their localisation keys");
+        Check(provider.Entries[0].Trigger is not null && provider.Entries[1].Trigger is null,
+            "an entry's trigger is optional: the second entry qualifies unconditionally");
+        Check(provider.Entries[0].Weight == 1 && provider.Entries[1].Weight == 1,
+            "an entry's weight defaults to the engine entry constructor's 1");
+        Check(provider.FallbackKey == "military_knights_fallback",
+            "DefinedText.Fallback records the fallback key at provider+0x48");
+        Check(defaultRandom && !provider.Random,
+            "DefinedText.Random defaults true (the engine's weighted choice) and records the inverted use_first_valid");
+    }
+
+    /// <summary>Records a field the way the loader does: into the definition's own values, in the unit the engine holds.</summary>
+    private static void Record(ContentDefinition definition, string field, object value) =>
+        ((List<ContentValue>)definition.Values).Add(new ContentValue(field, value));
+
+    /// <summary>The append order: a kind whose manifest save form is ordinal or both carries one set-only Order, and the setter records $order.</summary>
+    private static void CheckOrderRecordsTheAppendIndex()
+    {
+        Type[] ordinalKinds =
+        {
+            typeof(Building), typeof(Trait), typeof(Artifact), typeof(Wonder),
+            typeof(Society), typeof(Objective), typeof(Bloodline),
+        };
+        foreach (Type type in ordinalKinds)
+        {
+            var definition = (ContentDefinition)Activator.CreateInstance(type)!;
+            PropertyInfo? property = type.GetProperty("Order", BindingFlags.Public | BindingFlags.Instance);
+            Check(property is not null && property.GetMethod is null && property.SetMethod is { IsPublic: true },
+                type.Name + ".Order is set-only: the index is written for the loader, not read back");
+            if (property is null)
+                continue;
+
+            property.SetValue(definition, 200);
+            Check(Recorded(definition, "$order") is int and 200, type.Name + ".Order records $order as an int");
+        }
+    }
+
+    /// <summary>The other half of the rule: a kind whose save form is name (or none) gets no member at all, so the asymmetry is a compile-time fact.</summary>
+    private static void CheckNameSavedKindHasNoOrder()
+    {
+        foreach (Type type in new[] { typeof(Law), typeof(Culture) })
+        {
+            Check(type.GetProperty("Order", BindingFlags.Public | BindingFlags.Instance) is null,
+                "a name-saved kind has no Order (" + type.Name + ")");
+        }
+    }
+
+    /// <summary>The last value a definition recorded under a script key, or null.</summary>
+    private static object? Recorded(ContentDefinition definition, string field)
+    {
+        object? answer = null;
+        foreach (ContentValue value in definition.Values)
+        {
+            if (string.Equals(value.Field, field, StringComparison.Ordinal))
+                answer = value.Value;
+        }
+        return answer;
+    }
+
+    /// <summary>The shared list contract on ContentDefinition: retained, not retired.</summary>
+    private static void CheckSharedListWrapperContract()
+    {
+        var probe = new ContentBagProbe();
+        probe.Names.Add("ca_wall_1");
+        probe.Names.Add("ca_wall_2");
+
+        int matches = 0;
+        string[] snapshot = Array.Empty<string>();
+        foreach (ContentValue value in probe.Values)
+        {
+            if (value.Field == "names")
+            {
+                matches++;
+                snapshot = (string[])value.Value!;
+            }
+        }
+
+        Check(matches == 2, $"the shared List wrapper records one snapshot per mutation (recorded {matches})");
+        Check(snapshot.Length == 2 && snapshot[0] == "ca_wall_1" && snapshot[1] == "ca_wall_2",
+            "the last shared-List snapshot holds both names in order");
+        Check(ReferenceEquals(probe.Names, probe.Names), "the shared List returns one wrapper per field");
+
+        int before = probe.Values.Count;
+        probe.Names.Remove("ca_wall_1");
+        Check(probe.Values.Count == before + 1 &&
+            probe.Values[probe.Values.Count - 1].Value is string[] { Length: 1 } remaining && remaining[0] == "ca_wall_2",
+            "a removal through the shared List records the remaining snapshot");
+    }
+
+    /// <summary>A hand-written definition: the only remaining caller of ContentDefinition.List.</summary>
+    private sealed class ContentBagProbe : ContentDefinition
+    {
+        internal ContentBagProbe()
+            : base("probe")
+        {
+        }
+
+        internal IList<string> Names => List("names");
+    }
+
+    private static void Check(bool condition, string what)
+    {
+        if (condition)
+        {
+            Console.WriteLine($"  ok    {what}");
+            return;
+        }
+
+        _failures++;
+        Console.WriteLine($"  FAIL  {what}");
+    }
+}

@@ -1,0 +1,27 @@
+address,name,source,kind
+0x1413D7110,token_table_base,script VM token table base
+0x14165CBD8,name_map_initialised_flag,token registry name map initialised flag
+0x14165CBC8,name_to_id_map,token registry name to id map
+0x14165CC04,command_bucket_count,script VM command bucket count
+0x14165CC08,command_bucket_map,script VM command bucket map
+0x141666CA0,world_pointer,"function 0x14077D110#L17 - the only value-changing write of 18 store sites; the other 17 are identity re-stores (l = DAT_141666ca0; ...; DAT_141666ca0 = l, e.g. 0x140765AF0#L27, 0x140B94190#L28, 0x140990C50#L23), not writers; the slot is 0 until a world is constructed (0x1400AFFA0#L17)"
+0x141667510,empty_title_cell,"function 0x1409EACC0#L26 - the record ctor sets record+0x30 = DAT_141667510, the empty CTitle an unattached record points at; the datum is the 8-byte pointer cell, not a 0x9e0 CTitle at that address (a CTitle there would run over the globals registered just above the cell); the empty object is built at 0x140A7ECE0#L21-L25"
+0x141667588,static_max_token_id,script VM token registry static max token id
+0x141667590,id_to_name_array,token registry id to name array
+0x1417676A9,input_table_initialised_flag,input table initialised flag
+0x141768810,input_scancode_table,input scancode table
+0x14185A618,title_pool,"function 0x1409FE560#L15-L28 proves id -> slot (block id>>10, slot id&0x3ff, marker at +0x18+slot*0xd38 written as id|0xffffff, i.e. 0xffffff - an occupancy word, not the id; the slot reads 0 before the pool exists (checked at 0x1409FDD80#L102-L113))"
+0x141666C70,context_field_20_cell,function 0x1406D5250#L15 - the context initialiser writes this DAT value at +0x20 of a fresh 0x108 context; an opaque engine singleton read through the cell
+0x141666C90,context_field_28_cell,function 0x1406D5250#L20 - the context initialiser writes this DAT value at +0x28 of a fresh 0x108 context
+0x141666C80,null_character_cell,"function 0x1406D5250#L25-L26 - the context initialiser writes this DAT value at +0x48 and +0x50, the context character fields; it is the null-character singleton the setter maps 0 to"
+0x141666C68,context_field_58_cell,function 0x1406D5250#L28-L29 - the context initialiser writes this DAT value at +0x58 and +0x60 of a fresh 0x108 context
+0x141666C78,context_field_a0_cell,function 0x1406D5250#L31 - the context initialiser writes this DAT value at +0xa0 of a fresh 0x108 context
+0x141665DA0,null_character_singleton,"function 0x140263140#L14-L17 - the singleton ctor allocates one 0x1ec-byte CCharacter and stores it in this cell; #L19-L20 and #L25-L27 point its +0x138/+0x130/+0xd0/+0xd8/+0x58 at itself and #L28 sets +0x1e9 bit 5 (bit 1 clear, so IsValid is false); every empty-scope setter substitutes this object for null (0x1400EBA10#L11) and the clear installs it (0x1406D5400#L28)"
+0x141665DA8,null_character_alias,"function 0x140263140#L32 - the singleton ctor stores the same CCharacter* value in this distinct cell; #L31 stores it in the distinct cell DAT_141666C80 and #L17 in DAT_141665DA0, so the three cells hold one object, not one cell"
+0x141667390,opinion_manager,"function 0x1400C9F80#L270-L274 - the lazy accessor creates the 0x290-byte opinion manager and stores it here; the religion-modifier registry is manager+0x268, read by 0x1406E9290#L18 and 0x1408B1480#L77, and its object ctor FUN_1408b0cb0 writes the name at +0x10"
+0x141667540,trait_registry,"function 0x1400C9550#L60-L64 - the lazy accessor allocates 600 bytes and stores the trait registry here; its flat vector is the +0x10/+0x18 pair read by 0x1401B6A80#L109-L110 and 0x1401E93B0#L69-L71, and the object ctor FUN_140aa4300 writes the name at +0x368 and the ordinal at +0xe8c"
+0x14176B730,building_registry,"function 0x14018B690#L16-L37 - the lazy accessor creates the 0x28-byte building registry (object count +0x00, bucket count 0x1ff at +0x04, the 0x1ff-bucket array at +0x08, and the iteration vector as the +0x10/+0x18 pair) and stores it here; the loader 0x14018B820 (its finaliser 0x14018A4D0) and the object ctor FUN_140188160 (name +0x368, ordinal +0x460) are the readers"
+0x14176DAD8,decision_manager,"function 0x14046AB90#L14-L22 - the lazy accessor creates the 0x328-byte decision manager and stores it here; the law registry is manager+0x218 and the government registry manager+0x240/+0x250 (0x14046BE80, 0x14046B930#L199)"
+0x14166601C,courtiers_mtth_events,"0x14048740A - lea r8,[rip+0x11dec0b] = 0x14166601C, passed with the string 'COURTIERS_MTTTH_EVENTS' at 0x141032840 to the defines reader 0x140475700; the value is NEngine.COURTIERS_MTTTH_EVENTS (common/defines.lua:1582, shipped 1)"
+0x140B26090,record_is_player_flag,"0x140B26090#L11-L15 - the `ai` clause's Evaluate (36 bytes, slot 6 of 0x1410B3210); it reads record+0xd6d bit 1 and returns its negation against the clause byte, so the bit is the player flag. A code body published in the data band because the function band's rva delta stream cannot take an address below the last published function.",code
+0x141666C08,game_session_idler,"function 0x14063F2C0#L2560 - the session idler ctor stores its object in this cell; the idler destructor 0x140649920#L64-L65 clears it, and the frontend start 0x140710A00#L281-L287 constructs the idler when a single/multiplayer session launches - non-null with a world is a loaded session (inGame), null with a world is the main menu"

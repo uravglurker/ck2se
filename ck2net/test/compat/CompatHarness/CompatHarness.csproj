@@ -1,0 +1,34 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <!-- Proves the compatibility rule without the game: a mod compiled against the v1 names
+         is rejected by one line naming the retired type and the type that replaced it.
+
+           dotnet run -c Release (from this folder)
+
+         LegacyV1 is built first and copied into mods\legacy; the stub it compiled against is
+         never copied, because the host owns Ck2Net.Api. -->
+    <PropertyGroup>
+        <OutputType>Exe</OutputType>
+        <TargetFramework>net10.0</TargetFramework>
+        <AssemblyName>CompatHarness</AssemblyName>
+        <Nullable>enable</Nullable>
+        <ImplicitUsings>disable</ImplicitUsings>
+        <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+        <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <ProjectReference Include="..\..\..\Api\Ck2Net.Api.csproj" />
+        <ProjectReference Include="..\..\..\Host\Managed\CK2NET.Host.csproj" />
+        <ProjectReference Include="..\LegacyV1\LegacyV1.csproj" ReferenceOutputAssembly="false" />
+    </ItemGroup>
+
+    <Target Name="CopyLegacyV1" AfterTargets="Build">
+        <ItemGroup>
+            <V1Mod Include="$(MSBuildThisFileDirectory)..\LegacyV1\bin\$(Configuration)\net10.0\LegacyV1.dll" />
+        </ItemGroup>
+        <MakeDir Directories="$(OutDir)mods\legacy" />
+        <Copy SourceFiles="@(V1Mod)" DestinationFolder="$(OutDir)mods\legacy" />
+    </Target>
+
+</Project>

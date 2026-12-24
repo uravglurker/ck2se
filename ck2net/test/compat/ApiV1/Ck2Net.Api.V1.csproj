@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <!-- A compile-time stand-in for Ck2Net.Api as it stood before the V1 change. It is never
+         loaded: LegacyV1 is compiled against it, and at run time the host resolves the
+         Ck2Net.Api reference to its own assembly. That mismatch is the point. -->
+    <PropertyGroup>
+        <TargetFramework>net10.0</TargetFramework>
+        <AssemblyName>Ck2Net.Api</AssemblyName>
+        <RootNamespace>Ck2Net.Api</RootNamespace>
+        <Nullable>enable</Nullable>
+        <ImplicitUsings>disable</ImplicitUsings>
+        <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+        <AssemblyVersion>1.0.0.0</AssemblyVersion>
+        <Version>1.0.0</Version>
+    </PropertyGroup>
+
+</Project>

@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <!-- Harness fixture: registers a duplicate route after the Http fixture. Not shipped anywhere. -->
+    <PropertyGroup>
+        <TargetFramework>net10.0</TargetFramework>
+        <AssemblyName>HttpDup</AssemblyName>
+        <Nullable>enable</Nullable>
+        <ImplicitUsings>disable</ImplicitUsings>
+        <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+        <EnableDynamicLoading>true</EnableDynamicLoading>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <!-- Private=false: the host loads its own Ck2Net.Api; the mod folder holds only the mod. -->
+        <ProjectReference Include="..\..\..\Api\Ck2Net.Api.csproj" Private="false" />
+    </ItemGroup>
+
+</Project>

@@ -1,0 +1,36 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <!-- The Hearthlight sample mod: C# content for CK2NET, compiled against the host build's
+         Ck2Net.Api.dll. See docs/samples/hearthlight.md for the feature map and build steps. -->
+    <PropertyGroup>
+        <TargetFramework>net10.0</TargetFramework>
+        <AssemblyName>Hearthlight</AssemblyName>
+        <RootNamespace>Hearthlight</RootNamespace>
+        <Nullable>enable</Nullable>
+        <ImplicitUsings>disable</ImplicitUsings>
+        <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+        <!-- Writes the .deps.json and .runtimeconfig.json the host reads when it loads the mod. -->
+        <EnableDynamicLoading>true</EnableDynamicLoading>
+        <!-- The Api copy the host loads at run time is the one from the host build; a different
+             copy fails at load with a version error. The fallback resolves the repository's own
+             host output; -p:Ck2NetApiDir or CK2SE_DIR overrides it for a checkout elsewhere. -->
+        <Ck2NetApiDir Condition="'$(Ck2NetApiDir)' == '' and '$(CK2SE_DIR)' != '' and Exists('$(CK2SE_DIR)\Ck2Net.Api.dll')">$(CK2SE_DIR)</Ck2NetApiDir>
+        <Ck2NetApiDir Condition="'$(Ck2NetApiDir)' == '' and Exists('$(MSBuildThisFileDirectory)..\..\build\bin\Release\ck2net\managed\Ck2Net.Api.dll')">$(MSBuildThisFileDirectory)..\..\build\bin\Release\ck2net\managed</Ck2NetApiDir>
+        <Ck2NetApiDir Condition="'$(Ck2NetApiDir)' == '' and Exists('$(MSBuildThisFileDirectory)..\..\build\bin\Debug\ck2net\managed\Ck2Net.Api.dll')">$(MSBuildThisFileDirectory)..\..\build\bin\Debug\ck2net\managed</Ck2NetApiDir>
+        <Ck2NetApiDir Condition="'$(Ck2NetApiDir)' == ''">$(MSBuildThisFileDirectory)..\..\build\bin\Release\ck2net\managed</Ck2NetApiDir>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <!-- Private=false: Ck2Net.Api is the host's assembly, so the mod folder ships no copy. -->
+        <Reference Include="Ck2Net.Api">
+            <HintPath>$(Ck2NetApiDir)\Ck2Net.Api.dll</HintPath>
+            <Private>false</Private>
+        </Reference>
+    </ItemGroup>
+
+    <Target Name="CheckApi" BeforeTargets="ResolveAssemblyReferences"
+            Condition="!Exists('$(Ck2NetApiDir)\Ck2Net.Api.dll')">
+        <Error Text="Ck2Net.Api.dll was not found in '$(Ck2NetApiDir)'. Run ck2se build in the CK2SE repository, then pass -p:Ck2NetApiDir=&lt;folder holding Ck2Net.Api.dll&gt; or set CK2SE_DIR to that folder." />
+    </Target>
+
+</Project>

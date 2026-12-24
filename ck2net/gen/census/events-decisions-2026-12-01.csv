@@ -1,0 +1,146 @@
+family,block,key,type,slot,parser,locator,status,note
+events,(file),namespace,directive,-,FUN_1406CC5B0,0x1406CC5B0#L409-L470,proved,shipped=174 declarations in 168 files (six files declare two); opens a namespace and shifts the id base by 100000 (DAT_1413d5f24); not an event
+events,-,character_event,block-kind,event+0x1f8 = 0,FUN_1406CC5B0,0x1406CC5B0#L468-L545,proved,shipped=9638 definitions; the only kind that may omit a picture
+events,-,province_event,block-kind,event+0x1f8 = 4,FUN_1406CC5B0,0x1406CC5B0#L468-L545,proved,shipped=291
+events,-,letter_event,block-kind,event+0x1f8 = 3,FUN_1406CC5B0,0x1406CC5B0#L468-L545,proved,shipped=684
+events,-,narrative_event,block-kind,event+0x1f8 = 2,FUN_1406CC5B0,0x1406CC5B0#L468-L545,proved,shipped=866; the only kind with window/background
+events,-,long_character_event,block-kind,event+0x1f8 = 1,FUN_1406CC5B0,0x1406CC5B0#L468-L545,proved,shipped=88
+events,-,diploresponse_event,block-kind,event+0x1f8 = 5,FUN_1406CC5B0,0x1406CC5B0#L468-L545,proved,shipped=94
+events,-,unit_event,block-kind,event+0x1f8 = 6,FUN_1406CC5B0,0x1406CC5B0#L468-L545,proved,shipped=1
+events,-,society_quest_event,block-kind,event+0x1f8 = 7,FUN_1406CC5B0,0x1406CC5B0#L468-L545,proved,shipped=33
+events,-,title_event,block-kind,-,-,game:events (0 blocks); ck2net/gen/census/key-token-map.csv (no token),exempt,"not a block in 3.3.3: no token in the 5,125-key table and 0 shipped blocks; it is listed, but the binary does not carry it"
+events,any event type,id,id-key,"target field unproven: event+0x2a0 (dword) / event+0x280 (string) hold the source line / source file path for a parsed event (live LoR.830 -> events/byzantine_events.txt / 406, fired id 9600830), not the id; +0x14 not written",FUN_1406CC5B0,0x1406CC5B0#L468-L500; 0x1406CC5B0#L494-L495,inferred,"shipped=11695; the loader stores the block's source line at +0x2a0 and its source file path string at +0x280 (#L494-L495, store at 0x1406CD059); live LoR.830 reports events/byzantine_events.txt / 406 with fired id 9600830, so the id target field is unproven; no body writes +0x14, so the first-pass +0x14 claim is refused"
+events,any event type,is_triggered_only,bool,+0x2c1 bit0,FUN_1406c7dd0,0x1406C7DD0#L663-L693,proved,shipped=10789; warns when it comes after mean_time_to_happen/weight_multiplier
+events,any event type,trigger,clause,"+0xf8 (lazy 0x60 clause, shared with the shorthand gate keys)",FUN_1406c7dd0,"0x1406C7DD0#L366-L413, #L577",proved,shipped=4693; the arm chain skips 0x2877 and every token below 0x2878 lands on the pre-trigger clause at +0xf8
+events,any event type,immediate,block (effect container 0x1b8),+0xe0,FUN_1406c7dd0,0x1406C7DD0#L921-L932,proved,shipped=3952; lazily creates a CEventOption-shaped container and walks it as an effect body
+events,any event type,after,block (effect container),+0xe8,FUN_1406c7dd0,0x1406C7DD0#L347-L359,proved,shipped=545
+events,any event type,option,list of blocks (0x1b8 each),vector +0x150 / +0x158 / +0x160,FUN_1406c7dd0,0x1406C7DD0#L797-L807,proved,shipped=17550; each entry is parsed by FUN_1406d14a0
+events,character_event|province_event|letter_event|narrative_event|long_character_event|diploresponse_event|society_quest_event,desc,"loc-key list (0xd0 entries, weighted)",vector +0x108 / +0x110 / +0x118,FUN_1406c7dd0,0x1406C7DD0#L602-L653,proved,shipped=12857; an entry is a block of trigger/text/picture and the key is validated (Reference to undefined loc key)
+events,character_event|province_event|letter_event|narrative_event|long_character_event|society_quest_event,title,loc-key list (0xd0 entries),vector +0x120 / +0x128 / +0x130,FUN_1406c7dd0,0x1406C7DD0#L717-L768,proved,shipped=1660; same entry class as desc
+events,character_event|province_event|letter_event|narrative_event|long_character_event|diploresponse_event|society_quest_event,picture,"gfx list (0xd0 entries, weighted)",vector +0x138 / +0x140 / +0x148,FUN_1406c7dd0,0x1406C7DD0#L428-L584,proved,shipped=9116; validated after parsing (Non-existent image for event picture) in FUN_1406c9d50#L190
+events,character_event|province_event|letter_event|narrative_event|long_character_event|diploresponse_event|society_quest_event,border,gfx name,+0x220 (std::string),FUN_1406c7dd0,0x1406C7DD0#L892-L901,proved,shipped=5967; checked in the finaliser (Non-existent image for event border)
+events,character_event|province_event|letter_event|narrative_event|long_character_event|diploresponse_event|unit_event,hide_window,bool,+0x2c0 bit7,FUN_1406c7dd0,0x1406C7DD0#L933-L941,proved,shipped=2107
+events,character_event|letter_event|narrative_event,hide_from,bool,+0x2c0 bit2,FUN_1406c7dd0,0x1406C7DD0#L140-L147,proved,shipped=885 (873 hide_from + 12 hide_FROM; key lookup is case-insensitive)
+events,character_event|province_event|letter_event|narrative_event,show_from_from,bool,+0x2c0 bit3,FUN_1406c7dd0,0x1406C7DD0#L148-L155,proved,shipped=136
+events,character_event|narrative_event,show_from_from_from,bool,+0x2c0 bit4,FUN_1406c7dd0,0x1406C7DD0#L318-L326,proved,shipped=37
+events,character_event|letter_event|narrative_event,show_root,bool,+0x2c0 bit5,FUN_1406c7dd0,0x1406C7DD0#L156-L163,proved,shipped=76 (54 show_root + 22 show_ROOT)
+events,character_event|letter_event|narrative_event,hide_new,bool,+0x2c0 bit6,FUN_1406c7dd0,0x1406C7DD0#L164-L171,proved,shipped=296
+events,character_event|province_event|letter_event|narrative_event|long_character_event|society_quest_event,mean_time_to_happen,block (CEventModifier),+0x168; flag +0x2c0 bit0,FUN_1406c7dd0,"0x1406C7DD0#L770-L796, #L820-L827",proved,shipped=908; warns when is_triggered_only is set; sub-keys by FUN_14082ed00
+events,character_event|letter_event|narrative_event,weight_multiplier,block (CEventModifier),+0x168; flag +0x2c0 bit0,FUN_1406c7dd0,0x1406C7DD0#L858-L868,proved,"shipped=718; same object and flag as mean_time_to_happen, the two are mutually exclusive"
+events,character_event|province_event|letter_event|narrative_event|long_character_event,min_age,date (2 shorts),+0x2b4,FUN_1406cb430 (called at L361),0x1406C7DD0#L361-L364,proved,shipped=1353
+events,character_event|narrative_event,max_age,date (2 shorts),+0x2b6,FUN_1406cb430 (called at L56),0x1406C7DD0#L56-L58,proved,shipped=186
+events,character_event|letter_event|narrative_event|long_character_event|society_quest_event,only_capable,bool,+0x2c2 bit1,FUN_1406c7dd0,0x1406C7DD0#L131-L139,proved,shipped=563; shares the arm with capable_only
+events,character_event|letter_event|narrative_event|long_character_event,capable_only,bool,+0x2c2 bit1,FUN_1406c7dd0,0x1406C7DD0#L130-L139,proved,shipped=1039; 0x2d18 and 0x2d19 are one arm
+events,character_event|narrative_event,only_rulers,bool,+0x2c1 bit5,FUN_1406c7dd0,0x1406C7DD0#L59-L67,proved,shipped=327
+events,character_event|narrative_event,only_independent,bool,+0x2c1 bit6 (and forces bit5 when set),FUN_1406c7dd0,0x1406C7DD0#L68-L80,proved,"shipped=70; mask 0xdf then bit6, plus 0x20 when the gate is on - a field of its own, not a synonym of only_rulers"
+events,character_event|letter_event|narrative_event|long_character_event,only_playable,bool,+0x2c1 bit7,FUN_1406c7dd0,0x1406C7DD0#L81-L90,proved,"shipped=795; mask 0x7f then bit7 - its own field; only_rulers (bit5) and only_independent (bit6) are separate bits, not synonyms"
+events,character_event|narrative_event,only_men,bool,+0x2bc bits 18-19 (2-bit field),FUN_1406c7dd0,0x1406C7DD0#L91-L100,proved,"shipped=241; mask 0xfff3ffff clears both bits, so only_men writes 00 and clears any previous only_women"
+events,character_event,only_women,bool,+0x2bc bits 18-19 (2-bit field),FUN_1406c7dd0,0x1406C7DD0#L101-L111,proved,"shipped=49; clears bit19 and writes 01 (bit18) - one 2-bit enum with only_men, not a shared bit"
+events,character_event|province_event|letter_event|narrative_event|long_character_event,has_dlc,dlc name -> bitfield,"+0x2b8 (2 bits per DLC, 31 DLCs)",FUN_1406cacb0 (called at L49),0x1406C7DD0#L49-L55; 0x1406CACB0#L14-L260,proved,shipped=561; an unknown name logs Invalid DLC name in event pre-trigger and is dropped
+events,character_event|province_event|letter_event,lacks_dlc,dlc name -> bitfield,+0x2b8 (2 bits per DLC),FUN_1406cacb0 (called at L201),0x1406C7DD0#L201-L206,proved,shipped=163
+events,character_event|letter_event|narrative_event|diploresponse_event|unit_event,ai,bool,+0x2bc bit16 (and +0x2c1 bit7 when no),FUN_1406c7dd0,0x1406C7DD0#L586-L601,proved,shipped=399
+events,character_event|letter_event|narrative_event|diploresponse_event,major,bool,+0x2c0 bit1,FUN_1406c7dd0,0x1406C7DD0#L869-L877,proved,shipped=228
+events,character_event|narrative_event|long_character_event,major_trigger,clause,+0x100 (lazy 0x60 clause),FUN_1406c7dd0,0x1406C7DD0#L950-L960,proved,shipped=52
+events,character_event|province_event|letter_event|narrative_event|long_character_event,fail_trigger_effect,block (effect container),+0xf0,FUN_1406c7dd0,0x1406C7DD0#L261-L275,proved,shipped=287
+events,character_event|province_event|letter_event|narrative_event|diploresponse_event,notification,bool,+0x2c1 bit1,FUN_1406c7dd0,0x1406C7DD0#L288-L297,proved,shipped=242
+events,character_event|letter_event|narrative_event|long_character_event,prisoner,bool (inverted),+0x2bc bit20,FUN_1406c7dd0,0x1406C7DD0#L909-L919,proved,shipped=1466; the value is negated into the bit
+events,character_event|letter_event|narrative_event,portrait,char id,+0x90 (via FUN_1406db290),FUN_1406c7dd0,0x1406C7DD0#L312-L317,proved,shipped=368
+events,character_event,has_character_flag,flag name -> u32,+0x2ac,FUN_1406c7dd0,0x1406C7DD0#L207-L226,proved,"shipped=212; one quick flag per event, a second logs May only use one quick trigger character flag"
+events,province_event,has_flag,flag name -> u32,+0x2ac,FUN_1406c7dd0,0x1406C7DD0#L207-L226,proved,shipped=6; same slot and arm as has_character_flag
+events,character_event|province_event|letter_event|narrative_event,has_global_flag,flag name -> u32,+0x2b0,FUN_1406c7dd0,0x1406C7DD0#L112-L129,proved,shipped=65; same one-flag rule (May only use one quick trigger global flag)
+events,character_event|narrative_event,religion,religion pointer,+0x20,FUN_1406c7dd0,0x1406C7DD0#L390-L402,proved,shipped=96; an unknown name falls back to the default religion
+events,character_event|narrative_event,religion_group,religion-group pointer,+0x28,FUN_1406c7dd0,0x1406C7DD0#L808-L815,proved,shipped=416
+events,character_event|narrative_event,culture,culture pointer,+0x30,FUN_1406c7dd0,0x1406C7DD0#L378-L389,proved,shipped=37; an unknown name falls back to DAT_141665e60
+events,character_event|narrative_event,culture_group,culture-group pointer,+0x38,FUN_1406c7dd0,0x1406C7DD0#L655-L662,proved,shipped=9
+events,character_event|letter_event|narrative_event|long_character_event,war,bool (inverted),+0x2bc bit2,FUN_1406c7dd0,0x1406C7DD0#L816-L856,proved,shipped=376
+events,character_event|letter_event|diploresponse_event,is_friendly,bool,+0x2c1 bit4,FUN_1406c7dd0,0x1406C7DD0#L181-L196,proved,shipped=65
+events,letter_event|diploresponse_event,is_hostile,bool,+0x2c1 bit3,FUN_1406c7dd0,0x1406C7DD0#L172-L180,proved,shipped=12
+events,character_event|society_quest_event,is_in_society,bool (inverted),+0x2bc bit10,FUN_1406c7dd0,0x1406C7DD0#L227-L238,proved,shipped=35
+events,character_event|narrative_event,is_married,bool (inverted),+0x2bc bit4,FUN_1406c7dd0,0x1406C7DD0#L705-L716,proved,shipped=73
+events,character_event,is_part_of_plot,bool,+0x2c2 bit3,FUN_1406c7dd0,0x1406C7DD0#L327-L336,proved,shipped=41
+events,character_event,is_patrician,bool,+0x2c2 bit0 (and +0x2c1 bit7),FUN_1406c7dd0,0x1406C7DD0#L878-L891,proved,shipped=26
+events,character_event,is_sick,bool,+0x2c2 bit4 (also touches the +0xe8 container),FUN_1406c7dd0,0x1406C7DD0#L337-L360,proved,shipped=31
+events,province_event|long_character_event,triggered_from_code,bool,+0x2c2 bit2,FUN_1406c7dd0,0x1406C7DD0#L278-L287,proved,shipped=25; the finaliser errors when it is set without is_triggered_only (FUN_1406c9d50#L77-L100)
+events,character_event,in_command,bool (inverted),+0x2bc bit22,FUN_1406c7dd0,0x1406C7DD0#L694-L704,proved,shipped=10
+events,character_event,friends,bool (inverted),+0x2bc bit6,FUN_1406c7dd0,0x1406C7DD0#L403-L412,proved,shipped=16; mask 0xffffff3f then (x==0)<<6
+events,character_event,rivals,bool (inverted),+0x2bc bit8,FUN_1406c7dd0,0x1406C7DD0#L368-L377,proved,shipped=12; mask 0xfffffcff then (x==0)<<8 - a separate bit from friends (bit6)
+events,character_event,has_job_title,bool (inverted),+0x2bc bit24,FUN_1406c7dd0,0x1406C7DD0#L858-L867,proved,shipped=59
+events,society_quest_event,quest_target,char id,+0x40 (via FUN_1406db290),FUN_1406c7dd0,0x1406C7DD0#L197-L200,proved,shipped=16
+events,character_event,offmap,block (two child keys),+0x2bc bit15 / bit14,FUN_1406c7dd0,0x1406C7DD0#L239-L251,proved,shipped=0 in this install; the first pass's 3 are not in the shipped events/ tree; the key is the pre-trigger gate at +0x2bc bit15/bit14
+events,narrative_event,window,gfx name,+0x260 (via FUN_140c353e0),FUN_1406c7dd0,0x1406C7DD0#L308-L311,proved,shipped=32
+events,narrative_event,background,gfx name,+0x200 (std::string),FUN_1406c7dd0,0x1406C7DD0#L414-L427,proved,shipped=32
+events,character_event|narrative_event,sound,sound name,+0x240 (std::string),FUN_1406c7dd0,0x1406C7DD0#L942-L952,proved,shipped=71; checked in the finaliser (Non-existent sound for event sound)
+events,option,option.name,loc-key,option+0x160 (vector of 0x90 entries),FUN_1406d14a0,0x1406D14A0#L141-L215,proved,"shipped=18138; arm token 0x1b is the script key name; the one token table puts 0x1b on name (record 6, 0x14007E3F0#L9-L32) and the low-range key-token-map rows are one record ahead because the extractor paired each key with the following record's id store; store is the 0x90 loc-key entry on option+0x160"
+events,option,option.trigger,clause,option+0xa0,FUN_1406d14a0,0x1406D14A0#L142-L144,proved,shipped=5340
+events,option,option.ai_chance,"block (modifier-like, walked at +0x10)",option+0x10,FUN_1406d14a0,0x1406D14A0#L146-L149,proved,shipped=4556; factor and modifier are read by the object walked at +0x10
+events,option,option.ai_chance.factor,float,modifier+0x88 (sscanf %f),FUN_14082EEE0,0x14082EEE0#L10-L13,proved,"shipped=4551; the ai_chance block is a CEventModifier at option+0x10 (vtable 0x141072238); the ctor writes float 1.0 (0x3F800000) at +0x88 and FUN_14082EEE0 (slot 4) reads factor with sscanf %f into it, not the atoi int of the time-block class (vtable 0x141004720, FUN_14082ED00)"
+events,option,option.ai_chance.modifier,list of 0x68 entries,vector modifier+0x10,FUN_14082EEE0,0x14082EEE0#L15-L22,proved,"shipped=5812 entries; each 0x68 entry is parsed by 0x14082C6F0 (factor at +0x60, trigger via the trigger parser), the same 0x68 class as mean_time_to_happen.modifier"
+events,option,option.tooltip_info,block (attribute enum or trait),option+0x198 (enum) / +0x1a8 (trait),FUN_1406d14a0,0x1406D14A0#L70-L130,proved,shipped=929
+events,option,option.tooltip_info_modifier,loc-key -> modifier,option+0x1a0,FUN_1406d14a0,0x1406D14A0#L37-L56,proved,shipped=59; resolved against the modifier table by FUN_140874d00
+events,option,option.tooltip_info_custom,loc-key,option+0x178,FUN_1406d14a0,0x1406D14A0#L58-L69,proved,shipped=50
+events,option,option.original_recipient_only,bool,option+0x1b0 (flag +0x1b1),FUN_1406d14a0,0x1406D14A0#L132-L140,proved,shipped=0
+events,option,option.<any effect key>,effect vocabulary,option+0x100 (clause),FUN_1406d14a0,0x1406D14A0#L150-L153,proved,"every other key inside an option reaches the default arm and is compiled into the option's effect body, so an option has no closed key set"
+events,mean_time_to_happen,mean_time_to_happen.months,int (days = n*30),modifier+0x88,FUN_14082ed00,"0x14082ED00#L24-L27, #L36",proved,shipped=714
+events,mean_time_to_happen,mean_time_to_happen.days,int,modifier+0x88,FUN_14082ed00,"0x14082ED00#L12-L13, #L48-L49",proved,shipped=159
+events,mean_time_to_happen,mean_time_to_happen.years,int (days = n*365),modifier+0x88,FUN_14082ed00,0x14082ED00#L32-L37,proved,shipped=35
+events,mean_time_to_happen,mean_time_to_happen.factor,int,modifier+0x88,FUN_14082ed00,"0x14082ED00#L23-L29, #L48-L49",proved,shipped=0 inside mean_time_to_happen (factor belongs to the modifier entries)
+events,mean_time_to_happen,mean_time_to_happen.modifier,list of 0x68 entries,vector modifier+0x10,FUN_14082ed00,0x14082ED00#L13-L21,proved,"shipped=2423; the 0x68 entry is vtable 0x141072330 whose slot 4 is 0x14082C6F0 (method_size 0, no body in the decompiled corpus)"
+events,mean_time_to_happen,mean_time_to_happen.modifier.factor,int (thousandths),entry+0x60 (default 1000),0x14082C6F0,0x14082C6F0#L22-L24; 0x140C352D0#L14-L16,proved,"shipped=2423; factor is parsed by FUN_140c344c0 into FUN_140c352d0, which stores value*1000 as an int (0.95 -> 950); default 1000 at 0x14082ED00#L18"
+events,weight_multiplier,weight_multiplier.months,int (days = n*30),modifier+0x88,FUN_14082ed00,"0x14082ED00#L24-L27, #L36",proved,shipped=14; same body as mean_time_to_happen.months
+events,weight_multiplier,weight_multiplier.years,int (days = n*365),modifier+0x88,FUN_14082ed00,0x14082ED00#L32-L37,proved,"shipped=0; legal and read by the same body, no shipped block uses it"
+events,weight_multiplier,weight_multiplier.days,int,modifier+0x88,FUN_14082ed00,"0x14082ED00#L12-L13, #L48-L49",proved,shipped=400
+events,weight_multiplier,weight_multiplier.factor,int,modifier+0x88,FUN_14082ed00,"0x14082ED00#L23-L29, #L48-L49",proved,shipped=303
+events,weight_multiplier,weight_multiplier.modifier,list of 0x68 entries,vector modifier+0x10,FUN_14082ed00,0x14082ED00#L13-L21,proved,shipped=3347; same 0x68 entry class as mean_time_to_happen.modifier (vtable 0x141072330)
+events,weight_multiplier,weight_multiplier.modifier.factor,int (thousandths),entry+0x60 (default 1000),0x14082C6F0,0x14082C6F0#L22-L24; 0x140C352D0#L14-L16,proved,shipped=3347; same entry parser and store as mean_time_to_happen.modifier.factor
+events,desc,desc.text,loc-key (std::string),entry+0x10,0x1406C6560,0x1406C7DD0#L602-L653; 0x1406C6560#L11-L22,proved,shipped=4570; the 0xd0 entry's text arm (token 0x8d)
+events,desc,desc.trigger,clause,entry+0x70,0x1406C6560,0x1406C7DD0#L602-L653; 0x1406C6560#L37-L41,proved,shipped=4563; trigger arm (token 0x2877) at the entry's +0x70
+events,desc,desc.picture,gfx name (std::string),entry+0x30,0x1406C6560,0x1406C7DD0#L602-L653; 0x1406C6560#L24-L35,proved,shipped=1093; picture arm (token 0x1e4) at the entry's +0x30
+events,title,title.text,loc-key (std::string),entry+0x10,0x1406C6560,0x1406C7DD0#L717-L768; 0x1406C6560#L11-L22,proved,"shipped=31; shared 0xd0 parser, text arm (token 0x8d)"
+events,title,title.trigger,clause,entry+0x70,0x1406C6560,0x1406C7DD0#L717-L768; 0x1406C6560#L37-L41,proved,"shipped=31; shared 0xd0 parser, trigger arm (token 0x2877)"
+events,picture,picture.picture,gfx name (std::string),entry+0x30,0x1406C6560,0x1406C7DD0#L717-L768; 0x1406C6560#L24-L35,proved,"shipped=501; shared 0xd0 parser, picture arm (token 0x1e4)"
+events,picture,picture.trigger,clause,entry+0x70,0x1406C6560,0x1406C7DD0#L717-L768; 0x1406C6560#L37-L41,proved,"shipped=31; shared 0xd0 parser, trigger arm (token 0x2877)"
+decisions,(file),decisions,block-kind,manager+0x10 (begin) / +0x20 (end),FUN_14046BE80,0x14046BE80#L485-L492,proved,"shipped=33 blocks; realm decisions live here, realm_decisions is not a key in 3.3.3"
+decisions,(file),plot_decisions,block-kind,manager+0x38 / +0x48,FUN_14046BE80,0x14046BE80#L493-L498,proved,shipped=2 blocks
+decisions,(file),dynasty_decisions,block-kind,manager+0xb0 / +0xc0,FUN_14046BE80,0x14046BE80#L499-L504,proved,shipped=0 blocks
+decisions,(file),vassal_decisions,block-kind,manager+0xd8 / +0xe8,FUN_14046BE80,0x14046BE80#L505-L510,proved,shipped=0 blocks
+decisions,(file),holy_order_decisions,block-kind,manager+0x100 / +0x110,FUN_14046BE80,0x14046BE80#L511-L516,proved,shipped=0 blocks
+decisions,(file),targetted_decisions,block-kind,manager+0x128 / +0x138,FUN_14046BE80,0x14046BE80#L517-L522,proved,shipped=21 blocks; the two-t spelling
+decisions,(file),targeted_decisions,block-kind,manager+0x128 / +0x138,FUN_14046BE80,0x14046BE80#L517-L522,proved,"shipped=9 blocks; the one-t spelling, same section (0x30f2 and 0x33a2 share one arm)"
+decisions,(file),title_decisions,block-kind,manager+0x150 / +0x160,FUN_14046BE80,0x14046BE80#L523-L528,proved,shipped=9 blocks
+decisions,(file),settlement_decisions,block-kind,manager+0x178 / +0x188,FUN_14046BE80,0x14046BE80#L529-L534,proved,shipped=3 blocks
+decisions,(file),trade_post_decisions,block-kind,manager+0x1a0 / +0x1b0,FUN_14046BE80,0x14046BE80#L589-L594,proved,shipped=1 block
+decisions,(file),fort_decisions,block-kind,manager+0x1c8 / +0x1d8,FUN_14046BE80,0x14046BE80#L595-L600,proved,shipped=1 block
+decisions,(file),hospital_decisions,block-kind,manager+0x1f0 / +0x200,FUN_14046BE80,0x14046BE80#L601-L606,proved,shipped=1 block
+decisions,(file),society_decisions,block-kind,manager+0x60 / +0x70,FUN_14046BE80,0x14046BE80#L607-L611,proved,shipped=10 blocks
+decisions,(file),offmap_decisions,block-kind,manager+0x88 / +0x98,FUN_14046BE80,0x14046BE80#L612-L616,proved,shipped=3 blocks
+decisions,(file),realm_decisions,block-kind,-,-,game:decisions (0 blocks); ck2net/gen/census/key-token-map.csv (no token),exempt,"not a key in 3.3.3: no token, 0 shipped blocks; the realm_decisions.txt files open a plain decisions = { } block"
+decisions,(file),unit_decisions,block-kind,-,-,ck2net/gen/census/key-token-map.csv (no token),exempt,not a key in 3.3.3: no token and no shipped block
+decisions,any decision section,effect,clause,decision+0x4e8,FUN_140466370,0x140466370#L70-L72,proved,"shipped=549, every definition has one"
+decisions,any decision section,potential,clause,decision+0x3b8,FUN_140466370,0x140466370#L88-L103,proved,shipped=546
+decisions,any decision section,allow,clause,decision+0x428,FUN_140466370,0x140466370#L82-L86,proved,shipped=534
+decisions,any decision section,ai_will_do,clause,decision+0x608,FUN_140466370,0x140466370#L74-L76,proved,shipped=490
+decisions,any decision section,revoke_allowed,clause,decision+0x488,FUN_140466370,0x140466370#L109-L114,proved,shipped=417
+decisions,any decision section,ai_check_interval,int,decision+0x8c4,FUN_140466370,0x140466370#L374-L376,proved,shipped=406; read as a number by FUN_1401561c0
+decisions,any decision section,only_playable,bool,decision+0x8b0,FUN_140466370,0x140466370#L149-L151,proved,shipped=385
+decisions,any decision section,ai_target_filter,enum (scope name),decision+0x8b8,FUN_140466370,0x140466370#L262-L266,proved,shipped=224; the scope name is resolved by FUN_140469990
+decisions,any decision section,from_potential,clause,decision+0x3a8,FUN_140466370,0x140466370#L219-L233,proved,shipped=204; on a self-targeted decision it logs Usage of from potential on self targeted decision found (FUN_140466ec0#L10-L36)
+decisions,any decision section,is_high_prio,bool,decision+0x91d / +0x91e,FUN_140466370,0x140466370#L197-L204,proved,shipped=194
+decisions,any decision section,filter,enum (scope name),decision+0x8b4,FUN_140466370,0x140466370#L267-L273,proved,shipped=187
+decisions,any decision section,ai,bool,decision+0x93a,FUN_140466370,0x140466370#L78-L80,proved,shipped=84
+decisions,any decision section,only_independent,bool,decision+0x8b0,FUN_140466370,0x140466370#L146-L148,proved,shipped=70
+decisions,any decision section,is_in_society,bool,decision+0x920,FUN_140466370,0x140466370#L314-L322,proved,shipped=30
+decisions,offmap_decisions,button_name,loc-key,decision+0x930,FUN_140466370,0x140466370#L357-L372,proved,shipped=26; hashed into a loc key by FUN_140c37d50
+decisions,targetted_decisions|targeted_decisions,diplomacy_icon,gfx name,decision+0x890,FUN_140466370,0x140466370#L324-L328,proved,shipped=15
+decisions,any decision section,only_rulers,bool,decision+0x8b0,FUN_140466370,0x140466370#L143-L145,proved,shipped=13; same byte as only_playable and only_independent
+decisions,targetted_decisions|offmap_decisions,third_party_filter,enum (scope name),decision+0x8bc,FUN_140466370,0x140466370#L343-L345,proved,shipped=11
+decisions,targetted_decisions|offmap_decisions,show_third_party_potential,bool,decision+0x939 (and container +0x7b8),FUN_140466370,0x140466370#L377-L388,proved,shipped=11
+decisions,targetted_decisions|offmap_decisions,third_party_potential,clause,decision+0x3b0,FUN_140466370,0x140466370#L329-L339,proved,shipped=11
+decisions,any decision section,hide_in_decisions_list,bool,decision+0x92b,FUN_140466370,0x140466370#L235-L241,proved,shipped=10
+decisions,any decision section,is_mercenary,bool,decision+0x92c,FUN_140466370,0x140466370#L254-L260,proved,shipped=9
+decisions,offmap_decisions,ai_third_party_filter,enum (scope name),decision+0x8c0,FUN_140466370,0x140466370#L347-L349,proved,shipped=8
+decisions,offmap_decisions,third_party,enum (scope name),decision+0x934,FUN_140466370,0x140466370#L303-L312,proved,"shipped=8; the arm compares the value's token id with 0x2898 (from) and 0x28ba (root), so the key is a word, not a bool: 1 at +0x934 is from (the taker, the ctor's default, 0x140464340#L120), 0 is root (the target)"
+decisions,offmap_decisions,third_party_allow,clause,decision+0x3c8,FUN_140466370,0x140466370#L340-L342,proved,shipped=8
+decisions,offmap_decisions,third_party_score,clause,decision+0x728,FUN_140466370,0x140466370#L354-L356,proved,shipped=5
+decisions,any decision section,icon_religion,religion pointer,decision+0x3a0,FUN_140466370,0x140466370#L274-L294,proved,shipped=4
+decisions,targetted_decisions,ai_acceptance,block,decision+0x7b8,FUN_140466370,0x140466370#L380-L382,proved,"shipped=1 (game:decisions/HF_baptism_decisions.txt#L98); the decompiler prints the case as decimal 14000, which is 0x36b0"
+decisions,any decision section,<any other key>,modifier or trait vocabulary,decision+0x328 (modifier list) / +0x388,FUN_14086d420,0x140466370#L386-L387; 0x14086D420#L29-L151,proved,"unmatched keys fall through to FUN_14086d420, which accepts a modifier name (Undefined modifier type! otherwise) or a trait, so the decision key set is not closed"

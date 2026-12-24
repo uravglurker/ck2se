@@ -1,0 +1,7 @@
+# Publication gate allowlist.
+#
+# One entry per line: pattern-id | path-glob | reason
+# Every entry must carry a reason. Fix the content first; allowlist only
+# genuine third-party, generated or fixture matches. This file is never scanned.
+unshipped-path | ck2al/gen/function-index.csv | sample_strings quotes third-party Steam store URLs (store.steampowered.com/app/)
+process-coordination | **/README.md | README disclaimer uses the word "swarm" in a non-process sentence (repo root and the copy in the release archive)

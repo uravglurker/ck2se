@@ -1,0 +1,61 @@
+name,dir_index,loader,registry,shape,ctor,size_bytes,save,shipped_count,rank,reason,status
+buildings,0x1c,task LoadBuildingsTask (0x140383100) -> FUN_14018B820 (finaliser FUN_14018a4d0),"DAT_14176b730 (0x28, lazy ctor FUN_14018b690)","A1 hash+vector, nested under holding category",FUN_140188160,1960,name per barony (<name>=yes); ordinal while building (building=N),774,1,"largest mod surface; two save forms make it the riskiest, so first",proved
+laws,0x31,FUN_14046BE80 called from 0x14046B930#L199,DAT_14176dad8 +0x218 (hash) / +0x228 (vector),D nested: law inside a law group; five top-level section keys,FUN_140464340,2368,"law=""<name>""",162,2,gui named them; save by name makes append safe; same family as the shipped decision surface,proved
+law_groups,0x31 (key law_groups 0x3357),"FUN_14046BE80#L556,#L848-L868",DAT_14176dad8 +0x268 (map) / +0x278 (vector),parent map + iteration vector,FUN_140463bd0,216,nothing (the law carries group=<name>),32,3,other half of the law family; one 216-byte object proves the named-container shape,proved
+job_actions,0x29,FUN_140333b30,DAT_141665dd8 (0x28 ctor FUN_140333a50),A1 hash+vector,FUN_140332120,1472,"action=""<name>""",30,4,"gui named jobs; canonical shape A1, save by name, closes half the council surface",proved
+job_titles,0x2a,FUN_140a82c30,DAT_141667508 +0x88 (shared title database),A1 hash+vector inside a multi-registry object,FUN_140a780b0,896,"job=""<name>""",5,5,5 definitions but it proves the shared title database (landed/minor/religious titles follow),proved
+council_positions,0x32,FUN_140408d00,"DAT_141665e38 +0x10 (0x50 object, ctor FUN_140408b20)",A1 hash+vector (header at a different offset),FUN_140407fd0,440,none observed,5,6,"completes the job family gui named; cheap, with a localisation post-pass to copy",proved
+traits,0x11,task LoadTraitsTask (0x1403833a0) -> FUN_140aaa0c0,"DAT_141667540 (600 bytes, ctor FUN_140aa9690)","C per-category vectors (+0x10, 0x18 stride) + hash",FUN_140aa4300,4016,tr={ ordinals },444,7,"most-used character surface but the most fragile: 4 KB record, category enum, global ordinal",proved
+cultures,0x1a,task LoadCultureDatabaseTask (0x140382ae0) -> FUN_14045bdd0,FUN_140808a30 (vector at +0x10),D nested: culture group -> culture,FUN_14045c850,360,"cul=""<name>""",200 (34 groups),8,save by name; every overhaul renames or adds cultures,proved
+religions,0x1b,FUN_140991880,"FUN_140990f20 (0xf0 bytes); groups +0x10, religions +0x28",D nested: group object 0x1d0 with an intrusive child list; flat religion vector +0x28,group FUN_140992c90; religion ctor not in the loader,group 464; religion >= 3000 (fields at +0x288 and +0xbaf),"rel=""<name>""",77 in 6 groups,9,"same shape as cultures, save by name; the religion object is large and its ctor is not proved",partly proved
+governments,0x24,FUN_14046BE80 (idx 0x24) #L688,DAT_14176dad8 +0x240 / +0x250,"A1 hash+vector, five section flags into one ctor",FUN_1407ae330,6520,gov=<name>,5,10,5 objects but a 6.5 KB ctor with five flags; shares the decision manager with laws,proved
+cb_types,0x20,task LoadCBsTask (0x1403831e0) -> FUN_1401abec0,DAT_141665d90,C several cached vectors (+0x40..+0x98),FUN_1401ac7a0,3288,not observed (cb instances are not in the sample save),107,11,"107 and needed by every war mod; cost is the object, not the count",inferred
+mercenaries,0x22,FUN_140830620,"DAT_141666d38 (0x28, ctor FUN_1408305b0)",A2 vector only (no name hash),FUN_14082f990,128,not observed,107,12,"small object, shape A2: a good second flat kind to prove a generator",proved
+retinue_subunits,0x1e,FUN_1409d2970,DAT_141667448,A1 (inferred from registry + push),FUN_1409d1ae0,1248,"retinue_type=""<name>""",73,13,73 and name-saved; above holding types because it can accept a new definition,inferred
+tributary_types,0x44,database object DAT_14185a6a0 (0x44) via FUN_14017df50; parser FUN_140AB4090 -> FUN_140AB42D0,DAT_14185a6a0 (vector +0x30/+0x38),"A2 vector, found by id at +0xc",FUN_140ab1dc0,1072,tributary_type=<name>,4,14,"loader and parser proved; found by the id at +0xc, not by name; completes the military set",proved
+wonders,0x50,database object DAT_14185a680 (0x50) via FUN_14017df50; parser FUN_140C09780 -> FUN_140C09F80,DAT_14185a680 (vector +0x30/+0x38),A3 vector + linear name scan (0x140BFCF90),FUN_140bf7c20,640,"wonder=<ordinal>; upgrade type=""<name>""",32,15,"loader, parser and object proved; 32 definitions plus 163 upgrades; one driver serves both, and the lookup is a linear scan",proved
+wonder_upgrades,0x51,database object DAT_14185a708 (0x51) via FUN_14017df50; parser FUN_140C0F2B0 -> FUN_140C0F4B0,DAT_14185a708 (vector +0x30/+0x38),A3 vector + linear name scan (0x140C0C2D0),FUN_140c0aa60,2416,"type=""<name>""",163,16,"second half of the wonder job; loader, parser and object proved",proved
+holding_types,0x43,FUN_1409ffdc0,DAT_1416674a0,B fixed 9-slot array built before parsing,(embedded trigger ctor 0x140ab6390),120,type=<name> (barony type),9,17,"capacity equals count: a tenth block cannot exist, so it is a design question before an implementation",proved
+objectives,0x1d,FUN_14036be20,FUN_1403699b0 (0xa0 bytes),"C four category vectors (+0x10,+0x38,+0x50,+0x78)",FUN_1403698f0,2216,last_objective=<ordinal>,90,18,90 but only ambition mods; four category vectors,proved
+societies,0x3b,FUN_140a146b0,DAT_1416674b0,C map + iteration vector (+0x28),unknown,1328,society=<ordinal>,28,19,"28, ordinal save, 1.3 KB object",inferred
+artifacts,0x3c,FUN_14017bc00,"DAT_141665d78 (0x68, ctor FUN_14017bae0)",A1 hash+vector,FUN_1408700e0 base,1152,new_artifact=<ordinal>,416,20,"418 depth-0 blocks minus two slots settings blocks; ordinal save, shared base ctor with bloodlines",proved
+artifact_spawns,0x3d,database object DAT_14185a728 (0x3d) via FUN_14017df50; parser FUN_14017E0F0 -> FUN_14017E320,DAT_14185a728 (vector +0x30/+0x38),A2 vector,FUN_14017cd40,392,not observed,36,21,"loader, parser and object proved; only feeds artifacts",proved
+bloodlines,0x46,FUN_1401843b0,DAT_141665d80,A1 hash+vector,FUN_1408700e0 base,1216,"ordinal (inferred, not observed)",247,22,"247, shared base ctor",inferred
+trade_routes,0x25,FUN_140aa0e80,DAT_141667538,A2 (vector at +0x20),FUN_140a9ece0,2176,not observed,2,23,2 definitions,inferred
+offmap_powers,0x40,FUN_1408a1e70,DAT_141667380,A1 hash+vector,FUN_1408a06c0,1288,offmap_currencies block exists,1,24,one DLC surface,proved
+offmap_policies,0x41,FUN_14038de10,DAT_14185a8c0,A1 hash+vector,FUN_1408700e0 base,1088,not observed,9,25,pairs with offmap powers,proved
+offmap_statuses,0x42,FUN_14038e480,DAT_14185a8c8,A1 hash+vector,FUN_1408700e0 base,1088,not observed,unknown,26,pairs with offmap powers,proved
+execution_methods,0x37,FUN_140355db0,&PTR_PTR_1413d6bf8 (static vector),A2 (vector at +0x10),unknown,360,c_d=death_execution (reference),35,27,execution UI only,inferred
+event_modifiers,0x17,"FUN_140872bf0 (ck2/source/modifier.cpp; reads the path table itself, #L78-L79)",modifier manager (FUN_140870cb0),unknown,unknown,unknown,"modifier=""<name>""",1517,28,"largest count in the tree but a modifier vocabulary, not an instantiated object",inferred
+opinion_modifiers,0x12,task ReadOpinionModifiersTask (0x140382a00),DAT_141667390,unknown,unknown,unknown,not observed,1034,29,modifier vocabulary,inferred
+modifier_definitions,0x30,FUN_140866bb0,unknown,unknown,unknown,64,not observed,224,30,"defines, not instances",inferred
+triggered_modifiers,0x2c,FUN_140874280,FUN_1408741b0 (0x28),A1 hash+vector,FUN_1408700e0 base,1256,not observed,1,31,one definition in vanilla,proved
+minor_titles,0x15,FUN_140a835c0,DAT_141667508 +0x160,A1 hash+vector inside the title database,FUN_140a7a340,1208,not observed,97,32,"title database, nickname-style titles only",proved
+religious_titles,0x16,FUN_140a83f80,DAT_141667508 +0x188,A1 hash+vector inside the title database,FUN_140a7ef40,1224,not observed,2,33,2 definitions,proved
+nicknames,0x14,FUN_140876a10,DAT_141667350,A1 (vector at +0x10),unknown,328,nick=<name> reference,472,34,a string table,inferred
+dynasties,0x19,task LoadDynastiesTask (0x140382f40) -> FUN_140523470,FUN_140808d90,"world object store, not a definition registry",FUN_14051dfa0,416,dnt=<id>,8417,35,world objects with their own save; out of scope,proved
+combat_tactics,0x27,task LoadCombatTacticsTask (0x140808b80) -> FUN_1403bfc90,DAT_141665e10,intrusive list at +0x10 plus four vectors,FUN_1403bf380,1656,not observed,64,36,niche,proved
+disease,0x28,FUN_1404e2f20,FUN_1404e2b90 (0x68),E by-value vector,unknown,1816,not observed,15,37,record layout must be named in full,proved
+death,0x35,FUN_140355160,&PTR_PTR_1413d6c38 (static),"E by-value vector, 0xc8 stride",unknown,200,c_d=death_execution,114,38,"UI text, by-value",proved
+death_text,0x36,FUN_1403566e0,DAT_141665df0,"E by-value vector, 0xc0 stride",unknown,192,none,57,39,UI text,proved
+heir_text,0x39,FUN_140356e90,DAT_141665de8,"E by-value vector, 0xc0 stride",unknown,192,none,90,40,UI text,proved
+game_rules,0x38,FUN_14072fb30,&PTR_PTR_1413d6c70 (static),"E by-value vector, 0x90 stride",FUN_1407307e0,144,game_rules block in the save,73,41,already serialised as a block,proved
+on_actions,0x13,FUN_1408af070,from FUN_140809090,unknown (hook table),unknown,unknown,none,291,42,"hooks into the VM, not state",inferred
+bookmarks,0x26,FUN_140185620,FUN_140387290,A1 (raw vector),FUN_140184d10,248,none,11,43,start-date data,inferred
+alternate_start,0x45,task LoadAlternateStartTask (0x140382d80) -> FUN_14016e0f0,built in one function,unknown,FUN_14016edf0,376,none,42,44,one object built in one body,inferred
+succession_voting,0x49,FUN_140a2dec0,DAT_1416674f0,hash + vector,FUN_140a2dbe0,584,not observed,6,45,part of the council surface,proved
+council_voting,0x33,FUN_140409450,DAT_141665e38 +0x38,A1 (second vector in the shared object),unknown,96,not observed,19,46,pairs with succession voting,proved
+religion_features,0x4a,FUN_140992280,nested in the religion registry,unknown,unknown,unknown,none,3,47,3 definitions,proved
+religion_modifiers,0x21,FUN_1408b35e0,DAT_141667390 +0x268,A1,FUN_1408b0cb0,112,not observed,74,48,nested under the modifier registry,proved
+graphicalculturetypes,0x1f,"FUN_1407b9900 (reads the path table itself, #L97-L98)",unknown,unknown,unknown,unknown,none,72,49,GFX selection,unknown
+special_troops,0x23,FUN_140a255d0,DAT_1416674c0,A2,FUN_140a250f0,104,not observed,3,50,3 definitions,proved
+stories,0x10,no loader found,unknown,unknown,unknown,unknown,none,5,51,5 definitions; the loader is the other open gap besides monarchs_journey,unknown
+save_conversion,0x3f,FUN_1409d5390,FUN_1409d52f0,unknown,unknown,unknown,none,2,52,converter data,unknown
+monarchs_journey,0x52,"FUN_14077B690 (path builder, index 0x52) -> FUN_14077B7E0 (whole-file read)",none,"not a kind: JSON payload read whole; no enumerator, registry or parser",n/a,n/a,none,0,53,"not a definition kind: common/monarchs_journey/monarchs.txt is JSON, read whole and never parsed into objects",proved
+region_colors,0x2b,"FUN_14078EA10 (map path, /region_colors.txt)",n/a,"not a kind: common/region_colors.txt, one colour file read by the map path",n/a,n/a,none,0,54,not a definition directory; a single file,proved
+defines,0x2f,"0x140385290#L144 (/defines.txt) -> FUN_14048d310",n/a,"not a kind: common/defines/ holds only 00_dummy.lua; the values are common/defines.txt, parsed by FUN_14048d310",n/a,n/a,none,0,55,not a definition directory; a single file plus a Lua stub,proved
+landed_titles,0x18,FUN_140a822f0,"DAT_141667508 (20,011-slot id array at +0x08)",B fixed id array,unknown,unknown,title= blocks keyed by id,"369 top-level (15,631 total)",56,world objects with their own registry,proved
+scripted_triggers,0x2d,FUN_1409e3e90 / 0x1409e4490,clause VM (token registry),n/a,n/a,n/a,n/a,623,57,"VM, not a definition registry",proved
+scripted_effects,0x2e,FUN_1409e1850 / 0x1409e1e00,clause VM,n/a,n/a,n/a,n/a,610,58,VM,proved
+scripted_score_values,0x4b,FUN_1409e2e10 / 0x1409e33a0,clause VM,n/a,n/a,n/a,n/a,50,59,VM,proved
+customizable_localisation,0x3a,FUN_140463530,localisation,n/a,n/a,n/a,n/a,0,60,"localisation feature, no registry",proved

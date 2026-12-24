@@ -1,0 +1,73 @@
+# Build output
+build/
+dist/
+bin/
+obj/
+# The ck2se CLI source project lives under a folder named Build; it is not output.
+!tools/Ck2se/Build/
+!tools/Ck2se/Build/*.cs
+!tools/Ck2se/Build/*.csproj
+node_modules/
+cmake-build-*/
+CMakeFiles/
+CMakeCache.txt
+
+# The shipped address library binary is a product artifact, not a build output.
+!ck2al/dist/
+!ck2al/dist/**
+
+# Compiled and intermediate artifacts
+*.obj
+*.o
+*.a
+*.lib
+*.dll
+*.exe
+*.so
+*.dylib
+*.pdb
+*.ilk
+*.idb
+*.exp
+*.iobj
+*.ipdb
+*.pch
+*.ipch
+*.res
+*.tlog
+*.lastbuildstate
+*.class
+*.pyc
+__pycache__/
+
+# Logs and caches
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+coverage/
+.nyc_output/
+*.tsbuildinfo
+.cache/
+
+# IDE files
+.vs/
+.idea/
+*.user
+*.suo
+*.sln.docstates
+*.rsuser
+
+# Local environment and secrets
+.env
+.env.*
+!.env.example
+
+# OS files
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+*.stackdump
+.DS_Store
