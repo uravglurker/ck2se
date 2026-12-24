@@ -202,15 +202,27 @@ int main() {
     {
         const std::wstring expected = DocumentsUserDirectory();
         const ck2se::UserDirResolution user = ck2se::ResolveUserDirectory();
-        Check(!expected.empty(), "fallback: the Documents known folder resolves");
-        Check(user.path == expected, "fallback: the user directory is the Documents known folder");
-        Check(user.source == ck2se::UserDirSource::Documents,
-              "fallback: source is the Documents known folder");
-        Check(user.path.find(L"C:\\FakeProfileForUserDirectoryTest") == std::wstring::npos,
-              "fallback: %USERPROFILE%\\Documents is not used");
-        const std::string log = ReadFileUtf8(logPath);
-        Check(Contains(log, "(from fallback: the Documents known folder)"),
-              "fallback: the log says the Documents known folder won");
+        if (expected.empty()) {
+            // A CI runner can have no Documents known folder; the environment assertion is
+            // then the unresolved result, not a Documents resolution.
+            Check(user.path.empty(), "fallback: no Documents known folder leaves the path empty");
+            Check(user.source == ck2se::UserDirSource::None,
+                  "fallback: source is none when the Documents known folder is missing");
+            const std::string log = ReadFileUtf8(logPath);
+            Check(Contains(log, "user directory: could not be resolved"),
+                  "fallback: the log says the user directory is unresolved");
+        } else {
+            Check(!expected.empty(), "fallback: the Documents known folder resolves");
+            Check(user.path == expected,
+                  "fallback: the user directory is the Documents known folder");
+            Check(user.source == ck2se::UserDirSource::Documents,
+                  "fallback: source is the Documents known folder");
+            Check(user.path.find(L"C:\\FakeProfileForUserDirectoryTest") == std::wstring::npos,
+                  "fallback: %USERPROFILE%\\Documents is not used");
+            const std::string log = ReadFileUtf8(logPath);
+            Check(Contains(log, "(from fallback: the Documents known folder)"),
+                  "fallback: the log says the Documents known folder won");
+        }
     }
 
     const std::wstring relativeUser = L"relative\\user";
