@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Threading;
+using System.Threading.Tasks;
 using Ck2Net.Api;
 
 namespace Ck2Net.Host
@@ -12,6 +14,8 @@ namespace Ck2Net.Host
         private const long ImageOrDataCap = 32L * 1024 * 1024;
         private const long AudioCap = 64L * 1024 * 1024;
         private const string CacheControl = "private, max-age=3600";
+
+        private static readonly SemaphoreSlim ConversionSlots = new(2, 2);
 
         private static readonly string[] DataRoots =
         {
@@ -34,7 +38,7 @@ namespace Ck2Net.Host
             Found,
         }
 
-        internal static HttpResult Handle(HttpRequest request)
+        internal static async Task<HttpResult> HandleAsync(HttpRequest request)
         {
             if (!StaticFiles.TryReadSegments(request, out List<string> segments) ||
                 segments.Count < 4 ||
@@ -46,8 +50,10 @@ namespace Ck2Net.Host
             if (!IsKnownRoot(rootName))
                 return Deny("unknown asset root");
             List<string> path = segments.GetRange(3, segments.Count - 3);
-            if (!TryContentType(rootName, Path.GetExtension(path[path.Count - 1]), out string? contentType))
+            string extension = Path.GetExtension(path[path.Count - 1]).ToLowerInvariant();
+            if (!TryContentType(rootName, extension, out string? contentType))
                 return Deny("asset type is not served");
+            bool convertible = rootName == "gfx" && ImageCodec.IsConvertibleExtension(extension);
 
             string? dataRoot = null;
             List<string> resolvePath;
@@ -85,7 +91,9 @@ namespace Ck2Net.Host
                     return Deny("asset exceeds the size limit");
                 }
                 DateTime modifiedUtc = File.GetLastWriteTimeUtc(fullPath);
-                string etag = StaticFiles.BuildEtag(owner + "|" + relativeIdentity, length, modifiedUtc);
+                string etagIdentity = owner + "|" + relativeIdentity +
+                    (convertible ? "|png-v1" : string.Empty);
+                string etag = StaticFiles.BuildEtag(etagIdentity, length, modifiedUtc);
                 var headers = new Dictionary<string, string>(StringComparer.Ordinal)
                 {
                     ["ETag"] = etag,
@@ -97,6 +105,11 @@ namespace Ck2Net.Host
                 if (StaticFiles.MatchesIfNoneMatch(request.HeaderValue("If-None-Match"), etag))
                     return HttpResult.NotModified(headers);
 
+                if (convertible)
+                {
+                    return await ServeConvertedAsync(request, isHead, stream, length, contentType!,
+                        headers, owner, relativeIdentity, modifiedUtc, extension).ConfigureAwait(false);
+                }
                 if (audio)
                     return ServeAudio(request, isHead, stream, length, contentType!, headers);
                 if (isHead)
@@ -118,6 +131,92 @@ namespace Ck2Net.Host
             catch (UnauthorizedAccessException)
             {
                 return Deny("no such asset");
+            }
+        }
+
+        private static async Task<HttpResult> ServeConvertedAsync(HttpRequest request, bool isHead,
+            FileStream stream, long length, string contentType, Dictionary<string, string> headers,
+            string owner, string relativeIdentity, DateTime modifiedUtc, string extension)
+        {
+            string? cacheRoot = await ResolveCacheRootAsync(request).ConfigureAwait(false);
+            if (cacheRoot == null)
+                return HttpResult.Unavailable("the game's active user directory did not resolve");
+            string key = AssetImageCache.BuildKey(owner, relativeIdentity, length, modifiedUtc,
+                extension);
+            if (AssetImageCache.TryGet(cacheRoot, key, out byte[] cached))
+                return PngResult(isHead, cached, contentType, headers);
+
+            await ConversionSlots.WaitAsync(request.CancellationToken).ConfigureAwait(false);
+            try
+            {
+                if (AssetImageCache.TryGet(cacheRoot, key, out cached))
+                    return PngResult(isHead, cached, contentType, headers);
+                byte[] source = ReadAll(stream, length);
+                var conversion = await Task.Run(() =>
+                {
+                    bool success = ImageCodec.TryConvertToPng(source, extension, out byte[] png,
+                        out string error);
+                    return (success, png, error);
+                }, request.CancellationToken).ConfigureAwait(false);
+                if (!conversion.success)
+                {
+                    LogOnce("convert|" + owner + "|" + relativeIdentity,
+                        $"ck2net: asset '{relativeIdentity}' could not be converted to PNG: {conversion.error} - answered 404");
+                    return Deny("asset could not be converted to PNG");
+                }
+                AssetImageCache.Put(cacheRoot, key, conversion.png);
+                return PngResult(isHead, conversion.png, contentType, headers);
+            }
+            finally
+            {
+                ConversionSlots.Release();
+            }
+        }
+
+        private static HttpResult PngResult(bool isHead, byte[] png, string contentType,
+            Dictionary<string, string> headers)
+        {
+            if (isHead)
+                return HttpResult.HeadBinary(200, png.LongLength, contentType, headers);
+            return HttpResult.Bytes(png, contentType, headers);
+        }
+
+        private static async Task<string?> ResolveCacheRootAsync(HttpRequest request)
+        {
+            string saveFolder;
+            try
+            {
+                saveFolder = await request
+                    .OnGameThread(() => Ck2NetRuntime.ReadActiveSaveDirectory(),
+                        TimeSpan.FromMilliseconds(500))
+                    .ConfigureAwait(false);
+            }
+            catch (GameThreadUnavailableException)
+            {
+                return null;
+            }
+            if (string.IsNullOrEmpty(saveFolder))
+                return null;
+            string trimmed = saveFolder.TrimEnd('\\', '/');
+            const string windowsSuffix = "\\save games";
+            const string slashSuffix = "/save games";
+            string userDir;
+            if (trimmed.EndsWith(windowsSuffix, StringComparison.OrdinalIgnoreCase))
+                userDir = trimmed.Substring(0, trimmed.Length - windowsSuffix.Length);
+            else if (trimmed.EndsWith(slashSuffix, StringComparison.OrdinalIgnoreCase))
+                userDir = trimmed.Substring(0, trimmed.Length - slashSuffix.Length);
+            else
+                return null;
+            userDir = userDir.TrimEnd('\\', '/');
+            if (userDir.Length == 0)
+                return null;
+            try
+            {
+                return Path.Combine(Path.GetFullPath(userDir), "ck2net", "ui-cache");
+            }
+            catch (Exception)
+            {
+                return null;
             }
         }
 
@@ -333,6 +432,9 @@ namespace Ck2Net.Host
                         case ".jpeg": contentType = "image/jpeg"; return true;
                         case ".webp": contentType = "image/webp"; return true;
                         case ".gif": contentType = "image/gif"; return true;
+                        case ".dds":
+                        case ".tga":
+                        case ".bmp": contentType = "image/png"; return true;
                         default: return false;
                     }
                 case "sound":

@@ -10,6 +10,8 @@
 #include <ws2tcpip.h>
 #include <iphlpapi.h>
 #include <windows.h>
+#include <objbase.h>
+#include <wincodec.h>
 
 #include <atomic>
 #include <chrono>
@@ -505,6 +507,29 @@ namespace
         return WriteTestFile(path, text, std::strlen(text));
     }
 
+    bool ReadTestFileBytes(const std::wstring& path, std::vector<unsigned char>& bytes)
+    {
+        HANDLE file = CreateFileW(path.c_str(), GENERIC_READ,
+                                  FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+                                  OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (file == INVALID_HANDLE_VALUE)
+            return false;
+        LARGE_INTEGER size{};
+        if (!GetFileSizeEx(file, &size) || size.QuadPart < 0 ||
+            size.QuadPart > 128LL * 1024 * 1024)
+        {
+            CloseHandle(file);
+            return false;
+        }
+        bytes.resize(static_cast<size_t>(size.QuadPart));
+        DWORD read = 0;
+        bool ok = bytes.empty() ||
+                  (ReadFile(file, bytes.data(), static_cast<DWORD>(bytes.size()), &read, nullptr) &&
+                   read == bytes.size());
+        CloseHandle(file);
+        return ok;
+    }
+
     bool CreateSizedTestFile(const std::wstring& path, unsigned long long size)
     {
         size_t slash = path.find_last_of(L"\\/");
@@ -519,6 +544,385 @@ namespace
         BOOL ok = SetFilePointerEx(file, distance, nullptr, FILE_BEGIN) && SetEndOfFile(file);
         CloseHandle(file);
         return ok != 0;
+    }
+
+    void PushLe16(std::vector<unsigned char>& out, unsigned value)
+    {
+        out.push_back(static_cast<unsigned char>(value & 0xFF));
+        out.push_back(static_cast<unsigned char>((value >> 8) & 0xFF));
+    }
+
+    void PushLe32(std::vector<unsigned char>& out, unsigned value)
+    {
+        out.push_back(static_cast<unsigned char>(value & 0xFF));
+        out.push_back(static_cast<unsigned char>((value >> 8) & 0xFF));
+        out.push_back(static_cast<unsigned char>((value >> 16) & 0xFF));
+        out.push_back(static_cast<unsigned char>((value >> 24) & 0xFF));
+    }
+
+    void SetLe16(std::vector<unsigned char>& out, size_t offset, unsigned value)
+    {
+        out[offset] = static_cast<unsigned char>(value & 0xFF);
+        out[offset + 1] = static_cast<unsigned char>((value >> 8) & 0xFF);
+    }
+
+    void SetLe32(std::vector<unsigned char>& out, size_t offset, unsigned value)
+    {
+        out[offset] = static_cast<unsigned char>(value & 0xFF);
+        out[offset + 1] = static_cast<unsigned char>((value >> 8) & 0xFF);
+        out[offset + 2] = static_cast<unsigned char>((value >> 16) & 0xFF);
+        out[offset + 3] = static_cast<unsigned char>((value >> 24) & 0xFF);
+    }
+
+    void AppendPixel(std::vector<unsigned char>& out, unsigned char r, unsigned char g,
+                     unsigned char b, unsigned char a)
+    {
+        out.push_back(r);
+        out.push_back(g);
+        out.push_back(b);
+        out.push_back(a);
+    }
+
+    std::vector<unsigned char> BuildDdsFile(int width, int height, unsigned fourCc,
+                                            const std::vector<unsigned char>& pixelData,
+                                            int rgbBitCount = 0, unsigned rMask = 0,
+                                            unsigned gMask = 0, unsigned bMask = 0,
+                                            unsigned aMask = 0, bool dx10 = false,
+                                            unsigned dxgiFormat = 0)
+    {
+        std::vector<unsigned char> out(128, 0);
+        SetLe32(out, 0, 0x20534444u);
+        SetLe32(out, 4, 124);
+        SetLe32(out, 8, 0x00081007u);
+        SetLe32(out, 12, static_cast<unsigned>(height));
+        SetLe32(out, 16, static_cast<unsigned>(width));
+        SetLe32(out, 20, 0);
+        SetLe32(out, 28, 1);
+        SetLe32(out, 76, 32);
+        SetLe32(out, 80, fourCc == 0 ? 0x41u : 0x4u);
+        SetLe32(out, 84, fourCc);
+        SetLe32(out, 88, static_cast<unsigned>(rgbBitCount));
+        SetLe32(out, 92, rMask);
+        SetLe32(out, 96, gMask);
+        SetLe32(out, 100, bMask);
+        SetLe32(out, 104, aMask);
+        SetLe32(out, 108, 0x1000u);
+        if (dx10)
+        {
+            out.resize(148, 0);
+            SetLe32(out, 128, dxgiFormat);
+            SetLe32(out, 132, 3);
+            SetLe32(out, 136, 1);
+        }
+        out.insert(out.end(), pixelData.begin(), pixelData.end());
+        return out;
+    }
+
+    std::vector<unsigned char> BuildSolidDds(unsigned char r, unsigned char g, unsigned char b,
+                                             unsigned char a)
+    {
+        std::vector<unsigned char> pixel;
+        pixel.push_back(b);
+        pixel.push_back(g);
+        pixel.push_back(r);
+        pixel.push_back(a);
+        return BuildDdsFile(1, 1, 0, pixel, 32, 0x00FF0000u, 0x0000FF00u, 0x000000FFu,
+                            0xFF000000u);
+    }
+
+    std::vector<unsigned char> BuildDxt1File()
+    {
+        std::vector<unsigned char> block;
+        PushLe16(block, 0xF800u);
+        PushLe16(block, 0x07E0u);
+        PushLe32(block, 0xE4E4E4E4u);
+        return BuildDdsFile(4, 4, 0x31545844u, block);
+    }
+
+    std::vector<unsigned char> BuildDxt3File()
+    {
+        std::vector<unsigned char> block;
+        for (int index = 0; index < 8; ++index)
+            block.push_back(0x5Au);
+        PushLe16(block, 0xF800u);
+        PushLe16(block, 0x001Fu);
+        PushLe32(block, 0xE4E4E4E4u);
+        return BuildDdsFile(4, 4, 0x33545844u, block);
+    }
+
+    std::vector<unsigned char> BuildDxt5Block()
+    {
+        std::vector<unsigned char> block;
+        block.push_back(255);
+        block.push_back(0);
+        unsigned long long alphaBits = 0;
+        for (int index = 0; index < 16; ++index)
+            alphaBits |= static_cast<unsigned long long>(index % 8) << (index * 3);
+        for (int index = 0; index < 6; ++index)
+            block.push_back(static_cast<unsigned char>((alphaBits >> (index * 8)) & 0xFF));
+        PushLe16(block, 0xF800u);
+        PushLe16(block, 0x001Fu);
+        PushLe32(block, 0xE4E4E4E4u);
+        return block;
+    }
+
+    std::vector<unsigned char> BuildTga24File()
+    {
+        std::vector<unsigned char> out(18, 0);
+        out[2] = 2;
+        SetLe16(out, 12, 2);
+        SetLe16(out, 14, 2);
+        out[16] = 24;
+        out[17] = 0;
+        // bottom row first: blue, white; top row: red, green.
+        const unsigned char pixels[4][3] = {
+            {255, 0, 0}, {255, 255, 255}, {0, 0, 255}, {0, 255, 0},
+        };
+        for (int index = 0; index < 4; ++index)
+        {
+            out.push_back(pixels[index][0]);
+            out.push_back(pixels[index][1]);
+            out.push_back(pixels[index][2]);
+        }
+        return out;
+    }
+
+    std::vector<unsigned char> BuildTga32File()
+    {
+        std::vector<unsigned char> out(18, 0);
+        out[2] = 2;
+        SetLe16(out, 12, 2);
+        SetLe16(out, 14, 2);
+        out[16] = 32;
+        out[17] = 8;
+        const unsigned char pixels[4][4] = {
+            {255, 0, 0, 64},   {255, 255, 0, 0},
+            {0, 0, 255, 128},  {0, 255, 0, 255},
+        };
+        for (int index = 0; index < 4; ++index)
+        {
+            out.push_back(pixels[index][0]);
+            out.push_back(pixels[index][1]);
+            out.push_back(pixels[index][2]);
+            out.push_back(pixels[index][3]);
+        }
+        return out;
+    }
+
+    std::vector<unsigned char> BuildTgaRleFile()
+    {
+        std::vector<unsigned char> out(18, 0);
+        out[2] = 10;
+        SetLe16(out, 12, 2);
+        SetLe16(out, 14, 2);
+        out[16] = 24;
+        out[17] = 0x20;
+        out.push_back(0x01); // raw packet: 2 pixels
+        out.push_back(0); out.push_back(0); out.push_back(255); // red
+        out.push_back(0); out.push_back(255); out.push_back(0); // green
+        out.push_back(0x81); // run packet: 2 pixels
+        out.push_back(255); out.push_back(0); out.push_back(0); // blue
+        return out;
+    }
+
+    std::vector<unsigned char> BuildBmp24File()
+    {
+        const unsigned stride = 8;
+        std::vector<unsigned char> out(54 + stride * 2, 0);
+        out[0] = 'B';
+        out[1] = 'M';
+        SetLe32(out, 2, static_cast<unsigned>(out.size()));
+        SetLe32(out, 10, 54);
+        SetLe32(out, 14, 40);
+        SetLe32(out, 18, 2);
+        SetLe32(out, 22, 2);
+        SetLe16(out, 26, 1);
+        SetLe16(out, 28, 24);
+        SetLe32(out, 30, 0);
+        SetLe32(out, 34, stride * 2);
+        // row 0 (bottom): blue, white; row 1 (top): red, green.
+        const unsigned char rows[2][2][3] = {
+            {{255, 0, 0}, {255, 255, 255}},
+            {{0, 0, 255}, {0, 255, 0}},
+        };
+        for (int row = 0; row < 2; ++row)
+        {
+            for (int column = 0; column < 2; ++column)
+            {
+                size_t offset = 54u + static_cast<size_t>(row) * stride +
+                                static_cast<size_t>(column) * 3;
+                out[offset] = rows[row][column][0];
+                out[offset + 1] = rows[row][column][1];
+                out[offset + 2] = rows[row][column][2];
+            }
+        }
+        return out;
+    }
+
+    std::vector<unsigned char> BuildBmp32File()
+    {
+        const unsigned stride = 8;
+        std::vector<unsigned char> out(54 + stride * 2, 0);
+        out[0] = 'B';
+        out[1] = 'M';
+        SetLe32(out, 2, static_cast<unsigned>(out.size()));
+        SetLe32(out, 10, 54);
+        SetLe32(out, 14, 40);
+        SetLe32(out, 18, 2);
+        SetLe32(out, 22, 2);
+        SetLe16(out, 26, 1);
+        SetLe16(out, 28, 32);
+        SetLe32(out, 30, 0);
+        SetLe32(out, 34, stride * 2);
+        // bottom row: blue alpha 64, yellow alpha 0; top row: red alpha 128, green 255.
+        const unsigned char rows[2][2][4] = {
+            {{255, 0, 0, 64}, {0, 255, 255, 0}},
+            {{0, 0, 255, 128}, {0, 255, 0, 255}},
+        };
+        for (int row = 0; row < 2; ++row)
+        {
+            for (int column = 0; column < 2; ++column)
+            {
+                size_t offset = 54u + static_cast<size_t>(row) * stride +
+                                static_cast<size_t>(column) * 4;
+                out[offset] = rows[row][column][0];
+                out[offset + 1] = rows[row][column][1];
+                out[offset + 2] = rows[row][column][2];
+                out[offset + 3] = rows[row][column][3];
+            }
+        }
+        return out;
+    }
+
+    template <typename T>
+    class TestComRef
+    {
+    public:
+        TestComRef() = default;
+        ~TestComRef()
+        {
+            if (pointer != nullptr)
+                pointer->Release();
+        }
+        T** Put() { return &pointer; }
+        T* Get() const { return pointer; }
+        T* operator->() const { return pointer; }
+    private:
+        T* pointer = nullptr;
+    };
+
+    struct TestDecodedPng
+    {
+        bool ok = false;
+        std::string error;
+        int width = 0;
+        int height = 0;
+        std::vector<unsigned char> rgba;
+    };
+
+    TestDecodedPng DecodePngBody(const std::string& body)
+    {
+        TestDecodedPng result;
+        const unsigned char signature[8] = {0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A};
+        if (body.size() < 33 ||
+            std::memcmp(body.data(), signature, 8) != 0 ||
+            std::memcmp(body.data() + 12, "IHDR", 4) != 0)
+        {
+            result.error = "bad PNG magic or IHDR";
+            return result;
+        }
+        auto readBe32 = [&](size_t offset) -> unsigned {
+            return (static_cast<unsigned char>(body[offset]) << 24) |
+                   (static_cast<unsigned char>(body[offset + 1]) << 16) |
+                   (static_cast<unsigned char>(body[offset + 2]) << 8) |
+                   static_cast<unsigned char>(body[offset + 3]);
+        };
+        result.width = static_cast<int>(readBe32(16));
+        result.height = static_cast<int>(readBe32(20));
+        if (body[24] != 8 || body[25] != 6)
+        {
+            result.error = "PNG IHDR is not 8-bit RGBA";
+            return result;
+        }
+        std::vector<BYTE> buffer(body.begin(), body.end());
+        try
+        {
+            TestComRef<IWICImagingFactory> factory;
+            HRESULT hr = CoCreateInstance(CLSID_WICImagingFactory, nullptr,
+                                          CLSCTX_INPROC_SERVER, IID_IWICImagingFactory,
+                                          reinterpret_cast<void**>(factory.Put()));
+            if (FAILED(hr))
+            {
+                result.error = "WIC factory failed";
+                return result;
+            }
+            TestComRef<IWICStream> stream;
+            hr = factory->CreateStream(stream.Put());
+            if (FAILED(hr) ||
+                FAILED(stream->InitializeFromMemory(buffer.data(),
+                                                     static_cast<DWORD>(buffer.size()))))
+            {
+                result.error = "WIC stream failed";
+                return result;
+            }
+            TestComRef<IWICBitmapDecoder> decoder;
+            hr = factory->CreateDecoderFromStream(stream.Get(), nullptr,
+                                                  WICDecodeMetadataCacheOnDemand, decoder.Put());
+            if (FAILED(hr))
+            {
+                result.error = "WIC decoder failed";
+                return result;
+            }
+            TestComRef<IWICBitmapFrameDecode> frame;
+            hr = decoder->GetFrame(0, frame.Put());
+            if (FAILED(hr))
+            {
+                result.error = "WIC frame failed";
+                return result;
+            }
+            UINT width = 0;
+            UINT height = 0;
+            hr = frame->GetSize(&width, &height);
+            if (FAILED(hr) || width == 0 || height == 0 ||
+                static_cast<int>(width) != result.width ||
+                static_cast<int>(height) != result.height)
+            {
+                result.error = "WIC dimensions mismatch";
+                return result;
+            }
+            TestComRef<IWICFormatConverter> converter;
+            hr = factory->CreateFormatConverter(converter.Put());
+            if (FAILED(hr) ||
+                FAILED(converter->Initialize(frame.Get(), GUID_WICPixelFormat32bppBGRA,
+                                             WICBitmapDitherTypeNone, nullptr, 0,
+                                             WICBitmapPaletteTypeCustom)))
+            {
+                result.error = "WIC converter failed";
+                return result;
+            }
+            std::vector<unsigned char> bgra(static_cast<size_t>(width) * height * 4u);
+            hr = converter->CopyPixels(nullptr, width * 4u, static_cast<UINT>(bgra.size()),
+                                       bgra.data());
+            if (FAILED(hr))
+            {
+                result.error = "WIC CopyPixels failed";
+                return result;
+            }
+            result.rgba.resize(bgra.size());
+            for (size_t index = 0; index < bgra.size(); index += 4)
+            {
+                result.rgba[index] = bgra[index + 2];
+                result.rgba[index + 1] = bgra[index + 1];
+                result.rgba[index + 2] = bgra[index];
+                result.rgba[index + 3] = bgra[index + 3];
+            }
+            result.ok = true;
+        }
+        catch (...)
+        {
+            result.error = "WIC exception";
+        }
+        return result;
     }
 
     std::string RunUiStaticChecks(int port, const std::wstring& uiRootW)
@@ -853,9 +1257,11 @@ namespace
         return std::string();
     }
 
-    std::string RunAssetChecks(int port, const std::wstring& assetModOneRootW,
+    std::string RunAssetChecks(int port, const std::wstring& gameRootW,
+                              const std::wstring& assetModOneRootW,
                               const std::wstring& assetModTwoRootW,
-                              const std::wstring& assetOutsideW)
+                              const std::wstring& assetOutsideW,
+                              const std::wstring& cacheRootW)
     {
         auto fetch = [&](const char* label, const char* method, const std::string& path,
                          int expectedStatus, HttpTestResponse& response,
@@ -1348,16 +1754,430 @@ namespace
         if (!problem.empty())
             return problem;
 
-        // Deferred image conversion: DDS/TGA/BMP exist on disk but are not served until M5.
-        problem = expectMissing("dds deferred", "/game/assets/gfx/game.dds");
+        // Image conversion: DDS/TGA/BMP become image/png with the source-sized ETag,
+        // 128 MiB cache under <user dir>\ck2net\ui-cache, 2 concurrent conversions.
+        struct ComInitGuard
+        {
+            HRESULT result;
+            ComInitGuard() : result(CoInitializeEx(nullptr, COINIT_MULTITHREADED)) {}
+            ~ComInitGuard()
+            {
+                if (SUCCEEDED(result))
+                    CoUninitialize();
+            }
+        } comInit;
+        if (!CreateSizedTestFile(cacheRootW + L"\\dummy1.png", 70ULL * 1024 * 1024) ||
+            !CreateSizedTestFile(cacheRootW + L"\\dummy2.png", 70ULL * 1024 * 1024))
+            return "could not create the cache eviction fixtures";
+
+        // Concurrent conversions on fresh sources while the game-thread status route answers.
+        const char* concurrentPaths[4] = {
+            "/game/assets/gfx/dxt1.dds",
+            "/game/assets/gfx/dxt3.dds",
+            "/game/assets/gfx/dxt5.dds",
+            "/game/assets/gfx/tga24.tga",
+        };
+        static const unsigned char pngSignature[8] = {
+            0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A,
+        };
+        HttpTestResponse concurrentResponses[4];
+        bool concurrentCalls[4] = {false, false, false, false};
+        HttpTestResponse concurrentStatus;
+        bool statusCall = false;
+        std::atomic<bool> concurrentGo{false};
+        uint64_t concurrentStart = GetTickCount64();
+        std::vector<std::thread> concurrentThreads;
+        for (int index = 0; index < 4; ++index)
+        {
+            concurrentThreads.emplace_back([&, index]() {
+                while (!concurrentGo.load())
+                    Sleep(1);
+                concurrentCalls[index] = HttpCallTo(
+                    "127.0.0.1", port, "GET", concurrentPaths[index], "",
+                    concurrentResponses[index], 15000);
+            });
+        }
+        concurrentThreads.emplace_back([&]() {
+            while (!concurrentGo.load())
+                Sleep(1);
+            statusCall =
+                HttpCallTo("127.0.0.1", port, "GET", "/game/status", "", concurrentStatus, 5000);
+        });
+        concurrentGo.store(true);
+        for (std::thread& worker : concurrentThreads)
+            worker.join();
+        (void)concurrentStart;
+        for (int index = 0; index < 4; ++index)
+        {
+            if (!concurrentCalls[index] || concurrentResponses[index].status != 200)
+                return std::string("concurrent conversion failed: ") + concurrentPaths[index] +
+                       " status " + std::to_string(concurrentResponses[index].status) + " " +
+                       concurrentResponses[index].error;
+            if (concurrentResponses[index].body.size() < 8 ||
+                std::memcmp(concurrentResponses[index].body.data(), pngSignature, 8) != 0)
+                return std::string("concurrent conversion returned no PNG: ") +
+                       concurrentPaths[index];
+        }
+        if (!statusCall || concurrentStatus.status != 200)
+            return "game-thread status request failed during concurrent conversions";
+        Say("[test-host] http asset concurrent conversions: 4 PNGs + status while converting\n");
+
+        // Cache cap: the 140 MiB of pre-existing entries must be evicted under the 128 MiB limit.
+        bool dummy1Exists =
+            GetFileAttributesW((cacheRootW + L"\\dummy1.png").c_str()) != INVALID_FILE_ATTRIBUTES;
+        bool dummy2Exists =
+            GetFileAttributesW((cacheRootW + L"\\dummy2.png").c_str()) != INVALID_FILE_ATTRIBUTES;
+        if (dummy1Exists && dummy2Exists)
+            return "cache eviction left both oversize dummy entries";
+        unsigned long long cacheTotal = 0;
+        {
+            WIN32_FIND_DATAW cacheData{};
+            HANDLE search = FindFirstFileW((cacheRootW + L"\\*.png").c_str(), &cacheData);
+            if (search != INVALID_HANDLE_VALUE)
+            {
+                do
+                {
+                    cacheTotal += (static_cast<unsigned long long>(cacheData.nFileSizeHigh) << 32) |
+                                  cacheData.nFileSizeLow;
+                } while (FindNextFileW(search, &cacheData));
+                FindClose(search);
+            }
+        }
+        if (cacheTotal > 128ULL * 1024 * 1024)
+            return "cache total exceeds 128 MiB after eviction";
+
+        auto expectConverted = [&](const char* label, const char* path, int width, int height,
+                                   const std::vector<unsigned char>& expected) -> std::string {
+            HttpTestResponse response;
+            std::string problem = fetch(label, "GET", path, 200, response);
+            if (!problem.empty())
+                return problem;
+            problem = expectHeader(response, label, "Content-Type", "image/png");
+            if (!problem.empty())
+                return problem;
+            problem = expectHeader(response, label, "Cache-Control", "private, max-age=3600");
+            if (!problem.empty())
+                return problem;
+            problem = expectHeader(response, label, "X-Content-Type-Options", "nosniff");
+            if (!problem.empty())
+                return problem;
+            if (HttpHeaderValue(response, "ETag").empty())
+                return std::string(label) + ": no ETag header";
+            TestDecodedPng decoded = DecodePngBody(response.body);
+            if (!decoded.ok)
+                return std::string(label) + ": PNG decode failed: " + decoded.error;
+            if (decoded.width != width || decoded.height != height)
+                return std::string(label) + ": dimensions " + std::to_string(decoded.width) +
+                       "x" + std::to_string(decoded.height);
+            if (decoded.rgba != expected)
+                return std::string(label) + ": pixel data mismatch";
+            return std::string();
+        };
+
+        std::vector<unsigned char> expectedA8;
+        AppendPixel(expectedA8, 255, 0, 0, 255);
+        AppendPixel(expectedA8, 0, 255, 0, 255);
+        AppendPixel(expectedA8, 0, 0, 255, 255);
+        AppendPixel(expectedA8, 255, 255, 0, 128);
+        problem = expectConverted("convert a8r8g8b8", "/game/assets/gfx/a8r8g8b8.dds", 2, 2,
+                                  expectedA8);
         if (!problem.empty())
             return problem;
-        problem = expectMissing("tga deferred", "/game/assets/gfx/game.tga");
+
+        struct ExpectedColor
+        {
+            unsigned char R;
+            unsigned char G;
+            unsigned char B;
+        };
+        const ExpectedColor dxt1Palette[4] = {
+            {255, 0, 0}, {0, 255, 0}, {170, 85, 0}, {85, 170, 0},
+        };
+        std::vector<unsigned char> expectedDxt1;
+        for (int y = 0; y < 4; ++y)
+        {
+            for (int x = 0; x < 4; ++x)
+            {
+                ExpectedColor color = dxt1Palette[x];
+                AppendPixel(expectedDxt1, color.R, color.G, color.B, 255);
+            }
+        }
+        problem = expectConverted("convert dxt1", "/game/assets/gfx/dxt1.dds", 4, 4, expectedDxt1);
         if (!problem.empty())
             return problem;
-        problem = expectMissing("bmp deferred", "/game/assets/gfx/game.bmp");
+
+        const ExpectedColor dxt3Palette[4] = {
+            {255, 0, 0}, {0, 0, 255}, {170, 0, 85}, {85, 0, 170},
+        };
+        std::vector<unsigned char> expectedDxt3;
+        for (int y = 0; y < 4; ++y)
+        {
+            for (int x = 0; x < 4; ++x)
+            {
+                int pixelIndex = y * 4 + x;
+                ExpectedColor color = dxt3Palette[x];
+                AppendPixel(expectedDxt3, color.R, color.G, color.B,
+                            pixelIndex % 2 == 0 ? 170 : 85);
+            }
+        }
+        problem = expectConverted("convert dxt3", "/game/assets/gfx/dxt3.dds", 4, 4, expectedDxt3);
         if (!problem.empty())
             return problem;
+
+        const unsigned char dxt5Alphas[8] = {255, 0, 218, 182, 145, 109, 72, 36};
+        std::vector<unsigned char> expectedDxt5;
+        for (int y = 0; y < 4; ++y)
+        {
+            for (int x = 0; x < 4; ++x)
+            {
+                int pixelIndex = y * 4 + x;
+                ExpectedColor color = dxt3Palette[x];
+                AppendPixel(expectedDxt5, color.R, color.G, color.B,
+                            dxt5Alphas[pixelIndex % 8]);
+            }
+        }
+        problem = expectConverted("convert dxt5", "/game/assets/gfx/dxt5.dds", 4, 4, expectedDxt5);
+        if (!problem.empty())
+            return problem;
+        problem = expectConverted("convert dx10 bc3", "/game/assets/gfx/dx10bc3.dds", 4, 4,
+                                  expectedDxt5);
+        if (!problem.empty())
+            return problem;
+
+        std::vector<unsigned char> expectedTga24;
+        AppendPixel(expectedTga24, 255, 0, 0, 255);
+        AppendPixel(expectedTga24, 0, 255, 0, 255);
+        AppendPixel(expectedTga24, 0, 0, 255, 255);
+        AppendPixel(expectedTga24, 255, 255, 255, 255);
+        problem = expectConverted("convert tga 24", "/game/assets/gfx/tga24.tga", 2, 2,
+                                  expectedTga24);
+        if (!problem.empty())
+            return problem;
+
+        std::vector<unsigned char> expectedTga32;
+        AppendPixel(expectedTga32, 255, 0, 0, 128);
+        AppendPixel(expectedTga32, 0, 255, 0, 255);
+        AppendPixel(expectedTga32, 0, 0, 255, 64);
+        AppendPixel(expectedTga32, 0, 255, 255, 0);
+        problem = expectConverted("convert tga 32", "/game/assets/gfx/tga32.tga", 2, 2,
+                                  expectedTga32);
+        if (!problem.empty())
+            return problem;
+
+        std::vector<unsigned char> expectedTgaRle;
+        AppendPixel(expectedTgaRle, 255, 0, 0, 255);
+        AppendPixel(expectedTgaRle, 0, 255, 0, 255);
+        AppendPixel(expectedTgaRle, 0, 0, 255, 255);
+        AppendPixel(expectedTgaRle, 0, 0, 255, 255);
+        problem = expectConverted("convert tga rle", "/game/assets/gfx/tgarle.tga", 2, 2,
+                                  expectedTgaRle);
+        if (!problem.empty())
+            return problem;
+
+        problem = expectConverted("convert bmp 24", "/game/assets/gfx/bmp24.bmp", 2, 2,
+                                  expectedTga24);
+        if (!problem.empty())
+            return problem;
+
+        std::vector<unsigned char> expectedBmp32;
+        AppendPixel(expectedBmp32, 255, 0, 0, 128);
+        AppendPixel(expectedBmp32, 0, 255, 0, 255);
+        AppendPixel(expectedBmp32, 0, 0, 255, 64);
+        AppendPixel(expectedBmp32, 255, 255, 0, 0);
+        problem = expectConverted("convert bmp 32", "/game/assets/gfx/bmp32.bmp", 2, 2,
+                                  expectedBmp32);
+        if (!problem.empty())
+            return problem;
+
+        // Cache reuse: a second request serves the cached PNG without rewriting the file.
+        HttpTestResponse cacheFirst;
+        problem = fetch("convert cache first", "GET", "/game/assets/gfx/a8r8g8b8.dds", 200,
+                        cacheFirst);
+        if (!problem.empty())
+            return problem;
+        std::wstring cachedPath;
+        {
+            WIN32_FIND_DATAW cacheData{};
+            HANDLE search = FindFirstFileW((cacheRootW + L"\\*.png").c_str(), &cacheData);
+            if (search != INVALID_HANDLE_VALUE)
+            {
+                do
+                {
+                    unsigned long long size =
+                        (static_cast<unsigned long long>(cacheData.nFileSizeHigh) << 32) |
+                        cacheData.nFileSizeLow;
+                    if (size != cacheFirst.body.size())
+                        continue;
+                    std::wstring candidate = cacheRootW + L"\\" + cacheData.cFileName;
+                    std::vector<unsigned char> bytes;
+                    if (ReadTestFileBytes(candidate, bytes) &&
+                        bytes.size() == cacheFirst.body.size() &&
+                        std::memcmp(bytes.data(), cacheFirst.body.data(),
+                                    bytes.size()) == 0)
+                    {
+                        cachedPath = candidate;
+                        break;
+                    }
+                } while (FindNextFileW(search, &cacheData));
+                FindClose(search);
+            }
+        }
+        if (cachedPath.empty())
+            return "converted PNG was not found in the cache directory";
+        WIN32_FILE_ATTRIBUTE_DATA cacheBefore{};
+        if (!GetFileAttributesExW(cachedPath.c_str(), GetFileExInfoStandard, &cacheBefore))
+            return "could not stat the cached PNG";
+        Sleep(40);
+        HttpTestResponse cacheSecond;
+        problem = fetch("convert cache second", "GET", "/game/assets/gfx/a8r8g8b8.dds", 200,
+                        cacheSecond);
+        if (!problem.empty())
+            return problem;
+        if (cacheSecond.body != cacheFirst.body)
+            return "cached conversion response differs on repeat";
+        WIN32_FILE_ATTRIBUTE_DATA cacheAfter{};
+        if (!GetFileAttributesExW(cachedPath.c_str(), GetFileExInfoStandard, &cacheAfter))
+            return "could not restat the cached PNG";
+        if (CompareFileTime(&cacheBefore.ftLastWriteTime, &cacheAfter.ftLastWriteTime) != 0)
+            return "cache hit rewrote the cached PNG";
+
+        // Converted responses keep ETag/Cache-Control/nosniff and support 304 and HEAD.
+        HttpTestResponse dxt1Response;
+        problem = fetch("convert dxt1 headers", "GET", "/game/assets/gfx/dxt1.dds", 200,
+                        dxt1Response);
+        if (!problem.empty())
+            return problem;
+        std::string dxt1Etag = HttpHeaderValue(dxt1Response, "ETag");
+        if (dxt1Etag.empty())
+            return "converted dxt1: no ETag header";
+        HttpTestResponse dxt1Cached;
+        problem = fetch("convert dxt1 304", "GET", "/game/assets/gfx/dxt1.dds", 304, dxt1Cached,
+                        "If-None-Match: " + dxt1Etag + "\r\n");
+        if (!problem.empty())
+            return problem;
+        if (!dxt1Cached.body.empty())
+            return "converted dxt1 304 wrote a body";
+        problem = expectHeader(dxt1Cached, "convert dxt1 304", "ETag", dxt1Etag);
+        if (!problem.empty())
+            return problem;
+        problem = expectHeader(dxt1Cached, "convert dxt1 304", "Cache-Control",
+                               "private, max-age=3600");
+        if (!problem.empty())
+            return problem;
+        problem = expectHeader(dxt1Cached, "convert dxt1 304", "X-Content-Type-Options",
+                               "nosniff");
+        if (!problem.empty())
+            return problem;
+        HttpTestResponse dxt1Head;
+        problem = fetch("convert dxt1 HEAD", "HEAD", "/game/assets/gfx/dxt1.dds", 200, dxt1Head);
+        if (!problem.empty())
+            return problem;
+        if (!dxt1Head.body.empty())
+            return "converted dxt1 HEAD wrote a body";
+        problem = expectHeader(dxt1Head, "convert dxt1 HEAD", "Content-Type", "image/png");
+        if (!problem.empty())
+            return problem;
+        problem = expectHeader(dxt1Head, "convert dxt1 HEAD", "ETag", dxt1Etag);
+        if (!problem.empty())
+            return problem;
+        problem = expectHeader(dxt1Head, "convert dxt1 HEAD", "Content-Length",
+                               std::to_string(dxt1Response.body.size()));
+        if (!problem.empty())
+            return problem;
+
+        auto expectSolidConverted = [&](const char* label, const char* path, unsigned char r,
+                                        unsigned char g, unsigned char b, unsigned char a,
+                                        std::string* outEtag) -> std::string {
+            HttpTestResponse response;
+            std::string p = fetch(label, "GET", path, 200, response);
+            if (!p.empty())
+                return p;
+            TestDecodedPng decoded = DecodePngBody(response.body);
+            if (!decoded.ok)
+                return std::string(label) + ": PNG decode failed: " + decoded.error;
+            if (decoded.width != 1 || decoded.height != 1)
+                return std::string(label) + ": expected a 1x1 image";
+            std::vector<unsigned char> expected;
+            AppendPixel(expected, r, g, b, a);
+            if (decoded.rgba != expected)
+                return std::string(label) + ": pixel mismatch";
+            if (outEtag != nullptr)
+                *outEtag = HttpHeaderValue(response, "ETag");
+            return std::string();
+        };
+
+        // Source change invalidates the cache key and the converted ETag.
+        std::string cacheRedEtag;
+        problem = expectSolidConverted("cache source red", "/game/assets/gfx/cache.dds", 255, 0, 0,
+                                       255, &cacheRedEtag);
+        if (!problem.empty())
+            return problem;
+        Sleep(30);
+        std::vector<unsigned char> cacheBlue = BuildSolidDds(0, 0, 255, 255);
+        if (!WriteTestFile(gameRootW + L"\\gfx\\cache.dds",
+                           reinterpret_cast<const char*>(cacheBlue.data()), cacheBlue.size()))
+            return "could not rewrite the cache.dds fixture";
+        std::string cacheBlueEtag;
+        problem = expectSolidConverted("cache source blue", "/game/assets/gfx/cache.dds", 0, 0,
+                                       255, 255, &cacheBlueEtag);
+        if (!problem.empty())
+            return problem;
+        if (cacheRedEtag.empty() || cacheBlueEtag == cacheRedEtag)
+            return "source change kept the converted ETag";
+
+        // Overlay owner change selects another source and a different converted ETag.
+        std::string ownerRedEtag;
+        problem = expectSolidConverted("owner early red", "/game/assets/gfx/owner.dds", 255, 0, 0,
+                                       255, &ownerRedEtag);
+        if (!problem.empty())
+            return problem;
+        const std::wstring ownerModPath = assetModOneRootW + L"\\gfx\\owner.dds";
+        const std::wstring ownerParked = ownerModPath + L".parked";
+        if (!MoveFileExW(ownerModPath.c_str(), ownerParked.c_str(), 0))
+            return "could not park the mod owner.dds fixture";
+        std::string ownerBlueEtag;
+        problem = expectSolidConverted("owner game blue", "/game/assets/gfx/owner.dds", 0, 0,
+                                       255, 255, &ownerBlueEtag);
+        BOOL ownerRestored = MoveFileExW(ownerParked.c_str(), ownerModPath.c_str(), 0);
+        if (!problem.empty())
+            return problem;
+        if (!ownerRestored)
+            return "could not restore the mod owner.dds fixture";
+        if (ownerRedEtag.empty() || ownerBlueEtag == ownerRedEtag)
+            return "overlay owner change kept the converted ETag";
+
+        // Corrupt images and decoded-size caps are 404 with one deduplicated log line per source.
+        problem = expectMissing("corrupt dds", "/game/assets/gfx/bad.dds");
+        if (!problem.empty())
+            return problem;
+        problem = expectMissing("corrupt dds repeat", "/game/assets/gfx/bad.dds");
+        if (!problem.empty())
+            return problem;
+        problem = expectMissing("corrupt tga", "/game/assets/gfx/bad.tga");
+        if (!problem.empty())
+            return problem;
+        problem = expectMissing("corrupt bmp", "/game/assets/gfx/bad.bmp");
+        if (!problem.empty())
+            return problem;
+        problem = expectMissing("decoded pixel cap", "/game/assets/gfx/hugepixels.dds");
+        if (!problem.empty())
+            return problem;
+        problem = expectMissing("decoded side cap", "/game/assets/gfx/hugeside.dds");
+        if (!problem.empty())
+            return problem;
+        int badDdsLines = CountLogLinesContaining("asset 'gfx/bad.dds' could not be converted to PNG");
+        if (badDdsLines != 1)
+            return "corrupt dds logged " + std::to_string(badDdsLines) + " line(s), expected one";
+        int badTgaLines = CountLogLinesContaining("asset 'gfx/bad.tga' could not be converted to PNG");
+        if (badTgaLines != 1)
+            return "corrupt tga logged " + std::to_string(badTgaLines) + " line(s), expected one";
+        int badBmpLines = CountLogLinesContaining("asset 'gfx/bad.bmp' could not be converted to PNG");
+        if (badBmpLines != 1)
+            return "corrupt bmp logged " + std::to_string(badBmpLines) + " line(s), expected one";
+        int hugeLines = CountLogLinesContaining("asset 'gfx/hugepixels.dds' could not be converted to PNG");
+        if (hugeLines != 1)
+            return "huge dds logged " + std::to_string(hugeLines) + " line(s), expected one";
+
 
         // Path safety and confinement: traversal, encoded separators, drives, reserved names
         // and reparse points are 404; user directories and unloaded mods are never served.
@@ -1635,12 +2455,16 @@ namespace
         struct FixtureCleanup
         {
             std::vector<std::wstring> junctions;
+            std::vector<std::wstring> files;
             std::vector<std::wstring> trees;
             ~FixtureCleanup()
             {
                 for (const std::wstring& path : junctions)
                     if (!path.empty())
                         RemoveDirectoryW(path.c_str());
+                for (const std::wstring& path : files)
+                    if (!path.empty())
+                        DeleteFileW(path.c_str());
                 for (const std::wstring& path : trees)
                 {
                     if (path.empty() ||
@@ -1780,9 +2604,6 @@ namespace
                     {L"gfx\\overlay.png", "game-overlay\n"},
                     {L"gfx\\precedence.png", "game-precedence\n"},
                     {L"gfx\\interface\\nested.gif", "game-nested-gif\n"},
-                    {L"gfx\\game.dds", "game-dds\n"},
-                    {L"gfx\\game.tga", "game-tga\n"},
-                    {L"gfx\\game.bmp", "game-bmp\n"},
                     {L"gfx\\notallowed.txt", "game-notallowed\n"},
                     {L"gfx\\noext", "game-noext\n"},
                     {L"gfx\\fonts\\gamefont.ttf", "game-gfx-ttf\n"},
@@ -1816,6 +2637,62 @@ namespace
                         return Fail("could not create the synthetic game asset fixture %ls",
                                     item.Relative);
                 }
+                auto writeGameBinary = [&](const wchar_t* relative,
+                                           const std::vector<unsigned char>& bytes) -> bool {
+                    return WriteTestFile(gameRootW + L"\\" + relative,
+                                         reinterpret_cast<const char*>(bytes.data()),
+                                         bytes.size());
+                };
+                std::vector<unsigned char> a8Pixels = {
+                    0, 0, 255, 255,     // red
+                    0, 255, 0, 255,     // green
+                    255, 0, 0, 255,     // blue
+                    0, 255, 255, 128,   // yellow, alpha 128
+                };
+                std::vector<unsigned char> a8Dds = BuildDdsFile(2, 2, 0, a8Pixels, 32,
+                    0x00FF0000u, 0x0000FF00u, 0x000000FFu, 0xFF000000u);
+                std::vector<unsigned char> dxt1Dds = BuildDxt1File();
+                std::vector<unsigned char> dxt3Dds = BuildDxt3File();
+                std::vector<unsigned char> dxt5Dds =
+                    BuildDdsFile(4, 4, 0x35545844u, BuildDxt5Block());
+                std::vector<unsigned char> dx10Dds =
+                    BuildDdsFile(4, 4, 0x30315844u, BuildDxt5Block(), 0, 0, 0, 0, 0, true, 77);
+                std::vector<unsigned char> tga24 = BuildTga24File();
+                std::vector<unsigned char> tga32 = BuildTga32File();
+                std::vector<unsigned char> tgaRle = BuildTgaRleFile();
+                std::vector<unsigned char> bmp24 = BuildBmp24File();
+                std::vector<unsigned char> bmp32 = BuildBmp32File();
+                std::vector<unsigned char> hugePixels = BuildDdsFile(8192, 8192, 0x31545844u, {});
+                std::vector<unsigned char> hugeSide = BuildDdsFile(8193, 1, 0x31545844u, {});
+                std::vector<unsigned char> cacheRed = BuildSolidDds(255, 0, 0, 255);
+                std::vector<unsigned char> ownerBlue = BuildSolidDds(0, 0, 255, 255);
+                std::vector<unsigned char> ownerRed = BuildSolidDds(255, 0, 0, 255);
+                if (!writeGameBinary(L"gfx\\a8r8g8b8.dds", a8Dds) ||
+                    !writeGameBinary(L"gfx\\dxt1.dds", dxt1Dds) ||
+                    !writeGameBinary(L"gfx\\dxt3.dds", dxt3Dds) ||
+                    !writeGameBinary(L"gfx\\dxt5.dds", dxt5Dds) ||
+                    !writeGameBinary(L"gfx\\dx10bc3.dds", dx10Dds) ||
+                    !writeGameBinary(L"gfx\\tga24.tga", tga24) ||
+                    !writeGameBinary(L"gfx\\tga32.tga", tga32) ||
+                    !writeGameBinary(L"gfx\\tgarle.tga", tgaRle) ||
+                    !writeGameBinary(L"gfx\\bmp24.bmp", bmp24) ||
+                    !writeGameBinary(L"gfx\\bmp32.bmp", bmp32) ||
+                    !writeGameBinary(L"gfx\\hugepixels.dds", hugePixels) ||
+                    !writeGameBinary(L"gfx\\hugeside.dds", hugeSide) ||
+                    !writeGameBinary(L"gfx\\cache.dds", cacheRed) ||
+                    !writeGameBinary(L"gfx\\owner.dds", ownerBlue) ||
+                    !WriteTestText(gameRootW + L"\\gfx\\bad.dds", "not-a-dds\n") ||
+                    !WriteTestText(gameRootW + L"\\gfx\\bad.tga", "not-a-tga\n") ||
+                    !WriteTestText(gameRootW + L"\\gfx\\bad.bmp", "not-a-bmp\n"))
+                    return Fail("could not create the synthetic image conversion fixtures");
+                if (!assetModOneRootW.empty())
+                {
+                    const std::wstring modOwner = assetModOneRootW + L"\\gfx\\owner.dds";
+                    if (!WriteTestFile(modOwner, reinterpret_cast<const char*>(ownerRed.data()),
+                                       ownerRed.size()))
+                        return Fail("could not create the mod image overlay fixture");
+                    fixtureCleanup.files.push_back(modOwner);
+                }
                 if (!WriteTestFile(gameRootW + L"\\sound\\empty.wav", "", 0) ||
                     !CreateSizedTestFile(gameRootW + L"\\gfx\\oversize.png",
                                          32ULL * 1024 * 1024 + 1) ||
@@ -1837,6 +2714,7 @@ namespace
                     return Fail("could not create the asset reparse-point outside files");
                 fixtureCleanup.trees.push_back(gameRootW);
                 fixtureCleanup.trees.push_back(assetOutsideW);
+                fixtureCleanup.trees.push_back(saveRootW + L"\\ck2net");
                 modAssetJunctionW = assetModOneRootW + L"\\gfx\\linked";
                 gameAssetJunctionW = gameRootW + L"\\gfx\\linkedgame";
                 const std::wstring assetJunctionOne =
@@ -2051,8 +2929,12 @@ namespace
 
         // Asset route: GET/HEAD /game/assets/<root>/... serves active mods over the game install.
         {
-            std::string assetProblem = RunAssetChecks(port, assetModOneRootW, assetModTwoRootW,
-                                                      assetOutsideW);
+            HttpPump assetPump;
+            assetPump.Start();
+            std::string assetProblem = RunAssetChecks(
+                port, gameRootW, assetModOneRootW, assetModTwoRootW, assetOutsideW,
+                saveRootW + L"\\ck2net\\ui-cache");
+            assetPump.Stop();
             if (!assetProblem.empty()) return Fail("%s", assetProblem.c_str());
             Say("[test-host] http asset checks passed\n");
         }
@@ -6681,6 +7563,9 @@ namespace
         }
         if (!saveRootW.empty())
         {
+            const std::wstring removeCache =
+                L"cmd.exe /c rmdir /s /q \"" + saveRootW + L"\\ck2net\"";
+            _wsystem(removeCache.c_str());
             DeleteFileW((saveRootW + L"\\localisation\\useronly.txt").c_str());
             RemoveDirectoryW((saveRootW + L"\\localisation").c_str());
         }

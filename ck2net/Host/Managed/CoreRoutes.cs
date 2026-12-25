@@ -41,9 +41,9 @@ namespace Ck2Net.Host
             api.MapPostAsync("/game/console", GameConsoleEndpoint.HandleAsync);
             api.MapGet("/ui/{mod}", UiStaticEndpoint.Handle);
             api.MapGet("/ui/{mod}/{path...}", UiStaticEndpoint.Handle);
-            api.MapGet("/game/assets", GameAssetsEndpoint.Handle);
-            api.MapGet("/game/assets/{root}", GameAssetsEndpoint.Handle);
-            api.MapGet("/game/assets/{root}/{path...}", GameAssetsEndpoint.Handle);
+            api.MapGetAsync("/game/assets", GameAssetsEndpoint.HandleAsync);
+            api.MapGetAsync("/game/assets/{root}", GameAssetsEndpoint.HandleAsync);
+            api.MapGetAsync("/game/assets/{root}/{path...}", GameAssetsEndpoint.HandleAsync);
         }
     }
 }

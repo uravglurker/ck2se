@@ -53,6 +53,8 @@ if(CK2SE_NETHOST_DIR)
     "${CK2SE_NETHOST_DIR}/nethost.lib"
     ws2_32
     iphlpapi
+    windowscodecs
+    ole32
   )
   add_custom_command(TARGET test-host POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different

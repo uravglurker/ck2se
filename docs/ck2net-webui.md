@@ -255,7 +255,7 @@ Image conversion (project: `gfx`):
 | `.tga`, `.bmp` | Decode 24/32-bit and RLE TGA, uncompressed BMP; serve as `image/png`. |
 | `.png`, `.jpg`, `.jpeg`, `.webp`, `.gif` | Serve unchanged with the matching content type. |
 
-- Conversion runs on demand off the game thread, keyed by source path, size, mtime and format.
+- Conversion runs on demand off the game thread, keyed by source owner, path, size, mtime and format.
   Repeated requests hit a disk/memory cache (128 MiB LRU limit). Limits: 2 concurrent conversions,
   maximum source 32 MiB, maximum decoded image 8192 x 8192 pixels and 64 megapixels. Oversize source
   files (the per-root caps below) are 404 with one deduplicated log line per source; corrupt images

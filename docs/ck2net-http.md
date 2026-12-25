@@ -761,7 +761,7 @@ extensions, content types and overlay order are the contract in [ck2net-webui.md
 
 | Root | Base folders (per active mod, then game install) | Served types |
 | --- | --- | --- |
-| `gfx` | `gfx\` | `.png`, `.jpg`, `.jpeg`, `.webp`, `.gif` pass through; `.dds`, `.tga`, `.bmp` are refused with `404` until conversion lands in M5 |
+| `gfx` | `gfx\` | `.png`, `.jpg`, `.jpeg`, `.webp`, `.gif` pass through; `.dds`, `.tga`, `.bmp` convert to `image/png` (see below) |
 | `sound` | `sound\` | `.wav`, `.ogg`, `.mp3` with single-range serving |
 | `music` | `music\` | `.ogg`, `.mp3`, `.wav` with single-range serving |
 | `fonts` | `fonts\` then `gfx\fonts\` | `.ttf`, `.otf`, `.woff`, `.woff2` (mods first; game install after) |
@@ -784,6 +784,16 @@ deduplicated log line per source. Audio roots advertise `Accept-Ranges: bytes`; 
 multi-range or unsatisfiable ranges answer `416` JSON with `Content-Range: bytes */<size>`. `HEAD` answers the same
 headers and `Content-Length` without reading or allocating the body. Other methods answer `405`; no write route
 exists.
+
+`gfx` DDS/TGA/BMP conversion runs on demand off the game thread and decodes DDS with uncompressed masked/ARGB
+formats plus DXT1/DXT3/DXT5 (legacy fourCC and DX10 BC1/BC2/BC3), 24/32-bit and RLE TGA (bottom/top/right origin)
+and uncompressed 8/16/24/32-bit BMP to RGBA PNG; decoded images are capped at 8192 pixels per side and 64
+megapixels. Converted responses use `image/png` and an `ETag` that includes the `png-v1` format; a matching
+`If-None-Match` answers `304` without converting. Corrupt or undecodable images answer `404` with one deduplicated
+log line per source. The PNG cache lives at `<active user dir>\ck2net\ui-cache\`, keyed by owner, root/path, source
+size, source mtime and format, with a 128 MiB LRU limit; a request converts under a two-conversion concurrency limit
+and stores the result after serving it; if the active user directory does not resolve conversion answers `503`
+JSON (non-converted assets are unaffected).
 
 ## GET /ui/&lt;mod&gt;/&lt;path&gt;
 
