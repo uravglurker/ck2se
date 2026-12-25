@@ -11,6 +11,9 @@ namespace Ck2Net.Api
         /// <summary>The HTTP route surface: handlers run on server threads and must not touch game objects.</summary>
         HttpApi HttpApi { get; }
 
+        /// <summary>The web UI surface for this mod: per-mod views, audio and client-area layout.</summary>
+        UiApi Ui { get; }
+
         /// <summary>Registers a trigger body: a predicate on the character scope - it runs wherever the engine reads it, so no side effects (use Effect).</summary>
         string Trigger(string name, Func<Character, bool> body);
         string Trigger(string name, Func<Character, int, bool> body);
@@ -94,6 +97,8 @@ namespace Ck2Net.Api
         public void Log(string line) => Ck2NetRuntime.WriteLog(line);
 
         public HttpApi HttpApi => _httpApi;
+
+        public UiApi Ui => UiRuntime.ForCurrentMod();
 
         public string Trigger(string name, Func<Character, bool> body) =>
             AddTrigger(name, body, Ck2NetRuntime.ValueKind.None);
