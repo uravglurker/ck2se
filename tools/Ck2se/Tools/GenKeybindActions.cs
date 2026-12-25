@@ -598,6 +598,8 @@ public static class GenKeybindActions
             "// declaration window path (window_path, else container for eu3dialogtype rows), or",
             "// \"multiple\". defaultChord is the most frequent bound chord; ties follow census order.",
             "// A divergent action keeps the per-declaration vanilla chord in each declaration row.",
+            "// Action ids are ASCII and unique case-insensitively; live element-name lookup is",
+            "// case-insensitive, so match ids with an ordinal-ignore-case comparison.",
             "",
             "#ifndef CK2KEYBIND_ACTION_TABLE_H",
             "#define CK2KEYBIND_ACTION_TABLE_H",
@@ -786,7 +788,7 @@ public static class GenKeybindActions
         }
 
         string gameDir = Path.GetFullPath(game);
-        if (game == null || !Directory.Exists(gameDir))
+        if (!Directory.Exists(gameDir))
         {
             throw new ToolException($"game folder '{game}' does not exist");
         }

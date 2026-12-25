@@ -88,8 +88,9 @@ window path (`window_path`, else `container` for `eu3dialogtype` rows) or
 `"multiple"`, the default chord is the most frequent bound chord with ties in
 census order, and divergent groups keep each declaration's own chord. Keyboard
 input is canonicalized to the keybind chord grammar (`ESCAPE`, `V`, `SHIFT+V`,
-`PAGE_UP`, `SHIFT+SLASH`, ...); malformed keys and case-colliding ids fail the
-generator. The same command's refresh mode rebuilds `bindings.csv` read-only
+`PAGE_UP`, `SHIFT+SLASH`, ...); malformed keys fail the generator, and
+case-colliding ids are refused because the live element-name lookup is
+case-insensitive. The same command's refresh mode rebuilds `bindings.csv` read-only
 from `<game>/interface/*.gui`:
 
 ```

@@ -90,6 +90,7 @@ internal static class GenKeybindActionsTests
             Check.Equal(101, table.GuiActionCount);
             Check.Equal(6, table.EngineActionCount);
             Check.Equal(224, table.DeclarationCount);
+            Check.Equal(230, table.GroupPathCount);
             Check.Equal(7, table.UnboundDeclarationCount);
             Check.Equal(6, table.DivergentActionCount);
 
@@ -110,6 +111,7 @@ internal static class GenKeybindActionsTests
             Check.Match(header, "kGuiActionCount = 101");
             Check.Match(header, "kEngineActionCount = 6");
             Check.Match(header, "kDeclarationCount = 224");
+            Check.Match(header, "kGroupPathCount = 230");
             Check.Match(header, "kDivergentActionCount = 6");
         });
 
