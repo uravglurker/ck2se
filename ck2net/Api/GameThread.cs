@@ -131,6 +131,36 @@ namespace Ck2Net.Api
             }
         }
 
+        /// <summary>Queues work for the next pump tick without running it inline on the game thread. Returns false when dispatch is not attached, shutting down or the queue is full.</summary>
+        internal static bool Post(Action work)
+        {
+            ArgumentNullException.ThrowIfNull(work);
+            if (Volatile.Read(ref _closed) || !Volatile.Read(ref _attached) || !Ck2NetRuntime.IsBound)
+                return false;
+            var pending = new Pending(() =>
+            {
+                work();
+                return null;
+            });
+            ulong id;
+            lock (Gate)
+            {
+                if (Volatile.Read(ref _closed))
+                    return false;
+                id = _nextId++;
+                if (_nextId == 0)
+                    _nextId = 1;
+                Items[id] = pending;
+            }
+            if (QueueToken(unchecked((nint)id)) == 0)
+            {
+                lock (Gate)
+                    Items.Remove(id);
+                return false;
+            }
+            return true;
+        }
+
         internal static async Task<T> Run<T>(Func<T> work, TimeSpan? timeout,
             CancellationToken cancellationToken)
         {

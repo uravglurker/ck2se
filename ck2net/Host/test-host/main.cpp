@@ -8218,6 +8218,7 @@ namespace
         void (__cdecl* fireKeyboard)(int, uint64_t, uint8_t) = nullptr;
         void (__cdecl* fireGeometry)(int, uint64_t, int32_t, int32_t, int32_t, int32_t,
                                      uint32_t) = nullptr;
+        void (__cdecl* setHoldLock)(uint8_t) = nullptr;
 
         bool Load(const std::wstring& path)
         {
@@ -8252,14 +8253,26 @@ namespace
             fireGeometry = UiExport<void (__cdecl*)(int, uint64_t, int32_t, int32_t, int32_t,
                                                     int32_t, uint32_t)>(module,
                 "ck2ui_standin_fire_geometry");
+            setHoldLock = UiExport<void (__cdecl*)(uint8_t)>(module,
+                "ck2ui_standin_set_hold_lock");
             return reset != nullptr && availability != nullptr && commandCount != nullptr &&
                    command != nullptr && viewCount != nullptr && findView != nullptr &&
                    viewDocument != nullptr && fireAvailability != nullptr &&
                    fireClientArea != nullptr && fireShown != nullptr && fireReady != nullptr &&
                    fireMessage != nullptr && fireClosed != nullptr && fireFailed != nullptr &&
-                   fireKeyboard != nullptr && fireGeometry != nullptr;
+                   fireKeyboard != nullptr && fireGeometry != nullptr &&
+                   setHoldLock != nullptr;
         }
     };
+
+    void DrainUiWork()
+    {
+        for (int pass = 0; pass < 32; ++pass)
+        {
+            if (TestHostDrainGameWork() == 0)
+                break;
+        }
+    }
 
     int FindUiEffectIndex(const char* name)
     {
@@ -8321,6 +8334,7 @@ namespace
     {
         if (argc < 3)
             return Fail("usage: test-host.exe --ui[-...] <mod folder>");
+        const bool busy = std::strcmp(mode, "busy") == 0;
         const bool good = std::strcmp(mode, "starting") == 0 ||
                           std::strcmp(mode, "available") == 0;
         const bool starting = std::strcmp(mode, "starting") == 0;
@@ -8379,7 +8393,37 @@ namespace
         g_testHostSaveDirectory = saveGamesUtf8;
         g_testHostActiveSaveDirectory = saveGamesUtf8;
 
-        const int port = FindFreeLoopbackPort();
+        struct UiSocketGuard
+        {
+            SOCKET handle = INVALID_SOCKET;
+            ~UiSocketGuard()
+            {
+                if (handle != INVALID_SOCKET) closesocket(handle);
+            }
+        } busyGuard;
+        int port = 0;
+        if (busy)
+        {
+            SOCKET handle = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+            if (handle == INVALID_SOCKET)
+                return Fail("could not create the busy UI listener socket");
+            sockaddr_in address{};
+            address.sin_family = AF_INET;
+            address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+            address.sin_port = 0;
+            sockaddr_in bound{};
+            int length = sizeof(bound);
+            if (bind(handle, reinterpret_cast<sockaddr*>(&address), sizeof(address)) != 0 ||
+                listen(handle, 1) != 0 ||
+                getsockname(handle, reinterpret_cast<sockaddr*>(&bound), &length) != 0)
+                return Fail("could not pre-bind the busy UI listener");
+            busyGuard.handle = handle;
+            port = ntohs(bound.sin_port);
+        }
+        else
+        {
+            port = FindFreeLoopbackPort();
+        }
         if (port <= 0)
             return Fail("could not reserve a loopback port for the UI fixture");
         wchar_t portText[16] = {};
@@ -8398,6 +8442,43 @@ namespace
                                    : kCk2UiAvailability_Available,
                           1920, 1080);
         }
+        auto uiFireAvailability = [&](uint32_t availability, const char* lastError) {
+            control.fireAvailability(availability, lastError);
+            DrainUiWork();
+        };
+        auto uiFireClientArea = [&](int32_t width, int32_t height) {
+            control.fireClientArea(width, height);
+            DrainUiWork();
+        };
+        auto uiFireShown = [&](int index, uint64_t document) {
+            control.fireShown(index, document);
+            DrainUiWork();
+        };
+        auto uiFireReady = [&](int index, uint64_t document) {
+            control.fireReady(index, document);
+            DrainUiWork();
+        };
+        auto uiFireMessage = [&](int index, uint64_t document, const char* type, const char* json) {
+            control.fireMessage(index, document, type, json);
+            DrainUiWork();
+        };
+        auto uiFireClosed = [&](int index, uint64_t document, uint32_t reason) {
+            control.fireClosed(index, document, reason);
+            DrainUiWork();
+        };
+        auto uiFireFailed = [&](int index, uint64_t document, const char* error) {
+            control.fireFailed(index, document, error);
+            DrainUiWork();
+        };
+        auto uiFireKeyboard = [&](int index, uint64_t document, uint8_t captured) {
+            control.fireKeyboard(index, document, captured);
+            DrainUiWork();
+        };
+        auto uiFireGeometry = [&](int index, uint64_t document, int32_t x, int32_t y,
+                                  int32_t width, int32_t height, uint32_t source) {
+            control.fireGeometry(index, document, x, y, width, height, source);
+            DrainUiWork();
+        };
 
         auto* table = static_cast<Table*>(std::calloc(1, static_cast<size_t>(runtime.tableSize)));
         if (table == nullptr)
@@ -8415,23 +8496,6 @@ namespace
 
         if (good)
         {
-            bool ready = false;
-            const DWORD start = GetTickCount();
-            while (GetTickCount() - start < 15000)
-            {
-                if (LogHasLineContaining("HTTP API failed to start"))
-                    return Fail("the UI fixture HTTP listener failed to start");
-                HttpTestResponse ping;
-                if (HttpCallTo("127.0.0.1", port, "GET", "/game/ping", "", ping, 300) &&
-                    ping.status == 200)
-                {
-                    ready = true;
-                    break;
-                }
-                Sleep(50);
-            }
-            if (!ready)
-                return Fail("the UI fixture HTTP listener did not answer on 127.0.0.1:%d", port);
             if (!LogHasLineContaining("CK2UI bridge attached"))
                 return Fail("the good CK2UI stand-in did not attach");
             if (!UiHasCommand(control, "setorigin:" + origin))
@@ -8440,6 +8504,20 @@ namespace
                                                      : kCk2UiAvailability_Available))
                 return Fail("the UI stand-in availability changed unexpectedly");
         }
+        else if (busy)
+        {
+            if (!LogHasLineContaining("HTTP API failed to start on 127.0.0.1:" +
+                                      std::to_string(port)))
+                return Fail("the busy listener did not log its failed start");
+            if (!LogHasLineContaining(
+                    "the HTTP listener is not available; the web UI is unavailable"))
+                return Fail("a failed listener did not mark the web UI unavailable");
+            if (LogHasLineContaining("CK2UI bridge attached"))
+                return Fail("the UI bridge attached with an unbound listener origin");
+            if (CountLogLinesContaining("ck2net: ui:") != 1)
+                return Fail("busy-listener fallback wrote %d ui log line(s), expected one",
+                            CountLogLinesContaining("ck2net: ui:"));
+        }
         else
         {
             if (LogHasLineContaining("CK2UI bridge attached"))
@@ -8447,15 +8525,28 @@ namespace
             if (CountLogLinesContaining("ck2net: ui:") != 1)
                 return Fail("plugin fallback wrote %d ui log line(s), expected one",
                             CountLogLinesContaining("ck2net: ui:"));
-            if (std::strcmp(mode, "missing") == 0 &&
-                !LogHasLineContaining("not found in the host plugin directory"))
-                return Fail("missing plugin did not log the missing DLL line");
-            if (std::strcmp(mode, "bad-export") == 0 &&
-                !LogHasLineContaining("missing export Ck2ui_AbiVersion"))
-                return Fail("bad export did not log the missing export line");
-            if (std::strcmp(mode, "bad-version") == 0 &&
-                !LogHasLineContaining("speaks ABI 2"))
-                return Fail("bad version did not log the version mismatch line");
+            const char* expectedError = "";
+            if (std::strcmp(mode, "missing") == 0)
+                expectedError = "not found in the host plugin directory";
+            else if (std::strcmp(mode, "bad-export") == 0)
+                expectedError = "missing export Ck2ui_AbiVersion";
+            else if (std::strcmp(mode, "bad-version") == 0)
+                expectedError = "speaks ABI 2";
+            else if (std::strcmp(mode, "bad-table") == 0)
+                expectedError = "table size 208";
+            else if (std::strcmp(mode, "null-entry") == 0)
+                expectedError = "ABI table has null entries";
+            else if (std::strcmp(mode, "null-table") == 0)
+                expectedError = "returned no ABI table";
+            else if (std::strcmp(mode, "refuse-origin") == 0)
+                expectedError = "refused the host origin";
+            else if (std::strcmp(mode, "refuse-callbacks") == 0)
+                expectedError = "refused the host callbacks";
+            else if (std::strcmp(mode, "missing-getapi") == 0)
+                expectedError = "missing export Ck2ui_GetApi";
+            if (expectedError[0] == '\0' || !LogHasLineContaining(expectedError))
+                return Fail("mode %s did not log the expected fallback reason '%s'", mode,
+                            expectedError);
         }
 
         std::wstring modPath = argv[2];
@@ -8472,16 +8563,30 @@ namespace
                                   std::string(good ? (starting ? "Starting" : "Available")
                                                    : "Unavailable")))
             return Fail("the UI fixture did not log its configured availability");
-        if (!LogHasLineContaining("origin=" + origin + " base=" + origin + "/ui/uitest/"))
+        if (busy)
+        {
+            if (!LogHasLineContaining("origin= base=/ui/uitest/"))
+                return Fail("a failed listener still reported an origin");
+        }
+        else if (!LogHasLineContaining("origin=" + origin + " base=" + origin + "/ui/uitest/"))
+        {
             return Fail("UiApi.Origin or BaseUrl did not match the live listener origin %s",
                         origin.c_str());
+        }
 
         if (!good)
         {
             if (!LogHasLineContaining("client=0x0 phase=Unknown"))
                 return Fail("the unavailable fallback did not report an empty client area");
-            if (!LogHasLineContaining("error=CK2UI.dll"))
+            if (busy)
+            {
+                if (!LogHasLineContaining("error=the HTTP listener is not available"))
+                    return Fail("busy-listener fallback did not name the listener failure");
+            }
+            else if (!LogHasLineContaining("error=CK2UI.dll"))
+            {
                 return Fail("the unavailable fallback LastError does not name the plugin failure");
+            }
             if (!InvokeUiEffect("ui_try_show"))
                 return Fail("the UI fixture has no ui_try_show effect");
             if (!LogHasLineContaining("uitest: tryshow False state Registered"))
@@ -8491,8 +8596,16 @@ namespace
                 return Fail("Ck2NetHost_Shutdown answered %d", stopResult);
             runtime.close(runtime.context);
             FreeLibrary(runtime.hostfxrModule);
-            Say("[test-host] UI FALLBACK CHECKS PASSED\n");
+            Say(busy ? "[test-host] UI BUSY CHECKS PASSED\n"
+                     : "[test-host] UI FALLBACK CHECKS PASSED\n");
             return 0;
+        }
+
+        {
+            HttpTestResponse ping;
+            if (!HttpCallTo("127.0.0.1", port, "GET", "/game/ping", "", ping, 2000) ||
+                ping.status != 200)
+                return Fail("the UI fixture HTTP listener did not answer on 127.0.0.1:%d", port);
         }
 
         if (!LogHasLineContaining("client=1920x1080 phase=InGame"))
@@ -8519,7 +8632,9 @@ namespace
                     "anchored=1400,800,300,200 plain=800,420,320,240"))
                 return Fail("persisted geometry did not load/clamp or anchored views did not bypass it");
 
-            control.fireAvailability(kCk2UiAvailability_Available, "");
+            control.setHoldLock(1);
+            uiFireAvailability(kCk2UiAvailability_Available, "");
+            control.setHoldLock(0);
             if (!LogHasLineContaining("uitest: availability Available"))
                 return Fail("AvailabilityChanged did not fire when CK2UI became Available");
             if (control.viewCount() != 5)
@@ -8584,43 +8699,45 @@ namespace
                 return Fail("the first document generation is %llu, expected 1",
                             static_cast<unsigned long long>(control.viewDocument(mainIndex)));
 
-            control.fireReady(mainIndex, 9);
+            uiFireReady(mainIndex, 9);
             if (CountLogLinesContaining("uitest: ready main") != 0)
                 return Fail("a Ready callback with a stale document generation was delivered");
-            control.fireShown(mainIndex, 1);
+            uiFireShown(mainIndex, 1);
             if (!InvokeUiEffect("ui_state"))
                 return Fail("the UI fixture has no ui_state effect");
             if (!LogHasLineContaining("uitest: state Shown ready=False visible=True error="))
                 return Fail("viewShown with the current document did not move the view to Shown");
-            control.fireReady(mainIndex, 1);
+            control.setHoldLock(1);
+            uiFireReady(mainIndex, 1);
+            control.setHoldLock(0);
             if (CountLogLinesContaining("uitest: ready main") != 1)
                 return Fail("Ready did not fire once for the current document");
             if (!UiHasCommand(control, "send:uitest/main:ready:{\"id\":\"main\"}"))
                 return Fail("the Ready callback Send did not reach CK2UI");
-            control.fireReady(mainIndex, 1);
+            uiFireReady(mainIndex, 1);
             if (CountLogLinesContaining("uitest: ready main") != 1)
                 return Fail("Ready fired more than once for the same document");
 
-            control.fireMessage(mainIndex, 9, "stale", "null");
+            uiFireMessage(mainIndex, 9, "stale", "null");
             if (CountLogLinesContaining("uitest: message stale") != 0)
                 return Fail("a Message with a stale document generation was delivered");
-            control.fireMessage(mainIndex, 1, "hello", "{\"a\":1}");
+            uiFireMessage(mainIndex, 1, "hello", "{\"a\":1}");
             if (!LogHasLineContaining("uitest: message hello {\"a\":1}"))
                 return Fail("the Message callback did not receive type and JSON");
-            control.fireMessage(mainIndex, 1, "throw", "null");
+            uiFireMessage(mainIndex, 1, "throw", "null");
             if (!LogHasLineContaining("Message callback threw"))
                 return Fail("a throwing Message callback did not log its failure");
-            control.fireMessage(mainIndex, 1, "after", "null");
+            uiFireMessage(mainIndex, 1, "after", "null");
             if (!LogHasLineContaining("uitest: message after null"))
                 return Fail("a callback exception broke later Message delivery");
 
-            control.fireKeyboard(mainIndex, 1, 1);
-            control.fireKeyboard(mainIndex, 1, 0);
+            uiFireKeyboard(mainIndex, 1, 1);
+            uiFireKeyboard(mainIndex, 1, 0);
             if (!LogHasLineContaining("uitest: keyboard main 1") ||
                 !LogHasLineContaining("uitest: keyboard main 0"))
                 return Fail("KeyboardChanged notifications were not delivered");
 
-            control.fireGeometry(offIndex, 0, 150, 160, 220, 140,
+            uiFireGeometry(offIndex, 0, 150, 160, 220, 140,
                                  kCk2UiGeometrySource_Explicit);
             if (!LogHasLineContaining("rects main="))
                 return Fail("missing report line");
@@ -8631,7 +8748,7 @@ namespace
             if (geometryText.find("\"off\":{\"x\":150,\"y\":160,\"width\":220,\"height\":140}") ==
                 std::string::npos)
                 return Fail("explicit geometry was not persisted: %s", geometryText.c_str());
-            control.fireGeometry(offIndex, 0, 160, 170, 220, 140,
+            uiFireGeometry(offIndex, 0, 160, 170, 220, 140,
                                  kCk2UiGeometrySource_Clamp);
             geometryBytes.clear();
             if (!ReadTestFileBytes(geometryPathW, geometryBytes))
@@ -8641,14 +8758,14 @@ namespace
                 std::string::npos)
                 return Fail("a clamp geometry result overwrote the persisted rect");
 
-            control.fireGeometry(anchoredIndex, 0, 100, 200, 300, 200,
+            uiFireGeometry(anchoredIndex, 0, 100, 200, 300, 200,
                                  kCk2UiGeometrySource_Bounceoff);
-            control.fireClientArea(1280, 720);
+            uiFireClientArea(1280, 720);
             if (!LogHasLineContaining("uitest: area 1280x720 anchored=760,440,300,200"))
                 return Fail("a bounceoff geometry result changed the anchor margins");
-            control.fireGeometry(anchoredIndex, 0, 50, 60, 300, 200,
+            uiFireGeometry(anchoredIndex, 0, 50, 60, 300, 200,
                                  kCk2UiGeometrySource_Player);
-            control.fireClientArea(1920, 1080);
+            uiFireClientArea(1920, 1080);
             if (!LogHasLineContaining("uitest: area 1920x1080 anchored=690,420,300,200"))
                 return Fail("a player geometry result did not re-derive anchor margins");
             geometryBytes.clear();
@@ -8679,13 +8796,43 @@ namespace
             if (control.viewDocument(mainIndex) != 4)
                 return Fail("document generation after reload/navigate is %llu, expected 4",
                             static_cast<unsigned long long>(control.viewDocument(mainIndex)));
-            control.fireReady(mainIndex, 4);
+            uiFireReady(mainIndex, 4);
             if (CountLogLinesContaining("uitest: ready main") != 2)
                 return Fail("Ready did not fire for the reloaded/navigated document");
             if (!InvokeUiEffect("ui_state"))
                 return Fail("the UI fixture has no ui_state effect");
             if (!LogHasLineContaining("uitest: state Shown ready=True visible=True error="))
                 return Fail("the view is not Shown and ready after the operations");
+
+            // main is Shown with document generation 4 after Reload/Navigate.
+            geometryBytes.clear();
+            if (!ReadTestFileBytes(geometryPathW, geometryBytes))
+                return Fail("the UI geometry file disappeared");
+            geometryText.assign(geometryBytes.begin(), geometryBytes.end());
+            if (geometryText.find("\"main\"") != std::string::npos)
+                return Fail("main geometry was persisted before any accepted update");
+            uiFireGeometry(mainIndex, 3, 111, 222, 333, 222,
+                                 kCk2UiGeometrySource_Player);
+            geometryBytes.clear();
+            if (!ReadTestFileBytes(geometryPathW, geometryBytes))
+                return Fail("the UI geometry file disappeared");
+            geometryText.assign(geometryBytes.begin(), geometryBytes.end());
+            if (geometryText.find("\"main\"") != std::string::npos)
+                return Fail("stale geometry after Reload/Navigate was persisted");
+            uiFireGeometry(mainIndex, 4, 200, 300, 250, 180,
+                                 kCk2UiGeometrySource_Player);
+            geometryBytes.clear();
+            if (!ReadTestFileBytes(geometryPathW, geometryBytes))
+                return Fail("the UI geometry file disappeared");
+            geometryText.assign(geometryBytes.begin(), geometryBytes.end());
+            if (geometryText.find("\"main\":{\"x\":200,\"y\":300,\"width\":250,\"height\":180}") ==
+                std::string::npos)
+                return Fail("current-document geometry was not persisted: %s",
+                            geometryText.c_str());
+            if (!InvokeUiEffect("ui_report_rects"))
+                return Fail("the UI fixture has no ui_report_rects effect");
+            if (!LogHasLineContaining("uitest: rects main=200,300,250,180"))
+                return Fail("current-document geometry did not update the view rect");
 
             if (!InvokeUiEffect("ui_setrect"))
                 return Fail("the UI fixture has no ui_setrect effect");
@@ -8724,7 +8871,7 @@ namespace
             if (geometryText.find("\"anchored\":{\"x\":690,\"y\":420,\"width\":300,\"height\":200}") ==
                 std::string::npos)
                 return Fail("disabling anchors did not make the rect persist");
-            control.fireGeometry(anchoredIndex, 0, 200, 210, 300, 200,
+            uiFireGeometry(anchoredIndex, 0, 200, 210, 300, 200,
                                  kCk2UiGeometrySource_Player);
             geometryBytes.clear();
             if (!ReadTestFileBytes(geometryPathW, geometryBytes))
@@ -8746,7 +8893,17 @@ namespace
                 return Fail("Close did not move the view to Closed");
             if (!UiHasCommand(control, "close:uitest/main"))
                 return Fail("Close did not reach CK2UI");
-            control.fireClosed(mainIndex, 4, kCk2UiCloseReason_ModRequest);
+            uiFireGeometry(mainIndex, 4, 300, 300, 250, 180,
+                                 kCk2UiGeometrySource_Player);
+            geometryBytes.clear();
+            if (!ReadTestFileBytes(geometryPathW, geometryBytes))
+                return Fail("the UI geometry file disappeared");
+            geometryText.assign(geometryBytes.begin(), geometryBytes.end());
+            if (geometryText.find("\"main\":{\"x\":200,\"y\":300,\"width\":250,\"height\":180}") ==
+                std::string::npos ||
+                geometryText.find("\"main\":{\"x\":300") != std::string::npos)
+                return Fail("geometry after Close was applied or persisted");
+            uiFireClosed(mainIndex, 4, kCk2UiCloseReason_ModRequest);
             if (!LogHasLineContaining("uitest: closed main ModRequest"))
                 return Fail("Closed(ModRequest) was not delivered");
 
@@ -8757,12 +8914,22 @@ namespace
             if (control.viewDocument(mainIndex) != 5)
                 return Fail("the recreated document generation is %llu, expected 5",
                             static_cast<unsigned long long>(control.viewDocument(mainIndex)));
-            control.fireShown(mainIndex, 5);
-            control.fireReady(mainIndex, 5);
+            uiFireGeometry(mainIndex, 4, 310, 310, 250, 180,
+                                 kCk2UiGeometrySource_Player);
+            geometryBytes.clear();
+            if (!ReadTestFileBytes(geometryPathW, geometryBytes))
+                return Fail("the UI geometry file disappeared");
+            geometryText.assign(geometryBytes.begin(), geometryBytes.end());
+            if (geometryText.find("\"main\":{\"x\":200,\"y\":300,\"width\":250,\"height\":180}") ==
+                std::string::npos ||
+                geometryText.find("\"main\":{\"x\":310") != std::string::npos)
+                return Fail("stale geometry after Close/Show was applied or persisted");
+            uiFireShown(mainIndex, 5);
+            uiFireReady(mainIndex, 5);
             if (CountLogLinesContaining("uitest: ready main") != 3)
                 return Fail("Ready did not fire for the recreated document");
 
-            control.fireFailed(mainIndex, 5, "browser crashed");
+            uiFireFailed(mainIndex, 5, "browser crashed");
             if (!LogHasLineContaining("uitest: closed main Failed"))
                 return Fail("viewFailed did not deliver Closed(Failed)");
             if (!InvokeUiEffect("ui_state"))
@@ -8775,22 +8942,22 @@ namespace
             if (control.viewDocument(mainIndex) != 6)
                 return Fail("the retried document generation is %llu, expected 6",
                             static_cast<unsigned long long>(control.viewDocument(mainIndex)));
-            control.fireShown(mainIndex, 6);
-            control.fireReady(mainIndex, 6);
+            uiFireShown(mainIndex, 6);
+            uiFireReady(mainIndex, 6);
             if (CountLogLinesContaining("uitest: ready main") != 4)
                 return Fail("Ready did not fire after retrying a failed view");
-            control.fireClosed(mainIndex, 6, kCk2UiCloseReason_PageRequest);
+            uiFireClosed(mainIndex, 6, kCk2UiCloseReason_PageRequest);
             if (!LogHasLineContaining("uitest: closed main PageRequest"))
                 return Fail("a page-requested close was not delivered");
 
-            control.fireAvailability(kCk2UiAvailability_Unavailable, "runtime lost");
+            uiFireAvailability(kCk2UiAvailability_Unavailable, "runtime lost");
             if (!LogHasLineContaining("uitest: availability Unavailable error=runtime lost"))
                 return Fail("AvailabilityChanged did not report the lost runtime");
             if (!InvokeUiEffect("ui_try_show"))
                 return Fail("the UI fixture has no ui_try_show effect");
             if (!LogHasLineContaining("uitest: tryshow False state Closed"))
                 return Fail("Show was accepted while the runtime was Unavailable");
-            control.fireAvailability(kCk2UiAvailability_Available, "");
+            uiFireAvailability(kCk2UiAvailability_Available, "");
             if (!InvokeUiEffect("ui_try_show"))
                 return Fail("the UI fixture has no ui_try_show effect");
             if (!LogHasLineContaining("uitest: tryshow True state Loading"))
@@ -8798,8 +8965,8 @@ namespace
             if (control.viewDocument(mainIndex) != 7)
                 return Fail("the document generation after recovery is %llu, expected 7",
                             static_cast<unsigned long long>(control.viewDocument(mainIndex)));
-            control.fireShown(mainIndex, 7);
-            control.fireReady(mainIndex, 7);
+            uiFireShown(mainIndex, 7);
+            uiFireReady(mainIndex, 7);
             if (CountLogLinesContaining("uitest: ready main") != 5)
                 return Fail("Ready did not fire after availability recovery");
         }
@@ -8831,6 +8998,20 @@ int wmain(int argc, wchar_t** argv)
         return RunUiTest(argc, argv, "bad-export");
     if (argc >= 2 && std::wcscmp(argv[1], L"--ui-bad-version") == 0)
         return RunUiTest(argc, argv, "bad-version");
+    if (argc >= 2 && std::wcscmp(argv[1], L"--ui-bad-table") == 0)
+        return RunUiTest(argc, argv, "bad-table");
+    if (argc >= 2 && std::wcscmp(argv[1], L"--ui-null-entry") == 0)
+        return RunUiTest(argc, argv, "null-entry");
+    if (argc >= 2 && std::wcscmp(argv[1], L"--ui-null-table") == 0)
+        return RunUiTest(argc, argv, "null-table");
+    if (argc >= 2 && std::wcscmp(argv[1], L"--ui-refuse-origin") == 0)
+        return RunUiTest(argc, argv, "refuse-origin");
+    if (argc >= 2 && std::wcscmp(argv[1], L"--ui-refuse-callbacks") == 0)
+        return RunUiTest(argc, argv, "refuse-callbacks");
+    if (argc >= 2 && std::wcscmp(argv[1], L"--ui-missing-getapi") == 0)
+        return RunUiTest(argc, argv, "missing-getapi");
+    if (argc >= 2 && std::wcscmp(argv[1], L"--ui-busy") == 0)
+        return RunUiTest(argc, argv, "busy");
 
     if (argc < 2)
     {

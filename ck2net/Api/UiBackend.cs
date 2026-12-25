@@ -140,9 +140,9 @@ namespace Ck2Net.Api
             long document = 0) =>
             Find(modId, viewId)?.NotifyKeyboardChanged(captured, document);
 
-        internal static void NotifyViewGeometryChanged(string modId, string viewId, UiRect rect,
-            UiGeometrySource source) =>
-            Find(modId, viewId)?.NotifyGeometryChanged(rect, source);
+        internal static bool NotifyViewGeometryChanged(string modId, string viewId, UiRect rect,
+            UiGeometrySource source, long document = 0) =>
+            Find(modId, viewId)?.NotifyGeometryChanged(rect, source, document) ?? false;
 
         private static UiView? Find(string modId, string viewId)
         {

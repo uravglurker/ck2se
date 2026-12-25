@@ -32,8 +32,14 @@ int32_t g_clientHeight = 1080;
 uint32_t g_phase = kCk2UiGamePhase_InGame;
 uint8_t g_devtools = 1;
 std::string g_origin;
+bool g_holdLockDuringCallback = false;
 std::vector<Ck2UiView*> g_views;
 std::vector<std::string> g_commands;
+
+bool EnvFlag(const char* name) {
+    const char* text = std::getenv(name);
+    return text != nullptr && text[0] != '\0' && std::strcmp(text, "0") != 0;
+}
 
 uint32_t ConfiguredVersion() {
     const char* text = std::getenv("CK2UI_STANDIN_VERSION");
@@ -79,6 +85,7 @@ uint8_t CK2UI_CALL ApiSetCallbacks(const Ck2UiCallbacks* callbacks) {
         callbacks->structSize < sizeof(Ck2UiCallbacks)) {
         return 0;
     }
+    if (EnvFlag("CK2UI_STANDIN_REFUSE_CALLBACKS")) return 0;
     std::lock_guard<std::mutex> lock(g_mutex);
     g_callbacks = *callbacks;
     g_callbacksSet = true;
@@ -318,6 +325,7 @@ uint8_t CK2UI_CALL ApiSetAudio(const char* modId, uint8_t muted, double volume) 
 
 uint8_t CK2UI_CALL ApiSetOrigin(const char* origin) {
     if (!IsLoopbackOrigin(origin)) return 0;
+    if (EnvFlag("CK2UI_STANDIN_REFUSE_ORIGIN")) return 0;
     std::lock_guard<std::mutex> lock(g_mutex);
     g_origin = origin;
     RecordLocked("setorigin:" + std::string(origin));
@@ -329,6 +337,11 @@ const Ck2UiApi& BuildApi() {
         Ck2UiApi table{};
         table.abiVersion = ConfiguredVersion();
         table.structSize = sizeof(Ck2UiApi);
+        const char* configuredSize = std::getenv("CK2UI_STANDIN_TABLE_SIZE");
+        if (configuredSize != nullptr && configuredSize[0] != '\0') {
+            const int size = std::atoi(configuredSize);
+            if (size > 0) table.structSize = static_cast<uint32_t>(size);
+        }
         table.SetCallbacks = &ApiSetCallbacks;
         table.Availability = &ApiAvailability;
         table.LastError = &ApiLastError;
@@ -355,6 +368,7 @@ const Ck2UiApi& BuildApi() {
         table.AllowRemoteOrigin = &ApiAllowRemoteOrigin;
         table.SetAudio = &ApiSetAudio;
         table.SetOrigin = &ApiSetOrigin;
+        if (EnvFlag("CK2UI_STANDIN_NULL_ENTRY")) table.ViewFocus = nullptr;
         return table;
     }();
     return api;
@@ -369,7 +383,12 @@ Ck2UiView* ViewAt(int index) {
 
 CK2UI_API uint32_t CK2UI_CALL Ck2ui_AbiVersion(void) { return ConfiguredVersion(); }
 
-CK2UI_API const Ck2UiApi* CK2UI_CALL Ck2ui_GetApi(void) { return &BuildApi(); }
+#ifndef CK2UI_STANDIN_NO_GETAPI
+CK2UI_API const Ck2UiApi* CK2UI_CALL Ck2ui_GetApi(void) {
+    if (EnvFlag("CK2UI_STANDIN_NULL_TABLE")) return nullptr;
+    return &BuildApi();
+}
+#endif
 
 extern "C" __declspec(dllexport) void __cdecl ck2ui_standin_reset(uint32_t availability,
                                                                    int32_t width,
@@ -384,6 +403,7 @@ extern "C" __declspec(dllexport) void __cdecl ck2ui_standin_reset(uint32_t avail
     g_phase = kCk2UiGamePhase_InGame;
     g_devtools = 1;
     g_origin.clear();
+    g_holdLockDuringCallback = false;
     g_callbacks = Ck2UiCallbacks{};
     g_callbacksSet = false;
     g_commands.clear();
@@ -398,6 +418,11 @@ extern "C" __declspec(dllexport) void __cdecl ck2ui_standin_set_phase(uint32_t p
 extern "C" __declspec(dllexport) void __cdecl ck2ui_standin_set_devtools(uint8_t enabled) {
     std::lock_guard<std::mutex> lock(g_mutex);
     g_devtools = enabled;
+}
+
+extern "C" __declspec(dllexport) void __cdecl ck2ui_standin_set_hold_lock(uint8_t enabled) {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    g_holdLockDuringCallback = enabled != 0;
 }
 
 extern "C" __declspec(dllexport) uint32_t __cdecl ck2ui_standin_availability(void) {
@@ -447,28 +472,23 @@ extern "C" __declspec(dllexport) uint64_t __cdecl ck2ui_standin_view_document(in
 
 extern "C" __declspec(dllexport) void __cdecl ck2ui_standin_fire_availability(
     uint32_t availability, const char* lastError) {
-    Ck2UiCallbacks callbacks{};
-    std::string error;
-    {
-        std::lock_guard<std::mutex> lock(g_mutex);
-        g_availability = availability;
-        g_lastError = lastError != nullptr ? lastError : "";
-        error = g_lastError;
-        if (g_callbacksSet) callbacks = g_callbacks;
-    }
+    std::unique_lock<std::mutex> lock(g_mutex);
+    g_availability = availability;
+    g_lastError = lastError != nullptr ? lastError : "";
+    Ck2UiCallbacks callbacks = g_callbacksSet ? g_callbacks : Ck2UiCallbacks{};
+    const std::string error = g_lastError;
+    if (!g_holdLockDuringCallback) lock.unlock();
     if (callbacks.availabilityChanged != nullptr)
         callbacks.availabilityChanged(callbacks.user, availability, error.c_str());
 }
 
 extern "C" __declspec(dllexport) void __cdecl ck2ui_standin_fire_client_area(int32_t width,
                                                                               int32_t height) {
-    Ck2UiCallbacks callbacks{};
-    {
-        std::lock_guard<std::mutex> lock(g_mutex);
-        g_clientWidth = width;
-        g_clientHeight = height;
-        if (g_callbacksSet) callbacks = g_callbacks;
-    }
+    std::unique_lock<std::mutex> lock(g_mutex);
+    g_clientWidth = width;
+    g_clientHeight = height;
+    Ck2UiCallbacks callbacks = g_callbacksSet ? g_callbacks : Ck2UiCallbacks{};
+    if (!g_holdLockDuringCallback) lock.unlock();
     if (callbacks.clientAreaChanged != nullptr) {
         Ck2UiSize size{};
         size.width = width;
@@ -479,86 +499,68 @@ extern "C" __declspec(dllexport) void __cdecl ck2ui_standin_fire_client_area(int
 
 extern "C" __declspec(dllexport) void __cdecl ck2ui_standin_fire_shown(int index,
                                                                        uint64_t document) {
-    Ck2UiCallbacks callbacks{};
-    Ck2UiView* view = nullptr;
-    {
-        std::lock_guard<std::mutex> lock(g_mutex);
-        view = ViewAt(index);
-        if (g_callbacksSet) callbacks = g_callbacks;
-    }
+    std::unique_lock<std::mutex> lock(g_mutex);
+    Ck2UiView* view = ViewAt(index);
+    Ck2UiCallbacks callbacks = g_callbacksSet ? g_callbacks : Ck2UiCallbacks{};
+    if (!g_holdLockDuringCallback) lock.unlock();
     if (view != nullptr && callbacks.viewShown != nullptr)
         callbacks.viewShown(callbacks.user, view, document);
 }
 
 extern "C" __declspec(dllexport) void __cdecl ck2ui_standin_fire_ready(int index,
                                                                        uint64_t document) {
-    Ck2UiCallbacks callbacks{};
-    Ck2UiView* view = nullptr;
-    {
-        std::lock_guard<std::mutex> lock(g_mutex);
-        view = ViewAt(index);
-        if (g_callbacksSet) callbacks = g_callbacks;
-    }
+    std::unique_lock<std::mutex> lock(g_mutex);
+    Ck2UiView* view = ViewAt(index);
+    Ck2UiCallbacks callbacks = g_callbacksSet ? g_callbacks : Ck2UiCallbacks{};
+    if (!g_holdLockDuringCallback) lock.unlock();
     if (view != nullptr && callbacks.viewReady != nullptr)
         callbacks.viewReady(callbacks.user, view, document);
 }
 
 extern "C" __declspec(dllexport) void __cdecl ck2ui_standin_fire_message(
     int index, uint64_t document, const char* type, const char* json) {
-    Ck2UiCallbacks callbacks{};
-    Ck2UiView* view = nullptr;
-    {
-        std::lock_guard<std::mutex> lock(g_mutex);
-        view = ViewAt(index);
-        if (g_callbacksSet) callbacks = g_callbacks;
-    }
+    std::unique_lock<std::mutex> lock(g_mutex);
+    Ck2UiView* view = ViewAt(index);
+    Ck2UiCallbacks callbacks = g_callbacksSet ? g_callbacks : Ck2UiCallbacks{};
+    if (!g_holdLockDuringCallback) lock.unlock();
     if (view != nullptr && callbacks.viewMessage != nullptr)
         callbacks.viewMessage(callbacks.user, view, document, type, json);
 }
 
 extern "C" __declspec(dllexport) void __cdecl ck2ui_standin_fire_closed(
     int index, uint64_t document, uint32_t reason) {
-    Ck2UiCallbacks callbacks{};
-    Ck2UiView* view = nullptr;
-    {
-        std::lock_guard<std::mutex> lock(g_mutex);
-        view = ViewAt(index);
-        if (view != nullptr) {
-            view->hasDocument = false;
-            view->visible = false;
-        }
-        if (g_callbacksSet) callbacks = g_callbacks;
+    std::unique_lock<std::mutex> lock(g_mutex);
+    Ck2UiView* view = ViewAt(index);
+    if (view != nullptr) {
+        view->hasDocument = false;
+        view->visible = false;
     }
+    Ck2UiCallbacks callbacks = g_callbacksSet ? g_callbacks : Ck2UiCallbacks{};
+    if (!g_holdLockDuringCallback) lock.unlock();
     if (view != nullptr && callbacks.viewClosed != nullptr)
         callbacks.viewClosed(callbacks.user, view, document, reason);
 }
 
 extern "C" __declspec(dllexport) void __cdecl ck2ui_standin_fire_failed(
     int index, uint64_t document, const char* error) {
-    Ck2UiCallbacks callbacks{};
-    Ck2UiView* view = nullptr;
-    {
-        std::lock_guard<std::mutex> lock(g_mutex);
-        view = ViewAt(index);
-        if (view != nullptr) {
-            view->hasDocument = false;
-            view->visible = false;
-        }
-        if (g_callbacksSet) callbacks = g_callbacks;
+    std::unique_lock<std::mutex> lock(g_mutex);
+    Ck2UiView* view = ViewAt(index);
+    if (view != nullptr) {
+        view->hasDocument = false;
+        view->visible = false;
     }
+    Ck2UiCallbacks callbacks = g_callbacksSet ? g_callbacks : Ck2UiCallbacks{};
+    if (!g_holdLockDuringCallback) lock.unlock();
     if (view != nullptr && callbacks.viewFailed != nullptr)
         callbacks.viewFailed(callbacks.user, view, document, error);
 }
 
 extern "C" __declspec(dllexport) void __cdecl ck2ui_standin_fire_keyboard(
     int index, uint64_t document, uint8_t captured) {
-    Ck2UiCallbacks callbacks{};
-    Ck2UiView* view = nullptr;
-    {
-        std::lock_guard<std::mutex> lock(g_mutex);
-        view = ViewAt(index);
-        if (g_callbacksSet) callbacks = g_callbacks;
-    }
+    std::unique_lock<std::mutex> lock(g_mutex);
+    Ck2UiView* view = ViewAt(index);
+    Ck2UiCallbacks callbacks = g_callbacksSet ? g_callbacks : Ck2UiCallbacks{};
+    if (!g_holdLockDuringCallback) lock.unlock();
     if (view != nullptr && callbacks.viewKeyboardChanged != nullptr)
         callbacks.viewKeyboardChanged(callbacks.user, view, document, captured);
 }
@@ -566,13 +568,10 @@ extern "C" __declspec(dllexport) void __cdecl ck2ui_standin_fire_keyboard(
 extern "C" __declspec(dllexport) void __cdecl ck2ui_standin_fire_geometry(
     int index, uint64_t document, int32_t x, int32_t y, int32_t width, int32_t height,
     uint32_t source) {
-    Ck2UiCallbacks callbacks{};
-    Ck2UiView* view = nullptr;
-    {
-        std::lock_guard<std::mutex> lock(g_mutex);
-        view = ViewAt(index);
-        if (g_callbacksSet) callbacks = g_callbacks;
-    }
+    std::unique_lock<std::mutex> lock(g_mutex);
+    Ck2UiView* view = ViewAt(index);
+    Ck2UiCallbacks callbacks = g_callbacksSet ? g_callbacks : Ck2UiCallbacks{};
+    if (!g_holdLockDuringCallback) lock.unlock();
     if (view != nullptr && callbacks.viewGeometryChanged != nullptr) {
         Ck2UiRect rect{};
         rect.x = x;

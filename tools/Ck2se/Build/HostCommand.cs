@@ -264,9 +264,9 @@ public sealed partial class BuildContext
         }
 
         InvokeTool(
-            $"native build: cmake --build --preset {Preset} --target ck2net_standin --target ck2ui_standin --target test-host",
+            $"native build: cmake --build --preset {Preset} --target ck2net_standin --target ck2ui_standin --target ck2ui_standin_nogetapi --target test-host",
             Toolchain.CMakeExe,
-            new[] { "--build", "--preset", Preset, "--target", "ck2net_standin", "--target", "ck2ui_standin", "--target", "test-host" });
+            new[] { "--build", "--preset", Preset, "--target", "ck2net_standin", "--target", "ck2ui_standin", "--target", "ck2ui_standin_nogetapi", "--target", "test-host" });
         if (!DryRun && !File.Exists(Path.Combine(managedDir, "ck2net_standin.dll")))
         {
             throw new BuildException($"native stand-in build failed: ck2net_standin.dll is missing from '{managedDir}'.");
@@ -274,6 +274,10 @@ public sealed partial class BuildContext
         if (!DryRun && !File.Exists(Path.Combine(managedDir, "ck2ui_standin.dll")))
         {
             throw new BuildException($"native UI stand-in build failed: ck2ui_standin.dll is missing from '{managedDir}'.");
+        }
+        if (!DryRun && !File.Exists(Path.Combine(managedDir, "ck2ui_standin_nogetapi.dll")))
+        {
+            throw new BuildException($"native UI no-getapi stand-in build failed: ck2ui_standin_nogetapi.dll is missing from '{managedDir}'.");
         }
 
         HostFixture[] fixtures = HostFixtures();
@@ -355,8 +359,29 @@ public sealed partial class BuildContext
     {
         string pluginPath = Path.Combine(managedDir, "CK2UI.dll");
         string uiStandin = Path.Combine(managedDir, "ck2ui_standin.dll");
+        string uiNoGetApi = Path.Combine(managedDir, "ck2ui_standin_nogetapi.dll");
         string standin = Path.Combine(managedDir, "ck2net_standin.dll");
-        string? savedVersion = Environment.GetEnvironmentVariable("CK2UI_STANDIN_VERSION");
+        string[] envNames =
+        {
+            "CK2NET_UI_PLUGIN", "CK2UI_STANDIN_VERSION", "CK2UI_STANDIN_TABLE_SIZE",
+            "CK2UI_STANDIN_NULL_ENTRY", "CK2UI_STANDIN_NULL_TABLE",
+            "CK2UI_STANDIN_REFUSE_ORIGIN", "CK2UI_STANDIN_REFUSE_CALLBACKS",
+        };
+        var savedEnv = new Dictionary<string, string?>(StringComparer.Ordinal);
+        foreach (string name in envNames)
+        {
+            savedEnv[name] = Environment.GetEnvironmentVariable(name);
+            Environment.SetEnvironmentVariable(name, null);
+        }
+
+        void ClearEnv()
+        {
+            foreach (string name in envNames)
+            {
+                Environment.SetEnvironmentVariable(name, null);
+            }
+        }
+
         int runs = 0;
         try
         {
@@ -375,8 +400,41 @@ public sealed partial class BuildContext
             File.Copy(uiStandin, pluginPath, true);
             Environment.SetEnvironmentVariable("CK2UI_STANDIN_VERSION", "2");
             RunHostFixture(harness, fixturesDir, new[] { "--ui-bad-version", "mods\\ui" });
+            ClearEnv();
             runs += 1;
-            Environment.SetEnvironmentVariable("CK2UI_STANDIN_VERSION", null);
+
+            Environment.SetEnvironmentVariable("CK2UI_STANDIN_TABLE_SIZE", "208");
+            RunHostFixture(harness, fixturesDir, new[] { "--ui-bad-table", "mods\\ui" });
+            ClearEnv();
+            runs += 1;
+
+            Environment.SetEnvironmentVariable("CK2UI_STANDIN_NULL_ENTRY", "1");
+            RunHostFixture(harness, fixturesDir, new[] { "--ui-null-entry", "mods\\ui" });
+            ClearEnv();
+            runs += 1;
+
+            Environment.SetEnvironmentVariable("CK2UI_STANDIN_NULL_TABLE", "1");
+            RunHostFixture(harness, fixturesDir, new[] { "--ui-null-table", "mods\\ui" });
+            ClearEnv();
+            runs += 1;
+
+            Environment.SetEnvironmentVariable("CK2UI_STANDIN_REFUSE_ORIGIN", "1");
+            RunHostFixture(harness, fixturesDir, new[] { "--ui-refuse-origin", "mods\\ui" });
+            ClearEnv();
+            runs += 1;
+
+            Environment.SetEnvironmentVariable("CK2UI_STANDIN_REFUSE_CALLBACKS", "1");
+            RunHostFixture(harness, fixturesDir, new[] { "--ui-refuse-callbacks", "mods\\ui" });
+            ClearEnv();
+            runs += 1;
+
+            File.Copy(uiNoGetApi, pluginPath, true);
+            RunHostFixture(harness, fixturesDir, new[] { "--ui-missing-getapi", "mods\\ui" });
+            runs += 1;
+
+            File.Copy(uiStandin, pluginPath, true);
+            RunHostFixture(harness, fixturesDir, new[] { "--ui-busy", "mods\\ui" });
+            runs += 1;
 
             RunHostFixture(harness, fixturesDir, new[] { "--ui", "mods\\ui" });
             runs += 1;
@@ -385,7 +443,10 @@ public sealed partial class BuildContext
         }
         finally
         {
-            Environment.SetEnvironmentVariable("CK2UI_STANDIN_VERSION", savedVersion);
+            foreach (var pair in savedEnv)
+            {
+                Environment.SetEnvironmentVariable(pair.Key, pair.Value);
+            }
             if (File.Exists(pluginPath))
             {
                 File.Delete(pluginPath);
@@ -464,7 +525,7 @@ public sealed partial class BuildContext
                 }
             }
 
-            WriteLine("[ck2net] run: UI bridge (missing, bad export, bad version, starting, available)");
+            WriteLine("[ck2net] run: UI bridge (fallbacks, busy listener, starting, available)");
             fixtureRuns += RunUiFixtures(harness, fixturesDir, managedDir);
 
             WriteLine($"[ck2net] test-host fixtures: {fixtureRuns} run(s) passed");

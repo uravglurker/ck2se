@@ -28,18 +28,11 @@ namespace Ck2Net.Host
         private static ManualResetEventSlim? _stopSignal;
         private static bool _started;
         private static string _origin = string.Empty;
+        private static volatile bool _listening;
 
-        internal static string Origin
-        {
-            get
-            {
-                string origin = Volatile.Read(ref _origin);
-                if (origin.Length != 0)
-                    return origin;
-                return "http://127.0.0.1:" +
-                    ResolvePort().ToString(CultureInfo.InvariantCulture);
-            }
-        }
+        internal static string Origin => Volatile.Read(ref _origin);
+
+        internal static bool IsListening => _listening;
 
         internal static void Start(HttpRouteRegistry routes)
         {
@@ -51,10 +44,9 @@ namespace Ck2Net.Host
             }
 
             int port = ResolvePort();
-            Volatile.Write(ref _origin,
-                "http://127.0.0.1:" + port.ToString(CultureInfo.InvariantCulture));
             var signal = new ManualResetEventSlim(false);
-            var thread = new Thread(() => Run(routes, port, signal))
+            var ready = new ManualResetEventSlim(false);
+            var thread = new Thread(() => Run(routes, port, signal, ready))
             {
                 IsBackground = true,
                 Name = "ck2net-http",
@@ -68,9 +60,12 @@ namespace Ck2Net.Host
             try
             {
                 thread.Start();
+                ready.Wait(TimeSpan.FromSeconds(5));
             }
             catch (Exception exception)
             {
+                Volatile.Write(ref _origin, string.Empty);
+                _listening = false;
                 ModLoader.Log(2, $"ck2net: HTTP API failed to start on 127.0.0.1:{port}: {OneLine(exception)}");
             }
         }
@@ -95,6 +90,8 @@ namespace Ck2Net.Host
 
             if (thread != null && thread != Thread.CurrentThread)
                 thread.Join(TimeSpan.FromSeconds(5));
+            _listening = false;
+            Volatile.Write(ref _origin, string.Empty);
         }
 
         internal static int ResolvePort()
@@ -108,7 +105,8 @@ namespace Ck2Net.Host
             return DefaultPort;
         }
 
-        private static void Run(HttpRouteRegistry routes, int port, ManualResetEventSlim signal)
+        private static void Run(HttpRouteRegistry routes, int port, ManualResetEventSlim signal,
+            ManualResetEventSlim ready)
         {
             WebApplication? app = null;
             bool listening = false;
@@ -137,7 +135,11 @@ namespace Ck2Net.Host
                 app.Run(context => HttpDispatcher.HandleAsync(context, routes));
                 app.StartAsync().GetAwaiter().GetResult();
                 listening = true;
+                Volatile.Write(ref _origin,
+                    "http://127.0.0.1:" + port.ToString(CultureInfo.InvariantCulture));
+                _listening = true;
                 ModLoader.Log(0, $"ck2net: HTTP API listening on http://127.0.0.1:{port}");
+                ready.Set();
 
                 signal.Wait();
                 try
@@ -154,10 +156,15 @@ namespace Ck2Net.Host
             catch (Exception exception)
             {
                 if (!listening)
+                {
+                    _listening = false;
+                    Volatile.Write(ref _origin, string.Empty);
                     ModLoader.Log(2, $"ck2net: HTTP API failed to start on 127.0.0.1:{port}: {OneLine(exception)}");
+                }
             }
             finally
             {
+                ready.Set();
                 if (app != null)
                 {
                     try

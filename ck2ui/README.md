@@ -74,10 +74,14 @@ Host context and notifications:
 | `ViewSetAudioEnabled`, `SetAudio`, `AllowRemoteOrigin`, `ViewOpenDevTools` | Per-view and per-mod audio, remote origins and developer tools. |
 | `SetOrigin` | Host listener origin (`http://127.0.0.1:<port>`), borrowed for the call; views navigate under `origin + "/ui/<mod>/"` and bridge checks use it. |
 
-Callbacks run on the game thread. Geometry notifications carry `source` with
-`Player`/`Explicit` distinct from `Bounceoff`/`Clamp` so the managed model only
-re-derives anchor margins for explicit and player updates. `document` is the host
-document generation; zero means the notification is not tied to a document.
+Callbacks run on the game thread and must return promptly without blocking. The
+host does not call back into the table from inside a callback; it may queue the
+work and call the API after the callback returns, so a plugin may hold its internal
+lock while invoking a callback without deadlocking. Geometry notifications carry
+`source` with `Player`/`Explicit` distinct from `Bounceoff`/`Clamp` so the managed
+model only re-derives anchor margins for explicit and player updates. `document` is
+the host document generation; zero means the notification is not tied to a
+document.
 
 The stub backend in this change reports `Availability = Unavailable`, an empty
 `ClientArea`, `Phase = Unknown`, devtools disabled and a non-empty `LastError`.

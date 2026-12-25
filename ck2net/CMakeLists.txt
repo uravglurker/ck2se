@@ -78,4 +78,13 @@ if(CK2SE_NETHOST_DIR)
     "${CMAKE_CURRENT_SOURCE_DIR}/../ck2ui/include")
   set_target_properties(ck2ui_standin PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CK2NET_HOST_OUT_DIR}/managed")
+
+  # Missing Ck2ui_GetApi export fixture: same stand-in without the table export.
+  add_library(ck2ui_standin_nogetapi SHARED Host/test-mods/Ui/ck2ui_standin.cpp)
+  ck2se_target_defaults(ck2ui_standin_nogetapi)
+  target_compile_definitions(ck2ui_standin_nogetapi PRIVATE CK2UI_BUILDING CK2UI_STANDIN_NO_GETAPI)
+  target_include_directories(ck2ui_standin_nogetapi PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/../ck2ui/include")
+  set_target_properties(ck2ui_standin_nogetapi PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${CK2NET_HOST_OUT_DIR}/managed")
 endif()

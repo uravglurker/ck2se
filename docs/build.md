@@ -270,6 +270,7 @@ The archive root is the install folder: extracting `ck2se-<version>/` puts `CK2S
 | `test-host` | executable | `ck2net/test-host.exe` | `ck2net/Host/test-host/main.cpp`, native clause/base/modifier sources and fixtures, `gen/ck2net_base_table.g.cpp` |
 | `ck2net_standin` | shared library | `ck2net/managed/ck2net_standin.dll` | `ck2net/Host/test-mods/Standin/standin.cpp` |
 | `ck2ui_standin` | shared library | `ck2net/managed/ck2ui_standin.dll` | `ck2net/Host/test-mods/Ui/ck2ui_standin.cpp` |
+| `ck2ui_standin_nogetapi` | shared library | `ck2net/managed/ck2ui_standin_nogetapi.dll` | same source with `CK2UI_STANDIN_NO_GETAPI` |
 | `ck2al_resolve_test` | executable | `tests/ck2al_resolve_test.exe` | `ck2al/gen/test/resolve_test.cpp` |
 | test targets | executables | `tests/<name>.exe` | see `ck2se/test/CMakeLists.txt` |
 | fixture targets | shared libraries | `tests/plugins`, `tests/abi`, `tests/hookfail` | `ck2se/test/plugins/*.cpp` |

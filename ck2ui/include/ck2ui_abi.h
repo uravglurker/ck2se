@@ -163,9 +163,12 @@ typedef struct Ck2UiViewConfig {
 } Ck2UiViewConfig;
 
 // Callback notification signatures. user is the pointer stored in Ck2UiCallbacks.
-// All callbacks run on the game thread and must not throw or block. document is the
-// host document generation; zero when the notification does not belong to a document.
-// Points to UTF-8 strings are valid only while the callback runs.
+// All callbacks run on the game thread and must not throw or block. The host does
+// not call back into the table from inside a callback; it may queue the work and
+// call the API after the callback returns, so a plugin holding an internal lock
+// while invoking a callback does not deadlock. document is the host document
+// generation; zero when the notification does not belong to a document. Points to
+// UTF-8 strings are valid only while the callback runs.
 typedef void (CK2UI_CALL* Ck2UiAvailabilityChangedFn)(void* user, uint32_t availability,
                                                       const char* lastError);
 typedef void (CK2UI_CALL* Ck2UiClientAreaChangedFn)(void* user, Ck2UiSize clientArea);

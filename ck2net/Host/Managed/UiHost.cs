@@ -18,6 +18,12 @@ namespace Ck2Net.Host
             UiBackend.Attach(new HostUnavailableUiBackend(origin, error));
             ModLoader.Log(1, $"ck2net: ui: {error}; the web UI is unavailable");
         }
+
+        internal static void AttachUnavailable(string error)
+        {
+            UiBackend.Attach(new HostUnavailableUiBackend(string.Empty, error));
+            ModLoader.Log(1, $"ck2net: ui: {error}");
+        }
     }
 
     /// <summary>Reports the host listener origin and one recorded error while the native plugin is absent.</summary>

@@ -28,7 +28,6 @@ namespace Ck2Net.Host
 
         private readonly NativeUiAbi.NativeUiApi _api;
         private readonly string _origin;
-        private readonly nint _library;
         private readonly object _gate = new();
         private readonly object _logGate = new();
         private readonly HashSet<string> _logged = new(StringComparer.Ordinal);
@@ -37,16 +36,24 @@ namespace Ck2Net.Host
         private GCHandle _callbacksHandle;
         private string? _initError;
         private volatile string? _callbackError;
+        private int _availabilityValue;
+        private int _clientWidth;
+        private int _clientHeight;
         private static int _callbackFailureLogged;
+        private static int _postFailureLogged;
 
-        private NativeUiBackend(NativeUiAbi.NativeUiApi api, nint library, string origin)
+        private NativeUiBackend(NativeUiAbi.NativeUiApi api, string origin)
         {
             _api = api;
-            _library = library;
             _origin = origin;
+            _availabilityValue = (int)_api.Availability();
+            NativeUiAbi.NativeUiSize size = _api.ClientArea();
+            _clientWidth = size.Width;
+            _clientHeight = size.Height;
         }
 
-        public UiAvailability Availability => MapAvailability(_api.Availability());
+        public UiAvailability Availability =>
+            MapAvailability((uint)Volatile.Read(ref _availabilityValue));
 
         public string? LastError
         {
@@ -61,14 +68,8 @@ namespace Ck2Net.Host
 
         public string Origin => _origin;
 
-        public UiSize ClientArea
-        {
-            get
-            {
-                NativeUiAbi.NativeUiSize size = _api.ClientArea();
-                return new UiSize(size.Width, size.Height);
-            }
-        }
+        public UiSize ClientArea =>
+            new(Volatile.Read(ref _clientWidth), Volatile.Read(ref _clientHeight));
 
         public GamePhase Phase
         {
@@ -101,6 +102,19 @@ namespace Ck2Net.Host
                 return false;
             }
 
+            if (!TryCreateFromLibrary(library, origin, out backend, out error))
+            {
+                NativeLibrary.Free(library);
+                return false;
+            }
+            return true;
+        }
+
+        private static bool TryCreateFromLibrary(nint library, string origin,
+            out NativeUiBackend? backend, out string error)
+        {
+            backend = null;
+            error = string.Empty;
             if (!NativeLibrary.TryGetExport(library, "Ck2ui_AbiVersion", out nint versionPointer) ||
                 versionPointer == 0)
             {
@@ -147,7 +161,7 @@ namespace Ck2Net.Host
                 return false;
             }
 
-            var instance = new NativeUiBackend(table, library, origin);
+            var instance = new NativeUiBackend(table, origin);
             if (!instance.Initialize())
             {
                 error = instance._initError ?? "CK2UI.dll refused the host setup";
@@ -231,16 +245,39 @@ namespace Ck2Net.Host
 
         public void RegisterView(UiApi api, UiView view)
         {
+            ViewEntry? existing;
+            lock (_gate)
+                _entries.TryGetValue((api.ModId, view.Id), out existing);
+            if (existing is not null)
+            {
+                if (ReferenceEquals(existing.Api, api) && ReferenceEquals(existing.View, view))
+                {
+                    EnsureCreated(existing);
+                    return;
+                }
+                LogOnce("duplicate:" + Key(api, view), "ck2net: mod '" + api.ModId +
+                    "': view '" + view.Id + "' duplicate registration ignored");
+                return;
+            }
+
             UiGeometryStore.RefreshUserDir();
             if (view.HorizontalAnchor == UiHorizontalAnchor.None &&
                 view.VerticalAnchor == UiVerticalAnchor.None &&
                 UiGeometryStore.TryLoad(api.ModId, view.Id, out UiRect saved))
                 UiBackend.NotifyViewGeometryChanged(api.ModId, view.Id, saved,
-                    UiGeometrySource.Explicit);
+                    UiGeometrySource.Explicit, 0);
 
             var entry = new ViewEntry(api, view);
             lock (_gate)
+            {
+                if (_entries.ContainsKey((api.ModId, view.Id)))
+                {
+                    LogOnce("duplicate:" + Key(api, view), "ck2net: mod '" + api.ModId +
+                        "': view '" + view.Id + "' duplicate registration ignored");
+                    return;
+                }
                 _entries[(api.ModId, view.Id)] = entry;
+            }
             EnsureCreated(entry);
         }
 
@@ -566,14 +603,17 @@ namespace Ck2Net.Host
 
         private void HandleAvailabilityChanged(uint raw, string? lastError)
         {
+            Volatile.Write(ref _availabilityValue, (int)raw);
             _callbackError = lastError;
             if (MapAvailability(raw) == UiAvailability.Available)
                 SyncViews();
             UiBackend.NotifyAvailabilityChanged();
         }
 
-        private void HandleClientAreaChanged()
+        private void HandleClientAreaChanged(NativeUiAbi.NativeUiSize area)
         {
+            Volatile.Write(ref _clientWidth, area.Width);
+            Volatile.Write(ref _clientHeight, area.Height);
             UiBackend.NotifyClientAreaChanged();
         }
 
@@ -640,10 +680,31 @@ namespace Ck2Net.Host
             if (entry is null)
                 return;
             UiGeometrySource mapped = (UiGeometrySource)source;
-            UiBackend.NotifyViewGeometryChanged(entry.Api.ModId, entry.View.Id,
-                new UiRect(rect.X, rect.Y, rect.Width, rect.Height), mapped);
-            if (mapped != UiGeometrySource.Clamp)
+            bool accepted = UiBackend.NotifyViewGeometryChanged(entry.Api.ModId, entry.View.Id,
+                new UiRect(rect.X, rect.Y, rect.Width, rect.Height), mapped, (long)document);
+            if (accepted && mapped != UiGeometrySource.Clamp)
                 PersistGeometry(entry, UiRect.Empty);
+        }
+
+        private void Dispatch(Action action)
+        {
+            void Deliver()
+            {
+                try
+                {
+                    action();
+                }
+                catch (Exception exception)
+                {
+                    ReportCallbackFailure(exception);
+                }
+            }
+
+            if (GameThreadDispatcher.Post(Deliver))
+                return;
+            if (Interlocked.Exchange(ref _postFailureLogged, 1) == 0)
+                ModLoader.Log(1, "ck2net: ui: game-thread dispatch was unavailable for a native callback");
+            Deliver();
         }
 
         private ViewEntry? FindHandle(nint handle)
@@ -717,7 +778,10 @@ namespace Ck2Net.Host
             try
             {
                 if (GCHandle.FromIntPtr(user).Target is NativeUiBackend backend)
-                    backend.HandleAvailabilityChanged(availability, Utf8(lastError));
+                {
+                    string? error = Utf8(lastError);
+                    backend.Dispatch(() => backend.HandleAvailabilityChanged(availability, error));
+                }
             }
             catch (Exception exception)
             {
@@ -728,11 +792,13 @@ namespace Ck2Net.Host
         [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
         private static void OnClientAreaChanged(nint user, NativeUiAbi.NativeUiSize area)
         {
-            _ = area;
             try
             {
                 if (GCHandle.FromIntPtr(user).Target is NativeUiBackend backend)
-                    backend.HandleClientAreaChanged();
+                {
+                    NativeUiAbi.NativeUiSize copy = area;
+                    backend.Dispatch(() => backend.HandleClientAreaChanged(copy));
+                }
             }
             catch (Exception exception)
             {
@@ -746,7 +812,7 @@ namespace Ck2Net.Host
             try
             {
                 if (GCHandle.FromIntPtr(user).Target is NativeUiBackend backend)
-                    backend.HandleViewShown(view, document);
+                    backend.Dispatch(() => backend.HandleViewShown(view, document));
             }
             catch (Exception exception)
             {
@@ -760,7 +826,7 @@ namespace Ck2Net.Host
             try
             {
                 if (GCHandle.FromIntPtr(user).Target is NativeUiBackend backend)
-                    backend.HandleViewReady(view, document);
+                    backend.Dispatch(() => backend.HandleViewReady(view, document));
             }
             catch (Exception exception)
             {
@@ -774,7 +840,12 @@ namespace Ck2Net.Host
             try
             {
                 if (GCHandle.FromIntPtr(user).Target is NativeUiBackend backend)
-                    backend.HandleViewMessage(view, document, Utf8(type), Utf8(json));
+                {
+                    string? messageType = Utf8(type);
+                    string? messageJson = Utf8(json);
+                    backend.Dispatch(() => backend.HandleViewMessage(view, document, messageType,
+                        messageJson));
+                }
             }
             catch (Exception exception)
             {
@@ -788,7 +859,7 @@ namespace Ck2Net.Host
             try
             {
                 if (GCHandle.FromIntPtr(user).Target is NativeUiBackend backend)
-                    backend.HandleViewClosed(view, document, reason);
+                    backend.Dispatch(() => backend.HandleViewClosed(view, document, reason));
             }
             catch (Exception exception)
             {
@@ -802,7 +873,10 @@ namespace Ck2Net.Host
             try
             {
                 if (GCHandle.FromIntPtr(user).Target is NativeUiBackend backend)
-                    backend.HandleViewFailed(view, document, Utf8(error));
+                {
+                    string? message = Utf8(error);
+                    backend.Dispatch(() => backend.HandleViewFailed(view, document, message));
+                }
             }
             catch (Exception exception)
             {
@@ -816,7 +890,8 @@ namespace Ck2Net.Host
             try
             {
                 if (GCHandle.FromIntPtr(user).Target is NativeUiBackend backend)
-                    backend.HandleViewKeyboardChanged(view, document, captured != 0);
+                    backend.Dispatch(() => backend.HandleViewKeyboardChanged(view, document,
+                        captured != 0));
             }
             catch (Exception exception)
             {
@@ -831,7 +906,11 @@ namespace Ck2Net.Host
             try
             {
                 if (GCHandle.FromIntPtr(user).Target is NativeUiBackend backend)
-                    backend.HandleViewGeometryChanged(view, document, rect, source);
+                {
+                    NativeUiAbi.NativeUiRect copy = rect;
+                    backend.Dispatch(() => backend.HandleViewGeometryChanged(view, document, copy,
+                        source));
+                }
             }
             catch (Exception exception)
             {

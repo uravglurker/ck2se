@@ -1310,15 +1310,18 @@ namespace Ck2Net.Api
             }
         }
 
-        internal void NotifyGeometryChanged(UiRect rect, UiGeometrySource source)
+        internal bool NotifyGeometryChanged(UiRect rect, UiGeometrySource source, long document = 0)
         {
             lock (_gate)
             {
-                if (_state == UiViewState.RegistrationFailed)
-                    return;
+                if (_state == UiViewState.RegistrationFailed || _state == UiViewState.Closed ||
+                    _state == UiViewState.RuntimeFailed)
+                    return false;
+                if (document != 0 && document != _documentGeneration)
+                    return false;
                 UiRect clamped = ClampToClientAndBoundsLocked(rect, _owner.ClientArea);
                 if (clamped.IsEmpty)
-                    return;
+                    return false;
                 _currentRect = clamped;
                 _requestedRect = clamped;
                 _hasGeometrySeed = true;
@@ -1335,6 +1338,7 @@ namespace Ck2Net.Api
                             CaptureMarginsLocked(_anchorSeedRect, client);
                     }
                 }
+                return true;
             }
         }
 
