@@ -2,6 +2,7 @@
 // flat ABI table and the fail-closed stub policy (no game, no WebView2 runtime).
 #include "ck2se_plugin_api.h"
 #include "ck2ui_abi.h"
+#include "ck2ui_core.h"
 
 #include <windows.h>
 
@@ -73,7 +74,18 @@ void FakeLog(PluginHandle plugin, std::uint32_t level, const char* format, ...) 
     if (level == kLogLevel_Error) g_log = std::string("ERR:") + g_log;
 }
 
-bool FakeInstallById(PluginHandle, std::uint64_t, void*, ck2se::HookHandle*) { return false; }
+void FakePresentOriginal(void*) {}
+
+bool FakeInstallById(PluginHandle, std::uint64_t id, void* detour, ck2se::HookHandle* out) {
+    if (id != 22318ull || out == nullptr) return false;
+    out->target = reinterpret_cast<void*>(static_cast<std::uintptr_t>(0x1000));
+    out->detour = detour;
+    out->trampoline = reinterpret_cast<void*>(&FakePresentOriginal);
+    out->id = id;
+    out->token = 1;
+    out->reserved = 0;
+    return true;
+}
 bool FakeUninstall(PluginHandle, const ck2se::HookHandle*) { return true; }
 bool FakeInstallByAddress(PluginHandle, void*, void*, ck2se::HookHandle*) { return false; }
 std::uintptr_t FakeLookupById(std::uint64_t) { return 0; }
@@ -137,6 +149,107 @@ using AbiVersionFn = uint32_t(CK2UI_CALL*)(void);
 using GetApiFn = const Ck2UiApi*(CK2UI_CALL*)(void);
 using PluginLoadFn = bool (*)(const Ck2seInterface*);
 
+void RunPureCoreChecks() {
+    using namespace ck2ui;
+
+    Check(IsLoopbackOrigin("http://127.0.0.1:1066"), "core: accepts a loopback origin");
+    Check(!IsLoopbackOrigin("http://127.0.0.1:0"), "core: refuses port zero");
+    Check(!IsLoopbackOrigin("http://localhost:1066"), "core: refuses localhost");
+
+    Rect rect{-10, -20, 2000, 100};
+    const Rect clamped = ClampRectToClient(rect, Size{1000, 800}, 32, 32, 4096, 4096);
+    Check(clamped.x == 0 && clamped.y == 0 && clamped.width == 1000 && clamped.height == 100,
+          "core: clamps position and oversize width to the client area");
+    const Rect centered = DefaultCenteredRect(Size{1000, 800});
+    Check(centered.x == 340 && centered.y == 280 && centered.width == 320 &&
+              centered.height == 240,
+          "core: default rect is 320x240 centered");
+    Check(IsEmpty(DefaultCenteredRect(Size{0, 0})), "core: default rect is empty without a client");
+
+    const Rect seed{20, 10, 300, 40};
+    const AnchorMargins margins = CaptureAnchorMargins(
+        seed, Size{1000, 800}, kAnchorStretch, kAnchorLeftOrTop, 32, 32, 4096, 4096);
+    Check(margins.left == 20 && margins.right == 680 && margins.top == 10 && margins.bottom == 750,
+          "core: stretch/top capture margins from the seed rect");
+    const Rect stretched = ComputeAnchoredRect(
+        seed, Size{1200, 900}, kAnchorStretch, kAnchorLeftOrTop, 32, 32, 4096, 4096, margins);
+    Check(stretched.x == 20 && stretched.y == 10 && stretched.width == 500 &&
+              stretched.height == 40,
+          "core: stretch/top anchor layout follows the wider client");
+
+    const Rect centerSeed{340, 280, 320, 240};
+    const AnchorMargins centerMargins = CaptureAnchorMargins(
+        centerSeed, Size{1000, 800}, kAnchorCenter, kAnchorCenter, 32, 32, 4096, 4096);
+    const Rect recentered = ComputeAnchoredRect(
+        centerSeed, Size{1200, 900}, kAnchorCenter, kAnchorCenter, 32, 32, 4096, 4096,
+        centerMargins);
+    Check(recentered.x == 440 && recentered.y == 330 && recentered.width == 320 &&
+              recentered.height == 240,
+          "core: center/center anchor recenters on a client-area change");
+
+    const Rect edgeSeed{600, 500, 100, 50};
+    const AnchorMargins edgeMargins = CaptureAnchorMargins(
+        edgeSeed, Size{1000, 800}, kAnchorRightOrBottom, kAnchorRightOrBottom, 32, 32, 4096,
+        4096);
+    const Rect edged = ComputeAnchoredRect(
+        edgeSeed, Size{1200, 900}, kAnchorRightOrBottom, kAnchorRightOrBottom, 32, 32, 4096,
+        4096, edgeMargins);
+    Check(edgeMargins.right == 300 && edgeMargins.bottom == 250 && edged.x == 800 &&
+              edged.y == 600,
+          "core: right/bottom anchor keeps edge margins");
+
+    std::vector<StackEntry> entries = {
+        {1, kZModeHardcodedBottom, false, 5, 1, 1},
+        {2, kZModeHardcodedBottom, true, 1, 2, 2},
+        {3, kZModeAuto, false, 0, 5, 3},
+        {4, kZModeAuto, false, 0, 9, 1},
+        {5, kZModeAuto, true, 0, 2, 4},
+        {6, kZModeHardcodedTop, false, 3, 2, 2},
+        {7, kZModeHardcodedTop, false, 3, 5, 5},
+        {8, kZModeHardcodedTop, true, 0, 1, 1},
+    };
+    SortDrawOrder(entries);
+    std::uint64_t order[8];
+    for (std::size_t i = 0; i < entries.size(); ++i) order[i] = entries[i].id;
+    const std::uint64_t expectedOrder[8] = {1, 2, 3, 4, 5, 6, 7, 8};
+    bool orderOk = true;
+    for (std::size_t i = 0; i < entries.size(); ++i) orderOk = orderOk && order[i] == expectedOrder[i];
+    Check(orderOk, "core: stack sorts by band, pinned, z/lastActiveSeq then createSeq");
+
+    SourceResult source = ResolveLocalSource("http://127.0.0.1:1066", "hearth", "index.html");
+    Check(source.ok && source.url == "http://127.0.0.1:1066/ui/hearth/index.html",
+          "core: builds the local view URL");
+    source = ResolveLocalSource("http://127.0.0.1:1066", "hearth", "panel/my page.html");
+    Check(source.ok && source.url == "http://127.0.0.1:1066/ui/hearth/panel/my%20page.html",
+          "core: percent-encodes spaces in the source path");
+    source = ResolveLocalSource("http://127.0.0.1:1066", "hearth",
+                                "http://127.0.0.1:1066/ui/hearth/panel/index.html");
+    Check(source.ok && source.relative == "panel/index.html" &&
+              source.url == "http://127.0.0.1:1066/ui/hearth/panel/index.html",
+          "core: accepts an absolute URL under the owning mod root");
+    const char* badSources[] = {
+        "../secret.html",
+        "/absolute.html",
+        "panel/../../x.html",
+        "a\\b.html",
+        "a?x=1",
+        "a#frag",
+        "C:/x.html",
+        "%2e%2e/x.html",
+        "",
+        "http://127.0.0.1:9999/ui/hearth/index.html",
+        "https://example.com/index.html",
+        "http://127.0.0.1:1066/ui/other/index.html",
+    };
+    bool rejectedAll = true;
+    for (const char* bad : badSources) {
+        if (ResolveLocalSource("http://127.0.0.1:1066", "hearth", bad).ok) rejectedAll = false;
+    }
+    Check(rejectedAll, "core: refuses traversal, absolute and foreign sources");
+    Check(PercentEncodePath("a/b c%D0%9F") == "a/b%20c%D0%9F",
+          "core: preserves existing percent escapes while encoding spaces");
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -155,6 +268,9 @@ int main(int argc, char** argv) {
     static_assert(sizeof(Ck2UiApi) == 216, "Ck2UiApi layout");
     static_assert(sizeof(Ck2UiCallbacks) == 88, "Ck2UiCallbacks layout");
     static_assert(sizeof(Ck2UiViewConfig) == 88, "Ck2UiViewConfig layout");
+
+    SetEnvironmentVariableW(L"CK2UI_DISABLE_BROWSER", L"1");
+    RunPureCoreChecks();
 
     HMODULE module = LoadLibraryW(dllPath.c_str());
     Check(module != nullptr, "CK2UI.dll loads without the WebView2 runtime");

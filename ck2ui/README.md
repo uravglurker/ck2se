@@ -2,18 +2,21 @@
 
 `CK2UI.dll` is the native CK2SE plugin behind the web UI (`docs/ck2net-webui.md`).
 It is loaded through normal plugin discovery beside `CK2NET.dll` and exposes the
-flat C ABI the CK2NET host will bind to. The module is game-free: no game file is
-read and no WebView2 runtime is needed to build, load or test it.
+flat C ABI the CK2NET host binds to. The module is game-free to build and test;
+the WebView2 Runtime is needed only when the browser UI actually starts.
 
 ## Files
 
 | Path | Purpose |
 | --- | --- |
-| `include/ck2ui_abi.h` | Flat C ABI for the CK2NET host: version, POD structs, UTF-8 strings, callback and function table. |
-| `src/ck2ui_plugin.cpp` | CK2SE plugin exports: `Ck2sePlugin_Version` (data), `Ck2sePlugin_Load` and the load checks/log lines. |
-| `src/ck2ui_abi.cpp` | `Ck2ui_AbiVersion`, `Ck2ui_GetApi` and the fail-closed stub table. |
-| `src/ck2ui_webview2.cpp` | Build-time compile/link check for the pinned WebView2 SDK and Windows SDK C++/WinRT headers; not called at load in this change. |
-| `test/ck2ui_plugin_test.cpp` | Game-free CTest harness for exports, load refusal, ABI table shape and stub results. |
+| `include/ck2ui_abi.h` | Flat C ABI for the CK2NET host: ABI version, POD structs, UTF-8 strings, callbacks and function table. |
+| `src/ck2ui_core.h`, `src/ck2ui_core.cpp` | Pure geometry, anchors, stack-order and local source/URL rules (no Windows or STL boundary types). |
+| `src/ck2ui_engine.cpp` | Plugin state: callback queue, origin, availability, view table, lifecycle, geometry/anchors, client-area layout, event pump. |
+| `src/ck2ui_browser.cpp` | STA browser worker: WebView2 environment, hidden host windows, composition controllers, WinRT visual tree, Windows.Graphics.Capture, frame slots. |
+| `src/ck2ui_render.cpp` | D3D9 Present hook (CK2SE trampoline id 22318), device resolution, client area, EndScene vtable seam, texture upload and view quads. |
+| `src/ck2ui_plugin.cpp` | CK2SE plugin exports (`Ck2sePlugin_Version` data, `Ck2sePlugin_Load`), load checks, logging sink, Present hook install. |
+| `src/ck2ui_abi.cpp` | `Ck2ui_AbiVersion`, `Ck2ui_GetApi` and the append-only function table. |
+| `test/ck2ui_plugin_test.cpp` | Game-free CTest harness for exports, load refusal, the ABI table, disabled-runtime fail-closed behavior and pure geometry/stack/URL tests. |
 | `CMakeLists.txt` | Pinned SDK acquisition, Windows SDK discovery and the `CK2UI` target. |
 
 ## Build and dependencies
@@ -36,14 +39,25 @@ read and no WebView2 runtime is needed to build, load or test it.
 - Linking `WebView2LoaderStatic.lib` statically has no runtime dependency: the DLL
   loads without the WebView2 Runtime installed.
 
-## Plugin load
+## Plugin load and runtime startup
 
 `Ck2sePlugin_Version` is the plugin metadata data export (`CK2UI`, author
 `CK2SE contributors`, compatibility with CK2 3.3.3.0, plugin version from `VERSION`).
-`Ck2sePlugin_Load` requires the Logging, Trampoline (v2) and AddressLibrary interfaces;
-when any is missing it logs the refusal (when logging is available) and returns
-`false`. A successful load logs `load: CK2UI ready` and does not touch WebView2 or
-WinRT; browser creation is lazy and belongs to a later change.
+`Ck2sePlugin_Load` requires the Logging, Trampoline (v2) and AddressLibrary interfaces,
+installs the Present hook (CK2SE id 22318) and logs `load: CK2UI ready`. No WebView2
+or WinRT call runs at load; when the runtime is missing the plugin still loads and
+reports unavailable.
+
+The browser runtime starts lazily when the host supplies its loopback origin through
+`SetOrigin`. The WebView2 user data folder is `<CK2 user directory>\ck2net\ui-cache\webview2`
+(or under `%LOCALAPPDATA%\CK2UI` when no user directory resolves). A dedicated STA thread initializes the
+dispatcher queue, a D3D11 capture device, the WebView2 environment and its hidden
+view hosts. Availability moves from `Starting` to `Available` once the environment
+exists, or to `Unavailable` with one logged reason when Windows is older than 10
+version 2004 (build 19041), the WebView2 Runtime is absent, or environment creation
+fails. Once `Unavailable`, views refuse creation and `Show`; the state is terminal
+for the process. `CK2UI_DISABLE_BROWSER=1` is a diagnostic/test override that reports
+`Unavailable` without loading WebView2.
 
 ## Flat C ABI
 
@@ -56,47 +70,67 @@ the managed ordinals in `ck2net/Api` and the internal M2 backend seam.
 Exports: `Ck2ui_AbiVersion()` returns 1; `Ck2ui_GetApi()` returns the process-wide
 `const Ck2UiApi*` table. `Ck2UiApi` is 216 bytes in ABI 1: `SetOrigin` is appended
 last at offset 208, so a host checks `abiVersion` and `structSize` before using it.
-The table is append-only within an ABI version; appended members grow `structSize`,
-and a shorter table is refused by the host.
+The table is append-only within an ABI version.
 
 Host context and notifications:
 
 | Member | Seam |
 | --- | --- |
-| `Availability`, `LastError`, `Phase`, `DevToolsEnabled` | Host status mirrors of `IUiBackend`. |
-| `ClientArea` | Last backbuffer size; `(0, 0)` before attached. |
-| `SetCallbacks` | Copies `Ck2UiCallbacks` and returns `user` plus callbacks for availability, client area, view shown/ready/message/closed/failed, keyboard capture and geometry. |
-| `ViewCreate`, `ViewConfigure`, `ViewDestroy` | Allocate an opaque `Ck2UiView`, send its effective `Ck2UiViewConfig`, and release it. |
-| `ViewShow`, `ViewHide`, `ViewClose`, `ViewReload`, `ViewNavigate` | View lifecycle (`Close` releases the document, registration remains until `ViewDestroy`). |
-| `ViewSetRect`, `ViewMoveTo`, `ViewResize`, `ViewSetAnchors` | Geometry and anchor updates. |
-| `ViewFocus`, `ViewReleaseKeyboard` | Active view and keyboard capture requests. |
-| `ViewSend` | Bridge message (`type`, JSON payload). |
-| `ViewSetAudioEnabled`, `SetAudio`, `AllowRemoteOrigin`, `ViewOpenDevTools` | Per-view and per-mod audio, remote origins and developer tools. |
-| `SetOrigin` | Host listener origin (`http://127.0.0.1:<port>`), borrowed for the call; views navigate under `origin + "/ui/<mod>/"` and bridge checks use it. |
+| `Availability`, `LastError`, `Phase`, `DevToolsEnabled` | Host status mirrors of `IUiBackend`. `Phase` stays `Unknown` and devtools disabled for now. |
+| `ClientArea` | Last backbuffer size from Present; `(0, 0)` before attached. |
+| `SetCallbacks` | Copies `Ck2UiCallbacks`; callbacks for availability, client area, view shown/ready/message/closed/failed, keyboard and geometry are delivered on the game thread by the Present event pump. |
+| `ViewCreate`, `ViewConfigure`, `ViewDestroy` | Create an opaque view (requires `Available`), send its effective config/source and release it. |
+| `ViewShow`, `ViewHide`, `ViewClose`, `ViewReload`, `ViewNavigate` | View lifecycle and document generation (`Close` releases the browser document, registration remains until `ViewDestroy`). |
+| `ViewSetRect`, `ViewMoveTo`, `ViewResize`, `ViewSetAnchors` | Geometry and anchor updates with min/max and client-area clamping. |
+| `ViewFocus`, `ViewReleaseKeyboard` | Active view and keyboard requests (focus bumps an `Auto` view; keyboard capture is not implemented yet). |
+| `ViewSend`, `ViewSetAudioEnabled`, `ViewOpenDevTools`, `AllowRemoteOrigin`, `SetAudio` | Stored/refused: message bridge, audio output, devtools and remote origins stay fail-closed until their backend work lands; `ViewSetAudioEnabled` stores the per-view flag. |
+| `SetOrigin` | Host listener origin (`http://127.0.0.1:<port>`), borrowed for the call; views load `origin + "/ui/<mod>/" + source` and starts the runtime. |
 
-Callbacks run on the game thread and must return promptly without blocking. The
-host does not call back into the table from inside a callback; it may queue the
-work and call the API after the callback returns, so a plugin may hold its internal
-lock while invoking a callback without deadlocking. Geometry notifications carry
-`source` with `Player`/`Explicit` distinct from `Bounceoff`/`Clamp` so the managed
-model only re-derives anchor margins for explicit and player updates. `document` is
-the host document generation; zero means the notification is not tied to a
-document.
+Callbacks run on the game thread with no plugin lock held. The host does not call
+back into the table from inside a callback; it may queue the work and call the API
+after the callback returns. Geometry notifications carry `source` with
+`Player`/`Explicit` distinct from `Bounceoff`/`Clamp` so the managed model only
+re-derives anchor margins for explicit and player updates. `document` is the host
+document generation; zero means the notification is not tied to a document. Native
+view geometry follows the managed rules: default 320 x 240 centered when no explicit
+rect is given, size clamped to min/max, rect clamped to the client area, `None`/edge/
+`Stretch`/`Center` anchors relaid out on client-area changes with margins captured
+from explicit geometry, and `SetAnchors(None, None)` keeping the current rect.
 
-The stub backend in this change reports `Availability = Unavailable`, an empty
-`ClientArea`, `Phase = Unknown`, devtools disabled and a non-empty `LastError`.
-`SetCallbacks` accepts a valid current callback struct; `SetOrigin` accepts an exact
-loopback `http://127.0.0.1:<port>` origin and refuses malformed or non-loopback
-values; every view or mod command returns `0` (refusal, no state change),
-`ViewCreate` clears its out handle, and `ViewDestroy` is a no-op. No callbacks fire.
-Callback and origin state is mutex-protected because the table accepts calls from
-any thread. Browser, capture, compositing and input work fills the same append-only
-table; adding a member appends after `SetOrigin` and grows `structSize`.
+## Rendering path
+
+- A single STA browser worker owns the WebView2 environment and one hidden host
+  window, composition controller, WinRT visual tree and Windows.Graphics.Capture
+  session per view. Capture frames arrive as B8G8R8A8 premultiplied pixels and are
+  published to a latest-frame slot per view.
+- Present resolves the game device through the wrapper object, reports the backbuffer
+  size as client area, pumps game-thread callbacks and patches the device EndScene
+  vtable slot while any view is visible. EndScene uploads each view's latest frame to
+  a D3D9 texture and draws visible views bottom to top as textured quads in global
+  stack order `(band, pinned, z or lastActiveSeq, createSeq)` with premultiplied
+  alpha (`ONE`/`INVSRCALPHA`), vertex opacity, a saved state block and a backbuffer
+  render-target/scene-ordinal guard.
+- The visible page background is transparent (`DefaultBackgroundColor` alpha 0);
+  `Hide` stops capture and hides the controller while keeping the document warm;
+  `Close` releases the controller and document; a later `Show` creates a fresh one.
+- A small injected document script posts `ck2ui:ready` on DOM ready so the host gets
+  `Ready`; a later change replaces this marker with the full `window.ck2ui` bridge.
+
+## Deferred in this module
+
+- Pointer routing, drag/resize/toss, keyboard capture and input injection.
+- The full `window.ck2ui` bridge, page messages, active/focus state and host events.
+- Bounceoff solver (flags are stored, layout is clamped only).
+- Audio output, remote origins, developer tools and message sending (ABI calls stay
+  fail-closed for these surfaces).
+- Live in-game validation of the composition/capture and D3D9 draw path against the
+  real game; the game-free tests cover exports, load refusal, ABI, pure geometry/
+  anchors/order/URL logic and the disabled-runtime path.
 
 ## Test
 
 `ck2se build` builds `CK2UI.dll` and copies it to `build/bin/<Config>/tests/abi/CK2UI.dll`
 for the plugin ABI harness. `ck2se test` runs `ck2ui_plugin_test` (loads the DLL,
-checks `Ck2sePlugin_Version` is data, exercises load refusals/readiness, the ABI
-stub table including `SetOrigin` validation, and the 216-byte table layout) and the
-shared plugin ABI check.
+checks `Ck2sePlugin_Version` is data, exercises load refusals/readiness, the ABI table
+under a disabled runtime, and pure geometry/anchor/stack/URL checks) and the shared
+plugin ABI check.

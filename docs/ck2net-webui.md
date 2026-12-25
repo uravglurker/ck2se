@@ -1061,7 +1061,7 @@ Section 4). It is loaded through normal CK2SE plugin loading, not a game install
 
 | Part | Owns |
 | --- | --- |
-| CK2SE web UI plugin DLL (`plugins/CK2UI.dll`, `ck2ui/`) | Engine and platform work: frame/Present hooks, D3D9 texture upload and compositing, WebView2 composition/capture and WinRT/D3D11, input gating and keyboard focus, tooltip suppression, view table, z-rank, bounceoff solver, anchor layout and client-area reporting. It exports a flat C ABI of POD structs and UTF-8 strings (`ck2ui/include/ck2ui_abi.h`, `Ck2ui_GetApi`/`Ck2ui_AbiVersion`, append-only table with `SetOrigin` last); no C++ STL types cross the DLL boundary, matching CK2SE plugin rules. The module builds and loads game-free with the pinned WebView2 SDK; its scaffold reports `Unavailable` until the browser backend is present. |
+| CK2SE web UI plugin DLL (`plugins/CK2UI.dll`, `ck2ui/`) | Engine and platform work: frame/Present hooks, D3D9 texture upload and compositing, WebView2 composition/capture and WinRT/D3D11, input gating and keyboard focus, tooltip suppression, view table, z-rank, bounceoff solver, anchor layout and client-area reporting. It exports a flat C ABI of POD structs and UTF-8 strings (`ck2ui/include/ck2ui_abi.h`, `Ck2ui_GetApi`/`Ck2ui_AbiVersion`, append-only table with `SetOrigin` last); no C++ STL types cross the DLL boundary, matching CK2SE plugin rules. The module builds and loads game-free with the pinned WebView2 SDK; the runtime starts lazily when the host origin is set and reports `Unavailable` (with one logged reason) when Windows 10 2004+ or the WebView2 Runtime is missing. |
 | CK2NET managed host | The mod-facing managed API (`UiApi`, `UiView`, `UiLayout`, anchors/configuration), HTTP listener routes (`/ui/<mod>/...`, `/game/assets/...`, dev shim), image conversion cache, the CK2UI bridge over the flat C ABI, geometry persistence, and delivery of plugin events and messages to mod callbacks on the game thread. |
 
 - `UiApi.Availability` reports `Unavailable` with one log line when the plugin DLL or the browser
@@ -1078,6 +1078,14 @@ Section 4). It is loaded through normal CK2SE plugin loading, not a game install
   geometry changes, and bypasses anchored views until `SetAnchors(None, None)`.
 - The `UiApi` surface is the only public contract between mods and the plugin; the plugin's flat
   C ABI and host marshalling are implementation details.
+- The native plugin owns one STA browser thread with a hidden host window, WebView2 composition
+  controller, WinRT visual tree and Windows.Graphics.Capture session per view. Present (CK2SE id
+  22318) resolves the game device, reports the backbuffer client area and patches the device
+  EndScene slot while views are visible; EndScene uploads frames to D3D9 textures and draws the
+  visible stack bottom to top with premultiplied alpha. Document creation is lazy on first Show;
+  Close releases the page, Reload/Navigate replace it, and a tiny injected document script marks
+  Ready until the full `window.ck2ui` bridge is present. Bounceoff resolution, pointer/keyboard
+  routing, the full bridge, audio output and remote-origin/devtools handling remain follow-up work.
 
 ### Resource limits
 

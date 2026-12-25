@@ -22,7 +22,7 @@ Reading path for a new reader:
 | [testing.md](testing.md) | Testing against a running game: launch, tiers, route map, verification recipes, logs |
 | [samples/hearthlight.md](samples/hearthlight.md) | Worked C# sample mod: feature map, build/test, script keys |
 | [plugins/wasd-pan.md](plugins/wasd-pan.md) | Native plugin tutorial and the `wasd_pan` example |
-| [ck2ui/README.md](../ck2ui/README.md) | CK2UI module: pinned WebView2 SDK build, flat host ABI and load contract |
+| [ck2ui/README.md](../ck2ui/README.md) | CK2UI module: pinned WebView2 SDK build, flat host ABI, browser capture/render path and module limits |
 
 ## Reference
 

@@ -1,0 +1,110 @@
+// Pure view geometry, stacking and URL rules shared by the CK2UI engine and its
+// game-free unit tests. No Windows, WebView2 or STL boundary types here.
+#pragma once
+
+#include <cstdint>
+#include <string>
+#include <vector>
+
+namespace ck2ui {
+
+enum : std::uint32_t {
+    kAvailabilityStarting = 0,
+    kAvailabilityAvailable = 1,
+    kAvailabilityUnavailable = 2,
+};
+
+enum : std::uint32_t {
+    kZModeAuto = 0,
+    kZModeHardcodedTop = 1,
+    kZModeHardcodedBottom = 2,
+};
+
+enum : std::uint32_t {
+    kAnchorNone = 0,
+    kAnchorLeftOrTop = 1,
+    kAnchorRightOrBottom = 2,
+    kAnchorStretch = 3,
+    kAnchorCenter = 4,
+};
+
+struct Rect {
+    std::int32_t x = 0;
+    std::int32_t y = 0;
+    std::int32_t width = 0;
+    std::int32_t height = 0;
+};
+
+struct Size {
+    std::int32_t width = 0;
+    std::int32_t height = 0;
+};
+
+inline bool IsEmpty(const Rect& rect) { return rect.width <= 0 || rect.height <= 0; }
+inline bool IsEmpty(const Size& size) { return size.width <= 0 || size.height <= 0; }
+inline bool operator==(const Rect& a, const Rect& b) {
+    return a.x == b.x && a.y == b.y && a.width == b.width && a.height == b.height;
+}
+inline bool operator!=(const Rect& a, const Rect& b) { return !(a == b); }
+
+int ClampInt(int value, int minimum, int maximum);
+int FloorHalf(int value);
+
+// Size clamped to [minWidth..maxWidth] x [minHeight..maxHeight]; empty in, empty out.
+Rect ClampSizeToBounds(const Rect& rect, int minWidth, int minHeight, int maxWidth,
+                       int maxHeight);
+// Size clamped, then position and size clamped to the client area when it is known.
+Rect ClampRectToClient(const Rect& rect, const Size& client, int minWidth, int minHeight,
+                       int maxWidth, int maxHeight);
+// Centered 320 x 240 default inside a known client area, or empty before known.
+Rect DefaultCenteredRect(const Size& client);
+
+struct AnchorMargins {
+    int left = 0;
+    int right = 0;
+    int top = 0;
+    int bottom = 0;
+};
+
+// Captures edge margins from an explicit rect seed (size clamped to bounds).
+AnchorMargins CaptureAnchorMargins(const Rect& seed, const Size& client,
+                                   std::uint32_t horizontalAnchor,
+                                   std::uint32_t verticalAnchor, int minWidth, int minHeight,
+                                   int maxWidth, int maxHeight);
+
+// Computes the anchored rect for the new client size; caller clamps afterwards.
+Rect ComputeAnchoredRect(const Rect& baseline, const Size& client,
+                         std::uint32_t horizontalAnchor, std::uint32_t verticalAnchor,
+                         int minWidth, int minHeight, int maxWidth, int maxHeight,
+                         const AnchorMargins& margins);
+
+struct StackEntry {
+    std::uint64_t id = 0;
+    std::uint32_t band = kZModeAuto;
+    bool pinned = false;
+    std::int32_t z = 0;
+    std::uint64_t lastActiveSeq = 0;
+    std::uint64_t createSeq = 0;
+};
+
+// Sorts bottom to top by (band, pinned, z or lastActiveSeq, createSeq).
+void SortDrawOrder(std::vector<StackEntry>& entries);
+
+// Host listener origin validation: http://127.0.0.1:<1..65535> only.
+bool IsLoopbackOrigin(const char* origin);
+
+struct SourceResult {
+    bool ok = false;
+    std::string relative;
+    std::string url;
+    std::string reason;
+};
+
+// Validates a local source path (or an absolute URL already under the owning mod's UI
+// root) and builds the served URL under the loopback origin.
+SourceResult ResolveLocalSource(const std::string& origin, const std::string& modId,
+                                const std::string& source);
+bool IsSafeRelativeSource(const std::string& path);
+std::string PercentEncodePath(const std::string& path);
+
+}  // namespace ck2ui

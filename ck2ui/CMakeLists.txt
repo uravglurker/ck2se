@@ -100,7 +100,10 @@ message(STATUS "ck2ui: C++/WinRT headers at ${CK2UI_WINRT_INCLUDE_DIR}")
 add_library(CK2UI SHARED
   src/ck2ui_plugin.cpp
   src/ck2ui_abi.cpp
-  src/ck2ui_webview2.cpp
+  src/ck2ui_engine.cpp
+  src/ck2ui_core.cpp
+  src/ck2ui_browser.cpp
+  src/ck2ui_render.cpp
   "${CK2SE_GENERATED_DIR}/version-ck2ui.rc"
 )
 ck2se_target_defaults(CK2UI)
@@ -119,15 +122,17 @@ target_include_directories(CK2UI SYSTEM PRIVATE
 set_target_properties(CK2UI PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CK2SE_PLUGIN_OUT_DIR}")
 target_link_libraries(CK2UI PRIVATE
   "${CK2UI_WEBVIEW2_LOADER_LIB}"
+  d3d9
+  d3d11
+  dxgi
+  windowsapp
+  gdi32
   ole32
   oleaut32
   user32
   advapi32
   version
 )
-# Keep the lazy WebView2 entry point linked so the pinned loader static library is
-# actually resolved at build time; it is not called during plugin load.
-target_link_options(CK2UI PRIVATE "/INCLUDE:Ck2ui_CreateWebView2Environment")
 
 # The plugin ABI harness checks the shipped DLL's version export is DATA; keep a copy
 # of the exact shipped binary in the test tree, like CK2NET.
@@ -137,11 +142,15 @@ add_custom_command(TARGET CK2UI POST_BUILD
     "$<TARGET_FILE:CK2UI>" "${CMAKE_BINARY_DIR}/bin/$<CONFIG>/tests/abi/CK2UI.dll"
   COMMENT "Copying the shipped CK2UI.dll to the ABI fixture directory")
 
-add_executable(ck2ui_plugin_test test/ck2ui_plugin_test.cpp)
+add_executable(ck2ui_plugin_test
+  test/ck2ui_plugin_test.cpp
+  src/ck2ui_core.cpp
+)
 ck2se_target_defaults(ck2ui_plugin_test)
 target_include_directories(ck2ui_plugin_test PRIVATE
   "${CK2SE_INCLUDE_DIR}"
   "${CMAKE_CURRENT_SOURCE_DIR}/include"
+  "${CMAKE_CURRENT_SOURCE_DIR}/src"
 )
 set_target_properties(ck2ui_plugin_test PROPERTIES
   RUNTIME_OUTPUT_DIRECTORY "${CK2SE_TEST_OUT_DIR}")

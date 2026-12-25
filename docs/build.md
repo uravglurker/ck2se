@@ -264,7 +264,7 @@ The archive root is the install folder: extracting `ck2se-<version>/` puts `CK2S
 | `CK2SE` | shared library | `CK2SE.dll` | `ck2se/core/*` (core set) |
 | `wasd_pan` | shared library | `plugins/wasd_pan.dll` | `examples/wasd_pan/wasd_pan.cpp` |
 | `CK2NET` | shared library | `plugins/CK2NET.dll` | `ck2net/Plugin/*.cpp` (no test seam), `ck2net/Host/native/*.cpp` (no fixtures), `ck2se/core/registry_gate.cpp` |
-| `CK2UI` | shared library | `plugins/CK2UI.dll` | `ck2ui/src/*.cpp` (plugin exports, flat ABI stubs, WebView2/C++WinRT build probe) |
+| `CK2UI` | shared library | `plugins/CK2UI.dll` | `ck2ui/src/*.cpp` (plugin exports, view engine and pure geometry, WebView2 composition/capture, D3D9 Present/EndScene draw) |
 | `CK2NET_TestSeams` | shared library | `tests/ck2net/CK2NET.dll` | as `CK2NET` plus the test seam and `CK2NET_TEST_SEAMS` |
 | `ck2ui_plugin_test` | executable | `tests/ck2ui_plugin_test.exe` | `ck2ui/test/ck2ui_plugin_test.cpp` |
 | `test-host` | executable | `ck2net/test-host.exe` | `ck2net/Host/test-host/main.cpp`, native clause/base/modifier sources and fixtures, `gen/ck2net_base_table.g.cpp` |

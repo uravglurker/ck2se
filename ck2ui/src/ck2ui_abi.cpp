@@ -1,179 +1,137 @@
-// Stub backend for the flat CK2UI host ABI. The scaffold reports Unavailable and
-// refuses every state-changing request; the browser, capture, compositing and input
-// work arrives in later changes behind this same table.
+// Flat C ABI entry points for CK2UI.dll. The table is append-only; behaviour lives in
+// the engine, browser and renderer modules behind these wrappers.
 #include "ck2ui_abi.h"
-
-#include <cstring>
-#include <mutex>
-#include <string>
+#include "ck2ui_internal.h"
 
 namespace {
 
-std::mutex g_stateMutex;
-Ck2UiCallbacks g_callbacks{};
-bool g_callbacksRegistered = false;
-std::string g_origin;
-
-bool IsLoopbackOrigin(const char* origin) {
-    if (origin == nullptr) return false;
-    constexpr const char* kPrefix = "http://127.0.0.1:";
-    constexpr size_t kPrefixLength = 17;
-    if (std::strncmp(origin, kPrefix, kPrefixLength) != 0) return false;
-    const char* port = origin + kPrefixLength;
-    if (*port == '\0') return false;
-    uint32_t value = 0;
-    int digits = 0;
-    while (*port != '\0') {
-        if (*port < '0' || *port > '9' || digits >= 5) return false;
-        value = value * 10u + static_cast<uint32_t>(*port - '0');
-        ++digits;
-        ++port;
+template <typename T, typename Fn>
+T Guard(Fn&& fn, T fallback) {
+    try {
+        return fn();
+    } catch (...) {
+        return fallback;
     }
-    return digits > 0 && value >= 1 && value <= 65535;
 }
 
-uint8_t CK2UI_CALL ApiSetCallbacks(const Ck2UiCallbacks* callbacks) {
-    if (callbacks == nullptr || callbacks->version != CK2UI_CALLBACKS_VERSION ||
-        callbacks->structSize < sizeof(Ck2UiCallbacks)) {
-        return 0;
-    }
-    std::lock_guard<std::mutex> lock(g_stateMutex);
-    g_callbacks = *callbacks;
-    g_callbacksRegistered = true;
-    return 1;
+std::uint8_t CK2UI_CALL ApiSetCallbacks(const Ck2UiCallbacks* callbacks) {
+    return Guard<std::uint8_t>([&] { return ck2ui::engine::SetCallbacks(callbacks); }, 0);
 }
 
-uint32_t CK2UI_CALL ApiAvailability(void) { return kCk2UiAvailability_Unavailable; }
+std::uint32_t CK2UI_CALL ApiAvailability(void) {
+    return Guard<std::uint32_t>([] { return ck2ui::engine::Availability(); },
+                                kCk2UiAvailability_Unavailable);
+}
 
 const char* CK2UI_CALL ApiLastError(void) {
-    return "the CK2UI browser backend is unavailable in this build";
+    return Guard<const char*>([] { return ck2ui::engine::LastError(); },
+                              "the web UI runtime state is unavailable");
 }
 
-uint32_t CK2UI_CALL ApiPhase(void) { return kCk2UiGamePhase_Unknown; }
+std::uint32_t CK2UI_CALL ApiPhase(void) {
+    return Guard<std::uint32_t>([] { return ck2ui::engine::Phase(); },
+                                kCk2UiGamePhase_Unknown);
+}
 
-uint8_t CK2UI_CALL ApiDevToolsEnabled(void) { return 0; }
+std::uint8_t CK2UI_CALL ApiDevToolsEnabled(void) {
+    return Guard<std::uint8_t>([] { return ck2ui::engine::DevToolsEnabled(); }, 0);
+}
 
 Ck2UiSize CK2UI_CALL ApiClientArea(void) {
-    Ck2UiSize size{};
-    return size;
+    return Guard<Ck2UiSize>([] { return ck2ui::engine::ClientArea(); }, Ck2UiSize{});
 }
 
-uint8_t CK2UI_CALL ApiViewCreate(const char* modId, const char* viewId,
-                                 Ck2UiView** outView) {
-    (void)modId;
-    (void)viewId;
-    if (outView != nullptr) *outView = nullptr;
-    return 0;
+std::uint8_t CK2UI_CALL ApiViewCreate(const char* modId, const char* viewId,
+                                      Ck2UiView** outView) {
+    return Guard<std::uint8_t>(
+        [&] { return ck2ui::engine::ViewCreate(modId, viewId, outView); }, 0);
 }
 
-uint8_t CK2UI_CALL ApiViewConfigure(Ck2UiView* view, const Ck2UiViewConfig* config) {
-    (void)view;
-    (void)config;
-    return 0;
+std::uint8_t CK2UI_CALL ApiViewConfigure(Ck2UiView* view, const Ck2UiViewConfig* config) {
+    return Guard<std::uint8_t>([&] { return ck2ui::engine::ViewConfigure(view, config); }, 0);
 }
 
-void CK2UI_CALL ApiViewDestroy(Ck2UiView* view) { (void)view; }
-
-uint8_t CK2UI_CALL ApiViewShow(Ck2UiView* view) {
-    (void)view;
-    return 0;
+void CK2UI_CALL ApiViewDestroy(Ck2UiView* view) {
+    try {
+        ck2ui::engine::ViewDestroy(view);
+    } catch (...) {
+    }
 }
 
-uint8_t CK2UI_CALL ApiViewHide(Ck2UiView* view) {
-    (void)view;
-    return 0;
+std::uint8_t CK2UI_CALL ApiViewShow(Ck2UiView* view) {
+    return Guard<std::uint8_t>([&] { return ck2ui::engine::ViewShow(view); }, 0);
 }
 
-uint8_t CK2UI_CALL ApiViewClose(Ck2UiView* view) {
-    (void)view;
-    return 0;
+std::uint8_t CK2UI_CALL ApiViewHide(Ck2UiView* view) {
+    return Guard<std::uint8_t>([&] { return ck2ui::engine::ViewHide(view); }, 0);
 }
 
-uint8_t CK2UI_CALL ApiViewReload(Ck2UiView* view) {
-    (void)view;
-    return 0;
+std::uint8_t CK2UI_CALL ApiViewClose(Ck2UiView* view) {
+    return Guard<std::uint8_t>([&] { return ck2ui::engine::ViewClose(view); }, 0);
 }
 
-uint8_t CK2UI_CALL ApiViewNavigate(Ck2UiView* view, const char* source) {
-    (void)view;
-    (void)source;
-    return 0;
+std::uint8_t CK2UI_CALL ApiViewReload(Ck2UiView* view) {
+    return Guard<std::uint8_t>([&] { return ck2ui::engine::ViewReload(view); }, 0);
 }
 
-uint8_t CK2UI_CALL ApiViewSetRect(Ck2UiView* view, Ck2UiRect rect) {
-    (void)view;
-    (void)rect;
-    return 0;
+std::uint8_t CK2UI_CALL ApiViewNavigate(Ck2UiView* view, const char* source) {
+    return Guard<std::uint8_t>([&] { return ck2ui::engine::ViewNavigate(view, source); }, 0);
 }
 
-uint8_t CK2UI_CALL ApiViewMoveTo(Ck2UiView* view, int32_t x, int32_t y) {
-    (void)view;
-    (void)x;
-    (void)y;
-    return 0;
+std::uint8_t CK2UI_CALL ApiViewSetRect(Ck2UiView* view, Ck2UiRect rect) {
+    return Guard<std::uint8_t>([&] { return ck2ui::engine::ViewSetRect(view, rect); }, 0);
 }
 
-uint8_t CK2UI_CALL ApiViewResize(Ck2UiView* view, int32_t width, int32_t height) {
-    (void)view;
-    (void)width;
-    (void)height;
-    return 0;
+std::uint8_t CK2UI_CALL ApiViewMoveTo(Ck2UiView* view, std::int32_t x, std::int32_t y) {
+    return Guard<std::uint8_t>([&] { return ck2ui::engine::ViewMoveTo(view, x, y); }, 0);
 }
 
-uint8_t CK2UI_CALL ApiViewSetAnchors(Ck2UiView* view, uint32_t horizontal,
-                                     uint32_t vertical) {
-    (void)view;
-    (void)horizontal;
-    (void)vertical;
-    return 0;
+std::uint8_t CK2UI_CALL ApiViewResize(Ck2UiView* view, std::int32_t width, std::int32_t height) {
+    return Guard<std::uint8_t>([&] { return ck2ui::engine::ViewResize(view, width, height); },
+                               0);
 }
 
-uint8_t CK2UI_CALL ApiViewFocus(Ck2UiView* view) {
-    (void)view;
-    return 0;
+std::uint8_t CK2UI_CALL ApiViewSetAnchors(Ck2UiView* view, std::uint32_t horizontal,
+                                          std::uint32_t vertical) {
+    return Guard<std::uint8_t>(
+        [&] { return ck2ui::engine::ViewSetAnchors(view, horizontal, vertical); }, 0);
 }
 
-uint8_t CK2UI_CALL ApiViewReleaseKeyboard(Ck2UiView* view) {
-    (void)view;
-    return 0;
+std::uint8_t CK2UI_CALL ApiViewFocus(Ck2UiView* view) {
+    return Guard<std::uint8_t>([&] { return ck2ui::engine::ViewFocus(view); }, 0);
 }
 
-uint8_t CK2UI_CALL ApiViewSend(Ck2UiView* view, const char* type, const char* json) {
-    (void)view;
-    (void)type;
-    (void)json;
-    return 0;
+std::uint8_t CK2UI_CALL ApiViewReleaseKeyboard(Ck2UiView* view) {
+    return Guard<std::uint8_t>([&] { return ck2ui::engine::ViewReleaseKeyboard(view); }, 0);
 }
 
-uint8_t CK2UI_CALL ApiViewSetAudioEnabled(Ck2UiView* view, uint8_t enabled) {
-    (void)view;
-    (void)enabled;
-    return 0;
+std::uint8_t CK2UI_CALL ApiViewSend(Ck2UiView* view, const char* type, const char* json) {
+    return Guard<std::uint8_t>([&] { return ck2ui::engine::ViewSend(view, type, json); }, 0);
 }
 
-uint8_t CK2UI_CALL ApiViewOpenDevTools(Ck2UiView* view) {
-    (void)view;
-    return 0;
+std::uint8_t CK2UI_CALL ApiViewSetAudioEnabled(Ck2UiView* view, std::uint8_t enabled) {
+    return Guard<std::uint8_t>(
+        [&] { return ck2ui::engine::ViewSetAudioEnabled(view, enabled); }, 0);
 }
 
-uint8_t CK2UI_CALL ApiAllowRemoteOrigin(const char* modId, const char* origin) {
-    (void)modId;
-    (void)origin;
-    return 0;
+std::uint8_t CK2UI_CALL ApiViewOpenDevTools(Ck2UiView* view) {
+    return Guard<std::uint8_t>([&] { return ck2ui::engine::ViewOpenDevTools(view); }, 0);
 }
 
-uint8_t CK2UI_CALL ApiSetAudio(const char* modId, uint8_t muted, double volume) {
-    (void)modId;
-    (void)muted;
-    (void)volume;
-    return 0;
+std::uint8_t CK2UI_CALL ApiAllowRemoteOrigin(const char* modId, const char* origin) {
+    return Guard<std::uint8_t>(
+        [&] { return ck2ui::engine::AllowRemoteOrigin(modId, origin); }, 0);
 }
 
-uint8_t CK2UI_CALL ApiSetOrigin(const char* origin) {
-    if (!IsLoopbackOrigin(origin)) return 0;
-    std::lock_guard<std::mutex> lock(g_stateMutex);
-    g_origin = origin;
-    return 1;
+std::uint8_t CK2UI_CALL ApiSetAudio(const char* modId, std::uint8_t muted, double volume) {
+    return Guard<std::uint8_t>(
+        [&] { return ck2ui::engine::SetAudio(modId, muted, volume); }, 0);
+}
+
+std::uint8_t CK2UI_CALL ApiSetOrigin(const char* origin) {
+    return Guard<std::uint8_t>(
+        [&] { return static_cast<std::uint8_t>(ck2ui::engine::SetOrigin(origin) ? 1 : 0); },
+        static_cast<std::uint8_t>(0));
 }
 
 const Ck2UiApi& BuildApi() {
@@ -214,12 +172,6 @@ const Ck2UiApi& BuildApi() {
 
 }  // namespace
 
-CK2UI_API uint32_t CK2UI_CALL Ck2ui_AbiVersion(void) { return CK2UI_ABI_VERSION; }
+CK2UI_API std::uint32_t CK2UI_CALL Ck2ui_AbiVersion(void) { return CK2UI_ABI_VERSION; }
 
 CK2UI_API const Ck2UiApi* CK2UI_CALL Ck2ui_GetApi(void) { return &BuildApi(); }
-
-// Keep the callback copy referenced so a future availability change can use it.
-bool Ck2uiCallbacksRegistered() {
-    std::lock_guard<std::mutex> lock(g_stateMutex);
-    return g_callbacksRegistered;
-}
