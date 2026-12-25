@@ -74,7 +74,7 @@ A mod must not ship a native library its managed packages load (for example `e_s
 
 ## The scope handle
 
-`Character` is an opaque handle: a window onto a character, not the character and not a reference that keeps it alive. **A handle is valid only for the duration of the call.** A hook body runs synchronously on the game's thread, and the call returns when it is done; storing a handle in a field, closure, dictionary key, `Task` or timer and using it later is undefined, because the game may have destroyed or reused the character. There is no `Character.FromId`; use `Characters.ById(id)` and re-resolve. Passing a handle to a helper inside the call is fine. Definition handles and `EventTarget` are the exception: they live for the whole load. The scope parameter a body receives is always valid; `IsValid` is for handles that can come back empty (`From`, `Prev`, a scope-typed value, a navigation result).
+`Character` is an opaque handle: a window onto a character, not the character and not a reference that keeps it alive. **A handle is valid only for the duration of the call.** A hook body runs synchronously on the game's thread, and the call returns when it is done; storing a handle in a field, closure, dictionary key, `Task` or timer and using it later is undefined, because the game may have destroyed or reused the character. There is no `Character.FromId`; use `Characters.ById(id)` and re-resolve. A handle resolved in `request.OnGameThread` work is valid until that work delegate returns. Passing a handle to a helper inside the call is fine. Definition handles and `EventTarget` are the exception: they live for the whole load. The scope parameter a body receives is always valid; `IsValid` is for handles that can come back empty (`From`, `Prev`, a scope-typed value, a navigation result).
 
 The table lists the hand-written `Character` members. Generated Base members (`Age`, `Id`, the raw `...Milli` and `...Q15` fields and the rest of `ck2net/Api/Entities/Character.g.cs`) are described under [What a setter does](#what-a-setter-does).
 
@@ -87,7 +87,7 @@ The table lists the hand-written `Character` members. Generated Base members (`A
 | `Fertility`, `Health` | `double` in script units, **read only** (the engine recomputes both from their base; raw `FertilityMilli`, `HealthMilli`). `AddFertility` writes the base; the save's `fer` and `health` keys print the **base** slots, `BaseFertility` and `BaseHealth`, never these |
 | `Score` | `double` in script units (raw `ScoreMilli`), read only; no trigger or effect key mutates it |
 | `Diplomacy`, `Martial`, `Stewardship`, `Intrigue`, `Learning` | `int`: the attribute total (base + modifiers + penalty, floored at 0). **Read only** |
-| `BaseDiplomacy`, `BaseMartial`, `BaseStewardship`, `BaseIntrigue`, `BaseLearning` | `sbyte`: the stored base, the only writable member of each pair, so `me.BaseDiplomacy += 1` compiles and `me.Diplomacy += 1` does not. A write runs the engine's own `change_diplomacy = value - current` (Tier 2), so call it from a body |
+| `BaseDiplomacy`, `BaseMartial`, `BaseStewardship`, `BaseIntrigue`, `BaseLearning` | `sbyte`: the stored base, the only writable member of each pair, so `me.BaseDiplomacy += 1` compiles and `me.Diplomacy += 1` does not. A write runs the engine's own `change_diplomacy = value - current` (Tier 2), so call it from a body or a `Character.InScope` scope |
 | `IsLanded`, `IsRuler`, `InCommand` | `bool`: primary title valid; the character's first realm title valid; `in_command = yes` (a dead handle answers false) |
 | `SocietyMemberOf(name)` | `bool`: `society_member_of = <society>` by interned name. A character in no society, or an unknown name, answers false |
 | `SocietyRank` | `int`: the value `society_rank` compares, `-1` when the character is not a member. `society_rank = N` means `N <= rank`; `society_rank == N` is equality; guard `SocietyRank >= 0` before translating `!=` or `<` |
@@ -110,10 +110,11 @@ The table lists the hand-written `Character` members. Generated Base members (`A
 | `SaveAsTarget(EventTarget)`, `Target<T>(EventTarget)`, `Target(EventTarget)` | event targets. See [Event targets](#event-targets) |
 | `Scope<T>(key)`, `Scope(key)`, `TryScope<T>(key, out T)` | scope navigation. See [Scope navigation (v2)](#scope-navigation-v2) |
 | `Root`, `From`, `Prev`, `Fromfrom` | chain slots. See [Scope stack and event chain](#scope-stack-and-event-chain) |
+| `InScope<T>(work)`, `InScope(work)` | runs synchronous game-thread work in a clean evaluation context rooted at this character, so `FireEvent`, `Check`/`Do`, scope navigation, event targets and chain reads work outside a hook body (for example in `request.OnGameThread` work). See [Running outside a body](#running-outside-a-body) |
 | `Liege`, `HolderScope`, `Owner` | `Character` handles: the `liege`, `holder_scope` and `owner` links |
 | `Capital` | `Province` handle: the `capital` link |
 | `CapitalHolding` | `Title` handle: the `capital_holding` link, read only |
-| `ScopeProvince` | `Province` handle: the province the call's context is scoped to; empty when there is none or outside a body |
+| `ScopeProvince` | `Province` handle: the province the call's context is scoped to; empty when there is none, outside a body or outside a `Character.InScope` scope |
 | `FromfromTitle` | `Title` handle: the title the call's FROMFROM scope carries |
 | `Titles` | `TitleSpan`: titles this character holds |
 | `Vassals`, `Children`, `Courtiers`, `Siblings`, `DynastyMembers`, `RealmCharacters`, `CourtiersOrVassals` | `CharacterSpan`: the character's sets. See [Walking a character's sets](#walking-a-characters-sets) |
@@ -156,6 +157,32 @@ The table lists the hand-written `Character` members. Generated Base members (`A
 **Variables are thousandths on both sides.** Script stores `set_variable = { which = x value = 5 }` as 5000, `check_variable` compares 5000 to 5000, and the save prints `x=5.000`. The `...Milli` members are the raw int32 with no conversion; `global_` and `local_` prefixes are not special, and a variable holding 0 is not written to a save. The fixed-point helpers are `ModifierBlock.ToMilliUnits(float)`, and `ScriptUnits.ToMilliUnits`, `ScriptUnits.FromMilliUnits`, `ScriptUnits.ToQ15Units` and `ScriptUnits.FromQ15Units`. **Flags** are keyed by the name followed by the character id with no separator: `"hearth"` on character 23 keys `"hearth23"`, so `"hearth1"` on 23 and `"hearth"` on 123 collide. `SetFlag` interns the key (the table never reclaims it); `HasFlag` and `ClearFlag` only look up.
 
 **Religion and culture are definition objects, compared by pointer.** A `ReligionInstance` is a live handle, not a content `Religion`. `SecretReligion` and `TrueReligion` are separate state: a character that never converted has an empty secret religion, and an empty handle answers false for every `secret_religion = X`. `Dynasty` has no handle, no name form and no kind. `Root`, `From`, `Prev` and `Fromfrom` read the call's chain slots, not a link from this handle: `me.Root` and `other.Root` are the same character inside one call. See [Scope stack and event chain](#scope-stack-and-event-chain).
+
+### Running outside a body
+
+`Characters.ById(id)` resolves on the game thread without a body context: the engine's by-id lookup returns the registry object for a positive id directly. Typed field reads and writes (`HasFlag`, `SetFlag`, `AddTrait`, the attribute base writers and the rest) need no evaluation context either, so `request.OnGameThread` work can use them after a `Characters.ById` call.
+
+`FireEvent`, `Check`/`Do`, scope navigation (`Scope<T>`, `Liege`, `Target`), event targets (`SaveAsTarget`) and the chain reads (`Root`, `From`, `Prev`, `ScopeProvince`) read the call's evaluation context. Outside a hook body, run those calls inside `Character.InScope`:
+
+```csharp
+net.HttpApi.MapPostAsync("/example/boon", async request =>
+{
+    return await request.OnGameThread(() =>
+    {
+        Character ruler = Characters.ById(playerId);
+        if (!ruler.IsValid)
+            return HttpResult.NotFound("no live character");
+        return ruler.InScope(() =>
+        {
+            ruler.SetFlag("example_boon");
+            ruler.FireEvent("example.1");
+            return HttpResult.Ok(new { id = ruler.Id });
+        });
+    });
+});
+```
+
+`character.InScope(work)` opens a clean 0x108 evaluation context rooted at that character, attributed to the calling mod (the route's mod id inside `request.OnGameThread`), runs `work` synchronously and destroys the context when `work` returns or throws. Inside it the context's ROOT and scope character are that character, FROM and PREV are empty, and the event-target table lives for the duration of that one scope call. `FireEvent` therefore uses the scope character as FROM when no explicit `chain.FROM` is given, `Check`/`Do` evaluate on a clone of the scope context, and `Target`/`SaveAsTarget` see the names saved earlier in the same `InScope` callback. Nested `InScope` calls restore the outer context when the inner one returns. The scope is game-thread only: an off-thread call, an empty or dead character, a full nesting stack or an unwired scope engine writes one warning line and runs no work; `InScope<T>` answers `default` and `work`'s own exception propagates after the scope closes. The `Character` handle stays valid until the enclosing hook body or `request.OnGameThread` delegate returns.
 
 ### Creating a character
 
@@ -366,7 +393,7 @@ foreach (ProvinceId id in Provinces.Ids)     // the map's provinces, keyed by id
     if (id.ById().IsValid) { ... }
 ```
 
-This is bucket A of the engine's factory (the one the engine's own bodies read), not every character the factory ever built. Reading `Count` is not a scan, so `Count` plus one `foreach` is one scan; two loops are two. **The array holds ids, not handles**: a character's id is a u32 assigned once at creation, so a stored list stays valid and is re-resolved with `Characters.ById(id)`; a dead character keeps its id, so `ById` answers an empty handle. A `ProvinceId` is the map id. `ById` resolves inside a body (the engine's resolver is called with a context cloned from the body's own); outside a body there is no context to clone and `ById` answers the empty handle with one line, while the enumeration itself still works.
+This is bucket A of the engine's factory (the one the engine's own bodies read), not every character the factory ever built. Reading `Count` is not a scan, so `Count` plus one `foreach` is one scan; two loops are two. **The array holds ids, not handles**: a character's id is a u32 assigned once at creation, so a stored list stays valid and is re-resolved with `Characters.ById(id)`; a dead character keeps its id, so `ById` answers an empty handle. A `ProvinceId` is the map id. `ById` needs no body context: it resolves on the game thread wherever a character is needed, inside a hook body or in `request.OnGameThread` work (see [Running outside a body](#running-outside-a-body)).
 
 **One array per day, and the day is the engine's.** A save or load bumps a load epoch, so a freed world reallocated at the same address still rematerialises; a birth inside the day appears on the next day. **A second scan by the same caller in a day is attributed, not blocked:** it writes one line and still serves the array (one line per source, mod and day). The caller is the mod whose `Configure` or body is running. One walk per day, then the array read costs about 0.05 ms for 15k ids.
 
@@ -791,7 +818,7 @@ if (me.Check("piety >= 50")) { ... }   // me.Piety >= 50
 me.Do("wealth = 100");                 // me.Wealth += 100
 ```
 
-Build an expression string from typed values with `+`; interpolation needs `{{` and `}}` for the script's own braces. Each call evaluates on a clone of the calling body's context, so `ROOT`, `FROM` and `PREV` are the body's own; outside a hook call there is no body context and the call refuses with one line. The failure answers are fixed:
+Build an expression string from typed values with `+`; interpolation needs `{{` and `}}` for the script's own braces. Each call evaluates on a clone of the calling body's context, so `ROOT`, `FROM` and `PREV` are the body's own; outside a hook call or a `Character.InScope` scope there is no evaluation context and the call refuses with one line. The failure answers are fixed:
 
 - an unresolved name is not an error: it may be an expression, so it goes to the parser, and only the parser's rejection answers false / runs nothing;
 - a syntax error, an unknown trigger key, a missing context and an engine fault all make `Check` false and `Do` run nothing, with one line of ours; the engine's parser may print its own line too;
@@ -897,7 +924,7 @@ Yes. `Character.FireEvent` builds the same pre-arm context a script `character_e
 
 ## Threading
 
-A hook body runs on the game thread, synchronously to completion. The HTTP server runs handlers on its own threads; a handler must not touch game objects or handles from there. Use `request.OnGameThread(() => ...)` to marshal work to the pump tick and wait for a copied plain value. `me.Random` is game-thread only: the state advances in call order on the game thread, and a call from another thread is refused with one log line answering `min` without touching the stream. The full HTTP thread-safety contract is in [ck2net-http.md](ck2net-http.md).
+A hook body runs on the game thread, synchronously to completion. The HTTP server runs handlers on its own threads; a handler must not touch game objects or handles from there. Use `request.OnGameThread(() => ...)` to marshal work to the pump tick and wait for a copied plain value; the job carries the route's mod id as its caller attribution, resolves characters with `Characters.ById(id)` without a body context, and runs context-dependent calls inside `Character.InScope` (see [Running outside a body](#running-outside-a-body)). `me.Random` is game-thread only: the state advances in call order on the game thread, and a call from another thread is refused with one log line answering `min` without touching the stream. The full HTTP thread-safety contract is in [ck2net-http.md](ck2net-http.md).
 
 ## HTTP routes
 

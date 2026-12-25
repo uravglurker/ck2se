@@ -2087,6 +2087,23 @@ CK2SE_PLUGIN_EXPORT void Ck2NetTest_SetScopeLinkContext(void* context) {
 
 CK2SE_PLUGIN_EXPORT int Ck2NetTest_ScopeLinkWired() { return g_scopeLinkWired ? 1 : 0; }
 
+CK2SE_PLUGIN_EXPORT void* Ck2NetTest_PushCharacterScope(void* character, const char* modId) {
+    return TablePushCharacterScope(character, modId);
+}
+
+CK2SE_PLUGIN_EXPORT void Ck2NetTest_PopCharacterScope(void* token) {
+    TablePopCharacterScope(token);
+}
+
+CK2SE_PLUGIN_EXPORT const char* Ck2NetTest_CurrentAttributionMod() {
+    const Ck2NetClauseAttribution* attribution = Ck2NetClause_Current();
+    return attribution != nullptr ? attribution->modId : nullptr;
+}
+
+CK2SE_PLUGIN_EXPORT int Ck2NetTest_CharacterScopeDestroys() {
+    return CharacterScopeDestroyCount();
+}
+
 CK2SE_PLUGIN_EXPORT int Ck2NetTest_ScopeLink(void* scope, const char* key, void** outObject,
                                              int* outKind) {
     return TableScopeLink(scope, key, outObject, outKind);

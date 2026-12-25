@@ -1,7 +1,7 @@
 // GENERATED FILE - do not edit. Regenerate with: dotnet tools/Ck2se/Tools/bin/Release/net10.0/Ck2se.Tools.dll gen-abi
 //
 // Source: ck2net/gen/abi.csv
-//   sha256 87e4dfa3f8608c09cdb8aeead16945f4318c2af0d3402f0a75d56b627f14f56e; every function word points at its Stub<Name> stand-in.
+//   sha256 5f2e6fd22eeaa3b62667bd21e5eaa50ea64fb714636f28953afb121feeb6696b; every function word points at its Stub<Name> stand-in.
 
         table->RegisterTrigger = &StubRegisterTrigger;
         table->RegisterEffect = &StubRegisterEffect;
@@ -195,3 +195,5 @@
         table->ReturnToMenu = &StubReturnToMenu;
         table->FireEventWithController = &StubFireEventWithController;
         table->SetDecisionConditionTooltip = &StubSetDecisionConditionTooltip;
+        table->PushCharacterScope = &StubPushCharacterScope;
+        table->PopCharacterScope = &StubPopCharacterScope;

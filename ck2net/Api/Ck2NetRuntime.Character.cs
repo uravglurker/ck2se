@@ -22,6 +22,32 @@ namespace Ck2Net.Api
             return true;
         }
 
+        internal static unsafe bool EnterCharacterScope(nint character, out nint token)
+        {
+            token = 0;
+            if (!_bound || character == 0)
+            {
+                WriteWarning("ck2net: Character.InScope refused: empty character handle - work did not run");
+                return false;
+            }
+            if (!GameThreadDispatcher.IsGameThread)
+            {
+                WriteWarning("ck2net: Character.InScope refused: not on the game thread - work did not run");
+                return false;
+            }
+            string modId = CurrentCaller;
+            fixed (byte* modUtf8 = Utf8Z(modId))
+                token = (nint)Host.PushCharacterScope(character, (nint)modUtf8);
+            return token != 0;
+        }
+
+        internal static void ExitCharacterScope(nint token)
+        {
+            if (!_bound || token == 0)
+                return;
+            Host.PopCharacterScope(token);
+        }
+
         internal static byte Abdicate(nint character, byte value) =>
             Host.Abdicate(character, value);
 

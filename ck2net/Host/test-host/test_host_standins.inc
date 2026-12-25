@@ -1426,10 +1426,48 @@
         return 0;
     }
 
-    int __cdecl StubCharacterById(int, void** outCharacter)
+    int __cdecl StubCharacterById(int id, void** outCharacter)
     {
-        if (outCharacter != nullptr) *outCharacter = nullptr;
-        return 0;
+        if (outCharacter != nullptr)
+            *outCharacter = id > 0
+                                ? reinterpret_cast<void*>(static_cast<uintptr_t>(0x600D))
+                                : nullptr;
+        return id > 0 ? 1 : 0;
+    }
+
+    // Explicit character scope stand-ins: the harness records the character, the route's mod
+    // attribution and the matching pop token without building a real evaluation context.
+    int g_characterScopePushCalls = 0;
+    int g_characterScopePopCalls = 0;
+    void* g_characterScopeLastCharacter = nullptr;
+    std::string g_characterScopeLastMod;
+    void* g_characterScopeLastPushToken = nullptr;
+    void* g_characterScopeLastPopToken = nullptr;
+    int g_characterScopeTokenSerial = 0;
+
+    void* __cdecl StubPushCharacterScope(void* character, const char* modId)
+    {
+        ++g_characterScopePushCalls;
+        g_characterScopeLastCharacter = character;
+        g_characterScopeLastMod = modId != nullptr ? modId : "";
+        if (character == nullptr)
+        {
+            g_characterScopeLastPushToken = nullptr;
+            return nullptr;
+        }
+        void* token = reinterpret_cast<void*>(
+            static_cast<uintptr_t>(0x5C0BE000) + static_cast<uintptr_t>(++g_characterScopeTokenSerial));
+        g_characterScopeLastPushToken = token;
+        Say("[table] PushCharacterScope(%p, %s) -> %p\n", character,
+            g_characterScopeLastMod.c_str(), token);
+        return token;
+    }
+
+    void __cdecl StubPopCharacterScope(void* token)
+    {
+        ++g_characterScopePopCalls;
+        g_characterScopeLastPopToken = token;
+        Say("[table] PopCharacterScope(%p)\n", token);
     }
 
     // No event object exists here, so the write is accepted and nothing is written.

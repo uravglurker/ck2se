@@ -170,6 +170,11 @@ Built page (`<mod>\ui\index.html`, after step 2 copies the static build output t
 
 Build and deploy notes:
 
+- A route that changes game state from `request.OnGameThread` work resolves the character with `Characters.ById(id)`
+  (no body context needed) and wraps calls that use an evaluation context (`FireEvent`, `Check`/`Do`, scope
+  navigation, event targets) in `character.InScope(() => ...)`. See [ck2net.md](ck2net.md#running-outside-a-body).
+  Reading a holder pointer from `Title.Get(titleId).Holder` still works as a global read but is no longer the way to
+  reach a character's scope from a route.
 - Build the web app externally, then copy its output so the entry file is `<mod>\ui\index.html`
   (or a subfolder such as `<mod>\ui\panel\index.html` and `Source = "panel/index.html"`). Use
   relative asset URLs (`./assets/app.js`) or absolute `/ui/<mod>/assets/app.js` URLs; both resolve

@@ -288,7 +288,7 @@ namespace Ck2Net.Host
             string rawTarget = context.Features.Get<IHttpRequestFeature>()?.RawTarget ?? path;
             var request = new ApiHttpRequest(method, path,
                 routeValues ?? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase),
-                query, headers, rawTarget, bodyBytes, context.RequestAborted);
+                query, headers, rawTarget, bodyBytes, context.RequestAborted, matched.ModId);
 
             object? body = null;
             if (matched.BodyType != null)

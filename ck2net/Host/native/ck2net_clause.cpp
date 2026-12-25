@@ -112,7 +112,11 @@ namespace
     void* g_triggerVtable[kTriggerSlots];
     void* g_effectVtable[kEffectSlots];
 
+    constexpr size_t kAttributionStackMax = 16;
+
     thread_local Attribution g_attribution = {nullptr, nullptr, nullptr, nullptr};
+    thread_local Attribution g_attributionStack[kAttributionStackMax] = {};
+    thread_local size_t g_attributionDepth = 0;
 
     void Log(const Ck2NetClauseEngine* engine, int level, const char* text)
     {
@@ -874,6 +878,23 @@ int Ck2NetClause_Shutdown(void)
 const Ck2NetClauseAttribution* Ck2NetClause_Current(void)
 {
     return reinterpret_cast<const Ck2NetClauseAttribution*>(&g_attribution);
+}
+
+int Ck2NetClause_PushAttribution(const char* modId, const char* key, void* scope, void* context)
+{
+    if (g_attributionDepth >= kAttributionStackMax)
+        return 0;
+    g_attributionStack[g_attributionDepth++] = g_attribution;
+    g_attribution = {modId, key, scope, context};
+    return 1;
+}
+
+int Ck2NetClause_PopAttribution(void)
+{
+    if (g_attributionDepth == 0)
+        return 0;
+    g_attribution = g_attributionStack[--g_attributionDepth];
+    return 1;
 }
 
 void* Ck2NetClause_ContextCharacter(void* context, int slot)

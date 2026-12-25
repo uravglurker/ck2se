@@ -121,7 +121,7 @@ namespace Ck2Net.Api
 
         internal HttpRequest(string method, string path, IReadOnlyDictionary<string, string> route,
             IReadOnlyDictionary<string, string> query, IReadOnlyDictionary<string, string> headers,
-            string rawTarget, byte[] body, CancellationToken cancellationToken)
+            string rawTarget, byte[] body, CancellationToken cancellationToken, string modId = "")
         {
             Method = method;
             Path = path;
@@ -131,6 +131,7 @@ namespace Ck2Net.Api
             RawTarget = rawTarget;
             _body = body;
             CancellationToken = cancellationToken;
+            ModId = modId;
         }
 
         public string Method { get; }
@@ -138,6 +139,8 @@ namespace Ck2Net.Api
         public string Path { get; }
 
         public IReadOnlyDictionary<string, string> Route { get; }
+
+        internal string ModId { get; }
 
         public IReadOnlyDictionary<string, string> Query { get; }
 
@@ -166,7 +169,7 @@ namespace Ck2Net.Api
         public Task<T> OnGameThread<T>(Func<T> work, TimeSpan? timeout = null)
         {
             ArgumentNullException.ThrowIfNull(work);
-            return GameThreadDispatcher.Run(work, timeout, CancellationToken);
+            return GameThreadDispatcher.Run(work, timeout, CancellationToken, ModId);
         }
 
         /// <summary>The void form of <see cref="OnGameThread{T}"/>: the action runs on the game thread and completion is awaited.</summary>
@@ -177,7 +180,7 @@ namespace Ck2Net.Api
             {
                 work();
                 return true;
-            }, timeout, CancellationToken);
+            }, timeout, CancellationToken, ModId);
         }
     }
 

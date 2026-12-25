@@ -47,6 +47,33 @@ namespace Ck2Net.Api
         public bool TryScope<T>(string key, out T value) where T : struct =>
             Ck2NetRuntime.TryScopeValue(RawPointer, key, out value);
 
+        /// <summary>Runs work in a clean evaluation context rooted at this character, so FireEvent, Check/Do, scope navigation and event targets work outside a hook body (for example inside request.OnGameThread work). Game-thread only; an off-thread call, an empty or dead character or an unwired scope engine writes one warning line and runs nothing, answering default. Work's own exception propagates after the scope closes.</summary>
+        public T InScope<T>(Func<T> work)
+        {
+            ArgumentNullException.ThrowIfNull(work);
+            if (!Ck2NetRuntime.EnterCharacterScope(RawPointer, out nint token))
+                return default!;
+            try
+            {
+                return work();
+            }
+            finally
+            {
+                Ck2NetRuntime.ExitCharacterScope(token);
+            }
+        }
+
+        /// <summary>The void form of <see cref="InScope{T}"/>: the scope closes even when work throws.</summary>
+        public void InScope(Action work)
+        {
+            ArgumentNullException.ThrowIfNull(work);
+            InScope(() =>
+            {
+                work();
+                return true;
+            });
+        }
+
         /// <summary>`wealth` (manifest WealthQ15 is the raw field): the treasury in gold, the Q15 int64 at
         /// record+0x1b4 read as raw / 32768.0. A write adds the difference through the engine's own income
         /// mutation as the nearest whole Q15 step, so `me.Wealth = me.Wealth` calls nothing and an exact double

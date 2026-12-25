@@ -1,7 +1,7 @@
 // GENERATED FILE - do not edit. Regenerate with: dotnet tools/Ck2se/Tools/bin/Release/net10.0/Ck2se.Tools.dll gen-abi
 //
 // Source: ck2net/gen/abi.csv
-//   sha256 87e4dfa3f8608c09cdb8aeead16945f4318c2af0d3402f0a75d56b627f14f56e; 193 table words, ABI version 98, 1544 bytes on x64.
+//   sha256 5f2e6fd22eeaa3b62667bd21e5eaa50ea64fb714636f28953afb121feeb6696b; 195 table words, ABI version 99, 1560 bytes on x64.
 
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -10,13 +10,13 @@ namespace Ck2Net.Api
 {
     internal static unsafe partial class Ck2NetRuntime
     {
-        internal const int Version = 98;
+        internal const int Version = 99;
 
-        internal const int TableWords = 193;
+        internal const int TableWords = 195;
 
-        internal const int TableBytes = 1544;
+        internal const int TableBytes = 1560;
 
-        internal const int EntryCount = 192;
+        internal const int EntryCount = 194;
 
         /// <summary>The host's function table. Append, never insert or reorder.</summary>
         [StructLayout(LayoutKind.Sequential)]
@@ -152,7 +152,7 @@ namespace Ck2Net.Api
             public delegate* unmanaged[Cdecl]<int, nint, int> WorldSourceCount;
             // WorldSourceStep: Returns the world source count and writes the id at index when in range, clearing *outId to -1 first; a negative index with a null outId is the count-only form.
             public delegate* unmanaged[Cdecl]<int, int, int*, int> WorldSourceStep;
-            // CharacterById: Resolves a character id through the engine's by-id registry with a real 0x108 context cloned and re-rooted, answering 1 only when the character's +0x1e9 bit is set; 0 for a dead one, id 0, outside a body or unresolved resolver.
+            // CharacterById: Resolves a character id through the engine's by-id registry on the game thread with no body context (0x1406e8480 returns the registry object directly for a positive id), answering 1 only when the character's +0x1e9 bit is set; 0 for a dead one, id 0 or an unresolved resolver.
             public delegate* unmanaged[Cdecl]<int, nint*, int> CharacterById;
             // SetEventTime: Sets mean_time_to_happen (kind 1) on an event this mod registered, clearing is_triggered_only, setting the time-block flag and writing the base at +0x1F0, then placing the event into the builder's bucket; refuses weight_multiplier, 0 days and unresolved ids with one line.
             public delegate* unmanaged[Cdecl]<nint, int, int, byte> SetEventTime;
@@ -408,6 +408,10 @@ namespace Ck2Net.Api
             public delegate* unmanaged[Cdecl]<nint, int, int, int*, int*, byte> FireEventWithController;
             // SetDecisionConditionTooltip: Wraps a decision allow condition clause (the inline block at +0x428) in the engine trigger custom_tooltip class (vtable 0x1410B7350, base ctor 0x140AB6390, text key at +0x60) so the info_icon conditions hover renders the localised textKey line with the engine pass/fail bullet; refuses a foreign definition, a decision without an allow condition, an empty key and a block not holding exactly the registered clause.
             public delegate* unmanaged[Cdecl]<nint, nint, byte> SetDecisionConditionTooltip;
+            // PushCharacterScope: Opens a clean 0x108 evaluation context rooted at a live character and pushes one thread-local clause attribution (modId and the context) so FireEvent, Check/Do, scope links and event targets work outside a hook body; refuses off-game-thread, null or dead characters, an unresolved scope engine or default cell, or a full nesting stack with one line and returns null.
+            public delegate* unmanaged[Cdecl]<nint, nint, nint> PushCharacterScope;
+            // PopCharacterScope: Closes the scope session PushCharacterScope opened on the game thread: restores the previous clause attribution and destroys the clean context; a null token is ignored, and anything but the active top token is refused with one line and nothing is popped.
+            public delegate* unmanaged[Cdecl]<nint, void> PopCharacterScope;
         }
 
         /// <summary>Fills every null table word with a fail-closed stub so no bound table has a null word.</summary>
@@ -797,6 +801,10 @@ namespace Ck2Net.Api
                 table.FireEventWithController = &RefuseAbiWord_72;
             if (table.SetDecisionConditionTooltip == null)
                 table.SetDecisionConditionTooltip = &RefuseAbiWord_4;
+            if (table.PushCharacterScope == null)
+                table.PushCharacterScope = &RefuseAbiWord_73;
+            if (table.PopCharacterScope == null)
+                table.PopCharacterScope = &RefuseAbiWord_55;
         }
 
         /// <summary>True when every function word of the table is non-null.</summary>
@@ -993,7 +1001,9 @@ namespace Ck2Net.Api
                    table.QuitGame != null &&
                    table.ReturnToMenu != null &&
                    table.FireEventWithController != null &&
-                   table.SetDecisionConditionTooltip != null;
+                   table.SetDecisionConditionTooltip != null &&
+                   table.PushCharacterScope != null &&
+                   table.PopCharacterScope != null;
         }
 
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
@@ -1286,6 +1296,10 @@ namespace Ck2Net.Api
 
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
     private static byte RefuseAbiWord_72(nint p0, int p1, int p2, int* p3, int* p4)
+    { return 0; }
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static nint RefuseAbiWord_73(nint p0, nint p1)
     { return 0; }
 
     }

@@ -27,8 +27,6 @@ int g_scopeClones = 0;
 int g_scopeDestroys = 0;
 int g_scopeChainCopies = 0;
 int g_scopeResolves = 0;
-int g_byIdClones = 0;
-bool g_byIdCloning = false;
 int g_tier2Clones = 0;
 int g_scopeUnexpectedIds = 0;
 int g_scopeLastValueId = -1;
@@ -173,11 +171,7 @@ void __cdecl StandInScopeClone(void* destination, const void* source, char deep)
         g_scopeFaultClone = false;
         *reinterpret_cast<volatile int*>(16) = 1;
     }
-    if (g_byIdCloning) {
-        ++g_byIdClones;
-    } else {
-        ++g_scopeClones;
-    }
+    ++g_scopeClones;
     void* vtable = *reinterpret_cast<void**>(destination);
     std::memcpy(destination, source, kScopeContextBytes);
     *reinterpret_cast<void**>(destination) = vtable;

@@ -7707,6 +7707,45 @@ namespace
                     return Fail("game-thread work ran on a different thread than the pump thread");
             }
 
+            {
+                const int pushesBefore = g_characterScopePushCalls;
+                const int popsBefore = g_characterScopePopCalls;
+                g_characterScopeLastCharacter = nullptr;
+                g_characterScopeLastMod.clear();
+                g_characterScopeLastPushToken = nullptr;
+                g_characterScopeLastPopToken = nullptr;
+                problem = CheckHttp(port, "scope on game thread", "GET", "/httptest/scope", "",
+                                    200,
+                                    {"\"id\":4242", "\"valid\":true", "\"ran\":true"});
+                if (!problem.empty()) return Fail("%s", problem.c_str());
+                if (g_characterScopePushCalls != pushesBefore + 1 ||
+                    g_characterScopePopCalls != popsBefore + 1 ||
+                    g_characterScopeLastCharacter == nullptr ||
+                    g_characterScopeLastMod != "httptest" ||
+                    g_characterScopeLastPushToken == nullptr ||
+                    g_characterScopeLastPushToken != g_characterScopeLastPopToken)
+                {
+                    return Fail("scope route did not open and close one attributed scope: pushes "
+                                "%d pops %d mod '%s'",
+                                g_characterScopePushCalls - pushesBefore,
+                                g_characterScopePopCalls - popsBefore,
+                                g_characterScopeLastMod.c_str());
+                }
+
+                const int offThreadPushes = g_characterScopePushCalls;
+                problem = CheckHttp(port, "scope off game thread refused", "GET",
+                                    "/httptest/scope-offthread", "", 200,
+                                    {"\"id\":4242", "\"valid\":true", "\"ran\":false"});
+                if (!problem.empty()) return Fail("%s", problem.c_str());
+                if (g_characterScopePushCalls != offThreadPushes)
+                    return Fail("off-thread InScope still called the native scope entry");
+                if (CountLogLinesContaining("Character.InScope refused: not on the game thread") !=
+                    1)
+                {
+                    return Fail("off-thread InScope did not write its one refusal line");
+                }
+            }
+
             problem = CheckHttp(port, "dispatch POST body", "POST",
                                 "/httptest/dispatch/echo/blue",
                                 "{\"value\":\"abc\",\"count\":2}", 200,

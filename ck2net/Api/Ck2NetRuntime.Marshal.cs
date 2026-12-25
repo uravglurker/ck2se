@@ -19,9 +19,19 @@ namespace Ck2Net.Api
         internal static string ReadUtf8(nint text) => Marshal.PtrToStringUTF8(text) ?? string.Empty;
 
         [ThreadStatic] private static string? _bodyMod;
+        [ThreadStatic] private static string? _callerMod;
 
         internal static string CurrentCaller =>
-            _bodyMod ?? CurrentModId;
+            _bodyMod ?? _callerMod ?? CurrentModId;
+
+        internal static string? EnterCallerMod(string? mod)
+        {
+            string? previous = _callerMod;
+            _callerMod = mod;
+            return previous;
+        }
+
+        internal static void ExitCallerMod(string? previous) => _callerMod = previous;
 
         internal static string? EnterBody(nint state)
         {

@@ -2124,11 +2124,7 @@ void ResetSessionControlState() noexcept {
 
 namespace character_host {
 
-// The one context ById's resolver is handed, cloned from the body's own evaluation context
-alignas(16) unsigned char g_byIdContext[0x108] = {};
-bool g_byIdContextBuilt = false;
-bool g_byIdContextSaid = false;
-
+// The body context the character RNG readers fall back to; the by-id lookup needs none.
 void* CurrentBodyContext() noexcept {
     if (g_engine.currentContext == nullptr) return nullptr;
     auto current = reinterpret_cast<void* (__cdecl*)()>(g_engine.currentContext);
@@ -2139,62 +2135,21 @@ void* CurrentBodyContext() noexcept {
     }
 }
 
-// A real 0x108 evaluation context, cloned through the engine's copy ctor and cleared with
-bool BuildByIdContext() noexcept {
-    if (g_byIdContextBuilt) return true;
-    if (g_engine.cloneContext == nullptr || g_engine.setCharacter == nullptr ||
-        g_engine.contextVtable == nullptr) {
-        return false;
-    }
-    void* source = CurrentBodyContext();
-    if (source == nullptr) {
-        if (!g_byIdContextSaid) {
-            g_byIdContextSaid = true;
-            Log(2, "ById: there is no body evaluation context to clone - an id is resolved "
-                   "only inside a body in this build, not at Configure time");
-        }
-        return false;
-    }
-
-    auto clone = reinterpret_cast<void (__cdecl*)(void*, const void*, int)>(
-        g_engine.cloneContext);
-    auto setCharacter =
-        reinterpret_cast<void (__cdecl*)(void*, void*)>(g_engine.setCharacter);
-
-    std::memset(g_byIdContext, 0, sizeof(g_byIdContext));
-    *reinterpret_cast<void**>(g_byIdContext) = g_engine.contextVtable;
-    __try {
-        clone(g_byIdContext, source, 1);
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-        return false;
-    }
-    *reinterpret_cast<void**>(g_byIdContext + 0xb0) = g_byIdContext;
-    *reinterpret_cast<void**>(g_byIdContext + 0xb8) = g_byIdContext;
-    *reinterpret_cast<void**>(g_byIdContext + 0xc0) = g_byIdContext;
-    __try {
-        // 0 is the engine's "no character": the setter substitutes the null-character
-        setCharacter(g_byIdContext, nullptr);
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-        return false;
-    }
-    g_byIdContextBuilt = true;
-    return true;
-}
-
 }  // namespace character_host
 
+// 0x1406E8480 ignores the context for a positive id with the request flags clear: it returns the
+// registry object directly, so the lookup works without a body context.
 void* CharacterByIdLookup(int id) noexcept {
     if (g_engine.characterById == nullptr || id <= 0) return nullptr;
-    if (!BuildByIdContext()) return nullptr;
 
-    // The first argument is the link request (+0 the id), not the context; both buffers are a full 0x108.
+    // The first argument is the link request (+0 the id), not the context.
     alignas(16) unsigned char request[0x108] = {};
     std::memcpy(request, &id, sizeof(id));
     auto resolve =
         reinterpret_cast<void* (__cdecl*)(void*, void*, char)>(g_engine.characterById);
     void* object = nullptr;
     __try {
-        object = resolve(request, g_byIdContext, 0);
+        object = resolve(request, nullptr, 0);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return nullptr;
     }
@@ -2205,17 +2160,8 @@ void CharacterLog(int level, const char* text) noexcept {
     Log(level, text);
 }
 
-void Character_Shutdown() noexcept {
-    if (!g_byIdContextBuilt) return;
-    if (g_engine.destroyContext != nullptr) {
-        auto destroy = reinterpret_cast<void (__cdecl*)(void*)>(g_engine.destroyContext);
-        __try {
-            destroy(g_byIdContext);
-        } __except (EXCEPTION_EXECUTE_HANDLER) {
-        }
-    }
-    g_byIdContextBuilt = false;
-}
+// The by-id lookup owns no context; kept for the harness teardown seam.
+void Character_Shutdown() noexcept {}
 
 int __cdecl CharacterGetId(void* character) noexcept {
     if (!Alive(character)) return 0;

@@ -69,12 +69,14 @@ get there:
   before the awaiting handler resumes (thread pool; no `SynchronizationContext`). Never put a `Character`, `Title`,
   `Province`, `Scope` handle or raw pointer into the delegate's result or shared data; copy plain ids, numbers and
   strings on the game thread.
-- **Scope.** The pump tick carries no evaluation body or body attribution. A queued job needing only plain process-wide
-  state (date, paused, speed, launch/load triggers) can use the verified engine entry directly. Anything needing a
-  character, title or province cannot call a body-only entry point off a body: `Check`, `Do` and `FireEvent` refuse
-  outside a body attribution, and handles are call-scoped. Such a route resolves the object on the game thread and
-  calls an engine entry taking it explicitly, or runs in a registered body context (an `OnAction` context supplies a
-  scope). Built-in `/game/*` routes own that resolution; the dispatcher never makes a scope.
+- **Scope.** The pump tick carries no evaluation body or body attribution, but a queued job carries the route's mod id
+  as its caller attribution (`WorldSourceCount` warnings and scope/Check/Do/FireEvent logs name the mod). A job needing
+  only plain process-wide state (date, paused, speed, launch/load triggers) can use the verified engine entry directly.
+  `Characters.ById(id)` resolves a character without a body context, and typed field reads/writes work directly;
+  context-dependent calls (`FireEvent`, `Check`/`Do`, scope navigation and event targets) run inside
+  `character.InScope(() => ...)` from [ck2net.md](ck2net.md#running-outside-a-body). Without that scope `Check`, `Do`
+  and `FireEvent` refuse outside a body attribution, and handles are call-scoped. Built-in `/game/*` routes own that
+  resolution; the dispatcher itself never makes a scope.
 - **Timeout, cancellation and teardown.** A timeout, stopped/never-ticking pump, full queue, unattached host or shutdown
   before the job starts raises `GameThreadUnavailableException`, answered as `503` JSON `{"status":503,"error":"the
   game thread did not run the request within ... s"}` (also `HttpResult.Unavailable(message)`). A timed-out job loses
@@ -99,12 +101,12 @@ get there:
 
 ### ABI
 
-Append-only table words 159-192 cover the HTTP/control surface; full signatures and contracts are in [ABI.md](ABI.md) (ABI version 98, from `ck2net/gen/abi.csv`).
+Append-only table words 159-192 cover the HTTP/control surface; full signatures and contracts are in [ABI.md](ABI.md) (ABI version 99, from `ck2net/gen/abi.csv`).
 Dispatch 159-160; status/time/session 161, 163, 164, 166, 167, 168, 171, 172, 190, 191; events/choices 169, 186, 170,
 192; decisions 173, 189, 174; characters/titles/data 175, 176, 177, 178, 179, 181, 182, 183, 184, 185, 187. Words 188
-(SetDecisionHighPriority) and 193 (SetDecisionConditionTooltip) are managed API only, not routes; legacy words 162,
-165 and 180 are retained (routes use 192, 172 and 192). `CK2NET.Host` registers the executor thunk at initialize and
-clears it on shutdown.
+(SetDecisionHighPriority), 193 (SetDecisionConditionTooltip), 194 (PushCharacterScope) and 195 (PopCharacterScope) are
+managed API only, not routes; legacy words 162, 165 and 180 are retained (routes use 192, 172 and 192). `CK2NET.Host`
+registers the executor thunk at initialize and clears it on shutdown.
 
 ## Where the pump ticks
 
@@ -867,7 +869,7 @@ leaving the stream unchanged.
 | bound host table (`_table`, `_bound`, `_registry`) | Bound once on the host thread before the listener starts; `_bound` is volatile so server threads see the table and registry. `Rebind` is harness-only and not called while requests are in flight. |
 | `ModLoader.Configured`, active mod roots | Mod loads serialised under `LoadGate`; one configuring thread at a time. Configured mod ids and resolved roots are published as one immutable array snapshot with `Volatile.Write`/`Volatile.Read` for the static UI route. |
 | `HttpRouteRegistry` | Lock around duplicate check and table copy; immutable snapshot published and read with `Volatile.Read`/`Volatile.Write`. |
-| `GameThreadDispatcher` | Pending token table and `_nextId` under one lock; `_attached`, `_closed` and `_pumpThreadId` are volatile; `Execute` catches all work exceptions and faults the waiter. |
+| `GameThreadDispatcher` | Pending token table and `_nextId` under one lock; `_attached`, `_closed` and `_pumpThreadId` are volatile; each job keeps the route's mod id as its caller attribution and restores the previous value on the pump thread; `Execute` catches all work exceptions and faults the waiter. |
 | `TableRandom` state | Game-thread only with an off-thread refusal; the state is never touched off-thread. |
 | Save folder | Not cached in managed state: `POST /game/load` reads it per request on the game thread into a local string; the native plugin's stored folder is written and read on the game thread only. |
 | `HttpServer` statics | Start/stop fields under one lock; the listener thread is a named background thread. |

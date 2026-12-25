@@ -739,10 +739,6 @@ struct CharacterEngine {
     void* worldPointerCell;  // &DAT_141666ca0: the cell that holds the world
     void* characterById;     // FUN_1406e8480: the by-id character lookup
     void* currentContext;    // () -> the body's evaluation context, or null outside a body
-    void* cloneContext;      // FUN_1406D5510: the context copy ctor
-    void* destroyContext;    // FUN_1406D3BC0: the context destructor, for the one clone
-    void* setCharacter;      // FUN_1400EBA10: set/clear the context's character
-    void* contextVtable;     // 0x140FF6C78: the context class the setter's clear runs through
 // FUN_1404124C0 takes a 0x28 request: +0 the scope, +8 the one it is about, +0x10 realm, +0x18 text, +0x20 two option bytes.
     void* opinion;           // FUN_1404124C0: the opinion of one character toward another
     void* buildingRegistry;  // FUN_14018B690: the building definition registry accessor
@@ -875,7 +871,7 @@ struct CharacterEngine {
     void* returnToMenu;       // FUN_14064BA80: (idler) sets idler+0x6611 = 1 so the idler tick tears the session down to mainMenu
 };
 
-inline constexpr int kCharacterEngineVersion = 46;
+inline constexpr int kCharacterEngineVersion = 47;
 
 // The creator call's argument block: the fields 0x1405C10E0 parses and 0x1405C1940 reads. A C POD
 // only - ints, pointers and a long long - so the managed CreateCharacterSpec marshals into exactly
@@ -912,7 +908,7 @@ inline constexpr std::uintptr_t kNoDynastyCellRva = 0x1666BB8;
 
 void Character_Initialize(const CharacterEngine& engine) noexcept;
 
-// Releases the one context ById cloned. The game process keeps it until exit; safe to call twice.
+// The by-id lookup owns no context; kept for the harness teardown seam and safe to call twice.
 void Character_Shutdown() noexcept;
 
 // The world pointer the province test and the world walk share; false when unresolved, null or faulting.

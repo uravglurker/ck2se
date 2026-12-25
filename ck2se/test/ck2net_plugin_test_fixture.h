@@ -66,8 +66,6 @@ extern void* g_firedContextField28;
 extern void* g_firedContextFieldA0;
 extern void* g_firedContextCharacter;
 extern void* g_firedHumanRecord;
-extern int g_byIdClones;
-extern bool g_byIdCloning;
 struct StandInVariable {
     std::string name;
     std::int32_t value;
@@ -1111,8 +1109,6 @@ extern int g_scopeClones;
 extern int g_scopeDestroys;
 extern int g_scopeChainCopies;
 extern int g_scopeResolves;
-extern int g_byIdClones;
-extern bool g_byIdCloning;
 extern int g_tier2Clones;
 extern int g_scopeUnexpectedIds;
 extern int g_scopeLastValueId;
