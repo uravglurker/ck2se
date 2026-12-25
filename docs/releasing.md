@@ -13,7 +13,7 @@ first moves when releasing.
 
 | Value | Source | Notes |
 | --- | --- | --- |
-| Release version | `VERSION` at the repository root, one non-empty line (`major.minor.patch` with optional `.tweak`, `-prerelease` or `+build`) | Stamped into `CK2SE.exe` (launcher string, `FileVersion`/`ProductVersion`), `CK2SE.dll` and `CK2NET.dll` resources, the core startup log line, managed and tool assembly versions, `CK2NET`'s plugin version, and archive/checksum names. Read by `ck2se`, `CMakeLists.txt` and `Directory.Build.props`; `--version` overrides it for a preview (reaches CMake and .NET as `-DCK2SE_VERSION` / `CK2SE_VERSION_OVERRIDE`) |
+| Release version | `VERSION` at the repository root, one non-empty line (`major.minor.patch` with optional `.tweak`, `-prerelease` or `+build`) | Stamped into `CK2SE.exe` (launcher string, `FileVersion`/`ProductVersion`), `CK2SE.dll`, `CK2NET.dll` and `CK2UI.dll` resources, the core startup log line, managed and tool assembly versions, `CK2NET` and `CK2UI` plugin versions, and archive/checksum names. Read by `ck2se`, `CMakeLists.txt` and `Directory.Build.props`; `--version` overrides it for a preview (reaches CMake and .NET as `-DCK2SE_VERSION` / `CK2SE_VERSION_OVERRIDE`) |
 | CK2SE plugin ABI version | `kCk2seVersion` in `ck2se/include/ck2se_plugin_api.h` | Separate interface contract; move only on a plugin ABI change |
 | CK2NET host ABI table version | generated `kAbiTableVersion` from `ck2net/gen/abi.csv` (`gen-abi`) | Moves only when a row is appended to `abi.csv` ([ABI.md](ABI.md)) |
 | Example and sample versions | `examples/wasd_pan/wasd_pan.cpp`, `samples/Hearthlight/descriptor.mod` and `launcher.mod` | Not in the release; `wasd_pan` owns its plugin version; `supported_version` is CK2 compatibility, not the release version |
@@ -73,9 +73,9 @@ push, pull request and manual dispatch.
 
 The release archive holds exactly the layout in
 `tools/Ck2se/Build/DistLayout.cs`: `CK2SE.exe`, `CK2SE.dll`,
-`ck2al-3-3-3-0.bin`, `plugins/CK2NET.dll`, `plugins/managed/` (`Ck2Net.Api.dll`,
+`ck2al-3-3-3-0.bin`, `plugins/CK2NET.dll`, `plugins/CK2UI.dll`, `plugins/managed/` (`Ck2Net.Api.dll`,
 `CK2NET.Host.dll`, `.deps.json`, `.runtimeconfig.json`), `include/`
-(`ck2se_plugin_api.h`, `ck2se_hook.h`), `README.md`, `LICENSE`, `NOTICE` - 13 files -
+(`ck2se_plugin_api.h`, `ck2se_hook.h`), `README.md`, `LICENSE`, `NOTICE` - 14 files -
 under one `ck2se-<version>/` prefix, plus `SHA256SUMS`. There is no `runtime/`
 or `mods/` folder: Hearthlight (`samples/Hearthlight`) and `wasd_pan`
 (`examples/wasd_pan`) are developer material and are never staged. The archive

@@ -37,6 +37,7 @@ A different size or hash is refused: the reason is logged to `CK2SE.log` and the
 | `ck2al/dist/ck2al-3-3-3-0.bin` | shipped address library, committed |
 | `ck2al/gen/test/` | native resolver test and runner |
 | `ck2net/` | CK2NET scripting layer and its native plugin |
+| `ck2ui/` | Native web UI plugin (`CK2UI.dll`): flat host ABI, pinned WebView2 SDK build, module notes |
 | `tools/Ck2se/Tools/` | generator tools: `ck2al-generate`, `ck2al-ledger-test` and the CK2NET generators |
 | `tools/publication-gate/` | tracked-file and artifact content scan |
 
@@ -264,8 +265,9 @@ CK2NET mods are not CK2SE core plugins: they live under `<mod>\ck2se\net` and ar
 | --- | --- | --- |
 | `wasd_pan` | Example plugin and plugin-author tutorial (not shipped). Turns held W/A/S/D into arrow-key pan events and clears the four borrowed map-mode shortcuts at the property applier (CK2AL id 24217). | none |
 | `CK2NET` | Native host of the CK2NET scripting layer; loads the managed host and mod plugins. | none |
+| `CK2UI` | Native web UI plugin scaffold (WebView2 host): flat C ABI for CK2NET, loaded without the WebView2 Runtime; reports `Unavailable` until the browser backend is present. | none |
 
-The native build puts `wasd_pan` in `build\bin\<Config>\plugins` for local development only; its source and tutorial are in `examples/wasd_pan/` and [plugins/wasd-pan.md](plugins/wasd-pan.md), and it is not staged into `dist\` or shipped. `CK2NET.dll` is built to the same directory and ships.
+The native build puts `wasd_pan` in `build\bin\<Config>\plugins` for local development only; its source and tutorial are in `examples/wasd_pan/` and [plugins/wasd-pan.md](plugins/wasd-pan.md), and it is not staged into `dist\` or shipped. `CK2NET.dll` and `CK2UI.dll` are built to the same directory and ship.
 
 Every plugin logs through the core's Logging interface into `CK2SE.log` next to `CK2SE.dll` (`%TEMP%\CK2SE.log` fallback), which also names every load and rejection. The core also exports `CK2SE_Initialize()` and `CK2SE_IsEnabled()`.
 

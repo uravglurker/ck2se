@@ -1058,7 +1058,7 @@ Section 4). It is loaded through normal CK2SE plugin loading, not a game install
 
 | Part | Owns |
 | --- | --- |
-| CK2SE web UI plugin DLL | Engine and platform work: frame/Present hooks, D3D9 texture upload and compositing, WebView2 composition/capture and WinRT/D3D11, input gating and keyboard focus, tooltip suppression, view table, z-rank, bounceoff solver, anchor layout and client-area reporting. It exports a flat C ABI of POD structs and UTF-8 strings; no C++ STL types cross the DLL boundary, matching CK2SE plugin rules. |
+| CK2SE web UI plugin DLL (`plugins/CK2UI.dll`, `ck2ui/`) | Engine and platform work: frame/Present hooks, D3D9 texture upload and compositing, WebView2 composition/capture and WinRT/D3D11, input gating and keyboard focus, tooltip suppression, view table, z-rank, bounceoff solver, anchor layout and client-area reporting. It exports a flat C ABI of POD structs and UTF-8 strings (`ck2ui/include/ck2ui_abi.h`, `Ck2ui_GetApi`/`Ck2ui_AbiVersion`); no C++ STL types cross the DLL boundary, matching CK2SE plugin rules. The module builds and loads game-free with the pinned WebView2 SDK; its scaffold reports `Unavailable` until the browser backend is present. |
 | CK2NET managed host | The mod-facing managed API (`UiApi`, `UiView`, `UiLayout`, anchors/configuration), HTTP listener routes (`/ui/<mod>/...`, `/game/assets/...`, dev shim), image conversion cache, and delivery of plugin events and messages to mod callbacks on the game thread. |
 
 - `UiApi.Availability` reports `Unavailable` with one log line when the plugin DLL or the browser

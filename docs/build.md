@@ -75,7 +75,10 @@ An option resolves as **explicit flag > environment variable > saved user config
 - Visual Studio 2022 with the MSVC v143 x64 C++ toolset (C++20) and the "C++ CMake tools for Windows" component (`vswhere.exe` finds it when `cmake` is not on `PATH`).
 - CMake 3.21 or newer (ships with the Visual Studio component, with `ctest`).
 - The .NET 10 SDK: `global.json` pins `10.0.100` with `rollForward: latestFeature`, so any 10.0 SDK from 10.0.100 up works. Its host pack (`Microsoft.NETCore.App.Host.win-x64`) supplies `hostfxr.h`, `nethost.h`, `nethost.lib` and `nethost.dll` for `CK2NET.dll`, `test-host.exe` and `ck2net_plugin_test.exe`; `ck2se` passes its `runtimes\win-x64\native` folder to CMake as `-DCK2NET_NETHOST_DIR`.
+- The Windows SDK installed with Visual Studio, including the C++/WinRT headers (`cppwinrt\winrt\windows.graphics.capture.h`), for `CK2UI.dll`.
 - `git` on `PATH` for the publication gate. No Node.js.
+
+`CK2UI.dll` pins the native WebView2 SDK to NuGet `Microsoft.Web.WebView2` `1.0.4402.50`. CMake downloads the package once from nuget.org, verifies its SHA-256 and extracts it under `build\third_party\webview2\`; later configures reuse that cache offline. The WebView2 Runtime itself is not needed to build, load or test the plugin.
 
 A missing prerequisite fails naming what to install and the override option (`--cmake`, `--vs-root`, `--dotnet`). Save overrides once with `ck2se configure --set dotnet=... --set cmake=...`.
 
@@ -223,7 +226,7 @@ Intermediate and test outputs go under `build/`; `ck2se build` stages the releas
 build/bin/<Config>/
   CK2SE.exe, CK2SE.dll            launcher and core
   ck2al-3-3-3-0.bin               address library (staged beside the core for start)
-  plugins/                        wasd_pan.dll (example, not staged), CK2NET.dll
+  plugins/                        wasd_pan.dll (example, not staged), CK2NET.dll, CK2UI.dll
     managed/                      CK2NET managed host payload (staged for start)
   tests/                          native tests, fixture DLLs, plugin/packaging fixtures
   ck2net/test-host.exe            native ck2net harness
@@ -240,6 +243,7 @@ dist/                             staged install/release tree (rebuilt by every 
   ck2al-3-3-3-0.bin               address library
   plugins/
     CK2NET.dll
+    CK2UI.dll
     managed/                      Ck2Net.Api.dll, CK2NET.Host.dll,
                                   CK2NET.Host.deps.json, CK2NET.Host.runtimeconfig.json
   include/                        plugin ABI headers: ck2se_plugin_api.h, ck2se_hook.h
@@ -260,7 +264,9 @@ The archive root is the install folder: extracting `ck2se-<version>/` puts `CK2S
 | `CK2SE` | shared library | `CK2SE.dll` | `ck2se/core/*` (core set) |
 | `wasd_pan` | shared library | `plugins/wasd_pan.dll` | `examples/wasd_pan/wasd_pan.cpp` |
 | `CK2NET` | shared library | `plugins/CK2NET.dll` | `ck2net/Plugin/*.cpp` (no test seam), `ck2net/Host/native/*.cpp` (no fixtures), `ck2se/core/registry_gate.cpp` |
+| `CK2UI` | shared library | `plugins/CK2UI.dll` | `ck2ui/src/*.cpp` (plugin exports, flat ABI stubs, WebView2/C++WinRT build probe) |
 | `CK2NET_TestSeams` | shared library | `tests/ck2net/CK2NET.dll` | as `CK2NET` plus the test seam and `CK2NET_TEST_SEAMS` |
+| `ck2ui_plugin_test` | executable | `tests/ck2ui_plugin_test.exe` | `ck2ui/test/ck2ui_plugin_test.cpp` |
 | `test-host` | executable | `ck2net/test-host.exe` | `ck2net/Host/test-host/main.cpp`, native clause/base/modifier sources and fixtures, `gen/ck2net_base_table.g.cpp` |
 | `ck2net_standin` | shared library | `ck2net/managed/ck2net_standin.dll` | `ck2net/Host/test-mods/Standin/standin.cpp` |
 | `ck2al_resolve_test` | executable | `tests/ck2al_resolve_test.exe` | `ck2al/gen/test/resolve_test.cpp` |
