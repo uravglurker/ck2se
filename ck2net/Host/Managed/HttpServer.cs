@@ -415,16 +415,18 @@ namespace Ck2Net.Host
                 foreach (KeyValuePair<string, string> header in result.Headers)
                     context.Response.Headers[header.Key] = header.Value;
             }
+            if (IsAssetPath(context.Request.Path))
+                context.Response.Headers["X-Content-Type-Options"] = "nosniff";
 
             if (result.IsBinary)
             {
                 if (result.ContentType != null)
                     context.Response.ContentType = result.ContentType;
                 byte[]? binary = result.BinaryBody;
-                if (binary == null)
+                if (binary == null && result.FixedContentLength == null)
                     return;
-                context.Response.ContentLength = binary.Length;
-                if (!isHead)
+                context.Response.ContentLength = binary?.Length ?? result.FixedContentLength!.Value;
+                if (!isHead && binary != null)
                     await context.Response.Body.WriteAsync(binary, cancellationToken).ConfigureAwait(false);
                 return;
             }
@@ -442,6 +444,13 @@ namespace Ck2Net.Host
             context.Response.ContentLength = payload.Length;
             if (!isHead)
                 await context.Response.Body.WriteAsync(payload, cancellationToken).ConfigureAwait(false);
+        }
+
+        private static bool IsAssetPath(PathString path)
+        {
+            string value = path.Value ?? string.Empty;
+            return value.Equals("/game/assets", StringComparison.OrdinalIgnoreCase) ||
+                value.StartsWith("/game/assets/", StringComparison.OrdinalIgnoreCase);
         }
     }
 }

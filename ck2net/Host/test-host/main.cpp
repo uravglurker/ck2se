@@ -716,8 +716,18 @@ namespace
         }
 
         // Replacing a file changes the ETag, so a stale conditional request serves the new bytes.
+        struct RuntimeFileCleanup
+        {
+            std::wstring path;
+            ~RuntimeFileCleanup()
+            {
+                if (!path.empty())
+                    DeleteFileW(path.c_str());
+            }
+        } runtimeCleanup;
+        runtimeCleanup.path = uiRootW + L"\\runtime.txt";
         auto writeRuntime = [&](const char* content) -> bool {
-            const std::wstring path = uiRootW + L"\\runtime.txt";
+            const std::wstring path = runtimeCleanup.path;
             HANDLE file = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS,
                                       FILE_ATTRIBUTE_NORMAL, nullptr);
             if (file == INVALID_HANDLE_VALUE)
@@ -810,7 +820,8 @@ namespace
         if (!problem.empty())
             return problem;
 
-        // Only configured mods are served: unknown, unloaded and other mods' files are 404.
+        // Only configured mods are served: unknown/unloaded mods and missing files in a loaded
+        // mod are 404 (another loaded mod's prefix is served above; its missing asset is not).
         const char* missingPaths[] = {
             "/ui/nosuch/index.html",
             "/ui/disabled/secret.txt",
@@ -842,7 +853,9 @@ namespace
         return std::string();
     }
 
-    std::string RunAssetChecks(int port)
+    std::string RunAssetChecks(int port, const std::wstring& assetModOneRootW,
+                              const std::wstring& assetModTwoRootW,
+                              const std::wstring& assetOutsideW)
     {
         auto fetch = [&](const char* label, const char* method, const std::string& path,
                          int expectedStatus, HttpTestResponse& response,
@@ -942,6 +955,10 @@ namespace
             return problem;
         problem = expectAsset("later mod only", "/game/assets/gfx/modtwo.png", "image/png",
                               "mod-later-only\n");
+        if (!problem.empty())
+            return problem;
+        problem = expectAsset("early mod beats game", "/game/assets/gfx/precedence.png",
+                              "image/png", "mod-early-precedence\n");
         if (!problem.empty())
             return problem;
         problem = expectAsset("mod sound overlay", "/game/assets/sound/over.wav", "audio/wav",
@@ -1058,6 +1075,60 @@ namespace
                               "application/json", "{\"x\":1}\n");
         if (!problem.empty())
             return problem;
+
+        // Same relative path in different owners gets a different ETag even with identical
+        // size and write time (owner identity is part of the tag).
+        if (!assetModTwoRootW.empty() && !assetModOneRootW.empty())
+        {
+            const std::wstring earlyOverlay = assetModOneRootW + L"\\gfx\\overlay.png";
+            const std::wstring laterOverlay = assetModTwoRootW + L"\\gfx\\overlay.png";
+            HANDLE first = CreateFileW(earlyOverlay.c_str(), FILE_READ_ATTRIBUTES,
+                                       FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                                       nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+            bool aligned = false;
+            if (first != INVALID_HANDLE_VALUE)
+            {
+                FILETIME writeTime{};
+                if (GetFileTime(first, nullptr, nullptr, &writeTime))
+                {
+                    HANDLE second = CreateFileW(laterOverlay.c_str(), FILE_WRITE_ATTRIBUTES,
+                                                FILE_SHARE_READ | FILE_SHARE_WRITE |
+                                                    FILE_SHARE_DELETE,
+                                                nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL,
+                                                nullptr);
+                    if (second != INVALID_HANDLE_VALUE)
+                    {
+                        aligned = SetFileTime(second, nullptr, nullptr, &writeTime) != 0;
+                        CloseHandle(second);
+                    }
+                }
+                CloseHandle(first);
+            }
+            if (!aligned)
+                return "could not align the overlay fixture write times";
+            HttpTestResponse later;
+            problem = fetch("overlay owner later", "GET", "/game/assets/gfx/overlay.png", 200,
+                            later);
+            if (!problem.empty())
+                return problem;
+            std::string laterEtag = HttpHeaderValue(later, "ETag");
+            const std::wstring parked = laterOverlay + L".parked";
+            if (!MoveFileExW(laterOverlay.c_str(), parked.c_str(), 0))
+                return "could not park the later mod overlay fixture";
+            HttpTestResponse early;
+            problem = fetch("overlay owner early", "GET", "/game/assets/gfx/overlay.png", 200,
+                            early);
+            BOOL restored = MoveFileExW(parked.c_str(), laterOverlay.c_str(), 0);
+            if (!problem.empty())
+                return problem;
+            if (!restored)
+                return "could not restore the later mod overlay fixture";
+            if (early.body != "mod-early-overlay\n")
+                return "asset overlay early owner body [" + early.body + "]";
+            std::string earlyEtag = HttpHeaderValue(early, "ETag");
+            if (earlyEtag.empty() || earlyEtag == laterEtag)
+                return "asset overlay ETag did not change with the owner";
+        }
 
         // ETag / Cache-Control / If-None-Match on the asset route.
         HttpTestResponse png;
@@ -1230,11 +1301,15 @@ namespace
         if (pngRange.body != "game-png\n")
             return "asset png with Range body [" + pngRange.body + "]";
 
-        // Size caps: 32 MiB for images/data/fonts, 64 MiB for audio; checked before reading.
+        // Size caps: 32 MiB for images/data/fonts, 64 MiB for audio; checked before reading
+        // and logged once per source.
         problem = expectMissing("image cap", "/game/assets/gfx/oversize.png");
         if (!problem.empty())
             return problem;
         problem = expectMissing("data cap", "/game/assets/data/localisation/oversize.txt");
+        if (!problem.empty())
+            return problem;
+        problem = expectMissing("font cap", "/game/assets/fonts/oversize.ttf");
         if (!problem.empty())
             return problem;
         problem = expectMissing("audio cap", "/game/assets/sound/oversize.wav");
@@ -1243,6 +1318,33 @@ namespace
         HttpTestResponse oversizeRange;
         problem = fetch("audio cap with range", "GET", "/game/assets/sound/oversize.wav", 404,
                         oversizeRange, "Range: bytes=0-1\r\n");
+        if (!problem.empty())
+            return problem;
+        int audioCapLines = CountLogLinesContaining("asset 'sound/oversize.wav' is too large");
+        if (audioCapLines != 1)
+            return "audio oversize logged " + std::to_string(audioCapLines) +
+                   " line(s), expected one";
+        int imageCapLines = CountLogLinesContaining("asset 'gfx/oversize.png' is too large");
+        if (imageCapLines != 1)
+            return "image oversize logged " + std::to_string(imageCapLines) +
+                   " line(s), expected one";
+        int fontCapLines = CountLogLinesContaining("asset 'fonts/oversize.ttf' is too large");
+        if (fontCapLines != 1)
+            return "font oversize logged " + std::to_string(fontCapLines) +
+                   " line(s), expected one";
+        HttpTestResponse assetHeadMissing;
+        problem = fetch("asset HEAD missing", "HEAD", "/game/assets/gfx/missing.png", 404,
+                        assetHeadMissing);
+        if (!problem.empty())
+            return problem;
+        if (!assetHeadMissing.body.empty())
+            return "asset HEAD missing wrote a body";
+        problem = expectHeader(assetHeadMissing, "asset HEAD missing", "Content-Type",
+                               "application/json; charset=utf-8");
+        if (!problem.empty())
+            return problem;
+        problem = expectHeader(assetHeadMissing, "asset HEAD missing",
+                               "X-Content-Type-Options", "nosniff");
         if (!problem.empty())
             return problem;
 
@@ -1272,6 +1374,10 @@ namespace
             "/game/assets/gfx/./../game.png",
             "/game/assets/gfx/CON.png",
             "/game/assets/gfx/game.png%20",
+            "/game/assets/gfx/game.png.",
+            "/game/assets/gfx/game.png:ads",
+            "/game/assets/gfx/game.png%3Aads",
+            "/game/assets/gfx/%252e%252e/game.png",
             "/game/assets/data/localisation/../common/game.csv",
             "/game/assets/data/secret/hidden.txt",
             "/game/assets/gfx/linked/secret.png",
@@ -1296,10 +1402,18 @@ namespace
             if (!problem.empty())
                 return problem;
         }
+        HttpTestResponse nulPath;
+        problem = fetch("encoded NUL refused", "GET", "/game/assets/gfx/game.png%00", 400,
+                        nulPath);
+        if (!problem.empty())
+            return problem;
 
         // No write route: POST to an asset path is 405 and the file is unchanged.
         HttpTestResponse post;
         problem = fetch("post refused", "POST", "/game/assets/gfx/game.png", 405, post);
+        if (!problem.empty())
+            return problem;
+        problem = expectHeader(post, "asset post refused", "X-Content-Type-Options", "nosniff");
         if (!problem.empty())
             return problem;
         HttpTestResponse afterPost;
@@ -1308,6 +1422,43 @@ namespace
             return problem;
         if (afterPost.body != "game-png\n")
             return "asset png changed after POST";
+
+        // A junction at <owner>\gfx must not let <owner>\gfx\fonts escape the asset root.
+        if (!assetModTwoRootW.empty() && !assetOutsideW.empty())
+        {
+            struct GfxJunctionCleanup
+            {
+                std::wstring path;
+                ~GfxJunctionCleanup()
+                {
+                    if (!path.empty())
+                        RemoveDirectoryW(path.c_str());
+                }
+            } gfxJunctionCleanup;
+            const std::wstring laterGfx = assetModTwoRootW + L"\\gfx";
+            const std::wstring laterGfxReal = assetModTwoRootW + L"\\gfx-real";
+            if (!MoveFileExW(laterGfx.c_str(), laterGfxReal.c_str(), 0))
+                return "could not park the later mod gfx fixture";
+            const std::wstring junctionCommand =
+                L"cmd.exe /c mklink /J \"" + laterGfx + L"\" \"" + assetOutsideW + L"\"";
+            if (_wsystem(junctionCommand.c_str()) != 0)
+            {
+                MoveFileExW(laterGfxReal.c_str(), laterGfx.c_str(), 0);
+                return "could not create the gfx ancestor fixture junction";
+            }
+            gfxJunctionCleanup.path = laterGfx;
+            HttpTestResponse leak;
+            problem = fetch("gfx ancestor junction", "GET", "/game/assets/fonts/leak.ttf", 404,
+                            leak);
+            bool removed = RemoveDirectoryW(laterGfx.c_str()) != 0;
+            if (removed)
+                gfxJunctionCleanup.path.clear();
+            BOOL restored = MoveFileExW(laterGfxReal.c_str(), laterGfx.c_str(), 0);
+            if (!problem.empty())
+                return problem;
+            if (!removed || !restored)
+                return "could not restore the later mod gfx fixture";
+        }
         return std::string();
     }
 
@@ -1473,23 +1624,33 @@ namespace
         std::wstring uiJunctionW;
         std::wstring gameRootW;
         std::wstring assetModOneRootW;
+        std::wstring assetModTwoRootW;
         std::wstring assetOutsideW;
         std::wstring modAssetJunctionW;
         std::wstring gameAssetJunctionW;
         std::string moddedSaveGamesUtf8;
         HANDLE lockedSaveFile = INVALID_HANDLE_VALUE;
-        // Removes fixture junctions even when a check returns early, so a failed run cannot
-        // leave a reparse point in the shared fixture tree behind.
-        struct JunctionCleanup
+        // Removes fixture junctions and temp fixture trees even when a check returns early, so
+        // a failed run cannot leave reparse points or game/user fixture trees behind.
+        struct FixtureCleanup
         {
-            std::vector<std::wstring> paths;
-            ~JunctionCleanup()
+            std::vector<std::wstring> junctions;
+            std::vector<std::wstring> trees;
+            ~FixtureCleanup()
             {
-                for (const std::wstring& path : paths)
+                for (const std::wstring& path : junctions)
                     if (!path.empty())
                         RemoveDirectoryW(path.c_str());
+                for (const std::wstring& path : trees)
+                {
+                    if (path.empty() ||
+                        GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES)
+                        continue;
+                    const std::wstring command = L"cmd.exe /c rmdir /s /q \"" + path + L"\"";
+                    _wsystem(command.c_str());
+                }
             }
-        } junctionCleanup;
+        } fixtureCleanup;
         if (!busyMode)
         {
             wchar_t tempBase[MAX_PATH] = {};
@@ -1594,7 +1755,14 @@ namespace
                     L"cmd.exe /c mklink /J \"" + uiJunctionW + L"\" \"" + uiOutsideW + L"\"";
                 if (_wsystem(uiJunctionCommand.c_str()) != 0)
                     return Fail("could not create the UI reparse-point fixture junction");
-                junctionCleanup.paths.push_back(uiJunctionW);
+                fixtureCleanup.junctions.push_back(uiJunctionW);
+                fixtureCleanup.trees.push_back(uiOutsideW);
+                if (argc >= 4)
+                {
+                    wchar_t modTwoFull[MAX_PATH * 2] = {};
+                    if (GetFullPathNameW(argv[3], MAX_PATH * 2, modTwoFull, nullptr) != 0)
+                        assetModTwoRootW = modTwoFull;
+                }
 
                 // Synthetic game install and asset reparse fixtures for /game/assets.
                 gameRootW = saveRootW + L"\\game";
@@ -1610,6 +1778,7 @@ namespace
                     {L"gfx\\game.webp", "game-webp\n"},
                     {L"gfx\\game.gif", "game-gif\n"},
                     {L"gfx\\overlay.png", "game-overlay\n"},
+                    {L"gfx\\precedence.png", "game-precedence\n"},
                     {L"gfx\\interface\\nested.gif", "game-nested-gif\n"},
                     {L"gfx\\game.dds", "game-dds\n"},
                     {L"gfx\\game.tga", "game-tga\n"},
@@ -1652,16 +1821,22 @@ namespace
                                          32ULL * 1024 * 1024 + 1) ||
                     !CreateSizedTestFile(gameRootW + L"\\localisation\\oversize.txt",
                                          32ULL * 1024 * 1024 + 1) ||
+                    !CreateSizedTestFile(gameRootW + L"\\fonts\\oversize.ttf",
+                                         32ULL * 1024 * 1024 + 1) ||
                     !CreateSizedTestFile(gameRootW + L"\\sound\\oversize.wav",
                                          64ULL * 1024 * 1024 + 1))
                     return Fail("could not create the synthetic game sized asset fixtures");
                 if (!WriteTestText(saveRootW + L"\\localisation\\useronly.txt",
                                    "user-only-data\n"))
                     return Fail("could not create the user directory asset fixture");
+                fixtureCleanup.trees.push_back(saveRootW + L"\\localisation");
                 assetOutsideW = saveRootW + L"\\asset-outside";
                 if (!WriteTestText(assetOutsideW + L"\\secret.png", "outside-secret\n") ||
-                    !WriteTestText(assetOutsideW + L"\\game.png", "outside-game\n"))
+                    !WriteTestText(assetOutsideW + L"\\game.png", "outside-game\n") ||
+                    !WriteTestText(assetOutsideW + L"\\fonts\\leak.ttf", "outside-leak\n"))
                     return Fail("could not create the asset reparse-point outside files");
+                fixtureCleanup.trees.push_back(gameRootW);
+                fixtureCleanup.trees.push_back(assetOutsideW);
                 modAssetJunctionW = assetModOneRootW + L"\\gfx\\linked";
                 gameAssetJunctionW = gameRootW + L"\\gfx\\linkedgame";
                 const std::wstring assetJunctionOne =
@@ -1670,11 +1845,12 @@ namespace
                 const std::wstring assetJunctionTwo =
                     L"cmd.exe /c mklink /J \"" + gameAssetJunctionW + L"\" \"" +
                     assetOutsideW + L"\"";
-                if (_wsystem(assetJunctionOne.c_str()) != 0 ||
-                    _wsystem(assetJunctionTwo.c_str()) != 0)
-                    return Fail("could not create the asset reparse-point fixture junctions");
-                junctionCleanup.paths.push_back(modAssetJunctionW);
-                junctionCleanup.paths.push_back(gameAssetJunctionW);
+                if (_wsystem(assetJunctionOne.c_str()) != 0)
+                    return Fail("could not create the asset reparse-point fixture junction");
+                fixtureCleanup.junctions.push_back(modAssetJunctionW);
+                if (_wsystem(assetJunctionTwo.c_str()) != 0)
+                    return Fail("could not create the asset reparse-point fixture junction");
+                fixtureCleanup.junctions.push_back(gameAssetJunctionW);
                 if (SetEnvironmentVariableW(L"CK2NET_GAME_DIR", gameRootW.c_str()) == 0)
                     return Fail("could not set CK2NET_GAME_DIR for the asset fixture");
             }
@@ -1875,7 +2051,8 @@ namespace
 
         // Asset route: GET/HEAD /game/assets/<root>/... serves active mods over the game install.
         {
-            std::string assetProblem = RunAssetChecks(port);
+            std::string assetProblem = RunAssetChecks(port, assetModOneRootW, assetModTwoRootW,
+                                                      assetOutsideW);
             if (!assetProblem.empty()) return Fail("%s", assetProblem.c_str());
             Say("[test-host] http asset checks passed\n");
         }

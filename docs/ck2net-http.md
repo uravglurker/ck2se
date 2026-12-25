@@ -768,17 +768,22 @@ extensions, content types and overlay order are the contract in [ck2net-webui.md
 | `data` | `localisation\`, `common\`, `history\`, `interface\`, `map\` | `.txt` `text/plain`, `.csv` `text/csv`, `.json` `application/json`, `.yml`/`.gui` `application/octet-stream` |
 
 Active configured mods are checked in reverse load order (a later mod wins over an earlier mod); the game install is
-checked last. The game install root is the directory of the running executable (`CK2game.exe`); tests and development
-can set `CK2NET_GAME_DIR` to another root. User directories are never a source. Paths are decoded and checked from the
-raw request target like `/ui/`: traversal, encoded separators, drives, reserved names, reparse-point escapes,
-directories and directory listings answer `404` JSON; unknown roots, disallowed extensions and missing/unloaded-mod
-files do too. Asset success and `304` responses carry `Cache-Control: private, max-age=3600` and an `ETag` from the
-served root/path, size and write time; every asset response, including `404` and `416` errors, carries
-`X-Content-Type-Options: nosniff`. A matching `If-None-Match` answers `304` with the cache headers. Size caps are
-32 MiB for images, data and fonts and 64 MiB for audio; oversize files answer `404`. Audio roots advertise
-`Accept-Ranges: bytes`; a single `Range: bytes=start-end` (also `start-` and `-suffix`) answers `206` with
-`Content-Range`, clamped end and the byte slice; malformed, multi-range or unsatisfiable ranges answer `416` JSON
-with `Content-Range: bytes */<size>`. Other methods answer `405`; no write route exists.
+checked last. The game install root is the directory of the running executable (`CK2game.exe`); `CK2NET_GAME_DIR`
+takes precedence when set and is a trusted operator/test override (process environment, never page input). User
+directories are never a source. Paths are decoded and checked from the raw request target like `/ui/`; every base
+path component under an owner root is checked for reparse points; traversal, encoded separators, drives, reserved
+names, reparse-point escapes, directories and directory listings answer `404` JSON; unknown roots, disallowed
+extensions and missing/unloaded-mod files do too (a malformed target such as an encoded NUL is refused by the HTTP
+parser with `400` before routing). Asset success and `304` responses carry
+`Cache-Control: private, max-age=3600` and an `ETag` from the serving owner (mod id or game install), root/path, size
+and write time; every response under `/game/assets` (including dispatcher 404/405/500 errors and route 404/416
+errors) carries `X-Content-Type-Options: nosniff`. A matching `If-None-Match` answers `304` with the cache headers.
+Size caps are 32 MiB for images, data and fonts and 64 MiB for audio; oversize files answer `404` with one
+deduplicated log line per source. Audio roots advertise `Accept-Ranges: bytes`; a single `Range: bytes=start-end`
+(also `start-` and `-suffix`) answers `206` with `Content-Range`, clamped end and the byte slice; malformed,
+multi-range or unsatisfiable ranges answer `416` JSON with `Content-Range: bytes */<size>`. `HEAD` answers the same
+headers and `Content-Length` without reading or allocating the body. Other methods answer `405`; no write route
+exists.
 
 ## GET /ui/&lt;mod&gt;/&lt;path&gt;
 

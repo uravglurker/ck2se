@@ -24,6 +24,9 @@ namespace Ck2Net.Host
                 ["X-Content-Type-Options"] = "nosniff",
             };
 
+        private static readonly object LogGate = new();
+        private static readonly HashSet<string> Logged = new(StringComparer.OrdinalIgnoreCase);
+
         private enum ResolutionStatus
         {
             NotFound,
@@ -60,7 +63,8 @@ namespace Ck2Net.Host
                 resolvePath = path;
             }
 
-            ResolutionStatus resolution = Resolve(rootName, dataRoot, resolvePath, out string fullPath);
+            ResolutionStatus resolution = Resolve(rootName, dataRoot, resolvePath, out string owner,
+                out string fullPath);
             if (resolution == ResolutionStatus.Refused)
                 return Deny("asset path is not allowed");
             if (resolution == ResolutionStatus.NotFound)
@@ -68,15 +72,20 @@ namespace Ck2Net.Host
 
             bool audio = rootName == "sound" || rootName == "music";
             long cap = audio ? AudioCap : ImageOrDataCap;
+            bool isHead = string.Equals(request.Method, "HEAD", StringComparison.OrdinalIgnoreCase);
+            string relativeIdentity = rootName + "/" + string.Join("/", path);
             try
             {
                 using var stream = new FileStream(fullPath, FileMode.Open, FileAccess.Read, FileShare.Read);
                 long length = stream.Length;
                 if (length > cap)
+                {
+                    LogOnce(owner + "|" + relativeIdentity,
+                        $"ck2net: asset '{relativeIdentity}' is too large ({length} bytes, limit {cap}) - answered 404");
                     return Deny("asset exceeds the size limit");
+                }
                 DateTime modifiedUtc = File.GetLastWriteTimeUtc(fullPath);
-                string identity = rootName + "/" + string.Join("/", path);
-                string etag = StaticFiles.BuildEtag(identity, length, modifiedUtc);
+                string etag = StaticFiles.BuildEtag(owner + "|" + relativeIdentity, length, modifiedUtc);
                 var headers = new Dictionary<string, string>(StringComparer.Ordinal)
                 {
                     ["ETag"] = etag,
@@ -89,7 +98,9 @@ namespace Ck2Net.Host
                     return HttpResult.NotModified(headers);
 
                 if (audio)
-                    return ServeAudio(request, stream, length, contentType!, headers);
+                    return ServeAudio(request, isHead, stream, length, contentType!, headers);
+                if (isHead)
+                    return HttpResult.HeadBinary(200, length, contentType!, headers);
                 return HttpResult.Bytes(ReadAll(stream, length), contentType!, headers);
             }
             catch (FileNotFoundException)
@@ -110,12 +121,16 @@ namespace Ck2Net.Host
             }
         }
 
-        private static HttpResult ServeAudio(HttpRequest request, FileStream stream, long length,
-            string contentType, Dictionary<string, string> headers)
+        private static HttpResult ServeAudio(HttpRequest request, bool isHead, FileStream stream,
+            long length, string contentType, Dictionary<string, string> headers)
         {
             string? rangeHeader = request.HeaderValue("Range");
             if (string.IsNullOrEmpty(rangeHeader))
+            {
+                if (isHead)
+                    return HttpResult.HeadBinary(200, length, contentType, headers);
                 return HttpResult.Bytes(ReadAll(stream, length), contentType, headers);
+            }
             if (!TryParseRange(rangeHeader, length, out long start, out long end))
             {
                 var errorHeaders = new Dictionary<string, string>(headers, StringComparer.Ordinal)
@@ -127,13 +142,15 @@ namespace Ck2Net.Host
             }
 
             long count = end - start + 1;
+            headers["Content-Range"] = "bytes " + start.ToString(CultureInfo.InvariantCulture) +
+                "-" + end.ToString(CultureInfo.InvariantCulture) + "/" +
+                length.ToString(CultureInfo.InvariantCulture);
+            if (isHead)
+                return HttpResult.HeadBinary(206, count, contentType, headers);
             var slice = new byte[(int)count];
             stream.Seek(start, SeekOrigin.Begin);
             if (count > 0)
                 stream.ReadExactly(slice);
-            headers["Content-Range"] = "bytes " + start.ToString(CultureInfo.InvariantCulture) +
-                "-" + end.ToString(CultureInfo.InvariantCulture) + "/" +
-                length.ToString(CultureInfo.InvariantCulture);
             return HttpResult.Binary(206, slice, contentType, headers);
         }
 
@@ -188,8 +205,9 @@ namespace Ck2Net.Host
         }
 
         private static ResolutionStatus Resolve(string rootName, string? dataRoot,
-            List<string> resolvePath, out string fullPath)
+            List<string> resolvePath, out string owner, out string fullPath)
         {
+            owner = string.Empty;
             fullPath = string.Empty;
             ModLoader.HostMod[] mods = ModLoader.ActiveMods();
             for (int index = mods.Length - 1; index >= 0; index--)
@@ -197,12 +215,21 @@ namespace Ck2Net.Host
                 ResolutionStatus status = TryOwner(mods[index].Root, rootName, dataRoot, resolvePath,
                     out fullPath);
                 if (status != ResolutionStatus.NotFound)
+                {
+                    if (status == ResolutionStatus.Found)
+                        owner = "mod:" + mods[index].Id;
                     return status;
+                }
             }
 
             string gameRoot = GameInstallRoot();
             if (gameRoot.Length > 0)
-                return TryOwner(gameRoot, rootName, dataRoot, resolvePath, out fullPath);
+            {
+                ResolutionStatus status = TryOwner(gameRoot, rootName, dataRoot, resolvePath, out fullPath);
+                if (status == ResolutionStatus.Found)
+                    owner = "game";
+                return status;
+            }
             return ResolutionStatus.NotFound;
         }
 
@@ -212,29 +239,35 @@ namespace Ck2Net.Host
             fullPath = string.Empty;
             if (rootName == "fonts")
             {
-                ResolutionStatus fonts = TryCandidate(Path.Combine(ownerRoot, "fonts"), resolvePath,
+                ResolutionStatus fonts = TryCandidate(ownerRoot, new[] { "fonts" }, resolvePath,
                     out fullPath);
                 if (fonts != ResolutionStatus.NotFound)
                     return fonts;
-                return TryCandidate(Path.Combine(ownerRoot, "gfx", "fonts"), resolvePath, out fullPath);
+                return TryCandidate(ownerRoot, new[] { "gfx", "fonts" }, resolvePath, out fullPath);
             }
             if (rootName == "data")
-                return TryCandidate(Path.Combine(ownerRoot, dataRoot!), resolvePath, out fullPath);
-            return TryCandidate(Path.Combine(ownerRoot, rootName), resolvePath, out fullPath);
+                return TryCandidate(ownerRoot, new[] { dataRoot! }, resolvePath, out fullPath);
+            return TryCandidate(ownerRoot, new[] { rootName }, resolvePath, out fullPath);
         }
 
-        private static ResolutionStatus TryCandidate(string baseDirectory, List<string> segments,
-            out string fullPath)
+        // Every base component below ownerRoot is checked for reparse points: a junction at
+        // <owner>\gfx must not let <owner>\gfx\fonts escape the asset root.
+        private static ResolutionStatus TryCandidate(string ownerRoot, string[] baseSegments,
+            List<string> segments, out string fullPath)
         {
             fullPath = string.Empty;
-            if (!StaticFiles.TryAttributes(baseDirectory, out FileAttributes baseAttributes))
-                return ResolutionStatus.NotFound;
-            if ((baseAttributes & FileAttributes.ReparsePoint) != 0)
-                return ResolutionStatus.Refused;
-            if ((baseAttributes & FileAttributes.Directory) == 0)
-                return ResolutionStatus.NotFound;
+            string current = ownerRoot;
+            foreach (string segment in baseSegments)
+            {
+                current = Path.Combine(current, segment);
+                if (!StaticFiles.TryAttributes(current, out FileAttributes baseAttributes))
+                    return ResolutionStatus.NotFound;
+                if ((baseAttributes & FileAttributes.ReparsePoint) != 0)
+                    return ResolutionStatus.Refused;
+                if ((baseAttributes & FileAttributes.Directory) == 0)
+                    return ResolutionStatus.NotFound;
+            }
 
-            string current = baseDirectory;
             for (int index = 0; index < segments.Count; index++)
             {
                 current = Path.Combine(current, segments[index]);
@@ -337,5 +370,15 @@ namespace Ck2Net.Host
 
         private static HttpResult Deny(string message) =>
             HttpResult.NotFound(message).WithHeaders(NoSniffHeaders);
+
+        private static void LogOnce(string key, string message)
+        {
+            lock (LogGate)
+            {
+                if (!Logged.Add(key))
+                    return;
+            }
+            ModLoader.Log(1, message);
+        }
     }
 }

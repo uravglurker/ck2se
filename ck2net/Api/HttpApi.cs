@@ -201,6 +201,16 @@ namespace Ck2Net.Api
             Headers = headers;
         }
 
+        private HttpResult(int statusCode, long fixedContentLength, string? contentType,
+            IReadOnlyDictionary<string, string>? headers)
+        {
+            StatusCode = statusCode;
+            IsBinary = true;
+            FixedContentLength = fixedContentLength;
+            ContentType = contentType;
+            Headers = headers;
+        }
+
         public int StatusCode { get; }
 
         public object? Body { get; }
@@ -210,6 +220,8 @@ namespace Ck2Net.Api
         internal bool IsBinary { get; }
 
         internal byte[]? BinaryBody { get; }
+
+        internal long? FixedContentLength { get; }
 
         internal string? ContentType { get; }
 
@@ -269,6 +281,11 @@ namespace Ck2Net.Api
         /// <summary>304 Not Modified with no body and optional headers such as ETag and Cache-Control.</summary>
         public static HttpResult NotModified(IReadOnlyDictionary<string, string>? headers = null) =>
             new(304, null, null, headers);
+
+        /// <summary>A binary HEAD response: headers and Content-Length without allocating the body bytes.</summary>
+        internal static HttpResult HeadBinary(int statusCode, long contentLength, string contentType,
+            IReadOnlyDictionary<string, string>? headers) =>
+            new(statusCode, contentLength, contentType, headers);
 
         public static HttpResult BadRequest(string message) => FromError(400, message);
 

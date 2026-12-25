@@ -167,6 +167,7 @@ public sealed partial class BuildContext
         string early = Path.Combine(modsDir, "http");
         WriteAsciiFile(Path.Combine(early, "gfx", "overlay.png"), "mod-early-overlay\n");
         WriteAsciiFile(Path.Combine(early, "gfx", "modone.png"), "mod-early-only\n");
+        WriteAsciiFile(Path.Combine(early, "gfx", "precedence.png"), "mod-early-precedence\n");
         WriteAsciiFile(Path.Combine(early, "sound", "over.wav"), "mod-early-sound");
         WriteAsciiFile(Path.Combine(early, "sound", "early.wav"), "early-wav-data");
         WriteAsciiFile(Path.Combine(early, "music", "early.ogg"), "early-ogg");

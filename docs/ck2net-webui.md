@@ -235,10 +235,13 @@ Resolution and rules:
 
 - Lookup checks active mods first (later load order wins, matching the game's override order), then
   the game install. Only active mods and the game install are read; user directories and arbitrary
-  paths are never served.
+  paths are never served. The game install root is the running executable's directory; the
+  `CK2NET_GAME_DIR` environment override is trusted operator/test configuration that takes
+  precedence when set and is never selected by page input.
 - `{path}` is resolved under the root and path-checked like `/ui/`: no traversal, drives, alternate
   separators, reparse-point escapes or directory listings. Unknown root or disallowed extension is
-  404.
+  404. Every base path component under an owner root is checked for reparse points before it is
+  used.
 - Read-only: the game install and mod folders are never written. Converted images are cached under
   the CK2 user directory (`ck2net/ui-cache/`), never inside the game or mod folders.
 - `X-Content-Type-Options: nosniff` is set on every response. Content types are fixed by extension,
@@ -254,8 +257,9 @@ Image conversion (project: `gfx`):
 
 - Conversion runs on demand off the game thread, keyed by source path, size, mtime and format.
   Repeated requests hit a disk/memory cache (128 MiB LRU limit). Limits: 2 concurrent conversions,
-  maximum source 32 MiB, maximum decoded image 8192 x 8192 pixels and 64 megapixels. Oversize or
-  corrupt files are 404 with one deduplicated log line.
+  maximum source 32 MiB, maximum decoded image 8192 x 8192 pixels and 64 megapixels. Oversize source
+  files (the per-root caps below) are 404 with one deduplicated log line per source; corrupt images
+  are 404 with one deduplicated log line per source when conversion runs (M5).
 - Composed character portraits in CK2 are built from several portrait layers and definitions rather
   than one image file. The `gfx` route exposes the raw layer textures and `data` exposes the
   definition files; a host-side composed-portrait route is outside this contract (Section 10,
@@ -266,9 +270,9 @@ Audio and range serving:
 - `sound` and `music` responses support single-range `Range: bytes=start-end` requests
   (`206 Partial Content`, `Content-Range`, `Accept-Ranges: bytes`; malformed or unsatisfiable ranges
   are `416`). `HEAD` is supported.
-- All `/game/assets` routes send `ETag` and `Cache-Control: private, max-age=3600` with `304` on
-  `If-None-Match`.
-- Maximum file size is 64 MiB for audio and 32 MiB for images/data. No directory listings.
+- Success and `304` responses under `/game/assets` send `ETag` (owner identity, path, size and
+  mtime) and `Cache-Control: private, max-age=3600`, with `304` on `If-None-Match`.
+- Maximum file size is 64 MiB for audio and 32 MiB for images/data/fonts. No directory listings.
 
 ### Audio playback policy
 
