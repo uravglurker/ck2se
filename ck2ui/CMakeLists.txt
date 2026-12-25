@@ -104,6 +104,7 @@ add_library(CK2UI SHARED
   src/ck2ui_core.cpp
   src/ck2ui_browser.cpp
   src/ck2ui_render.cpp
+  src/ck2ui_input.cpp
   "${CK2SE_GENERATED_DIR}/version-ck2ui.rc"
 )
 ck2se_target_defaults(CK2UI)
@@ -113,6 +114,7 @@ target_compile_definitions(CK2UI PRIVATE
 )
 target_include_directories(CK2UI PRIVATE
   "${CK2SE_INCLUDE_DIR}"
+  "${CK2SE_THIRD_PARTY_DIR}"
   "${CMAKE_CURRENT_SOURCE_DIR}/include"
 )
 target_include_directories(CK2UI SYSTEM PRIVATE
@@ -149,6 +151,7 @@ add_executable(ck2ui_plugin_test
 ck2se_target_defaults(ck2ui_plugin_test)
 target_include_directories(ck2ui_plugin_test PRIVATE
   "${CK2SE_INCLUDE_DIR}"
+  "${CK2SE_THIRD_PARTY_DIR}"
   "${CMAKE_CURRENT_SOURCE_DIR}/include"
   "${CMAKE_CURRENT_SOURCE_DIR}/src"
 )

@@ -265,7 +265,7 @@ CK2NET mods are not CK2SE core plugins: they live under `<mod>\ck2se\net` and ar
 | --- | --- | --- |
 | `wasd_pan` | Example plugin and plugin-author tutorial (not shipped). Turns held W/A/S/D into arrow-key pan events and clears the four borrowed map-mode shortcuts at the property applier (CK2AL id 24217). | none |
 | `CK2NET` | Native host of the CK2NET scripting layer; loads the managed host and mod plugins. | none |
-| `CK2UI` | Native web UI host (WebView2 composition capture, D3D9 draw, view table/anchors/client area): flat C ABI for CK2NET, lazy runtime startup, reports `Unavailable` with one logged reason when Windows or the WebView2 Runtime is unsuitable. | none |
+| `CK2UI` | Native web UI host (WebView2 composition capture, D3D9 draw, JS bridge, pointer/keyboard input, active/keyboard ownership, tooltip suppression, view table/anchors/client area): flat C ABI for CK2NET, lazy runtime startup, reports `Unavailable` with one logged reason when Windows or the WebView2 Runtime is unsuitable. | none |
 
 The native build puts `wasd_pan` in `build\bin\<Config>\plugins` for local development only; its source and tutorial are in `examples/wasd_pan/` and [plugins/wasd-pan.md](plugins/wasd-pan.md), and it is not staged into `dist\` or shipped. `CK2NET.dll` and `CK2UI.dll` are built to the same directory and ship.
 

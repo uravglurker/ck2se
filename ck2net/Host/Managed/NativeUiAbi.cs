@@ -7,7 +7,7 @@ namespace Ck2Net.Host
     internal static unsafe class NativeUiAbi
     {
         internal const uint AbiVersion = 1;
-        internal const uint CallbacksVersion = 1;
+        internal const uint CallbacksVersion = 2;
         internal const int ApiSize = 216;
 
         [StructLayout(LayoutKind.Sequential)]
@@ -71,6 +71,7 @@ namespace Ck2Net.Host
             public delegate* unmanaged[Cdecl]<nint, nint, ulong, nint, void> ViewFailed;
             public delegate* unmanaged[Cdecl]<nint, nint, ulong, byte, void> ViewKeyboardChanged;
             public delegate* unmanaged[Cdecl]<nint, nint, ulong, NativeUiRect, uint, void> ViewGeometryChanged;
+            public delegate* unmanaged[Cdecl]<nint, nint, ulong, uint, void> ViewRequest;
         }
 
         [StructLayout(LayoutKind.Sequential)]

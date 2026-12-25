@@ -4,6 +4,8 @@
 #include <cctype>
 #include <cstddef>
 
+#include <nlohmann/json.hpp>
+
 namespace ck2ui {
 namespace {
 
@@ -263,6 +265,67 @@ void SortDrawOrder(std::vector<StackEntry>& entries) {
         }
         return a.createSeq < b.createSeq;
     });
+}
+
+bool RectContains(const Rect& rect, int x, int y) {
+    return rect.width > 0 && rect.height > 0 && x >= rect.x && y >= rect.y &&
+           x < rect.x + rect.width && y < rect.y + rect.height;
+}
+
+std::uint64_t HitTestTopmost(std::vector<HitView> views, int x, int y) {
+    std::vector<StackEntry> orders;
+    orders.reserve(views.size());
+    for (const HitView& view : views) orders.push_back(view.order);
+    SortDrawOrder(orders);
+    for (auto it = orders.rbegin(); it != orders.rend(); ++it) {
+        for (const HitView& view : views) {
+            if (view.order.id != it->id) continue;
+            if (view.interactive && RectContains(view.rect, x, y)) return view.id;
+            break;
+        }
+    }
+    return 0;
+}
+
+bool KeyboardEligible(bool alive, bool configured, bool visible, bool hasDocument,
+                      bool clickThrough, bool keyboardCapture) {
+    return alive && configured && visible && hasDocument && !clickThrough && keyboardCapture;
+}
+
+bool IsValidMessageType(const std::string& type) {
+    if (type.empty() || type.size() > 64) return false;
+    for (unsigned char c : type) {
+        if (c < 0x20 || c == 0x7f) return false;
+    }
+    return true;
+}
+
+bool IsValidJsonText(const std::string& text, std::size_t maxBytes) {
+    if (text.size() > maxBytes) return false;
+    const auto parsed = nlohmann::json::parse(text, nullptr, false);
+    return !parsed.is_discarded();
+}
+
+bool IsAllowedTopNavigation(const std::string& origin, const std::string& modId,
+                            const std::string& uri) {
+    if (uri == "about:blank") return true;
+    const std::string prefix = origin + "/ui/" + modId + "/";
+    return uri.size() >= prefix.size() && uri.compare(0, prefix.size(), prefix) == 0;
+}
+
+bool IsAllowedFrameNavigation(const std::string& origin, const std::string& uri) {
+    if (uri == "about:blank") return true;
+    if (StartsWith(uri, "data:") || StartsWith(uri, "blob:")) return true;
+    const std::string prefix = origin + "/";
+    return StartsWith(uri, prefix);
+}
+
+bool IsAllowedResourceUrl(const std::string& origin, const std::string& uri) {
+    if (StartsWith(uri, "data:") || StartsWith(uri, "blob:") || StartsWith(uri, "about:")) {
+        return true;
+    }
+    const std::string prefix = origin + "/";
+    return StartsWith(uri, prefix);
 }
 
 bool IsLoopbackOrigin(const char* origin) {

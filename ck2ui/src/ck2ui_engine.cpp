@@ -11,7 +11,10 @@
 #include <mutex>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
+
+#include <nlohmann/json.hpp>
 #include <vector>
 
 namespace ck2ui {
@@ -51,6 +54,7 @@ struct GameEvent {
         Failed,
         Keyboard,
         Geometry,
+        ViewRequest,
     };
     Kind kind = Kind::Shown;
     Ck2UiView* view = nullptr;
@@ -98,6 +102,8 @@ struct View {
     bool pinned = false;
     bool visibleOnStart = false;
     bool audioEnabled = true;
+    bool editableFocused = false;
+    std::deque<std::pair<std::string, std::string>> pendingOutgoing;
 
     AnchorSeedState anchor{};
     bool pendingRuntimeAnchorCapture = false;
@@ -121,6 +127,8 @@ std::uint64_t g_nextOrder = 0;
 Size g_client{};
 bool g_runtimeStarted = false;
 std::uint32_t g_activeViews = 0;
+ViewId g_activeView = nullptr;
+ViewId g_keyboardOwner = nullptr;
 
 View* AsView(Ck2UiView* handle) { return reinterpret_cast<View*>(handle); }
 Ck2UiView* AsHandle(View* view) { return reinterpret_cast<Ck2UiView*>(view); }
@@ -146,6 +154,110 @@ void PushGeometryLocked(View& view, const Rect& rect, std::uint32_t source) {
     event.rect.height = rect.height;
     event.value = source;
     PushEventLocked(std::move(event));
+}
+
+std::string PageEventJson(const char* event, const nlohmann::json& payload) {
+    nlohmann::json message;
+    message["ck2ui"] = 1;
+    message["event"] = event;
+    message["payload"] = payload;
+    return message.dump();
+}
+
+std::string MessageEventJson(const std::string& type, const std::string& jsonText) {
+    const auto parsed = nlohmann::json::parse(jsonText, nullptr, false);
+    if (parsed.is_discarded()) return std::string();
+    nlohmann::json payload;
+    payload["type"] = type;
+    payload["data"] = parsed;
+    return PageEventJson("message", payload);
+}
+
+void SendPageEventLocked(View& view, const char* event, const nlohmann::json& payload) {
+    if (!view.hasDocument) return;
+    browser::PostEvent(AsHandle(&view), view.document, PageEventJson(event, payload));
+}
+
+void SendRectEventLocked(View& view) {
+    nlohmann::json rect;
+    rect["x"] = view.rect.x;
+    rect["y"] = view.rect.y;
+    rect["width"] = view.rect.width;
+    rect["height"] = view.rect.height;
+    SendPageEventLocked(view, "rect", rect);
+}
+
+void QueueKeyboardChangedLocked(View& view, bool captured) {
+    if (!view.hasDocument) return;
+    GameEvent event;
+    event.kind = GameEvent::Kind::Keyboard;
+    event.view = AsHandle(&view);
+    event.document = view.document;
+    event.value = captured ? 1u : 0u;
+    PushEventLocked(std::move(event));
+    nlohmann::json payload;
+    payload["captured"] = captured;
+    SendPageEventLocked(view, "keyboard", payload);
+}
+
+void ClearActiveLocked() {
+    if (g_activeView == nullptr) return;
+    const ViewId id = g_activeView;
+    g_activeView = nullptr;
+    View* old = FindLocked(id, false);
+    if (old != nullptr && old->hasDocument) {
+        SendPageEventLocked(*old, "blur", nlohmann::json::object());
+    }
+}
+
+void SetActiveLocked(View& view, bool bump) {
+    const ViewId id = AsHandle(&view);
+    if (g_activeView != id) {
+        if (g_activeView != nullptr) {
+            View* old = FindLocked(g_activeView, false);
+            if (old != nullptr && old->hasDocument) {
+                SendPageEventLocked(*old, "blur", nlohmann::json::object());
+            }
+        }
+        g_activeView = id;
+        if (view.hasDocument) SendPageEventLocked(view, "focus", nlohmann::json::object());
+    }
+    if (bump && view.zMode == kZModeAuto) view.lastActiveSeq = ++g_nextOrder;
+}
+
+void ReleaseKeyboardLocked() {
+    if (g_keyboardOwner == nullptr) return;
+    const ViewId id = g_keyboardOwner;
+    g_keyboardOwner = nullptr;
+    View* owner = FindLocked(id, false);
+    if (owner == nullptr) return;
+    owner->editableFocused = false;
+    if (owner->hasDocument) {
+        QueueKeyboardChangedLocked(*owner, false);
+        browser::BlurPage(id, owner->document);
+    }
+}
+
+void ClearActiveIfLocked(View& view) {
+    if (g_activeView == AsHandle(&view)) ClearActiveLocked();
+}
+
+void ReleaseKeyboardIfOwnerLocked(View& view) {
+    if (g_keyboardOwner == AsHandle(&view)) ReleaseKeyboardLocked();
+}
+
+void ClaimKeyboardLocked(View& view) {
+    const ViewId id = AsHandle(&view);
+    if (g_keyboardOwner == id) return;
+    ReleaseKeyboardLocked();
+    g_keyboardOwner = id;
+    SetActiveLocked(view, true);
+    QueueKeyboardChangedLocked(view, true);
+}
+
+bool IsInteractiveLocked(const View& view) {
+    return view.alive && view.configured && view.visible && view.hasDocument &&
+           !view.clickThrough;
 }
 
 bool ActiveAnchors(const View& view) {
@@ -333,6 +445,12 @@ void DispatchEvent(const Ck2UiCallbacks& callbacks, const GameEvent& event) {
                                                   event.rect, event.value);
                 }
                 break;
+            case GameEvent::Kind::ViewRequest:
+                if (callbacks.viewRequest != nullptr) {
+                    callbacks.viewRequest(callbacks.user, event.view, event.document,
+                                          event.value);
+                }
+                break;
         }
     } catch (...) {
     }
@@ -508,6 +626,10 @@ void ViewDestroy(Ck2UiView* handle) {
         std::lock_guard<std::mutex> lock(g_mutex);
         View* view = FindLocked(handle, false);
         if (view == nullptr || !view->alive) return;
+        ReleaseKeyboardIfOwnerLocked(*view);
+        ClearActiveIfLocked(*view);
+        view->editableFocused = false;
+        view->pendingOutgoing.clear();
         view->alive = false;
         view->visible = false;
         view->hasDocument = false;
@@ -523,11 +645,17 @@ void ViewDestroy(Ck2UiView* handle) {
 std::uint8_t ViewShow(Ck2UiView* handle) {
     if (handle == nullptr) return 0;
     std::wstring url;
+    std::wstring originWide;
     bool browserShow = false;
     bool create = false;
     std::uint64_t document = 0;
     std::uint32_t width = 0;
     std::uint32_t height = 0;
+    bool keyboardCapture = false;
+    std::string modId;
+    std::string viewId;
+    std::string shownJson;
+    std::vector<std::string> queuedMessages;
     {
         std::lock_guard<std::mutex> lock(g_mutex);
         View* view = FindLocked(handle);
@@ -543,29 +671,50 @@ std::uint8_t ViewShow(Ck2UiView* handle) {
             height = ViewportHeight(*view);
             view->viewportWidth = width;
             view->viewportHeight = height;
+            document = view->document;
+            shownJson = PageEventJson("shown", nlohmann::json::object());
+            for (const auto& message : view->pendingOutgoing) {
+                const std::string eventJson = MessageEventJson(message.first, message.second);
+                if (!eventJson.empty()) queuedMessages.push_back(eventJson);
+            }
+            view->pendingOutgoing.clear();
         } else {
             const SourceResult source = ResolveLocalSource(g_origin, view->modId, view->source);
             if (!source.ok) return 0;
             url = Utf8ToWide(source.url);
+            originWide = Utf8ToWide(g_origin);
             ++view->document;
             document = view->document;
             view->hasDocument = true;
             view->visible = true;
             view->state = kCk2UiViewState_Loading;
             view->readyEventDocument = 0;
+            view->editableFocused = false;
+            view->pendingOutgoing.clear();
             if (view->zMode == kZModeAuto) view->lastActiveSeq = ++g_nextOrder;
             width = ViewportWidth(*view);
             height = ViewportHeight(*view);
             view->viewportWidth = width;
             view->viewportHeight = height;
+            keyboardCapture = view->keyboardCapture && !view->clickThrough;
+            modId = view->modId;
+            viewId = view->viewId;
+            shownJson = PageEventJson("shown", nlohmann::json::object());
             create = true;
         }
     }
     if (create) {
         browser::ClearFrame(handle);
-        browser::CreateDocument(handle, std::move(url), document, width, height);
+        browser::CreateDocument(handle, std::move(url), document, width, height,
+                                std::move(originWide), std::move(modId), std::move(viewId),
+                                keyboardCapture);
+        browser::PostEvent(handle, document, shownJson);
     } else if (browserShow) {
         browser::Show(handle, width, height);
+        browser::PostEvent(handle, document, shownJson);
+        for (const std::string& message : queuedMessages) {
+            browser::PostEvent(handle, document, message);
+        }
     }
     return 1;
 }
@@ -573,15 +722,29 @@ std::uint8_t ViewShow(Ck2UiView* handle) {
 std::uint8_t ViewHide(Ck2UiView* handle) {
     if (handle == nullptr) return 0;
     bool hasDocument = false;
+    bool wasVisible = false;
+    std::uint64_t document = 0;
+    std::string hiddenJson;
     {
         std::lock_guard<std::mutex> lock(g_mutex);
         View* view = FindLocked(handle);
         if (view == nullptr || !view->configured) return 0;
-        view->visible = false;
+        wasVisible = view->visible;
         hasDocument = view->hasDocument;
+        if (wasVisible) {
+            ReleaseKeyboardIfOwnerLocked(*view);
+            ClearActiveIfLocked(*view);
+            view->editableFocused = false;
+            if (hasDocument) hiddenJson = PageEventJson("hidden", nlohmann::json::object());
+        }
+        view->visible = false;
         if (hasDocument) view->state = kCk2UiViewState_Hidden;
+        document = view->document;
     }
-    if (hasDocument) browser::Hide(handle);
+    if (hasDocument) {
+        browser::Hide(handle);
+        if (wasVisible && !hiddenJson.empty()) browser::PostEvent(handle, document, hiddenJson);
+    }
     return 1;
 }
 
@@ -589,13 +752,19 @@ std::uint8_t ViewClose(Ck2UiView* handle) {
     if (handle == nullptr) return 0;
     bool closed = false;
     std::uint64_t document = 0;
+    std::string closingJson;
     {
         std::lock_guard<std::mutex> lock(g_mutex);
         View* view = FindLocked(handle);
         if (view == nullptr || !view->configured) return 0;
+        ReleaseKeyboardIfOwnerLocked(*view);
+        ClearActiveIfLocked(*view);
+        view->editableFocused = false;
+        view->pendingOutgoing.clear();
         if (view->hasDocument) {
             document = view->document;
             closed = true;
+            closingJson = PageEventJson("closing", nlohmann::json{{"reason", "mod"}});
             GameEvent event;
             event.kind = GameEvent::Kind::Closed;
             event.view = handle;
@@ -610,6 +779,7 @@ std::uint8_t ViewClose(Ck2UiView* handle) {
         ClearViewport(*view);
     }
     if (closed) {
+        if (!closingJson.empty()) browser::PostEvent(handle, document, closingJson);
         browser::CloseDocument(handle);
         browser::ClearFrame(handle);
     }
@@ -620,6 +790,8 @@ std::uint8_t ViewReload(Ck2UiView* handle) {
     if (handle == nullptr) return 0;
     std::wstring url;
     std::uint64_t document = 0;
+    std::uint64_t oldDocument = 0;
+    std::string closingJson;
     {
         std::lock_guard<std::mutex> lock(g_mutex);
         View* view = FindLocked(handle);
@@ -627,10 +799,16 @@ std::uint8_t ViewReload(Ck2UiView* handle) {
         const SourceResult source = ResolveLocalSource(g_origin, view->modId, view->source);
         if (!source.ok) return 0;
         url = Utf8ToWide(source.url);
+        ReleaseKeyboardIfOwnerLocked(*view);
+        view->editableFocused = false;
+        view->pendingOutgoing.clear();
+        oldDocument = view->document;
+        closingJson = PageEventJson("closing", nlohmann::json{{"reason", "mod"}});
         ++view->document;
         document = view->document;
         view->readyEventDocument = 0;
     }
+    browser::PostEvent(handle, oldDocument, closingJson);
     browser::ClearFrame(handle);
     browser::Reload(handle, std::move(url), document);
     return 1;
@@ -640,6 +818,8 @@ std::uint8_t ViewNavigate(Ck2UiView* handle, const char* source) {
     if (handle == nullptr || source == nullptr || source[0] == '\0') return 0;
     std::wstring url;
     std::uint64_t document = 0;
+    std::uint64_t oldDocument = 0;
+    std::string closingJson;
     {
         std::lock_guard<std::mutex> lock(g_mutex);
         View* view = FindLocked(handle);
@@ -648,10 +828,16 @@ std::uint8_t ViewNavigate(Ck2UiView* handle, const char* source) {
         if (!resolved.ok) return 0;
         view->source = resolved.relative;
         url = Utf8ToWide(resolved.url);
+        ReleaseKeyboardIfOwnerLocked(*view);
+        view->editableFocused = false;
+        view->pendingOutgoing.clear();
+        oldDocument = view->document;
+        closingJson = PageEventJson("closing", nlohmann::json{{"reason", "mod"}});
         ++view->document;
         document = view->document;
         view->readyEventDocument = 0;
     }
+    browser::PostEvent(handle, oldDocument, closingJson);
     browser::ClearFrame(handle);
     browser::Navigate(handle, std::move(url), document);
     return 1;
@@ -667,6 +853,7 @@ std::uint8_t ViewSetRect(Ck2UiView* handle, Ck2UiRect rect) {
         std::lock_guard<std::mutex> lock(g_mutex);
         View* view = FindLocked(handle);
         if (view == nullptr || !view->configured) return 0;
+        const Rect oldRect = view->rect;
         const Rect input{rect.x, rect.y, rect.width, rect.height};
         Rect result{};
         std::uint32_t source = kCk2UiGeometrySource_Explicit;
@@ -679,6 +866,7 @@ std::uint8_t ViewSetRect(Ck2UiView* handle, Ck2UiRect rect) {
             resize = true;
         }
         PushGeometryLocked(*view, result, source);
+        if (view->rect != oldRect) SendRectEventLocked(*view);
     }
     if (resize) browser::Resize(handle, width, height);
     return 1;
@@ -693,6 +881,7 @@ std::uint8_t ViewMoveTo(Ck2UiView* handle, std::int32_t x, std::int32_t y) {
         std::lock_guard<std::mutex> lock(g_mutex);
         View* view = FindLocked(handle);
         if (view == nullptr || !view->configured) return 0;
+        const Rect oldRect = view->rect;
         const Rect base = BaseRectLocked(*view);
         Rect input{};
         input.x = x;
@@ -710,6 +899,7 @@ std::uint8_t ViewMoveTo(Ck2UiView* handle, std::int32_t x, std::int32_t y) {
             resize = true;
         }
         PushGeometryLocked(*view, result, source);
+        if (view->rect != oldRect) SendRectEventLocked(*view);
     }
     if (resize) browser::Resize(handle, width, height);
     return 1;
@@ -724,6 +914,7 @@ std::uint8_t ViewResize(Ck2UiView* handle, std::int32_t widthValue, std::int32_t
         std::lock_guard<std::mutex> lock(g_mutex);
         View* view = FindLocked(handle);
         if (view == nullptr || !view->configured) return 0;
+        const Rect oldRect = view->rect;
         const Rect base = BaseRectLocked(*view);
         Rect input{};
         input.x = base.x;
@@ -741,6 +932,7 @@ std::uint8_t ViewResize(Ck2UiView* handle, std::int32_t widthValue, std::int32_t
             resize = true;
         }
         PushGeometryLocked(*view, result, source);
+        if (view->rect != oldRect) SendRectEventLocked(*view);
     }
     if (resize) browser::Resize(handle, width, height);
     return 1;
@@ -785,7 +977,7 @@ std::uint8_t ViewFocus(Ck2UiView* handle) {
     std::lock_guard<std::mutex> lock(g_mutex);
     View* view = FindLocked(handle);
     if (view == nullptr || !view->configured || view->clickThrough) return 0;
-    if (view->zMode == kZModeAuto) view->lastActiveSeq = ++g_nextOrder;
+    SetActiveLocked(*view, true);
     return 1;
 }
 
@@ -794,14 +986,29 @@ std::uint8_t ViewReleaseKeyboard(Ck2UiView* handle) {
     std::lock_guard<std::mutex> lock(g_mutex);
     View* view = FindLocked(handle);
     if (view == nullptr || !view->configured) return 0;
+    if (g_keyboardOwner == handle) ReleaseKeyboardLocked();
     return 1;
 }
 
 std::uint8_t ViewSend(Ck2UiView* handle, const char* type, const char* json) {
-    (void)handle;
-    (void)type;
-    (void)json;
-    return 0;
+    if (handle == nullptr || type == nullptr || json == nullptr) return 0;
+    const std::string typeText(type);
+    const std::string jsonText(json);
+    if (!IsValidMessageType(typeText)) return 0;
+    if (typeText.size() + jsonText.size() > 64u * 1024u) return 0;
+    const std::string eventJson = MessageEventJson(typeText, jsonText);
+    if (eventJson.empty()) return 0;
+    std::lock_guard<std::mutex> lock(g_mutex);
+    View* view = FindLocked(handle);
+    if (view == nullptr || !view->configured || !view->hasDocument) return 0;
+    if (view->visible) {
+        browser::PostEvent(handle, view->document, eventJson);
+        return 1;
+    }
+    if (view->state != kCk2UiViewState_Hidden) return 0;
+    if (view->pendingOutgoing.size() >= 128) return 0;
+    view->pendingOutgoing.emplace_back(typeText, jsonText);
+    return 1;
 }
 
 std::uint8_t ViewSetAudioEnabled(Ck2UiView* handle, std::uint8_t enabled) {
@@ -870,6 +1077,11 @@ void WorkerNotifyViewFailed(ViewId handle, std::uint64_t document, const char* e
         View* view = FindLocked(handle);
         if (view == nullptr || !view->hasDocument) return;
         if (document != 0 && view->document != document) return;
+        SendPageEventLocked(*view, "closing", nlohmann::json{{"reason", "failed"}});
+        ReleaseKeyboardIfOwnerLocked(*view);
+        ClearActiveIfLocked(*view);
+        view->editableFocused = false;
+        view->pendingOutgoing.clear();
         view->hasDocument = false;
         view->visible = false;
         view->readyEventDocument = 0;
@@ -961,6 +1173,7 @@ void UpdateClientArea(std::int32_t width, std::int32_t height) {
                 event.rect.height = view.rect.height;
                 event.value = kCk2UiGeometrySource_Clamp;
                 geometryEvents.push_back(std::move(event));
+                SendRectEventLocked(view);
             }
             const std::uint32_t newW = ViewportWidth(view);
             const std::uint32_t newH = ViewportHeight(view);
@@ -1057,6 +1270,294 @@ std::vector<RenderView> SnapshotRenderViews() {
         }
     }
     return result;
+}
+
+void WorkerNotifyViewMessage(ViewId handle, std::uint64_t document, const char* type,
+                             const char* json) {
+    if (type == nullptr || json == nullptr) return;
+    std::lock_guard<std::mutex> lock(g_mutex);
+    View* view = FindLocked(handle);
+    if (view == nullptr || !view->hasDocument || view->document != document) return;
+    const std::string typeText(type);
+    const std::string jsonText(json);
+    if (!IsValidMessageType(typeText) || !IsValidJsonText(jsonText, 64u * 1024u)) return;
+    GameEvent event;
+    event.kind = GameEvent::Kind::Message;
+    event.view = handle;
+    event.document = document;
+    event.text = typeText;
+    event.json = jsonText;
+    PushEventLocked(std::move(event));
+}
+
+bool PageRequestShow(ViewId from, std::uint64_t document, const char* targetViewId) {
+    if (targetViewId == nullptr || targetViewId[0] == '\0') return false;
+    std::lock_guard<std::mutex> lock(g_mutex);
+    View* source = FindLocked(from);
+    if (source == nullptr || !source->configured || !source->hasDocument ||
+        source->document != document) {
+        return false;
+    }
+    View* target = nullptr;
+    for (auto& pair : g_views) {
+        View* candidate = pair.second.get();
+        if (candidate->alive && candidate->modId == source->modId &&
+            candidate->viewId == targetViewId) {
+            target = candidate;
+            break;
+        }
+    }
+    if (target == nullptr || !target->configured) return false;
+    GameEvent event;
+    event.kind = GameEvent::Kind::ViewRequest;
+    event.view = AsHandle(target);
+    event.document = 0;
+    event.value = kCk2UiViewRequest_Show;
+    PushEventLocked(std::move(event));
+    return true;
+}
+
+bool PageRequestHide(ViewId from, std::uint64_t document) {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    View* view = FindLocked(from);
+    if (view == nullptr || !view->configured || !view->hasDocument ||
+        view->document != document) {
+        return false;
+    }
+    GameEvent event;
+    event.kind = GameEvent::Kind::ViewRequest;
+    event.view = from;
+    event.document = document;
+    event.value = kCk2UiViewRequest_Hide;
+    PushEventLocked(std::move(event));
+    return true;
+}
+
+bool PageClose(ViewId from, std::uint64_t document) {
+    std::uint64_t closeDocument = 0;
+    std::string closingJson;
+    {
+        std::lock_guard<std::mutex> lock(g_mutex);
+        View* view = FindLocked(from);
+        if (view == nullptr || !view->configured || !view->hasDocument ||
+            view->document != document) {
+            return false;
+        }
+        closingJson = PageEventJson("closing", nlohmann::json{{"reason", "page"}});
+        closeDocument = view->document;
+        ReleaseKeyboardIfOwnerLocked(*view);
+        ClearActiveIfLocked(*view);
+        view->editableFocused = false;
+        view->pendingOutgoing.clear();
+        view->hasDocument = false;
+        view->visible = false;
+        view->readyEventDocument = 0;
+        view->state = kCk2UiViewState_Closed;
+        ClearViewport(*view);
+        GameEvent event;
+        event.kind = GameEvent::Kind::Closed;
+        event.view = from;
+        event.document = closeDocument;
+        event.value = kCk2UiCloseReason_PageRequest;
+        PushEventLocked(std::move(event));
+    }
+    browser::PostEvent(from, closeDocument, closingJson);
+    browser::CloseDocument(from);
+    browser::ClearFrame(from);
+    return true;
+}
+
+bool PageFocus(ViewId from, std::uint64_t document) {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    View* view = FindLocked(from);
+    if (view == nullptr || !view->configured || !view->hasDocument ||
+        view->document != document || view->clickThrough) {
+        return false;
+    }
+    SetActiveLocked(*view, true);
+    return true;
+}
+
+bool PageBlur(ViewId from, std::uint64_t document) {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    View* view = FindLocked(from);
+    if (view == nullptr || !view->configured || !view->hasDocument ||
+        view->document != document) {
+        return false;
+    }
+    if (g_activeView == from) ClearActiveLocked();
+    return true;
+}
+
+bool PageReleaseKeyboard(ViewId from, std::uint64_t document) {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    View* view = FindLocked(from);
+    if (view == nullptr || !view->configured || !view->hasDocument ||
+        view->document != document) {
+        return false;
+    }
+    if (g_keyboardOwner == from) ReleaseKeyboardLocked();
+    return true;
+}
+
+bool PageSetRect(ViewId handle, std::uint64_t document, std::int32_t x, std::int32_t y,
+                 std::int32_t width, std::int32_t height) {
+    if (width <= 0 || height <= 0) return false;
+    bool resize = false;
+    std::uint32_t newWidth = 0;
+    std::uint32_t newHeight = 0;
+    {
+        std::lock_guard<std::mutex> lock(g_mutex);
+        View* view = FindLocked(handle);
+        if (view == nullptr || !view->configured || !view->hasDocument ||
+            view->document != document) {
+            return false;
+        }
+        const Rect oldRect = view->rect;
+        const Rect input{x, y, width, height};
+        Rect result{};
+        std::uint32_t source = kCk2UiGeometrySource_Explicit;
+        bool sizeChanged = false;
+        ApplyExplicitGeometryLocked(*view, input, &result, &sizeChanged, &source, &newWidth,
+                                    &newHeight);
+        if (view->viewportWidth != newWidth || view->viewportHeight != newHeight) {
+            view->viewportWidth = newWidth;
+            view->viewportHeight = newHeight;
+            resize = true;
+        }
+        PushGeometryLocked(*view, result, source);
+        if (view->rect != oldRect) SendRectEventLocked(*view);
+    }
+    if (resize) browser::Resize(handle, newWidth, newHeight);
+    return true;
+}
+
+bool PageSetEditable(ViewId handle, std::uint64_t document, bool focused) {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    View* view = FindLocked(handle);
+    if (view == nullptr || !view->configured || !view->hasDocument ||
+        view->document != document) {
+        return false;
+    }
+    view->editableFocused = focused;
+    if (focused) {
+        if (KeyboardEligible(view->alive, view->configured, view->visible, view->hasDocument,
+                             view->clickThrough, view->keyboardCapture)) {
+            ClaimKeyboardLocked(*view);
+        }
+    } else if (g_keyboardOwner == handle) {
+        ReleaseKeyboardLocked();
+    }
+    return true;
+}
+
+std::string PageStateJson(ViewId handle, std::uint64_t document) {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    View* view = FindLocked(handle);
+    if (view == nullptr || !view->configured || !view->hasDocument ||
+        view->document != document) {
+        return "null";
+    }
+    nlohmann::json state;
+    state["shown"] = view->visible;
+    state["active"] = g_activeView == handle;
+    state["keyboard"] = g_keyboardOwner == handle;
+    state["editable"] = view->editableFocused;
+    state["rect"] = nlohmann::json{{"x", view->rect.x},
+                                   {"y", view->rect.y},
+                                   {"width", view->rect.width},
+                                   {"height", view->rect.height}};
+    if (view->zMode == kZModeHardcodedTop) {
+        state["zMode"] = "top";
+    } else if (view->zMode == kZModeHardcodedBottom) {
+        state["zMode"] = "bottom";
+    } else {
+        state["zMode"] = "auto";
+    }
+    state["z"] = view->z;
+    return state.dump();
+}
+
+std::string PageRectJson(ViewId handle, std::uint64_t document) {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    View* view = FindLocked(handle);
+    if (view == nullptr || !view->configured || !view->hasDocument ||
+        view->document != document) {
+        return "null";
+    }
+    nlohmann::json rect;
+    rect["x"] = view->rect.x;
+    rect["y"] = view->rect.y;
+    rect["width"] = view->rect.width;
+    rect["height"] = view->rect.height;
+    return rect.dump();
+}
+
+ViewId HitTestInteractive(std::int32_t x, std::int32_t y) {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    std::vector<HitView> views;
+    for (auto& pair : g_views) {
+        View& view = *pair.second;
+        if (!view.alive || !view.configured || !view.visible || !view.hasDocument) continue;
+        if (IsEmpty(view.rect)) continue;
+        HitView entry;
+        const std::uint64_t id = reinterpret_cast<std::uint64_t>(AsHandle(&view));
+        entry.id = id;
+        entry.order.id = id;
+        entry.order.band = view.zMode;
+        entry.order.pinned = view.pinned;
+        entry.order.z = view.z;
+        entry.order.lastActiveSeq = view.lastActiveSeq;
+        entry.order.createSeq = view.createSeq;
+        entry.rect = view.rect;
+        entry.interactive = !view.clickThrough;
+        views.push_back(entry);
+    }
+    const std::uint64_t hit = HitTestTopmost(std::move(views), x, y);
+    return hit == 0 ? nullptr : reinterpret_cast<ViewId>(static_cast<std::uintptr_t>(hit));
+}
+
+bool IsInteractiveView(ViewId view) {
+    if (view == nullptr) return false;
+    std::lock_guard<std::mutex> lock(g_mutex);
+    View* data = FindLocked(view);
+    return data != nullptr && IsInteractiveLocked(*data);
+}
+
+bool GetInteractiveViewInfo(ViewId view, Rect* rect, std::uint64_t* document) {
+    if (view == nullptr) return false;
+    std::lock_guard<std::mutex> lock(g_mutex);
+    View* data = FindLocked(view);
+    if (data == nullptr || !IsInteractiveLocked(*data)) return false;
+    if (rect != nullptr) *rect = data->rect;
+    if (document != nullptr) *document = data->document;
+    return true;
+}
+
+void HandlePointerPress(ViewId target) {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    View* targetView = nullptr;
+    if (target != nullptr) {
+        targetView = FindLocked(target);
+        if (targetView == nullptr || !IsInteractiveLocked(*targetView)) targetView = nullptr;
+    }
+    const ViewId targetId = targetView != nullptr ? target : nullptr;
+    if (g_keyboardOwner != nullptr && g_keyboardOwner != targetId) ReleaseKeyboardLocked();
+    if (targetView != nullptr) {
+        SetActiveLocked(*targetView, true);
+    } else {
+        ClearActiveLocked();
+    }
+}
+
+bool KeyboardCaptureActive() {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    return g_keyboardOwner != nullptr;
+}
+
+ViewId KeyboardCaptureOwner() {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    return g_keyboardOwner;
 }
 
 }  // namespace engine

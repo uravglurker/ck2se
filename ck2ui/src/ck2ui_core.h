@@ -114,6 +114,32 @@ struct StackEntry {
 // Sorts bottom to top by (band, pinned, z or lastActiveSeq, createSeq).
 void SortDrawOrder(std::vector<StackEntry>& entries);
 
+bool RectContains(const Rect& rect, int x, int y);
+
+struct HitView {
+    std::uint64_t id = 0;
+    StackEntry order{};
+    Rect rect{};
+    bool interactive = false;
+};
+
+// Returns the id of the topmost interactive view containing (x, y), or 0.
+std::uint64_t HitTestTopmost(std::vector<HitView> views, int x, int y);
+
+// Keyboard capture eligibility: interactive, visible, live document, KeyboardCapture enabled.
+bool KeyboardEligible(bool alive, bool configured, bool visible, bool hasDocument,
+                      bool clickThrough, bool keyboardCapture);
+
+// Bridge message limits and JSON checks: type 1..64 chars, JSON value <= maxBytes.
+bool IsValidMessageType(const std::string& type);
+bool IsValidJsonText(const std::string& text, std::size_t maxBytes);
+
+// Navigation and resource URL policy for the local loopback origin.
+bool IsAllowedTopNavigation(const std::string& origin, const std::string& modId,
+                            const std::string& uri);
+bool IsAllowedFrameNavigation(const std::string& origin, const std::string& uri);
+bool IsAllowedResourceUrl(const std::string& origin, const std::string& uri);
+
 // Host listener origin validation: http://127.0.0.1:<1..65535> only.
 bool IsLoopbackOrigin(const char* origin);
 

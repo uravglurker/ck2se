@@ -25,6 +25,8 @@
 #include <winrt/Windows.UI.Composition.h>
 
 #include <atomic>
+#include <cmath>
+#include <cstdarg>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -33,8 +35,11 @@
 #include <mutex>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
+
+#include <nlohmann/json.hpp>
 
 namespace ck2ui::browser {
 namespace {
@@ -48,21 +53,6 @@ using winrt::Windows::UI::Composition::Compositor;
 using winrt::Windows::UI::Composition::ContainerVisual;
 
 constexpr wchar_t kHostClassName[] = L"Ck2UiHiddenHost";
-constexpr const wchar_t* kReadyScript = LR"JS(
-(function () {
-  if (window.__ck2uiReadyPosted) return;
-  window.__ck2uiReadyPosted = true;
-  function post() {
-    try {
-      if (window.chrome && window.chrome.webview) {
-        window.chrome.webview.postMessage("ck2ui:ready");
-      }
-    } catch (e) {}
-  }
-  if (document.readyState === "complete" || document.readyState === "interactive") post();
-  else document.addEventListener("DOMContentLoaded", post, { once: true });
-})();
-)JS";
 
 struct FrameSlot {
     std::mutex mutex;
@@ -82,6 +72,10 @@ enum class CommandKind {
     Reload,
     Resize,
     Destroy,
+    PageEvent,
+    MouseInput,
+    KeyInput,
+    BlurPage,
 };
 
 struct Command {
@@ -91,6 +85,22 @@ struct Command {
     std::uint64_t document = 0;
     std::uint32_t width = 0;
     std::uint32_t height = 0;
+    std::wstring origin;
+    std::string modId;
+    std::string viewId;
+    bool keyboardCapture = false;
+    std::string json;
+    MouseKind mouseKind = MouseKind::Move;
+    std::int32_t x = 0;
+    std::int32_t y = 0;
+    std::uint32_t mouseData = 0;
+    bool keyDown = false;
+    std::uint32_t vk = 0;
+    std::uint32_t scan = 0;
+    bool extended = false;
+    bool alt = false;
+    bool repeat = false;
+    std::wstring keyChars;
 };
 
 struct Worker;
@@ -110,7 +120,17 @@ struct BrowserView {
     std::uint64_t readyDocument = 0;
     std::wstring pendingUrl;
     std::wstring currentUrl;
+    std::wstring bridgeScript;
+    std::string originUtf8;
+    std::string modIdUtf8;
+    std::string viewIdUtf8;
+    bool keyboardCapture = false;
+    bool navigationDone = false;
+    bool canceledNavigation = false;
+    std::vector<std::string> pendingEvents;
+    std::unordered_set<std::string> loggedKeys;
     HWND window = nullptr;
+    HWND inputWindow = nullptr;
 
     winrt::com_ptr<ICoreWebView2CompositionController> composition;
     winrt::com_ptr<ICoreWebView2Controller> controller;
@@ -160,6 +180,170 @@ std::string WideToUtf8(const wchar_t* text) {
     std::string out(static_cast<std::size_t>(length - 1), '\0');
     WideCharToMultiByte(CP_UTF8, 0, text, -1, out.data(), length, nullptr, nullptr);
     return out;
+}
+
+std::wstring Utf8ToWide(const std::string& text) {
+    if (text.empty()) return std::wstring();
+    const int length = MultiByteToWideChar(CP_UTF8, 0, text.c_str(), -1, nullptr, 0);
+    if (length <= 1) return std::wstring();
+    std::wstring out(static_cast<std::size_t>(length - 1), L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, text.c_str(), -1, out.data(), length);
+    return out;
+}
+
+std::wstring BuildBridgeScript(const std::string& origin, const std::string& modId,
+                               const std::string& viewId, bool keyboardCapture) {
+    const std::string originLit = nlohmann::json(origin).dump();
+    const std::string modLit = nlohmann::json(modId).dump();
+    const std::string viewLit = nlohmann::json(viewId).dump();
+    const std::string script =
+        R"JS((function () {
+  "use strict";
+  if (window.top !== window) return;
+  if (window.ck2ui) return;
+  var origin = )JS" +
+        originLit + R"JS(;
+  var modId = )JS" + modLit + R"JS(;
+  var viewId = )JS" + viewLit + R"JS(;
+  var keyboardCapture = )JS" + (keyboardCapture ? "true" : "false") + R"JS(;
+  var prefix = origin + "/ui/" + modId + "/";
+  if (location.origin !== origin || location.href.indexOf(prefix) !== 0) return;
+  var eventNames = ["shown", "hidden", "focus", "blur", "keyboard", "rect", "message", "closing"];
+  var listeners = Object.create(null);
+  var pendingReplies = Object.create(null);
+  var warned = Object.create(null);
+  var nextRequest = 1;
+  function post(obj) {
+    try {
+      if (window.chrome && window.chrome.webview) window.chrome.webview.postMessage(JSON.stringify(obj));
+    } catch (e) {}
+  }
+  function warnOnce(key, text) {
+    if (warned[key]) return;
+    warned[key] = true;
+    try { if (window.console && window.console.warn) window.console.warn(text); } catch (e) {}
+  }
+  function deliver(name, payload) {
+    var list = listeners[name];
+    if (!list) return;
+    var copy = list.slice();
+    for (var i = 0; i < copy.length; i++) {
+      try { copy[i](payload); } catch (e) {}
+    }
+  }
+  function request(op, extra) {
+    return new Promise(function (resolve) {
+      var rid = nextRequest++;
+      pendingReplies[rid] = resolve;
+      var msg = { ck2ui: 1, op: op, rid: rid };
+      if (extra) {
+        for (var key in extra) {
+          if (Object.prototype.hasOwnProperty.call(extra, key)) msg[key] = extra[key];
+        }
+      }
+      post(msg);
+    });
+  }
+  function roundRect(value) {
+    if (!value || typeof value !== "object") return null;
+    var x = Number(value.x), y = Number(value.y);
+    var width = Number(value.width), height = Number(value.height);
+    if (!isFinite(x) || !isFinite(y) || !isFinite(width) || !isFinite(height)) return null;
+    return { x: Math.round(x), y: Math.round(y), width: Math.round(width), height: Math.round(height) };
+  }
+  function editableElement(el) {
+    if (!el || el.nodeType !== 1) return false;
+    var tag = el.tagName;
+    if (tag === "TEXTAREA" || tag === "SELECT" || tag === "INPUT") return true;
+    if (el.isContentEditable) return true;
+    return false;
+  }
+  var bridge = {
+    apiVersion: 1,
+    mod: modId,
+    id: viewId,
+    ready: function () { post({ ck2ui: 1, op: "ready" }); },
+    show: function (id) {
+      if (typeof id !== "string" || id.length === 0) return Promise.resolve(false);
+      return request("show", { id: id });
+    },
+    hide: function () { return request("hide"); },
+    close: function () { return request("close"); },
+    focus: function () { return request("focus"); },
+    blur: function () { return request("blur"); },
+    releaseKeyboard: function () { return request("releaseKeyboard"); },
+    getRect: function () { return request("getRect"); },
+    setRect: function (rect) {
+      var r = roundRect(rect);
+      if (!r) return Promise.resolve(false);
+      return request("setRect", r);
+    },
+    getState: function () { return request("getState"); },
+    send: function (type, data) {
+      if (typeof type !== "string" || type.length === 0 || type.length > 64) return false;
+      var json;
+      try { json = JSON.stringify(data === undefined ? null : data); } catch (e) { return false; }
+      if (typeof json !== "string") json = "null";
+      post({ ck2ui: 1, op: "send", type: type, json: json });
+      return true;
+    },
+    on: function (eventName, handler) {
+      if (eventNames.indexOf(eventName) < 0) {
+        warnOnce("event:" + eventName, "ck2ui: unknown event " + eventName);
+        return function () {};
+      }
+      if (typeof handler !== "function") return function () {};
+      if (!listeners[eventName]) listeners[eventName] = [];
+      listeners[eventName].push(handler);
+      return function () { bridge.off(eventName, handler); };
+    },
+    off: function (eventName, handler) {
+      var list = listeners[eventName];
+      if (!list) return;
+      var index = list.indexOf(handler);
+      if (index >= 0) list.splice(index, 1);
+    },
+    openDevTools: function () { return request("openDevTools"); }
+  };
+  Object.defineProperty(window, "ck2ui", {
+    value: Object.freeze(bridge), writable: false, configurable: false, enumerable: true
+  });
+  if (window.chrome && window.chrome.webview && window.chrome.webview.addEventListener) {
+    window.chrome.webview.addEventListener("message", function (ev) {
+      var msg = ev && ev.data;
+      if (typeof msg === "string") {
+        try { msg = JSON.parse(msg); } catch (e) { return; }
+      }
+      if (!msg || typeof msg !== "object") return;
+      if (typeof msg.reply === "number") {
+        var resolve = pendingReplies[msg.reply];
+        if (resolve) {
+          delete pendingReplies[msg.reply];
+          try { resolve(msg.value); } catch (e) {}
+        }
+        return;
+      }
+      if (typeof msg.event === "string") deliver(msg.event, msg.payload === undefined ? {} : msg.payload);
+    });
+  }
+  if (keyboardCapture) {
+    document.addEventListener("focusin", function (ev) {
+      post({ ck2ui: 1, op: "editable", focused: editableElement(ev && ev.target) });
+    }, true);
+    document.addEventListener("focusout", function () {
+      setTimeout(function () {
+        post({ ck2ui: 1, op: "editable", focused: editableElement(document.activeElement) });
+      }, 0);
+    }, true);
+    document.addEventListener("keydown", function (ev) {
+      if (ev && ev.key === "Escape" && editableElement(document.activeElement)) {
+        post({ ck2ui: 1, op: "releaseKeyboard" });
+      }
+    }, false);
+  }
+})();
+)JS";
+    return Utf8ToWide(script);
 }
 
 void LogHresult(const char* what, HRESULT hr) {
@@ -248,6 +432,8 @@ void FailView(BrowserView& view, const char* message) {
     if (view.failed) return;
     view.failed = true;
     view.wantVisible = false;
+    view.navigationDone = false;
+    view.pendingEvents.clear();
     StopCapture(view);
     if (view.controllerReady && view.controller) {
         try {
@@ -257,6 +443,179 @@ void FailView(BrowserView& view, const char* message) {
     }
     view.controllerVisible = false;
     engine::WorkerNotifyViewFailed(view.id, view.document, message);
+}
+
+void LogViewOnce(BrowserView& view, const std::string& key, const char* format, ...) {
+    if (!view.loggedKeys.insert(key).second) return;
+    char text[512];
+    va_list args;
+    va_start(args, format);
+    const int written = std::vsnprintf(text, sizeof(text), format, args);
+    va_end(args);
+    if (written < 0) return;
+    text[sizeof(text) - 1] = '\0';
+    Log(kLogLevel_Warn, "ui '%s/%s': %s",
+        view.modIdUtf8.empty() ? "?" : view.modIdUtf8.c_str(),
+        view.viewIdUtf8.empty() ? "?" : view.viewIdUtf8.c_str(), text);
+}
+
+void PostToPage(BrowserView& view, const std::string& json) {
+    if (!view.webview || view.failed) return;
+    const std::wstring wide = Utf8ToWide(json);
+    const HRESULT hr = view.webview->PostWebMessageAsJson(wide.c_str());
+    if (FAILED(hr)) LogViewOnce(view, "post", "page message could not be posted (hr=0x%08lx)",
+                                static_cast<unsigned long>(hr));
+}
+
+void QueueOrPostEvent(BrowserView& view, const std::string& json) {
+    if (!view.webview || view.failed) return;
+    if (view.navigationDone) {
+        PostToPage(view, json);
+    } else if (view.pendingEvents.size() < 256) {
+        view.pendingEvents.push_back(json);
+    }
+}
+
+void FlushPendingEvents(BrowserView& view) {
+    if (view.pendingEvents.empty()) return;
+    std::vector<std::string> pending;
+    pending.swap(view.pendingEvents);
+    for (const std::string& json : pending) PostToPage(view, json);
+}
+
+bool JsonNumberToInt(const nlohmann::json& value, std::int32_t& out) {
+    if (!value.is_number()) return false;
+    const double number = value.get<double>();
+    if (!std::isfinite(number) || number < -2147483648.0 || number > 2147483647.0) return false;
+    out = static_cast<std::int32_t>(std::floor(number + 0.5));
+    return true;
+}
+
+void HandleBridgeMessage(Worker* worker, const std::shared_ptr<BrowserView>& view,
+                         const std::string& text) {
+    if (!worker || !view) return;
+    if (text.size() > 256u * 1024u) {
+        LogViewOnce(*view, "message:size", "bridge message exceeded the transport limit");
+        return;
+    }
+    const auto parsed = nlohmann::json::parse(text, nullptr, false);
+    if (parsed.is_discarded() || !parsed.is_object() || !parsed.contains("ck2ui") ||
+        !parsed["ck2ui"].is_number_integer() || parsed["ck2ui"].get<int>() != 1) {
+        return;
+    }
+    const auto opIt = parsed.find("op");
+    if (opIt == parsed.end() || !opIt->is_string()) {
+        LogViewOnce(*view, "message:op", "bridge message has no operation");
+        return;
+    }
+    const std::string op = opIt->get<std::string>();
+    bool hasReply = false;
+    std::int64_t replyId = 0;
+    const auto ridIt = parsed.find("rid");
+    if (ridIt != parsed.end() && ridIt->is_number_integer()) {
+        hasReply = true;
+        replyId = ridIt->get<std::int64_t>();
+    }
+    auto reply = [&](const nlohmann::json& value) {
+        if (!hasReply) return;
+        nlohmann::json message;
+        message["ck2ui"] = 1;
+        message["reply"] = replyId;
+        message["value"] = value;
+        PostToPage(*view, message.dump());
+    };
+
+    if (op == "ready") {
+        engine::WorkerNotifyViewReady(view->id, view->document);
+        return;
+    }
+    if (op == "send") {
+        const auto typeIt = parsed.find("type");
+        const auto jsonIt = parsed.find("json");
+        if (typeIt == parsed.end() || !typeIt->is_string() || jsonIt == parsed.end() ||
+            !jsonIt->is_string()) {
+            LogViewOnce(*view, "message:send", "bridge send message is malformed");
+            return;
+        }
+        const std::string type = typeIt->get<std::string>();
+        const std::string json = jsonIt->get<std::string>();
+        if (!IsValidMessageType(type) || type.size() + json.size() > 64u * 1024u ||
+            !IsValidJsonText(json, 64u * 1024u)) {
+            LogViewOnce(*view, "message:send-size",
+                        "bridge send message was rejected (type or payload invalid/oversize)");
+            return;
+        }
+        engine::WorkerNotifyViewMessage(view->id, view->document, type.c_str(), json.c_str());
+        return;
+    }
+    if (op == "show") {
+        const auto idIt = parsed.find("id");
+        bool ok = false;
+        if (idIt != parsed.end() && idIt->is_string()) {
+            const std::string target = idIt->get<std::string>();
+            ok = engine::PageRequestShow(view->id, view->document, target.c_str());
+        }
+        reply(ok);
+        return;
+    }
+    if (op == "hide") {
+        reply(engine::PageRequestHide(view->id, view->document));
+        return;
+    }
+    if (op == "close") {
+        const bool ok = engine::PageClose(view->id, view->document);
+        reply(ok);
+        return;
+    }
+    if (op == "focus") {
+        reply(engine::PageFocus(view->id, view->document));
+        return;
+    }
+    if (op == "blur") {
+        reply(engine::PageBlur(view->id, view->document));
+        return;
+    }
+    if (op == "releaseKeyboard") {
+        const bool ok = engine::PageReleaseKeyboard(view->id, view->document);
+        if (hasReply) reply(ok);
+        return;
+    }
+    if (op == "getRect") {
+        const auto value = nlohmann::json::parse(engine::PageRectJson(view->id, view->document),
+                                                 nullptr, false);
+        reply(value.is_discarded() ? nlohmann::json(nullptr) : value);
+        return;
+    }
+    if (op == "getState") {
+        const auto value = nlohmann::json::parse(engine::PageStateJson(view->id, view->document),
+                                                 nullptr, false);
+        reply(value.is_discarded() ? nlohmann::json(nullptr) : value);
+        return;
+    }
+    if (op == "setRect") {
+        std::int32_t x = 0, y = 0, width = 0, height = 0;
+        const bool valid = parsed.contains("x") && parsed.contains("y") &&
+                           parsed.contains("width") && parsed.contains("height") &&
+                           JsonNumberToInt(parsed["x"], x) && JsonNumberToInt(parsed["y"], y) &&
+                           JsonNumberToInt(parsed["width"], width) &&
+                           JsonNumberToInt(parsed["height"], height);
+        const bool ok = valid && engine::PageSetRect(view->id, view->document, x, y, width, height);
+        reply(ok);
+        return;
+    }
+    if (op == "openDevTools") {
+        reply(false);
+        return;
+    }
+    if (op == "editable") {
+        const auto focusedIt = parsed.find("focused");
+        if (focusedIt != parsed.end() && focusedIt->is_boolean()) {
+            engine::PageSetEditable(view->id, view->document, focusedIt->get<bool>());
+        }
+        return;
+    }
+    LogViewOnce(*view, "op:" + op, "unknown bridge operation was ignored");
+    reply(false);
 }
 
 void UpdateVisibility(Worker& worker, const std::shared_ptr<BrowserView>& view, bool visible);
@@ -551,11 +910,15 @@ void OnCompositionControllerCompleted(Worker* worker, std::weak_ptr<BrowserView>
     }
 
     EventRegistrationToken token{};
+    if (view->bridgeScript.empty()) {
+        view->bridgeScript = BuildBridgeScript(view->originUtf8, view->modIdUtf8,
+                                               view->viewIdUtf8, view->keyboardCapture);
+    }
     const HRESULT scriptHr = view->webview->AddScriptToExecuteOnDocumentCreated(
-        kReadyScript,
+        view->bridgeScript.c_str(),
         Microsoft::WRL::Callback<ICoreWebView2AddScriptToExecuteOnDocumentCreatedCompletedHandler>(
             [](HRESULT result, LPCWSTR) -> HRESULT {
-                if (FAILED(result)) LogHresult("ready script injection", result);
+                if (FAILED(result)) LogHresult("bridge script injection", result);
                 return S_OK;
             })
             .Get());
@@ -563,20 +926,114 @@ void OnCompositionControllerCompleted(Worker* worker, std::weak_ptr<BrowserView>
 
     view->webview->add_WebMessageReceived(
         Microsoft::WRL::Callback<ICoreWebView2WebMessageReceivedEventHandler>(
-            [weak](ICoreWebView2*, ICoreWebView2WebMessageReceivedEventArgs* args) -> HRESULT {
+            [worker, weak](ICoreWebView2*, ICoreWebView2WebMessageReceivedEventArgs* args)
+                -> HRESULT {
                 auto current = weak.lock();
                 if (!current || args == nullptr) return S_OK;
+                LPWSTR source = nullptr;
+                if (SUCCEEDED(args->get_Source(&source)) && source != nullptr) {
+                    const std::string sourceText = WideToUtf8(source);
+                    ::CoTaskMemFree(source);
+                    const std::string prefix =
+                        current->originUtf8 + "/ui/" + current->modIdUtf8 + "/";
+                    if (sourceText.compare(0, prefix.size(), prefix) != 0) {
+                        LogViewOnce(*current, "message:source",
+                                    "bridge message from an unexpected source was rejected");
+                        return S_OK;
+                    }
+                }
                 LPWSTR message = nullptr;
                 if (FAILED(args->TryGetWebMessageAsString(&message)) || message == nullptr) {
                     return S_OK;
                 }
-                if (wcscmp(message, L"ck2ui:ready") == 0) {
-                    if (current->readyDocument != current->document) {
-                        current->readyDocument = current->document;
-                        engine::WorkerNotifyViewReady(current->id, current->document);
+                const std::string text = WideToUtf8(message);
+                ::CoTaskMemFree(message);
+                HandleBridgeMessage(worker, current, text);
+                return S_OK;
+            })
+            .Get(),
+        &token);
+
+    view->webview->add_NavigationStarting(
+        Microsoft::WRL::Callback<ICoreWebView2NavigationStartingEventHandler>(
+            [weak](ICoreWebView2*, ICoreWebView2NavigationStartingEventArgs* args) -> HRESULT {
+                auto current = weak.lock();
+                if (!current || args == nullptr) return S_OK;
+                current->canceledNavigation = false;
+                LPWSTR uri = nullptr;
+                if (SUCCEEDED(args->get_Uri(&uri)) && uri != nullptr) {
+                    const std::string text = WideToUtf8(uri);
+                    ::CoTaskMemFree(uri);
+                    if (!IsAllowedTopNavigation(current->originUtf8, current->modIdUtf8, text)) {
+                        current->canceledNavigation = true;
+                        args->put_Cancel(TRUE);
+                        LogViewOnce(*current, "nav:blocked",
+                                    "top-level navigation outside the mod UI root was blocked");
                     }
                 }
-                ::CoTaskMemFree(message);
+                return S_OK;
+            })
+            .Get(),
+        &token);
+
+    view->webview->add_FrameNavigationStarting(
+        Microsoft::WRL::Callback<ICoreWebView2NavigationStartingEventHandler>(
+            [weak](ICoreWebView2*, ICoreWebView2NavigationStartingEventArgs* args) -> HRESULT {
+                auto current = weak.lock();
+                if (!current || args == nullptr) return S_OK;
+                LPWSTR uri = nullptr;
+                if (SUCCEEDED(args->get_Uri(&uri)) && uri != nullptr) {
+                    const std::string text = WideToUtf8(uri);
+                    ::CoTaskMemFree(uri);
+                    if (!IsAllowedFrameNavigation(current->originUtf8, text)) {
+                        args->put_Cancel(TRUE);
+                        LogViewOnce(*current, "frame:blocked",
+                                    "frame navigation outside the local origin was blocked");
+                    }
+                }
+                return S_OK;
+            })
+            .Get(),
+        &token);
+
+    view->webview->add_NewWindowRequested(
+        Microsoft::WRL::Callback<ICoreWebView2NewWindowRequestedEventHandler>(
+            [weak](ICoreWebView2*, ICoreWebView2NewWindowRequestedEventArgs* args) -> HRESULT {
+                auto current = weak.lock();
+                if (!current || args == nullptr) return S_OK;
+                args->put_Handled(TRUE);
+                LogViewOnce(*current, "window:blocked", "new window request was blocked");
+                return S_OK;
+            })
+            .Get(),
+        &token);
+
+    view->webview->AddWebResourceRequestedFilter(L"*", COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL);
+    view->webview->add_WebResourceRequested(
+        Microsoft::WRL::Callback<ICoreWebView2WebResourceRequestedEventHandler>(
+            [worker, weak](ICoreWebView2*, ICoreWebView2WebResourceRequestedEventArgs* args)
+                -> HRESULT {
+                auto current = weak.lock();
+                if (!current || args == nullptr) return S_OK;
+                ICoreWebView2WebResourceRequest* request = nullptr;
+                if (FAILED(args->get_Request(&request)) || request == nullptr) return S_OK;
+                LPWSTR uri = nullptr;
+                const bool hasUri = SUCCEEDED(request->get_Uri(&uri)) && uri != nullptr;
+                const std::string text = hasUri ? WideToUtf8(uri) : std::string();
+                if (uri != nullptr) ::CoTaskMemFree(uri);
+                request->Release();
+                if (!hasUri || IsAllowedResourceUrl(current->originUtf8, text)) return S_OK;
+                if (worker != nullptr && worker->environment) {
+                    ICoreWebView2WebResourceResponse* response = nullptr;
+                    if (SUCCEEDED(worker->environment->CreateWebResourceResponse(
+                            nullptr, 403, L"Blocked", L"Content-Type: text/plain", &response)) &&
+                        response != nullptr) {
+                        args->put_Response(response);
+                        response->Release();
+                    }
+                }
+                LogViewOnce(*current, "resource:blocked",
+                            "resource outside the local origin was blocked");
                 return S_OK;
             })
             .Get(),
@@ -592,12 +1049,20 @@ void OnCompositionControllerCompleted(Worker* worker, std::weak_ptr<BrowserView>
                 args->get_IsSuccess(&success);
                 args->get_WebErrorStatus(&status);
                 if (!success) {
+                    if (current->canceledNavigation) {
+                        current->canceledNavigation = false;
+                        return S_OK;
+                    }
                     char message[128];
                     std::snprintf(message, sizeof(message),
                                   "WebView2 navigation failed (web error %d)",
                                   static_cast<int>(status));
                     FailView(*current, message);
+                    return S_OK;
                 }
+                current->canceledNavigation = false;
+                current->navigationDone = true;
+                FlushPendingEvents(*current);
                 return S_OK;
             })
             .Get(),
@@ -664,6 +1129,11 @@ void CloseBrowserView(BrowserView& view) {
     view.viewportHeight = 0;
     view.pendingUrl.clear();
     view.currentUrl.clear();
+    view.bridgeScript.clear();
+    view.navigationDone = false;
+    view.canceledNavigation = false;
+    view.pendingEvents.clear();
+    view.inputWindow = nullptr;
     ClearSlotForView(view.id);
 }
 
@@ -725,6 +1195,97 @@ void NavigateView(BrowserView& view, const std::wstring& url) {
     }
 }
 
+HWND ResolveInputWindow(BrowserView& view) {
+    if (view.inputWindow != nullptr && IsWindow(view.inputWindow)) return view.inputWindow;
+    view.inputWindow = nullptr;
+    if (view.window == nullptr) return nullptr;
+    HWND child = GetWindow(view.window, GW_CHILD);
+    while (child != nullptr) {
+        wchar_t className[64] = {};
+        if (GetClassNameW(child, className, 64) > 0 &&
+            wcscmp(className, L"Chrome_WidgetWin_0") == 0) {
+            view.inputWindow = child;
+            break;
+        }
+        child = GetWindow(child, GW_HWNDNEXT);
+    }
+    return view.inputWindow;
+}
+
+void SendMouseToView(BrowserView& view, MouseKind kind, std::int32_t x, std::int32_t y,
+                     std::uint32_t mouseData) {
+    if (view.failed || !view.controllerReady || !view.composition || !view.controllerVisible) {
+        return;
+    }
+    COREWEBVIEW2_MOUSE_EVENT_KIND eventKind = COREWEBVIEW2_MOUSE_EVENT_KIND_MOVE;
+    COREWEBVIEW2_MOUSE_EVENT_VIRTUAL_KEYS virtualKeys =
+        COREWEBVIEW2_MOUSE_EVENT_VIRTUAL_KEYS_NONE;
+    UINT32 data = mouseData;
+    POINT point{x, y};
+    switch (kind) {
+        case MouseKind::Move:
+            eventKind = COREWEBVIEW2_MOUSE_EVENT_KIND_MOVE;
+            break;
+        case MouseKind::LeftDown:
+            eventKind = COREWEBVIEW2_MOUSE_EVENT_KIND_LEFT_BUTTON_DOWN;
+            virtualKeys = COREWEBVIEW2_MOUSE_EVENT_VIRTUAL_KEYS_LEFT_BUTTON;
+            break;
+        case MouseKind::LeftUp:
+            eventKind = COREWEBVIEW2_MOUSE_EVENT_KIND_LEFT_BUTTON_UP;
+            break;
+        case MouseKind::RightDown:
+            eventKind = COREWEBVIEW2_MOUSE_EVENT_KIND_RIGHT_BUTTON_DOWN;
+            virtualKeys = COREWEBVIEW2_MOUSE_EVENT_VIRTUAL_KEYS_RIGHT_BUTTON;
+            break;
+        case MouseKind::RightUp:
+            eventKind = COREWEBVIEW2_MOUSE_EVENT_KIND_RIGHT_BUTTON_UP;
+            break;
+        case MouseKind::MiddleDown:
+            eventKind = COREWEBVIEW2_MOUSE_EVENT_KIND_MIDDLE_BUTTON_DOWN;
+            virtualKeys = COREWEBVIEW2_MOUSE_EVENT_VIRTUAL_KEYS_MIDDLE_BUTTON;
+            break;
+        case MouseKind::MiddleUp:
+            eventKind = COREWEBVIEW2_MOUSE_EVENT_KIND_MIDDLE_BUTTON_UP;
+            break;
+        case MouseKind::Wheel:
+            eventKind = COREWEBVIEW2_MOUSE_EVENT_KIND_WHEEL;
+            break;
+        case MouseKind::Leave:
+            eventKind = COREWEBVIEW2_MOUSE_EVENT_KIND_LEAVE;
+            point.x = 0;
+            point.y = 0;
+            break;
+    }
+    const HRESULT hr = view.composition->SendMouseInput(eventKind, virtualKeys, data, point);
+    if (FAILED(hr)) {
+        LogViewOnce(view, "mouse", "SendMouseInput failed (hr=0x%08lx)",
+                    static_cast<unsigned long>(hr));
+    }
+}
+
+void SendKeyToView(BrowserView& view, const Command& command) {
+    if (view.failed || !view.controllerReady || !view.controllerVisible) return;
+    if (command.vk == 0) return;
+    HWND inputWindow = ResolveInputWindow(view);
+    if (inputWindow == nullptr) {
+        LogViewOnce(view, "keywindow", "WebView2 input window was not found; key dropped");
+        return;
+    }
+    LPARAM lParam = 1;
+    lParam |= static_cast<LPARAM>(command.scan & 0xffu) << 16;
+    if (command.extended) lParam |= 1 << 24;
+    if (command.alt) lParam |= 1 << 29;
+    if (!command.keyDown || command.repeat) lParam |= 1 << 30;
+    if (!command.keyDown) lParam |= 1 << 31;
+    PostMessageW(inputWindow, command.keyDown ? WM_KEYDOWN : WM_KEYUP,
+                 static_cast<WPARAM>(command.vk), lParam);
+    if (command.keyDown) {
+        for (wchar_t ch : command.keyChars) {
+            PostMessageW(inputWindow, WM_CHAR, static_cast<WPARAM>(ch), lParam);
+        }
+    }
+}
+
 void ProcessCommand(Worker& worker, Command& command) {
     switch (command.kind) {
         case CommandKind::Create: {
@@ -741,6 +1302,14 @@ void ProcessCommand(Worker& worker, Command& command) {
             view->wantHeight = command.height > 0 ? command.height : 240;
             view->wantVisible = true;
             view->pendingUrl = command.url;
+            view->originUtf8 = WideToUtf8(command.origin.c_str());
+            view->modIdUtf8 = command.modId;
+            view->viewIdUtf8 = command.viewId;
+            view->keyboardCapture = command.keyboardCapture;
+            view->bridgeScript = BuildBridgeScript(view->originUtf8, view->modIdUtf8,
+                                                   view->viewIdUtf8, view->keyboardCapture);
+            view->navigationDone = false;
+            view->pendingEvents.clear();
             worker.views[command.view] = view;
             CreateBrowserView(worker, view);
             break;
@@ -782,6 +1351,9 @@ void ProcessCommand(Worker& worker, Command& command) {
             view->document = command.document;
             view->shownDocument = 0;
             view->readyDocument = 0;
+            view->navigationDone = false;
+            view->canceledNavigation = false;
+            view->pendingEvents.clear();
             ClearSlotForView(view->id);
             NavigateView(*view, command.url);
             break;
@@ -795,6 +1367,41 @@ void ProcessCommand(Worker& worker, Command& command) {
             if (view->controllerReady) {
                 ApplyViewport(worker, view, view->wantWidth, view->wantHeight);
             }
+            break;
+        }
+        case CommandKind::PageEvent: {
+            auto it = worker.views.find(command.view);
+            if (it == worker.views.end()) break;
+            auto& view = it->second;
+            if (view->document != command.document || view->failed) break;
+            QueueOrPostEvent(*view, command.json);
+            break;
+        }
+        case CommandKind::MouseInput: {
+            auto it = worker.views.find(command.view);
+            if (it == worker.views.end()) break;
+            auto& view = it->second;
+            if (view->document != command.document) break;
+            SendMouseToView(*view, command.mouseKind, command.x, command.y, command.mouseData);
+            break;
+        }
+        case CommandKind::KeyInput: {
+            auto it = worker.views.find(command.view);
+            if (it == worker.views.end()) break;
+            auto& view = it->second;
+            if (view->document != command.document) break;
+            SendKeyToView(*view, command);
+            break;
+        }
+        case CommandKind::BlurPage: {
+            auto it = worker.views.find(command.view);
+            if (it == worker.views.end()) break;
+            auto& view = it->second;
+            if (view->document != command.document || !view->webview) break;
+            view->webview->ExecuteScript(
+                L"if (document.activeElement && document.activeElement.blur) { "
+                L"document.activeElement.blur(); }",
+                nullptr);
             break;
         }
     }
@@ -947,7 +1554,6 @@ DWORD WINAPI ThreadProc(LPVOID parameter) {
     while (!g_stopping.load(std::memory_order_acquire)) {
         MSG message;
         while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
-            TranslateMessage(&message);
             DispatchMessageW(&message);
         }
         DrainCommands(*worker);
@@ -995,7 +1601,8 @@ void Stop() {
 }
 
 void CreateDocument(ViewId view, std::wstring url, std::uint64_t document, std::uint32_t width,
-                     std::uint32_t height) {
+                     std::uint32_t height, std::wstring origin, std::string modId,
+                     std::string viewId, bool keyboardCapture) {
     Command command;
     command.kind = CommandKind::Create;
     command.view = view;
@@ -1003,6 +1610,10 @@ void CreateDocument(ViewId view, std::wstring url, std::uint64_t document, std::
     command.document = document;
     command.width = width;
     command.height = height;
+    command.origin = std::move(origin);
+    command.modId = std::move(modId);
+    command.viewId = std::move(viewId);
+    command.keyboardCapture = keyboardCapture;
     PostCommand(std::move(command));
 }
 
@@ -1060,6 +1671,55 @@ void DestroyView(ViewId view) {
     Command command;
     command.kind = CommandKind::Destroy;
     command.view = view;
+    PostCommand(std::move(command));
+}
+
+void PostEvent(ViewId view, std::uint64_t document, std::string json) {
+    Command command;
+    command.kind = CommandKind::PageEvent;
+    command.view = view;
+    command.document = document;
+    command.json = std::move(json);
+    PostCommand(std::move(command));
+}
+
+void SendMouseInput(ViewId view, std::uint64_t document, MouseKind kind, std::int32_t x,
+                    std::int32_t y, std::uint32_t mouseData) {
+    Command command;
+    command.kind = CommandKind::MouseInput;
+    command.view = view;
+    command.document = document;
+    command.mouseKind = kind;
+    command.x = x;
+    command.y = y;
+    command.mouseData = mouseData;
+    PostCommand(std::move(command));
+}
+
+void SendKeyInput(ViewId view, std::uint64_t document, bool down, std::uint32_t vk,
+                  std::uint32_t scan, bool extended, bool alt, bool repeat, const wchar_t* chars,
+                  int charCount) {
+    Command command;
+    command.kind = CommandKind::KeyInput;
+    command.view = view;
+    command.document = document;
+    command.keyDown = down;
+    command.vk = vk;
+    command.scan = scan;
+    command.extended = extended;
+    command.alt = alt;
+    command.repeat = repeat;
+    if (chars != nullptr && charCount > 0) {
+        command.keyChars.assign(chars, chars + charCount);
+    }
+    PostCommand(std::move(command));
+}
+
+void BlurPage(ViewId view, std::uint64_t document) {
+    Command command;
+    command.kind = CommandKind::BlurPage;
+    command.view = view;
+    command.document = document;
     PostCommand(std::move(command));
 }
 

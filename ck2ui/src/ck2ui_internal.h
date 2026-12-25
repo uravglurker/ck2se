@@ -54,6 +54,29 @@ void WorkerSetAvailability(std::uint32_t availability, const char* error);
 void WorkerNotifyViewShown(ViewId view, std::uint64_t document);
 void WorkerNotifyViewReady(ViewId view, std::uint64_t document);
 void WorkerNotifyViewFailed(ViewId view, std::uint64_t document, const char* error);
+void WorkerNotifyViewMessage(ViewId view, std::uint64_t document, const char* type,
+                             const char* json);
+
+// Page bridge requests (called from the browser worker thread).
+bool PageRequestShow(ViewId from, std::uint64_t document, const char* targetViewId);
+bool PageRequestHide(ViewId from, std::uint64_t document);
+bool PageClose(ViewId from, std::uint64_t document);
+bool PageFocus(ViewId from, std::uint64_t document);
+bool PageBlur(ViewId from, std::uint64_t document);
+bool PageReleaseKeyboard(ViewId from, std::uint64_t document);
+bool PageSetRect(ViewId view, std::uint64_t document, std::int32_t x, std::int32_t y,
+                 std::int32_t width, std::int32_t height);
+bool PageSetEditable(ViewId view, std::uint64_t document, bool focused);
+std::string PageStateJson(ViewId view, std::uint64_t document);
+std::string PageRectJson(ViewId view, std::uint64_t document);
+
+// Input hooks and routing (game thread).
+ViewId HitTestInteractive(std::int32_t x, std::int32_t y);
+bool IsInteractiveView(ViewId view);
+bool GetInteractiveViewInfo(ViewId view, Rect* rect, std::uint64_t* document);
+void HandlePointerPress(ViewId target);
+bool KeyboardCaptureActive();
+ViewId KeyboardCaptureOwner();
 
 // Game-thread render/event pump.
 struct RenderView {
@@ -75,7 +98,8 @@ namespace browser {
 bool Start(const std::wstring& userDataDirectory);
 void Stop();
 void CreateDocument(ViewId view, std::wstring url, std::uint64_t document, std::uint32_t width,
-                     std::uint32_t height);
+                     std::uint32_t height, std::wstring origin, std::string modId,
+                     std::string viewId, bool keyboardCapture);
 void Show(ViewId view, std::uint32_t width, std::uint32_t height);
 void Hide(ViewId view);
 void CloseDocument(ViewId view);
@@ -83,6 +107,24 @@ void Navigate(ViewId view, std::wstring url, std::uint64_t document);
 void Reload(ViewId view, std::wstring url, std::uint64_t document);
 void Resize(ViewId view, std::uint32_t width, std::uint32_t height);
 void DestroyView(ViewId view);
+void PostEvent(ViewId view, std::uint64_t document, std::string json);
+enum class MouseKind : std::uint32_t {
+    Move = 0,
+    LeftDown = 1,
+    LeftUp = 2,
+    RightDown = 3,
+    RightUp = 4,
+    MiddleDown = 5,
+    MiddleUp = 6,
+    Wheel = 7,
+    Leave = 8,
+};
+void SendMouseInput(ViewId view, std::uint64_t document, MouseKind kind, std::int32_t x,
+                    std::int32_t y, std::uint32_t mouseData);
+void SendKeyInput(ViewId view, std::uint64_t document, bool down, std::uint32_t vk,
+                  std::uint32_t scan, bool extended, bool alt, bool repeat, const wchar_t* chars,
+                  int charCount);
+void BlurPage(ViewId view, std::uint64_t document);
 bool TakeLatestFrame(ViewId view, std::uint64_t* lastSequence, std::vector<std::uint8_t>& buffer,
                      std::uint32_t& width, std::uint32_t& height);
 void ClearFrame(ViewId view);
@@ -95,5 +137,12 @@ bool InstallPresentHook(PluginHandle plugin, const Ck2seTrampolineInterface* tra
 void Shutdown();
 
 }  // namespace render
+
+namespace input {
+
+bool Install(PluginHandle plugin, const Ck2seTrampolineInterface* trampoline);
+void Shutdown();
+
+}  // namespace input
 
 }  // namespace ck2ui

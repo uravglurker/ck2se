@@ -121,6 +121,7 @@ CK2SE_PLUGIN_EXPORT bool Ck2sePlugin_Load(const Ck2seInterface* ck2se) {
         return false;
     }
     ck2ui::Log(kLogLevel_Info, "hooks: Present hook installed (id 22318)");
+    ck2ui::input::Install(handle, trampoline);
 
     // No WebView2 or WinRT call runs here: the browser runtime starts when the host
     // supplies its origin and a view first needs it, so the plugin loads without the

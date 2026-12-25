@@ -47,7 +47,7 @@
 // The ABI version the DLL and its table implement. Counts, enum values and struct
 // layouts below are part of this version.
 #define CK2UI_ABI_VERSION 1u
-#define CK2UI_CALLBACKS_VERSION 1u
+#define CK2UI_CALLBACKS_VERSION 2u
 
 // UiAvailability ordinals (match Ck2Net.Api.UiAvailability).
 enum Ck2UiAvailability {
@@ -62,6 +62,13 @@ enum Ck2UiCloseReason {
     kCk2UiCloseReason_PageRequest = 1,
     kCk2UiCloseReason_HostShutdown = 2,
     kCk2UiCloseReason_Failed = 3
+};
+
+// Page-initiated view requests sent to the host: run the same managed methods as the
+// C# API (Show another view of the same mod, or Hide this view).
+enum Ck2UiViewRequest {
+    kCk2UiViewRequest_Show = 1,
+    kCk2UiViewRequest_Hide = 2
 };
 
 // UiViewState ordinals (match Ck2Net.Api.UiViewState).
@@ -185,6 +192,8 @@ typedef void (CK2UI_CALL* Ck2UiViewKeyboardChangedFn)(void* user, Ck2UiView* vie
 typedef void (CK2UI_CALL* Ck2UiViewGeometryChangedFn)(void* user, Ck2UiView* view,
                                                       uint64_t document, Ck2UiRect rect,
                                                       uint32_t source);
+typedef void (CK2UI_CALL* Ck2UiViewRequestFn)(void* user, Ck2UiView* view, uint64_t document,
+                                             uint32_t request);
 
 // Registered once with Ck2UiApi::SetCallbacks. The plugin copies the struct; any
 // callback pointer may be null. Messages are non-null JSON ("null" when omitted).
@@ -201,6 +210,7 @@ typedef struct Ck2UiCallbacks {
     Ck2UiViewFailedFn viewFailed;
     Ck2UiViewKeyboardChangedFn viewKeyboardChanged;
     Ck2UiViewGeometryChangedFn viewGeometryChanged;
+    Ck2UiViewRequestFn viewRequest;  // appended in callbacks version 2
 } Ck2UiCallbacks;
 
 // Flat function table returned by Ck2ui_GetApi. Functions return 1 on acceptance and
@@ -285,7 +295,7 @@ CK2UI_STATIC_ASSERT(offsetof(Ck2UiViewConfig, resizable) == 72,
 CK2UI_STATIC_ASSERT(offsetof(Ck2UiViewConfig, reserved1) == 83,
                     "Ck2UiViewConfig::reserved1 offset");
 
-CK2UI_STATIC_ASSERT(sizeof(Ck2UiCallbacks) == 88,
+CK2UI_STATIC_ASSERT(sizeof(Ck2UiCallbacks) == 96,
                     "Ck2UiCallbacks layout is part of the ABI");
 CK2UI_STATIC_ASSERT(offsetof(Ck2UiCallbacks, version) == 0,
                     "Ck2UiCallbacks::version must be first");
@@ -310,6 +320,8 @@ CK2UI_STATIC_ASSERT(offsetof(Ck2UiCallbacks, viewKeyboardChanged) == 72,
                     "Ck2UiCallbacks::viewKeyboardChanged offset");
 CK2UI_STATIC_ASSERT(offsetof(Ck2UiCallbacks, viewGeometryChanged) == 80,
                     "Ck2UiCallbacks::viewGeometryChanged offset");
+CK2UI_STATIC_ASSERT(offsetof(Ck2UiCallbacks, viewRequest) == 88,
+                    "Ck2UiCallbacks::viewRequest is appended last in callbacks version 2");
 
 CK2UI_STATIC_ASSERT(sizeof(Ck2UiApi) == 216, "Ck2UiApi layout is part of the ABI");
 CK2UI_STATIC_ASSERT(offsetof(Ck2UiApi, abiVersion) == 0,

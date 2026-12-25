@@ -232,6 +232,7 @@ namespace Ck2Net.Host
                 ViewFailed = &OnViewFailed,
                 ViewKeyboardChanged = &OnViewKeyboardChanged,
                 ViewGeometryChanged = &OnViewGeometryChanged,
+                ViewRequest = &OnViewRequest,
             };
             byte callbacksAccepted = _api.SetCallbacks((nint)(&callbacks));
             if (callbacksAccepted != 1)
@@ -667,6 +668,19 @@ namespace Ck2Net.Host
                     (long)document);
         }
 
+        private void HandleViewRequest(nint handle, ulong document, uint request)
+        {
+            ViewEntry? entry = FindHandle(handle);
+            if (entry is null)
+                return;
+            if (document != 0 && document != (ulong)entry.View.DocumentGeneration)
+                return;
+            if (request == 1)
+                entry.View.Show();
+            else if (request == 2)
+                entry.View.Hide();
+        }
+
         private void HandleViewGeometryChanged(nint handle, ulong document, NativeUiAbi.NativeUiRect rect,
             uint source)
         {
@@ -892,6 +906,20 @@ namespace Ck2Net.Host
                 if (GCHandle.FromIntPtr(user).Target is NativeUiBackend backend)
                     backend.Dispatch(() => backend.HandleViewKeyboardChanged(view, document,
                         captured != 0));
+            }
+            catch (Exception exception)
+            {
+                ReportCallbackFailure(exception);
+            }
+        }
+
+        [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+        private static void OnViewRequest(nint user, nint view, ulong document, uint request)
+        {
+            try
+            {
+                if (GCHandle.FromIntPtr(user).Target is NativeUiBackend backend)
+                    backend.Dispatch(() => backend.HandleViewRequest(view, document, request));
             }
             catch (Exception exception)
             {

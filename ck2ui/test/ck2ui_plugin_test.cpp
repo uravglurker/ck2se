@@ -301,6 +301,93 @@ void RunPureCoreChecks() {
               "core: an unready controller is not shown");
     }
 
+    {
+        std::vector<HitView> hitViews;
+        HitView bottom;
+        bottom.id = 10;
+        bottom.order = {10, kZModeAuto, false, 0, 5, 2};
+        bottom.rect = Rect{10, 10, 100, 100};
+        bottom.interactive = true;
+        HitView passiveTop;
+        passiveTop.id = 20;
+        passiveTop.order = {20, kZModeAuto, false, 0, 9, 3};
+        passiveTop.rect = Rect{10, 10, 100, 100};
+        passiveTop.interactive = false;
+        HitView top;
+        top.id = 30;
+        top.order = {30, kZModeAuto, true, 0, 1, 4};
+        top.rect = Rect{50, 50, 100, 100};
+        top.interactive = true;
+        hitViews = {bottom, passiveTop, top};
+        Check(RectContains(bottom.rect, 10, 10) && !RectContains(bottom.rect, 110, 10),
+              "core: rect hit test is inclusive at the top-left and exclusive at the far edge");
+        Check(HitTestTopmost(hitViews, 20, 20) == 10,
+              "core: click-through top view is skipped for an interactive view below");
+        Check(HitTestTopmost(hitViews, 60, 60) == 30,
+              "core: topmost interactive overlay wins hit testing");
+        Check(HitTestTopmost(hitViews, 300, 300) == 0,
+              "core: pointer outside every view hits nothing");
+    }
+
+    Check(KeyboardEligible(true, true, true, true, false, true),
+          "core: interactive keyboard view with a live document is eligible");
+    Check(!KeyboardEligible(true, true, true, true, true, true),
+          "core: click-through views are never keyboard eligible");
+    Check(!KeyboardEligible(true, true, true, true, false, false),
+          "core: KeyboardCapture=false is never keyboard eligible");
+    Check(!KeyboardEligible(true, true, false, true, false, true),
+          "core: hidden views are not keyboard eligible");
+    Check(!KeyboardEligible(true, true, true, false, false, true),
+          "core: views without a document are not keyboard eligible");
+
+    Check(IsValidMessageType("click") && IsValidMessageType("a"),
+          "core: message type accepts 1..64 characters");
+    Check(!IsValidMessageType("") && !IsValidMessageType(std::string(65, 'a')) &&
+              !IsValidMessageType(std::string("a\nb")),
+          "core: message type rejects empty, oversize and control characters");
+    Check(IsValidJsonText("{\"n\":1}", 65536) && IsValidJsonText("null", 65536),
+          "core: message JSON validation accepts values");
+    Check(!IsValidJsonText("", 65536) && !IsValidJsonText("{", 65536) &&
+              !IsValidJsonText("{}", 1),
+          "core: message JSON validation rejects malformed and oversize values");
+
+    Check(IsAllowedTopNavigation("http://127.0.0.1:1066", "hearth",
+                                 "http://127.0.0.1:1066/ui/hearth/index.html") &&
+              IsAllowedTopNavigation("http://127.0.0.1:1066", "hearth", "about:blank"),
+          "core: top navigation allows the owning mod UI root");
+    Check(!IsAllowedTopNavigation("http://127.0.0.1:1066", "hearth",
+                                  "http://127.0.0.1:1066/ui/other/index.html") &&
+              !IsAllowedTopNavigation("http://127.0.0.1:1066", "hearth",
+                                      "https://example.com/"),
+          "core: top navigation blocks other mods and remote pages");
+    Check(IsAllowedFrameNavigation("http://127.0.0.1:1066",
+                                   "http://127.0.0.1:1066/ui/other/frame.html") &&
+              IsAllowedFrameNavigation("http://127.0.0.1:1066", "data:text/html,x"),
+          "core: frames allow local UI paths and inline documents");
+    Check(!IsAllowedFrameNavigation("http://127.0.0.1:1066", "https://example.com/x"),
+          "core: frames block remote origins by default");
+    Check(IsAllowedResourceUrl("http://127.0.0.1:1066",
+                               "http://127.0.0.1:1066/game/assets/gfx/x.png") &&
+              IsAllowedResourceUrl("http://127.0.0.1:1066", "blob:abc"),
+          "core: resources allow the local origin and inline data");
+    Check(!IsAllowedResourceUrl("http://127.0.0.1:1066", "https://cdn.example.com/x.js") &&
+              !IsAllowedResourceUrl("http://127.0.0.1:1066", "file:///C:/x"),
+          "core: resources block remote and file URLs by default");
+
+    {
+        std::vector<StackEntry> bump = {
+            {1, kZModeAuto, false, 0, 5, 1},
+            {2, kZModeAuto, false, 0, 9, 2},
+        };
+        SortDrawOrder(bump);
+        Check(bump[0].id == 1 && bump[1].id == 2,
+              "core: auto activation order starts by lastActiveSeq");
+        bump[0].lastActiveSeq = 11;
+        SortDrawOrder(bump);
+        Check(bump[0].id == 2 && bump[1].id == 1,
+              "core: an auto bump moves the view above earlier activations");
+    }
+
     SourceResult source = ResolveLocalSource("http://127.0.0.1:1066", "hearth", "index.html");
     Check(source.ok && source.url == "http://127.0.0.1:1066/ui/hearth/index.html",
           "core: builds the local view URL");
@@ -351,7 +438,7 @@ int main(int argc, char** argv) {
 
     static_assert(CK2UI_ABI_VERSION == 1, "this harness checks ABI version 1");
     static_assert(sizeof(Ck2UiApi) == 216, "Ck2UiApi layout");
-    static_assert(sizeof(Ck2UiCallbacks) == 88, "Ck2UiCallbacks layout");
+    static_assert(sizeof(Ck2UiCallbacks) == 96, "Ck2UiCallbacks layout");
     static_assert(sizeof(Ck2UiViewConfig) == 88, "Ck2UiViewConfig layout");
 
     SetEnvironmentVariableW(L"CK2UI_DISABLE_BROWSER", L"1");
