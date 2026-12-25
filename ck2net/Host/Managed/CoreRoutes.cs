@@ -39,6 +39,8 @@ namespace Ck2Net.Host
             api.MapGetAsync("/game/dlc", GameDlcEndpoint.HandleAsync);
             api.MapGetAsync("/game/dlc/{name}", GameDlcEndpoint.HandleAsync);
             api.MapPostAsync("/game/console", GameConsoleEndpoint.HandleAsync);
+            api.MapGet("/ui/{mod}", UiStaticEndpoint.Handle);
+            api.MapGet("/ui/{mod}/{path...}", UiStaticEndpoint.Handle);
         }
     }
 }

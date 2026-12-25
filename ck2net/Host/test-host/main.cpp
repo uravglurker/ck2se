@@ -159,6 +159,7 @@ namespace
         bool ok = false;
         int status = 0;
         std::string body;
+        std::string headers;
         std::string error;
     };
 
@@ -232,7 +233,8 @@ namespace
     }
 
     bool HttpCallTo(const char* ip, int port, const char* method, const std::string& path,
-                    const std::string& body, HttpTestResponse& response, DWORD timeoutMs = 4000)
+                    const std::string& body, HttpTestResponse& response, DWORD timeoutMs = 4000,
+                    const std::string& extraHeaders = std::string())
     {
         response = HttpTestResponse{};
         SOCKET socketHandle = INVALID_SOCKET;
@@ -249,6 +251,7 @@ namespace
             request += "Content-Type: application/json\r\n";
             request += "Content-Length: " + std::to_string(body.size()) + "\r\n";
         }
+        request += extraHeaders;
         request += "\r\n";
         request += body;
 
@@ -302,6 +305,7 @@ namespace
         }
         response.status = std::atoi(statusLine.c_str() + firstSpace + 1);
         std::string headers = raw.substr(0, headerEnd);
+        response.headers = headers;
         std::string bodyText = raw.substr(headerEnd + 4);
         if (headers.find("Transfer-Encoding: chunked") != std::string::npos ||
             headers.find("transfer-encoding: chunked") != std::string::npos)
@@ -408,6 +412,350 @@ namespace
         {
             if (response.body.find(needle) == std::string::npos)
                 return std::string(label) + ": body missing '" + needle + "': " + response.body;
+        }
+        return std::string();
+    }
+
+    std::string HttpHeaderValue(const HttpTestResponse& response, const char* name)
+    {
+        const std::string& block = response.headers;
+        const size_t nameLength = std::strlen(name);
+        size_t lineStart = block.find("\r\n");
+        if (lineStart == std::string::npos)
+            return std::string();
+        lineStart += 2;
+        while (lineStart < block.size())
+        {
+            size_t lineEnd = block.find("\r\n", lineStart);
+            if (lineEnd == std::string::npos)
+                lineEnd = block.size();
+            size_t colon = block.find(':', lineStart);
+            if (colon != std::string::npos && colon < lineEnd &&
+                colon - lineStart == nameLength)
+            {
+                bool matches = true;
+                for (size_t index = 0; index < nameLength; ++index)
+                {
+                    char left = block[lineStart + index];
+                    char right = name[index];
+                    if (left >= 'A' && left <= 'Z')
+                        left = static_cast<char>(left - 'A' + 'a');
+                    if (right >= 'A' && right <= 'Z')
+                        right = static_cast<char>(right - 'A' + 'a');
+                    if (left != right)
+                    {
+                        matches = false;
+                        break;
+                    }
+                }
+                if (matches)
+                {
+                    size_t valueStart = colon + 1;
+                    while (valueStart < lineEnd &&
+                           (block[valueStart] == ' ' || block[valueStart] == '\t'))
+                        ++valueStart;
+                    return block.substr(valueStart, lineEnd - valueStart);
+                }
+            }
+            if (lineEnd == block.size())
+                break;
+            lineStart = lineEnd + 2;
+        }
+        return std::string();
+    }
+
+    std::string RunUiStaticChecks(int port, const std::wstring& uiRootW)
+    {
+        auto fetch = [&](const char* label, const char* method, const std::string& path,
+                         int expectedStatus, HttpTestResponse& response,
+                         const std::string& extraHeaders = std::string()) -> std::string {
+            if (!HttpCallTo("127.0.0.1", port, method, path, "", response, 4000, extraHeaders))
+                return std::string(label) + ": request failed (" + response.error + ")";
+            Say("[test-host] http ui %s: %s %s -> %d %s\n", label, method, path.c_str(),
+                response.status,
+                response.body.size() > 160 ? response.body.substr(0, 160).c_str()
+                                           : response.body.c_str());
+            if (response.status != expectedStatus)
+                return std::string(label) + ": status " + std::to_string(response.status) +
+                       ", expected " + std::to_string(expectedStatus) + " (body: " +
+                       response.body + ")";
+            return std::string();
+        };
+        auto expectHeader = [&](const HttpTestResponse& response, const char* label,
+                                const char* name, const char* expected) -> std::string {
+            std::string value = HttpHeaderValue(response, name);
+            if (value == expected)
+                return std::string();
+            return std::string(label) + ": header " + name + " is '" + value +
+                   "', expected '" + expected + "'";
+        };
+
+        const char* indexBody =
+            "<!DOCTYPE html>\n<html><body><h1>httptest-ui</h1></body></html>\n";
+        HttpTestResponse index;
+        std::string problem = fetch("index", "GET", "/ui/httptest/index.html", 200, index);
+        if (!problem.empty())
+            return problem;
+        if (index.body != indexBody)
+            return "ui index: body [" + index.body + "], expected [" + indexBody + "]";
+        problem = expectHeader(index, "ui index", "Content-Type", "text/html; charset=utf-8");
+        if (!problem.empty())
+            return problem;
+        problem = expectHeader(index, "ui index", "Cache-Control", "no-cache");
+        if (!problem.empty())
+            return problem;
+        problem = expectHeader(index, "ui index", "X-Content-Type-Options", "nosniff");
+        if (!problem.empty())
+            return problem;
+        std::string indexLength = std::to_string(std::strlen(indexBody));
+        problem = expectHeader(index, "ui index", "Content-Length", indexLength.c_str());
+        if (!problem.empty())
+            return problem;
+        std::string indexEtag = HttpHeaderValue(index, "ETag");
+        if (indexEtag.empty())
+            return "ui index: no ETag header";
+        Say("[test-host] http ui index etag: %s\n", indexEtag.c_str());
+
+        // HEAD answers the same headers with an empty body.
+        HttpTestResponse head;
+        problem = fetch("index HEAD", "HEAD", "/ui/httptest/index.html", 200, head);
+        if (!problem.empty())
+            return problem;
+        if (!head.body.empty())
+            return "ui index HEAD wrote a body";
+        problem = expectHeader(head, "ui index HEAD", "Content-Type",
+                               "text/html; charset=utf-8");
+        if (!problem.empty())
+            return problem;
+        problem = expectHeader(head, "ui index HEAD", "Content-Length", indexLength.c_str());
+        if (!problem.empty())
+            return problem;
+        problem = expectHeader(head, "ui index HEAD", "Cache-Control", "no-cache");
+        if (!problem.empty())
+            return problem;
+        {
+            std::string headEtag = HttpHeaderValue(head, "ETag");
+            if (headEtag != indexEtag)
+                return "ui index HEAD ETag '" + headEtag + "' differs from GET '" + indexEtag + "'";
+        }
+
+        // If-None-Match answers 304 with the cache headers and no body; another tag serves the file.
+        HttpTestResponse cached;
+        problem = fetch("index 304", "GET", "/ui/httptest/index.html", 304, cached,
+                        "If-None-Match: " + indexEtag + "\r\n");
+        if (!problem.empty())
+            return problem;
+        if (!cached.body.empty())
+            return "ui index 304 wrote a body";
+        problem = expectHeader(cached, "ui index 304", "ETag", indexEtag.c_str());
+        if (!problem.empty())
+            return problem;
+        problem = expectHeader(cached, "ui index 304", "Cache-Control", "no-cache");
+        if (!problem.empty())
+            return problem;
+        HttpTestResponse headCached;
+        problem = fetch("index HEAD 304", "HEAD", "/ui/httptest/index.html", 304, headCached,
+                        "If-None-Match: " + indexEtag + "\r\n");
+        if (!problem.empty())
+            return problem;
+        if (!headCached.body.empty())
+            return "ui index HEAD 304 wrote a body";
+        HttpTestResponse stale;
+        problem = fetch("index stale tag", "GET", "/ui/httptest/index.html", 200, stale,
+                        "If-None-Match: \"stale\"\r\n");
+        if (!problem.empty())
+            return problem;
+        if (stale.body != indexBody)
+            return "ui index stale tag body [" + stale.body + "]";
+        HttpTestResponse wildcard;
+        problem = fetch("index star tag", "GET", "/ui/httptest/index.html", 304, wildcard,
+                        "If-None-Match: *\r\n");
+        if (!problem.empty())
+            return problem;
+
+        // Directory paths serve index.html when present; a directory without one is 404.
+        const char* panelBody =
+            "<!DOCTYPE html>\n<html><body><h1>httptest-panel</h1></body></html>\n";
+        HttpTestResponse rootDir;
+        problem = fetch("root directory", "GET", "/ui/httptest/", 200, rootDir);
+        if (!problem.empty())
+            return problem;
+        if (rootDir.body != indexBody)
+            return "ui root directory body [" + rootDir.body + "]";
+        problem = expectHeader(rootDir, "ui root directory", "Content-Type",
+                               "text/html; charset=utf-8");
+        if (!problem.empty())
+            return problem;
+        HttpTestResponse panelDir;
+        problem = fetch("panel directory", "GET", "/ui/httptest/panel/", 200, panelDir);
+        if (!problem.empty())
+            return problem;
+        if (panelDir.body != panelBody)
+            return "ui panel directory body [" + panelDir.body + "]";
+        HttpTestResponse noIndex;
+        problem = fetch("no listing", "GET", "/ui/httptest/noindex/", 404, noIndex);
+        if (!problem.empty())
+            return problem;
+        if (noIndex.body.find("\"status\":404") == std::string::npos)
+            return "ui no listing body is not a 404 JSON error: " + noIndex.body;
+        HttpTestResponse noIndexBare;
+        problem = fetch("no listing bare", "GET", "/ui/httptest/noindex", 404, noIndexBare);
+        if (!problem.empty())
+            return problem;
+        HttpTestResponse keep;
+        problem = fetch("noindex keep file", "GET", "/ui/httptest/noindex/keep.txt", 200, keep);
+        if (!problem.empty())
+            return problem;
+        if (keep.body != "httptest-noindex\n")
+            return "ui noindex/keep.txt body [" + keep.body + "]";
+
+        // Content type by extension; unknown extensions are application/octet-stream.
+        struct TypeCase
+        {
+            const char* path;
+            const char* contentType;
+            const char* body;
+        };
+        const TypeCase types[] = {
+            { "/ui/httptest/assets/app.js", "text/javascript; charset=utf-8",
+              "var ui = \"httptest-js\";\n" },
+            { "/ui/httptest/types/page.html", "text/html; charset=utf-8", "fixture-html\n" },
+            { "/ui/httptest/types/style.css", "text/css; charset=utf-8", "fixture-css\n" },
+            { "/ui/httptest/types/app.mjs", "text/javascript; charset=utf-8", "fixture-mjs\n" },
+            { "/ui/httptest/types/data.json", "application/json; charset=utf-8", "fixture-json\n" },
+            { "/ui/httptest/types/icon.svg", "image/svg+xml", "fixture-svg\n" },
+            { "/ui/httptest/types/image.png", "image/png", "fixture-png\n" },
+            { "/ui/httptest/types/image.jpg", "image/jpeg", "fixture-jpg\n" },
+            { "/ui/httptest/types/image.jpeg", "image/jpeg", "fixture-jpeg\n" },
+            { "/ui/httptest/types/image.webp", "image/webp", "fixture-webp\n" },
+            { "/ui/httptest/types/image.gif", "image/gif", "fixture-gif\n" },
+            { "/ui/httptest/types/favicon.ico", "image/x-icon", "fixture-ico\n" },
+            { "/ui/httptest/types/font.woff", "font/woff", "fixture-woff\n" },
+            { "/ui/httptest/types/font.woff2", "font/woff2", "fixture-woff2\n" },
+            { "/ui/httptest/types/font.ttf", "font/ttf", "fixture-ttf\n" },
+            { "/ui/httptest/types/font.otf", "font/otf", "fixture-otf\n" },
+            { "/ui/httptest/types/app.js.map", "application/json; charset=utf-8",
+              "fixture-map\n" },
+            { "/ui/httptest/types/app.wasm", "application/wasm", "fixture-wasm\n" },
+            { "/ui/httptest/types/note.txt", "text/plain; charset=utf-8", "fixture-txt\n" },
+            { "/ui/httptest/types/clip.wav", "audio/wav", "fixture-wav\n" },
+            { "/ui/httptest/types/clip.ogg", "audio/ogg", "fixture-ogg\n" },
+            { "/ui/httptest/types/clip.mp3", "audio/mpeg", "fixture-mp3\n" },
+            { "/ui/httptest/types/blob.bin", "application/octet-stream", "fixture-bin\n" },
+        };
+        for (const TypeCase& item : types)
+        {
+            HttpTestResponse response;
+            problem = fetch(item.path, "GET", item.path, 200, response);
+            if (!problem.empty())
+                return problem;
+            if (response.body != item.body)
+                return std::string(item.path) + ": body [" + response.body + "]";
+            problem = expectHeader(response, item.path, "Content-Type", item.contentType);
+            if (!problem.empty())
+                return problem;
+            if (HttpHeaderValue(response, "ETag").empty())
+                return std::string(item.path) + ": no ETag header";
+        }
+
+        // Replacing a file changes the ETag, so a stale conditional request serves the new bytes.
+        auto writeRuntime = [&](const char* content) -> bool {
+            const std::wstring path = uiRootW + L"\\runtime.txt";
+            HANDLE file = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS,
+                                      FILE_ATTRIBUTE_NORMAL, nullptr);
+            if (file == INVALID_HANDLE_VALUE)
+                return false;
+            DWORD length = static_cast<DWORD>(std::strlen(content));
+            DWORD written = 0;
+            bool ok = WriteFile(file, content, length, &written, nullptr) && written == length;
+            CloseHandle(file);
+            return ok;
+        };
+        if (!writeRuntime("runtime-one\n"))
+            return "could not write the UI runtime fixture file";
+        HttpTestResponse runtimeFirst;
+        problem = fetch("runtime first", "GET", "/ui/httptest/runtime.txt", 200, runtimeFirst);
+        if (!problem.empty())
+            return problem;
+        if (runtimeFirst.body != "runtime-one\n")
+            return "ui runtime first body [" + runtimeFirst.body + "]";
+        std::string runtimeEtag = HttpHeaderValue(runtimeFirst, "ETag");
+        if (runtimeEtag.empty())
+            return "ui runtime first: no ETag header";
+        Sleep(20);
+        if (!writeRuntime("runtime-two-longer\n"))
+            return "could not rewrite the UI runtime fixture file";
+        HttpTestResponse runtimeSecond;
+        problem = fetch("runtime rewritten", "GET", "/ui/httptest/runtime.txt", 200, runtimeSecond,
+                        "If-None-Match: " + runtimeEtag + "\r\n");
+        if (!problem.empty())
+            return problem;
+        if (runtimeSecond.body != "runtime-two-longer\n")
+            return "ui runtime rewritten body [" + runtimeSecond.body + "]";
+        if (HttpHeaderValue(runtimeSecond, "ETag") == runtimeEtag)
+            return "ui runtime rewrite kept the old ETag";
+        DeleteFileW((uiRootW + L"\\runtime.txt").c_str());
+
+        // Path safety: traversal, encoded traversal and separators, drive/absolute paths and
+        // reparse-point escapes are 404.
+        const char* deniedPaths[] = {
+            "/ui/httptest/../Http.dll",
+            "/ui/httptest/panel/../../Http.dll",
+            "/ui/httptest/./../Http.dll",
+            "/ui/httptest/..%2fHttp.dll",
+            "/ui/httptest/%2e%2e/Http.dll",
+            "/ui/httptest/%2E%2E/Http.dll",
+            "/ui/httptest/%2e%2e%2fHttp.dll",
+            "/ui/httptest/..%5cHttp.dll",
+            "/ui/httptest/%2fetc/passwd",
+            "/ui/httptest/%5cwindows/win.ini",
+            "/ui/httptest/assets%2f..%2f..%2fHttp.dll",
+            "/ui/httptest/assets%5c..%5cHttp.dll",
+            "/ui/httptest/C:/Windows/win.ini",
+            "/ui/httptest/C:%5cWindows%5cwin.ini",
+            "/ui/httptest/linked/secret.txt",
+            "/ui/httptest/linked",
+            "/ui/httptest//../Http.dll",
+        };
+        for (const char* path : deniedPaths)
+        {
+            HttpTestResponse response;
+            problem = fetch(path, "GET", path, 404, response);
+            if (!problem.empty())
+                return problem;
+            if (response.body.find("\"status\":404") == std::string::npos)
+                return std::string("denied path ") + path + " body is not a 404 JSON error: " +
+                       response.body;
+        }
+
+        // Only configured mods are served: unknown, unloaded and other mods' files are 404.
+        const char* missingPaths[] = {
+            "/ui/nosuch/index.html",
+            "/ui/disabled/secret.txt",
+            "/ui/good/index.html",
+            "/ui/httpdup/assets/app.js",
+            "/ui/",
+        };
+        for (const char* path : missingPaths)
+        {
+            HttpTestResponse response;
+            problem = fetch(path, "GET", path, 404, response);
+            if (!problem.empty())
+                return problem;
+        }
+
+        // No write routes: POST to a UI file is 405 and the file is unchanged.
+        HttpTestResponse post;
+        problem = fetch("post refused", "POST", "/ui/httptest/index.html", 405, post);
+        if (!problem.empty())
+            return problem;
+        {
+            HttpTestResponse afterPost;
+            problem = fetch("index after post", "GET", "/ui/httptest/index.html", 200, afterPost);
+            if (!problem.empty())
+                return problem;
+            if (afterPost.body != indexBody)
+                return "ui index changed after POST";
         }
         return std::string();
     }
@@ -569,8 +917,22 @@ namespace
         std::wstring saveRootW;
         std::wstring saveGamesW;
         std::wstring autosavesW;
+        std::wstring uiRootW;
+        std::wstring uiOutsideW;
+        std::wstring uiJunctionW;
         std::string moddedSaveGamesUtf8;
         HANDLE lockedSaveFile = INVALID_HANDLE_VALUE;
+        // Removes the static UI fixture junction even when a check returns early, so a failed
+        // run cannot leave a reparse point in the shared fixture tree behind.
+        struct JunctionCleanup
+        {
+            std::wstring path;
+            ~JunctionCleanup()
+            {
+                if (!path.empty())
+                    RemoveDirectoryW(path.c_str());
+            }
+        } junctionCleanup;
         if (!busyMode)
         {
             wchar_t tempBase[MAX_PATH] = {};
@@ -655,6 +1017,27 @@ namespace
                 return Fail("could not encode the save fixture folder");
             g_testHostSaveDirectory = saveGamesUtf8;
             g_testHostActiveSaveDirectory = saveGamesUtf8;
+
+            // A junction inside the Http fixture's UI folder pointing outside it: the static UI
+            // route refuses reparse points at any segment.
+            if (argc >= 3)
+            {
+                wchar_t modFull[MAX_PATH * 2] = {};
+                if (GetFullPathNameW(argv[2], MAX_PATH * 2, modFull, nullptr) == 0)
+                    return Fail("could not resolve the UI fixture mod folder");
+                uiRootW = std::wstring(modFull) + L"\\ui";
+                uiOutsideW = saveRootW + L"\\ui-outside";
+                CreateDirectoryW(uiOutsideW.c_str(), nullptr);
+                const char uiSecret[] = "ui-outside-secret\n";
+                if (!writeBytes(uiOutsideW + L"\\secret.txt", uiSecret, sizeof(uiSecret) - 1))
+                    return Fail("could not create the UI reparse-point outside file");
+                uiJunctionW = uiRootW + L"\\linked";
+                const std::wstring uiJunctionCommand =
+                    L"cmd.exe /c mklink /J \"" + uiJunctionW + L"\" \"" + uiOutsideW + L"\"";
+                if (_wsystem(uiJunctionCommand.c_str()) != 0)
+                    return Fail("could not create the UI reparse-point fixture junction");
+                junctionCleanup.path = uiJunctionW;
+            }
         }
 
         auto* table = static_cast<Table*>(std::calloc(1, static_cast<size_t>(runtime.tableSize)));
@@ -842,6 +1225,13 @@ namespace
         problem = CheckHttp(port, "alive after async throw", "GET", "/game/ping", "", 200,
                             {"\"ok\":true"});
         if (!problem.empty()) return Fail("%s", problem.c_str());
+
+        // Static mod UI route: GET/HEAD /ui/<mod>/... serves the active mod's ui folder.
+        {
+            std::string uiProblem = RunUiStaticChecks(port, uiRootW);
+            if (!uiProblem.empty()) return Fail("%s", uiProblem.c_str());
+            Say("[test-host] http ui static checks passed\n");
+        }
 
         // Game-thread dispatch: a route handler awaits OnGameThread; the simulated pump thread
         // drains the native stand-in queue and invokes the managed executor thunk.
@@ -5445,6 +5835,13 @@ namespace
             nonLoopbackProbed);
 
         if (lockedSaveFile != INVALID_HANDLE_VALUE) CloseHandle(lockedSaveFile);
+        if (!uiJunctionW.empty()) RemoveDirectoryW(uiJunctionW.c_str());
+        if (!uiRootW.empty()) DeleteFileW((uiRootW + L"\\runtime.txt").c_str());
+        if (!uiOutsideW.empty())
+        {
+            DeleteFileW((uiOutsideW + L"\\secret.txt").c_str());
+            RemoveDirectoryW(uiOutsideW.c_str());
+        }
         if (!saveRootW.empty())
         {
             const std::wstring outsideFolder = saveRootW + L"\\outside";

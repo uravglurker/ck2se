@@ -117,14 +117,18 @@ namespace Ck2Net.Api
     public sealed class HttpRequest
     {
         private readonly byte[] _body;
+        private readonly IReadOnlyDictionary<string, string> _headers;
 
         internal HttpRequest(string method, string path, IReadOnlyDictionary<string, string> route,
-            IReadOnlyDictionary<string, string> query, byte[] body, CancellationToken cancellationToken)
+            IReadOnlyDictionary<string, string> query, IReadOnlyDictionary<string, string> headers,
+            string rawTarget, byte[] body, CancellationToken cancellationToken)
         {
             Method = method;
             Path = path;
             Route = route;
             Query = query;
+            _headers = headers;
+            RawTarget = rawTarget;
             _body = body;
             CancellationToken = cancellationToken;
         }
@@ -146,6 +150,13 @@ namespace Ck2Net.Api
         public string? RouteValue(string name) => Route.TryGetValue(name, out string? value) ? value : null;
 
         public string? QueryValue(string name) => Query.TryGetValue(name, out string? value) ? value : null;
+
+        // The unparsed request target as received and the request headers; host routes such as the
+        // static UI route validate the raw encoding and read conditional headers.
+        internal string RawTarget { get; }
+
+        internal string? HeaderValue(string name) =>
+            _headers.TryGetValue(name, out string? value) ? value : null;
 
         /// <summary>Deserialises the request body with System.Text.Json; invalid JSON surfaces as a 400 response.</summary>
         public T? Body<T>() =>
@@ -170,7 +181,7 @@ namespace Ck2Net.Api
         }
     }
 
-    /// <summary>The value a route handler returns: a status code plus an optional JSON body.</summary>
+    /// <summary>The value a route handler returns: a status code plus an optional JSON or raw-bytes body.</summary>
     public sealed class HttpResult
     {
         private HttpResult(int statusCode, object? body, bool writeBody)
@@ -180,11 +191,29 @@ namespace Ck2Net.Api
             WriteBody = writeBody;
         }
 
+        private HttpResult(int statusCode, byte[]? binaryBody, string? contentType,
+            IReadOnlyDictionary<string, string>? headers)
+        {
+            StatusCode = statusCode;
+            IsBinary = true;
+            BinaryBody = binaryBody;
+            ContentType = contentType;
+            Headers = headers;
+        }
+
         public int StatusCode { get; }
 
         public object? Body { get; }
 
         internal bool WriteBody { get; }
+
+        internal bool IsBinary { get; }
+
+        internal byte[]? BinaryBody { get; }
+
+        internal string? ContentType { get; }
+
+        internal IReadOnlyDictionary<string, string>? Headers { get; }
 
         /// <summary>Runs after the response is completed; null for an ordinary result.</summary>
         internal Func<Task>? AfterWrite { get; private set; }
@@ -205,6 +234,19 @@ namespace Ck2Net.Api
         public static HttpResult Accepted(object? value = null) => new(202, value, true);
 
         public static HttpResult NoContent() => new(204, null, false);
+
+        /// <summary>200 with raw bytes, the given media type and optional response headers.</summary>
+        public static HttpResult Bytes(byte[] content, string contentType,
+            IReadOnlyDictionary<string, string>? headers = null)
+        {
+            ArgumentNullException.ThrowIfNull(content);
+            ArgumentNullException.ThrowIfNull(contentType);
+            return new HttpResult(200, content, contentType, headers);
+        }
+
+        /// <summary>304 Not Modified with no body and optional headers such as ETag and Cache-Control.</summary>
+        public static HttpResult NotModified(IReadOnlyDictionary<string, string>? headers = null) =>
+            new(304, null, null, headers);
 
         public static HttpResult BadRequest(string message) => FromError(400, message);
 

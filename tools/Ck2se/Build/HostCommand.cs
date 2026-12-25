@@ -115,6 +115,49 @@ public sealed partial class BuildContext
         }
     }
 
+    // Static UI fixture tree: the loaded Http mod ships <mod>\ui files, a folder under mods\
+    // that is not loaded proves unloaded mods are never served.
+    private static void WriteUiFixtures(string modsDir)
+    {
+        string ui = Path.Combine(modsDir, "http", "ui");
+        WriteAsciiFile(Path.Combine(ui, "index.html"),
+            "<!DOCTYPE html>\n<html><body><h1>httptest-ui</h1></body></html>\n");
+        WriteAsciiFile(Path.Combine(ui, "panel", "index.html"),
+            "<!DOCTYPE html>\n<html><body><h1>httptest-panel</h1></body></html>\n");
+        WriteAsciiFile(Path.Combine(ui, "assets", "app.js"), "var ui = \"httptest-js\";\n");
+        WriteAsciiFile(Path.Combine(ui, "noindex", "keep.txt"), "httptest-noindex\n");
+
+        var types = new (string Name, string Body)[]
+        {
+            ("page.html", "fixture-html"),
+            ("style.css", "fixture-css"),
+            ("app.mjs", "fixture-mjs"),
+            ("data.json", "fixture-json"),
+            ("icon.svg", "fixture-svg"),
+            ("image.png", "fixture-png"),
+            ("image.jpg", "fixture-jpg"),
+            ("image.jpeg", "fixture-jpeg"),
+            ("image.webp", "fixture-webp"),
+            ("image.gif", "fixture-gif"),
+            ("favicon.ico", "fixture-ico"),
+            ("font.woff", "fixture-woff"),
+            ("font.woff2", "fixture-woff2"),
+            ("font.ttf", "fixture-ttf"),
+            ("font.otf", "fixture-otf"),
+            ("app.js.map", "fixture-map"),
+            ("app.wasm", "fixture-wasm"),
+            ("note.txt", "fixture-txt"),
+            ("clip.wav", "fixture-wav"),
+            ("clip.ogg", "fixture-ogg"),
+            ("clip.mp3", "fixture-mp3"),
+            ("blob.bin", "fixture-bin"),
+        };
+        foreach ((string name, string body) in types)
+            WriteAsciiFile(Path.Combine(ui, "types", name), body + "\n");
+
+        WriteAsciiFile(Path.Combine(modsDir, "disabled", "ui", "secret.txt"), "disabled-mod-secret\n");
+    }
+
     private void AssertManagedPayload(string managedDir)
     {
         foreach (string name in new[] { "CK2NET.Host.dll", "CK2NET.Host.deps.json", "CK2NET.Host.runtimeconfig.json", "Ck2Net.Api.dll" })
@@ -253,6 +296,7 @@ public sealed partial class BuildContext
         CopyGoodHostFixture(modsDir, Path.Combine(modsDir, "mixed-entry"), new[] { helperDll });
         CopyGoodHostFixture(modsDir, Path.Combine(modsDir, "dup"), Array.Empty<string>());
         WriteAsciiFile(Path.Combine(modsDir, "mixed-entry", "mod.json"), "{ \"entry\": \"Good.dll\" }");
+        WriteUiFixtures(modsDir);
 
         AssertManagedPayload(managedDir);
         WriteLine($"[ck2net] built {Path.Combine(buildDir, "test-host.exe")}");

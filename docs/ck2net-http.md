@@ -39,11 +39,13 @@ net.HttpApi.MapGetAsync("/mymod/paused", async request =>
 overloads (with/without body type) register Task-returning handlers the dispatcher awaits; sync handlers are wrapped.
 `MapPost<TBody>`/`MapPostAsync<TBody>` bind the JSON body to `TBody` before the handler runs (empty body: `400 request
 body is required`; invalid JSON: `400 invalid JSON body: ...`). `request.RouteValue(name)`, `request.QueryValue(name)`
-and `request.Body<T>()` read route values, the query string and the body. `Group(prefix)` returns a prefix view of the
-same map.
+and `request.Body<T>()` read route values, the query string and the body. A trailing `{name...}` template segment is a
+catch-all: it matches one or more remaining path segments and exposes them joined by `/` as one route value. `Group(prefix)`
+returns a prefix view of the same map.
 
 Handlers return an `HttpResult`; a handler exception becomes a 500 JSON response, not process death. Core CK2NET
-registers its 29 `/game/*` templates through the same registry (as mod `ck2net`). A duplicate method + template is
+registers its 29 `/game/*` templates through the same registry (as mod `ck2net`), plus the two `/ui` static UI
+templates (`/ui/{mod}` and `/ui/{mod}/{path...}`, see [ck2net-webui.md](ck2net-webui.md)). A duplicate method + template is
 refused with one log line naming the mod that registered it first and the mod refused; the first wins. Registration
 outside `Configure` is refused with one log line and returns false. Routes answer from the moment the managed host
 starts (before Play in the launcher phase), while mod `Configure` waits for the script registry handshake.
@@ -751,16 +753,31 @@ Status codes: `200` above; `400` name over 256 UTF-8 bytes or with control chara
 request; `404` `no DLC named <name>`; `503` route unwired, registry or `HasDlc` test unresolved/faulted, buffer cap,
 or dispatcher timeout.
 
+## GET /ui/&lt;mod&gt;/&lt;path&gt;
+
+`GET` or `HEAD /ui/<mod>/<path>` serves an active mod's `<mod>\ui\<path>` files read-only; the path rules, content
+types, directory index, ETag/Cache-Control headers and 404 rules are the contract in
+[ck2net-webui.md](ck2net-webui.md), Section 3. Only configured mods are served, in the load order the host
+configured them; the mod root is the folder the host loaded the mod from (`<mod>\ck2se\net` maps to `<mod>`, a folder
+passed directly as in the host fixtures is its own root). Served files carry `Content-Type` by extension,
+`X-Content-Type-Options: nosniff`, `Cache-Control: no-cache` and an `ETag` from the relative path, size and write
+time; `If-None-Match` matching the tag answers `304` with the cache headers and no body. `HEAD` answers the same
+headers and `Content-Length` without a body. Renamed or escaped paths (including encoded traversal, separators, drive
+letters, reparse points), a directory without `index.html`, a missing file and an unknown or unloaded mod answer `404`
+JSON; no directory listing or write route exists, and other methods answer `405`.
+
 ## Response shape
 
-`Ok` (200), `Created` (201) and `Accepted` (202) serialize the value as JSON; `NoContent` is 204 with no body. The
+`Ok` (200), `Created` (201) and `Accepted` (202) serialize the value as JSON; `NoContent` is 204 with no body. `Bytes`
+is 200 with raw bytes, a media type and optional headers; `NotModified` is 304 with optional headers and no body. The
 error helpers `BadRequest` (400), `NotFound` (404), `Conflict` (409), `Unavailable` (503), `Error(string)` (500) and
 `Error(status, message)` write `{"status":400,"error":"..."}` with the matching status. Unmatched routes answer 404 in
 the same shape, a wrong method 405 (`{"status":405,"error":"method <M> not allowed for <path>"}`), and an invalid JSON
 body 400. JSON property names are camelCase and body binding is case-insensitive (System.Text.Json web defaults). The
 dispatcher trims a trailing slash from the request path, matches literal path segments case-insensitively, picks the
-most specific template when more than one matches (literal segments outrank `{param}`), and URL-unescapes route
-values. Query keys are case-insensitive. A handler exception becomes `500` JSON `{"status":500,"error":"internal
+most specific template when more than one matches (literal segments outrank `{param}`), matches a `HEAD` request to a
+`GET` route and sends the same headers and `Content-Length` without the body, and URL-unescapes route values. Query
+keys are case-insensitive. A handler exception becomes `500` JSON `{"status":500,"error":"internal
 server error"}` with one log line `ck2net: HTTP route <METHOD> <template> threw: <Type>: <message>`; a
 `GameThreadUnavailableException` becomes `503` JSON with its message.
 
@@ -802,7 +819,7 @@ leaving the stream unchanged.
 | `Decisions`, `Bodies` | Registration-only maps written during `Configure` before any body runs; thunks read them frozen on the game thread. |
 | report rings | One lock (`ReportGate`) around the 16-entry dedupe and append; one warning per key across threads. |
 | bound host table (`_table`, `_bound`, `_registry`) | Bound once on the host thread before the listener starts; `_bound` is volatile so server threads see the table and registry. `Rebind` is harness-only and not called while requests are in flight. |
-| `ModLoader.Configured` | Mod loads serialised under `LoadGate`; one configuring thread at a time. |
+| `ModLoader.Configured`, active mod roots | Mod loads serialised under `LoadGate`; one configuring thread at a time. Configured mod ids and resolved roots are published as one immutable array snapshot with `Volatile.Write`/`Volatile.Read` for the static UI route. |
 | `HttpRouteRegistry` | Lock around duplicate check and table copy; immutable snapshot published and read with `Volatile.Read`/`Volatile.Write`. |
 | `GameThreadDispatcher` | Pending token table and `_nextId` under one lock; `_attached`, `_closed` and `_pumpThreadId` are volatile; `Execute` catches all work exceptions and faults the waiter. |
 | `TableRandom` state | Game-thread only with an off-thread refusal; the state is never touched off-thread. |
