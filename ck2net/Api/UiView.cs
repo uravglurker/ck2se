@@ -10,6 +10,7 @@ namespace Ck2Net.Api
     {
         private readonly object _gate = new();
         private readonly object _logGate = new();
+        private readonly object _backendGate = new();
         private readonly UiApi _owner;
         private readonly long _createSeq;
         private readonly HashSet<string> _logged = new(StringComparer.Ordinal);
@@ -49,6 +50,9 @@ namespace Ck2Net.Api
         private bool _isReady;
         private bool _readyFired;
         private bool _closeEventPending;
+        private long _documentGeneration;
+        private int _pendingCloseNotifications;
+        private bool _pendingRuntimeAnchorCapture;
 
         private bool _hasAnchorSeed;
         private UiRect _anchorSeedRect = UiRect.Empty;
@@ -114,7 +118,11 @@ namespace Ck2Net.Api
             get
             {
                 lock (_gate)
-                    return _hasExplicitRect ? _requestedRect : DefaultRectLocked(_owner.ClientArea);
+                {
+                    return _hasExplicitRect || _hasGeometrySeed
+                        ? _requestedRect
+                        : DefaultRectLocked(_owner.ClientArea);
+                }
             }
             set
             {
@@ -125,7 +133,7 @@ namespace Ck2Net.Api
                 {
                     _hasExplicitRect = true;
                     _hasGeometrySeed = true;
-                    _requestedRect = ClampSizeToBoundsLocked(value);
+                    _requestedRect = value;
                 }
             }
         }
@@ -570,224 +578,258 @@ namespace Ck2Net.Api
 
         public bool Show()
         {
-            if (RefuseFailed("Show"))
+            if (RefuseWhileConfiguring("Show") || RefuseFailed("Show"))
                 return false;
-            if (_owner.Availability != UiAvailability.Available)
+            lock (_backendGate)
             {
-                Refusal("Show:unavailable", "Show refused - the web UI runtime is not available");
-                return false;
-            }
-
-            var queued = new List<(string Type, string Json)>();
-            lock (_gate)
-            {
-                if (_state == UiViewState.Loading || _state == UiViewState.Shown)
-                    return true;
-                if (_state == UiViewState.Hidden)
+                if (_owner.Availability != UiAvailability.Available)
                 {
-                    PrepareShowLocked();
-                    _state = UiViewState.Shown;
-                    queued.AddRange(_pendingMessages);
-                    _pendingMessages.Clear();
-                }
-                else if (_state == UiViewState.Registered || _state == UiViewState.Closed ||
-                         _state == UiViewState.RuntimeFailed)
-                {
-                    PrepareShowLocked();
-                    _state = UiViewState.Loading;
-                    _lastError = null;
-                    _isReady = false;
-                    _readyFired = false;
-                    _closeEventPending = false;
-                    _pendingMessages.Clear();
-                }
-                else
-                {
+                    Refusal("Show:unavailable", "Show refused - the web UI runtime is not available");
                     return false;
                 }
-            }
 
-            UiBackend.Current.Show(_owner, this);
-            foreach ((string type, string json) in queued)
-                UiBackend.Current.Send(_owner, this, type, json);
-            return true;
-        }
-
-        public bool Hide()
-        {
-            if (RefuseFailed("Hide"))
-                return false;
-            bool notify = false;
-            lock (_gate)
-            {
-                if (_state == UiViewState.Shown || _state == UiViewState.Loading)
+                var queued = new List<(string Type, string Json)>();
+                lock (_gate)
                 {
-                    _state = UiViewState.Hidden;
-                    notify = true;
-                }
-            }
-            if (notify)
-                UiBackend.Current.Hide(_owner, this);
-            return true;
-        }
-
-        public bool Close()
-        {
-            if (RefuseFailed("Close"))
-                return false;
-            bool notify = false;
-            lock (_gate)
-            {
-                switch (_state)
-                {
-                    case UiViewState.Shown:
-                    case UiViewState.Hidden:
-                    case UiViewState.Loading:
-                        _state = UiViewState.Closed;
-                        _isReady = false;
-                        _readyFired = false;
-                        _closeEventPending = true;
+                    if (_state == UiViewState.Loading || _state == UiViewState.Shown)
+                        return true;
+                    if (_state == UiViewState.Hidden)
+                    {
+                        PrepareShowLocked();
+                        _state = UiViewState.Shown;
+                        queued.AddRange(_pendingMessages);
                         _pendingMessages.Clear();
-                        notify = true;
-                        break;
-                    case UiViewState.RuntimeFailed:
-                        _state = UiViewState.Closed;
+                    }
+                    else if (_state == UiViewState.Registered || _state == UiViewState.Closed ||
+                             _state == UiViewState.RuntimeFailed)
+                    {
+                        PrepareShowLocked();
+                        _state = UiViewState.Loading;
                         _lastError = null;
                         _isReady = false;
                         _readyFired = false;
                         _closeEventPending = false;
                         _pendingMessages.Clear();
-                        break;
-                    case UiViewState.Registered:
-                    case UiViewState.Closed:
-                        return true;
-                    default:
+                        _documentGeneration++;
+                    }
+                    else
+                    {
                         return false;
+                    }
                 }
+
+                UiBackend.Current.Show(_owner, this);
+                foreach ((string type, string json) in queued)
+                    UiBackend.Current.Send(_owner, this, type, json);
+                return true;
             }
-            if (notify)
-                UiBackend.Current.Close(_owner, this);
-            return true;
+        }
+
+        public bool Hide()
+        {
+            if (RefuseWhileConfiguring("Hide") || RefuseFailed("Hide"))
+                return false;
+            lock (_backendGate)
+            {
+                bool notify = false;
+                lock (_gate)
+                {
+                    if (_state == UiViewState.Shown || _state == UiViewState.Loading)
+                    {
+                        _state = UiViewState.Hidden;
+                        notify = true;
+                    }
+                }
+                if (notify)
+                    UiBackend.Current.Hide(_owner, this);
+                return true;
+            }
+        }
+
+        public bool Close()
+        {
+            if (RefuseWhileConfiguring("Close") || RefuseFailed("Close"))
+                return false;
+            lock (_backendGate)
+            {
+                bool notify = false;
+                lock (_gate)
+                {
+                    switch (_state)
+                    {
+                        case UiViewState.Shown:
+                        case UiViewState.Hidden:
+                        case UiViewState.Loading:
+                            _state = UiViewState.Closed;
+                            _isReady = false;
+                            _readyFired = false;
+                            _closeEventPending = true;
+                            _pendingCloseNotifications++;
+                            _pendingMessages.Clear();
+                            notify = true;
+                            break;
+                        case UiViewState.RuntimeFailed:
+                            _state = UiViewState.Closed;
+                            _lastError = null;
+                            _isReady = false;
+                            _readyFired = false;
+                            _closeEventPending = false;
+                            _pendingMessages.Clear();
+                            break;
+                        case UiViewState.Registered:
+                        case UiViewState.Closed:
+                            return true;
+                        default:
+                            return false;
+                    }
+                }
+                if (notify)
+                    UiBackend.Current.Close(_owner, this);
+                return true;
+            }
         }
 
         public bool Reload()
         {
-            if (RefuseFailed("Reload"))
+            if (RefuseWhileConfiguring("Reload") || RefuseFailed("Reload"))
                 return false;
-            lock (_gate)
+            lock (_backendGate)
             {
-                if (_state != UiViewState.Shown && _state != UiViewState.Hidden)
+                lock (_gate)
                 {
-                    Refusal("Reload:state", "Reload refused - the view has no live document");
-                    return false;
+                    if (_state != UiViewState.Shown && _state != UiViewState.Hidden)
+                    {
+                        Refusal("Reload:state", "Reload refused - the view has no live document");
+                        return false;
+                    }
+                    _isReady = false;
+                    _readyFired = false;
+                    _documentGeneration++;
                 }
-                _isReady = false;
-                _readyFired = false;
+                UiBackend.Current.Reload(_owner, this);
+                return true;
             }
-            UiBackend.Current.Reload(_owner, this);
-            return true;
         }
 
         public bool Navigate(string source)
         {
-            if (RefuseFailed("Navigate"))
+            if (RefuseWhileConfiguring("Navigate") || RefuseFailed("Navigate"))
                 return false;
-            bool live;
-            lock (_gate)
-                live = _state == UiViewState.Shown || _state == UiViewState.Hidden;
-            if (!live)
+            lock (_backendGate)
             {
-                Refusal("Navigate:state", "Navigate refused - the view has no live document");
-                return false;
+                bool live;
+                lock (_gate)
+                    live = _state == UiViewState.Shown || _state == UiViewState.Hidden;
+                if (!live)
+                {
+                    Refusal("Navigate:state", "Navigate refused - the view has no live document");
+                    return false;
+                }
+                if (!UiRuntime.IsValidSource(_owner, source, out string reason))
+                {
+                    Refusal("Navigate:source", $"Navigate refused - source '{source}' {reason}");
+                    return false;
+                }
+                lock (_gate)
+                {
+                    _liveSource = source;
+                    _isReady = false;
+                    _readyFired = false;
+                    _documentGeneration++;
+                }
+                UiBackend.Current.Navigate(_owner, this, source);
+                return true;
             }
-            if (!UiRuntime.IsValidSource(_owner, source, out string reason))
-            {
-                Refusal("Navigate:source", $"Navigate refused - source '{source}' {reason}");
-                return false;
-            }
-            lock (_gate)
-            {
-                _liveSource = source;
-                _isReady = false;
-                _readyFired = false;
-            }
-            UiBackend.Current.Navigate(_owner, this, source);
-            return true;
         }
 
         public bool SetRect(UiRect rect)
         {
-            if (RefuseFailed("SetRect"))
+            if (RefuseWhileConfiguring("SetRect") || RefuseFailed("SetRect"))
                 return false;
             if (rect.IsEmpty)
                 return false;
-            UiRect resolved;
-            lock (_gate)
+            lock (_backendGate)
             {
-                RecordGeometryLocked(rect);
-                resolved = _currentRect;
+                UiRect resolved;
+                lock (_gate)
+                {
+                    RecordGeometryLocked(rect);
+                    resolved = _currentRect;
+                }
+                UiBackend.Current.SetRect(_owner, this, resolved);
+                return true;
             }
-            UiBackend.Current.SetRect(_owner, this, resolved);
-            return true;
         }
 
         public bool MoveTo(int x, int y)
         {
-            if (RefuseFailed("MoveTo"))
+            if (RefuseWhileConfiguring("MoveTo") || RefuseFailed("MoveTo"))
                 return false;
-            lock (_gate)
+            lock (_backendGate)
             {
-                UiRect baseRect = BaseGeometryLocked();
-                int width = baseRect.Width > 0 ? baseRect.Width : 320;
-                int height = baseRect.Height > 0 ? baseRect.Height : 240;
-                RecordGeometryLocked(new UiRect(x, y, width, height));
+                lock (_gate)
+                {
+                    UiRect baseRect = BaseGeometryLocked();
+                    int width = baseRect.Width > 0 ? baseRect.Width : 320;
+                    int height = baseRect.Height > 0 ? baseRect.Height : 240;
+                    RecordGeometryLocked(new UiRect(x, y, width, height));
+                }
+                UiBackend.Current.MoveTo(_owner, this, x, y);
+                return true;
             }
-            UiBackend.Current.MoveTo(_owner, this, x, y);
-            return true;
         }
 
         public bool Resize(int width, int height)
         {
-            if (RefuseFailed("Resize"))
+            if (RefuseWhileConfiguring("Resize") || RefuseFailed("Resize"))
                 return false;
             if (width <= 0 || height <= 0)
                 return false;
-            lock (_gate)
+            lock (_backendGate)
             {
-                UiRect baseRect = BaseGeometryLocked();
-                RecordGeometryLocked(new UiRect(baseRect.X, baseRect.Y, width, height));
+                lock (_gate)
+                {
+                    UiRect baseRect = BaseGeometryLocked();
+                    RecordGeometryLocked(new UiRect(baseRect.X, baseRect.Y, width, height));
+                }
+                UiBackend.Current.Resize(_owner, this, width, height);
+                return true;
             }
-            UiBackend.Current.Resize(_owner, this, width, height);
-            return true;
         }
 
         public bool Focus()
         {
-            if (RefuseFailed("Focus"))
+            if (RefuseWhileConfiguring("Focus") || RefuseFailed("Focus"))
                 return false;
-            bool clickThrough;
-            lock (_gate)
-                clickThrough = _clickThrough;
-            if (clickThrough)
+            lock (_backendGate)
             {
-                Refusal("Focus:clickthrough", "Focus refused - a ClickThrough view cannot become active");
-                return false;
+                bool clickThrough;
+                lock (_gate)
+                    clickThrough = _clickThrough;
+                if (clickThrough)
+                {
+                    Refusal("Focus:clickthrough", "Focus refused - a ClickThrough view cannot become active");
+                    return false;
+                }
+                UiBackend.Current.Focus(_owner, this);
+                return true;
             }
-            UiBackend.Current.Focus(_owner, this);
-            return true;
         }
 
         public bool ReleaseKeyboard()
         {
-            if (RefuseFailed("ReleaseKeyboard"))
+            if (RefuseWhileConfiguring("ReleaseKeyboard") || RefuseFailed("ReleaseKeyboard"))
                 return false;
-            UiBackend.Current.ReleaseKeyboard(_owner, this);
-            return true;
+            lock (_backendGate)
+            {
+                UiBackend.Current.ReleaseKeyboard(_owner, this);
+                return true;
+            }
         }
 
         public bool Send(string type, object? data = null)
         {
-            if (RefuseFailed("Send"))
+            if (RefuseWhileConfiguring("Send") || RefuseFailed("Send"))
                 return false;
             if (string.IsNullOrEmpty(type) || type.Length > UiRuntime.MaxMessageTypeLength)
             {
@@ -816,127 +858,153 @@ namespace Ck2Net.Api
                 return false;
             }
 
-            bool delivered = false;
-            bool queueFull = false;
-            bool noDocument = false;
-            lock (_gate)
+            lock (_backendGate)
             {
-                if (_state == UiViewState.Shown || _state == UiViewState.Loading)
+                bool delivered = false;
+                bool queueFull = false;
+                bool noDocument = false;
+                lock (_gate)
                 {
-                    delivered = true;
-                }
-                else if (_state == UiViewState.Hidden)
-                {
-                    if (_pendingMessages.Count >= UiRuntime.MaxOutgoingQueue)
-                        queueFull = true;
+                    if (_state == UiViewState.Shown || _state == UiViewState.Loading)
+                    {
+                        delivered = true;
+                    }
+                    else if (_state == UiViewState.Hidden)
+                    {
+                        if (_pendingMessages.Count >= UiRuntime.MaxOutgoingQueue)
+                            queueFull = true;
+                        else
+                            _pendingMessages.Add((type, json));
+                    }
                     else
-                        _pendingMessages.Add((type, json));
+                    {
+                        noDocument = true;
+                    }
                 }
-                else
-                {
-                    noDocument = true;
-                }
-            }
 
-            if (queueFull)
-            {
-                Refusal("Send:queue",
-                    $"Send refused - the hidden view's outgoing message queue " +
-                    $"({UiRuntime.MaxOutgoingQueue}) is full");
-                return false;
+                if (queueFull)
+                {
+                    Refusal("Send:queue",
+                        $"Send refused - the hidden view's outgoing message queue " +
+                        $"({UiRuntime.MaxOutgoingQueue}) is full");
+                    return false;
+                }
+                if (noDocument)
+                {
+                    Refusal("Send:nodoc", "Send refused - the view has no live document");
+                    return false;
+                }
+                if (delivered)
+                    UiBackend.Current.Send(_owner, this, type, json);
+                return true;
             }
-            if (noDocument)
-            {
-                Refusal("Send:nodoc", "Send refused - the view has no live document");
-                return false;
-            }
-            if (delivered)
-                UiBackend.Current.Send(_owner, this, type, json);
-            return true;
         }
 
         public bool SetAudioEnabled(bool enabled)
         {
-            if (RefuseFailed("SetAudioEnabled"))
+            if (RefuseWhileConfiguring("SetAudioEnabled") || RefuseFailed("SetAudioEnabled"))
                 return false;
-            lock (_gate)
-                _audioEnabled = enabled;
-            UiBackend.Current.SetAudioEnabled(_owner, this, enabled);
-            return true;
+            lock (_backendGate)
+            {
+                lock (_gate)
+                    _audioEnabled = enabled;
+                UiBackend.Current.SetAudioEnabled(_owner, this, enabled);
+                return true;
+            }
         }
 
         public bool OpenDevTools()
         {
-            if (RefuseFailed("OpenDevTools"))
+            if (RefuseWhileConfiguring("OpenDevTools") || RefuseFailed("OpenDevTools"))
                 return false;
-            if (!UiBackend.Current.DevToolsEnabled)
+            lock (_backendGate)
             {
-                Refusal("OpenDevTools:flag",
-                    "OpenDevTools refused - the host developer flag is disabled");
-                return false;
+                if (!UiBackend.Current.DevToolsEnabled)
+                {
+                    Refusal("OpenDevTools:flag",
+                        "OpenDevTools refused - the host developer flag is disabled");
+                    return false;
+                }
+                bool live;
+                lock (_gate)
+                {
+                    live = _state == UiViewState.Loading || _state == UiViewState.Shown ||
+                           _state == UiViewState.Hidden;
+                }
+                if (!live)
+                {
+                    Refusal("OpenDevTools:state",
+                        "OpenDevTools refused - the view has no live document");
+                    return false;
+                }
+                UiBackend.Current.OpenDevTools(_owner, this);
+                return true;
             }
-            bool live;
-            lock (_gate)
-            {
-                live = _state == UiViewState.Loading || _state == UiViewState.Shown ||
-                       _state == UiViewState.Hidden;
-            }
-            if (!live)
-            {
-                Refusal("OpenDevTools:state",
-                    "OpenDevTools refused - the view has no live document");
-                return false;
-            }
-            UiBackend.Current.OpenDevTools(_owner, this);
-            return true;
         }
 
         public bool SetAnchors(UiHorizontalAnchor horizontal, UiVerticalAnchor vertical)
         {
-            if (RefuseFailed("SetAnchors"))
+            if (RefuseWhileConfiguring("SetAnchors") || RefuseFailed("SetAnchors"))
                 return false;
             UiHorizontalAnchor h = Enum.IsDefined(horizontal) ? horizontal : UiHorizontalAnchor.None;
             UiVerticalAnchor v = Enum.IsDefined(vertical) ? vertical : UiVerticalAnchor.None;
-            lock (_gate)
+            lock (_backendGate)
             {
-                if (h != horizontal)
-                    LogClampLocked("SetAnchors.Horizontal", horizontal, h);
-                if (v != vertical)
-                    LogClampLocked("SetAnchors.Vertical", vertical, v);
-                _horizontalAnchor = h;
-                _verticalAnchor = v;
-                if (HasActiveAnchorsLocked())
+                lock (_gate)
                 {
-                    UiSize client = _owner.ClientArea;
-                    UiRect seed = !_currentRect.IsEmpty ? _currentRect
-                        : !_requestedRect.IsEmpty ? _requestedRect
-                        : DefaultRectLocked(client);
-                    seed = ClampSizeToBoundsLocked(seed);
-                    if (!seed.IsEmpty)
+                    if (h != horizontal)
+                        LogClampLocked("SetAnchors.Horizontal", horizontal, h);
+                    if (v != vertical)
+                        LogClampLocked("SetAnchors.Vertical", vertical, v);
+                    _horizontalAnchor = h;
+                    _verticalAnchor = v;
+                    if (HasActiveAnchorsLocked())
                     {
-                        _hasAnchorSeed = true;
-                        _anchorSeedRect = seed;
-                        _anchorMarginsReady = false;
-                        if (!client.IsEmpty)
-                            CaptureMarginsLocked(seed, client);
+                        UiSize client = _owner.ClientArea;
+                        UiRect seed = !_currentRect.IsEmpty ? _currentRect
+                            : !_requestedRect.IsEmpty ? _requestedRect
+                            : DefaultRectLocked(client);
+                        seed = ClampSizeToBoundsLocked(seed);
+                        if (!seed.IsEmpty)
+                        {
+                            _hasAnchorSeed = true;
+                            _anchorSeedRect = seed;
+                            _hasGeometrySeed = true;
+                            _requestedRect = seed;
+                            _anchorMarginsReady = false;
+                            _pendingRuntimeAnchorCapture = false;
+                            if (!client.IsEmpty)
+                                CaptureMarginsLocked(seed, client);
+                        }
+                        else
+                        {
+                            _hasAnchorSeed = false;
+                            _anchorMarginsReady = false;
+                            _pendingRuntimeAnchorCapture = true;
+                        }
                     }
                     else
                     {
                         _hasAnchorSeed = false;
                         _anchorMarginsReady = false;
+                        _pendingRuntimeAnchorCapture = false;
                     }
                 }
-                else
-                {
-                    _hasAnchorSeed = false;
-                    _anchorMarginsReady = false;
-                }
+                UiBackend.Current.SetAnchors(_owner, this, h, v);
+                return true;
             }
-            UiBackend.Current.SetAnchors(_owner, this, h, v);
-            return true;
         }
 
         internal long CreateSeq => _createSeq;
+
+        internal long DocumentGeneration
+        {
+            get
+            {
+                lock (_gate)
+                    return _documentGeneration;
+            }
+        }
 
         internal string CurrentDocumentSource
         {
@@ -964,6 +1032,7 @@ namespace Ck2Net.Api
                     _currentRect = UiRect.Empty;
                     _hasAnchorSeed = false;
                     _anchorMarginsReady = false;
+                    _pendingRuntimeAnchorCapture = false;
                     return;
                 }
 
@@ -973,8 +1042,11 @@ namespace Ck2Net.Api
                 UiRect seed;
                 if (_hasExplicitRect)
                 {
-                    _requestedRect = ClampSizeToBoundsLocked(_requestedRect);
-                    seed = _requestedRect;
+                    UiRect clamped = ClampSizeToBoundsLocked(_requestedRect);
+                    if (clamped != _requestedRect)
+                        LogClampLocked("Rect", FormatRect(_requestedRect), FormatRect(clamped));
+                    _requestedRect = clamped;
+                    seed = clamped;
                 }
                 else
                 {
@@ -987,55 +1059,81 @@ namespace Ck2Net.Api
                     _hasAnchorSeed = true;
                     _anchorSeedRect = _requestedRect;
                     _anchorMarginsReady = false;
+                    _pendingRuntimeAnchorCapture = false;
                     if (!client.IsEmpty)
                         CaptureMarginsLocked(_anchorSeedRect, client);
                 }
             }
         }
 
-        internal UiRect? ApplyClientArea(UiSize client)
+        internal void ApplyClientArea(UiSize client)
         {
-            lock (_gate)
+            lock (_backendGate)
             {
-                if (_state == UiViewState.RegistrationFailed || client.IsEmpty)
-                    return null;
-                UiRect before = _currentRect;
-                UiRect after;
-                if (HasActiveAnchorsLocked() && _hasAnchorSeed)
+                UiRect? changed = null;
+                lock (_gate)
                 {
-                    if (!_anchorMarginsReady)
-                        CaptureMarginsLocked(_anchorSeedRect, client);
-                    after = ComputeAnchoredLocked(client);
-                    _requestedRect = after;
-                    _currentRect = after;
+                    if (_state == UiViewState.RegistrationFailed || client.IsEmpty)
+                        return;
+                    UiRect before = _currentRect;
+                    if (HasActiveAnchorsLocked() && !_hasAnchorSeed && _pendingRuntimeAnchorCapture)
+                    {
+                        UiRect defaultSeed = ClampSizeToBoundsLocked(DefaultRectLocked(client));
+                        if (!defaultSeed.IsEmpty)
+                        {
+                            _hasAnchorSeed = true;
+                            _anchorSeedRect = defaultSeed;
+                            _hasGeometrySeed = true;
+                            _requestedRect = defaultSeed;
+                            _anchorMarginsReady = false;
+                            _pendingRuntimeAnchorCapture = false;
+                        }
+                    }
+                    UiRect after;
+                    if (HasActiveAnchorsLocked() && _hasAnchorSeed)
+                    {
+                        if (!_anchorMarginsReady)
+                            CaptureMarginsLocked(_anchorSeedRect, client);
+                        after = ComputeAnchoredLocked(client);
+                        _requestedRect = after;
+                        _currentRect = after;
+                        _hasGeometrySeed = true;
+                    }
+                    else
+                    {
+                        UiRect baseRect = _hasExplicitRect || _hasGeometrySeed
+                            ? _requestedRect
+                            : DefaultRectLocked(client);
+                        after = ClampToClientAndBoundsLocked(baseRect, client);
+                        _requestedRect = after;
+                        _currentRect = after;
+                    }
+                    if (after != before)
+                        changed = after;
                 }
-                else
-                {
-                    UiRect baseRect = _hasExplicitRect || _hasGeometrySeed
-                        ? _requestedRect
-                        : DefaultRectLocked(client);
-                    after = ClampToClientAndBoundsLocked(baseRect, client);
-                    _requestedRect = after;
-                    _currentRect = after;
-                }
-                return after == before ? null : after;
+                if (changed.HasValue)
+                    UiBackend.Current.SetRect(_owner, this, changed.Value);
             }
         }
 
-        internal void NotifyShown()
+        internal void NotifyShown(long document = 0)
         {
             lock (_gate)
             {
+                if (document != 0 && document != _documentGeneration)
+                    return;
                 if (_state == UiViewState.Loading)
                     _state = UiViewState.Shown;
             }
         }
 
-        internal void NotifyReady()
+        internal void NotifyReady(long document = 0)
         {
             Action<UiView>? handler;
             lock (_gate)
             {
+                if (document != 0 && document != _documentGeneration)
+                    return;
                 if (_state != UiViewState.Loading && _state != UiViewState.Shown &&
                     _state != UiViewState.Hidden)
                     return;
@@ -1057,11 +1155,18 @@ namespace Ck2Net.Api
             }
         }
 
-        internal void NotifyMessage(string type, string json)
+        internal void NotifyMessage(string type, string json, long document = 0)
         {
             Action<UiView, UiMessage>? handler;
             lock (_gate)
+            {
+                if (document != 0 && document != _documentGeneration)
+                    return;
+                if (_state != UiViewState.Loading && _state != UiViewState.Shown &&
+                    _state != UiViewState.Hidden)
+                    return;
                 handler = _message;
+            }
             if (handler is null)
                 return;
             var message = new UiMessage(type, json);
@@ -1075,74 +1180,102 @@ namespace Ck2Net.Api
             }
         }
 
-        internal void NotifyClosed(UiCloseReason reason)
+        internal void NotifyClosed(UiCloseReason reason, long document = 0)
         {
             if (reason == UiCloseReason.Failed)
             {
-                NotifyFailed("the web UI view failed");
+                NotifyFailed("the web UI view failed", document);
                 return;
             }
-            Action<UiView, UiCloseReason>? handler;
+            Action<UiView, UiCloseReason>? handler = null;
+            bool deliver = false;
+            lock (_gate)
+            {
+                if (_state == UiViewState.RegistrationFailed)
+                    return;
+                bool staleToken = document != 0 && document != _documentGeneration;
+                bool staleNoToken = document == 0 && _pendingCloseNotifications > 0 &&
+                    !(_state == UiViewState.Closed && _closeEventPending);
+                if (staleToken || staleNoToken)
+                {
+                    if (_pendingCloseNotifications == 0)
+                        return;
+                    _pendingCloseNotifications--;
+                    handler = _closed;
+                    deliver = true;
+                }
+                else
+                {
+                    if (_state == UiViewState.RuntimeFailed)
+                        return;
+                    if (_state == UiViewState.Closed && !_closeEventPending)
+                        return;
+                    if (_state != UiViewState.Closed)
+                    {
+                        _state = UiViewState.Closed;
+                        _isReady = false;
+                        _readyFired = false;
+                    }
+                    _closeEventPending = false;
+                    if (_pendingCloseNotifications > 0)
+                        _pendingCloseNotifications--;
+                    _pendingMessages.Clear();
+                    handler = _closed;
+                    deliver = true;
+                }
+            }
+            if (deliver)
+                DeliverClosed(handler, reason);
+        }
+
+        internal void NotifyFailed(string error, long document = 0)
+        {
+            Action<UiView, UiCloseReason>? handler = null;
+            bool deliver = false;
             lock (_gate)
             {
                 if (_state == UiViewState.RegistrationFailed || _state == UiViewState.RuntimeFailed)
                     return;
-                if (_state == UiViewState.Closed && !_closeEventPending)
-                    return;
-                if (_state != UiViewState.Closed)
+                bool staleToken = document != 0 && document != _documentGeneration;
+                bool staleNoToken = document == 0 && _pendingCloseNotifications > 0 &&
+                    (_state == UiViewState.Loading || _state == UiViewState.Shown ||
+                     _state == UiViewState.Hidden || _state == UiViewState.Registered);
+                if (staleToken || staleNoToken)
                 {
-                    _state = UiViewState.Closed;
+                    if (_pendingCloseNotifications == 0)
+                        return;
+                    _pendingCloseNotifications--;
+                    handler = _closed;
+                    deliver = true;
+                }
+                else
+                {
+                    _state = UiViewState.RuntimeFailed;
+                    _lastError = string.IsNullOrEmpty(error) ? "the web UI view failed" : error;
                     _isReady = false;
                     _readyFired = false;
+                    _closeEventPending = false;
+                    _pendingMessages.Clear();
+                    handler = _closed;
+                    deliver = true;
                 }
-                _closeEventPending = false;
-                _pendingMessages.Clear();
-                handler = _closed;
             }
-            if (handler is null)
-                return;
-            try
-            {
-                handler(this, reason);
-            }
-            catch (Exception exception)
-            {
-                LogCallbackFailure("Closed", exception);
-            }
+            if (deliver)
+                DeliverClosed(handler, UiCloseReason.Failed);
         }
 
-        internal void NotifyFailed(string error)
-        {
-            Action<UiView, UiCloseReason>? handler;
-            lock (_gate)
-            {
-                if (_state == UiViewState.RegistrationFailed || _state == UiViewState.RuntimeFailed)
-                    return;
-                _state = UiViewState.RuntimeFailed;
-                _lastError = string.IsNullOrEmpty(error) ? "the web UI view failed" : error;
-                _isReady = false;
-                _readyFired = false;
-                _closeEventPending = false;
-                _pendingMessages.Clear();
-                handler = _closed;
-            }
-            if (handler is null)
-                return;
-            try
-            {
-                handler(this, UiCloseReason.Failed);
-            }
-            catch (Exception exception)
-            {
-                LogCallbackFailure("Closed", exception);
-            }
-        }
-
-        internal void NotifyKeyboardChanged(bool captured)
+        internal void NotifyKeyboardChanged(bool captured, long document = 0)
         {
             Action<UiView, bool>? handler;
             lock (_gate)
+            {
+                if (document != 0 && document != _documentGeneration)
+                    return;
+                if (_state != UiViewState.Loading && _state != UiViewState.Shown &&
+                    _state != UiViewState.Hidden)
+                    return;
                 handler = _keyboardChanged;
+            }
             if (handler is null)
                 return;
             try
@@ -1155,14 +1288,45 @@ namespace Ck2Net.Api
             }
         }
 
-        internal void NotifyRectChanged(UiRect rect)
+        internal void NotifyGeometryChanged(UiRect rect, UiGeometrySource source)
         {
             lock (_gate)
             {
                 if (_state == UiViewState.RegistrationFailed)
                     return;
-                _currentRect = rect;
-                _requestedRect = rect;
+                UiRect clamped = ClampToClientAndBoundsLocked(rect, _owner.ClientArea);
+                if (clamped.IsEmpty)
+                    return;
+                _currentRect = clamped;
+                _requestedRect = clamped;
+                _hasGeometrySeed = true;
+                if (source == UiGeometrySource.Player || source == UiGeometrySource.Explicit)
+                {
+                    if (HasActiveAnchorsLocked())
+                    {
+                        _hasAnchorSeed = true;
+                        _anchorSeedRect = clamped;
+                        _anchorMarginsReady = false;
+                        _pendingRuntimeAnchorCapture = false;
+                        UiSize client = _owner.ClientArea;
+                        if (!client.IsEmpty)
+                            CaptureMarginsLocked(_anchorSeedRect, client);
+                    }
+                }
+            }
+        }
+
+        private void DeliverClosed(Action<UiView, UiCloseReason>? handler, UiCloseReason reason)
+        {
+            if (handler is null)
+                return;
+            try
+            {
+                handler(this, reason);
+            }
+            catch (Exception exception)
+            {
+                LogCallbackFailure("Closed", exception);
             }
         }
 
@@ -1347,6 +1511,15 @@ namespace Ck2Net.Api
             return true;
         }
 
+        private bool RefuseWhileConfiguring(string method)
+        {
+            if (!_configuring)
+                return false;
+            Refusal(method + ":configuring",
+                $"{method} refused - use the view properties inside Configure");
+            return true;
+        }
+
         private void Refusal(string key, string detail)
         {
             if (FirstLog("refuse:" + key))
@@ -1385,6 +1558,9 @@ namespace Ck2Net.Api
         }
 
         private string Prefix => $"ck2net: mod '{_owner.ModId}': view '{Id}': ";
+
+        private static string FormatRect(UiRect rect) =>
+            "(" + rect.X + ", " + rect.Y + ", " + rect.Width + ", " + rect.Height + ")";
 
         private static int ClampInt(int value, int min, int max) =>
             value < min ? min : value > max ? max : value;

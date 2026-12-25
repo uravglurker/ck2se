@@ -143,7 +143,7 @@ namespace Ck2Net.Api
             if (path.StartsWith("/", StringComparison.Ordinal) ||
                 path.StartsWith("\\", StringComparison.Ordinal))
                 return false;
-            if (path.IndexOfAny(new[] { '\\', ':', '?', '#', '\0', '\r', '\n' }) >= 0)
+            if (ContainsBadPathChar(path))
                 return false;
             string decoded;
             try
@@ -154,19 +154,26 @@ namespace Ck2Net.Api
             {
                 return false;
             }
-            if (decoded.Length == 0 || decoded.IndexOfAny(new[] { '\\', '\0', '\r', '\n' }) >= 0)
+            if (decoded.Length == 0 || ContainsBadPathChar(decoded))
                 return false;
             return SegmentsSafe(path) && SegmentsSafe(decoded);
         }
 
+        private static bool ContainsBadPathChar(string path) =>
+            path.IndexOfAny(new[] { '\\', ':', '?', '#', '\0', '\r', '\n' }) >= 0;
+
         private static bool SegmentsSafe(string path)
         {
+            bool any = false;
             foreach (string segment in path.Split('/'))
             {
-                if (segment.Length == 0 || segment == "." || segment == "..")
+                if (segment.Length == 0 || segment == "..")
                     return false;
+                if (segment == ".")
+                    continue;
+                any = true;
             }
-            return true;
+            return any;
         }
 
         internal static bool IsValidRemoteOrigin(string? origin)

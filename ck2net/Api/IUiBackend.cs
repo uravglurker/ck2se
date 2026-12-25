@@ -1,7 +1,18 @@
 namespace Ck2Net.Api
 {
+    /// <summary>Who produced a backend-resolved geometry update: explicit/player geometry re-derives
+    /// anchor margins, while automatic clamp and bounceoff results must not accumulate margins.</summary>
+    internal enum UiGeometrySource
+    {
+        Player,
+        Explicit,
+        Bounceoff,
+        Clamp,
+    }
+
     /// <summary>The host/native seam behind the managed web UI model. The host sets this up later;
-    /// the default backend is unavailable and accepts nothing.</summary>
+    /// the default backend is unavailable and accepts nothing. Commands are serialized per view by
+    /// the managed model; the host raises notifications on the game thread.</summary>
     internal interface IUiBackend
     {
         UiAvailability Availability { get; }

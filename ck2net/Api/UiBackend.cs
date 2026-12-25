@@ -70,6 +70,16 @@ namespace Ck2Net.Api
             Volatile.Write(ref _current, backend);
             _lastAvailability = backend.Availability;
             _lastClientArea = UiSize.Empty;
+            UiApi[] apis = UiRuntime.Snapshot();
+            foreach (UiApi api in apis)
+                api.NotifyBackendAttached();
+            if (!backend.ClientArea.IsEmpty)
+                NotifyClientAreaChanged();
+            if (backend.Availability == UiAvailability.Available)
+            {
+                foreach (UiApi api in apis)
+                    api.AutoShowVisibleOnStart();
+            }
         }
 
         internal static void Reset()
@@ -108,26 +118,31 @@ namespace Ck2Net.Api
                 api.ApplyClientAreaChange(now);
         }
 
-        internal static void NotifyViewShown(string modId, string viewId) =>
-            Find(modId, viewId)?.NotifyShown();
+        internal static void NotifyViewShown(string modId, string viewId, long document = 0) =>
+            Find(modId, viewId)?.NotifyShown(document);
 
-        internal static void NotifyViewReady(string modId, string viewId) =>
-            Find(modId, viewId)?.NotifyReady();
+        internal static void NotifyViewReady(string modId, string viewId, long document = 0) =>
+            Find(modId, viewId)?.NotifyReady(document);
 
-        internal static void NotifyViewMessage(string modId, string viewId, string type, string json) =>
-            Find(modId, viewId)?.NotifyMessage(type, json);
+        internal static void NotifyViewMessage(string modId, string viewId, string type, string json,
+            long document = 0) =>
+            Find(modId, viewId)?.NotifyMessage(type, json, document);
 
-        internal static void NotifyViewClosed(string modId, string viewId, UiCloseReason reason) =>
-            Find(modId, viewId)?.NotifyClosed(reason);
+        internal static void NotifyViewClosed(string modId, string viewId, UiCloseReason reason,
+            long document = 0) =>
+            Find(modId, viewId)?.NotifyClosed(reason, document);
 
-        internal static void NotifyViewFailed(string modId, string viewId, string error) =>
-            Find(modId, viewId)?.NotifyFailed(error);
+        internal static void NotifyViewFailed(string modId, string viewId, string error,
+            long document = 0) =>
+            Find(modId, viewId)?.NotifyFailed(error, document);
 
-        internal static void NotifyViewKeyboardChanged(string modId, string viewId, bool captured) =>
-            Find(modId, viewId)?.NotifyKeyboardChanged(captured);
+        internal static void NotifyViewKeyboardChanged(string modId, string viewId, bool captured,
+            long document = 0) =>
+            Find(modId, viewId)?.NotifyKeyboardChanged(captured, document);
 
-        internal static void NotifyViewRectChanged(string modId, string viewId, UiRect rect) =>
-            Find(modId, viewId)?.NotifyRectChanged(rect);
+        internal static void NotifyViewGeometryChanged(string modId, string viewId, UiRect rect,
+            UiGeometrySource source) =>
+            Find(modId, viewId)?.NotifyGeometryChanged(rect, source);
 
         private static UiView? Find(string modId, string viewId)
         {

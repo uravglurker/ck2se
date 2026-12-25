@@ -4,6 +4,8 @@ using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
 using Ck2Net.Api;
 
 namespace Ck2Net.Surface;
@@ -22,6 +24,8 @@ internal static unsafe class UiRuntimeSelfTest
         public UiSize ClientArea { get; set; } = new UiSize(1920, 1080);
         public GamePhase Phase { get; set; } = GamePhase.InGame;
         public bool DevToolsEnabled { get; set; }
+        public ManualResetEventSlim? ShowEntered { get; set; }
+        public ManualResetEventSlim? BlockShow { get; set; }
 
         public readonly List<string> Calls = new();
         public readonly List<(string ModId, string ViewId, string Type, string Json)> Sent = new();
@@ -31,7 +35,15 @@ internal static unsafe class UiRuntimeSelfTest
 
         public void RegisterView(UiApi api, UiView view) => Calls.Add($"register:{api.ModId}:{view.Id}");
 
-        public void Show(UiApi api, UiView view) => Calls.Add($"show:{api.ModId}:{view.Id}");
+        public void Show(UiApi api, UiView view)
+        {
+            Calls.Add($"show:{api.ModId}:{view.Id}");
+            if (BlockShow is not null)
+            {
+                ShowEntered?.Set();
+                BlockShow.Wait(5000);
+            }
+        }
 
         public void Hide(UiApi api, UiView view) => Calls.Add($"hide:{api.ModId}:{view.Id}");
 
@@ -86,6 +98,11 @@ internal static unsafe class UiRuntimeSelfTest
         }
     }
 
+    private sealed class ThrowingPayload
+    {
+        public string Bad => throw new InvalidOperationException("serializer exploded");
+    }
+
     internal static int Run()
     {
         Console.WriteLine("\n[ui: runtime model]");
@@ -127,6 +144,10 @@ internal static unsafe class UiRuntimeSelfTest
             CheckAudioAndRuntimeMisc();
             CheckAnchorsRelayout();
             CheckAnchorUpdatesAndStates();
+            CheckGeometrySeedAndBackendSources();
+            CheckCloseShowGenerationRace();
+            CheckConfigureTimeRuntimeRefusal();
+            CheckLateAttachAndExtras();
             CheckPublicSurfaceShape();
         }
         finally
@@ -849,9 +870,14 @@ internal static unsafe class UiRuntimeSelfTest
         Check(view.Resize(500, 400) && view.CurrentRect == new UiRect(0, 0, 500, 400),
             "Resize to valid bounds keeps the origin");
 
-        UiBackend.NotifyViewRectChanged("geo", "panel", new UiRect(11, 12, 13, 14));
-        Check(view.CurrentRect == new UiRect(11, 12, 13, 14),
+        UiBackend.NotifyViewGeometryChanged("geo", "panel", new UiRect(11, 12, 50, 60),
+            UiGeometrySource.Bounceoff);
+        Check(view.CurrentRect == new UiRect(11, 12, 50, 60),
             "a backend-resolved rect updates CurrentRect");
+        UiBackend.NotifyViewGeometryChanged("geo", "panel", new UiRect(10, 20, 13, 14),
+            UiGeometrySource.Clamp);
+        Check(view.CurrentRect == new UiRect(10, 20, 32, 32),
+            "backend-resolved geometry is clamped to the 32-pixel minimum bounds");
 
         NewBackend(UiSize.Empty);
         UiView emptyClient = null!;
@@ -1188,6 +1214,359 @@ internal static unsafe class UiRuntimeSelfTest
               typeof(UiMessage).GetProperty("Type")?.PropertyType == typeof(string) &&
               typeof(UiMessage).GetProperty("Json")?.PropertyType == typeof(string),
             "UiAudio and UiMessage expose the declared members");
+    }
+
+    private static void CheckGeometrySeedAndBackendSources()
+    {
+        FakeBackend fake = NewBackend(new UiSize(1920, 1080));
+        UiApi api = null!;
+        UiView plain = null!;
+        InConfigure("seed", a =>
+        {
+            api = a;
+            plain = a.View("plain", v => { });
+        });
+        Check(plain.CurrentRect == new UiRect(800, 420, 320, 240),
+            "default view starts centered before backend geometry");
+        UiBackend.NotifyViewGeometryChanged("seed", "plain",
+            new UiRect(1800, 1000, 200, 100), UiGeometrySource.Bounceoff);
+        Check(plain.CurrentRect == new UiRect(1720, 980, 200, 100),
+            "backend geometry is clamped to the client area and recorded as a seed");
+        Check(plain.Show() && plain.State == UiViewState.Loading, "default seeded view shows");
+        UiBackend.NotifyViewShown("seed", "plain");
+        Check(plain.Hide() && plain.State == UiViewState.Hidden, "default seeded view hides");
+        Check(plain.Show() && plain.State == UiViewState.Shown &&
+              plain.CurrentRect == new UiRect(1720, 980, 200, 100),
+            "Hide/Show keeps a backend-resolved rect on a view with no explicit Rect");
+        fake.ClientArea = new UiSize(1280, 720);
+        UiBackend.NotifyClientAreaChanged();
+        Check(plain.CurrentRect == new UiRect(1080, 620, 200, 100),
+            "ClientAreaChanged retains and clamps backend-resolved geometry");
+
+        NewBackend(new UiSize(1920, 1080));
+        UiView playerAnchored = null!;
+        UiView bounceAnchored = null!;
+        InConfigure("sources", a =>
+        {
+            playerAnchored = a.View("player", v =>
+            {
+                v.Rect = new UiRect(1500, 900, 300, 150);
+                v.HorizontalAnchor = UiHorizontalAnchor.Right;
+                v.VerticalAnchor = UiVerticalAnchor.Bottom;
+            });
+            bounceAnchored = a.View("bounce", v =>
+            {
+                v.Rect = new UiRect(1500, 900, 300, 150);
+                v.HorizontalAnchor = UiHorizontalAnchor.Right;
+                v.VerticalAnchor = UiVerticalAnchor.Bottom;
+            });
+        });
+        UiBackend.NotifyViewGeometryChanged("sources", "player",
+            new UiRect(1000, 500, 200, 100), UiGeometrySource.Player);
+        Check(playerAnchored.CurrentRect == new UiRect(1000, 500, 200, 100),
+            "player geometry updates CurrentRect");
+        UiBackend.NotifyViewGeometryChanged("sources", "bounce",
+            new UiRect(1200, 800, 300, 150), UiGeometrySource.Bounceoff);
+        Check(bounceAnchored.CurrentRect == new UiRect(1200, 800, 300, 150),
+            "bounceoff geometry updates CurrentRect");
+        fake = (FakeBackend)UiBackend.Current;
+        fake.ClientArea = new UiSize(1280, 720);
+        UiBackend.NotifyClientAreaChanged();
+        Check(playerAnchored.CurrentRect == new UiRect(360, 140, 200, 100),
+            "player geometry re-derives Right/Bottom anchor margins");
+        Check(bounceAnchored.CurrentRect == new UiRect(860, 540, 300, 150),
+            "a bounceoff push does not accumulate into anchor margins");
+
+        NewBackend(new UiSize(1920, 1080));
+        UiView runtime = null!;
+        InConfigure("runtimeanchors", a => runtime = a.View("panel", v => { }));
+        Check(runtime.CurrentRect == new UiRect(800, 420, 320, 240),
+            "default view starts at the centered default rect");
+        Check(runtime.SetAnchors(UiHorizontalAnchor.Left, UiVerticalAnchor.Top),
+            "SetAnchors accepts the default view");
+        Check(runtime.SetAnchors(UiHorizontalAnchor.None, UiVerticalAnchor.None),
+            "SetAnchors(None, None) disables anchors");
+        fake = (FakeBackend)UiBackend.Current;
+        fake.ClientArea = new UiSize(1280, 720);
+        UiBackend.NotifyClientAreaChanged();
+        Check(runtime.CurrentRect == new UiRect(800, 420, 320, 240),
+            "a default view with anchors enabled then disabled keeps its current rect on resize");
+
+        fake = NewBackend(UiSize.Empty);
+        UiView emptyDefault = null!;
+        InConfigure("emptyanchors", a => emptyDefault = a.View("panel", v => { }));
+        Check(emptyDefault.CurrentRect.IsEmpty, "default view has an empty rect before a client area is known");
+        Check(emptyDefault.SetAnchors(UiHorizontalAnchor.Left, UiVerticalAnchor.Top),
+            "SetAnchors accepts a default view while the client area is empty");
+        fake.ClientArea = new UiSize(1920, 1080);
+        UiBackend.NotifyClientAreaChanged();
+        Check(emptyDefault.CurrentRect == new UiRect(800, 420, 320, 240),
+            "first known client area seeds and materialises the anchored default view");
+        fake.ClientArea = new UiSize(1280, 720);
+        UiBackend.NotifyClientAreaChanged();
+        Check(emptyDefault.CurrentRect == new UiRect(800, 420, 320, 240),
+            "the seeded runtime anchors keep their captured margins after the first layout");
+
+        fake = NewBackend(new UiSize(1920, 1080));
+        UiView clampedRect = null!;
+        LogLines.Clear();
+        InConfigure("rectclamp", a =>
+        {
+            clampedRect = a.View("panel", v => v.Rect = new UiRect(10, 10, 5, 5));
+        });
+        Check(clampedRect.Rect == new UiRect(10, 10, 32, 32) &&
+              clampedRect.CurrentRect == new UiRect(10, 10, 32, 32),
+            "configured Rect size clamps to the minimum bounds");
+        Check(LogContains("Rect value (10, 10, 5, 5) clamped to (10, 10, 32, 32)"),
+            "configured Rect size clamping logs one line");
+    }
+
+    private static void CheckCloseShowGenerationRace()
+    {
+        NewBackend(new UiSize(1920, 1080));
+        UiView view = null!;
+        int closedCount = 0;
+        UiCloseReason? lastClosed = null;
+        int readyCount = 0;
+        InConfigure("race", a =>
+        {
+            view = a.View("panel", v =>
+            {
+                v.Ready = _ => readyCount++;
+                v.Closed = (_, reason) =>
+                {
+                    closedCount++;
+                    lastClosed = reason;
+                };
+            });
+        });
+        Check(view.Show() && view.State == UiViewState.Loading, "race view loads from Registered");
+        UiBackend.NotifyViewShown("race", "panel");
+        UiBackend.NotifyViewReady("race", "panel");
+        long oldGeneration = view.DocumentGeneration;
+        Check(view.IsReady && readyCount == 1, "old document is shown and ready");
+        Check(view.Close() && view.State == UiViewState.Closed, "Close closes the old document");
+        Check(view.Show() && view.State == UiViewState.Loading, "Show immediately opens a new document");
+        Check(view.DocumentGeneration != oldGeneration && !view.IsReady,
+            "the new document has a fresh generation and is not ready yet");
+        UiBackend.NotifyViewClosed("race", "panel", UiCloseReason.ModRequest);
+        Check(view.State == UiViewState.Loading && !view.IsReady,
+            "a stale ModRequest close does not clobber the new Loading document");
+        Check(closedCount == 1 && lastClosed == UiCloseReason.ModRequest,
+            "the stale close still delivers Closed(ModRequest) for the closed document");
+        UiBackend.NotifyViewShown("race", "panel");
+        Check(view.State == UiViewState.Shown,
+            "the new document becomes Shown after the stale close notification");
+        UiBackend.NotifyViewReady("race", "panel");
+        Check(view.IsReady && readyCount == 2, "the new document fires Ready after the stale close");
+
+        NewBackend(new UiSize(1920, 1080));
+        UiView late = null!;
+        int lateClosed = 0;
+        UiCloseReason? lateReason = null;
+        InConfigure("race2", a =>
+        {
+            late = a.View("panel", v => v.Closed = (_, reason) =>
+            {
+                lateClosed++;
+                lateReason = reason;
+            });
+        });
+        late.Show();
+        UiBackend.NotifyViewShown("race2", "panel");
+        long oldFailureGeneration = late.DocumentGeneration;
+        late.Close();
+        late.Show();
+        Check(late.State == UiViewState.Loading, "late-failure view is Loading after Close then Show");
+        UiBackend.NotifyViewFailed("race2", "panel", "old document crashed");
+        Check(late.State == UiViewState.Loading && late.LastError is null,
+            "a late failure from the closed document does not clobber the new Loading document");
+        Check(lateClosed == 1 && lateReason == UiCloseReason.Failed,
+            "the stale failure delivers Closed(Failed) for the old document");
+        UiBackend.NotifyViewShown("race2", "panel");
+        Check(late.State == UiViewState.Shown,
+            "the new document still reaches Shown after the late failure");
+        int closedBeforeToken = lateClosed;
+        UiBackend.NotifyViewFailed("race2", "panel", "very late failure", oldFailureGeneration);
+        Check(late.State == UiViewState.Shown && late.LastError is null &&
+              lateClosed == closedBeforeToken,
+            "a stale generation-tagged failure is ignored once the close event was consumed");
+        UiBackend.NotifyViewClosed("race2", "panel", UiCloseReason.Failed);
+        Check(late.State == UiViewState.RuntimeFailed && late.LastError is not null &&
+              lateClosed == closedBeforeToken + 1 && lateReason == UiCloseReason.Failed,
+            "NotifyViewClosed(Failed) falls back to RuntimeFailed and Closed(Failed)");
+    }
+
+    private static void CheckConfigureTimeRuntimeRefusal()
+    {
+        FakeBackend fake = NewBackend(new UiSize(1920, 1080));
+        UiView view = null!;
+        InConfigure("configuretime", a =>
+        {
+            view = a.View("panel", v =>
+            {
+                v.Rect = new UiRect(10, 20, 300, 200);
+                Check(!v.Show(), "Show is refused during the Configure callback");
+                Check(!v.Hide() && !v.Close() && !v.Reload(), "Hide/Close/Reload are refused during Configure");
+                Check(!v.Navigate("panel.html"), "Navigate is refused during Configure");
+                Check(!v.SetRect(new UiRect(1, 1, 100, 100)), "SetRect is refused during Configure");
+                Check(!v.MoveTo(5, 5) && !v.Resize(100, 100), "MoveTo/Resize are refused during Configure");
+                Check(!v.SetAnchors(UiHorizontalAnchor.Left, UiVerticalAnchor.Top),
+                    "SetAnchors is refused during Configure");
+                Check(!v.Send("hello"), "Send is refused during Configure");
+                Check(!v.Focus() && !v.ReleaseKeyboard(), "Focus/ReleaseKeyboard are refused during Configure");
+                Check(!v.SetAudioEnabled(false) && !v.OpenDevTools(),
+                    "SetAudioEnabled/OpenDevTools are refused during Configure");
+            });
+        });
+        Check(view.State == UiViewState.Registered &&
+              view.CurrentRect == new UiRect(10, 20, 300, 200) &&
+              view.Rect == new UiRect(10, 20, 300, 200),
+            "EndConfigure keeps the configured rect after refused configure-time runtime calls");
+        Check(!fake.Calls.Contains("show:configuretime:panel") &&
+              fake.Calls.Contains("register:configuretime:panel"),
+            "refused configure-time runtime calls reach no backend command and registration still completes");
+        Check(LogContains("use the view properties inside Configure"),
+            "configure-time runtime refusals log a line naming the Configure callback");
+    }
+
+    private static void CheckLateAttachAndExtras()
+    {
+        UiBackend.Reset();
+        LogLines.Clear();
+        UiView auto = null!;
+        InConfigure("late", a =>
+        {
+            Check(a.AllowRemoteOrigin("https://cdn.example.com"), "remote origin accepted before Attach");
+            auto = a.View("auto", v =>
+            {
+                v.VisibleOnStart = true;
+                v.Rect = new UiRect(10, 20, 300, 200);
+                v.HorizontalAnchor = UiHorizontalAnchor.Left;
+                v.VerticalAnchor = UiVerticalAnchor.Top;
+                v.AudioEnabled = false;
+            });
+            a.Audio.SetMuted(true);
+            a.Audio.SetVolume(0.5);
+        });
+        Check(auto.State == UiViewState.Registered, "VisibleOnStart stays Registered without a backend");
+        var lateFake = new FakeBackend { Availability = UiAvailability.Available };
+        UiBackend.Attach(lateFake);
+        Check(lateFake.OriginEvents.Any(entry => entry.ModId == "late" &&
+              entry.Origin == "https://cdn.example.com"),
+            "Attach forwards remote origins accepted before attach");
+        Check(lateFake.Calls.Contains("register:late:auto"),
+            "Attach registers views accepted before attach");
+        Check(lateFake.Calls.Contains("setanchors:late:auto:Left,Top"),
+            "Attach forwards configured anchors");
+        Check(lateFake.Calls.Contains("audioenabled:late:auto:false"),
+            "Attach forwards per-view audio state");
+        Check(lateFake.AudioEvents.Any(entry => entry.ModId == "late" && entry.Muted &&
+              Math.Abs(entry.Volume - 0.5) < 1e-9),
+            "Attach forwards per-mod audio state");
+        Check(lateFake.Calls.Contains("show:late:auto") && auto.State == UiViewState.Loading,
+            "Attach with Availability Available auto-shows VisibleOnStart views");
+        Check(auto.CurrentRect == new UiRect(10, 20, 300, 200),
+            "Attach applies the backend client area to already registered views");
+
+        FakeBackend fake = NewBackend(new UiSize(1920, 1080));
+        UiApi api = null!;
+        UiView sourceView = null!;
+        InConfigure("paths", a =>
+        {
+            api = a;
+            sourceView = a.View("dot", v => v.Source = "./sub/page.html");
+            Check(a.View("dot2", v => v.Source = "sub/./page.html").Source == "sub/./page.html",
+                "a relative source with an inner dot segment is accepted");
+            Check(a.View("bad1", v => v.Source = "sub/../page.html").Source == "index.html",
+                "a traversal source with .. is refused");
+            Check(a.View("bad2", v => v.Source = "sub%2F..%2Fpage.html").Source == "index.html",
+                "an encoded slash traversal source is refused");
+            Check(a.View("bad3", v => v.Source = "sub/page%3a.html").Source == "index.html",
+                "a decoded colon in a source path is refused");
+            Check(a.View("bad4", v => v.Source = "sub/page%3f.html").Source == "index.html",
+                "a decoded question mark in a source path is refused");
+            Check(a.View("bad5", v => v.Source = "sub/page%23.html").Source == "index.html",
+                "a decoded hash in a source path is refused");
+        });
+        Check(sourceView.Source == "./sub/page.html", "a leading dot-slash relative source is accepted");
+
+        int messages = 0;
+        UiMessage? lastMessage = null;
+        int keyboardEvents = 0;
+        bool? lastKeyboard = null;
+        UiView guarded = null!;
+        InConfigure("guards", a =>
+        {
+            guarded = a.View("panel", v =>
+            {
+                v.Message = (_, message) =>
+                {
+                    messages++;
+                    lastMessage = message;
+                };
+                v.KeyboardChanged = (_, captured) =>
+                {
+                    keyboardEvents++;
+                    lastKeyboard = captured;
+                };
+            });
+        });
+        guarded.Show();
+        UiBackend.NotifyViewShown("guards", "panel");
+        long oldGuarded = guarded.DocumentGeneration;
+        UiBackend.NotifyViewMessage("guards", "panel", "one", "null");
+        UiBackend.NotifyViewKeyboardChanged("guards", "panel", true);
+        Check(messages == 1 && keyboardEvents == 1 && lastKeyboard == true,
+            "live views receive messages and keyboard events");
+        Check(!guarded.Send("bad", new ThrowingPayload()) &&
+              LogContains("data could not be serialized"),
+            "Send refuses data that fails JSON serialization");
+        guarded.Close();
+        UiBackend.NotifyViewMessage("guards", "panel", "after-close", "null");
+        UiBackend.NotifyViewKeyboardChanged("guards", "panel", false);
+        Check(messages == 1 && keyboardEvents == 1,
+            "late Message and KeyboardChanged notifications after Close are ignored");
+        UiBackend.NotifyViewClosed("guards", "panel", UiCloseReason.ModRequest);
+        guarded.Show();
+        UiBackend.NotifyViewShown("guards", "panel");
+        UiBackend.NotifyViewMessage("guards", "panel", "old", "null", oldGuarded);
+        Check(messages == 1, "a generation-tagged message from an old document is ignored");
+        UiBackend.NotifyViewMessage("guards", "panel", "two", "null");
+        Check(messages == 2 && lastMessage?.Type == "two",
+            "the new document receives its own messages");
+        UiBackend.NotifyViewFailed("guards", "panel", "failed");
+        UiBackend.NotifyViewMessage("guards", "panel", "after-fail", "null");
+        UiBackend.NotifyViewKeyboardChanged("guards", "panel", false);
+        Check(messages == 2 && keyboardEvents == 1,
+            "late Message and KeyboardChanged notifications after RuntimeFailed are ignored");
+
+        UiView orderView = null!;
+        InConfigure("order", a => orderView = a.View("panel", v => { }));
+        orderView.Show();
+        UiBackend.NotifyViewShown("order", "panel");
+        orderView.Hide();
+        fake = (FakeBackend)UiBackend.Current;
+        fake.Sent.Clear();
+        Check(orderView.Send("queued", 1) && fake.Sent.Count == 0,
+            "a hidden view queues a Send");
+        var showEntered = new ManualResetEventSlim(false);
+        var blockShow = new ManualResetEventSlim(false);
+        fake.ShowEntered = showEntered;
+        fake.BlockShow = blockShow;
+        Task<bool> showTask = Task.Run(() => orderView.Show());
+        bool entered = showEntered.Wait(3000);
+        Task<bool> sendTask = Task.Run(() => orderView.Send("after", 2));
+        Thread.Sleep(100);
+        blockShow.Set();
+        bool bothDone = entered && Task.WaitAll(new Task[] { showTask, sendTask }, 5000);
+        FakeBackend finalFake = fake;
+        fake.ShowEntered = null;
+        fake.BlockShow = null;
+        Check(bothDone && showTask.Result && sendTask.Result &&
+              finalFake.Sent.Count == 2 &&
+              finalFake.Sent[0].Type == "queued" && finalFake.Sent[1].Type == "after",
+            "backend calls are serialized per view: a concurrent Send waits for Show's queue flush");
     }
 
     private static FakeBackend NewBackend(UiSize? clientArea = null,

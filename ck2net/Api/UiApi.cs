@@ -230,14 +230,40 @@ namespace Ck2Net.Api
             }
         }
 
+        internal void NotifyBackendAttached()
+        {
+            string[] origins;
+            UiView[] views;
+            lock (_gate)
+            {
+                origins = new string[_remoteOrigins.Count];
+                _remoteOrigins.CopyTo(origins);
+                views = _views.ToArray();
+            }
+            IUiBackend backend = UiBackend.Current;
+            foreach (string origin in origins)
+                backend.AllowRemoteOrigin(this, origin);
+            foreach (UiView view in views)
+            {
+                if (view.State == UiViewState.RegistrationFailed)
+                    continue;
+                backend.RegisterView(this, view);
+                UiRect rect = view.CurrentRect;
+                if (!rect.IsEmpty)
+                    backend.SetRect(this, view, rect);
+                if (view.HorizontalAnchor != UiHorizontalAnchor.None ||
+                    view.VerticalAnchor != UiVerticalAnchor.None)
+                    backend.SetAnchors(this, view, view.HorizontalAnchor, view.VerticalAnchor);
+                if (!view.AudioEnabled)
+                    backend.SetAudioEnabled(this, view, false);
+            }
+            backend.SetAudio(this, Audio.Muted, Audio.Volume);
+        }
+
         internal void ApplyClientAreaChange(UiSize client)
         {
             foreach (UiView view in Views)
-            {
-                UiRect? changed = view.ApplyClientArea(client);
-                if (changed.HasValue)
-                    UiBackend.Current.SetRect(this, view, changed.Value);
-            }
+                view.ApplyClientArea(client);
             RaiseClientAreaChanged(client);
         }
 
