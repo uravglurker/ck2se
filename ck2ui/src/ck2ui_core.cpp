@@ -328,6 +328,15 @@ bool IsAllowedResourceUrl(const std::string& origin, const std::string& uri) {
     return StartsWith(uri, prefix);
 }
 
+PageEventAction PlanPageEvent(bool failed, bool hasWebview, bool navigationDone,
+                              bool closingEvent) {
+    if (failed) {
+        return (closingEvent && hasWebview) ? PageEventAction::Post : PageEventAction::Drop;
+    }
+    if (!hasWebview || !navigationDone) return PageEventAction::Queue;
+    return PageEventAction::Post;
+}
+
 bool IsLoopbackOrigin(const char* origin) {
     if (origin == nullptr) return false;
     constexpr const char* kPrefix = "http://127.0.0.1:";

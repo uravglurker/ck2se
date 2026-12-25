@@ -1083,14 +1083,17 @@ Section 4). It is loaded through normal CK2SE plugin loading, not a game install
   22318) resolves the game device, reports the backbuffer client area and patches the device
   EndScene slot while views are visible; EndScene uploads frames to D3D9 textures and draws the
   visible stack bottom to top with premultiplied alpha. Document creation is lazy on first Show;
-  Close releases the page, Reload/Navigate replace it, and a tiny injected document script marks
-  handshake replaces the earlier DOM-ready marker. Pointer/keyboard routing, active/keyboard
-  ownership, the injected `window.ck2ui` bridge, host/page messages, page events and tooltip
-  suppression are implemented in the plugin; `Ck2UiCallbacks` is callbacks version 2 with
-  `viewRequest` appended for page-initiated Show/Hide. Bounceoff resolution, host drag/resize/toss
-  chrome and cursor mapping, audio output, remote origins, devtools and the dev shim remain
-  follow-up work (remote resource URLs are blocked until remote origins are allowed). The browser worker and its frame slots live for the process lifetime because the plugin API
-  has no unload export; D3D9 device reset handling is defensive but unvalidated live.
+  Close releases the page, Reload/Navigate replace it, and each document gets the injected
+  `window.ck2ui` bridge whose `ready()` call supplies the real Ready handshake (replacing the
+  earlier DOM-ready marker). Pointer/keyboard routing, active/keyboard ownership, the bridge,
+  host/page messages, page events and tooltip suppression are implemented in the plugin;
+  `Ck2UiCallbacks` is callbacks version 2 with `viewRequest` appended for page-initiated Show/Hide
+  (without that callback installed, page show/hide resolve false). Bounceoff resolution, host
+  drag/resize/toss chrome and cursor mapping, audio output, remote origins, devtools, the dev
+  shim and IME composition forwarding remain follow-up work (remote resource URLs are blocked
+  until remote origins are allowed). The browser worker and its frame slots live for the process
+  lifetime because the plugin API has no unload export; D3D9 device reset handling is defensive
+  but unvalidated live.
 
 ### Resource limits
 

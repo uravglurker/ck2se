@@ -55,7 +55,6 @@ ck2se::HookHandle g_mouseMoveHook{};
 ck2se::HookHandle g_tooltipHook{};
 ck2se::HookHandle g_sdlPollEventHook{};
 ck2se::HookHandle g_sdlKeyboardHook{};
-bool g_mouseMoveHookInstalled = false;
 
 ViewId g_pointerCapture = nullptr;
 ViewId g_hoverView = nullptr;
@@ -184,7 +183,13 @@ bool ConsumeSdlMouseEvent(void* rawEvent) {
     std::memcpy(&type, bytes, sizeof(type));
     if (type == kSdlMouseMotion) {
         UpdatePointerFromEvent(bytes);
-        if (!g_mouseMoveHookInstalled) HandlePointerMove(g_lastPointerX, g_lastPointerY);
+        const bool over = CaptureValid() ||
+                          engine::HitTestInteractive(g_lastPointerX, g_lastPointerY) != nullptr;
+        if (over || g_hoverView != nullptr) HandlePointerMove(g_lastPointerX, g_lastPointerY);
+        if (over) {
+            SwallowSdlEvent(rawEvent);
+            return true;
+        }
         return false;
     }
     if (type == kSdlMouseButtonDown || type == kSdlMouseButtonUp) {
@@ -330,6 +335,15 @@ bool ConsumeSdlKeyboardEvent(void* rawEvent) {
         const bool alt = (mod & kSdlKmodAlt) != 0;
         SendKeyToOwner(tracked, false, vk, scan, extended, alt, false, nullptr, 0);
         SwallowSdlEvent(rawEvent);
+        if (vk == VK_ESCAPE) {
+            const ViewId current = engine::KeyboardCaptureOwner();
+            Rect rect{};
+            std::uint64_t document = 0;
+            if (current != nullptr &&
+                engine::GetInteractiveViewInfo(current, &rect, &document)) {
+                engine::PageReleaseKeyboard(current, document);
+            }
+        }
         return true;
     }
 
@@ -423,7 +437,7 @@ std::uint64_t MouseButtonDetour(void* self, int kind, std::uint32_t a, std::uint
         if (ReadPointer(&x, &y)) {
             const bool capture = CaptureValid();
             const ViewId hit = capture ? g_pointerCapture : engine::HitTestInteractive(x, y);
-            if (hit != nullptr && kind != 7 && kind != 8 && kind != 9) {
+            if (hit != nullptr) {
                 swallow = true;
                 if (kind == 1) {
                     swallow = HandleLeftDown(x, y);
@@ -431,6 +445,16 @@ std::uint64_t MouseButtonDetour(void* self, int kind, std::uint32_t a, std::uint
                     swallow = HandleLeftUp(x, y);
                 } else if (kind == 0) {
                     swallow = HandleWheel(x, y, static_cast<int>(b));
+                } else if (kind == 2) {
+                    engine::HandlePointerPress(hit);
+                    SendMouse(hit, browser::MouseKind::RightDown, x, y, 0);
+                } else if (kind == 3) {
+                    engine::HandlePointerPress(hit);
+                    SendMouse(hit, browser::MouseKind::MiddleDown, x, y, 0);
+                } else if (kind == 5) {
+                    SendMouse(hit, browser::MouseKind::RightUp, x, y, 0);
+                } else if (kind == 6) {
+                    SendMouse(hit, browser::MouseKind::MiddleUp, x, y, 0);
                 }
             } else if (kind == 1) {
                 engine::HandlePointerPress(nullptr);
@@ -563,7 +587,6 @@ bool Install(PluginHandle plugin, const Ck2seTrampolineInterface* trampoline) {
         g_mouseMoveOriginal.store(
             ck2se::hook_original<MouseMoveDispatchFn>(g_mouseMoveHook),
             std::memory_order_release);
-        g_mouseMoveHookInstalled = true;
     } else {
         Log(kLogLevel_Error, "input: mouse move dispatch hook (id 24870) was refused");
     }

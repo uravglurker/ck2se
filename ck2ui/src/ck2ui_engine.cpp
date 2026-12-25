@@ -1293,6 +1293,7 @@ void WorkerNotifyViewMessage(ViewId handle, std::uint64_t document, const char* 
 bool PageRequestShow(ViewId from, std::uint64_t document, const char* targetViewId) {
     if (targetViewId == nullptr || targetViewId[0] == '\0') return false;
     std::lock_guard<std::mutex> lock(g_mutex);
+    if (!g_callbacksSet || g_callbacks.viewRequest == nullptr) return false;
     View* source = FindLocked(from);
     if (source == nullptr || !source->configured || !source->hasDocument ||
         source->document != document) {
@@ -1319,6 +1320,7 @@ bool PageRequestShow(ViewId from, std::uint64_t document, const char* targetView
 
 bool PageRequestHide(ViewId from, std::uint64_t document) {
     std::lock_guard<std::mutex> lock(g_mutex);
+    if (!g_callbacksSet || g_callbacks.viewRequest == nullptr) return false;
     View* view = FindLocked(from);
     if (view == nullptr || !view->configured || !view->hasDocument ||
         view->document != document) {
@@ -1410,7 +1412,7 @@ bool PageSetRect(ViewId handle, std::uint64_t document, std::int32_t x, std::int
         std::lock_guard<std::mutex> lock(g_mutex);
         View* view = FindLocked(handle);
         if (view == nullptr || !view->configured || !view->hasDocument ||
-            view->document != document) {
+            view->document != document || !view->visible) {
             return false;
         }
         const Rect oldRect = view->rect;

@@ -140,6 +140,17 @@ bool IsAllowedTopNavigation(const std::string& origin, const std::string& modId,
 bool IsAllowedFrameNavigation(const std::string& origin, const std::string& uri);
 bool IsAllowedResourceUrl(const std::string& origin, const std::string& uri);
 
+// Host->page event routing: queue until the controller/webview and navigation are
+// ready; a failed view only accepts a best-effort closing notice when it still has a
+// webview.
+enum class PageEventAction {
+    Drop,
+    Queue,
+    Post,
+};
+PageEventAction PlanPageEvent(bool failed, bool hasWebview, bool navigationDone,
+                              bool closingEvent);
+
 // Host listener origin validation: http://127.0.0.1:<1..65535> only.
 bool IsLoopbackOrigin(const char* origin);
 

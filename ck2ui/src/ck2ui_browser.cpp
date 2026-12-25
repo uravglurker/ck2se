@@ -127,7 +127,8 @@ struct BrowserView {
     bool keyboardCapture = false;
     bool navigationDone = false;
     bool canceledNavigation = false;
-    std::vector<std::string> pendingEvents;
+    std::uint64_t pendingDocument = 0;
+    std::vector<std::pair<std::uint64_t, std::string>> pendingEvents;
     std::unordered_set<std::string> loggedKeys;
     HWND window = nullptr;
     HWND inputWindow = nullptr;
@@ -433,6 +434,7 @@ void FailView(BrowserView& view, const char* message) {
     view.failed = true;
     view.wantVisible = false;
     view.navigationDone = false;
+    view.pendingDocument = 0;
     view.pendingEvents.clear();
     StopCapture(view);
     if (view.controllerReady && view.controller) {
@@ -460,27 +462,37 @@ void LogViewOnce(BrowserView& view, const std::string& key, const char* format, 
 }
 
 void PostToPage(BrowserView& view, const std::string& json) {
-    if (!view.webview || view.failed) return;
+    if (!view.webview) return;
     const std::wstring wide = Utf8ToWide(json);
     const HRESULT hr = view.webview->PostWebMessageAsJson(wide.c_str());
     if (FAILED(hr)) LogViewOnce(view, "post", "page message could not be posted (hr=0x%08lx)",
                                 static_cast<unsigned long>(hr));
 }
 
-void QueueOrPostEvent(BrowserView& view, const std::string& json) {
-    if (!view.webview || view.failed) return;
-    if (view.navigationDone) {
-        PostToPage(view, json);
-    } else if (view.pendingEvents.size() < 256) {
-        view.pendingEvents.push_back(json);
+void QueueOrPostEvent(BrowserView& view, std::uint64_t document, const std::string& json) {
+    const bool closing = json.find("\"event\":\"closing\"") != std::string::npos;
+    const bool navReady = view.navigationDone && view.document == document;
+    switch (PlanPageEvent(view.failed, view.webview != nullptr, navReady, closing)) {
+        case PageEventAction::Drop:
+            return;
+        case PageEventAction::Post:
+            PostToPage(view, json);
+            return;
+        case PageEventAction::Queue:
+            if (view.pendingEvents.size() < 256) {
+                view.pendingEvents.emplace_back(document, json);
+            }
+            return;
     }
 }
 
 void FlushPendingEvents(BrowserView& view) {
     if (view.pendingEvents.empty()) return;
-    std::vector<std::string> pending;
+    std::vector<std::pair<std::uint64_t, std::string>> pending;
     pending.swap(view.pendingEvents);
-    for (const std::string& json : pending) PostToPage(view, json);
+    for (const auto& event : pending) {
+        if (event.first == view.document) PostToPage(view, event.second);
+    }
 }
 
 bool JsonNumberToInt(const nlohmann::json& value, std::int32_t& out) {
@@ -499,8 +511,13 @@ void HandleBridgeMessage(Worker* worker, const std::shared_ptr<BrowserView>& vie
         return;
     }
     const auto parsed = nlohmann::json::parse(text, nullptr, false);
-    if (parsed.is_discarded() || !parsed.is_object() || !parsed.contains("ck2ui") ||
+    if (parsed.is_discarded()) {
+        LogViewOnce(*view, "message:json", "malformed bridge message JSON was rejected");
+        return;
+    }
+    if (!parsed.is_object() || !parsed.contains("ck2ui") ||
         !parsed["ck2ui"].is_number_integer() || parsed["ck2ui"].get<int>() != 1) {
+        LogViewOnce(*view, "message:envelope", "bridge message envelope was rejected");
         return;
     }
     const auto opIt = parsed.find("op");
@@ -554,6 +571,8 @@ void HandleBridgeMessage(Worker* worker, const std::shared_ptr<BrowserView>& vie
         if (idIt != parsed.end() && idIt->is_string()) {
             const std::string target = idIt->get<std::string>();
             ok = engine::PageRequestShow(view->id, view->document, target.c_str());
+        } else {
+            LogViewOnce(*view, "message:show", "bridge show message has a bad view id");
         }
         reply(ok);
         return;
@@ -599,7 +618,12 @@ void HandleBridgeMessage(Worker* worker, const std::shared_ptr<BrowserView>& vie
                            JsonNumberToInt(parsed["x"], x) && JsonNumberToInt(parsed["y"], y) &&
                            JsonNumberToInt(parsed["width"], width) &&
                            JsonNumberToInt(parsed["height"], height);
-        const bool ok = valid && engine::PageSetRect(view->id, view->document, x, y, width, height);
+        if (!valid) {
+            LogViewOnce(*view, "message:setrect", "bridge setRect message has bad fields");
+            reply(false);
+            return;
+        }
+        const bool ok = engine::PageSetRect(view->id, view->document, x, y, width, height);
         reply(ok);
         return;
     }
@@ -611,6 +635,8 @@ void HandleBridgeMessage(Worker* worker, const std::shared_ptr<BrowserView>& vie
         const auto focusedIt = parsed.find("focused");
         if (focusedIt != parsed.end() && focusedIt->is_boolean()) {
             engine::PageSetEditable(view->id, view->document, focusedIt->get<bool>());
+        } else {
+            LogViewOnce(*view, "message:editable", "bridge editable message has bad fields");
         }
         return;
     }
@@ -976,6 +1002,23 @@ void OnCompositionControllerCompleted(Worker* worker, std::weak_ptr<BrowserView>
             .Get(),
         &token);
 
+    view->webview->add_ContentLoading(
+        Microsoft::WRL::Callback<ICoreWebView2ContentLoadingEventHandler>(
+            [weak](ICoreWebView2*, ICoreWebView2ContentLoadingEventArgs*) -> HRESULT {
+                auto current = weak.lock();
+                if (!current) return S_OK;
+                if (current->pendingDocument != 0) {
+                    current->document = current->pendingDocument;
+                    current->pendingDocument = 0;
+                    current->shownDocument = 0;
+                    current->readyDocument = 0;
+                    current->navigationDone = false;
+                }
+                return S_OK;
+            })
+            .Get(),
+        &token);
+
     view->webview->add_FrameNavigationStarting(
         Microsoft::WRL::Callback<ICoreWebView2NavigationStartingEventHandler>(
             [weak](ICoreWebView2*, ICoreWebView2NavigationStartingEventArgs* args) -> HRESULT {
@@ -1053,6 +1096,12 @@ void OnCompositionControllerCompleted(Worker* worker, std::weak_ptr<BrowserView>
                         current->canceledNavigation = false;
                         return S_OK;
                     }
+                    if (current->pendingDocument != 0) {
+                        current->document = current->pendingDocument;
+                        current->pendingDocument = 0;
+                        current->shownDocument = 0;
+                        current->readyDocument = 0;
+                    }
                     char message[128];
                     std::snprintf(message, sizeof(message),
                                   "WebView2 navigation failed (web error %d)",
@@ -1061,6 +1110,12 @@ void OnCompositionControllerCompleted(Worker* worker, std::weak_ptr<BrowserView>
                     return S_OK;
                 }
                 current->canceledNavigation = false;
+                if (current->pendingDocument != 0) {
+                    current->document = current->pendingDocument;
+                    current->pendingDocument = 0;
+                    current->shownDocument = 0;
+                    current->readyDocument = 0;
+                }
                 current->navigationDone = true;
                 FlushPendingEvents(*current);
                 return S_OK;
@@ -1094,6 +1149,9 @@ void OnCompositionControllerCompleted(Worker* worker, std::weak_ptr<BrowserView>
             return;
         }
         view->pendingUrl.clear();
+    } else {
+        view->navigationDone = true;
+        FlushPendingEvents(*view);
     }
     UpdateVisibility(*worker, view, view->wantVisible);
 }
@@ -1132,6 +1190,7 @@ void CloseBrowserView(BrowserView& view) {
     view.bridgeScript.clear();
     view.navigationDone = false;
     view.canceledNavigation = false;
+    view.pendingDocument = 0;
     view.pendingEvents.clear();
     view.inputWindow = nullptr;
     ClearSlotForView(view.id);
@@ -1309,6 +1368,7 @@ void ProcessCommand(Worker& worker, Command& command) {
             view->bridgeScript = BuildBridgeScript(view->originUtf8, view->modIdUtf8,
                                                    view->viewIdUtf8, view->keyboardCapture);
             view->navigationDone = false;
+            view->pendingDocument = 0;
             view->pendingEvents.clear();
             worker.views[command.view] = view;
             CreateBrowserView(worker, view);
@@ -1348,7 +1408,7 @@ void ProcessCommand(Worker& worker, Command& command) {
             if (it == worker.views.end()) break;
             auto& view = it->second;
             view->failed = false;
-            view->document = command.document;
+            view->pendingDocument = command.document;
             view->shownDocument = 0;
             view->readyDocument = 0;
             view->navigationDone = false;
@@ -1373,8 +1433,10 @@ void ProcessCommand(Worker& worker, Command& command) {
             auto it = worker.views.find(command.view);
             if (it == worker.views.end()) break;
             auto& view = it->second;
-            if (view->document != command.document || view->failed) break;
-            QueueOrPostEvent(*view, command.json);
+            if (view->document != command.document && view->pendingDocument != command.document) {
+                break;
+            }
+            QueueOrPostEvent(*view, command.document, command.json);
             break;
         }
         case CommandKind::MouseInput: {
@@ -1516,6 +1578,14 @@ void StartEnvironment(Worker& worker) {
     }
 }
 
+bool IsInputWindowHwnd(Worker& worker, HWND hwnd) {
+    if (hwnd == nullptr) return false;
+    for (const auto& pair : worker.views) {
+        if (pair.second && pair.second->inputWindow == hwnd) return true;
+    }
+    return false;
+}
+
 DWORD WINAPI ThreadProc(LPVOID parameter) {
     auto* worker = static_cast<Worker*>(parameter);
     try {
@@ -1554,6 +1624,7 @@ DWORD WINAPI ThreadProc(LPVOID parameter) {
     while (!g_stopping.load(std::memory_order_acquire)) {
         MSG message;
         while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
+            if (!IsInputWindowHwnd(*worker, message.hwnd)) TranslateMessage(&message);
             DispatchMessageW(&message);
         }
         DrainCommands(*worker);

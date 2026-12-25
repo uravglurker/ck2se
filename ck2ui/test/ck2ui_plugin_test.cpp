@@ -374,6 +374,17 @@ void RunPureCoreChecks() {
               !IsAllowedResourceUrl("http://127.0.0.1:1066", "file:///C:/x"),
           "core: resources block remote and file URLs by default");
 
+    Check(PlanPageEvent(false, false, false, false) == PageEventAction::Queue,
+          "core: events before the webview exists are queued, not dropped");
+    Check(PlanPageEvent(false, true, false, false) == PageEventAction::Queue,
+          "core: events before navigation completes are queued");
+    Check(PlanPageEvent(false, true, true, false) == PageEventAction::Post,
+          "core: events after navigation completes are posted");
+    Check(PlanPageEvent(true, true, false, true) == PageEventAction::Post &&
+              PlanPageEvent(true, false, false, true) == PageEventAction::Drop &&
+              PlanPageEvent(true, true, true, false) == PageEventAction::Drop,
+          "core: failed views accept only a best-effort closing notice with a webview");
+
     {
         std::vector<StackEntry> bump = {
             {1, kZModeAuto, false, 0, 5, 1},
