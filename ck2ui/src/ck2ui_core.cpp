@@ -142,6 +142,46 @@ AnchorMargins CaptureAnchorMargins(const Rect& seed, const Size& client,
     return margins;
 }
 
+AnchorSeedState MakeAnchorSeed(const Rect& requested, const Size& client,
+                               std::uint32_t horizontalAnchor,
+                               std::uint32_t verticalAnchor, int minWidth, int minHeight,
+                               int maxWidth, int maxHeight) {
+    AnchorSeedState seed;
+    seed.hasSeed = true;
+    seed.seedRect = requested;
+    seed.marginsReady = false;
+    if (!IsEmpty(client)) {
+        seed.margins = CaptureAnchorMargins(requested, client, horizontalAnchor, verticalAnchor,
+                                            minWidth, minHeight, maxWidth, maxHeight);
+        seed.marginsReady = true;
+    }
+    return seed;
+}
+
+bool EnsureAnchorMargins(AnchorSeedState& seed, const Size& client,
+                         std::uint32_t horizontalAnchor, std::uint32_t verticalAnchor,
+                         int minWidth, int minHeight, int maxWidth, int maxHeight) {
+    if (!seed.hasSeed) return false;
+    if (!seed.marginsReady && !IsEmpty(client)) {
+        seed.margins = CaptureAnchorMargins(seed.seedRect, client, horizontalAnchor,
+                                            verticalAnchor, minWidth, minHeight, maxWidth,
+                                            maxHeight);
+        seed.marginsReady = true;
+    }
+    return seed.marginsReady;
+}
+
+bool ShouldShowController(bool controllerReady, bool controllerVisible, bool wantVisible,
+                          bool failed) {
+    return controllerReady && wantVisible && !failed && !controllerVisible;
+}
+
+bool ShouldStartCapture(bool controllerReady, bool controllerVisible, bool wantVisible,
+                        bool failed, bool captureItemReady, bool captureStarted) {
+    return controllerReady && controllerVisible && wantVisible && !failed && captureItemReady &&
+           !captureStarted;
+}
+
 Rect ComputeAnchoredRect(const Rect& baseline, const Size& client,
                          std::uint32_t horizontalAnchor, std::uint32_t verticalAnchor,
                          int minWidth, int minHeight, int maxWidth, int maxHeight,

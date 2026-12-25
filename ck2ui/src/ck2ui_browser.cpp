@@ -259,7 +259,7 @@ void FailView(BrowserView& view, const char* message) {
     engine::WorkerNotifyViewFailed(view.id, view.document, message);
 }
 
-void UpdateVisibility(BrowserView& view, bool visible);
+void UpdateVisibility(Worker& worker, const std::shared_ptr<BrowserView>& view, bool visible);
 void StartCapture(Worker& worker, const std::shared_ptr<BrowserView>& view);
 
 void OnFrameArrived(Worker* worker, std::weak_ptr<BrowserView> weak,
@@ -361,7 +361,11 @@ void OnFrameArrived(Worker* worker, std::weak_ptr<BrowserView> weak,
 }
 
 void StartCapture(Worker& worker, const std::shared_ptr<BrowserView>& view) {
-    if (!view || view->captureStarted || !view->captureItem || !worker.captureDevice) return;
+    if (!view || !view->captureItem || !worker.captureDevice) return;
+    if (!ShouldStartCapture(view->controllerReady, view->controllerVisible, view->wantVisible,
+                            view->failed, view->captureItem != nullptr, view->captureStarted)) {
+        return;
+    }
     try {
         const auto size = view->captureItem.Size();
         if (size.Width <= 0 || size.Height <= 0) return;
@@ -384,23 +388,31 @@ void StartCapture(Worker& worker, const std::shared_ptr<BrowserView>& view) {
     }
 }
 
-void UpdateVisibility(BrowserView& view, bool visible) {
-    if (!view.controllerReady || !view.controller) return;
+void UpdateVisibility(Worker& worker, const std::shared_ptr<BrowserView>& view, bool visible) {
+    if (!view) return;
+    if (!view->controllerReady || !view->controller || view->failed) {
+        if (view->captureStarted) StopCapture(*view);
+        return;
+    }
     if (visible) {
-        if (!view.controllerVisible) {
-            const HRESULT hr = view.controller->put_IsVisible(TRUE);
+        if (ShouldShowController(view->controllerReady, view->controllerVisible,
+                                 view->wantVisible, view->failed)) {
+            const HRESULT hr = view->controller->put_IsVisible(TRUE);
             if (FAILED(hr)) {
                 LogHresult("controller IsVisible(true)", hr);
             } else {
-                view.controllerVisible = true;
+                view->controllerVisible = true;
             }
         }
+        // The controller must be visible before capture starts so the first frame is
+        // painted content rather than a transparent pre-show frame.
+        StartCapture(worker, view);
     } else {
-        if (view.captureStarted) StopCapture(view);
-        if (view.controllerVisible) {
-            const HRESULT hr = view.controller->put_IsVisible(FALSE);
+        if (view->captureStarted) StopCapture(*view);
+        if (view->controllerVisible) {
+            const HRESULT hr = view->controller->put_IsVisible(FALSE);
             if (FAILED(hr)) LogHresult("controller IsVisible(false)", hr);
-            view.controllerVisible = false;
+            view->controllerVisible = false;
         }
     }
 }
@@ -437,7 +449,7 @@ void ApplyViewport(Worker& worker, const std::shared_ptr<BrowserView>& view, std
             LogHresult("capture item", error.code());
         }
     }
-    if (view->wantVisible && !view->failed) StartCapture(worker, view);
+    if (view->controllerVisible && !view->failed) StartCapture(worker, view);
 }
 
 void OnEnvironmentCompleted(Worker* worker, HRESULT result, ICoreWebView2Environment* raw) {
@@ -618,7 +630,7 @@ void OnCompositionControllerCompleted(Worker* worker, std::weak_ptr<BrowserView>
         }
         view->pendingUrl.clear();
     }
-    UpdateVisibility(*view, view->wantVisible);
+    UpdateVisibility(*worker, view, view->wantVisible);
 }
 
 void CloseBrowserView(BrowserView& view) {
@@ -742,7 +754,7 @@ void ProcessCommand(Worker& worker, Command& command) {
             if (command.height > 0) view->wantHeight = command.height;
             if (view->controllerReady) {
                 ApplyViewport(worker, view, view->wantWidth, view->wantHeight);
-                UpdateVisibility(*view, true);
+                UpdateVisibility(worker, view, true);
             }
             break;
         }
@@ -750,7 +762,7 @@ void ProcessCommand(Worker& worker, Command& command) {
             auto it = worker.views.find(command.view);
             if (it == worker.views.end()) break;
             it->second->wantVisible = false;
-            UpdateVisibility(*it->second, false);
+            UpdateVisibility(worker, it->second, false);
             break;
         }
         case CommandKind::Close:

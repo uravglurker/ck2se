@@ -59,6 +59,7 @@ std::atomic<bool> g_loggedStateBlock{false};
 std::atomic<bool> g_loggedDraw{false};
 std::atomic<bool> g_loggedEndSceneOriginal{false};
 std::atomic<bool> g_loggedFirstDraw{false};
+std::atomic<bool> g_loggedNonCooperative{false};
 
 SRWLOCK g_patchLock = SRWLOCK_INIT;
 VtablePatch g_patches[kMaxVtablePatches];
@@ -312,8 +313,12 @@ void DrawViewsImpl(IDirect3DDevice9* device) {
     if (!EnsureStateBlock(device)) return;
     hr = g_stateBlock->Capture();
     if (FAILED(hr)) {
+        // A device Reset invalidates the state block; recreate it on the next frame.
+        g_stateBlock->Release();
+        g_stateBlock = nullptr;
         if (LogOnce(g_loggedStateBlock)) {
-            Log(kLogLevel_Warn, "render: state block capture failed (hr=0x%08lx)",
+            Log(kLogLevel_Warn,
+                "render: state block capture failed (hr=0x%08lx); recreating next frame",
                 static_cast<unsigned long>(hr));
         }
         return;
@@ -407,6 +412,8 @@ void DrawViewsImpl(IDirect3DDevice9* device) {
         }
     }
     if (FAILED(applyHr)) {
+        g_stateBlock->Release();
+        g_stateBlock = nullptr;
         if (LogOnce(g_loggedDraw)) {
             Log(kLogLevel_Warn, "render: state block restore failed (hr=0x%08lx)",
                 static_cast<unsigned long>(applyHr));
@@ -500,10 +507,8 @@ bool ResolveGraphicsDevice(void* graphics, IDirect3DDevice9** outDevice, int* ou
 
 void PresentDetourImpl(void* graphics) {
     engine::PumpGameEvents();
-    if (g_frameSceneOrdinal > 0) {
-        g_lastFrameScenes = g_frameSceneOrdinal;
-        g_frameSceneOrdinal = 0;
-    }
+    if (g_frameSceneOrdinal > 0) g_lastFrameScenes = g_frameSceneOrdinal;
+    g_frameSceneOrdinal = 0;
     const bool anyVisible = engine::AnyVisibleView();
     if (graphics == nullptr) {
         if (anyVisible) {
@@ -525,6 +530,9 @@ void PresentDetourImpl(void* graphics) {
                 } else {
                     LiftPatch(device);
                 }
+            } else if (reason == 1 && LogOnce(g_loggedNonCooperative)) {
+                Log(kLogLevel_Warn,
+                    "render: graphics device is not cooperative; the view draw stays inactive");
             }
         } __except (EXCEPTION_EXECUTE_HANDLER) {
             static std::atomic<bool> logged{false};

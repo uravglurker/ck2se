@@ -1084,8 +1084,10 @@ Section 4). It is loaded through normal CK2SE plugin loading, not a game install
   EndScene slot while views are visible; EndScene uploads frames to D3D9 textures and draws the
   visible stack bottom to top with premultiplied alpha. Document creation is lazy on first Show;
   Close releases the page, Reload/Navigate replace it, and a tiny injected document script marks
-  Ready until the full `window.ck2ui` bridge is present. Bounceoff resolution, pointer/keyboard
-  routing, the full bridge, audio output and remote-origin/devtools handling remain follow-up work.
+  Ready until the full `window.ck2ui` bridge is present. Bounceoff resolution, tooltip suppression,
+  pointer/keyboard routing, the full bridge, audio output and remote-origin/devtools handling remain
+  follow-up work. The browser worker and its frame slots live for the process lifetime because the
+  plugin API has no unload export; D3D9 device reset handling is defensive but unvalidated live.
 
 ### Resource limits
 

@@ -119,13 +119,27 @@ from explicit geometry, and `SetAnchors(None, None)` keeping the current rect.
 ## Deferred in this module
 
 - Pointer routing, drag/resize/toss, keyboard capture and input injection.
+- Tooltip suppression while the pointer is over an interactive view or a view holds
+  pointer capture (the hover/tooltip gate is plugin-owned but not wired yet).
 - The full `window.ck2ui` bridge, page messages, active/focus state and host events.
 - Bounceoff solver (flags are stored, layout is clamped only).
 - Audio output, remote origins, developer tools and message sending (ABI calls stay
   fail-closed for these surfaces).
 - Live in-game validation of the composition/capture and D3D9 draw path against the
-  real game; the game-free tests cover exports, load refusal, ABI, pure geometry/
-  anchors/order/URL logic and the disabled-runtime path.
+  real game. The game-free harness runs with `CK2UI_DISABLE_BROWSER=1`, so it covers
+  exports, load refusal, ABI, pure geometry/anchors/order/URL logic and the pure
+  capture visibility policy, but browser/render host code is not executed there.
+
+## Process-lifetime objects and device reset
+
+- CK2SE has no plugin unload export today, so the browser worker thread, its heap
+  worker state, per-view frame slots and view table tombstones remain for process
+  lifetime; `Stop`/`Shutdown` are not reachable from a loaded plugin. Restart or
+  unload support would need explicit teardown.
+- D3D9 device reset/loss is handled defensively: the backbuffer descriptor refreshes
+  the client area, texture lock failures release and recreate the texture, and a
+  state-block Capture/Apply failure releases the block for recreation on the next
+  frame. Live device loss against the game remains unvalidated.
 
 ## Test
 

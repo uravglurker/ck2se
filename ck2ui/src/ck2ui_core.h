@@ -66,11 +66,35 @@ struct AnchorMargins {
     int bottom = 0;
 };
 
+struct AnchorSeedState {
+    bool hasSeed = false;
+    Rect seedRect{};
+    AnchorMargins margins{};
+    bool marginsReady = false;
+};
+
 // Captures edge margins from an explicit rect seed (size clamped to bounds).
 AnchorMargins CaptureAnchorMargins(const Rect& seed, const Size& client,
                                    std::uint32_t horizontalAnchor,
                                    std::uint32_t verticalAnchor, int minWidth, int minHeight,
                                    int maxWidth, int maxHeight);
+
+// Seeds anchors from an explicit rect. Margins are captured now when the client is
+// known, otherwise the first EnsureAnchorMargins call captures them from seedRect.
+AnchorSeedState MakeAnchorSeed(const Rect& requested, const Size& client,
+                               std::uint32_t horizontalAnchor,
+                               std::uint32_t verticalAnchor, int minWidth, int minHeight,
+                               int maxWidth, int maxHeight);
+bool EnsureAnchorMargins(AnchorSeedState& seed, const Size& client,
+                         std::uint32_t horizontalAnchor, std::uint32_t verticalAnchor,
+                         int minWidth, int minHeight, int maxWidth, int maxHeight);
+
+// Pure capture policy shared by the browser host and tests: the controller must be
+// visible before capture starts, and Hide/resize/visibility changes stop capture.
+bool ShouldShowController(bool controllerReady, bool controllerVisible, bool wantVisible,
+                          bool failed);
+bool ShouldStartCapture(bool controllerReady, bool controllerVisible, bool wantVisible,
+                        bool failed, bool captureItemReady, bool captureStarted);
 
 // Computes the anchored rect for the new client size; caller clamps afterwards.
 Rect ComputeAnchoredRect(const Rect& baseline, const Size& client,

@@ -99,10 +99,7 @@ struct View {
     bool visibleOnStart = false;
     bool audioEnabled = true;
 
-    bool hasAnchorSeed = false;
-    Rect anchorSeedRect{};
-    AnchorMargins margins{};
-    bool marginsReady = false;
+    AnchorSeedState anchor{};
     bool pendingRuntimeAnchorCapture = false;
 
     std::uint64_t createSeq = 0;
@@ -255,17 +252,10 @@ void ApplyExplicitGeometryLocked(View& view, const Rect& input, Rect* resultOut,
         view.requested = requested;
         view.rect = result;
         if (ActiveAnchors(view)) {
-            view.hasAnchorSeed = true;
-            view.anchorSeedRect = requested;
-            view.marginsReady = false;
+            view.anchor = MakeAnchorSeed(requested, g_client, view.horizontalAnchor,
+                                         view.verticalAnchor, view.minWidth, view.minHeight,
+                                         view.maxWidth, view.maxHeight);
             view.pendingRuntimeAnchorCapture = false;
-            if (!IsEmpty(g_client)) {
-                view.margins = CaptureAnchorMargins(requested, g_client, view.horizontalAnchor,
-                                                    view.verticalAnchor, view.minWidth,
-                                                    view.minHeight, view.maxWidth,
-                                                    view.maxHeight);
-                view.marginsReady = true;
-            }
         }
     }
     const bool differs = sizeInvalid || result != input;
@@ -479,10 +469,7 @@ std::uint8_t ViewConfigure(Ck2UiView* handle, const Ck2UiViewConfig* config) {
 
     view->hasExplicitRect = config->hasRect != 0 && config->rect.width > 0 &&
                             config->rect.height > 0;
-    view->hasAnchorSeed = false;
-    view->anchorSeedRect = Rect{};
-    view->margins = AnchorMargins{};
-    view->marginsReady = false;
+    view->anchor = AnchorSeedState{};
     view->pendingRuntimeAnchorCapture = false;
     if (view->hasExplicitRect) {
         Rect requested{config->rect.x, config->rect.y, config->rect.width, config->rect.height};
@@ -491,13 +478,10 @@ std::uint8_t ViewConfigure(Ck2UiView* handle, const Ck2UiViewConfig* config) {
         view->rect = ClampRectToClient(view->requested, g_client, view->minWidth,
                                        view->minHeight, view->maxWidth, view->maxHeight);
         view->hasGeometrySeed = true;
-        if (ActiveAnchors(*view) && !IsEmpty(g_client)) {
-            view->hasAnchorSeed = true;
-            view->anchorSeedRect = view->requested;
-            view->margins = CaptureAnchorMargins(
-                view->requested, g_client, view->horizontalAnchor, view->verticalAnchor,
-                view->minWidth, view->minHeight, view->maxWidth, view->maxHeight);
-            view->marginsReady = true;
+        if (ActiveAnchors(*view)) {
+            view->anchor = MakeAnchorSeed(view->requested, g_client, view->horizontalAnchor,
+                                          view->verticalAnchor, view->minWidth, view->minHeight,
+                                          view->maxWidth, view->maxHeight);
         }
     } else {
         view->hasExplicitRect = false;
@@ -778,27 +762,18 @@ std::uint8_t ViewSetAnchors(Ck2UiView* handle, std::uint32_t horizontal, std::ui
         Rect seed = ClampSizeToBounds(seedSource, view->minWidth, view->minHeight, view->maxWidth,
                                       view->maxHeight);
         if (!IsEmpty(seed)) {
-            view->hasAnchorSeed = true;
-            view->anchorSeedRect = seed;
+            view->anchor = MakeAnchorSeed(seed, g_client, view->horizontalAnchor,
+                                          view->verticalAnchor, view->minWidth, view->minHeight,
+                                          view->maxWidth, view->maxHeight);
             view->hasGeometrySeed = true;
             view->requested = seed;
-            view->marginsReady = false;
             view->pendingRuntimeAnchorCapture = false;
-            if (!IsEmpty(g_client)) {
-                view->margins = CaptureAnchorMargins(seed, g_client, view->horizontalAnchor,
-                                                     view->verticalAnchor, view->minWidth,
-                                                     view->minHeight, view->maxWidth,
-                                                     view->maxHeight);
-                view->marginsReady = true;
-            }
         } else {
-            view->hasAnchorSeed = false;
-            view->marginsReady = false;
+            view->anchor = AnchorSeedState{};
             view->pendingRuntimeAnchorCapture = true;
         }
     } else {
-        view->hasAnchorSeed = false;
-        view->marginsReady = false;
+        view->anchor = AnchorSeedState{};
         view->pendingRuntimeAnchorCapture = false;
         if (!IsEmpty(view->rect)) view->requested = view->rect;
     }
@@ -930,36 +905,32 @@ void UpdateClientArea(std::int32_t width, std::int32_t height) {
             const std::uint32_t oldH = view.viewportHeight;
 
             if (ActiveAnchors(view)) {
-                if (!view.hasAnchorSeed && view.pendingRuntimeAnchorCapture) {
+                if (!view.anchor.hasSeed && view.pendingRuntimeAnchorCapture) {
                     const Rect defaultSeed = ClampSizeToBounds(
                         DefaultCenteredRect(client), view.minWidth, view.minHeight,
                         view.maxWidth, view.maxHeight);
                     if (!IsEmpty(defaultSeed)) {
-                        view.hasAnchorSeed = true;
-                        view.anchorSeedRect = defaultSeed;
+                        view.anchor.hasSeed = true;
+                        view.anchor.seedRect = defaultSeed;
+                        view.anchor.marginsReady = false;
                         view.hasGeometrySeed = true;
                         view.requested = defaultSeed;
-                        view.marginsReady = false;
                         view.pendingRuntimeAnchorCapture = false;
                     }
                 }
-                if (view.hasAnchorSeed) {
-                    if (!view.marginsReady) {
-                        view.margins = CaptureAnchorMargins(
-                            view.anchorSeedRect, client, view.horizontalAnchor,
-                            view.verticalAnchor, view.minWidth, view.minHeight, view.maxWidth,
-                            view.maxHeight);
-                        view.marginsReady = true;
-                    }
+                if (view.anchor.hasSeed) {
+                    EnsureAnchorMargins(view.anchor, client, view.horizontalAnchor,
+                                        view.verticalAnchor, view.minWidth, view.minHeight,
+                                        view.maxWidth, view.maxHeight);
                     const Rect baseline = !IsEmpty(view.rect)
                                               ? view.rect
-                                              : !IsEmpty(view.anchorSeedRect)
-                                                    ? view.anchorSeedRect
+                                              : !IsEmpty(view.anchor.seedRect)
+                                                    ? view.anchor.seedRect
                                                     : view.requested;
                     view.rect = ComputeAnchoredRect(
                         baseline, client, view.horizontalAnchor, view.verticalAnchor,
                         view.minWidth, view.minHeight, view.maxWidth, view.maxHeight,
-                        view.margins);
+                        view.anchor.margins);
                     view.requested = view.rect;
                     view.hasGeometrySeed = true;
                 } else {

@@ -167,6 +167,23 @@ void RunPureCoreChecks() {
     Check(IsEmpty(DefaultCenteredRect(Size{0, 0})), "core: default rect is empty without a client");
 
     const Rect seed{20, 10, 300, 40};
+    AnchorSeedState unknownClient = MakeAnchorSeed(
+        seed, Size{0, 0}, kAnchorStretch, kAnchorLeftOrTop, 32, 32, 4096, 4096);
+    Check(unknownClient.hasSeed && !unknownClient.marginsReady,
+          "core: explicit anchors keep the seed until the first client area arrives");
+    Check(EnsureAnchorMargins(unknownClient, Size{1000, 800}, kAnchorStretch, kAnchorLeftOrTop,
+                              32, 32, 4096, 4096),
+          "core: first client area captures anchor margins from the saved seed");
+    Check(unknownClient.margins.left == 20 && unknownClient.margins.right == 680 &&
+              unknownClient.margins.top == 10 && unknownClient.margins.bottom == 750,
+          "core: delayed anchor capture uses the configured explicit rect");
+    const Rect delayedLayout = ComputeAnchoredRect(
+        seed, Size{1200, 900}, kAnchorStretch, kAnchorLeftOrTop, 32, 32, 4096, 4096,
+        unknownClient.margins);
+    Check(delayedLayout.x == 20 && delayedLayout.y == 10 && delayedLayout.width == 500 &&
+              delayedLayout.height == 40,
+          "core: delayed anchor margins relayout on the next client-area change");
+
     const AnchorMargins margins = CaptureAnchorMargins(
         seed, Size{1000, 800}, kAnchorStretch, kAnchorLeftOrTop, 32, 32, 4096, 4096);
     Check(margins.left == 20 && margins.right == 680 && margins.top == 10 && margins.bottom == 750,
@@ -215,6 +232,74 @@ void RunPureCoreChecks() {
     bool orderOk = true;
     for (std::size_t i = 0; i < entries.size(); ++i) orderOk = orderOk && order[i] == expectedOrder[i];
     Check(orderOk, "core: stack sorts by band, pinned, z/lastActiveSeq then createSeq");
+
+    // Capture policy transitions used by the WebView2 host: visibility must precede
+    // capture, Hide stops capture, and Show (including after hidden resize/navigate)
+    // restarts it while an already-running capture is not restarted.
+    {
+        bool controllerVisible = false;
+        bool wantVisible = false;
+        bool captureStarted = false;
+        bool captureItemReady = true;
+        bool failed = false;
+        wantVisible = true;
+        Check(!ShouldStartCapture(true, controllerVisible, wantVisible, failed, captureItemReady,
+                                  captureStarted),
+              "core: capture waits for the controller to become visible");
+        Check(ShouldShowController(true, controllerVisible, wantVisible, failed),
+              "core: visible request shows the controller first");
+        controllerVisible = true;
+        Check(ShouldStartCapture(true, controllerVisible, wantVisible, failed, captureItemReady,
+                                 captureStarted),
+              "core: capture starts after the controller is visible");
+        captureStarted = true;
+        Check(!ShouldStartCapture(true, controllerVisible, wantVisible, failed, captureItemReady,
+                                  captureStarted),
+              "core: an already-running capture is not restarted");
+
+        wantVisible = false;
+        captureStarted = false;
+        controllerVisible = false;
+        Check(!ShouldStartCapture(true, controllerVisible, wantVisible, failed, captureItemReady,
+                                  captureStarted),
+              "core: Hide stops capture and hides the controller");
+
+        wantVisible = true;
+        Check(ShouldShowController(true, controllerVisible, wantVisible, failed),
+              "core: Hide -> Show shows the controller again");
+        controllerVisible = true;
+        Check(ShouldStartCapture(true, controllerVisible, wantVisible, failed, captureItemReady,
+                                 captureStarted),
+              "core: Hide -> Show restarts capture at the same viewport size");
+
+        wantVisible = false;
+        captureStarted = false;
+        controllerVisible = false;
+        captureItemReady = false;
+        Check(!ShouldStartCapture(true, controllerVisible, wantVisible, failed, captureItemReady,
+                                  captureStarted),
+              "core: resize while hidden leaves capture stopped");
+        captureItemReady = true;
+        wantVisible = true;
+        controllerVisible = true;
+        Check(ShouldStartCapture(true, controllerVisible, wantVisible, failed, captureItemReady,
+                                 captureStarted),
+              "core: Show after a hidden resize starts capture with the new item");
+
+        wantVisible = false;
+        captureStarted = false;
+        controllerVisible = false;
+        wantVisible = true;
+        controllerVisible = true;
+        Check(ShouldStartCapture(true, controllerVisible, wantVisible, failed, captureItemReady,
+                                 captureStarted),
+              "core: Show after hidden navigate/reload starts capture");
+        Check(!ShouldStartCapture(true, controllerVisible, wantVisible, true, captureItemReady,
+                                  false),
+              "core: a failed view never starts capture");
+        Check(!ShouldShowController(false, false, true, false),
+              "core: an unready controller is not shown");
+    }
 
     SourceResult source = ResolveLocalSource("http://127.0.0.1:1066", "hearth", "index.html");
     Check(source.ok && source.url == "http://127.0.0.1:1066/ui/hearth/index.html",
