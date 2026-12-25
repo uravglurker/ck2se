@@ -33,6 +33,12 @@ and a CK2 3.3.3 `CK2game.exe` (`--exe` or `CK2_GAME_EXE`). It writes
   save to members (derived evidence, placeholder save name shared with the corpus
   fixture); `definition-references-2026-12-02.csv` is the definition-kind parse
   the offline definition pass reads.
+- `ck2keybind/gen/`: keybind inputs `bindings.csv` (the CK2 3.3.3 shortcut census
+  derived from the game's `interface/*.gui`; game files are not redistributed),
+  `engine-actions.csv` (fixed engine action rows) and `README.md` (provenance and
+  refresh command). Generated `ck2keybind/src/ck2keybind_action_table.h` holds
+  the 107 actions: 101 GUI `<element>.<property>` groups folding 224 declarations
+  plus 6 engine actions.
 
 | Census file | Bytes | SHA-256 |
 | --- | ---: | --- |
@@ -66,13 +72,29 @@ Tables marked "native, C#" exist under `ck2net/Host/native/gen/` and
 | `gen-scope-links` | `scope-links-2026-11-30.csv` | `ck2net_scope_link_table.h` |
 | `gen-override-table` | `key-dispatch.csv`, `vtable-classes.csv`, `factory-arms.csv`, the manifest | `ck2net_override_table.h` |
 | `gen-key-precedence` | `key-dispatch.csv` | `ck2net_key_precedence.h` |
+| `gen-keybind-actions` | `ck2keybind/gen/bindings.csv`, `ck2keybind/gen/engine-actions.csv` | `ck2keybind/src/ck2keybind_action_table.h` |
 | `import-ck2al-names` | ck2net tables (members, native-keys, vtable-classes, key-dispatch, scope-links), `ledger.csv`, `globals.csv`, `names.csv` | `ck2al/gen/names.csv` (`--check` drift and validation gate) |
 | `ck2al-generate` | `ck2al/gen/{function-index,globals,ledger,names}.csv`, `vtable-classes.csv`, `CK2game.exe` | `ck2al-3-3-3-0.bin`, the views under `ck2al/gen/out` (`ck2al-3-3-3-0.csv`, `ck2al-manifest.csv`, `ck2al-data.csv`, `ck2al-index.md`), ledger |
 
 `gen-base-types` lives in `GenBaseTypesModel.cs`, `GenBaseTypesRules.cs` and
 `GenBaseTypesRender.cs`; `import-base-members` in `ImportBaseMembersSources.cs`,
-`ImportBaseMembersRows.cs` and `ImportBaseMembersOutput.cs` (all under
+`ImportBaseMembersRows.cs` and `ImportBaseMembersOutput.cs`; `gen-keybind-actions`
+in `GenKeybindActions.cs` and `GuiBindingsCensus.cs` (all under
 `tools/Ck2se/Tools/`).
+
+`gen-keybind-actions` folds declarations by exact `(element name, property)`:
+the action id is `<element>.<property>`, the `group` is the shared declaration
+window path (`window_path`, else `container` for `eu3dialogtype` rows) or
+`"multiple"`, the default chord is the most frequent bound chord with ties in
+census order, and divergent groups keep each declaration's own chord. Keyboard
+input is canonicalized to the keybind chord grammar (`ESCAPE`, `V`, `SHIFT+V`,
+`PAGE_UP`, `SHIFT+SLASH`, ...); malformed keys and case-colliding ids fail the
+generator. The same command's refresh mode rebuilds `bindings.csv` read-only
+from `<game>/interface/*.gui`:
+
+```
+gen-keybind-actions --refresh --game "<CK2 install folder>" [--out <csv>] [--check]
+```
 
 Derived censuses: `factory-arms.csv` (`factory`, `token_id`, `overwrites`)
 records per factory arm whether the arm block writes a derived vtable (trigger
@@ -98,14 +120,16 @@ dotnet tools/Ck2se/Tools/bin/Release/net10.0/Ck2se.Tools.dll <command>
 
 Regenerate in this order: `import-base-members`, `gen-native-keys`,
 `gen-base-types`, `gen-content`, `gen-abi`, `gen-scope-links`,
-`gen-override-table`, `gen-key-precedence`. `import-base-members` writes the
+`gen-override-table`, `gen-key-precedence`, `gen-keybind-actions`.
+`import-base-members` writes the
 manifests `gen-native-keys` and `gen-base-types` read; `gen-native-keys` writes
 the file `gen-base-types` reads. `gen-base-types --scaffold` creates a missing
 hand partial (`<Base>.cs`) once; every other generated file is rewritten
 wholesale. Do not edit generated files by hand.
 
 Check every gate: `gen-abi --check`, `gen-scope-links --check`,
-`gen-override-table --check`, `gen-key-precedence --check`, `gen-content --check`,
+`gen-override-table --check`, `gen-key-precedence --check`,
+`gen-keybind-actions --check`, `gen-content --check`,
 `import-base-members --check`, `gen-base-types --check --coverage`,
 `gen-native-keys --check --coverage`, `check-base-coverage`.
 
