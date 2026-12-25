@@ -3,7 +3,7 @@ using System.Runtime.InteropServices;
 
 namespace Ck2Net.Api
 {
-    internal enum GamePhase
+    public enum GamePhase
     {
         Unknown = 0,
         Launcher = 1,

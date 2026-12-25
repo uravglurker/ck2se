@@ -61,7 +61,8 @@ internal static class Program
         int runner = RunnerSelfTest.Run(null);
         int registration = RegistrationSelfTest.Run();
         int world = WorldSelfTest.Run();
-        const int Tests = 8;
+        int ui = UiSelfTest.Run();
+        const int Tests = 9;
         int skipped = HarnessReport.Skipped.Count;
         Console.WriteLine("self-test: " + (Tests - skipped) + " of " + Tests + " test(s) ran, " +
             skipped + " skipped" +
@@ -75,7 +76,8 @@ internal static class Program
             : image != 0 ? image
             : runner != 0 ? runner
             : registration != 0 ? registration
-            : world;
+            : world != 0 ? world
+            : ui;
     }
 
     private static int List()
