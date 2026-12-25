@@ -23,6 +23,7 @@ Reading path for a new reader:
 | [samples/hearthlight.md](samples/hearthlight.md) | Worked C# sample mod: feature map, build/test, script keys |
 | [plugins/wasd-pan.md](plugins/wasd-pan.md) | Native plugin tutorial and the `wasd_pan` example |
 | [ck2ui/README.md](../ck2ui/README.md) | CK2UI module: pinned WebView2 SDK build, flat host ABI, browser capture/render path and module limits |
+| [ck2keybind/README.md](../ck2keybind/README.md) | CK2KEYBIND module: action table, chord grammar, overrides and persistence, flat host ABI, custom actions |
 
 ## Reference
 

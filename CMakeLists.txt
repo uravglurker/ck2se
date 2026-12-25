@@ -104,6 +104,10 @@ set(CK2SE_RC_DESCRIPTION "CK2UI web UI plugin")
 set(CK2SE_RC_INTERNAL "CK2UI")
 set(CK2SE_RC_ORIGINAL "CK2UI.dll")
 configure_file("${CK2SE_DIR}/version.rc.in" "${CK2SE_GENERATED_DIR}/version-ck2ui.rc" @ONLY)
+set(CK2SE_RC_DESCRIPTION "CK2Keybind plugin")
+set(CK2SE_RC_INTERNAL "CK2KEYBIND")
+set(CK2SE_RC_ORIGINAL "CK2KEYBIND.dll")
+configure_file("${CK2SE_DIR}/version.rc.in" "${CK2SE_GENERATED_DIR}/version-ck2keybind.rc" @ONLY)
 
 if(NOT EXISTS "${CK2AL_INCLUDE_DIR}/ck2al.hpp")
   message(FATAL_ERROR
@@ -187,6 +191,7 @@ enable_testing()
 add_subdirectory(ck2se)
 add_subdirectory(ck2net)
 add_subdirectory(ck2ui)
+add_subdirectory(ck2keybind)
 
 # CK2AL resolver harness. It reads a game executable at run time, so it is a
 # build target only and is not registered with CTest.
