@@ -442,10 +442,6 @@ void RunCharacterAccessorTests() {
     engine.worldPointerCell = reinterpret_cast<void*>(&g_worldCell);
     engine.characterById = reinterpret_cast<void*>(&StandInCharacterById);
     engine.currentContext = reinterpret_cast<void*>(&StandInCurrentBodyContext);
-    engine.cloneContext = reinterpret_cast<void*>(&StandInScopeClone);
-    engine.destroyContext = reinterpret_cast<void*>(&StandInScopeDestroy);
-    engine.setCharacter = reinterpret_cast<void*>(&StandInScopeSetCharacter);
-    engine.contextVtable = reinterpret_cast<void*>(g_scopeVtable);
     engine.contextCharacter = reinterpret_cast<void*>(&StandInContextCharacter);
     engine.opinionAdd = reinterpret_cast<void*>(&StandInOpinionAdd);
     engine.opinionTypeCell = reinterpret_cast<void*>(&g_opinionTypeObject);
@@ -2108,7 +2104,7 @@ void RunCharacterAccessorTests() {
           "and the rebuilt array holds the new ids");
 
     void* byIdObject = nullptr;
-    g_byIdCloning = true;
+    const int clonesBefore = g_scopeClones;
     Check(ck2net::WorldCharacterById(11, &byIdObject) == 1 &&
               byIdObject == g_worldCharacters[0],
           "ById resolves a live id through the by-id resolver");
@@ -2119,8 +2115,7 @@ void RunCharacterAccessorTests() {
           "ById answers invalid for an id no character carries");
     Check(ck2net::WorldCharacterById(0, &byIdObject) == 0 && byIdObject == nullptr,
           "ById refuses id 0 without calling the resolver");
-    g_byIdCloning = false;
-    Check(g_byIdClones == 1, "the first ById clones one real context, once");
+    Check(g_scopeClones == clonesBefore, "ById resolves without cloning a context");
 
     FillWorldFixtures();
     SetWorldDate(200, 0);

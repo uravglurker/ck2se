@@ -148,17 +148,18 @@ internal static class DeployGuardTests
 
                 string install = Path.Combine(root, "install");
                 List<DeployItem> items = DeployGuard.GetDeployItems(layout, dist, install);
-                Check.Equal(13, items.Count);
+                Check.Equal(14, items.Count);
                 Check.Equal(Path.Combine(install, "CK2SE.exe"), items[0].Destination);
                 Check.Equal(Path.Combine(install, "CK2SE.dll"), items[1].Destination);
                 Check.Equal(Path.Combine(install, "ck2al-3-3-3-0.bin"), items[2].Destination);
                 Check.Equal(Path.Combine(install, "plugins", "CK2NET.dll"), items[3].Destination);
-                Check.Equal(Path.Combine(install, "plugins", "managed", "Ck2Net.Api.dll"), items[4].Destination);
-                Check.Equal(Path.Combine(install, "include", "ck2se_plugin_api.h"), items[8].Destination);
-                Check.Equal(Path.Combine(install, "include", "ck2se_hook.h"), items[9].Destination);
-                Check.Equal(Path.Combine(install, "README.md"), items[10].Destination);
-                Check.Equal(Path.Combine(install, "LICENSE"), items[11].Destination);
-                Check.Equal(Path.Combine(install, "NOTICE"), items[12].Destination);
+                Check.Equal(Path.Combine(install, "plugins", "CK2UI.dll"), items[4].Destination);
+                Check.Equal(Path.Combine(install, "plugins", "managed", "Ck2Net.Api.dll"), items[5].Destination);
+                Check.Equal(Path.Combine(install, "include", "ck2se_plugin_api.h"), items[9].Destination);
+                Check.Equal(Path.Combine(install, "include", "ck2se_hook.h"), items[10].Destination);
+                Check.Equal(Path.Combine(install, "README.md"), items[11].Destination);
+                Check.Equal(Path.Combine(install, "LICENSE"), items[12].Destination);
+                Check.Equal(Path.Combine(install, "NOTICE"), items[13].Destination);
 
                 File.Delete(Path.Combine(dist, "CK2SE.dll"));
                 Check.Throws<BuildException>(
@@ -203,6 +204,7 @@ internal static class LayoutRuleTests
             "CK2SE.dll",
             "ck2al-3-3-3-0.bin",
             "plugins/CK2NET.dll",
+            "plugins/CK2UI.dll",
             "plugins/managed/Ck2Net.Api.dll",
             "plugins/managed/CK2NET.Host.dll",
             "plugins/managed/CK2NET.Host.deps.json",
@@ -214,19 +216,20 @@ internal static class LayoutRuleTests
             "NOTICE",
         };
 
-        runner.Add("layout: 13 files at the archive root in order", () =>
+        runner.Add("layout: 14 files at the archive root in order", () =>
         {
             string repo = Path.Combine("sample-root");
             IReadOnlyList<DistEntry> layout = DistLayout.Build(repo, "Release");
-            Check.Equal(13, layout.Count);
+            Check.Equal(14, layout.Count);
             Check.Equal(string.Join("|", expectedPaths), string.Join("|", layout.Select(entry => entry.Path)));
             Check.Equal(Path.Combine(repo, "build", "bin", "Release", "CK2SE.exe"), layout[0].Source);
             Check.Equal(Path.Combine(repo, "ck2al", "dist", "ck2al-3-3-3-0.bin"), layout[2].Source);
-            Check.Equal(Path.Combine(repo, "build", "bin", "Release", "ck2net", "managed", "Ck2Net.Api.dll"), layout[4].Source);
-            Check.Equal(Path.Combine(repo, "ck2se", "include", "ck2se_plugin_api.h"), layout[8].Source);
-            Check.Equal(Path.Combine(repo, "ck2se", "include", "ck2se_hook.h"), layout[9].Source);
-            Check.Equal(Path.Combine(repo, "README.md"), layout[10].Source);
-            Check.Equal(Path.Combine(repo, "NOTICE"), layout[12].Source);
+            Check.Equal(Path.Combine(repo, "build", "bin", "Release", "plugins", "CK2UI.dll"), layout[4].Source);
+            Check.Equal(Path.Combine(repo, "build", "bin", "Release", "ck2net", "managed", "Ck2Net.Api.dll"), layout[5].Source);
+            Check.Equal(Path.Combine(repo, "ck2se", "include", "ck2se_plugin_api.h"), layout[9].Source);
+            Check.Equal(Path.Combine(repo, "ck2se", "include", "ck2se_hook.h"), layout[10].Source);
+            Check.Equal(Path.Combine(repo, "README.md"), layout[11].Source);
+            Check.Equal(Path.Combine(repo, "NOTICE"), layout[13].Source);
         });
 
         runner.Add("layout: debug config only changes the native bin folder", () =>
@@ -234,7 +237,7 @@ internal static class LayoutRuleTests
             string repo = Path.Combine("sample-root");
             IReadOnlyList<DistEntry> layout = DistLayout.Build(repo, "Debug");
             Check.Equal(Path.Combine(repo, "build", "bin", "Debug", "CK2SE.exe"), layout[0].Source);
-            Check.Equal(Path.Combine(repo, "README.md"), layout[10].Source);
+            Check.Equal(Path.Combine(repo, "README.md"), layout[11].Source);
         });
 
         runner.Add("layout: shippable path guard accepts the layout", () =>
@@ -307,6 +310,83 @@ internal static class LayoutRuleTests
             Check.Throws<BuildException>(
                 () => ArtifactRules.AssertArtifactPathRules(new[] { "hearthlight/localisation/hearthlight.csv" }, "archive"),
                 "is not in the artifact allowlist");
+        });
+    }
+}
+
+internal static class NoticeTests
+{
+    private static string RepoRoot()
+    {
+        DirectoryInfo? dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null)
+        {
+            if (File.Exists(Path.Combine(dir.FullName, "ck2se.cmd")) &&
+                Directory.Exists(Path.Combine(dir.FullName, "ck2se", "include")))
+            {
+                return dir.FullName;
+            }
+
+            dir = dir.Parent;
+        }
+
+        throw new Exception("cannot locate the CK2SE repository root from the test binary location");
+    }
+
+    private static string NormalizeSpace(string text)
+    {
+        var builder = new StringBuilder(text.Length);
+        bool pending = false;
+        foreach (char c in text)
+        {
+            if (char.IsWhiteSpace(c))
+            {
+                pending = builder.Length > 0;
+                continue;
+            }
+
+            if (pending)
+            {
+                builder.Append(' ');
+                pending = false;
+            }
+
+            builder.Append(c);
+        }
+
+        return builder.ToString();
+    }
+
+    public static void Register(TestRunner runner)
+    {
+        runner.Add("notice: third-party notices cover nlohmann/json and the WebView2 SDK", () =>
+        {
+            string repo = RepoRoot();
+            string notice = NormalizeSpace(File.ReadAllText(Path.Combine(repo, "NOTICE")));
+            Check.Contains(notice, "nlohmann/json (MIT License), Copyright (c) 2013-2022 Niels Lohmann.");
+            Check.Contains(notice, "Microsoft WebView2 SDK (Microsoft.Web.WebView2");
+            Check.Contains(notice, "Copyright (C) Microsoft Corporation. All rights reserved.");
+            Check.Contains(
+                notice,
+                "Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following disclaimer in the documentation and/or other materials provided with the distribution.");
+            Check.Contains(notice, "THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS");
+
+            string cmake = File.ReadAllText(Path.Combine(repo, "ck2ui", "CMakeLists.txt"));
+            const string marker = "set(CK2UI_WEBVIEW2_VERSION \"";
+            int start = cmake.IndexOf(marker, StringComparison.Ordinal);
+            Check.True(start >= 0, "CK2UI_WEBVIEW2_VERSION not found in ck2ui/CMakeLists.txt");
+            start += marker.Length;
+            int end = cmake.IndexOf('"', start);
+            Check.True(end > start, "CK2UI_WEBVIEW2_VERSION value not terminated");
+            string version = cmake.Substring(start, end - start);
+            Check.Contains(notice, $"Microsoft.Web.WebView2 {version}");
+
+            string packageLicense = Path.Combine(repo, "build", "third_party", "webview2", version, "LICENSE.txt");
+            if (File.Exists(packageLicense))
+            {
+                string license = NormalizeSpace(File.ReadAllText(packageLicense));
+                Check.Contains(notice, license, "NOTICE must reproduce the WebView2 SDK LICENSE.txt");
+            }
         });
     }
 }

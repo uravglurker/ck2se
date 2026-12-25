@@ -1329,6 +1329,9 @@ int ScopeLinkCallTargetOnContext(const ScopeLinkTarget& target, void* live, void
 int ResolveScopeLinkInContext(void* live, void* scope, const char* key, void** outObject, int* outKind) noexcept;
 int ScopeLinkCallEventTarget(int nameIndex, void** outObject, int* outKind, bool* outFaulted);
 int __cdecl TableScopeLink(void* scope, const char* key, void** outObject, int* outKind);
+void* __cdecl TablePushCharacterScope(void* character, const char* modId);
+void __cdecl TablePopCharacterScope(void* token);
+int CharacterScopeDestroyCount();
 int ResolveScopeValue(void* scope, int tokenId, const char* text, int declaredKind, void** outObject, int* outKind, unsigned* reportedFlags);
 int ResolveScopeValueByName(void* scope, const char* word, int declaredKind, void** outObject, int* outKind, unsigned* reportedFlags);
 void* __cdecl TableRoot(void*);

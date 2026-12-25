@@ -387,6 +387,43 @@ void RunTier2Tests(HMODULE module) {
     }
 
     {
+        auto pushScope = reinterpret_cast<void* (*)(void*, const char*)>(
+            GetProcAddress(module, "Ck2NetTest_PushCharacterScope"));
+        auto popScope = reinterpret_cast<void (*)(void*)>(
+            GetProcAddress(module, "Ck2NetTest_PopCharacterScope"));
+        auto attributionMod = reinterpret_cast<const char* (*)()>(
+            GetProcAddress(module, "Ck2NetTest_CurrentAttributionMod"));
+        Check(pushScope != nullptr && popScope != nullptr && attributionMod != nullptr,
+              "the tier 2 explicit scope seams are exported");
+        if (pushScope != nullptr && popScope != nullptr && attributionMod != nullptr) {
+            BuildScopeStandIn();
+            alignas(16) unsigned char storage[0x1F0] = {};
+            auto* character = reinterpret_cast<Tier2Character*>(storage);
+            character->piety = 50;
+            character->prestige = 0;
+            storage[0x1e9] = 2;
+            setContext(nullptr);
+            const char* const initialAttribution = attributionMod();
+            void* token = pushScope(storage, "scopemod");
+            Check(token != nullptr, "an explicit scope opens a context for tier 2");
+            Check(attributionMod() != nullptr &&
+                      std::strcmp(attributionMod(), "scopemod") == 0,
+                  "the tier 2 scope carries the mod attribution");
+            Check(check(character, "piety >= 50") == 1,
+                  "Check works inside the explicit scope");
+            Check(check(character, "piety >= 51") == 0,
+                  "and answers false for a false expression in the explicit scope");
+            run(character, "prestige = 100");
+            Check(character->prestige == 100,
+                  "Do runs an effect inside the explicit scope");
+            popScope(token);
+            Check(attributionMod() == initialAttribution,
+                  "closing the scope restores the previous attribution");
+            setContext(g_tier2Context);
+        }
+    }
+
+    {
         Ck2NetTier2Engine wrong{};
         wrong.version = 3;
         Check(Ck2NetTier2_Initialize(&wrong) == CK2NET_TIER2_REFUSED,

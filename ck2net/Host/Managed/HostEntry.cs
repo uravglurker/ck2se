@@ -54,6 +54,10 @@ namespace Ck2Net.Host
                 GameThreadDispatcher.Attach();
                 ModLoader.Log(0, "ck2net: game-thread dispatch attached to the pump tick");
                 HttpServer.Start(Ck2NetRuntime.Registry.HttpApi.Routes);
+                if (HttpServer.IsListening && HttpServer.Origin.Length != 0)
+                    UiHost.Attach(HttpServer.Origin);
+                else
+                    UiHost.AttachUnavailable("the HTTP listener is not available; the web UI is unavailable");
                 return 0;
             }
             catch (Exception exception)

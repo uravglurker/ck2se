@@ -291,6 +291,72 @@ void RunScopeLinkTests(HMODULE module) {
     const int resolvesMade = g_scopeResolves - resolvesBase;
     Check(clonesMade == 2 * resolvesMade && destroysMade == 2 * resolvesMade,
           "each call cloned an input and an output context, and destroyed both");
+
+    // An explicit character scope: a clean context rooted at a live character, held until Pop.
+    {
+        auto pushScope = reinterpret_cast<void* (*)(void*, const char*)>(
+            GetProcAddress(module, "Ck2NetTest_PushCharacterScope"));
+        auto popScope = reinterpret_cast<void (*)(void*)>(
+            GetProcAddress(module, "Ck2NetTest_PopCharacterScope"));
+        auto attributionMod = reinterpret_cast<const char* (*)()>(
+            GetProcAddress(module, "Ck2NetTest_CurrentAttributionMod"));
+        auto contextLink = reinterpret_cast<void* (*)(int, void*)>(
+            GetProcAddress(module, "Ck2NetTest_ContextLink"));
+        Check(pushScope != nullptr && popScope != nullptr && attributionMod != nullptr &&
+                  contextLink != nullptr,
+              "the explicit character scope seams are exported");
+        if (pushScope != nullptr && popScope != nullptr && attributionMod != nullptr &&
+            contextLink != nullptr) {
+            alignas(16) unsigned char liveCharacter[0x1F0] = {};
+            liveCharacter[0x1e9] = 2;
+            alignas(16) unsigned char deadCharacter[0x1F0] = {};
+            setContext(nullptr);
+            logMark = g_pluginLog.size();
+            const char* const initialAttribution = attributionMod();
+
+            Check(pushScope(nullptr, "scopemod") == nullptr &&
+                      pushScope(deadCharacter, "scopemod") == nullptr,
+                  "a null or dead character opens no scope");
+            Check(logLines("no scope opened") == 2,
+                  "each refusal is one line naming no scope opened");
+
+            void* outer = pushScope(liveCharacter, "scopemod");
+            Check(outer != nullptr, "PushCharacterScope opens a scope for a live character");
+            Check(attributionMod() != nullptr &&
+                      std::strcmp(attributionMod(), "scopemod") == 0,
+                  "the scope carries the mod attribution");
+            Check(contextLink(0, liveCharacter) == liveCharacter,
+                  "Root reads the scope's root character");
+            Check(contextLink(1, liveCharacter) == nullptr &&
+                      contextLink(2, liveCharacter) == nullptr,
+                  "From and Prev are empty at the top of the explicit scope");
+            Check(scopeProvince(liveCharacter) == 0,
+                  "a fresh character scope carries no province id");
+
+            void* inner = pushScope(liveCharacter, "innermod");
+            Check(inner != nullptr && inner != outer, "a nested scope opens a second context");
+            Check(attributionMod() != nullptr &&
+                      std::strcmp(attributionMod(), "innermod") == 0,
+                  "the nested scope attribution replaces the outer one");
+            popScope(inner);
+            Check(attributionMod() != nullptr &&
+                      std::strcmp(attributionMod(), "scopemod") == 0 &&
+                      contextLink(0, liveCharacter) == liveCharacter,
+                  "popping the inner scope restores the outer attribution and context");
+
+            logMark = g_pluginLog.size();
+            popScope(reinterpret_cast<void*>(static_cast<std::uintptr_t>(0x1234)));
+            Check(logLines("not the active top scope") == 1 &&
+                      contextLink(0, liveCharacter) == liveCharacter,
+                  "a foreign token is refused without disturbing the active scope");
+            popScope(outer);
+            Check(attributionMod() == initialAttribution &&
+                      contextLink(0, liveCharacter) == nullptr,
+                  "popping the outer scope restores the previous attribution and no context");
+            popScope(nullptr);
+            setContext(g_scopeLive);
+        }
+    }
 }
 
 

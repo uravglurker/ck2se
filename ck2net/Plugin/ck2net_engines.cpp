@@ -739,22 +739,6 @@ bool BuildCharacterEngine() {
                 static_cast<unsigned long long>(ck2net::kCurrentDateRva));
         }
     }
-    std::uintptr_t cloneContext = 0;
-    std::uintptr_t destroyContext = 0;
-    std::uintptr_t setCharacter = 0;
-    std::uintptr_t contextVtable = 0;
-    const bool haveCloneContext =
-        ResolveId(kIdScopeCloneContext, "the context copy ctor (World.ById)", cloneContext);
-    const bool haveDestroyContext =
-        ResolveId(kIdScopeDestroyContext, "the context destructor (World.ById)",
-                  destroyContext);
-    const bool haveSetCharacter =
-        ResolveId(kIdScopeSetCharacter, "the context character setter (World.ById)",
-                  setCharacter);
-    const bool haveContextVtable =
-        ResolveId(kIdScopeContextVtable, "the context vtable (World.ById)", contextVtable);
-    const bool haveByIdContext =
-        haveCloneContext && haveDestroyContext && haveSetCharacter && haveContextVtable;
     const bool haveWorldEpoch = InstallWorldEpoch();
     std::uintptr_t titleRecordVtable = 0;
     std::uintptr_t titleCtitleVtable = 0;
@@ -843,10 +827,6 @@ bool BuildCharacterEngine() {
     engine.launcherPlay = reinterpret_cast<void*>(launcherPlay);
     engine.characterById = reinterpret_cast<void*>(characterById);
     engine.currentContext = reinterpret_cast<void*>(&CurrentBodyContextThunk);
-    engine.cloneContext = reinterpret_cast<void*>(cloneContext);
-    engine.destroyContext = reinterpret_cast<void*>(destroyContext);
-    engine.setCharacter = reinterpret_cast<void*>(setCharacter);
-    engine.contextVtable = reinterpret_cast<void*>(contextVtable);
     engine.titleRecordVtable = reinterpret_cast<void*>(titleRecordVtable);
     engine.titleCtitleVtable = reinterpret_cast<void*>(titleCtitleVtable);
     engine.buildingRegistry = reinterpret_cast<void*>(buildingRegistry);
@@ -1057,15 +1037,14 @@ bool BuildCharacterEngine() {
                "not resolve above - Get resolves nothing and Name reads no name, not a "
                "guessed offset");
     }
-    g_worldWired = haveWorldPointer && haveCharacterById && haveByIdContext && haveWorldEpoch;
+    g_worldWired = haveWorldPointer && haveCharacterById && haveWorldEpoch;
     if (g_worldWired) {
-        Log(0, "world: the world pointer, the by-id resolver, its context helpers and the "
-               "load epoch are wired - the id set materialises once per game day and ById "
-               "resolves through the engine");
+        Log(0, "world: the world pointer, the by-id resolver and the load epoch are wired - "
+               "the id set materialises once per game day and ById resolves through the engine");
     } else {
-        Log(2, "the world entries are not wired: the world pointer, the by-id resolver, the "
-               "context helpers or the load epoch did not resolve above - the id set is empty "
-               "and ById answers no character, not a guessed one");
+        Log(2, "the world entries are not wired: the world pointer, the by-id resolver or the "
+               "load epoch did not resolve above - the id set is empty and ById answers no "
+               "character, not a guessed one");
     }
     return wired > 0;
 }

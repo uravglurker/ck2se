@@ -22,6 +22,7 @@ public sealed partial class BuildContext
             new HostFixture("roundtrip", PathOf("ck2net", "Host", "test-mods", "RoundTrip", "RoundTrip.csproj"), "RoundTrip", Array.Empty<string>(), false),
             new HostFixture("http", PathOf("ck2net", "Host", "test-mods", "Http", "Http.csproj"), "Http", Array.Empty<string>(), false),
             new HostFixture("httpdup", PathOf("ck2net", "Host", "test-mods", "HttpDup", "HttpDup.csproj"), "HttpDup", Array.Empty<string>(), false),
+            new HostFixture("ui", PathOf("ck2net", "Host", "test-mods", "Ui", "Ui.csproj"), "Ui", Array.Empty<string>(), false),
             new HostFixture("hearthlight", PathOf("samples", "Hearthlight", "Hearthlight.csproj"), "Hearthlight", Array.Empty<string>(), false),
         };
     }
@@ -115,6 +116,82 @@ public sealed partial class BuildContext
         }
     }
 
+    // Static UI fixture tree: the loaded Http mod ships <mod>\ui files, a folder under mods\
+    // that is not loaded proves unloaded mods are never served.
+    private static void WriteUiFixtures(string modsDir)
+    {
+        string ui = Path.Combine(modsDir, "http", "ui");
+        WriteAsciiFile(Path.Combine(ui, "index.html"),
+            "<!DOCTYPE html>\n<html><body><h1>httptest-ui</h1></body></html>\n");
+        WriteAsciiFile(Path.Combine(ui, "panel", "index.html"),
+            "<!DOCTYPE html>\n<html><body><h1>httptest-panel</h1></body></html>\n");
+        WriteAsciiFile(Path.Combine(ui, "assets", "app.js"), "var ui = \"httptest-js\";\n");
+        WriteAsciiFile(Path.Combine(ui, "noindex", "keep.txt"), "httptest-noindex\n");
+        WriteAsciiFile(Path.Combine(modsDir, "httpdup", "ui", "index.html"),
+            "<!DOCTYPE html>\n<html><body><h1>httpdup-ui</h1></body></html>\n");
+
+        var types = new (string Name, string Body)[]
+        {
+            ("page.html", "fixture-html"),
+            ("style.css", "fixture-css"),
+            ("app.mjs", "fixture-mjs"),
+            ("data.json", "fixture-json"),
+            ("icon.svg", "fixture-svg"),
+            ("image.png", "fixture-png"),
+            ("image.jpg", "fixture-jpg"),
+            ("image.jpeg", "fixture-jpeg"),
+            ("image.webp", "fixture-webp"),
+            ("image.gif", "fixture-gif"),
+            ("favicon.ico", "fixture-ico"),
+            ("font.woff", "fixture-woff"),
+            ("font.woff2", "fixture-woff2"),
+            ("font.ttf", "fixture-ttf"),
+            ("font.otf", "fixture-otf"),
+            ("app.js.map", "fixture-map"),
+            ("app.wasm", "fixture-wasm"),
+            ("note.txt", "fixture-txt"),
+            ("clip.wav", "fixture-wav"),
+            ("clip.ogg", "fixture-ogg"),
+            ("clip.mp3", "fixture-mp3"),
+            ("blob.bin", "fixture-bin"),
+        };
+        foreach ((string name, string body) in types)
+            WriteAsciiFile(Path.Combine(ui, "types", name), body + "\n");
+
+        WriteAsciiFile(Path.Combine(modsDir, "disabled", "ui", "secret.txt"), "disabled-mod-secret\n");
+    }
+
+    // Synthetic asset roots: the loaded Http mod is the early mod, HttpDup the later overlay
+    // winner, and the unloaded disabled folder must never shadow an active mod or game file.
+    private static void WriteAssetFixtures(string modsDir)
+    {
+        string early = Path.Combine(modsDir, "http");
+        WriteAsciiFile(Path.Combine(early, "gfx", "overlay.png"), "mod-early-overlay\n");
+        WriteAsciiFile(Path.Combine(early, "gfx", "modone.png"), "mod-early-only\n");
+        WriteAsciiFile(Path.Combine(early, "gfx", "precedence.png"), "mod-early-precedence\n");
+        WriteAsciiFile(Path.Combine(early, "sound", "over.wav"), "mod-early-sound");
+        WriteAsciiFile(Path.Combine(early, "sound", "early.wav"), "early-wav-data");
+        WriteAsciiFile(Path.Combine(early, "music", "early.ogg"), "early-ogg");
+        WriteAsciiFile(Path.Combine(early, "fonts", "modearly.woff"), "early-woff");
+        WriteAsciiFile(Path.Combine(early, "gfx", "fonts", "modgfx.ttf"), "early-gfx-ttf");
+        WriteAsciiFile(Path.Combine(early, "localisation", "over.txt"), "early-over-txt");
+        WriteAsciiFile(Path.Combine(early, "common", "early.csv"), "early,csv");
+        WriteAsciiFile(Path.Combine(early, "interface", "early.gui"), "early-gui");
+        WriteAsciiFile(Path.Combine(early, "history", "early.yml"), "early-yml");
+        WriteAsciiFile(Path.Combine(early, "map", "early.json"), "{\"early\":true}");
+
+        string later = Path.Combine(modsDir, "httpdup");
+        WriteAsciiFile(Path.Combine(later, "gfx", "overlay.png"), "mod-later-overlay\n");
+        WriteAsciiFile(Path.Combine(later, "gfx", "modtwo.png"), "mod-later-only\n");
+        WriteAsciiFile(Path.Combine(later, "sound", "over.wav"), "mod-later-sound");
+        WriteAsciiFile(Path.Combine(later, "music", "over.ogg"), "mod-later-ogg");
+        WriteAsciiFile(Path.Combine(later, "fonts", "modlater.woff2"), "later-woff2");
+        WriteAsciiFile(Path.Combine(later, "localisation", "over.txt"), "later-over-txt");
+        WriteAsciiFile(Path.Combine(later, "common", "over.csv"), "later,over");
+
+        WriteAsciiFile(Path.Combine(modsDir, "disabled", "gfx", "disabled.png"), "disabled-png\n");
+    }
+
     private void AssertManagedPayload(string managedDir)
     {
         foreach (string name in new[] { "CK2NET.Host.dll", "CK2NET.Host.deps.json", "CK2NET.Host.runtimeconfig.json", "Ck2Net.Api.dll" })
@@ -187,12 +264,20 @@ public sealed partial class BuildContext
         }
 
         InvokeTool(
-            $"native build: cmake --build --preset {Preset} --target ck2net_standin --target test-host",
+            $"native build: cmake --build --preset {Preset} --target ck2net_standin --target ck2ui_standin --target ck2ui_standin_nogetapi --target test-host",
             Toolchain.CMakeExe,
-            new[] { "--build", "--preset", Preset, "--target", "ck2net_standin", "--target", "test-host" });
+            new[] { "--build", "--preset", Preset, "--target", "ck2net_standin", "--target", "ck2ui_standin", "--target", "ck2ui_standin_nogetapi", "--target", "test-host" });
         if (!DryRun && !File.Exists(Path.Combine(managedDir, "ck2net_standin.dll")))
         {
             throw new BuildException($"native stand-in build failed: ck2net_standin.dll is missing from '{managedDir}'.");
+        }
+        if (!DryRun && !File.Exists(Path.Combine(managedDir, "ck2ui_standin.dll")))
+        {
+            throw new BuildException($"native UI stand-in build failed: ck2ui_standin.dll is missing from '{managedDir}'.");
+        }
+        if (!DryRun && !File.Exists(Path.Combine(managedDir, "ck2ui_standin_nogetapi.dll")))
+        {
+            throw new BuildException($"native UI no-getapi stand-in build failed: ck2ui_standin_nogetapi.dll is missing from '{managedDir}'.");
         }
 
         HostFixture[] fixtures = HostFixtures();
@@ -253,6 +338,8 @@ public sealed partial class BuildContext
         CopyGoodHostFixture(modsDir, Path.Combine(modsDir, "mixed-entry"), new[] { helperDll });
         CopyGoodHostFixture(modsDir, Path.Combine(modsDir, "dup"), Array.Empty<string>());
         WriteAsciiFile(Path.Combine(modsDir, "mixed-entry", "mod.json"), "{ \"entry\": \"Good.dll\" }");
+        WriteUiFixtures(modsDir);
+        WriteAssetFixtures(modsDir);
 
         AssertManagedPayload(managedDir);
         WriteLine($"[ck2net] built {Path.Combine(buildDir, "test-host.exe")}");
@@ -266,6 +353,106 @@ public sealed partial class BuildContext
     private void RunHostFixture(string harness, string workingDirectory, string[] args)
     {
         InvokeTool("test-host " + string.Join(" ", args), harness, args, workingDirectory);
+    }
+
+    private int RunUiFixtures(string harness, string fixturesDir, string managedDir)
+    {
+        string pluginPath = Path.Combine(managedDir, "CK2UI.dll");
+        string uiStandin = Path.Combine(managedDir, "ck2ui_standin.dll");
+        string uiNoGetApi = Path.Combine(managedDir, "ck2ui_standin_nogetapi.dll");
+        string standin = Path.Combine(managedDir, "ck2net_standin.dll");
+        string[] envNames =
+        {
+            "CK2NET_UI_PLUGIN", "CK2UI_STANDIN_VERSION", "CK2UI_STANDIN_TABLE_SIZE",
+            "CK2UI_STANDIN_NULL_ENTRY", "CK2UI_STANDIN_NULL_TABLE",
+            "CK2UI_STANDIN_REFUSE_ORIGIN", "CK2UI_STANDIN_REFUSE_CALLBACKS",
+        };
+        var savedEnv = new Dictionary<string, string?>(StringComparer.Ordinal);
+        foreach (string name in envNames)
+        {
+            savedEnv[name] = Environment.GetEnvironmentVariable(name);
+            Environment.SetEnvironmentVariable(name, null);
+        }
+
+        void ClearEnv()
+        {
+            foreach (string name in envNames)
+            {
+                Environment.SetEnvironmentVariable(name, null);
+            }
+        }
+
+        int runs = 0;
+        try
+        {
+            if (File.Exists(pluginPath))
+            {
+                File.Delete(pluginPath);
+            }
+
+            RunHostFixture(harness, fixturesDir, new[] { "--ui-missing", "mods\\ui" });
+            runs += 1;
+
+            File.Copy(standin, pluginPath, true);
+            RunHostFixture(harness, fixturesDir, new[] { "--ui-bad-export", "mods\\ui" });
+            runs += 1;
+
+            File.Copy(uiStandin, pluginPath, true);
+            Environment.SetEnvironmentVariable("CK2UI_STANDIN_VERSION", "2");
+            RunHostFixture(harness, fixturesDir, new[] { "--ui-bad-version", "mods\\ui" });
+            ClearEnv();
+            runs += 1;
+
+            Environment.SetEnvironmentVariable("CK2UI_STANDIN_TABLE_SIZE", "208");
+            RunHostFixture(harness, fixturesDir, new[] { "--ui-bad-table", "mods\\ui" });
+            ClearEnv();
+            runs += 1;
+
+            Environment.SetEnvironmentVariable("CK2UI_STANDIN_NULL_ENTRY", "1");
+            RunHostFixture(harness, fixturesDir, new[] { "--ui-null-entry", "mods\\ui" });
+            ClearEnv();
+            runs += 1;
+
+            Environment.SetEnvironmentVariable("CK2UI_STANDIN_NULL_TABLE", "1");
+            RunHostFixture(harness, fixturesDir, new[] { "--ui-null-table", "mods\\ui" });
+            ClearEnv();
+            runs += 1;
+
+            Environment.SetEnvironmentVariable("CK2UI_STANDIN_REFUSE_ORIGIN", "1");
+            RunHostFixture(harness, fixturesDir, new[] { "--ui-refuse-origin", "mods\\ui" });
+            ClearEnv();
+            runs += 1;
+
+            Environment.SetEnvironmentVariable("CK2UI_STANDIN_REFUSE_CALLBACKS", "1");
+            RunHostFixture(harness, fixturesDir, new[] { "--ui-refuse-callbacks", "mods\\ui" });
+            ClearEnv();
+            runs += 1;
+
+            File.Copy(uiNoGetApi, pluginPath, true);
+            RunHostFixture(harness, fixturesDir, new[] { "--ui-missing-getapi", "mods\\ui" });
+            runs += 1;
+
+            File.Copy(uiStandin, pluginPath, true);
+            RunHostFixture(harness, fixturesDir, new[] { "--ui-busy", "mods\\ui" });
+            runs += 1;
+
+            RunHostFixture(harness, fixturesDir, new[] { "--ui", "mods\\ui" });
+            runs += 1;
+            RunHostFixture(harness, fixturesDir, new[] { "--ui-available", "mods\\ui" });
+            runs += 1;
+        }
+        finally
+        {
+            foreach (var pair in savedEnv)
+            {
+                Environment.SetEnvironmentVariable(pair.Key, pair.Value);
+            }
+            if (File.Exists(pluginPath))
+            {
+                File.Delete(pluginPath);
+            }
+        }
+        return runs;
     }
 
     private void RunHostFixtures(string buildDir, string fixturesDir, string managedDir)
@@ -337,6 +524,9 @@ public sealed partial class BuildContext
                     Environment.SetEnvironmentVariable("CK2NET_HTTP_PORT", savedHttpPort);
                 }
             }
+
+            WriteLine("[ck2net] run: UI bridge (fallbacks, busy listener, starting, available)");
+            fixtureRuns += RunUiFixtures(harness, fixturesDir, managedDir);
 
             WriteLine($"[ck2net] test-host fixtures: {fixtureRuns} run(s) passed");
         }

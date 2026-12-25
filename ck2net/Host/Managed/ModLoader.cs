@@ -5,6 +5,7 @@ using System.Reflection;
 using System.Runtime.Loader;
 using System.Text;
 using System.Text.Json;
+using System.Threading;
 using Ck2Net.Api;
 
 namespace Ck2Net.Host
@@ -20,6 +21,10 @@ namespace Ck2Net.Host
         private const string BaseSuffix = "Base";
 
         private static readonly Dictionary<string, string> Configured = new(StringComparer.Ordinal);
+
+        // Configured mods in load order: the UI static routes serve only these and resolve the
+        // mod root once at load time. One immutable snapshot published under LoadGate.
+        private static HostMod[] _activeMods = Array.Empty<HostMod>();
 
         // One mod configures at a time on the host's registration thread; `Configured` has one writer and no race.
         private static readonly object LoadGate = new();
@@ -190,6 +195,7 @@ namespace Ck2Net.Host
                 }
                 configured = true;
                 Configured[id] = folder;
+                AppendActiveMod(id, folder);
                 Log(0, $"ck2net: mod '{id}' configured ({type.FullName})");
                 return Outcome.Configured;
             }
@@ -278,6 +284,73 @@ namespace Ck2Net.Host
 
             string candidate = space + stem;
             return api.GetType(candidate, throwOnError: false) != null ? candidate : null;
+        }
+
+        /// <summary>One configured mod: the id of its [Ck2NetMod] and the resolved mod root folder.</summary>
+        internal sealed class HostMod
+        {
+            internal HostMod(string id, string root)
+            {
+                Id = id;
+                Root = root;
+            }
+
+            internal string Id { get; }
+
+            internal string Root { get; }
+        }
+
+        /// <summary>The configured mods in load order (later loaded last).</summary>
+        internal static HostMod[] ActiveMods() => Volatile.Read(ref _activeMods);
+
+        /// <summary>True when <paramref name="id"/> names a configured mod; <paramref name="uiRoot"/> is its &lt;mod&gt;\ui folder.</summary>
+        internal static bool TryGetUiRoot(string id, out string uiRoot)
+        {
+            uiRoot = string.Empty;
+            foreach (HostMod mod in ActiveMods())
+            {
+                if (!string.Equals(mod.Id, id, StringComparison.Ordinal))
+                    continue;
+                uiRoot = Path.Combine(mod.Root, "ui");
+                return true;
+            }
+            return false;
+        }
+
+        private static void AppendActiveMod(string id, string folder)
+        {
+            string root;
+            try
+            {
+                root = ResolveModRoot(folder);
+            }
+            catch (Exception)
+            {
+                root = folder;
+            }
+
+            HostMod[] previous = _activeMods;
+            var next = new HostMod[previous.Length + 1];
+            Array.Copy(previous, next, previous.Length);
+            next[previous.Length] = new HostMod(id, root);
+            Volatile.Write(ref _activeMods, next);
+        }
+
+        // The plugin loads a mod from <mod>\ck2se\net; test fixtures pass the mod folder itself.
+        private static string ResolveModRoot(string folder)
+        {
+            string full = Path.GetFullPath(folder)
+                .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            string? parent = Path.GetDirectoryName(full);
+            if (parent != null &&
+                string.Equals(Path.GetFileName(full), "net", StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(Path.GetFileName(parent), "ck2se", StringComparison.OrdinalIgnoreCase))
+            {
+                string? root = Path.GetDirectoryName(parent);
+                if (!string.IsNullOrEmpty(root))
+                    return root;
+            }
+            return full;
         }
 
         /// <summary>The single concrete subclass in the assembly; two is an error, not a choice.</summary>

@@ -1,15 +1,15 @@
 // GENERATED FILE - do not edit. Regenerate with: dotnet tools/Ck2se/Tools/bin/Release/net10.0/Ck2se.Tools.dll gen-abi
 //
 // Source: ck2net/gen/abi.csv
-//   sha256 87e4dfa3f8608c09cdb8aeead16945f4318c2af0d3402f0a75d56b627f14f56e; 193 table words, ABI version 98, 1544 bytes on x64.
+//   sha256 5f2e6fd22eeaa3b62667bd21e5eaa50ea64fb714636f28953afb121feeb6696b; 195 table words, ABI version 99, 1560 bytes on x64.
 //
 // Include inside the owning namespace. The table is append-only: a new entry goes at the
 // end of abi.csv and never between two existing rows.
 
-constexpr int kAbiTableVersion = 98;
-constexpr int kAbiTableWords = 193;
-constexpr int kAbiTableBytes = 1544;
-constexpr int kAbiEntryCount = 192;
+constexpr int kAbiTableVersion = 99;
+constexpr int kAbiTableWords = 195;
+constexpr int kAbiTableBytes = 1560;
+constexpr int kAbiEntryCount = 194;
 
 // One typedef per distinct native signature. A new ABI row names its typedef in abi.csv.
 using RegisterFn = unsigned char(__cdecl*)(const char* name, int valueKind, void* body, void* state);
@@ -141,6 +141,8 @@ using QuitGameFn = unsigned char(__cdecl*)(int op);
 using ReturnToMenuFn = unsigned char(__cdecl*)(void);
 using FireEventWithControllerFn = unsigned char(__cdecl*)(const char* name, int characterId, int controller, int* outEventId, int* outCharacterId);
 using SetDecisionConditionTooltipFn = unsigned char(__cdecl*)(const char* name, const char* textKey);
+using PushCharacterScopeFn = void*(__cdecl*)(void* character, const char* modId);
+using PopCharacterScopeFn = void(__cdecl*)(void* token);
 
 struct Table {
     int Version;
@@ -336,6 +338,8 @@ struct Table {
     ReturnToMenuFn ReturnToMenu;
     FireEventWithControllerFn FireEventWithController;
     SetDecisionConditionTooltipFn SetDecisionConditionTooltip;
+    PushCharacterScopeFn PushCharacterScope;
+    PopCharacterScopeFn PopCharacterScope;
 };
 
 // 1 when every function word is set: a missing mirror assignment is refused rather than called.
@@ -531,5 +535,7 @@ inline bool AbiTableComplete(const Table& table) {
            table.QuitGame != nullptr &&
            table.ReturnToMenu != nullptr &&
            table.FireEventWithController != nullptr &&
-           table.SetDecisionConditionTooltip != nullptr;
+           table.SetDecisionConditionTooltip != nullptr &&
+           table.PushCharacterScope != nullptr &&
+           table.PopCharacterScope != nullptr;
 }

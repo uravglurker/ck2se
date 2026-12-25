@@ -39,11 +39,14 @@ net.HttpApi.MapGetAsync("/mymod/paused", async request =>
 overloads (with/without body type) register Task-returning handlers the dispatcher awaits; sync handlers are wrapped.
 `MapPost<TBody>`/`MapPostAsync<TBody>` bind the JSON body to `TBody` before the handler runs (empty body: `400 request
 body is required`; invalid JSON: `400 invalid JSON body: ...`). `request.RouteValue(name)`, `request.QueryValue(name)`
-and `request.Body<T>()` read route values, the query string and the body. `Group(prefix)` returns a prefix view of the
-same map.
+and `request.Body<T>()` read route values, the query string and the body. A trailing `{name...}` template segment is a
+catch-all: it matches one or more remaining path segments and exposes them joined by `/` as one route value. `Group(prefix)`
+returns a prefix view of the same map.
 
 Handlers return an `HttpResult`; a handler exception becomes a 500 JSON response, not process death. Core CK2NET
-registers its 29 `/game/*` templates through the same registry (as mod `ck2net`). A duplicate method + template is
+registers its 29 `/game/*` action/data templates through the same registry (as mod `ck2net`), plus the static
+`/game/assets` templates (`/game/assets`, `/game/assets/{root}`, `/game/assets/{root}/{path...}`) and the two `/ui`
+templates (`/ui/{mod}` and `/ui/{mod}/{path...}`, see [ck2net-webui.md](ck2net-webui.md)). A duplicate method + template is
 refused with one log line naming the mod that registered it first and the mod refused; the first wins. Registration
 outside `Configure` is refused with one log line and returns false. Routes answer from the moment the managed host
 starts (before Play in the launcher phase), while mod `Configure` waits for the script registry handshake.
@@ -66,12 +69,14 @@ get there:
   before the awaiting handler resumes (thread pool; no `SynchronizationContext`). Never put a `Character`, `Title`,
   `Province`, `Scope` handle or raw pointer into the delegate's result or shared data; copy plain ids, numbers and
   strings on the game thread.
-- **Scope.** The pump tick carries no evaluation body or body attribution. A queued job needing only plain process-wide
-  state (date, paused, speed, launch/load triggers) can use the verified engine entry directly. Anything needing a
-  character, title or province cannot call a body-only entry point off a body: `Check`, `Do` and `FireEvent` refuse
-  outside a body attribution, and handles are call-scoped. Such a route resolves the object on the game thread and
-  calls an engine entry taking it explicitly, or runs in a registered body context (an `OnAction` context supplies a
-  scope). Built-in `/game/*` routes own that resolution; the dispatcher never makes a scope.
+- **Scope.** The pump tick carries no evaluation body or body attribution, but a queued job carries the route's mod id
+  as its caller attribution (`WorldSourceCount` warnings and scope/Check/Do/FireEvent logs name the mod). A job needing
+  only plain process-wide state (date, paused, speed, launch/load triggers) can use the verified engine entry directly.
+  `Characters.ById(id)` resolves a character without a body context, and typed field reads/writes work directly;
+  context-dependent calls (`FireEvent`, `Check`/`Do`, scope navigation and event targets) run inside
+  `character.InScope(() => ...)` from [ck2net.md](ck2net.md#running-outside-a-body). Without that scope `Check`, `Do`
+  and `FireEvent` refuse outside a body attribution, and handles are call-scoped. Built-in `/game/*` routes own that
+  resolution; the dispatcher itself never makes a scope.
 - **Timeout, cancellation and teardown.** A timeout, stopped/never-ticking pump, full queue, unattached host or shutdown
   before the job starts raises `GameThreadUnavailableException`, answered as `503` JSON `{"status":503,"error":"the
   game thread did not run the request within ... s"}` (also `HttpResult.Unavailable(message)`). A timed-out job loses
@@ -96,12 +101,12 @@ get there:
 
 ### ABI
 
-Append-only table words 159-192 cover the HTTP/control surface; full signatures and contracts are in [ABI.md](ABI.md) (ABI version 98, from `ck2net/gen/abi.csv`).
+Append-only table words 159-192 cover the HTTP/control surface; full signatures and contracts are in [ABI.md](ABI.md) (ABI version 99, from `ck2net/gen/abi.csv`).
 Dispatch 159-160; status/time/session 161, 163, 164, 166, 167, 168, 171, 172, 190, 191; events/choices 169, 186, 170,
 192; decisions 173, 189, 174; characters/titles/data 175, 176, 177, 178, 179, 181, 182, 183, 184, 185, 187. Words 188
-(SetDecisionHighPriority) and 193 (SetDecisionConditionTooltip) are managed API only, not routes; legacy words 162,
-165 and 180 are retained (routes use 192, 172 and 192). `CK2NET.Host` registers the executor thunk at initialize and
-clears it on shutdown.
+(SetDecisionHighPriority), 193 (SetDecisionConditionTooltip), 194 (PushCharacterScope) and 195 (PopCharacterScope) are
+managed API only, not routes; legacy words 162, 165 and 180 are retained (routes use 192, 172 and 192). `CK2NET.Host`
+registers the executor thunk at initialize and clears it on shutdown.
 
 ## Where the pump ticks
 
@@ -751,16 +756,76 @@ Status codes: `200` above; `400` name over 256 UTF-8 bytes or with control chara
 request; `404` `no DLC named <name>`; `503` route unwired, registry or `HasDlc` test unresolved/faulted, buffer cap,
 or dispatcher timeout.
 
+## GET /game/assets/&lt;root&gt;/&lt;path&gt;
+
+`GET` or `HEAD /game/assets/<root>/<path>` serves game and active-mod content read-only; the roots, allowed
+extensions, content types and overlay order are the contract in [ck2net-webui.md](ck2net-webui.md), Section 3:
+
+| Root | Base folders (per active mod, then game install) | Served types |
+| --- | --- | --- |
+| `gfx` | `gfx\` | `.png`, `.jpg`, `.jpeg`, `.webp`, `.gif` pass through; `.dds`, `.tga`, `.bmp` convert to `image/png` (see below) |
+| `sound` | `sound\` | `.wav`, `.ogg`, `.mp3` with single-range serving |
+| `music` | `music\` | `.ogg`, `.mp3`, `.wav` with single-range serving |
+| `fonts` | `fonts\` then `gfx\fonts\` | `.ttf`, `.otf`, `.woff`, `.woff2` (mods first; game install after) |
+| `data` | `localisation\`, `common\`, `history\`, `interface\`, `map\` | `.txt` `text/plain`, `.csv` `text/csv`, `.json` `application/json`, `.yml`/`.gui` `application/octet-stream` |
+
+Active configured mods are checked in reverse load order (a later mod wins over an earlier mod); the game install is
+checked last. The game install root is the directory of the running executable (`CK2game.exe`); `CK2NET_GAME_DIR`
+takes precedence when set and is a trusted operator/test override (process environment, never page input). User
+directories are never a source. Paths are decoded and checked from the raw request target like `/ui/`; every base
+path component under an owner root is checked for reparse points; traversal, encoded separators, drives, reserved
+names, reparse-point escapes, directories and directory listings answer `404` JSON; unknown roots, disallowed
+extensions and missing/unloaded-mod files do too (a malformed target such as an encoded NUL is refused by the HTTP
+parser with `400` before routing). Asset success and `304` responses carry
+`Cache-Control: private, max-age=3600` and an `ETag` from the serving owner (mod id/root or game install root), root/path, size
+and write time; every response under `/game/assets` (including dispatcher 404/405/500 errors and route 404/416
+errors) carries `X-Content-Type-Options: nosniff`. A matching `If-None-Match` answers `304` with the cache headers.
+Size caps are 32 MiB for images, data and fonts and 64 MiB for audio; oversize files answer `404` with one
+deduplicated log line per source. Audio roots advertise `Accept-Ranges: bytes`; a single `Range: bytes=start-end`
+(also `start-` and `-suffix`) answers `206` with `Content-Range`, clamped end and the byte slice; malformed,
+multi-range or unsatisfiable ranges answer `416` JSON with `Content-Range: bytes */<size>`. `HEAD` answers the same
+headers and `Content-Length` without reading or allocating the body. Other methods answer `405`; no write route
+exists.
+
+`gfx` DDS/TGA/BMP conversion runs on demand off the game thread and decodes DDS with uncompressed masked/ARGB
+formats plus DXT1/DXT3/DXT5 (legacy fourCC and DX10 BC1/BC2/BC3), 24/32-bit and RLE TGA (bottom/top/right origin)
+and uncompressed 8/16/24/32-bit BMP to RGBA PNG; decoded images are capped at 8192 pixels per side and 64
+megapixels. Conversion holds the decoded RGBA buffer and encoded PNG in memory (a legal 64 MP image is up to about
+256 MiB of RGBA, so two concurrent conversions can be memory-heavy even though source files are capped at 32 MiB).
+Converted responses use `image/png` and an `ETag` that includes the `png-v1` format; a matching
+`If-None-Match` answers `304` without converting. Corrupt or undecodable images answer `404` with one deduplicated
+log line per source. The PNG cache lives at `<active user dir>\ck2net\ui-cache\`, keyed by owner, root/path, source
+size, source mtime and format, with a 128 MiB LRU limit; a request converts under a two-conversion concurrency limit
+and stores the result in the cache before returning it (best-effort if the disk write fails); if the active user
+directory does not resolve conversion answers `503` JSON (non-converted assets are unaffected). Tests can set
+`CK2NET_ASSET_TEST_DELAY_MS` to delay each conversion inside its concurrency slot.
+
+## GET /ui/&lt;mod&gt;/&lt;path&gt;
+
+`GET` or `HEAD /ui/<mod>/<path>` serves an active mod's `<mod>\ui\<path>` files read-only; the path rules, content
+types, directory index, ETag/Cache-Control headers and 404 rules are the contract in
+[ck2net-webui.md](ck2net-webui.md), Section 3. Only configured mods are served, in the load order the host
+configured them; the mod root is the folder the host loaded the mod from (`<mod>\ck2se\net` maps to `<mod>`, a folder
+passed directly as in the host fixtures is its own root). Served files carry `Content-Type` by extension,
+`X-Content-Type-Options: nosniff`, `Cache-Control: no-cache` and an `ETag` from the relative path, size and write
+time; `If-None-Match` matching the tag answers `304` with the cache headers and no body. `HEAD` answers the same
+headers and `Content-Length` without a body. Renamed or escaped paths (including encoded traversal, separators, drive
+letters, reparse points), a directory without `index.html`, a missing file and an unknown or unloaded mod answer `404`
+JSON; no directory listing or write route exists, and other methods answer `405`.
+
 ## Response shape
 
-`Ok` (200), `Created` (201) and `Accepted` (202) serialize the value as JSON; `NoContent` is 204 with no body. The
+`Ok` (200), `Created` (201) and `Accepted` (202) serialize the value as JSON; `NoContent` is 204 with no body.
+`Bytes` is 200 with raw bytes, a media type and optional headers; `Binary(statusCode, content, contentType, headers)`
+is the general raw-bytes form used for `206 Partial Content`; `NotModified` is 304 with optional headers and no body. The
 error helpers `BadRequest` (400), `NotFound` (404), `Conflict` (409), `Unavailable` (503), `Error(string)` (500) and
 `Error(status, message)` write `{"status":400,"error":"..."}` with the matching status. Unmatched routes answer 404 in
 the same shape, a wrong method 405 (`{"status":405,"error":"method <M> not allowed for <path>"}`), and an invalid JSON
 body 400. JSON property names are camelCase and body binding is case-insensitive (System.Text.Json web defaults). The
 dispatcher trims a trailing slash from the request path, matches literal path segments case-insensitively, picks the
-most specific template when more than one matches (literal segments outrank `{param}`), and URL-unescapes route
-values. Query keys are case-insensitive. A handler exception becomes `500` JSON `{"status":500,"error":"internal
+most specific template when more than one matches (literal segments outrank `{param}`), matches a `HEAD` request to a
+`GET` route and sends the same headers and `Content-Length` without the body, and URL-unescapes route values. Query
+keys are case-insensitive. A handler exception becomes `500` JSON `{"status":500,"error":"internal
 server error"}` with one log line `ck2net: HTTP route <METHOD> <template> threw: <Type>: <message>`; a
 `GameThreadUnavailableException` becomes `503` JSON with its message.
 
@@ -802,9 +867,9 @@ leaving the stream unchanged.
 | `Decisions`, `Bodies` | Registration-only maps written during `Configure` before any body runs; thunks read them frozen on the game thread. |
 | report rings | One lock (`ReportGate`) around the 16-entry dedupe and append; one warning per key across threads. |
 | bound host table (`_table`, `_bound`, `_registry`) | Bound once on the host thread before the listener starts; `_bound` is volatile so server threads see the table and registry. `Rebind` is harness-only and not called while requests are in flight. |
-| `ModLoader.Configured` | Mod loads serialised under `LoadGate`; one configuring thread at a time. |
+| `ModLoader.Configured`, active mod roots | Mod loads serialised under `LoadGate`; one configuring thread at a time. Configured mod ids and resolved roots are published as one immutable array snapshot with `Volatile.Write`/`Volatile.Read` for the static UI route. |
 | `HttpRouteRegistry` | Lock around duplicate check and table copy; immutable snapshot published and read with `Volatile.Read`/`Volatile.Write`. |
-| `GameThreadDispatcher` | Pending token table and `_nextId` under one lock; `_attached`, `_closed` and `_pumpThreadId` are volatile; `Execute` catches all work exceptions and faults the waiter. |
+| `GameThreadDispatcher` | Pending token table and `_nextId` under one lock; `_attached`, `_closed` and `_pumpThreadId` are volatile; each job keeps the route's mod id as its caller attribution and restores the previous value on the pump thread; `Execute` catches all work exceptions and faults the waiter. |
 | `TableRandom` state | Game-thread only with an off-thread refusal; the state is never touched off-thread. |
 | Save folder | Not cached in managed state: `POST /game/load` reads it per request on the game thread into a local string; the native plugin's stored folder is written and read on the game thread only. |
 | `HttpServer` statics | Start/stop fields under one lock; the listener thread is a named background thread. |

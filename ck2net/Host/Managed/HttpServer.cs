@@ -12,6 +12,7 @@ using ApiHttpRequest = Ck2Net.Api.HttpRequest;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Server.Kestrel.Core;
 using Microsoft.Extensions.Logging;
 
@@ -26,6 +27,12 @@ namespace Ck2Net.Host
         private static Thread? _thread;
         private static ManualResetEventSlim? _stopSignal;
         private static bool _started;
+        private static string _origin = string.Empty;
+        private static volatile bool _listening;
+
+        internal static string Origin => Volatile.Read(ref _origin);
+
+        internal static bool IsListening => _listening;
 
         internal static void Start(HttpRouteRegistry routes)
         {
@@ -38,7 +45,8 @@ namespace Ck2Net.Host
 
             int port = ResolvePort();
             var signal = new ManualResetEventSlim(false);
-            var thread = new Thread(() => Run(routes, port, signal))
+            var ready = new ManualResetEventSlim(false);
+            var thread = new Thread(() => Run(routes, port, signal, ready))
             {
                 IsBackground = true,
                 Name = "ck2net-http",
@@ -52,9 +60,12 @@ namespace Ck2Net.Host
             try
             {
                 thread.Start();
+                ready.Wait(TimeSpan.FromSeconds(5));
             }
             catch (Exception exception)
             {
+                Volatile.Write(ref _origin, string.Empty);
+                _listening = false;
                 ModLoader.Log(2, $"ck2net: HTTP API failed to start on 127.0.0.1:{port}: {OneLine(exception)}");
             }
         }
@@ -79,6 +90,8 @@ namespace Ck2Net.Host
 
             if (thread != null && thread != Thread.CurrentThread)
                 thread.Join(TimeSpan.FromSeconds(5));
+            _listening = false;
+            Volatile.Write(ref _origin, string.Empty);
         }
 
         internal static int ResolvePort()
@@ -92,7 +105,8 @@ namespace Ck2Net.Host
             return DefaultPort;
         }
 
-        private static void Run(HttpRouteRegistry routes, int port, ManualResetEventSlim signal)
+        private static void Run(HttpRouteRegistry routes, int port, ManualResetEventSlim signal,
+            ManualResetEventSlim ready)
         {
             WebApplication? app = null;
             bool listening = false;
@@ -121,7 +135,11 @@ namespace Ck2Net.Host
                 app.Run(context => HttpDispatcher.HandleAsync(context, routes));
                 app.StartAsync().GetAwaiter().GetResult();
                 listening = true;
+                Volatile.Write(ref _origin,
+                    "http://127.0.0.1:" + port.ToString(CultureInfo.InvariantCulture));
+                _listening = true;
                 ModLoader.Log(0, $"ck2net: HTTP API listening on http://127.0.0.1:{port}");
+                ready.Set();
 
                 signal.Wait();
                 try
@@ -138,10 +156,15 @@ namespace Ck2Net.Host
             catch (Exception exception)
             {
                 if (!listening)
+                {
+                    _listening = false;
+                    Volatile.Write(ref _origin, string.Empty);
                     ModLoader.Log(2, $"ck2net: HTTP API failed to start on 127.0.0.1:{port}: {OneLine(exception)}");
+                }
             }
             finally
             {
+                ready.Set();
                 if (app != null)
                 {
                     try
@@ -184,8 +207,12 @@ namespace Ck2Net.Host
                 {
                     ModLoader.Log(2, $"ck2net: HTTP request failed: {HttpServer.OneLine(exception)}");
                     if (!context.Response.HasStarted)
-                        await WriteResultAsync(context, HttpResult.Error("internal server error"), context.RequestAborted)
-                            .ConfigureAwait(false);
+                    {
+                        bool isHead = string.Equals(context.Request.Method, "HEAD",
+                            StringComparison.OrdinalIgnoreCase);
+                        await WriteResultAsync(context, HttpResult.Error("internal server error"), isHead,
+                            context.RequestAborted).ConfigureAwait(false);
+                    }
                     else
                         context.Abort();
                 }
@@ -205,6 +232,8 @@ namespace Ck2Net.Host
         private static async Task DispatchAsync(HttpContext context, HttpRouteRegistry routes)
         {
             string method = context.Request.Method.ToUpperInvariant();
+            bool isHead = method == "HEAD";
+            string matchMethod = isHead ? "GET" : method;
             string path = context.Request.Path.Value ?? "/";
             if (string.IsNullOrEmpty(path))
                 path = "/";
@@ -219,7 +248,7 @@ namespace Ck2Net.Host
             {
                 if (!TryMatch(route, path, out Dictionary<string, string> values, out int specificity))
                     continue;
-                if (!string.Equals(route.Method, method, StringComparison.OrdinalIgnoreCase))
+                if (!string.Equals(route.Method, matchMethod, StringComparison.OrdinalIgnoreCase))
                 {
                     pathMatchedOtherMethod = true;
                     continue;
@@ -236,13 +265,17 @@ namespace Ck2Net.Host
                 HttpResult missing = pathMatchedOtherMethod
                     ? HttpResult.Error(405, $"method {method} not allowed for {path}")
                     : HttpResult.NotFound($"no route for {method} {path}");
-                await WriteResultAsync(context, missing, context.RequestAborted).ConfigureAwait(false);
+                await WriteResultAsync(context, missing, isHead, context.RequestAborted).ConfigureAwait(false);
                 return;
             }
 
             var query = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             foreach (KeyValuePair<string, Microsoft.Extensions.Primitives.StringValues> pair in context.Request.Query)
                 query[pair.Key] = pair.Value.ToString();
+
+            var headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (KeyValuePair<string, Microsoft.Extensions.Primitives.StringValues> pair in context.Request.Headers)
+                headers[pair.Key] = pair.Value.ToString();
 
             byte[] bodyBytes = Array.Empty<byte>();
             using (var buffer = new MemoryStream())
@@ -252,9 +285,10 @@ namespace Ck2Net.Host
                     bodyBytes = buffer.ToArray();
             }
 
+            string rawTarget = context.Features.Get<IHttpRequestFeature>()?.RawTarget ?? path;
             var request = new ApiHttpRequest(method, path,
                 routeValues ?? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase),
-                query, bodyBytes, context.RequestAborted);
+                query, headers, rawTarget, bodyBytes, context.RequestAborted, matched.ModId);
 
             object? body = null;
             if (matched.BodyType != null)
@@ -262,7 +296,7 @@ namespace Ck2Net.Host
                 if (bodyBytes.Length == 0)
                 {
                     await WriteResultAsync(context, HttpResult.BadRequest("request body is required"),
-                        context.RequestAborted).ConfigureAwait(false);
+                        isHead, context.RequestAborted).ConfigureAwait(false);
                     return;
                 }
                 try
@@ -273,7 +307,7 @@ namespace Ck2Net.Host
                 {
                     await WriteResultAsync(context,
                         HttpResult.BadRequest($"invalid JSON body: {exception.Message}"),
-                        context.RequestAborted).ConfigureAwait(false);
+                        isHead, context.RequestAborted).ConfigureAwait(false);
                     return;
                 }
             }
@@ -305,7 +339,7 @@ namespace Ck2Net.Host
                 result = HttpResult.Error("internal server error");
             }
 
-            await WriteResultAsync(context, result, context.RequestAborted).ConfigureAwait(false);
+            await WriteResultAsync(context, result, isHead, context.RequestAborted).ConfigureAwait(false);
             if (result.AfterWrite != null)
             {
                 // The reply is flushed and completed before the post-response action runs, so a
@@ -335,12 +369,32 @@ namespace Ck2Net.Host
             values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             specificity = 0;
             string[] pathSegments = path.Split('/', StringSplitOptions.RemoveEmptyEntries);
-            if (pathSegments.Length != route.Segments.Length)
+            int routeSegmentCount = route.Segments.Length;
+            string catchAllName = string.Empty;
+            bool catchAll = routeSegmentCount > 0 &&
+                IsCatchAll(route.Segments[routeSegmentCount - 1], out catchAllName);
+            if (catchAll)
+            {
+                if (pathSegments.Length < routeSegmentCount)
+                    return false;
+            }
+            else if (pathSegments.Length != routeSegmentCount)
+            {
                 return false;
+            }
 
-            for (int index = 0; index < route.Segments.Length; index++)
+            for (int index = 0; index < routeSegmentCount; index++)
             {
                 string templateSegment = route.Segments[index];
+                if (catchAll && index == routeSegmentCount - 1)
+                {
+                    var rest = new string[pathSegments.Length - index];
+                    for (int offset = 0; offset < rest.Length; offset++)
+                        rest[offset] = Uri.UnescapeDataString(pathSegments[index + offset]);
+                    values[catchAllName] = string.Join("/", rest);
+                    break;
+                }
+
                 string pathSegment = pathSegments[index];
                 if (templateSegment.Length >= 2 && templateSegment[0] == '{' &&
                     templateSegment[templateSegment.Length - 1] == '}')
@@ -356,12 +410,49 @@ namespace Ck2Net.Host
             return true;
         }
 
-        private static async Task WriteResultAsync(HttpContext context, HttpResult result, CancellationToken cancellationToken)
+        // A trailing "{name...}" template segment matches the remaining path segments as one value.
+        private static bool IsCatchAll(string templateSegment, out string name)
+        {
+            name = string.Empty;
+            if (templateSegment.Length < 5 || templateSegment[0] != '{' ||
+                templateSegment[templateSegment.Length - 1] != '}')
+                return false;
+            int dots = templateSegment.Length - 4;
+            if (templateSegment[dots] != '.' || templateSegment[dots + 1] != '.' ||
+                templateSegment[dots + 2] != '.')
+                return false;
+            name = templateSegment.Substring(1, dots - 1);
+            return name.Length > 0;
+        }
+
+        private static async Task WriteResultAsync(HttpContext context, HttpResult result, bool isHead,
+            CancellationToken cancellationToken)
         {
             if (context.Response.HasStarted)
                 return;
 
             context.Response.StatusCode = result.StatusCode;
+            if (result.Headers != null)
+            {
+                foreach (KeyValuePair<string, string> header in result.Headers)
+                    context.Response.Headers[header.Key] = header.Value;
+            }
+            if (IsAssetPath(context.Request.Path))
+                context.Response.Headers["X-Content-Type-Options"] = "nosniff";
+
+            if (result.IsBinary)
+            {
+                if (result.ContentType != null)
+                    context.Response.ContentType = result.ContentType;
+                byte[]? binary = result.BinaryBody;
+                if (binary == null && result.FixedContentLength == null)
+                    return;
+                context.Response.ContentLength = binary?.Length ?? result.FixedContentLength!.Value;
+                if (!isHead && binary != null)
+                    await context.Response.Body.WriteAsync(binary, cancellationToken).ConfigureAwait(false);
+                return;
+            }
+
             if (!result.WriteBody)
                 return;
 
@@ -373,7 +464,15 @@ namespace Ck2Net.Host
 
             context.Response.ContentType = "application/json; charset=utf-8";
             context.Response.ContentLength = payload.Length;
-            await context.Response.Body.WriteAsync(payload, cancellationToken).ConfigureAwait(false);
+            if (!isHead)
+                await context.Response.Body.WriteAsync(payload, cancellationToken).ConfigureAwait(false);
+        }
+
+        private static bool IsAssetPath(PathString path)
+        {
+            string value = path.Value ?? string.Empty;
+            return value.Equals("/game/assets", StringComparison.OrdinalIgnoreCase) ||
+                value.StartsWith("/game/assets/", StringComparison.OrdinalIgnoreCase);
         }
     }
 }

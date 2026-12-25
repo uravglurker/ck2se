@@ -73,7 +73,14 @@ deploy do not linger) and copies:
 <ModsRoot>\modid\ck2se\net\Foo.dll
 <ModsRoot>\modid\ck2se\net\Foo.deps.json
 <ModsRoot>\modid\ck2se\net\mod.json
+<ModsRoot>\modid\ui\...               only when this project has a ui\ folder
 ```
+
+Web-UI mods put their static app under this project's `ui\` folder (entry page at
+`ui\index.html`, or a subfolder such as `ui\hud\topbar.html`); deploy copies it to
+`<ModsRoot>\modid\ui\` preserving subdirectories. A project with no `ui\` files
+deploys no `ui` folder. The web UI contract is in the CK2SE repository's
+`docs/ck2net-webui.md`.
 
 Tick `modid` in the CK2 launcher's mod list so the game mounts its localisation,
 and start the game through `CK2SE.exe` with `-mod modid` (the bare mod name, last

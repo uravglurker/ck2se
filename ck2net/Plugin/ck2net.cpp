@@ -314,6 +314,9 @@ void FillTable(Table* table, int version) {
     table->ReturnToMenu = &ck2net::ReturnToMenu;
     // The POST /game/event controller mode (ABI 97).
     table->FireEventWithController = &FireEventWithController;
+    // The explicit character scope for work outside a body (ABI 99).
+    table->PushCharacterScope = &TablePushCharacterScope;
+    table->PopCharacterScope = &TablePopCharacterScope;
 }
 }  // namespace ck2net_internal
 

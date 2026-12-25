@@ -10,6 +10,8 @@
 #include <ws2tcpip.h>
 #include <iphlpapi.h>
 #include <windows.h>
+#include <objbase.h>
+#include <wincodec.h>
 
 #include <atomic>
 #include <chrono>
@@ -39,6 +41,7 @@
 #include "ck2net_clause.h"
 #include "ck2net_content.h"
 #include "ck2net_modifier_fixture.h"
+#include "ck2ui_abi.h"
 
 namespace ck2net { struct CreateCharacterSpec; }
 
@@ -159,6 +162,7 @@ namespace
         bool ok = false;
         int status = 0;
         std::string body;
+        std::string headers;
         std::string error;
     };
 
@@ -232,7 +236,8 @@ namespace
     }
 
     bool HttpCallTo(const char* ip, int port, const char* method, const std::string& path,
-                    const std::string& body, HttpTestResponse& response, DWORD timeoutMs = 4000)
+                    const std::string& body, HttpTestResponse& response, DWORD timeoutMs = 4000,
+                    const std::string& extraHeaders = std::string())
     {
         response = HttpTestResponse{};
         SOCKET socketHandle = INVALID_SOCKET;
@@ -249,6 +254,7 @@ namespace
             request += "Content-Type: application/json\r\n";
             request += "Content-Length: " + std::to_string(body.size()) + "\r\n";
         }
+        request += extraHeaders;
         request += "\r\n";
         request += body;
 
@@ -302,6 +308,7 @@ namespace
         }
         response.status = std::atoi(statusLine.c_str() + firstSpace + 1);
         std::string headers = raw.substr(0, headerEnd);
+        response.headers = headers;
         std::string bodyText = raw.substr(headerEnd + 4);
         if (headers.find("Transfer-Encoding: chunked") != std::string::npos ||
             headers.find("transfer-encoding: chunked") != std::string::npos)
@@ -408,6 +415,2348 @@ namespace
         {
             if (response.body.find(needle) == std::string::npos)
                 return std::string(label) + ": body missing '" + needle + "': " + response.body;
+        }
+        return std::string();
+    }
+
+    std::string HttpHeaderValue(const HttpTestResponse& response, const char* name)
+    {
+        const std::string& block = response.headers;
+        const size_t nameLength = std::strlen(name);
+        size_t lineStart = block.find("\r\n");
+        if (lineStart == std::string::npos)
+            return std::string();
+        lineStart += 2;
+        while (lineStart < block.size())
+        {
+            size_t lineEnd = block.find("\r\n", lineStart);
+            if (lineEnd == std::string::npos)
+                lineEnd = block.size();
+            size_t colon = block.find(':', lineStart);
+            if (colon != std::string::npos && colon < lineEnd &&
+                colon - lineStart == nameLength)
+            {
+                bool matches = true;
+                for (size_t index = 0; index < nameLength; ++index)
+                {
+                    char left = block[lineStart + index];
+                    char right = name[index];
+                    if (left >= 'A' && left <= 'Z')
+                        left = static_cast<char>(left - 'A' + 'a');
+                    if (right >= 'A' && right <= 'Z')
+                        right = static_cast<char>(right - 'A' + 'a');
+                    if (left != right)
+                    {
+                        matches = false;
+                        break;
+                    }
+                }
+                if (matches)
+                {
+                    size_t valueStart = colon + 1;
+                    while (valueStart < lineEnd &&
+                           (block[valueStart] == ' ' || block[valueStart] == '\t'))
+                        ++valueStart;
+                    return block.substr(valueStart, lineEnd - valueStart);
+                }
+            }
+            if (lineEnd == block.size())
+                break;
+            lineStart = lineEnd + 2;
+        }
+        return std::string();
+    }
+
+    bool EnsureTestDirectory(const std::wstring& path)
+    {
+        if (path.empty())
+            return false;
+        DWORD attributes = GetFileAttributesW(path.c_str());
+        if (attributes != INVALID_FILE_ATTRIBUTES)
+            return (attributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
+        size_t slash = path.find_last_of(L"\\/");
+        if (slash != std::wstring::npos && slash > 2 &&
+            !EnsureTestDirectory(path.substr(0, slash)))
+            return false;
+        if (CreateDirectoryW(path.c_str(), nullptr))
+            return true;
+        return GetLastError() == ERROR_ALREADY_EXISTS;
+    }
+
+    bool WriteTestFile(const std::wstring& path, const char* bytes, std::size_t length)
+    {
+        size_t slash = path.find_last_of(L"\\/");
+        if (slash == std::wstring::npos || !EnsureTestDirectory(path.substr(0, slash)))
+            return false;
+        HANDLE file = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS,
+                                  FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (file == INVALID_HANDLE_VALUE)
+            return false;
+        DWORD written = 0;
+        bool ok = true;
+        if (length > 0)
+        {
+            ok = WriteFile(file, bytes, static_cast<DWORD>(length), &written, nullptr) != 0 &&
+                 written == length;
+        }
+        CloseHandle(file);
+        return ok;
+    }
+
+    bool WriteTestText(const std::wstring& path, const char* text)
+    {
+        return WriteTestFile(path, text, std::strlen(text));
+    }
+
+    bool ReadTestFileBytes(const std::wstring& path, std::vector<unsigned char>& bytes)
+    {
+        HANDLE file = CreateFileW(path.c_str(), GENERIC_READ,
+                                  FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+                                  OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (file == INVALID_HANDLE_VALUE)
+            return false;
+        LARGE_INTEGER size{};
+        if (!GetFileSizeEx(file, &size) || size.QuadPart < 0 ||
+            size.QuadPart > 128LL * 1024 * 1024)
+        {
+            CloseHandle(file);
+            return false;
+        }
+        bytes.resize(static_cast<size_t>(size.QuadPart));
+        DWORD read = 0;
+        bool ok = bytes.empty() ||
+                  (ReadFile(file, bytes.data(), static_cast<DWORD>(bytes.size()), &read, nullptr) &&
+                   read == bytes.size());
+        CloseHandle(file);
+        return ok;
+    }
+
+    bool SetTestFileTimeValue(const std::wstring& path, unsigned long long value)
+    {
+        HANDLE file = CreateFileW(path.c_str(), FILE_WRITE_ATTRIBUTES,
+                                  FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+                                  OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (file == INVALID_HANDLE_VALUE)
+            return false;
+        FILETIME time{};
+        time.dwLowDateTime = static_cast<DWORD>(value & 0xFFFFFFFFull);
+        time.dwHighDateTime = static_cast<DWORD>(value >> 32);
+        BOOL ok = SetFileTime(file, nullptr, nullptr, &time);
+        CloseHandle(file);
+        return ok != 0;
+    }
+
+    unsigned long long GetTestFileTimeValue(const std::wstring& path)
+    {
+        WIN32_FILE_ATTRIBUTE_DATA data{};
+        if (!GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &data))
+            return 0;
+        return (static_cast<unsigned long long>(data.ftLastWriteTime.dwHighDateTime) << 32) |
+               data.ftLastWriteTime.dwLowDateTime;
+    }
+
+    bool CreateSizedTestFile(const std::wstring& path, unsigned long long size)
+    {
+        size_t slash = path.find_last_of(L"\\/");
+        if (slash == std::wstring::npos || !EnsureTestDirectory(path.substr(0, slash)))
+            return false;
+        HANDLE file = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS,
+                                  FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (file == INVALID_HANDLE_VALUE)
+            return false;
+        LARGE_INTEGER distance{};
+        distance.QuadPart = static_cast<LONGLONG>(size);
+        BOOL ok = SetFilePointerEx(file, distance, nullptr, FILE_BEGIN) && SetEndOfFile(file);
+        CloseHandle(file);
+        return ok != 0;
+    }
+
+    void PushLe16(std::vector<unsigned char>& out, unsigned value)
+    {
+        out.push_back(static_cast<unsigned char>(value & 0xFF));
+        out.push_back(static_cast<unsigned char>((value >> 8) & 0xFF));
+    }
+
+    void PushLe32(std::vector<unsigned char>& out, unsigned value)
+    {
+        out.push_back(static_cast<unsigned char>(value & 0xFF));
+        out.push_back(static_cast<unsigned char>((value >> 8) & 0xFF));
+        out.push_back(static_cast<unsigned char>((value >> 16) & 0xFF));
+        out.push_back(static_cast<unsigned char>((value >> 24) & 0xFF));
+    }
+
+    void SetLe16(std::vector<unsigned char>& out, size_t offset, unsigned value)
+    {
+        out[offset] = static_cast<unsigned char>(value & 0xFF);
+        out[offset + 1] = static_cast<unsigned char>((value >> 8) & 0xFF);
+    }
+
+    void SetLe32(std::vector<unsigned char>& out, size_t offset, unsigned value)
+    {
+        out[offset] = static_cast<unsigned char>(value & 0xFF);
+        out[offset + 1] = static_cast<unsigned char>((value >> 8) & 0xFF);
+        out[offset + 2] = static_cast<unsigned char>((value >> 16) & 0xFF);
+        out[offset + 3] = static_cast<unsigned char>((value >> 24) & 0xFF);
+    }
+
+    void AppendPixel(std::vector<unsigned char>& out, unsigned char r, unsigned char g,
+                     unsigned char b, unsigned char a)
+    {
+        out.push_back(r);
+        out.push_back(g);
+        out.push_back(b);
+        out.push_back(a);
+    }
+
+    std::vector<unsigned char> BuildDdsFile(int width, int height, unsigned fourCc,
+                                            const std::vector<unsigned char>& pixelData,
+                                            int rgbBitCount = 0, unsigned rMask = 0,
+                                            unsigned gMask = 0, unsigned bMask = 0,
+                                            unsigned aMask = 0, bool dx10 = false,
+                                            unsigned dxgiFormat = 0)
+    {
+        std::vector<unsigned char> out(128, 0);
+        SetLe32(out, 0, 0x20534444u);
+        SetLe32(out, 4, 124);
+        SetLe32(out, 8, 0x00081007u);
+        SetLe32(out, 12, static_cast<unsigned>(height));
+        SetLe32(out, 16, static_cast<unsigned>(width));
+        SetLe32(out, 20, 0);
+        SetLe32(out, 28, 1);
+        SetLe32(out, 76, 32);
+        SetLe32(out, 80, fourCc == 0 ? 0x41u : 0x4u);
+        SetLe32(out, 84, fourCc);
+        SetLe32(out, 88, static_cast<unsigned>(rgbBitCount));
+        SetLe32(out, 92, rMask);
+        SetLe32(out, 96, gMask);
+        SetLe32(out, 100, bMask);
+        SetLe32(out, 104, aMask);
+        SetLe32(out, 108, 0x1000u);
+        if (dx10)
+        {
+            out.resize(148, 0);
+            SetLe32(out, 128, dxgiFormat);
+            SetLe32(out, 132, 3);
+            SetLe32(out, 136, 0);
+            SetLe32(out, 140, 1);
+        }
+        out.insert(out.end(), pixelData.begin(), pixelData.end());
+        return out;
+    }
+
+    std::vector<unsigned char> BuildSolidDds(unsigned char r, unsigned char g, unsigned char b,
+                                             unsigned char a)
+    {
+        std::vector<unsigned char> pixel;
+        pixel.push_back(b);
+        pixel.push_back(g);
+        pixel.push_back(r);
+        pixel.push_back(a);
+        return BuildDdsFile(1, 1, 0, pixel, 32, 0x00FF0000u, 0x0000FF00u, 0x000000FFu,
+                            0xFF000000u);
+    }
+
+    std::vector<unsigned char> BuildDxt1Block()
+    {
+        std::vector<unsigned char> block;
+        PushLe16(block, 0xF800u);
+        PushLe16(block, 0x07E0u);
+        PushLe32(block, 0xE4E4E4E4u);
+        return block;
+    }
+
+    std::vector<unsigned char> BuildDxt1File()
+    {
+        return BuildDdsFile(4, 4, 0x31545844u, BuildDxt1Block());
+    }
+
+    std::vector<unsigned char> BuildDxt3Block()
+    {
+        std::vector<unsigned char> block;
+        for (int index = 0; index < 8; ++index)
+            block.push_back(0x5Au);
+        PushLe16(block, 0xF800u);
+        PushLe16(block, 0x001Fu);
+        PushLe32(block, 0xE4E4E4E4u);
+        return block;
+    }
+
+    std::vector<unsigned char> BuildDxt3File()
+    {
+        return BuildDdsFile(4, 4, 0x33545844u, BuildDxt3Block());
+    }
+
+    std::vector<unsigned char> BuildDxt5Block()
+    {
+        std::vector<unsigned char> block;
+        block.push_back(255);
+        block.push_back(0);
+        unsigned long long alphaBits = 0;
+        for (int index = 0; index < 16; ++index)
+            alphaBits |= static_cast<unsigned long long>(index % 8) << (index * 3);
+        for (int index = 0; index < 6; ++index)
+            block.push_back(static_cast<unsigned char>((alphaBits >> (index * 8)) & 0xFF));
+        PushLe16(block, 0xF800u);
+        PushLe16(block, 0x001Fu);
+        PushLe32(block, 0xE4E4E4E4u);
+        return block;
+    }
+
+    std::vector<unsigned char> BuildTga24File()
+    {
+        std::vector<unsigned char> out(18, 0);
+        out[2] = 2;
+        SetLe16(out, 12, 2);
+        SetLe16(out, 14, 2);
+        out[16] = 24;
+        out[17] = 0;
+        // bottom row first: blue, white; top row: red, green.
+        const unsigned char pixels[4][3] = {
+            {255, 0, 0}, {255, 255, 255}, {0, 0, 255}, {0, 255, 0},
+        };
+        for (int index = 0; index < 4; ++index)
+        {
+            out.push_back(pixels[index][0]);
+            out.push_back(pixels[index][1]);
+            out.push_back(pixels[index][2]);
+        }
+        return out;
+    }
+
+    std::vector<unsigned char> BuildTga32File()
+    {
+        std::vector<unsigned char> out(18, 0);
+        out[2] = 2;
+        SetLe16(out, 12, 2);
+        SetLe16(out, 14, 2);
+        out[16] = 32;
+        out[17] = 8;
+        const unsigned char pixels[4][4] = {
+            {255, 0, 0, 64},   {255, 255, 0, 0},
+            {0, 0, 255, 128},  {0, 255, 0, 255},
+        };
+        for (int index = 0; index < 4; ++index)
+        {
+            out.push_back(pixels[index][0]);
+            out.push_back(pixels[index][1]);
+            out.push_back(pixels[index][2]);
+            out.push_back(pixels[index][3]);
+        }
+        return out;
+    }
+
+    std::vector<unsigned char> BuildTgaRleFile()
+    {
+        std::vector<unsigned char> out(18, 0);
+        out[2] = 10;
+        SetLe16(out, 12, 2);
+        SetLe16(out, 14, 2);
+        out[16] = 24;
+        out[17] = 0x20;
+        out.push_back(0x01); // raw packet: 2 pixels
+        out.push_back(0); out.push_back(0); out.push_back(255); // red
+        out.push_back(0); out.push_back(255); out.push_back(0); // green
+        out.push_back(0x81); // run packet: 2 pixels
+        out.push_back(255); out.push_back(0); out.push_back(0); // blue
+        return out;
+    }
+
+    std::vector<unsigned char> BuildBmp24File()
+    {
+        const unsigned stride = 8;
+        std::vector<unsigned char> out(54 + stride * 2, 0);
+        out[0] = 'B';
+        out[1] = 'M';
+        SetLe32(out, 2, static_cast<unsigned>(out.size()));
+        SetLe32(out, 10, 54);
+        SetLe32(out, 14, 40);
+        SetLe32(out, 18, 2);
+        SetLe32(out, 22, 2);
+        SetLe16(out, 26, 1);
+        SetLe16(out, 28, 24);
+        SetLe32(out, 30, 0);
+        SetLe32(out, 34, stride * 2);
+        // row 0 (bottom): blue, white; row 1 (top): red, green.
+        const unsigned char rows[2][2][3] = {
+            {{255, 0, 0}, {255, 255, 255}},
+            {{0, 0, 255}, {0, 255, 0}},
+        };
+        for (int row = 0; row < 2; ++row)
+        {
+            for (int column = 0; column < 2; ++column)
+            {
+                size_t offset = 54u + static_cast<size_t>(row) * stride +
+                                static_cast<size_t>(column) * 3;
+                out[offset] = rows[row][column][0];
+                out[offset + 1] = rows[row][column][1];
+                out[offset + 2] = rows[row][column][2];
+            }
+        }
+        return out;
+    }
+
+    std::vector<unsigned char> BuildBmp32File()
+    {
+        const unsigned stride = 8;
+        std::vector<unsigned char> out(54 + stride * 2, 0);
+        out[0] = 'B';
+        out[1] = 'M';
+        SetLe32(out, 2, static_cast<unsigned>(out.size()));
+        SetLe32(out, 10, 54);
+        SetLe32(out, 14, 40);
+        SetLe32(out, 18, 2);
+        SetLe32(out, 22, 2);
+        SetLe16(out, 26, 1);
+        SetLe16(out, 28, 32);
+        SetLe32(out, 30, 0);
+        SetLe32(out, 34, stride * 2);
+        // bottom row: blue alpha 64, yellow alpha 0; top row: red alpha 128, green 255.
+        const unsigned char rows[2][2][4] = {
+            {{255, 0, 0, 64}, {0, 255, 255, 0}},
+            {{0, 0, 255, 128}, {0, 255, 0, 255}},
+        };
+        for (int row = 0; row < 2; ++row)
+        {
+            for (int column = 0; column < 2; ++column)
+            {
+                size_t offset = 54u + static_cast<size_t>(row) * stride +
+                                static_cast<size_t>(column) * 4;
+                out[offset] = rows[row][column][0];
+                out[offset + 1] = rows[row][column][1];
+                out[offset + 2] = rows[row][column][2];
+                out[offset + 3] = rows[row][column][3];
+            }
+        }
+        return out;
+    }
+
+    std::vector<unsigned char> BuildTgaRightFile()
+    {
+        std::vector<unsigned char> out(18, 0);
+        out[2] = 2;
+        SetLe16(out, 12, 2);
+        SetLe16(out, 14, 2);
+        out[16] = 24;
+        out[17] = 0x10;
+        const unsigned char pixels[4][3] = {
+            {255, 255, 255}, {255, 0, 0},
+            {0, 255, 0}, {0, 0, 255},
+        };
+        for (int index = 0; index < 4; ++index)
+        {
+            out.push_back(pixels[index][0]);
+            out.push_back(pixels[index][1]);
+            out.push_back(pixels[index][2]);
+        }
+        return out;
+    }
+
+    std::vector<unsigned char> BuildTga32RleFile()
+    {
+        std::vector<unsigned char> out(18, 0);
+        out[2] = 10;
+        SetLe16(out, 12, 2);
+        SetLe16(out, 14, 2);
+        out[16] = 32;
+        out[17] = 0x20;
+        out.push_back(0x01);
+        out.push_back(0); out.push_back(0); out.push_back(255); out.push_back(128);
+        out.push_back(0); out.push_back(255); out.push_back(0); out.push_back(255);
+        out.push_back(0x81);
+        out.push_back(255); out.push_back(0); out.push_back(0); out.push_back(64);
+        return out;
+    }
+
+    std::vector<unsigned char> BuildBmp8File()
+    {
+        std::vector<unsigned char> out(70 + 8, 0);
+        out[0] = 'B';
+        out[1] = 'M';
+        SetLe32(out, 2, static_cast<unsigned>(out.size()));
+        SetLe32(out, 10, 70);
+        SetLe32(out, 14, 40);
+        SetLe32(out, 18, 2);
+        SetLe32(out, 22, 2);
+        SetLe16(out, 26, 1);
+        SetLe16(out, 28, 8);
+        SetLe32(out, 30, 0);
+        SetLe32(out, 34, 8);
+        SetLe32(out, 46, 4);
+        const unsigned char palette[4][4] = {
+            {0, 0, 255, 0}, {0, 255, 0, 0}, {255, 0, 0, 0}, {255, 255, 255, 0},
+        };
+        for (int index = 0; index < 4; ++index)
+        {
+            for (int channel = 0; channel < 4; ++channel)
+                out[54 + index * 4 + channel] = palette[index][channel];
+        }
+        // bottom row indices 0,1 (red, green); top row 2,3 (blue, white).
+        out[70] = 0;
+        out[71] = 1;
+        out[74] = 2;
+        out[75] = 3;
+        return out;
+    }
+
+    std::vector<unsigned char> BuildBmp16File()
+    {
+        std::vector<unsigned char> out(54 + 8, 0);
+        out[0] = 'B';
+        out[1] = 'M';
+        SetLe32(out, 2, static_cast<unsigned>(out.size()));
+        SetLe32(out, 10, 54);
+        SetLe32(out, 14, 40);
+        SetLe32(out, 18, 2);
+        SetLe32(out, 22, 2);
+        SetLe16(out, 26, 1);
+        SetLe16(out, 28, 16);
+        SetLe32(out, 30, 0);
+        SetLe32(out, 34, 8);
+        // bottom row red, green; top row blue, white.
+        SetLe16(out, 54, 0x7C00u);
+        SetLe16(out, 56, 0x03E0u);
+        SetLe16(out, 58, 0x001Fu);
+        SetLe16(out, 60, 0x7FFFu);
+        return out;
+    }
+
+    std::vector<unsigned char> BuildBmp16BitFieldsFile()
+    {
+        std::vector<unsigned char> out(66 + 8, 0);
+        out[0] = 'B';
+        out[1] = 'M';
+        SetLe32(out, 2, static_cast<unsigned>(out.size()));
+        SetLe32(out, 10, 66);
+        SetLe32(out, 14, 40);
+        SetLe32(out, 18, 2);
+        SetLe32(out, 22, 2);
+        SetLe16(out, 26, 1);
+        SetLe16(out, 28, 16);
+        SetLe32(out, 30, 3);
+        SetLe32(out, 34, 8);
+        SetLe32(out, 54, 0xF800u);
+        SetLe32(out, 58, 0x07E0u);
+        SetLe32(out, 62, 0x001Fu);
+        SetLe16(out, 66, 0xF800u);
+        SetLe16(out, 68, 0x07E0u);
+        SetLe16(out, 70, 0x001Fu);
+        SetLe16(out, 72, 0xFFFFu);
+        return out;
+    }
+
+    std::vector<unsigned char> BuildBmp24TopDownFile()
+    {
+        const unsigned stride = 8;
+        std::vector<unsigned char> out(54 + stride * 2, 0);
+        out[0] = 'B';
+        out[1] = 'M';
+        SetLe32(out, 2, static_cast<unsigned>(out.size()));
+        SetLe32(out, 10, 54);
+        SetLe32(out, 14, 40);
+        SetLe32(out, 18, 2);
+        SetLe32(out, 22, static_cast<unsigned>(-2));
+        SetLe16(out, 26, 1);
+        SetLe16(out, 28, 24);
+        SetLe32(out, 30, 0);
+        SetLe32(out, 34, stride * 2);
+        const unsigned char rows[2][2][3] = {
+            {{0, 0, 255}, {0, 255, 0}},
+            {{255, 0, 0}, {255, 255, 255}},
+        };
+        for (int row = 0; row < 2; ++row)
+        {
+            for (int column = 0; column < 2; ++column)
+            {
+                size_t offset = 54u + static_cast<size_t>(row) * stride +
+                                static_cast<size_t>(column) * 3;
+                out[offset] = rows[row][column][0];
+                out[offset + 1] = rows[row][column][1];
+                out[offset + 2] = rows[row][column][2];
+            }
+        }
+        return out;
+    }
+
+    std::vector<unsigned char> BuildBadHugeDibBmp()
+    {
+        std::vector<unsigned char> out(60, 0);
+        out[0] = 'B';
+        out[1] = 'M';
+        SetLe32(out, 10, 54);
+        SetLe32(out, 14, 0x7FFFFFFFu);
+        SetLe32(out, 18, 1);
+        SetLe32(out, 22, 1);
+        SetLe16(out, 26, 1);
+        SetLe16(out, 28, 24);
+        return out;
+    }
+
+    std::vector<unsigned char> BuildBadMaskBmp()
+    {
+        std::vector<unsigned char> out(70, 0);
+        out[0] = 'B';
+        out[1] = 'M';
+        SetLe32(out, 2, static_cast<unsigned>(out.size()));
+        SetLe32(out, 10, 66);
+        SetLe32(out, 14, 40);
+        SetLe32(out, 18, 1);
+        SetLe32(out, 22, 1);
+        SetLe16(out, 26, 1);
+        SetLe16(out, 28, 32);
+        SetLe32(out, 30, 3);
+        SetLe32(out, 34, 4);
+        // masks at 54/58/62 stay zero.
+        return out;
+    }
+
+    std::vector<unsigned char> BuildBadMaskBitsBmp()
+    {
+        std::vector<unsigned char> out(70, 0);
+        out[0] = 'B';
+        out[1] = 'M';
+        SetLe32(out, 2, static_cast<unsigned>(out.size()));
+        SetLe32(out, 10, 66);
+        SetLe32(out, 14, 40);
+        SetLe32(out, 18, 1);
+        SetLe32(out, 22, 1);
+        SetLe16(out, 26, 1);
+        SetLe16(out, 28, 16);
+        SetLe32(out, 30, 3);
+        SetLe32(out, 34, 4);
+        SetLe32(out, 54, 0x001F0000u);
+        SetLe32(out, 58, 0x000007E0u);
+        SetLe32(out, 62, 0x0000001Fu);
+        return out;
+    }
+
+    std::vector<unsigned char> BuildTgaHeaderOnly(int width, int height, int imageType)
+    {
+        std::vector<unsigned char> out(18, 0);
+        out[2] = static_cast<unsigned char>(imageType);
+        SetLe16(out, 12, static_cast<unsigned>(width));
+        SetLe16(out, 14, static_cast<unsigned>(height));
+        out[16] = 24;
+        return out;
+    }
+
+    template <typename T>
+    class TestComRef
+    {
+    public:
+        TestComRef() = default;
+        ~TestComRef()
+        {
+            if (pointer != nullptr)
+                pointer->Release();
+        }
+        T** Put() { return &pointer; }
+        T* Get() const { return pointer; }
+        T* operator->() const { return pointer; }
+    private:
+        T* pointer = nullptr;
+    };
+
+    struct TestDecodedPng
+    {
+        bool ok = false;
+        std::string error;
+        int width = 0;
+        int height = 0;
+        std::vector<unsigned char> rgba;
+    };
+
+    TestDecodedPng DecodePngBody(const std::string& body)
+    {
+        TestDecodedPng result;
+        const unsigned char signature[8] = {0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A};
+        if (body.size() < 33 ||
+            std::memcmp(body.data(), signature, 8) != 0 ||
+            std::memcmp(body.data() + 12, "IHDR", 4) != 0)
+        {
+            result.error = "bad PNG magic or IHDR";
+            return result;
+        }
+        auto readBe32 = [&](size_t offset) -> unsigned {
+            return (static_cast<unsigned char>(body[offset]) << 24) |
+                   (static_cast<unsigned char>(body[offset + 1]) << 16) |
+                   (static_cast<unsigned char>(body[offset + 2]) << 8) |
+                   static_cast<unsigned char>(body[offset + 3]);
+        };
+        result.width = static_cast<int>(readBe32(16));
+        result.height = static_cast<int>(readBe32(20));
+        if (body[24] != 8 || body[25] != 6)
+        {
+            result.error = "PNG IHDR is not 8-bit RGBA";
+            return result;
+        }
+        std::vector<BYTE> buffer(body.begin(), body.end());
+        try
+        {
+            TestComRef<IWICImagingFactory> factory;
+            HRESULT hr = CoCreateInstance(CLSID_WICImagingFactory, nullptr,
+                                          CLSCTX_INPROC_SERVER, IID_IWICImagingFactory,
+                                          reinterpret_cast<void**>(factory.Put()));
+            if (FAILED(hr))
+            {
+                result.error = "WIC factory failed";
+                return result;
+            }
+            TestComRef<IWICStream> stream;
+            hr = factory->CreateStream(stream.Put());
+            if (FAILED(hr) ||
+                FAILED(stream->InitializeFromMemory(buffer.data(),
+                                                     static_cast<DWORD>(buffer.size()))))
+            {
+                result.error = "WIC stream failed";
+                return result;
+            }
+            TestComRef<IWICBitmapDecoder> decoder;
+            hr = factory->CreateDecoderFromStream(stream.Get(), nullptr,
+                                                  WICDecodeMetadataCacheOnDemand, decoder.Put());
+            if (FAILED(hr))
+            {
+                result.error = "WIC decoder failed";
+                return result;
+            }
+            TestComRef<IWICBitmapFrameDecode> frame;
+            hr = decoder->GetFrame(0, frame.Put());
+            if (FAILED(hr))
+            {
+                result.error = "WIC frame failed";
+                return result;
+            }
+            UINT width = 0;
+            UINT height = 0;
+            hr = frame->GetSize(&width, &height);
+            if (FAILED(hr) || width == 0 || height == 0 ||
+                static_cast<int>(width) != result.width ||
+                static_cast<int>(height) != result.height)
+            {
+                result.error = "WIC dimensions mismatch";
+                return result;
+            }
+            TestComRef<IWICFormatConverter> converter;
+            hr = factory->CreateFormatConverter(converter.Put());
+            if (FAILED(hr) ||
+                FAILED(converter->Initialize(frame.Get(), GUID_WICPixelFormat32bppBGRA,
+                                             WICBitmapDitherTypeNone, nullptr, 0,
+                                             WICBitmapPaletteTypeCustom)))
+            {
+                result.error = "WIC converter failed";
+                return result;
+            }
+            std::vector<unsigned char> bgra(static_cast<size_t>(width) * height * 4u);
+            hr = converter->CopyPixels(nullptr, width * 4u, static_cast<UINT>(bgra.size()),
+                                       bgra.data());
+            if (FAILED(hr))
+            {
+                result.error = "WIC CopyPixels failed";
+                return result;
+            }
+            result.rgba.resize(bgra.size());
+            for (size_t index = 0; index < bgra.size(); index += 4)
+            {
+                result.rgba[index] = bgra[index + 2];
+                result.rgba[index + 1] = bgra[index + 1];
+                result.rgba[index + 2] = bgra[index];
+                result.rgba[index + 3] = bgra[index + 3];
+            }
+            result.ok = true;
+        }
+        catch (...)
+        {
+            result.error = "WIC exception";
+        }
+        return result;
+    }
+
+    std::string RunUiStaticChecks(int port, const std::wstring& uiRootW)
+    {
+        auto fetch = [&](const char* label, const char* method, const std::string& path,
+                         int expectedStatus, HttpTestResponse& response,
+                         const std::string& extraHeaders = std::string()) -> std::string {
+            if (!HttpCallTo("127.0.0.1", port, method, path, "", response, 4000, extraHeaders))
+                return std::string(label) + ": request failed (" + response.error + ")";
+            Say("[test-host] http ui %s: %s %s -> %d %s\n", label, method, path.c_str(),
+                response.status,
+                response.body.size() > 160 ? response.body.substr(0, 160).c_str()
+                                           : response.body.c_str());
+            if (response.status != expectedStatus)
+                return std::string(label) + ": status " + std::to_string(response.status) +
+                       ", expected " + std::to_string(expectedStatus) + " (body: " +
+                       response.body + ")";
+            return std::string();
+        };
+        auto expectHeader = [&](const HttpTestResponse& response, const char* label,
+                                const char* name, const char* expected) -> std::string {
+            std::string value = HttpHeaderValue(response, name);
+            if (value == expected)
+                return std::string();
+            return std::string(label) + ": header " + name + " is '" + value +
+                   "', expected '" + expected + "'";
+        };
+
+        const char* indexBody =
+            "<!DOCTYPE html>\n<html><body><h1>httptest-ui</h1></body></html>\n";
+        HttpTestResponse index;
+        std::string problem = fetch("index", "GET", "/ui/httptest/index.html", 200, index);
+        if (!problem.empty())
+            return problem;
+        if (index.body != indexBody)
+            return "ui index: body [" + index.body + "], expected [" + indexBody + "]";
+        problem = expectHeader(index, "ui index", "Content-Type", "text/html; charset=utf-8");
+        if (!problem.empty())
+            return problem;
+        problem = expectHeader(index, "ui index", "Cache-Control", "no-cache");
+        if (!problem.empty())
+            return problem;
+        problem = expectHeader(index, "ui index", "X-Content-Type-Options", "nosniff");
+        if (!problem.empty())
+            return problem;
+        std::string indexLength = std::to_string(std::strlen(indexBody));
+        problem = expectHeader(index, "ui index", "Content-Length", indexLength.c_str());
+        if (!problem.empty())
+            return problem;
+        std::string indexEtag = HttpHeaderValue(index, "ETag");
+        if (indexEtag.empty())
+            return "ui index: no ETag header";
+        Say("[test-host] http ui index etag: %s\n", indexEtag.c_str());
+
+        // HEAD answers the same headers with an empty body.
+        HttpTestResponse head;
+        problem = fetch("index HEAD", "HEAD", "/ui/httptest/index.html", 200, head);
+        if (!problem.empty())
+            return problem;
+        if (!head.body.empty())
+            return "ui index HEAD wrote a body";
+        problem = expectHeader(head, "ui index HEAD", "Content-Type",
+                               "text/html; charset=utf-8");
+        if (!problem.empty())
+            return problem;
+        problem = expectHeader(head, "ui index HEAD", "Content-Length", indexLength.c_str());
+        if (!problem.empty())
+            return problem;
+        problem = expectHeader(head, "ui index HEAD", "Cache-Control", "no-cache");
+        if (!problem.empty())
+            return problem;
+        {
+            std::string headEtag = HttpHeaderValue(head, "ETag");
+            if (headEtag != indexEtag)
+                return "ui index HEAD ETag '" + headEtag + "' differs from GET '" + indexEtag + "'";
+        }
+
+        // If-None-Match answers 304 with the cache headers and no body; another tag serves the file.
+        HttpTestResponse cached;
+        problem = fetch("index 304", "GET", "/ui/httptest/index.html", 304, cached,
+                        "If-None-Match: " + indexEtag + "\r\n");
+        if (!problem.empty())
+            return problem;
+        if (!cached.body.empty())
+            return "ui index 304 wrote a body";
+        problem = expectHeader(cached, "ui index 304", "ETag", indexEtag.c_str());
+        if (!problem.empty())
+            return problem;
+        problem = expectHeader(cached, "ui index 304", "Cache-Control", "no-cache");
+        if (!problem.empty())
+            return problem;
+        HttpTestResponse headCached;
+        problem = fetch("index HEAD 304", "HEAD", "/ui/httptest/index.html", 304, headCached,
+                        "If-None-Match: " + indexEtag + "\r\n");
+        if (!problem.empty())
+            return problem;
+        if (!headCached.body.empty())
+            return "ui index HEAD 304 wrote a body";
+        HttpTestResponse stale;
+        problem = fetch("index stale tag", "GET", "/ui/httptest/index.html", 200, stale,
+                        "If-None-Match: \"stale\"\r\n");
+        if (!problem.empty())
+            return problem;
+        if (stale.body != indexBody)
+            return "ui index stale tag body [" + stale.body + "]";
+        HttpTestResponse wildcard;
+        problem = fetch("index star tag", "GET", "/ui/httptest/index.html", 304, wildcard,
+                        "If-None-Match: *\r\n");
+        if (!problem.empty())
+            return problem;
+
+        // Directory paths serve index.html when present; a directory without one is 404.
+        const char* panelBody =
+            "<!DOCTYPE html>\n<html><body><h1>httptest-panel</h1></body></html>\n";
+        HttpTestResponse rootDir;
+        problem = fetch("root directory", "GET", "/ui/httptest/", 200, rootDir);
+        if (!problem.empty())
+            return problem;
+        if (rootDir.body != indexBody)
+            return "ui root directory body [" + rootDir.body + "]";
+        problem = expectHeader(rootDir, "ui root directory", "Content-Type",
+                               "text/html; charset=utf-8");
+        if (!problem.empty())
+            return problem;
+        HttpTestResponse panelDir;
+        problem = fetch("panel directory", "GET", "/ui/httptest/panel/", 200, panelDir);
+        if (!problem.empty())
+            return problem;
+        if (panelDir.body != panelBody)
+            return "ui panel directory body [" + panelDir.body + "]";
+        HttpTestResponse noIndex;
+        problem = fetch("no listing", "GET", "/ui/httptest/noindex/", 404, noIndex);
+        if (!problem.empty())
+            return problem;
+        if (noIndex.body.find("\"status\":404") == std::string::npos)
+            return "ui no listing body is not a 404 JSON error: " + noIndex.body;
+        HttpTestResponse noIndexBare;
+        problem = fetch("no listing bare", "GET", "/ui/httptest/noindex", 404, noIndexBare);
+        if (!problem.empty())
+            return problem;
+        HttpTestResponse keep;
+        problem = fetch("noindex keep file", "GET", "/ui/httptest/noindex/keep.txt", 200, keep);
+        if (!problem.empty())
+            return problem;
+        if (keep.body != "httptest-noindex\n")
+            return "ui noindex/keep.txt body [" + keep.body + "]";
+
+        // Content type by extension; unknown extensions are application/octet-stream.
+        struct TypeCase
+        {
+            const char* path;
+            const char* contentType;
+            const char* body;
+        };
+        const TypeCase types[] = {
+            { "/ui/httptest/assets/app.js", "text/javascript; charset=utf-8",
+              "var ui = \"httptest-js\";\n" },
+            { "/ui/httptest/types/page.html", "text/html; charset=utf-8", "fixture-html\n" },
+            { "/ui/httptest/types/style.css", "text/css; charset=utf-8", "fixture-css\n" },
+            { "/ui/httptest/types/app.mjs", "text/javascript; charset=utf-8", "fixture-mjs\n" },
+            { "/ui/httptest/types/data.json", "application/json; charset=utf-8", "fixture-json\n" },
+            { "/ui/httptest/types/icon.svg", "image/svg+xml", "fixture-svg\n" },
+            { "/ui/httptest/types/image.png", "image/png", "fixture-png\n" },
+            { "/ui/httptest/types/image.jpg", "image/jpeg", "fixture-jpg\n" },
+            { "/ui/httptest/types/image.jpeg", "image/jpeg", "fixture-jpeg\n" },
+            { "/ui/httptest/types/image.webp", "image/webp", "fixture-webp\n" },
+            { "/ui/httptest/types/image.gif", "image/gif", "fixture-gif\n" },
+            { "/ui/httptest/types/favicon.ico", "image/x-icon", "fixture-ico\n" },
+            { "/ui/httptest/types/font.woff", "font/woff", "fixture-woff\n" },
+            { "/ui/httptest/types/font.woff2", "font/woff2", "fixture-woff2\n" },
+            { "/ui/httptest/types/font.ttf", "font/ttf", "fixture-ttf\n" },
+            { "/ui/httptest/types/font.otf", "font/otf", "fixture-otf\n" },
+            { "/ui/httptest/types/app.js.map", "application/json; charset=utf-8",
+              "fixture-map\n" },
+            { "/ui/httptest/types/app.wasm", "application/wasm", "fixture-wasm\n" },
+            { "/ui/httptest/types/note.txt", "text/plain; charset=utf-8", "fixture-txt\n" },
+            { "/ui/httptest/types/clip.wav", "audio/wav", "fixture-wav\n" },
+            { "/ui/httptest/types/clip.ogg", "audio/ogg", "fixture-ogg\n" },
+            { "/ui/httptest/types/clip.mp3", "audio/mpeg", "fixture-mp3\n" },
+            { "/ui/httptest/types/blob.bin", "application/octet-stream", "fixture-bin\n" },
+        };
+        for (const TypeCase& item : types)
+        {
+            HttpTestResponse response;
+            problem = fetch(item.path, "GET", item.path, 200, response);
+            if (!problem.empty())
+                return problem;
+            if (response.body != item.body)
+                return std::string(item.path) + ": body [" + response.body + "]";
+            problem = expectHeader(response, item.path, "Content-Type", item.contentType);
+            if (!problem.empty())
+                return problem;
+            if (HttpHeaderValue(response, "ETag").empty())
+                return std::string(item.path) + ": no ETag header";
+        }
+
+        // Replacing a file changes the ETag, so a stale conditional request serves the new bytes.
+        struct RuntimeFileCleanup
+        {
+            std::wstring path;
+            ~RuntimeFileCleanup()
+            {
+                if (!path.empty())
+                    DeleteFileW(path.c_str());
+            }
+        } runtimeCleanup;
+        runtimeCleanup.path = uiRootW + L"\\runtime.txt";
+        auto writeRuntime = [&](const char* content) -> bool {
+            const std::wstring path = runtimeCleanup.path;
+            HANDLE file = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS,
+                                      FILE_ATTRIBUTE_NORMAL, nullptr);
+            if (file == INVALID_HANDLE_VALUE)
+                return false;
+            DWORD length = static_cast<DWORD>(std::strlen(content));
+            DWORD written = 0;
+            bool ok = WriteFile(file, content, length, &written, nullptr) && written == length;
+            CloseHandle(file);
+            return ok;
+        };
+        if (!writeRuntime("runtime-one\n"))
+            return "could not write the UI runtime fixture file";
+        HttpTestResponse runtimeFirst;
+        problem = fetch("runtime first", "GET", "/ui/httptest/runtime.txt", 200, runtimeFirst);
+        if (!problem.empty())
+            return problem;
+        if (runtimeFirst.body != "runtime-one\n")
+            return "ui runtime first body [" + runtimeFirst.body + "]";
+        std::string runtimeEtag = HttpHeaderValue(runtimeFirst, "ETag");
+        if (runtimeEtag.empty())
+            return "ui runtime first: no ETag header";
+        unsigned long long runtimeTime = GetTestFileTimeValue(runtimeCleanup.path);
+        if (runtimeTime == 0)
+            return "could not read the UI runtime fixture time";
+        if (!writeRuntime("runtime-two-longer\n"))
+            return "could not rewrite the UI runtime fixture file";
+        if (!SetTestFileTimeValue(runtimeCleanup.path, runtimeTime + 20000000ULL))
+            return "could not set the UI runtime fixture time";
+        HttpTestResponse runtimeSecond;
+        problem = fetch("runtime rewritten", "GET", "/ui/httptest/runtime.txt", 200, runtimeSecond,
+                        "If-None-Match: " + runtimeEtag + "\r\n");
+        if (!problem.empty())
+            return problem;
+        if (runtimeSecond.body != "runtime-two-longer\n")
+            return "ui runtime rewritten body [" + runtimeSecond.body + "]";
+        if (HttpHeaderValue(runtimeSecond, "ETag") == runtimeEtag)
+            return "ui runtime rewrite kept the old ETag";
+        DeleteFileW((uiRootW + L"\\runtime.txt").c_str());
+
+        // Path safety: traversal, encoded traversal and separators, drive/absolute paths and
+        // reparse-point escapes are 404.
+        const char* deniedPaths[] = {
+            "/ui/httptest/../Http.dll",
+            "/ui/httptest/panel/../../Http.dll",
+            "/ui/httptest/./../Http.dll",
+            "/ui/httptest/..%2fHttp.dll",
+            "/ui/httptest/%2e%2e/Http.dll",
+            "/ui/httptest/%2E%2E/Http.dll",
+            "/ui/httptest/%2e%2e%2fHttp.dll",
+            "/ui/httptest/..%5cHttp.dll",
+            "/ui/httptest/%2fetc/passwd",
+            "/ui/httptest/%5cwindows/win.ini",
+            "/ui/httptest/assets%2f..%2f..%2fHttp.dll",
+            "/ui/httptest/assets%5c..%5cHttp.dll",
+            "/ui/httptest/C:/Windows/win.ini",
+            "/ui/httptest/C:%5cWindows%5cwin.ini",
+            "/ui/httptest/linked/secret.txt",
+            "/ui/httptest/linked",
+            "/ui/httptest//../Http.dll",
+        };
+        for (const char* path : deniedPaths)
+        {
+            HttpTestResponse response;
+            problem = fetch(path, "GET", path, 404, response);
+            if (!problem.empty())
+                return problem;
+            if (response.body.find("\"status\":404") == std::string::npos)
+                return std::string("denied path ") + path + " body is not a 404 JSON error: " +
+                       response.body;
+        }
+
+        // Another loaded mod's UI tree is served on its own prefix (shared local origin).
+        HttpTestResponse otherMod;
+        problem = fetch("other active mod", "GET", "/ui/httpdup/index.html", 200, otherMod);
+        if (!problem.empty())
+            return problem;
+        const char* otherBody =
+            "<!DOCTYPE html>\n<html><body><h1>httpdup-ui</h1></body></html>\n";
+        if (otherMod.body != otherBody)
+            return "ui other active mod body [" + otherMod.body + "]";
+        problem = expectHeader(otherMod, "ui other active mod", "Content-Type",
+                               "text/html; charset=utf-8");
+        if (!problem.empty())
+            return problem;
+        HttpTestResponse headMissing;
+        problem = fetch("index HEAD missing", "HEAD", "/ui/httptest/missing.html", 404,
+                        headMissing);
+        if (!problem.empty())
+            return problem;
+        if (!headMissing.body.empty())
+            return "ui index HEAD missing wrote a body";
+        problem = expectHeader(headMissing, "ui index HEAD missing", "Content-Type",
+                               "application/json; charset=utf-8");
+        if (!problem.empty())
+            return problem;
+
+        // Only configured mods are served: unknown/unloaded mods and missing files in a loaded
+        // mod are 404 (another loaded mod's prefix is served above; its missing asset is not).
+        const char* missingPaths[] = {
+            "/ui/nosuch/index.html",
+            "/ui/disabled/secret.txt",
+            "/ui/good/index.html",
+            "/ui/httpdup/assets/app.js",
+            "/ui/",
+        };
+        for (const char* path : missingPaths)
+        {
+            HttpTestResponse response;
+            problem = fetch(path, "GET", path, 404, response);
+            if (!problem.empty())
+                return problem;
+        }
+
+        // No write routes: POST to a UI file is 405 and the file is unchanged.
+        HttpTestResponse post;
+        problem = fetch("post refused", "POST", "/ui/httptest/index.html", 405, post);
+        if (!problem.empty())
+            return problem;
+        {
+            HttpTestResponse afterPost;
+            problem = fetch("index after post", "GET", "/ui/httptest/index.html", 200, afterPost);
+            if (!problem.empty())
+                return problem;
+            if (afterPost.body != indexBody)
+                return "ui index changed after POST";
+        }
+        return std::string();
+    }
+
+    std::string RunAssetChecks(int port, const std::wstring& gameRootW,
+                              const std::wstring& assetModOneRootW,
+                              const std::wstring& assetModTwoRootW,
+                              const std::wstring& assetOutsideW,
+                              const std::wstring& cacheRootW)
+    {
+        auto fetch = [&](const char* label, const char* method, const std::string& path,
+                         int expectedStatus, HttpTestResponse& response,
+                         const std::string& extraHeaders = std::string()) -> std::string {
+            if (!HttpCallTo("127.0.0.1", port, method, path, "", response, 4000, extraHeaders))
+                return std::string(label) + ": request failed (" + response.error + ")";
+            Say("[test-host] http asset %s: %s %s -> %d %s\n", label, method, path.c_str(),
+                response.status,
+                response.body.size() > 120 ? response.body.substr(0, 120).c_str()
+                                           : response.body.c_str());
+            if (response.status != expectedStatus)
+                return std::string(label) + ": status " + std::to_string(response.status) +
+                       ", expected " + std::to_string(expectedStatus) + " (body: " +
+                       response.body + ")";
+            return std::string();
+        };
+        auto expectHeader = [&](const HttpTestResponse& response, const char* label,
+                                const char* name, const std::string& expected) -> std::string {
+            std::string value = HttpHeaderValue(response, name);
+            if (value == expected)
+                return std::string();
+            return std::string(label) + ": header " + name + " is '" + value +
+                   "', expected '" + expected + "'";
+        };
+        auto expectAsset = [&](const char* label, const std::string& path, const char* contentType,
+                               const std::string& body) -> std::string {
+            HttpTestResponse response;
+            std::string problem = fetch(label, "GET", path, 200, response);
+            if (!problem.empty())
+                return problem;
+            if (response.body != body)
+                return std::string(label) + ": body [" + response.body + "], expected [" + body + "]";
+            problem = expectHeader(response, label, "Content-Type", contentType);
+            if (!problem.empty())
+                return problem;
+            problem = expectHeader(response, label, "Cache-Control", "private, max-age=3600");
+            if (!problem.empty())
+                return problem;
+            problem = expectHeader(response, label, "X-Content-Type-Options", "nosniff");
+            if (!problem.empty())
+                return problem;
+            if (HttpHeaderValue(response, "ETag").empty())
+                return std::string(label) + ": no ETag header";
+            return std::string();
+        };
+        auto expectMissing = [&](const char* label, const std::string& path) -> std::string {
+            HttpTestResponse response;
+            std::string problem = fetch(label, "GET", path, 404, response);
+            if (!problem.empty())
+                return problem;
+            if (response.body.find("\"status\":404") == std::string::npos)
+                return std::string(label) + ": body is not a 404 JSON error: " + response.body;
+            return expectHeader(response, label, "X-Content-Type-Options", "nosniff");
+        };
+        auto expectRange = [&](const char* label, const std::string& path, const char* range,
+                               int expectedStatus, const std::string& expectedBody,
+                               const char* expectedRange) -> std::string {
+            HttpTestResponse response;
+            std::string problem = fetch(label, "GET", path, expectedStatus, response,
+                                        std::string("Range: ") + range + "\r\n");
+            if (!problem.empty())
+                return problem;
+            if (expectedStatus == 416)
+            {
+                if (response.body.find("\"status\":416") == std::string::npos)
+                    return std::string(label) + ": body is not a 416 JSON error: " +
+                           response.body;
+            }
+            else if (response.body != expectedBody)
+            {
+                return std::string(label) + ": body [" + response.body + "], expected [" +
+                       expectedBody + "]";
+            }
+            problem = expectHeader(response, label, "Content-Range", expectedRange);
+            if (!problem.empty())
+                return problem;
+            problem = expectHeader(response, label, "Accept-Ranges", "bytes");
+            if (!problem.empty())
+                return problem;
+            problem = expectHeader(response, label, "X-Content-Type-Options", "nosniff");
+            if (!problem.empty())
+                return problem;
+            if (expectedStatus == 206 &&
+                HttpHeaderValue(response, "ETag").empty())
+                return std::string(label) + ": no ETag header";
+            return std::string();
+        };
+
+        // Overlay: the later configured mod wins over the earlier mod and the game install.
+        std::string problem = expectAsset("overlay later mod", "/game/assets/gfx/overlay.png",
+                                          "image/png", "mod-later-overlay\n");
+        if (!problem.empty())
+            return problem;
+        problem = expectAsset("early mod only", "/game/assets/gfx/modone.png", "image/png",
+                              "mod-early-only\n");
+        if (!problem.empty())
+            return problem;
+        problem = expectAsset("later mod only", "/game/assets/gfx/modtwo.png", "image/png",
+                              "mod-later-only\n");
+        if (!problem.empty())
+            return problem;
+        problem = expectAsset("early mod beats game", "/game/assets/gfx/precedence.png",
+                              "image/png", "mod-early-precedence\n");
+        if (!problem.empty())
+            return problem;
+        problem = expectAsset("mod sound overlay", "/game/assets/sound/over.wav", "audio/wav",
+                              "mod-later-sound");
+        if (!problem.empty())
+            return problem;
+        problem = expectAsset("mod music overlay", "/game/assets/music/over.ogg", "audio/ogg",
+                              "mod-later-ogg");
+        if (!problem.empty())
+            return problem;
+        problem = expectAsset("mod data overlay", "/game/assets/data/localisation/over.txt",
+                              "text/plain", "later-over-txt");
+        if (!problem.empty())
+            return problem;
+        problem = expectAsset("mod data csv overlay", "/game/assets/data/common/over.csv",
+                              "text/csv", "later,over");
+        if (!problem.empty())
+            return problem;
+        problem = expectAsset("early mod data unique", "/game/assets/data/common/early.csv",
+                              "text/csv", "early,csv");
+        if (!problem.empty())
+            return problem;
+        problem = expectAsset("early mod interface", "/game/assets/data/interface/early.gui",
+                              "application/octet-stream", "early-gui");
+        if (!problem.empty())
+            return problem;
+        problem = expectAsset("early mod history", "/game/assets/data/history/early.yml",
+                              "application/octet-stream", "early-yml");
+        if (!problem.empty())
+            return problem;
+        problem = expectAsset("early mod map", "/game/assets/data/map/early.json",
+                              "application/json", "{\"early\":true}");
+        if (!problem.empty())
+            return problem;
+
+        // Game install fallback and pass-through image types.
+        problem = expectAsset("game png", "/game/assets/gfx/game.png", "image/png", "game-png\n");
+        if (!problem.empty())
+            return problem;
+        const char* gfxPassThrough[] = {
+            "/game/assets/gfx/game.jpg", "/game/assets/gfx/game.jpeg",
+            "/game/assets/gfx/game.webp", "/game/assets/gfx/interface/nested.gif",
+        };
+        const char* gfxContentTypes[] = {
+            "image/jpeg", "image/jpeg", "image/webp", "image/gif",
+        };
+        const char* gfxBodies[] = {
+            "game-jpg\n", "game-jpeg\n", "game-webp\n", "game-nested-gif\n",
+        };
+        for (int index = 0; index < 4; ++index)
+        {
+            problem = expectAsset(gfxPassThrough[index], gfxPassThrough[index],
+                                  gfxContentTypes[index], gfxBodies[index]);
+            if (!problem.empty())
+                return problem;
+        }
+
+        // Fonts: mod fonts, mod gfx\fonts, game install fonts and game gfx\fonts scalable fonts.
+        problem = expectAsset("mod early font", "/game/assets/fonts/modearly.woff", "font/woff",
+                              "early-woff");
+        if (!problem.empty())
+            return problem;
+        problem = expectAsset("mod later font", "/game/assets/fonts/modlater.woff2",
+                              "font/woff2", "later-woff2");
+        if (!problem.empty())
+            return problem;
+        problem = expectAsset("mod gfx fonts", "/game/assets/fonts/modgfx.ttf", "font/ttf",
+                              "early-gfx-ttf");
+        if (!problem.empty())
+            return problem;
+        problem = expectAsset("game ttf", "/game/assets/fonts/game.ttf", "font/ttf", "game-ttf");
+        if (!problem.empty())
+            return problem;
+        problem = expectAsset("game otf", "/game/assets/fonts/game.otf", "font/otf", "game-otf");
+        if (!problem.empty())
+            return problem;
+        problem = expectAsset("game woff", "/game/assets/fonts/game.woff", "font/woff",
+                              "game-woff");
+        if (!problem.empty())
+            return problem;
+        problem = expectAsset("game woff2", "/game/assets/fonts/game.woff2", "font/woff2",
+                              "game-woff2");
+        if (!problem.empty())
+            return problem;
+        problem = expectAsset("game gfx fonts", "/game/assets/fonts/gamefont.ttf", "font/ttf",
+                              "game-gfx-ttf\n");
+        if (!problem.empty())
+            return problem;
+        problem = expectMissing("bitmap fnt refused", "/game/assets/fonts/Arial12.fnt");
+        if (!problem.empty())
+            return problem;
+        problem = expectMissing("bitmap font tga refused", "/game/assets/fonts/Arial12.tga");
+        if (!problem.empty())
+            return problem;
+
+        // Data root subfolders and content types.
+        problem = expectAsset("data localisation", "/game/assets/data/localisation/english/game.txt",
+                              "text/plain", "loc-game\n");
+        if (!problem.empty())
+            return problem;
+        problem = expectAsset("data common csv", "/game/assets/data/common/game.csv", "text/csv",
+                              "a,b\n");
+        if (!problem.empty())
+            return problem;
+        problem = expectAsset("data history yml", "/game/assets/data/history/game.yml",
+                              "application/octet-stream", "yml-data");
+        if (!problem.empty())
+            return problem;
+        problem = expectAsset("data interface gui", "/game/assets/data/interface/game.gui",
+                              "application/octet-stream", "gui-data");
+        if (!problem.empty())
+            return problem;
+        problem = expectAsset("data map json", "/game/assets/data/map/game.json",
+                              "application/json", "{\"x\":1}\n");
+        if (!problem.empty())
+            return problem;
+
+        // Same relative path in different owners gets a different ETag even with identical
+        // size and write time (owner identity is part of the tag).
+        if (!assetModTwoRootW.empty() && !assetModOneRootW.empty())
+        {
+            const std::wstring earlyOverlay = assetModOneRootW + L"\\gfx\\overlay.png";
+            const std::wstring laterOverlay = assetModTwoRootW + L"\\gfx\\overlay.png";
+            HANDLE first = CreateFileW(earlyOverlay.c_str(), FILE_READ_ATTRIBUTES,
+                                       FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                                       nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+            bool aligned = false;
+            if (first != INVALID_HANDLE_VALUE)
+            {
+                FILETIME writeTime{};
+                if (GetFileTime(first, nullptr, nullptr, &writeTime))
+                {
+                    HANDLE second = CreateFileW(laterOverlay.c_str(), FILE_WRITE_ATTRIBUTES,
+                                                FILE_SHARE_READ | FILE_SHARE_WRITE |
+                                                    FILE_SHARE_DELETE,
+                                                nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL,
+                                                nullptr);
+                    if (second != INVALID_HANDLE_VALUE)
+                    {
+                        aligned = SetFileTime(second, nullptr, nullptr, &writeTime) != 0;
+                        CloseHandle(second);
+                    }
+                }
+                CloseHandle(first);
+            }
+            if (!aligned)
+                return "could not align the overlay fixture write times";
+            HttpTestResponse later;
+            problem = fetch("overlay owner later", "GET", "/game/assets/gfx/overlay.png", 200,
+                            later);
+            if (!problem.empty())
+                return problem;
+            std::string laterEtag = HttpHeaderValue(later, "ETag");
+            const std::wstring parked = laterOverlay + L".parked";
+            if (!MoveFileExW(laterOverlay.c_str(), parked.c_str(), 0))
+                return "could not park the later mod overlay fixture";
+            HttpTestResponse early;
+            problem = fetch("overlay owner early", "GET", "/game/assets/gfx/overlay.png", 200,
+                            early);
+            BOOL restored = MoveFileExW(parked.c_str(), laterOverlay.c_str(), 0);
+            if (!problem.empty())
+                return problem;
+            if (!restored)
+                return "could not restore the later mod overlay fixture";
+            if (early.body != "mod-early-overlay\n")
+                return "asset overlay early owner body [" + early.body + "]";
+            std::string earlyEtag = HttpHeaderValue(early, "ETag");
+            if (earlyEtag.empty() || earlyEtag == laterEtag)
+                return "asset overlay ETag did not change with the owner";
+        }
+
+        // ETag / Cache-Control / If-None-Match on the asset route.
+        HttpTestResponse png;
+        problem = fetch("png etag", "GET", "/game/assets/gfx/game.png", 200, png);
+        if (!problem.empty())
+            return problem;
+        std::string pngEtag = HttpHeaderValue(png, "ETag");
+        if (pngEtag.empty())
+            return "asset png: no ETag header";
+        HttpTestResponse cached;
+        problem = fetch("png 304", "GET", "/game/assets/gfx/game.png", 304, cached,
+                        "If-None-Match: " + pngEtag + "\r\n");
+        if (!problem.empty())
+            return problem;
+        if (!cached.body.empty())
+            return "asset png 304 wrote a body";
+        problem = expectHeader(cached, "asset png 304", "ETag", pngEtag);
+        if (!problem.empty())
+            return problem;
+        problem = expectHeader(cached, "asset png 304", "Cache-Control",
+                               "private, max-age=3600");
+        if (!problem.empty())
+            return problem;
+        problem = expectHeader(cached, "asset png 304", "X-Content-Type-Options", "nosniff");
+        if (!problem.empty())
+            return problem;
+        HttpTestResponse stale;
+        problem = fetch("png stale tag", "GET", "/game/assets/gfx/game.png", 200, stale,
+                        "If-None-Match: \"stale\"\r\n");
+        if (!problem.empty())
+            return problem;
+        if (stale.body != "game-png\n")
+            return "asset png stale tag body [" + stale.body + "]";
+
+        // Audio content types and ranges: 206 with Content-Range, clamped end, suffix and open
+        // ranges.
+        problem = expectAsset("audio mp3", "/game/assets/sound/game.mp3", "audio/mpeg",
+                              "game-mp3\n");
+        if (!problem.empty())
+            return problem;
+        problem = expectAsset("music wav", "/game/assets/music/game.wav", "audio/wav",
+                              "music-wav\n");
+        if (!problem.empty())
+            return problem;
+        const char* wavPath = "/game/assets/sound/game.wav";
+        HttpTestResponse fullWav;
+        problem = fetch("wav full", "GET", wavPath, 200, fullWav);
+        if (!problem.empty())
+            return problem;
+        if (fullWav.body != "0123456789")
+            return "asset wav body [" + fullWav.body + "]";
+        problem = expectHeader(fullWav, "asset wav full", "Content-Type", "audio/wav");
+        if (!problem.empty())
+            return problem;
+        problem = expectHeader(fullWav, "asset wav full", "Accept-Ranges", "bytes");
+        if (!problem.empty())
+            return problem;
+        problem = expectHeader(fullWav, "asset wav full", "Cache-Control",
+                               "private, max-age=3600");
+        if (!problem.empty())
+            return problem;
+        problem = expectHeader(fullWav, "asset wav full", "X-Content-Type-Options", "nosniff");
+        if (!problem.empty())
+            return problem;
+        std::string wavEtag = HttpHeaderValue(fullWav, "ETag");
+        if (wavEtag.empty())
+            return "asset wav: no ETag header";
+        HttpTestResponse headWav;
+        problem = fetch("wav HEAD", "HEAD", wavPath, 200, headWav);
+        if (!problem.empty())
+            return problem;
+        if (!headWav.body.empty())
+            return "asset wav HEAD wrote a body";
+        problem = expectHeader(headWav, "asset wav HEAD", "Content-Type", "audio/wav");
+        if (!problem.empty())
+            return problem;
+        problem = expectHeader(headWav, "asset wav HEAD", "Content-Length", "10");
+        if (!problem.empty())
+            return problem;
+        problem = expectHeader(headWav, "asset wav HEAD", "ETag", wavEtag);
+        if (!problem.empty())
+            return problem;
+        problem = expectHeader(headWav, "asset wav HEAD", "Accept-Ranges", "bytes");
+        if (!problem.empty())
+            return problem;
+        HttpTestResponse headRange;
+        problem = fetch("wav HEAD range", "HEAD", wavPath, 206, headRange,
+                        "Range: bytes=2-5\r\n");
+        if (!problem.empty())
+            return problem;
+        if (!headRange.body.empty())
+            return "asset wav HEAD range wrote a body";
+        problem = expectHeader(headRange, "asset wav HEAD range", "Content-Range",
+                               "bytes 2-5/10");
+        if (!problem.empty())
+            return problem;
+        problem = expectHeader(headRange, "asset wav HEAD range", "Content-Length", "4");
+        if (!problem.empty())
+            return problem;
+        problem = expectHeader(headRange, "asset wav HEAD range", "Content-Type", "audio/wav");
+        if (!problem.empty())
+            return problem;
+
+        const char* rangeCases[][4] = {
+            {"bytes=2-5", "2345", "bytes 2-5/10"},
+            {"bytes=7-", "789", "bytes 7-9/10"},
+            {"bytes=-3", "789", "bytes 7-9/10"},
+            {"bytes=8-100", "89", "bytes 8-9/10"},
+            {"bytes=0-0", "0", "bytes 0-0/10"},
+        };
+        for (const auto& item : rangeCases)
+        {
+            problem = expectRange(item[0], wavPath, item[0], 206, item[1], item[2]);
+            if (!problem.empty())
+                return problem;
+        }
+        HttpTestResponse rangeCache;
+        problem = fetch("wav range 304", "GET", wavPath, 304, rangeCache,
+                        "If-None-Match: " + wavEtag + "\r\nRange: bytes=0-1\r\n");
+        if (!problem.empty())
+            return problem;
+        if (!rangeCache.body.empty())
+            return "asset wav range 304 wrote a body";
+
+        const char* badRanges[] = {
+            "bytes=10-", "bytes=5-2", "bytes=abc", "bytes=-",
+            "bytes=0-1,3-4", "items=0-1", "bytes=", "bytes=999999999999999999999-",
+        };
+        for (const char* range : badRanges)
+        {
+            problem = expectRange(range, wavPath, range, 416, "", "bytes */10");
+            if (!problem.empty())
+                return problem;
+        }
+        problem = expectRange("music range", "/game/assets/music/game.ogg", "bytes=0-1", 206,
+                              "01", "bytes 0-1/10");
+        if (!problem.empty())
+            return problem;
+        HttpTestResponse musicRange;
+        problem = fetch("music range type", "GET", "/game/assets/music/game.ogg", 206,
+                        musicRange, "Range: bytes=0-1\r\n");
+        if (!problem.empty())
+            return problem;
+        problem = expectHeader(musicRange, "asset music range", "Content-Type", "audio/ogg");
+        if (!problem.empty())
+            return problem;
+        problem = expectAsset("mod wav range overlay", "/game/assets/sound/over.wav",
+                              "audio/wav", "mod-later-sound");
+        if (!problem.empty())
+            return problem;
+        problem = expectRange("mod wav range", "/game/assets/sound/over.wav", "bytes=0-3", 206,
+                              "mod-", "bytes 0-3/15");
+        if (!problem.empty())
+            return problem;
+        HttpTestResponse emptyWav;
+        problem = fetch("empty wav", "GET", "/game/assets/sound/empty.wav", 200, emptyWav);
+        if (!problem.empty())
+            return problem;
+        if (!emptyWav.body.empty())
+            return "asset empty wav body not empty";
+        problem = expectRange("empty wav range", "/game/assets/sound/empty.wav", "bytes=0-", 416,
+                              "", "bytes */0");
+        if (!problem.empty())
+            return problem;
+        HttpTestResponse pngRange;
+        problem = fetch("non-audio range ignored", "GET", "/game/assets/gfx/game.png", 200,
+                        pngRange, "Range: bytes=0-1\r\n");
+        if (!problem.empty())
+            return problem;
+        if (pngRange.body != "game-png\n")
+            return "asset png with Range body [" + pngRange.body + "]";
+
+        // Size caps: 32 MiB for images/data/fonts, 64 MiB for audio; checked before reading
+        // and logged once per source.
+        problem = expectMissing("image cap", "/game/assets/gfx/oversize.png");
+        if (!problem.empty())
+            return problem;
+        problem = expectMissing("data cap", "/game/assets/data/localisation/oversize.txt");
+        if (!problem.empty())
+            return problem;
+        problem = expectMissing("font cap", "/game/assets/fonts/oversize.ttf");
+        if (!problem.empty())
+            return problem;
+        problem = expectMissing("audio cap", "/game/assets/sound/oversize.wav");
+        if (!problem.empty())
+            return problem;
+        HttpTestResponse oversizeRange;
+        problem = fetch("audio cap with range", "GET", "/game/assets/sound/oversize.wav", 404,
+                        oversizeRange, "Range: bytes=0-1\r\n");
+        if (!problem.empty())
+            return problem;
+        int audioCapLines = CountLogLinesContaining("asset 'sound/oversize.wav' is too large");
+        if (audioCapLines != 1)
+            return "audio oversize logged " + std::to_string(audioCapLines) +
+                   " line(s), expected one";
+        int imageCapLines = CountLogLinesContaining("asset 'gfx/oversize.png' is too large");
+        if (imageCapLines != 1)
+            return "image oversize logged " + std::to_string(imageCapLines) +
+                   " line(s), expected one";
+        int fontCapLines = CountLogLinesContaining("asset 'fonts/oversize.ttf' is too large");
+        if (fontCapLines != 1)
+            return "font oversize logged " + std::to_string(fontCapLines) +
+                   " line(s), expected one";
+        HttpTestResponse assetHeadMissing;
+        problem = fetch("asset HEAD missing", "HEAD", "/game/assets/gfx/missing.png", 404,
+                        assetHeadMissing);
+        if (!problem.empty())
+            return problem;
+        if (!assetHeadMissing.body.empty())
+            return "asset HEAD missing wrote a body";
+        problem = expectHeader(assetHeadMissing, "asset HEAD missing", "Content-Type",
+                               "application/json; charset=utf-8");
+        if (!problem.empty())
+            return problem;
+        problem = expectHeader(assetHeadMissing, "asset HEAD missing",
+                               "X-Content-Type-Options", "nosniff");
+        if (!problem.empty())
+            return problem;
+
+        // Image conversion: DDS/TGA/BMP become image/png with the source-sized ETag,
+        // 128 MiB cache under <user dir>\ck2net\ui-cache, 2 concurrent conversions.
+        struct ComInitGuard
+        {
+            HRESULT result;
+            ComInitGuard() : result(CoInitializeEx(nullptr, COINIT_MULTITHREADED)) {}
+            ~ComInitGuard()
+            {
+                if (SUCCEEDED(result))
+                    CoUninitialize();
+            }
+        } comInit;
+        const unsigned long long baseCacheTime = 132000000000000000ULL;
+        const std::wstring hugeCache = cacheRootW + L"\\huge.png";
+        const std::wstring lockedCache = cacheRootW + L"\\locked.png";
+        const std::wstring dummyOneCache = cacheRootW + L"\\dummy1.png";
+        const std::wstring dummyTwoCache = cacheRootW + L"\\dummy2.png";
+        struct LockedCacheCleanup
+        {
+            std::wstring path;
+            ~LockedCacheCleanup()
+            {
+                if (!path.empty())
+                {
+                    SetFileAttributesW(path.c_str(), FILE_ATTRIBUTE_NORMAL);
+                    DeleteFileW(path.c_str());
+                }
+            }
+        } lockedCleanup;
+        lockedCleanup.path = lockedCache;
+        if (!CreateSizedTestFile(hugeCache, 130ULL * 1024 * 1024) ||
+            !CreateSizedTestFile(lockedCache, 70ULL * 1024 * 1024) ||
+            !CreateSizedTestFile(dummyOneCache, 70ULL * 1024 * 1024) ||
+            !CreateSizedTestFile(dummyTwoCache, 70ULL * 1024 * 1024))
+            return "could not create the cache eviction fixtures";
+        if (!SetTestFileTimeValue(lockedCache, baseCacheTime) ||
+            !SetTestFileTimeValue(dummyOneCache, baseCacheTime + 100000000000ULL) ||
+            !SetTestFileTimeValue(dummyTwoCache, baseCacheTime + 200000000000ULL) ||
+            !SetFileAttributesW(lockedCache.c_str(), FILE_ATTRIBUTE_READONLY))
+            return "could not prepare the cache eviction fixture attributes";
+
+        // Concurrent conversions on fresh sources while the game-thread status route answers.
+        // A 150 ms test-only delay inside each conversion slot makes the 2-slot limit observable:
+        // four conversions under two slots take at least two waves (~300 ms).
+        struct DelayEnvCleanup
+        {
+            ~DelayEnvCleanup()
+            {
+                SetEnvironmentVariableW(L"CK2NET_ASSET_TEST_DELAY_MS", nullptr);
+            }
+        } delayEnvCleanup;
+        if (!SetEnvironmentVariableW(L"CK2NET_ASSET_TEST_DELAY_MS", L"150"))
+            return "could not set the conversion test delay";
+        const char* concurrentPaths[4] = {
+            "/game/assets/gfx/dxt1.dds",
+            "/game/assets/gfx/dxt3.dds",
+            "/game/assets/gfx/dxt5.dds",
+            "/game/assets/gfx/tga24.tga",
+        };
+        static const unsigned char pngSignature[8] = {
+            0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A,
+        };
+        HttpTestResponse concurrentResponses[4];
+        bool concurrentCalls[4] = {false, false, false, false};
+        HttpTestResponse concurrentStatus;
+        bool statusCall = false;
+        std::atomic<bool> concurrentGo{false};
+        std::vector<std::thread> concurrentThreads;
+        for (int index = 0; index < 4; ++index)
+        {
+            concurrentThreads.emplace_back([&, index]() {
+                while (!concurrentGo.load())
+                    Sleep(1);
+                concurrentCalls[index] = HttpCallTo(
+                    "127.0.0.1", port, "GET", concurrentPaths[index], "",
+                    concurrentResponses[index], 15000);
+            });
+        }
+        concurrentThreads.emplace_back([&]() {
+            while (!concurrentGo.load())
+                Sleep(1);
+            statusCall =
+                HttpCallTo("127.0.0.1", port, "GET", "/game/status", "", concurrentStatus, 5000);
+        });
+        uint64_t concurrentStart = GetTickCount64();
+        concurrentGo.store(true);
+        for (std::thread& worker : concurrentThreads)
+            worker.join();
+        uint64_t concurrentElapsed = GetTickCount64() - concurrentStart;
+        SetEnvironmentVariableW(L"CK2NET_ASSET_TEST_DELAY_MS", nullptr);
+        for (int index = 0; index < 4; ++index)
+        {
+            if (!concurrentCalls[index] || concurrentResponses[index].status != 200)
+                return std::string("concurrent conversion failed: ") + concurrentPaths[index] +
+                       " status " + std::to_string(concurrentResponses[index].status) + " " +
+                       concurrentResponses[index].error;
+            if (concurrentResponses[index].body.size() < 8 ||
+                std::memcmp(concurrentResponses[index].body.data(), pngSignature, 8) != 0)
+                return std::string("concurrent conversion returned no PNG: ") +
+                       concurrentPaths[index];
+        }
+        if (!statusCall || concurrentStatus.status != 200)
+            return "game-thread status request failed during concurrent conversions";
+        if (concurrentElapsed < 240)
+            return "concurrent conversions finished too fast for the 2-slot limit: " +
+                   std::to_string(concurrentElapsed) + " ms";
+        Say("[test-host] http asset concurrent conversions: 4 PNGs + status in %llu ms\n",
+            static_cast<unsigned long long>(concurrentElapsed));
+
+        // Cache cap: pre-existing over-cap and 210 MiB of entries are reduced under 128 MiB;
+        // a read-only entry that cannot be deleted is dropped from the index safely.
+        if (GetFileAttributesW(hugeCache.c_str()) != INVALID_FILE_ATTRIBUTES)
+            return "cache scan left the over-cap huge.png entry";
+        if (GetFileAttributesW(lockedCache.c_str()) == INVALID_FILE_ATTRIBUTES)
+            return "read-only locked.png was unexpectedly deleted";
+        if (GetFileAttributesW(dummyOneCache.c_str()) != INVALID_FILE_ATTRIBUTES)
+            return "cache eviction did not remove the oldest deletable dummy";
+        if (GetFileAttributesW(dummyTwoCache.c_str()) == INVALID_FILE_ATTRIBUTES)
+            return "cache eviction removed too many dummy entries";
+        if (!SetFileAttributesW(lockedCache.c_str(), FILE_ATTRIBUTE_NORMAL) ||
+            !DeleteFileW(lockedCache.c_str()))
+            return "could not clean the locked cache fixture";
+        lockedCleanup.path.clear();
+        unsigned long long cacheTotal = 0;
+        {
+            WIN32_FIND_DATAW cacheData{};
+            HANDLE search = FindFirstFileW((cacheRootW + L"\\*.png").c_str(), &cacheData);
+            if (search != INVALID_HANDLE_VALUE)
+            {
+                do
+                {
+                    cacheTotal += (static_cast<unsigned long long>(cacheData.nFileSizeHigh) << 32) |
+                                  cacheData.nFileSizeLow;
+                } while (FindNextFileW(search, &cacheData));
+                FindClose(search);
+            }
+        }
+        if (cacheTotal > 128ULL * 1024 * 1024)
+            return "cache total exceeds 128 MiB after eviction";
+
+        auto expectConverted = [&](const char* label, const char* path, int width, int height,
+                                   const std::vector<unsigned char>& expected) -> std::string {
+            HttpTestResponse response;
+            std::string problem = fetch(label, "GET", path, 200, response);
+            if (!problem.empty())
+                return problem;
+            problem = expectHeader(response, label, "Content-Type", "image/png");
+            if (!problem.empty())
+                return problem;
+            problem = expectHeader(response, label, "Cache-Control", "private, max-age=3600");
+            if (!problem.empty())
+                return problem;
+            problem = expectHeader(response, label, "X-Content-Type-Options", "nosniff");
+            if (!problem.empty())
+                return problem;
+            if (HttpHeaderValue(response, "ETag").empty())
+                return std::string(label) + ": no ETag header";
+            TestDecodedPng decoded = DecodePngBody(response.body);
+            if (!decoded.ok)
+                return std::string(label) + ": PNG decode failed: " + decoded.error;
+            if (decoded.width != width || decoded.height != height)
+                return std::string(label) + ": dimensions " + std::to_string(decoded.width) +
+                       "x" + std::to_string(decoded.height);
+            if (decoded.rgba != expected)
+                return std::string(label) + ": pixel data mismatch";
+            return std::string();
+        };
+
+        std::vector<unsigned char> expectedA8;
+        AppendPixel(expectedA8, 255, 0, 0, 255);
+        AppendPixel(expectedA8, 0, 255, 0, 255);
+        AppendPixel(expectedA8, 0, 0, 255, 255);
+        AppendPixel(expectedA8, 255, 255, 0, 128);
+        problem = expectConverted("convert a8r8g8b8", "/game/assets/gfx/a8r8g8b8.dds", 2, 2,
+                                  expectedA8);
+        if (!problem.empty())
+            return problem;
+
+        struct ExpectedColor
+        {
+            unsigned char R;
+            unsigned char G;
+            unsigned char B;
+        };
+        const ExpectedColor dxt1Palette[4] = {
+            {255, 0, 0}, {0, 255, 0}, {170, 85, 0}, {85, 170, 0},
+        };
+        std::vector<unsigned char> expectedDxt1;
+        for (int y = 0; y < 4; ++y)
+        {
+            for (int x = 0; x < 4; ++x)
+            {
+                ExpectedColor color = dxt1Palette[x];
+                AppendPixel(expectedDxt1, color.R, color.G, color.B, 255);
+            }
+        }
+        problem = expectConverted("convert dxt1", "/game/assets/gfx/dxt1.dds", 4, 4, expectedDxt1);
+        if (!problem.empty())
+            return problem;
+
+        const ExpectedColor dxt3Palette[4] = {
+            {255, 0, 0}, {0, 0, 255}, {170, 0, 85}, {85, 0, 170},
+        };
+        std::vector<unsigned char> expectedDxt3;
+        for (int y = 0; y < 4; ++y)
+        {
+            for (int x = 0; x < 4; ++x)
+            {
+                int pixelIndex = y * 4 + x;
+                ExpectedColor color = dxt3Palette[x];
+                AppendPixel(expectedDxt3, color.R, color.G, color.B,
+                            pixelIndex % 2 == 0 ? 170 : 85);
+            }
+        }
+        problem = expectConverted("convert dxt3", "/game/assets/gfx/dxt3.dds", 4, 4, expectedDxt3);
+        if (!problem.empty())
+            return problem;
+
+        const unsigned char dxt5Alphas[8] = {255, 0, 218, 182, 145, 109, 72, 36};
+        std::vector<unsigned char> expectedDxt5;
+        for (int y = 0; y < 4; ++y)
+        {
+            for (int x = 0; x < 4; ++x)
+            {
+                int pixelIndex = y * 4 + x;
+                ExpectedColor color = dxt3Palette[x];
+                AppendPixel(expectedDxt5, color.R, color.G, color.B,
+                            dxt5Alphas[pixelIndex % 8]);
+            }
+        }
+        problem = expectConverted("convert dxt5", "/game/assets/gfx/dxt5.dds", 4, 4, expectedDxt5);
+        if (!problem.empty())
+            return problem;
+        problem = expectConverted("convert dx10 bc3", "/game/assets/gfx/dx10bc3.dds", 4, 4,
+                                  expectedDxt5);
+        if (!problem.empty())
+            return problem;
+        problem = expectConverted("convert dx10 bc1", "/game/assets/gfx/dx10bc1.dds", 4, 4,
+                                  expectedDxt1);
+        if (!problem.empty())
+            return problem;
+        problem = expectConverted("convert dx10 bc2", "/game/assets/gfx/dx10bc2.dds", 4, 4,
+                                  expectedDxt3);
+        if (!problem.empty())
+            return problem;
+        problem = expectConverted("convert dx10 rgba8", "/game/assets/gfx/dx10rgba8.dds", 2, 2,
+                                  expectedA8);
+        if (!problem.empty())
+            return problem;
+        problem = expectConverted("convert dx10 bgra8", "/game/assets/gfx/dx10bgra8.dds", 2, 2,
+                                  expectedA8);
+        if (!problem.empty())
+            return problem;
+        std::vector<unsigned char> expectedBgrx;
+        AppendPixel(expectedBgrx, 255, 0, 0, 255);
+        AppendPixel(expectedBgrx, 0, 255, 0, 255);
+        AppendPixel(expectedBgrx, 0, 0, 255, 255);
+        AppendPixel(expectedBgrx, 255, 255, 0, 255);
+        problem = expectConverted("convert dx10 bgrx8", "/game/assets/gfx/dx10bgrx8.dds", 2, 2,
+                                  expectedBgrx);
+        if (!problem.empty())
+            return problem;
+        std::vector<unsigned char> expected565;
+        AppendPixel(expected565, 255, 0, 0, 255);
+        AppendPixel(expected565, 0, 255, 0, 255);
+        AppendPixel(expected565, 0, 0, 255, 255);
+        AppendPixel(expected565, 255, 255, 255, 255);
+        problem = expectConverted("convert dx10 565", "/game/assets/gfx/dx10r5g6b5.dds", 2, 2,
+                                  expected565);
+        if (!problem.empty())
+            return problem;
+        std::vector<unsigned char> expected5A1;
+        AppendPixel(expected5A1, 255, 0, 0, 255);
+        AppendPixel(expected5A1, 0, 255, 0, 255);
+        AppendPixel(expected5A1, 0, 0, 255, 255);
+        AppendPixel(expected5A1, 255, 255, 255, 0);
+        problem = expectConverted("convert dx10 5a1", "/game/assets/gfx/dx10b5g5r5a1.dds", 2, 2,
+                                  expected5A1);
+        if (!problem.empty())
+            return problem;
+
+        // Legacy masked uncompressed 8/16/24-bit DDS and odd-size/transparent BC inputs.
+        problem = expectConverted("convert masked 24", "/game/assets/gfx/masked24.dds", 2, 2,
+                                  expected565);
+        if (!problem.empty())
+            return problem;
+        problem = expectConverted("convert masked 16", "/game/assets/gfx/masked16.dds", 2, 2,
+                                  expected565);
+        if (!problem.empty())
+            return problem;
+        problem = expectConverted("convert masked 8", "/game/assets/gfx/masked8.dds", 2, 2,
+                                  expected565);
+        if (!problem.empty())
+            return problem;
+        std::vector<unsigned char> expectedDxt1Alpha;
+        const ExpectedColor dxt1AlphaPalette[4] = {
+            {0, 0, 255}, {255, 0, 0}, {85, 0, 170}, {0, 0, 0},
+        };
+        for (int y = 0; y < 4; ++y)
+        {
+            for (int x = 0; x < 4; ++x)
+            {
+                ExpectedColor color = dxt1AlphaPalette[x];
+                AppendPixel(expectedDxt1Alpha, color.R, color.G, color.B,
+                            x == 3 ? 0 : 255);
+            }
+        }
+        problem = expectConverted("convert dxt1 transparent", "/game/assets/gfx/dxt1alpha.dds",
+                                  4, 4, expectedDxt1Alpha);
+        if (!problem.empty())
+            return problem;
+        std::vector<unsigned char> expectedDxt1Odd;
+        for (int y = 0; y < 3; ++y)
+        {
+            AppendPixel(expectedDxt1Odd, 255, 0, 0, 255);
+            AppendPixel(expectedDxt1Odd, 0, 255, 0, 255);
+        }
+        problem = expectConverted("convert dxt1 odd size", "/game/assets/gfx/dxt1odd.dds", 2, 3,
+                                  expectedDxt1Odd);
+        if (!problem.empty())
+            return problem;
+
+        std::vector<unsigned char> expectedTga24;
+        AppendPixel(expectedTga24, 255, 0, 0, 255);
+        AppendPixel(expectedTga24, 0, 255, 0, 255);
+        AppendPixel(expectedTga24, 0, 0, 255, 255);
+        AppendPixel(expectedTga24, 255, 255, 255, 255);
+        problem = expectConverted("convert tga 24", "/game/assets/gfx/tga24.tga", 2, 2,
+                                  expectedTga24);
+        if (!problem.empty())
+            return problem;
+
+        std::vector<unsigned char> expectedTga32;
+        AppendPixel(expectedTga32, 255, 0, 0, 128);
+        AppendPixel(expectedTga32, 0, 255, 0, 255);
+        AppendPixel(expectedTga32, 0, 0, 255, 64);
+        AppendPixel(expectedTga32, 0, 255, 255, 0);
+        problem = expectConverted("convert tga 32", "/game/assets/gfx/tga32.tga", 2, 2,
+                                  expectedTga32);
+        if (!problem.empty())
+            return problem;
+
+        std::vector<unsigned char> expectedTgaRle;
+        AppendPixel(expectedTgaRle, 255, 0, 0, 255);
+        AppendPixel(expectedTgaRle, 0, 255, 0, 255);
+        AppendPixel(expectedTgaRle, 0, 0, 255, 255);
+        AppendPixel(expectedTgaRle, 0, 0, 255, 255);
+        problem = expectConverted("convert tga rle", "/game/assets/gfx/tgarle.tga", 2, 2,
+                                  expectedTgaRle);
+        if (!problem.empty())
+            return problem;
+
+        problem = expectConverted("convert bmp 24", "/game/assets/gfx/bmp24.bmp", 2, 2,
+                                  expectedTga24);
+        if (!problem.empty())
+            return problem;
+
+        std::vector<unsigned char> expectedBmp32;
+        AppendPixel(expectedBmp32, 255, 0, 0, 128);
+        AppendPixel(expectedBmp32, 0, 255, 0, 255);
+        AppendPixel(expectedBmp32, 0, 0, 255, 64);
+        AppendPixel(expectedBmp32, 255, 255, 0, 0);
+        problem = expectConverted("convert bmp 32", "/game/assets/gfx/bmp32.bmp", 2, 2,
+                                  expectedBmp32);
+        if (!problem.empty())
+            return problem;
+
+        problem = expectConverted("convert tga right origin", "/game/assets/gfx/tgaright.tga",
+                                  2, 2, expectedTga24);
+        if (!problem.empty())
+            return problem;
+        std::vector<unsigned char> expectedTga32Rle;
+        AppendPixel(expectedTga32Rle, 255, 0, 0, 128);
+        AppendPixel(expectedTga32Rle, 0, 255, 0, 255);
+        AppendPixel(expectedTga32Rle, 0, 0, 255, 64);
+        AppendPixel(expectedTga32Rle, 0, 0, 255, 64);
+        problem = expectConverted("convert tga 32 rle", "/game/assets/gfx/tga32rle.tga", 2, 2,
+                                  expectedTga32Rle);
+        if (!problem.empty())
+            return problem;
+
+        std::vector<unsigned char> expectedBmpPalette;
+        AppendPixel(expectedBmpPalette, 0, 0, 255, 255);
+        AppendPixel(expectedBmpPalette, 255, 255, 255, 255);
+        AppendPixel(expectedBmpPalette, 255, 0, 0, 255);
+        AppendPixel(expectedBmpPalette, 0, 255, 0, 255);
+        problem = expectConverted("convert bmp 8 palette", "/game/assets/gfx/bmp8.bmp", 2, 2,
+                                  expectedBmpPalette);
+        if (!problem.empty())
+            return problem;
+        std::vector<unsigned char> expectedBmp16;
+        AppendPixel(expectedBmp16, 0, 0, 255, 255);
+        AppendPixel(expectedBmp16, 255, 255, 255, 255);
+        AppendPixel(expectedBmp16, 255, 0, 0, 255);
+        AppendPixel(expectedBmp16, 0, 255, 0, 255);
+        problem = expectConverted("convert bmp 16", "/game/assets/gfx/bmp16.bmp", 2, 2,
+                                  expectedBmp16);
+        if (!problem.empty())
+            return problem;
+        problem = expectConverted("convert bmp 16 bitfields", "/game/assets/gfx/bmp16bf.bmp",
+                                  2, 2, expectedBmp16);
+        if (!problem.empty())
+            return problem;
+        problem = expectConverted("convert bmp 24 top-down", "/game/assets/gfx/bmp24td.bmp",
+                                  2, 2, expectedTga24);
+        if (!problem.empty())
+            return problem;
+
+        // Cache reuse: a second request serves the cached PNG without rewriting the file.
+        HttpTestResponse cacheFirst;
+        problem = fetch("convert cache first", "GET", "/game/assets/gfx/a8r8g8b8.dds", 200,
+                        cacheFirst);
+        if (!problem.empty())
+            return problem;
+        std::wstring cachedPath;
+        {
+            WIN32_FIND_DATAW cacheData{};
+            HANDLE search = FindFirstFileW((cacheRootW + L"\\*.png").c_str(), &cacheData);
+            if (search != INVALID_HANDLE_VALUE)
+            {
+                do
+                {
+                    unsigned long long size =
+                        (static_cast<unsigned long long>(cacheData.nFileSizeHigh) << 32) |
+                        cacheData.nFileSizeLow;
+                    if (size != cacheFirst.body.size())
+                        continue;
+                    std::wstring candidate = cacheRootW + L"\\" + cacheData.cFileName;
+                    std::vector<unsigned char> bytes;
+                    if (ReadTestFileBytes(candidate, bytes) &&
+                        bytes.size() == cacheFirst.body.size() &&
+                        std::memcmp(bytes.data(), cacheFirst.body.data(),
+                                    bytes.size()) == 0)
+                    {
+                        cachedPath = candidate;
+                        break;
+                    }
+                } while (FindNextFileW(search, &cacheData));
+                FindClose(search);
+            }
+        }
+        if (cachedPath.empty())
+            return "converted PNG was not found in the cache directory";
+        const unsigned long long cacheStamp = baseCacheTime + 500000000000ULL;
+        if (!SetTestFileTimeValue(cachedPath, cacheStamp))
+            return "could not set the cached PNG timestamp";
+        HttpTestResponse cacheSecond;
+        problem = fetch("convert cache second", "GET", "/game/assets/gfx/a8r8g8b8.dds", 200,
+                        cacheSecond);
+        if (!problem.empty())
+            return problem;
+        if (cacheSecond.body != cacheFirst.body)
+            return "cached conversion response differs on repeat";
+        if (GetTestFileTimeValue(cachedPath) != cacheStamp)
+            return "cache hit rewrote the cached PNG";
+
+        // Converted responses keep ETag/Cache-Control/nosniff and support 304 and HEAD.
+        HttpTestResponse dxt1Response;
+        problem = fetch("convert dxt1 headers", "GET", "/game/assets/gfx/dxt1.dds", 200,
+                        dxt1Response);
+        if (!problem.empty())
+            return problem;
+        std::string dxt1Etag = HttpHeaderValue(dxt1Response, "ETag");
+        if (dxt1Etag.empty())
+            return "converted dxt1: no ETag header";
+        HttpTestResponse dxt1Cached;
+        problem = fetch("convert dxt1 304", "GET", "/game/assets/gfx/dxt1.dds", 304, dxt1Cached,
+                        "If-None-Match: " + dxt1Etag + "\r\n");
+        if (!problem.empty())
+            return problem;
+        if (!dxt1Cached.body.empty())
+            return "converted dxt1 304 wrote a body";
+        problem = expectHeader(dxt1Cached, "convert dxt1 304", "ETag", dxt1Etag);
+        if (!problem.empty())
+            return problem;
+        problem = expectHeader(dxt1Cached, "convert dxt1 304", "Cache-Control",
+                               "private, max-age=3600");
+        if (!problem.empty())
+            return problem;
+        problem = expectHeader(dxt1Cached, "convert dxt1 304", "X-Content-Type-Options",
+                               "nosniff");
+        if (!problem.empty())
+            return problem;
+        HttpTestResponse dxt1Head;
+        problem = fetch("convert dxt1 HEAD", "HEAD", "/game/assets/gfx/dxt1.dds", 200, dxt1Head);
+        if (!problem.empty())
+            return problem;
+        if (!dxt1Head.body.empty())
+            return "converted dxt1 HEAD wrote a body";
+        problem = expectHeader(dxt1Head, "convert dxt1 HEAD", "Content-Type", "image/png");
+        if (!problem.empty())
+            return problem;
+        problem = expectHeader(dxt1Head, "convert dxt1 HEAD", "ETag", dxt1Etag);
+        if (!problem.empty())
+            return problem;
+        problem = expectHeader(dxt1Head, "convert dxt1 HEAD", "Content-Length",
+                               std::to_string(dxt1Response.body.size()));
+        if (!problem.empty())
+            return problem;
+
+        auto expectSolidConverted = [&](const char* label, const char* path, unsigned char r,
+                                        unsigned char g, unsigned char b, unsigned char a,
+                                        std::string* outEtag) -> std::string {
+            HttpTestResponse response;
+            std::string p = fetch(label, "GET", path, 200, response);
+            if (!p.empty())
+                return p;
+            TestDecodedPng decoded = DecodePngBody(response.body);
+            if (!decoded.ok)
+                return std::string(label) + ": PNG decode failed: " + decoded.error;
+            if (decoded.width != 1 || decoded.height != 1)
+                return std::string(label) + ": expected a 1x1 image";
+            std::vector<unsigned char> expected;
+            AppendPixel(expected, r, g, b, a);
+            if (decoded.rgba != expected)
+                return std::string(label) + ": pixel mismatch";
+            if (outEtag != nullptr)
+                *outEtag = HttpHeaderValue(response, "ETag");
+            return std::string();
+        };
+
+        // Source change invalidates the cache key and the converted ETag.
+        std::string cacheRedEtag;
+        problem = expectSolidConverted("cache source red", "/game/assets/gfx/cache.dds", 255, 0, 0,
+                                       255, &cacheRedEtag);
+        if (!problem.empty())
+            return problem;
+        const std::wstring cacheSourcePath = gameRootW + L"\\gfx\\cache.dds";
+        unsigned long long sourceTime = GetTestFileTimeValue(cacheSourcePath);
+        if (sourceTime == 0)
+            return "could not read the cache.dds fixture time";
+        std::vector<unsigned char> cacheBlue = BuildSolidDds(0, 0, 255, 255);
+        if (!WriteTestFile(cacheSourcePath, reinterpret_cast<const char*>(cacheBlue.data()),
+                           cacheBlue.size()) ||
+            !SetTestFileTimeValue(cacheSourcePath, sourceTime + 20000000ULL))
+            return "could not rewrite the cache.dds fixture";
+        std::string cacheBlueEtag;
+        problem = expectSolidConverted("cache source blue", "/game/assets/gfx/cache.dds", 0, 0,
+                                       255, 255, &cacheBlueEtag);
+        if (!problem.empty())
+            return problem;
+        if (cacheRedEtag.empty() || cacheBlueEtag == cacheRedEtag)
+            return "source change kept the converted ETag";
+
+        // Overlay owner change selects another source and a different converted ETag.
+        std::string ownerRedEtag;
+        problem = expectSolidConverted("owner early red", "/game/assets/gfx/owner.dds", 255, 0, 0,
+                                       255, &ownerRedEtag);
+        if (!problem.empty())
+            return problem;
+        const std::wstring ownerModPath = assetModOneRootW + L"\\gfx\\owner.dds";
+        const std::wstring ownerParked = ownerModPath + L".parked";
+        if (!MoveFileExW(ownerModPath.c_str(), ownerParked.c_str(), 0))
+            return "could not park the mod owner.dds fixture";
+        std::string ownerBlueEtag;
+        problem = expectSolidConverted("owner game blue", "/game/assets/gfx/owner.dds", 0, 0,
+                                       255, 255, &ownerBlueEtag);
+        BOOL ownerRestored = MoveFileExW(ownerParked.c_str(), ownerModPath.c_str(), 0);
+        if (!problem.empty())
+            return problem;
+        if (!ownerRestored)
+            return "could not restore the mod owner.dds fixture";
+        if (ownerRedEtag.empty() || ownerBlueEtag == ownerRedEtag)
+            return "overlay owner change kept the converted ETag";
+
+        // Corrupt images and decoded-size caps are 404 with one deduplicated log line per source.
+        problem = expectMissing("corrupt dds", "/game/assets/gfx/bad.dds");
+        if (!problem.empty())
+            return problem;
+        problem = expectMissing("corrupt dds repeat", "/game/assets/gfx/bad.dds");
+        if (!problem.empty())
+            return problem;
+        problem = expectMissing("corrupt tga", "/game/assets/gfx/bad.tga");
+        if (!problem.empty())
+            return problem;
+        problem = expectMissing("corrupt bmp", "/game/assets/gfx/bad.bmp");
+        if (!problem.empty())
+            return problem;
+        problem = expectMissing("decoded pixel cap", "/game/assets/gfx/hugepixels.dds");
+        if (!problem.empty())
+            return problem;
+        problem = expectMissing("decoded side cap", "/game/assets/gfx/hugeside.dds");
+        if (!problem.empty())
+            return problem;
+        int badDdsLines = CountLogLinesContaining("asset 'gfx/bad.dds' could not be converted to PNG");
+        if (badDdsLines != 1)
+            return "corrupt dds logged " + std::to_string(badDdsLines) + " line(s), expected one";
+        int badTgaLines = CountLogLinesContaining("asset 'gfx/bad.tga' could not be converted to PNG");
+        if (badTgaLines != 1)
+            return "corrupt tga logged " + std::to_string(badTgaLines) + " line(s), expected one";
+        int badBmpLines = CountLogLinesContaining("asset 'gfx/bad.bmp' could not be converted to PNG");
+        if (badBmpLines != 1)
+            return "corrupt bmp logged " + std::to_string(badBmpLines) + " line(s), expected one";
+        int hugeLines = CountLogLinesContaining("asset 'gfx/hugepixels.dds' could not be converted to PNG");
+        if (hugeLines != 1)
+            return "huge dds logged " + std::to_string(hugeLines) + " line(s), expected one";
+
+        // Tiny malformed big-dimension/offset headers fail before allocating or reading pixels.
+        problem = expectMissing("tiny huge dds", "/game/assets/gfx/tinyhuge.dds");
+        if (!problem.empty())
+            return problem;
+        problem = expectMissing("tiny huge tga", "/game/assets/gfx/tinyhuge.tga");
+        if (!problem.empty())
+            return problem;
+        problem = expectMissing("tiny huge rle tga", "/game/assets/gfx/tinyhugerle.tga");
+        if (!problem.empty())
+            return problem;
+        problem = expectMissing("huge bmp dib size", "/game/assets/gfx/badhuge.bmp");
+        if (!problem.empty())
+            return problem;
+        problem = expectMissing("bmp zero masks", "/game/assets/gfx/badmask.bmp");
+        if (!problem.empty())
+            return problem;
+        problem = expectMissing("bmp out-of-range mask", "/game/assets/gfx/badmaskbits.bmp");
+        if (!problem.empty())
+            return problem;
+        problem = expectMissing("zero dimension tga", "/game/assets/gfx/zerodim.tga");
+        if (!problem.empty())
+            return problem;
+        int zeroTgaLines = CountLogLinesContaining(
+            "asset 'gfx/zerodim.tga' could not be converted to PNG: TGA dimensions are zero");
+        if (zeroTgaLines != 1)
+            return "zero dimension tga did not log its explicit error";
+        int badTgaEmptyError = CountLogLinesContaining("could not be converted to PNG: - answered 404");
+        if (badTgaEmptyError != 0)
+            return "a conversion error logged an empty message";
+        int tinyHugeLines = CountLogLinesContaining("asset 'gfx/tinyhuge.tga' could not be converted to PNG");
+        if (tinyHugeLines != 1)
+            return "tiny huge tga logged " + std::to_string(tinyHugeLines) +
+                   " line(s), expected one";
+
+        // Conversion with an unresolved active user directory answers 503, then recovers.
+        {
+            const std::string savedActive = g_testHostActiveSaveDirectory;
+            g_testHostActiveSaveDirectory.clear();
+            HttpTestResponse unresolved;
+            problem = fetch("unresolved user dir", "GET", "/game/assets/gfx/unresolved.dds",
+                            503, unresolved);
+            g_testHostActiveSaveDirectory = savedActive;
+            if (!problem.empty())
+                return problem;
+            if (unresolved.body.find("\"status\":503") == std::string::npos)
+                return "unresolved user dir body is not 503 JSON: " + unresolved.body;
+            problem = expectHeader(unresolved, "unresolved user dir",
+                                   "X-Content-Type-Options", "nosniff");
+            if (!problem.empty())
+                return problem;
+            problem = expectSolidConverted("unresolved recovery",
+                                           "/game/assets/gfx/unresolved.dds", 0, 255, 0, 255,
+                                           nullptr);
+            if (!problem.empty())
+                return problem;
+        }
+
+
+        // Path safety and confinement: traversal, encoded separators, drives, reserved names
+        // and reparse points are 404; user directories and unloaded mods are never served.
+        const char* deniedPaths[] = {
+            "/game/assets/gfx/../game.png",
+            "/game/assets/gfx/%2e%2e/game.png",
+            "/game/assets/gfx/%2E%2E/game.png",
+            "/game/assets/gfx/..%2fgame.png",
+            "/game/assets/gfx/assets%2fgame.png",
+            "/game/assets/gfx/%2fetc/passwd",
+            "/game/assets/gfx/%5cwindows/win.ini",
+            "/game/assets/gfx/C:/Windows/win.ini",
+            "/game/assets/gfx/assets%5c..%5cgame.png",
+            "/game/assets/gfx/./../game.png",
+            "/game/assets/gfx/CON.png",
+            "/game/assets/gfx/game.png%20",
+            "/game/assets/gfx/game.png.",
+            "/game/assets/gfx/game.png:ads",
+            "/game/assets/gfx/game.png%3Aads",
+            "/game/assets/gfx/%252e%252e/game.png",
+            "/game/assets/data/localisation/../common/game.csv",
+            "/game/assets/data/secret/hidden.txt",
+            "/game/assets/gfx/linked/secret.png",
+            "/game/assets/gfx/linked/game.png",
+            "/game/assets/gfx/linkedgame/game.png",
+            "/game/assets/gfx/linkedgame",
+            "/game/assets/gfx/disabled.png",
+            "/game/assets/data/localisation/useronly.txt",
+            "/game/assets/gfx/notallowed.txt",
+            "/game/assets/gfx/noext",
+            "/game/assets/sound/notallowed.txt",
+            "/game/assets/data/localisation/notallowed.png",
+            "/game/assets/nope/game.png",
+            "/game/assets/gfx/interface",
+            "/game/assets/gfx",
+            "/game/assets/gfx/",
+            "/game/assets",
+        };
+        for (const char* path : deniedPaths)
+        {
+            problem = expectMissing(path, path);
+            if (!problem.empty())
+                return problem;
+        }
+        HttpTestResponse nulPath;
+        problem = fetch("encoded NUL refused", "GET", "/game/assets/gfx/game.png%00", 400,
+                        nulPath);
+        if (!problem.empty())
+            return problem;
+
+        // No write route: POST to an asset path is 405 and the file is unchanged.
+        HttpTestResponse post;
+        problem = fetch("post refused", "POST", "/game/assets/gfx/game.png", 405, post);
+        if (!problem.empty())
+            return problem;
+        problem = expectHeader(post, "asset post refused", "X-Content-Type-Options", "nosniff");
+        if (!problem.empty())
+            return problem;
+        HttpTestResponse afterPost;
+        problem = fetch("png after post", "GET", "/game/assets/gfx/game.png", 200, afterPost);
+        if (!problem.empty())
+            return problem;
+        if (afterPost.body != "game-png\n")
+            return "asset png changed after POST";
+
+        // A junction at <owner>\gfx must not let <owner>\gfx\fonts escape the asset root.
+        if (!assetModTwoRootW.empty() && !assetOutsideW.empty())
+        {
+            struct GfxJunctionCleanup
+            {
+                std::wstring path;
+                ~GfxJunctionCleanup()
+                {
+                    if (!path.empty())
+                        RemoveDirectoryW(path.c_str());
+                }
+            } gfxJunctionCleanup;
+            const std::wstring laterGfx = assetModTwoRootW + L"\\gfx";
+            const std::wstring laterGfxReal = assetModTwoRootW + L"\\gfx-real";
+            if (!MoveFileExW(laterGfx.c_str(), laterGfxReal.c_str(), 0))
+                return "could not park the later mod gfx fixture";
+            const std::wstring junctionCommand =
+                L"cmd.exe /c mklink /J \"" + laterGfx + L"\" \"" + assetOutsideW + L"\"";
+            if (_wsystem(junctionCommand.c_str()) != 0)
+            {
+                MoveFileExW(laterGfxReal.c_str(), laterGfx.c_str(), 0);
+                return "could not create the gfx ancestor fixture junction";
+            }
+            gfxJunctionCleanup.path = laterGfx;
+            HttpTestResponse leak;
+            problem = fetch("gfx ancestor junction", "GET", "/game/assets/fonts/leak.ttf", 404,
+                            leak);
+            bool removed = RemoveDirectoryW(laterGfx.c_str()) != 0;
+            if (removed)
+                gfxJunctionCleanup.path.clear();
+            BOOL restored = MoveFileExW(laterGfxReal.c_str(), laterGfx.c_str(), 0);
+            if (!problem.empty())
+                return problem;
+            if (!removed || !restored)
+                return "could not restore the later mod gfx fixture";
         }
         return std::string();
     }
@@ -569,8 +2918,42 @@ namespace
         std::wstring saveRootW;
         std::wstring saveGamesW;
         std::wstring autosavesW;
+        std::wstring uiRootW;
+        std::wstring uiOutsideW;
+        std::wstring uiJunctionW;
+        std::wstring gameRootW;
+        std::wstring assetModOneRootW;
+        std::wstring assetModTwoRootW;
+        std::wstring assetOutsideW;
+        std::wstring modAssetJunctionW;
+        std::wstring gameAssetJunctionW;
         std::string moddedSaveGamesUtf8;
         HANDLE lockedSaveFile = INVALID_HANDLE_VALUE;
+        // Removes fixture junctions and temp fixture trees even when a check returns early, so
+        // a failed run cannot leave reparse points or game/user fixture trees behind.
+        struct FixtureCleanup
+        {
+            std::vector<std::wstring> junctions;
+            std::vector<std::wstring> files;
+            std::vector<std::wstring> trees;
+            ~FixtureCleanup()
+            {
+                for (const std::wstring& path : junctions)
+                    if (!path.empty())
+                        RemoveDirectoryW(path.c_str());
+                for (const std::wstring& path : files)
+                    if (!path.empty())
+                        DeleteFileW(path.c_str());
+                for (const std::wstring& path : trees)
+                {
+                    if (path.empty() ||
+                        GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES)
+                        continue;
+                    const std::wstring command = L"cmd.exe /c rmdir /s /q \"" + path + L"\"";
+                    _wsystem(command.c_str());
+                }
+            }
+        } fixtureCleanup;
         if (!busyMode)
         {
             wchar_t tempBase[MAX_PATH] = {};
@@ -655,6 +3038,277 @@ namespace
                 return Fail("could not encode the save fixture folder");
             g_testHostSaveDirectory = saveGamesUtf8;
             g_testHostActiveSaveDirectory = saveGamesUtf8;
+
+            // A junction inside the Http fixture's UI folder pointing outside it: the static UI
+            // route refuses reparse points at any segment.
+            if (argc >= 3)
+            {
+                wchar_t modFull[MAX_PATH * 2] = {};
+                if (GetFullPathNameW(argv[2], MAX_PATH * 2, modFull, nullptr) == 0)
+                    return Fail("could not resolve the UI fixture mod folder");
+                assetModOneRootW = modFull;
+                uiRootW = assetModOneRootW + L"\\ui";
+                uiOutsideW = saveRootW + L"\\ui-outside";
+                CreateDirectoryW(uiOutsideW.c_str(), nullptr);
+                const char uiSecret[] = "ui-outside-secret\n";
+                if (!writeBytes(uiOutsideW + L"\\secret.txt", uiSecret, sizeof(uiSecret) - 1))
+                    return Fail("could not create the UI reparse-point outside file");
+                uiJunctionW = uiRootW + L"\\linked";
+                const std::wstring uiJunctionCommand =
+                    L"cmd.exe /c mklink /J \"" + uiJunctionW + L"\" \"" + uiOutsideW + L"\"";
+                if (_wsystem(uiJunctionCommand.c_str()) != 0)
+                    return Fail("could not create the UI reparse-point fixture junction");
+                fixtureCleanup.junctions.push_back(uiJunctionW);
+                fixtureCleanup.trees.push_back(uiOutsideW);
+                if (argc >= 4)
+                {
+                    wchar_t modTwoFull[MAX_PATH * 2] = {};
+                    if (GetFullPathNameW(argv[3], MAX_PATH * 2, modTwoFull, nullptr) != 0)
+                        assetModTwoRootW = modTwoFull;
+                }
+
+                // Synthetic game install and asset reparse fixtures for /game/assets.
+                gameRootW = saveRootW + L"\\game";
+                struct GameAssetFixture
+                {
+                    const wchar_t* Relative;
+                    const char* Body;
+                };
+                const GameAssetFixture gameFiles[] = {
+                    {L"gfx\\game.png", "game-png\n"},
+                    {L"gfx\\game.jpg", "game-jpg\n"},
+                    {L"gfx\\game.jpeg", "game-jpeg\n"},
+                    {L"gfx\\game.webp", "game-webp\n"},
+                    {L"gfx\\game.gif", "game-gif\n"},
+                    {L"gfx\\overlay.png", "game-overlay\n"},
+                    {L"gfx\\precedence.png", "game-precedence\n"},
+                    {L"gfx\\interface\\nested.gif", "game-nested-gif\n"},
+                    {L"gfx\\notallowed.txt", "game-notallowed\n"},
+                    {L"gfx\\noext", "game-noext\n"},
+                    {L"gfx\\fonts\\gamefont.ttf", "game-gfx-ttf\n"},
+                    {L"gfx\\fonts\\Arial12.fnt", "bitmap-fnt\n"},
+                    {L"gfx\\fonts\\Arial12.tga", "bitmap-tga\n"},
+                    {L"sound\\game.wav", "0123456789"},
+                    {L"sound\\game.ogg", "game-ogg\n"},
+                    {L"sound\\game.mp3", "game-mp3\n"},
+                    {L"sound\\over.wav", "game-sound-over"},
+                    {L"sound\\notallowed.txt", "sound-notallowed\n"},
+                    {L"music\\game.ogg", "0123456789"},
+                    {L"music\\game.mp3", "music-mp3\n"},
+                    {L"music\\game.wav", "music-wav\n"},
+                    {L"fonts\\game.ttf", "game-ttf"},
+                    {L"fonts\\game.otf", "game-otf"},
+                    {L"fonts\\game.woff", "game-woff"},
+                    {L"fonts\\game.woff2", "game-woff2"},
+                    {L"localisation\\english\\game.txt", "loc-game\n"},
+                    {L"localisation\\over.txt", "game-over-txt"},
+                    {L"localisation\\notallowed.png", "data-notallowed\n"},
+                    {L"common\\game.csv", "a,b\n"},
+                    {L"common\\over.csv", "game,over"},
+                    {L"history\\game.yml", "yml-data"},
+                    {L"interface\\game.gui", "gui-data"},
+                    {L"map\\game.json", "{\"x\":1}\n"},
+                    {L"secret\\hidden.txt", "secret-data\n"},
+                };
+                for (const GameAssetFixture& item : gameFiles)
+                {
+                    if (!WriteTestText(gameRootW + L"\\" + item.Relative, item.Body))
+                        return Fail("could not create the synthetic game asset fixture %ls",
+                                    item.Relative);
+                }
+                auto writeGameBinary = [&](const wchar_t* relative,
+                                           const std::vector<unsigned char>& bytes) -> bool {
+                    return WriteTestFile(gameRootW + L"\\" + relative,
+                                         reinterpret_cast<const char*>(bytes.data()),
+                                         bytes.size());
+                };
+                std::vector<unsigned char> a8Pixels = {
+                    0, 0, 255, 255,     // red
+                    0, 255, 0, 255,     // green
+                    255, 0, 0, 255,     // blue
+                    0, 255, 255, 128,   // yellow, alpha 128
+                };
+                std::vector<unsigned char> rgbaPixels = {
+                    255, 0, 0, 255,     // red
+                    0, 255, 0, 255,     // green
+                    0, 0, 255, 255,     // blue
+                    255, 255, 0, 128,   // yellow, alpha 128
+                };
+                std::vector<unsigned char> a8Dds = BuildDdsFile(2, 2, 0, a8Pixels, 32,
+                    0x00FF0000u, 0x0000FF00u, 0x000000FFu, 0xFF000000u);
+                std::vector<unsigned char> dxt1Dds = BuildDxt1File();
+                std::vector<unsigned char> dxt3Dds = BuildDxt3File();
+                std::vector<unsigned char> dxt5Dds =
+                    BuildDdsFile(4, 4, 0x35545844u, BuildDxt5Block());
+                std::vector<unsigned char> dx10Dds =
+                    BuildDdsFile(4, 4, 0x30315844u, BuildDxt5Block(), 0, 0, 0, 0, 0, true, 77);
+                std::vector<unsigned char> dx10Bc1 =
+                    BuildDdsFile(4, 4, 0x30315844u, BuildDxt1Block(), 0, 0, 0, 0, 0, true, 71);
+                std::vector<unsigned char> dx10Bc2 =
+                    BuildDdsFile(4, 4, 0x30315844u, BuildDxt3Block(), 0, 0, 0, 0, 0, true, 74);
+                std::vector<unsigned char> dx10Rgba8 =
+                    BuildDdsFile(2, 2, 0x30315844u, rgbaPixels, 0, 0, 0, 0, 0, true, 28);
+                std::vector<unsigned char> bgraPixels = {
+                    0, 0, 255, 255,     0, 255, 0, 255,
+                    255, 0, 0, 255,     0, 255, 255, 128,
+                };
+                std::vector<unsigned char> dx10Bgra8 =
+                    BuildDdsFile(2, 2, 0x30315844u, bgraPixels, 0, 0, 0, 0, 0, true, 87);
+                std::vector<unsigned char> dx10Bgrx8 =
+                    BuildDdsFile(2, 2, 0x30315844u, bgraPixels, 0, 0, 0, 0, 0, true, 88);
+                std::vector<unsigned char> dx10Rgb565;
+                PushLe16(dx10Rgb565, 0xF800u);
+                PushLe16(dx10Rgb565, 0x07E0u);
+                PushLe16(dx10Rgb565, 0x001Fu);
+                PushLe16(dx10Rgb565, 0xFFFFu);
+                std::vector<unsigned char> dx10Rgb565Dds =
+                    BuildDdsFile(2, 2, 0x30315844u, dx10Rgb565, 0, 0, 0, 0, 0, true, 85);
+                std::vector<unsigned char> dx10Rgb5A1;
+                PushLe16(dx10Rgb5A1, 0xFC00u);
+                PushLe16(dx10Rgb5A1, 0x83E0u);
+                PushLe16(dx10Rgb5A1, 0x801Fu);
+                PushLe16(dx10Rgb5A1, 0x7FFFu);
+                std::vector<unsigned char> dx10Rgb5A1Dds =
+                    BuildDdsFile(2, 2, 0x30315844u, dx10Rgb5A1, 0, 0, 0, 0, 0, true, 86);
+                std::vector<unsigned char> masked24 = {
+                    0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255,
+                };
+                std::vector<unsigned char> masked24Dds = BuildDdsFile(2, 2, 0, masked24, 24,
+                    0x00FF0000u, 0x0000FF00u, 0x000000FFu, 0);
+                std::vector<unsigned char> masked16;
+                PushLe16(masked16, 0xF800u);
+                PushLe16(masked16, 0x07E0u);
+                PushLe16(masked16, 0x001Fu);
+                PushLe16(masked16, 0xFFFFu);
+                std::vector<unsigned char> masked16Dds = BuildDdsFile(2, 2, 0, masked16, 16,
+                    0xF800u, 0x07E0u, 0x001Fu, 0);
+                std::vector<unsigned char> masked8 = {0xE0, 0x1C, 0x03, 0xFF};
+                std::vector<unsigned char> masked8Dds = BuildDdsFile(2, 2, 0, masked8, 8,
+                    0xE0u, 0x1Cu, 0x03u, 0);
+                std::vector<unsigned char> dxt1Transparent;
+                PushLe16(dxt1Transparent, 0x001Fu);
+                PushLe16(dxt1Transparent, 0xF800u);
+                PushLe32(dxt1Transparent, 0xE4E4E4E4u);
+                std::vector<unsigned char> dxt1TransparentDds =
+                    BuildDdsFile(4, 4, 0x31545844u, dxt1Transparent);
+                std::vector<unsigned char> dxt1OddDds =
+                    BuildDdsFile(2, 3, 0x31545844u, BuildDxt1Block());
+                std::vector<unsigned char> tga24 = BuildTga24File();
+                std::vector<unsigned char> tga32 = BuildTga32File();
+                std::vector<unsigned char> tgaRle = BuildTgaRleFile();
+                std::vector<unsigned char> tgaRight = BuildTgaRightFile();
+                std::vector<unsigned char> tga32Rle = BuildTga32RleFile();
+                std::vector<unsigned char> bmp24 = BuildBmp24File();
+                std::vector<unsigned char> bmp32 = BuildBmp32File();
+                std::vector<unsigned char> bmp8 = BuildBmp8File();
+                std::vector<unsigned char> bmp16 = BuildBmp16File();
+                std::vector<unsigned char> bmp16Bf = BuildBmp16BitFieldsFile();
+                std::vector<unsigned char> bmp24TopDown = BuildBmp24TopDownFile();
+                std::vector<unsigned char> tinyHugeDds =
+                    BuildDdsFile(8000, 8000, 0x31545844u, {});
+                std::vector<unsigned char> hugeOutlineTga = BuildTgaHeaderOnly(8000, 8000, 2);
+                std::vector<unsigned char> hugeOutlineRle = BuildTgaHeaderOnly(8000, 8000, 10);
+                std::vector<unsigned char> zeroTga = BuildTgaHeaderOnly(0, 0, 2);
+                std::vector<unsigned char> badHugeBmp = BuildBadHugeDibBmp();
+                std::vector<unsigned char> badMaskBmp = BuildBadMaskBmp();
+                std::vector<unsigned char> badMaskBitsBmp = BuildBadMaskBitsBmp();
+                std::vector<unsigned char> unresolvedGreen = BuildSolidDds(0, 255, 0, 255);
+                std::vector<unsigned char> hugePixels = BuildDdsFile(8192, 8192, 0x31545844u, {});
+                std::vector<unsigned char> hugeSide = BuildDdsFile(8193, 1, 0x31545844u, {});
+                std::vector<unsigned char> cacheRed = BuildSolidDds(255, 0, 0, 255);
+                std::vector<unsigned char> ownerBlue = BuildSolidDds(0, 0, 255, 255);
+                std::vector<unsigned char> ownerRed = BuildSolidDds(255, 0, 0, 255);
+                if (!writeGameBinary(L"gfx\\a8r8g8b8.dds", a8Dds) ||
+                    !writeGameBinary(L"gfx\\dxt1.dds", dxt1Dds) ||
+                    !writeGameBinary(L"gfx\\dxt3.dds", dxt3Dds) ||
+                    !writeGameBinary(L"gfx\\dxt5.dds", dxt5Dds) ||
+                    !writeGameBinary(L"gfx\\dx10bc1.dds", dx10Bc1) ||
+                    !writeGameBinary(L"gfx\\dx10bc2.dds", dx10Bc2) ||
+                    !writeGameBinary(L"gfx\\dx10bc3.dds", dx10Dds) ||
+                    !writeGameBinary(L"gfx\\dx10rgba8.dds", dx10Rgba8) ||
+                    !writeGameBinary(L"gfx\\dx10bgra8.dds", dx10Bgra8) ||
+                    !writeGameBinary(L"gfx\\dx10bgrx8.dds", dx10Bgrx8) ||
+                    !writeGameBinary(L"gfx\\dx10r5g6b5.dds", dx10Rgb565Dds) ||
+                    !writeGameBinary(L"gfx\\dx10b5g5r5a1.dds", dx10Rgb5A1Dds) ||
+                    !writeGameBinary(L"gfx\\masked24.dds", masked24Dds) ||
+                    !writeGameBinary(L"gfx\\masked16.dds", masked16Dds) ||
+                    !writeGameBinary(L"gfx\\masked8.dds", masked8Dds) ||
+                    !writeGameBinary(L"gfx\\dxt1alpha.dds", dxt1TransparentDds) ||
+                    !writeGameBinary(L"gfx\\dxt1odd.dds", dxt1OddDds) ||
+                    !writeGameBinary(L"gfx\\tga24.tga", tga24) ||
+                    !writeGameBinary(L"gfx\\tga32.tga", tga32) ||
+                    !writeGameBinary(L"gfx\\tgarle.tga", tgaRle) ||
+                    !writeGameBinary(L"gfx\\tgaright.tga", tgaRight) ||
+                    !writeGameBinary(L"gfx\\tga32rle.tga", tga32Rle) ||
+                    !writeGameBinary(L"gfx\\bmp24.bmp", bmp24) ||
+                    !writeGameBinary(L"gfx\\bmp32.bmp", bmp32) ||
+                    !writeGameBinary(L"gfx\\bmp8.bmp", bmp8) ||
+                    !writeGameBinary(L"gfx\\bmp16.bmp", bmp16) ||
+                    !writeGameBinary(L"gfx\\bmp16bf.bmp", bmp16Bf) ||
+                    !writeGameBinary(L"gfx\\bmp24td.bmp", bmp24TopDown) ||
+                    !writeGameBinary(L"gfx\\tinyhuge.dds", tinyHugeDds) ||
+                    !writeGameBinary(L"gfx\\tinyhuge.tga", hugeOutlineTga) ||
+                    !writeGameBinary(L"gfx\\tinyhugerle.tga", hugeOutlineRle) ||
+                    !writeGameBinary(L"gfx\\zerodim.tga", zeroTga) ||
+                    !writeGameBinary(L"gfx\\badhuge.bmp", badHugeBmp) ||
+                    !writeGameBinary(L"gfx\\badmask.bmp", badMaskBmp) ||
+                    !writeGameBinary(L"gfx\\badmaskbits.bmp", badMaskBitsBmp) ||
+                    !writeGameBinary(L"gfx\\unresolved.dds", unresolvedGreen) ||
+                    !writeGameBinary(L"gfx\\hugepixels.dds", hugePixels) ||
+                    !writeGameBinary(L"gfx\\hugeside.dds", hugeSide) ||
+                    !writeGameBinary(L"gfx\\cache.dds", cacheRed) ||
+                    !writeGameBinary(L"gfx\\owner.dds", ownerBlue) ||
+                    !WriteTestText(gameRootW + L"\\gfx\\bad.dds", "not-a-dds\n") ||
+                    !WriteTestText(gameRootW + L"\\gfx\\bad.tga", "not-a-tga\n") ||
+                    !WriteTestText(gameRootW + L"\\gfx\\bad.bmp", "not-a-bmp\n"))
+                    return Fail("could not create the synthetic image conversion fixtures");
+                if (!assetModOneRootW.empty())
+                {
+                    const std::wstring modOwner = assetModOneRootW + L"\\gfx\\owner.dds";
+                    if (!WriteTestFile(modOwner, reinterpret_cast<const char*>(ownerRed.data()),
+                                       ownerRed.size()))
+                        return Fail("could not create the mod image overlay fixture");
+                    fixtureCleanup.files.push_back(modOwner);
+                }
+                if (!WriteTestFile(gameRootW + L"\\sound\\empty.wav", "", 0) ||
+                    !CreateSizedTestFile(gameRootW + L"\\gfx\\oversize.png",
+                                         32ULL * 1024 * 1024 + 1) ||
+                    !CreateSizedTestFile(gameRootW + L"\\localisation\\oversize.txt",
+                                         32ULL * 1024 * 1024 + 1) ||
+                    !CreateSizedTestFile(gameRootW + L"\\fonts\\oversize.ttf",
+                                         32ULL * 1024 * 1024 + 1) ||
+                    !CreateSizedTestFile(gameRootW + L"\\sound\\oversize.wav",
+                                         64ULL * 1024 * 1024 + 1))
+                    return Fail("could not create the synthetic game sized asset fixtures");
+                if (!WriteTestText(saveRootW + L"\\localisation\\useronly.txt",
+                                   "user-only-data\n"))
+                    return Fail("could not create the user directory asset fixture");
+                fixtureCleanup.trees.push_back(saveRootW + L"\\localisation");
+                assetOutsideW = saveRootW + L"\\asset-outside";
+                if (!WriteTestText(assetOutsideW + L"\\secret.png", "outside-secret\n") ||
+                    !WriteTestText(assetOutsideW + L"\\game.png", "outside-game\n") ||
+                    !WriteTestText(assetOutsideW + L"\\fonts\\leak.ttf", "outside-leak\n"))
+                    return Fail("could not create the asset reparse-point outside files");
+                fixtureCleanup.trees.push_back(gameRootW);
+                fixtureCleanup.trees.push_back(assetOutsideW);
+                fixtureCleanup.trees.push_back(saveRootW + L"\\ck2net");
+                modAssetJunctionW = assetModOneRootW + L"\\gfx\\linked";
+                gameAssetJunctionW = gameRootW + L"\\gfx\\linkedgame";
+                const std::wstring assetJunctionOne =
+                    L"cmd.exe /c mklink /J \"" + modAssetJunctionW + L"\" \"" +
+                    assetOutsideW + L"\"";
+                const std::wstring assetJunctionTwo =
+                    L"cmd.exe /c mklink /J \"" + gameAssetJunctionW + L"\" \"" +
+                    assetOutsideW + L"\"";
+                if (_wsystem(assetJunctionOne.c_str()) != 0)
+                    return Fail("could not create the asset reparse-point fixture junction");
+                fixtureCleanup.junctions.push_back(modAssetJunctionW);
+                if (_wsystem(assetJunctionTwo.c_str()) != 0)
+                    return Fail("could not create the asset reparse-point fixture junction");
+                fixtureCleanup.junctions.push_back(gameAssetJunctionW);
+                if (SetEnvironmentVariableW(L"CK2NET_GAME_DIR", gameRootW.c_str()) == 0)
+                    return Fail("could not set CK2NET_GAME_DIR for the asset fixture");
+            }
         }
 
         auto* table = static_cast<Table*>(std::calloc(1, static_cast<size_t>(runtime.tableSize)));
@@ -842,6 +3496,25 @@ namespace
         problem = CheckHttp(port, "alive after async throw", "GET", "/game/ping", "", 200,
                             {"\"ok\":true"});
         if (!problem.empty()) return Fail("%s", problem.c_str());
+
+        // Static mod UI route: GET/HEAD /ui/<mod>/... serves the active mod's ui folder.
+        {
+            std::string uiProblem = RunUiStaticChecks(port, uiRootW);
+            if (!uiProblem.empty()) return Fail("%s", uiProblem.c_str());
+            Say("[test-host] http ui static checks passed\n");
+        }
+
+        // Asset route: GET/HEAD /game/assets/<root>/... serves active mods over the game install.
+        {
+            HttpPump assetPump;
+            assetPump.Start();
+            std::string assetProblem = RunAssetChecks(
+                port, gameRootW, assetModOneRootW, assetModTwoRootW, assetOutsideW,
+                saveRootW + L"\\ck2net\\ui-cache");
+            assetPump.Stop();
+            if (!assetProblem.empty()) return Fail("%s", assetProblem.c_str());
+            Say("[test-host] http asset checks passed\n");
+        }
 
         // Game-thread dispatch: a route handler awaits OnGameThread; the simulated pump thread
         // drains the native stand-in queue and invokes the managed executor thunk.
@@ -5034,6 +7707,45 @@ namespace
                     return Fail("game-thread work ran on a different thread than the pump thread");
             }
 
+            {
+                const int pushesBefore = g_characterScopePushCalls;
+                const int popsBefore = g_characterScopePopCalls;
+                g_characterScopeLastCharacter = nullptr;
+                g_characterScopeLastMod.clear();
+                g_characterScopeLastPushToken = nullptr;
+                g_characterScopeLastPopToken = nullptr;
+                problem = CheckHttp(port, "scope on game thread", "GET", "/httptest/scope", "",
+                                    200,
+                                    {"\"id\":4242", "\"valid\":true", "\"ran\":true"});
+                if (!problem.empty()) return Fail("%s", problem.c_str());
+                if (g_characterScopePushCalls != pushesBefore + 1 ||
+                    g_characterScopePopCalls != popsBefore + 1 ||
+                    g_characterScopeLastCharacter == nullptr ||
+                    g_characterScopeLastMod != "httptest" ||
+                    g_characterScopeLastPushToken == nullptr ||
+                    g_characterScopeLastPushToken != g_characterScopeLastPopToken)
+                {
+                    return Fail("scope route did not open and close one attributed scope: pushes "
+                                "%d pops %d mod '%s'",
+                                g_characterScopePushCalls - pushesBefore,
+                                g_characterScopePopCalls - popsBefore,
+                                g_characterScopeLastMod.c_str());
+                }
+
+                const int offThreadPushes = g_characterScopePushCalls;
+                problem = CheckHttp(port, "scope off game thread refused", "GET",
+                                    "/httptest/scope-offthread", "", 200,
+                                    {"\"id\":4242", "\"valid\":true", "\"ran\":false"});
+                if (!problem.empty()) return Fail("%s", problem.c_str());
+                if (g_characterScopePushCalls != offThreadPushes)
+                    return Fail("off-thread InScope still called the native scope entry");
+                if (CountLogLinesContaining("Character.InScope refused: not on the game thread") !=
+                    1)
+                {
+                    return Fail("off-thread InScope did not write its one refusal line");
+                }
+            }
+
             problem = CheckHttp(port, "dispatch POST body", "POST",
                                 "/httptest/dispatch/echo/blue",
                                 "{\"value\":\"abc\",\"count\":2}", 200,
@@ -5445,6 +8157,34 @@ namespace
             nonLoopbackProbed);
 
         if (lockedSaveFile != INVALID_HANDLE_VALUE) CloseHandle(lockedSaveFile);
+        if (!uiJunctionW.empty()) RemoveDirectoryW(uiJunctionW.c_str());
+        if (!modAssetJunctionW.empty()) RemoveDirectoryW(modAssetJunctionW.c_str());
+        if (!gameAssetJunctionW.empty()) RemoveDirectoryW(gameAssetJunctionW.c_str());
+        if (!uiRootW.empty()) DeleteFileW((uiRootW + L"\\runtime.txt").c_str());
+        if (!uiOutsideW.empty())
+        {
+            DeleteFileW((uiOutsideW + L"\\secret.txt").c_str());
+            RemoveDirectoryW(uiOutsideW.c_str());
+        }
+        if (!gameRootW.empty())
+        {
+            const std::wstring removeGame = L"cmd.exe /c rmdir /s /q \"" + gameRootW + L"\"";
+            _wsystem(removeGame.c_str());
+        }
+        if (!assetOutsideW.empty())
+        {
+            const std::wstring removeOutside =
+                L"cmd.exe /c rmdir /s /q \"" + assetOutsideW + L"\"";
+            _wsystem(removeOutside.c_str());
+        }
+        if (!saveRootW.empty())
+        {
+            const std::wstring removeCache =
+                L"cmd.exe /c rmdir /s /q \"" + saveRootW + L"\\ck2net\"";
+            _wsystem(removeCache.c_str());
+            DeleteFileW((saveRootW + L"\\localisation\\useronly.txt").c_str());
+            RemoveDirectoryW((saveRootW + L"\\localisation").c_str());
+        }
         if (!saveRootW.empty())
         {
             const std::wstring outsideFolder = saveRootW + L"\\outside";
@@ -5490,6 +8230,795 @@ namespace
         Say("[test-host] HTTP CHECKS PASSED\n");
         return 0;
     }
+
+    template <typename T>
+    T UiExport(HMODULE module, const char* name)
+    {
+        return reinterpret_cast<T>(GetProcAddress(module, name));
+    }
+
+    struct UiStandinControl
+    {
+        HMODULE module = nullptr;
+        void (__cdecl* reset)(uint32_t, int32_t, int32_t) = nullptr;
+        uint32_t (__cdecl* availability)(void) = nullptr;
+        int (__cdecl* commandCount)(void) = nullptr;
+        int (__cdecl* command)(int, char*, int) = nullptr;
+        int (__cdecl* viewCount)(void) = nullptr;
+        int (__cdecl* findView)(const char*, const char*) = nullptr;
+        uint64_t (__cdecl* viewDocument)(int) = nullptr;
+        void (__cdecl* fireAvailability)(uint32_t, const char*) = nullptr;
+        void (__cdecl* fireClientArea)(int32_t, int32_t) = nullptr;
+        void (__cdecl* fireShown)(int, uint64_t) = nullptr;
+        void (__cdecl* fireReady)(int, uint64_t) = nullptr;
+        void (__cdecl* fireMessage)(int, uint64_t, const char*, const char*) = nullptr;
+        void (__cdecl* fireClosed)(int, uint64_t, uint32_t) = nullptr;
+        void (__cdecl* fireFailed)(int, uint64_t, const char*) = nullptr;
+        void (__cdecl* fireKeyboard)(int, uint64_t, uint8_t) = nullptr;
+        void (__cdecl* fireGeometry)(int, uint64_t, int32_t, int32_t, int32_t, int32_t,
+                                     uint32_t) = nullptr;
+        void (__cdecl* setHoldLock)(uint8_t) = nullptr;
+
+        bool Load(const std::wstring& path)
+        {
+            module = LoadLibraryW(path.c_str());
+            if (module == nullptr) return false;
+            reset = UiExport<void (__cdecl*)(uint32_t, int32_t, int32_t)>(
+                module, "ck2ui_standin_reset");
+            availability = UiExport<uint32_t (__cdecl*)()>(module, "ck2ui_standin_availability");
+            commandCount = UiExport<int (__cdecl*)()>(module, "ck2ui_standin_command_count");
+            command = UiExport<int (__cdecl*)(int, char*, int)>(module, "ck2ui_standin_command");
+            viewCount = UiExport<int (__cdecl*)()>(module, "ck2ui_standin_view_count");
+            findView = UiExport<int (__cdecl*)(const char*, const char*)>(module,
+                "ck2ui_standin_find_view");
+            viewDocument = UiExport<uint64_t (__cdecl*)(int)>(module,
+                "ck2ui_standin_view_document");
+            fireAvailability = UiExport<void (__cdecl*)(uint32_t, const char*)>(module,
+                "ck2ui_standin_fire_availability");
+            fireClientArea = UiExport<void (__cdecl*)(int32_t, int32_t)>(module,
+                "ck2ui_standin_fire_client_area");
+            fireShown = UiExport<void (__cdecl*)(int, uint64_t)>(module,
+                "ck2ui_standin_fire_shown");
+            fireReady = UiExport<void (__cdecl*)(int, uint64_t)>(module,
+                "ck2ui_standin_fire_ready");
+            fireMessage = UiExport<void (__cdecl*)(int, uint64_t, const char*, const char*)>(
+                module, "ck2ui_standin_fire_message");
+            fireClosed = UiExport<void (__cdecl*)(int, uint64_t, uint32_t)>(module,
+                "ck2ui_standin_fire_closed");
+            fireFailed = UiExport<void (__cdecl*)(int, uint64_t, const char*)>(module,
+                "ck2ui_standin_fire_failed");
+            fireKeyboard = UiExport<void (__cdecl*)(int, uint64_t, uint8_t)>(module,
+                "ck2ui_standin_fire_keyboard");
+            fireGeometry = UiExport<void (__cdecl*)(int, uint64_t, int32_t, int32_t, int32_t,
+                                                    int32_t, uint32_t)>(module,
+                "ck2ui_standin_fire_geometry");
+            setHoldLock = UiExport<void (__cdecl*)(uint8_t)>(module,
+                "ck2ui_standin_set_hold_lock");
+            return reset != nullptr && availability != nullptr && commandCount != nullptr &&
+                   command != nullptr && viewCount != nullptr && findView != nullptr &&
+                   viewDocument != nullptr && fireAvailability != nullptr &&
+                   fireClientArea != nullptr && fireShown != nullptr && fireReady != nullptr &&
+                   fireMessage != nullptr && fireClosed != nullptr && fireFailed != nullptr &&
+                   fireKeyboard != nullptr && fireGeometry != nullptr &&
+                   setHoldLock != nullptr;
+        }
+    };
+
+    void DrainUiWork()
+    {
+        for (int pass = 0; pass < 32; ++pass)
+        {
+            if (TestHostDrainGameWork() == 0)
+                break;
+        }
+    }
+
+    int FindUiEffectIndex(const char* name)
+    {
+        for (size_t index = 0; index < g_effects.size(); ++index)
+            if (g_effects[index].name == name && g_effects[index].body != nullptr)
+                return static_cast<int>(index);
+        return -1;
+    }
+
+    bool InvokeUiEffect(const char* name)
+    {
+        const int index = FindUiEffectIndex(name);
+        if (index < 0) return false;
+        const Registration& registration = g_effects[static_cast<size_t>(index)];
+        auto body = reinterpret_cast<void(__cdecl*)(void*, void*, void*)>(registration.body);
+        body(FakeCharacter, nullptr, registration.state);
+        return true;
+    }
+
+    std::string UiStandinCommandAt(UiStandinControl& control, int index)
+    {
+        char buffer[1024] = {};
+        const int length = control.command(index, buffer, static_cast<int>(sizeof(buffer)));
+        if (length < 0 || length >= static_cast<int>(sizeof(buffer))) return std::string();
+        return std::string(buffer, static_cast<size_t>(length));
+    }
+
+    bool UiHasCommand(UiStandinControl& control, const std::string& needle)
+    {
+        const int count = control.commandCount();
+        for (int index = 0; index < count; ++index)
+            if (UiStandinCommandAt(control, index).find(needle) != std::string::npos)
+                return true;
+        return false;
+    }
+
+    int FindFreeLoopbackPort()
+    {
+        SOCKET handle = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+        if (handle == INVALID_SOCKET) return 0;
+        sockaddr_in address{};
+        address.sin_family = AF_INET;
+        address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        address.sin_port = 0;
+        int port = 0;
+        if (bind(handle, reinterpret_cast<sockaddr*>(&address), sizeof(address)) == 0 &&
+            listen(handle, 1) == 0)
+        {
+            sockaddr_in bound{};
+            int length = sizeof(bound);
+            if (getsockname(handle, reinterpret_cast<sockaddr*>(&bound), &length) == 0)
+                port = ntohs(bound.sin_port);
+        }
+        closesocket(handle);
+        return port;
+    }
+
+    int RunUiTest(int argc, wchar_t** argv, const char* mode)
+    {
+        if (argc < 3)
+            return Fail("usage: test-host.exe --ui[-...] <mod folder>");
+        const bool busy = std::strcmp(mode, "busy") == 0;
+        const bool good = std::strcmp(mode, "starting") == 0 ||
+                          std::strcmp(mode, "available") == 0;
+        const bool starting = std::strcmp(mode, "starting") == 0;
+
+        if (!StartWinsock())
+            return Fail("WSAStartup failed");
+
+        std::wstring exeDir;
+        HttpHostRuntime runtime;
+        int opened = OpenHttpHostRuntime(exeDir, runtime);
+        if (opened != 0)
+            return opened;
+
+        std::wstring tempRoot;
+        {
+            wchar_t tempBase[MAX_PATH] = {};
+            const DWORD tempLength = GetTempPathW(MAX_PATH, tempBase);
+            if (tempLength == 0 || tempLength >= MAX_PATH)
+                return Fail("GetTempPathW failed (%lu)", GetLastError());
+            wchar_t root[MAX_PATH * 2] = {};
+            swprintf_s(root, L"%lsck2net-test-host-ui-%lu", tempBase,
+                       static_cast<unsigned long>(GetCurrentProcessId()));
+            tempRoot = root;
+        }
+        const std::wstring saveGamesW = tempRoot + L"\\save games";
+        const std::wstring geometryDirW = tempRoot + L"\\ck2net\\ui";
+        const std::wstring geometryPathW = geometryDirW + L"\\uitest.json";
+        if (!EnsureTestDirectory(saveGamesW) || !EnsureTestDirectory(geometryDirW))
+            return Fail("could not create the UI fixture user directory");
+        const char* seedJson =
+            "{\"saved\":{\"x\":-100,\"y\":-50,\"width\":5000,\"height\":700},"
+            "\"off\":{\"x\":1800,\"y\":1000,\"width\":400,\"height\":300},"
+            "\"anchored\":{\"x\":5,\"y\":6,\"width\":111,\"height\":222},"
+            "\"gone\":{\"x\":1,\"y\":2,\"width\":100,\"height\":100}}";
+        if (!WriteTestText(geometryPathW, seedJson))
+            return Fail("could not seed the UI geometry fixture");
+
+        struct UiFixtureCleanup
+        {
+            std::wstring root;
+            ~UiFixtureCleanup()
+            {
+                g_testHostSaveDirectory.clear();
+                g_testHostActiveSaveDirectory.clear();
+                if (root.empty()) return;
+                const std::wstring command = L"cmd.exe /c rmdir /s /q \"" + root + L"\"";
+                _wsystem(command.c_str());
+            }
+        } cleanup;
+        cleanup.root = tempRoot;
+
+        char saveGamesUtf8[2048] = {};
+        if (WideCharToMultiByte(CP_UTF8, 0, saveGamesW.c_str(), -1, saveGamesUtf8,
+                                static_cast<int>(sizeof(saveGamesUtf8)), nullptr, nullptr) <= 0)
+            return Fail("could not encode the UI fixture save folder");
+        g_testHostSaveDirectory = saveGamesUtf8;
+        g_testHostActiveSaveDirectory = saveGamesUtf8;
+
+        struct UiSocketGuard
+        {
+            SOCKET handle = INVALID_SOCKET;
+            ~UiSocketGuard()
+            {
+                if (handle != INVALID_SOCKET) closesocket(handle);
+            }
+        } busyGuard;
+        int port = 0;
+        if (busy)
+        {
+            SOCKET handle = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+            if (handle == INVALID_SOCKET)
+                return Fail("could not create the busy UI listener socket");
+            sockaddr_in address{};
+            address.sin_family = AF_INET;
+            address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+            address.sin_port = 0;
+            sockaddr_in bound{};
+            int length = sizeof(bound);
+            if (bind(handle, reinterpret_cast<sockaddr*>(&address), sizeof(address)) != 0 ||
+                listen(handle, 1) != 0 ||
+                getsockname(handle, reinterpret_cast<sockaddr*>(&bound), &length) != 0)
+                return Fail("could not pre-bind the busy UI listener");
+            busyGuard.handle = handle;
+            port = ntohs(bound.sin_port);
+        }
+        else
+        {
+            port = FindFreeLoopbackPort();
+        }
+        if (port <= 0)
+            return Fail("could not reserve a loopback port for the UI fixture");
+        wchar_t portText[16] = {};
+        swprintf_s(portText, L"%d", port);
+        SetEnvironmentVariableW(L"CK2NET_HTTP_PORT", portText);
+        const std::string origin = "http://127.0.0.1:" + std::to_string(port);
+        Say("[test-host] ui mode %s: port %d, origin %s\n", mode, port, origin.c_str());
+
+        UiStandinControl control;
+        if (good)
+        {
+            const std::wstring pluginPath = exeDir + L"\\managed\\CK2UI.dll";
+            if (!control.Load(pluginPath))
+                return Fail("the UI stand-in did not load from %ls", pluginPath.c_str());
+            control.reset(starting ? kCk2UiAvailability_Starting
+                                   : kCk2UiAvailability_Available,
+                          1920, 1080);
+        }
+        auto uiFireAvailability = [&](uint32_t availability, const char* lastError) {
+            control.fireAvailability(availability, lastError);
+            DrainUiWork();
+        };
+        auto uiFireClientArea = [&](int32_t width, int32_t height) {
+            control.fireClientArea(width, height);
+            DrainUiWork();
+        };
+        auto uiFireShown = [&](int index, uint64_t document) {
+            control.fireShown(index, document);
+            DrainUiWork();
+        };
+        auto uiFireReady = [&](int index, uint64_t document) {
+            control.fireReady(index, document);
+            DrainUiWork();
+        };
+        auto uiFireMessage = [&](int index, uint64_t document, const char* type, const char* json) {
+            control.fireMessage(index, document, type, json);
+            DrainUiWork();
+        };
+        auto uiFireClosed = [&](int index, uint64_t document, uint32_t reason) {
+            control.fireClosed(index, document, reason);
+            DrainUiWork();
+        };
+        auto uiFireFailed = [&](int index, uint64_t document, const char* error) {
+            control.fireFailed(index, document, error);
+            DrainUiWork();
+        };
+        auto uiFireKeyboard = [&](int index, uint64_t document, uint8_t captured) {
+            control.fireKeyboard(index, document, captured);
+            DrainUiWork();
+        };
+        auto uiFireGeometry = [&](int index, uint64_t document, int32_t x, int32_t y,
+                                  int32_t width, int32_t height, uint32_t source) {
+            control.fireGeometry(index, document, x, y, width, height, source);
+            DrainUiWork();
+        };
+
+        auto* table = static_cast<Table*>(std::calloc(1, static_cast<size_t>(runtime.tableSize)));
+        if (table == nullptr)
+            return Fail("out of memory for the UI test host table");
+        table->Version = runtime.abiVersion;
+        FillTable(table);
+        auto initializeHost = reinterpret_cast<int(__cdecl*)(void*)>(runtime.initializeHost);
+        auto loadMod = reinterpret_cast<int(__cdecl*)(const char*)>(runtime.loadMod);
+        auto shutdown = reinterpret_cast<int(__cdecl*)()>(runtime.shutdown);
+
+        const int hostResult = initializeHost(table);
+        Say("[test-host] ui: Ck2NetHost_Initialize -> %d\n", hostResult);
+        if (hostResult != 0)
+            return Fail("Ck2NetHost_Initialize answered %d", hostResult);
+
+        if (good)
+        {
+            if (!LogHasLineContaining("CK2UI bridge attached"))
+                return Fail("the good CK2UI stand-in did not attach");
+            if (!UiHasCommand(control, "setorigin:" + origin))
+                return Fail("the bridge did not pass the listener origin to CK2UI");
+            if (control.availability() != (starting ? kCk2UiAvailability_Starting
+                                                     : kCk2UiAvailability_Available))
+                return Fail("the UI stand-in availability changed unexpectedly");
+        }
+        else if (busy)
+        {
+            if (!LogHasLineContaining("HTTP API failed to start on 127.0.0.1:" +
+                                      std::to_string(port)))
+                return Fail("the busy listener did not log its failed start");
+            if (!LogHasLineContaining(
+                    "the HTTP listener is not available; the web UI is unavailable"))
+                return Fail("a failed listener did not mark the web UI unavailable");
+            if (LogHasLineContaining("CK2UI bridge attached"))
+                return Fail("the UI bridge attached with an unbound listener origin");
+            if (CountLogLinesContaining("ck2net: ui:") != 1)
+                return Fail("busy-listener fallback wrote %d ui log line(s), expected one",
+                            CountLogLinesContaining("ck2net: ui:"));
+        }
+        else
+        {
+            if (LogHasLineContaining("CK2UI bridge attached"))
+                return Fail("a missing or bad CK2UI plugin attached as available");
+            if (CountLogLinesContaining("ck2net: ui:") != 1)
+                return Fail("plugin fallback wrote %d ui log line(s), expected one",
+                            CountLogLinesContaining("ck2net: ui:"));
+            const char* expectedError = "";
+            if (std::strcmp(mode, "missing") == 0)
+                expectedError = "not found in the host plugin directory";
+            else if (std::strcmp(mode, "bad-export") == 0)
+                expectedError = "missing export Ck2ui_AbiVersion";
+            else if (std::strcmp(mode, "bad-version") == 0)
+                expectedError = "speaks ABI 2";
+            else if (std::strcmp(mode, "bad-table") == 0)
+                expectedError = "table size 208";
+            else if (std::strcmp(mode, "null-entry") == 0)
+                expectedError = "ABI table has null entries";
+            else if (std::strcmp(mode, "null-table") == 0)
+                expectedError = "returned no ABI table";
+            else if (std::strcmp(mode, "refuse-origin") == 0)
+                expectedError = "refused the host origin";
+            else if (std::strcmp(mode, "refuse-callbacks") == 0)
+                expectedError = "refused the host callbacks";
+            else if (std::strcmp(mode, "missing-getapi") == 0)
+                expectedError = "missing export Ck2ui_GetApi";
+            if (expectedError[0] == '\0' || !LogHasLineContaining(expectedError))
+                return Fail("mode %s did not log the expected fallback reason '%s'", mode,
+                            expectedError);
+        }
+
+        std::wstring modPath = argv[2];
+        char modUtf8[MAX_PATH * 4];
+        if (WideCharToMultiByte(CP_UTF8, 0, modPath.c_str(), -1, modUtf8,
+                                static_cast<int>(sizeof(modUtf8)), nullptr, nullptr) == 0)
+            return Fail("could not encode mod path %ls", modPath.c_str());
+        const int loaded = loadMod(modUtf8);
+        Say("[test-host] ui: load mod %ls -> %d\n", modPath.c_str(), loaded);
+        if (loaded != 0)
+            return Fail("the UI fixture mod was rejected (result %d)", loaded);
+
+        if (!LogHasLineContaining("uitest: configure availability=" +
+                                  std::string(good ? (starting ? "Starting" : "Available")
+                                                   : "Unavailable")))
+            return Fail("the UI fixture did not log its configured availability");
+        if (busy)
+        {
+            if (!LogHasLineContaining("origin= base=/ui/uitest/"))
+                return Fail("a failed listener still reported an origin");
+        }
+        else if (!LogHasLineContaining("origin=" + origin + " base=" + origin + "/ui/uitest/"))
+        {
+            return Fail("UiApi.Origin or BaseUrl did not match the live listener origin %s",
+                        origin.c_str());
+        }
+
+        if (!good)
+        {
+            if (!LogHasLineContaining("client=0x0 phase=Unknown"))
+                return Fail("the unavailable fallback did not report an empty client area");
+            if (busy)
+            {
+                if (!LogHasLineContaining("error=the HTTP listener is not available"))
+                    return Fail("busy-listener fallback did not name the listener failure");
+            }
+            else if (!LogHasLineContaining("error=CK2UI.dll"))
+            {
+                return Fail("the unavailable fallback LastError does not name the plugin failure");
+            }
+            if (!InvokeUiEffect("ui_try_show"))
+                return Fail("the UI fixture has no ui_try_show effect");
+            if (!LogHasLineContaining("uitest: tryshow False state Registered"))
+                return Fail("Show was not refused while the plugin was unavailable");
+            int stopResult = shutdown();
+            if (stopResult != 0)
+                return Fail("Ck2NetHost_Shutdown answered %d", stopResult);
+            runtime.close(runtime.context);
+            FreeLibrary(runtime.hostfxrModule);
+            Say(busy ? "[test-host] UI BUSY CHECKS PASSED\n"
+                     : "[test-host] UI FALLBACK CHECKS PASSED\n");
+            return 0;
+        }
+
+        {
+            HttpTestResponse ping;
+            if (!HttpCallTo("127.0.0.1", port, "GET", "/game/ping", "", ping, 2000) ||
+                ping.status != 200)
+                return Fail("the UI fixture HTTP listener did not answer on 127.0.0.1:%d", port);
+        }
+
+        if (!LogHasLineContaining("client=1920x1080 phase=InGame"))
+            return Fail("the bridge did not report the native client area and phase");
+        if (!UiHasCommand(control, "origin:uitest:https://cdn.example.com"))
+            return Fail("AllowRemoteOrigin did not reach CK2UI");
+        if (!UiHasCommand(control, "audio:uitest:1:0.5"))
+            return Fail("UiAudio settings did not reach CK2UI");
+
+        if (starting)
+        {
+            if (control.viewCount() != 0)
+                return Fail("views were created while the stand-in was not Available");
+            if (!UiHasCommand(control, "viewcreate-refused:uitest/main"))
+                return Fail("the bridge did not attempt ViewCreate before Available");
+            if (!InvokeUiEffect("ui_try_show"))
+                return Fail("the UI fixture has no ui_try_show effect");
+            if (!LogHasLineContaining("uitest: tryshow False state Registered"))
+                return Fail("Show was accepted while the runtime was Starting");
+            if (!InvokeUiEffect("ui_report_rects"))
+                return Fail("the UI fixture has no ui_report_rects effect");
+            if (!LogHasLineContaining(
+                    "saved=0,0,600,500 savedRect=0,0,600,500 off=1620,780,300,300 "
+                    "anchored=1400,800,300,200 plain=800,420,320,240"))
+                return Fail("persisted geometry did not load/clamp or anchored views did not bypass it");
+
+            control.setHoldLock(1);
+            uiFireAvailability(kCk2UiAvailability_Available, "");
+            control.setHoldLock(0);
+            if (!LogHasLineContaining("uitest: availability Available"))
+                return Fail("AvailabilityChanged did not fire when CK2UI became Available");
+            if (control.viewCount() != 5)
+                return Fail("the bridge did not sync registered views on Available (%d created)",
+                            control.viewCount());
+            if (!UiHasCommand(control, "viewcreate:uitest/main") ||
+                !UiHasCommand(control, "viewcreate:uitest/plain"))
+                return Fail("views were not created after CK2UI became Available");
+            if (!UiHasCommand(control, "show:uitest/main"))
+                return Fail("VisibleOnStart did not show the view after CK2UI became Available");
+            const std::string mainConfigure =
+                "configure:uitest/main:source=panel/index.html;rect=100,120,400,300;hasRect=1;"
+                "min=64,48;max=800,600;opacity=0.75;z=50;zMode=1;hAnchor=0;vAnchor=0;"
+                "flags=1111011110";
+            if (!UiHasCommand(control, mainConfigure))
+                return Fail("the main view configuration did not reach CK2UI as expected");
+            if (!UiHasCommand(control,
+                    "configure:uitest/saved:source=saved.html;rect=0,0,600,500;hasRect=1;"
+                    "min=32,32;max=600,500;"))
+                return Fail("the saved geometry did not override the configured rect");
+            if (!UiHasCommand(control,
+                    "configure:uitest/off:source=off.html;rect=1620,780,300,300;hasRect=1;"
+                    "min=100,32;max=300,4096;"))
+                return Fail("the clamped saved geometry did not reach CK2UI");
+            if (!UiHasCommand(control,
+                    "configure:uitest/anchored:source=anchored.html;rect=1400,800,300,200;"
+                    "hasRect=1;") ||
+                !UiHasCommand(control, "hAnchor=2;vAnchor=2;"))
+                return Fail("the anchored view did not keep its configured rect and anchors");
+            if (!UiHasCommand(control,
+                    "configure:uitest/plain:source=index.html;rect=800,420,320,240;hasRect=0;"
+                    "min=32,32;max=4096,4096;opacity=1;z=0;zMode=0;hAnchor=0;vAnchor=0;"
+                    "flags=0000001001"))
+                return Fail("the default view configuration did not reach CK2UI as expected");
+        }
+        else
+        {
+            if (control.viewCount() != 5)
+                return Fail("views were not created during Configure while Available (%d)",
+                            control.viewCount());
+            if (UiHasCommand(control, "viewcreate-refused:"))
+                return Fail("a view creation was refused while CK2UI was Available");
+            if (!UiHasCommand(control, "configure:uitest/main:") ||
+                !UiHasCommand(control, "show:uitest/main"))
+                return Fail("the Available path did not configure and show the view");
+            if (control.viewDocument(control.findView("uitest", "main")) != 1)
+                return Fail("the Available path did not create the first document");
+        }
+
+        const int mainIndex = control.findView("uitest", "main");
+        const int offIndex = control.findView("uitest", "off");
+        const int anchoredIndex = control.findView("uitest", "anchored");
+        const int savedIndex = control.findView("uitest", "saved");
+        const int plainIndex = control.findView("uitest", "plain");
+        if (mainIndex < 0 || offIndex < 0 || anchoredIndex < 0 || savedIndex < 0 ||
+            plainIndex < 0)
+            return Fail("the stand-in is missing one of the fixture views");
+
+        if (starting)
+        {
+            if (control.viewDocument(mainIndex) != 1)
+                return Fail("the first document generation is %llu, expected 1",
+                            static_cast<unsigned long long>(control.viewDocument(mainIndex)));
+
+            uiFireReady(mainIndex, 9);
+            if (CountLogLinesContaining("uitest: ready main") != 0)
+                return Fail("a Ready callback with a stale document generation was delivered");
+            uiFireShown(mainIndex, 1);
+            if (!InvokeUiEffect("ui_state"))
+                return Fail("the UI fixture has no ui_state effect");
+            if (!LogHasLineContaining("uitest: state Shown ready=False visible=True error="))
+                return Fail("viewShown with the current document did not move the view to Shown");
+            control.setHoldLock(1);
+            uiFireReady(mainIndex, 1);
+            control.setHoldLock(0);
+            if (CountLogLinesContaining("uitest: ready main") != 1)
+                return Fail("Ready did not fire once for the current document");
+            if (!UiHasCommand(control, "send:uitest/main:ready:{\"id\":\"main\"}"))
+                return Fail("the Ready callback Send did not reach CK2UI");
+            uiFireReady(mainIndex, 1);
+            if (CountLogLinesContaining("uitest: ready main") != 1)
+                return Fail("Ready fired more than once for the same document");
+
+            uiFireMessage(mainIndex, 9, "stale", "null");
+            if (CountLogLinesContaining("uitest: message stale") != 0)
+                return Fail("a Message with a stale document generation was delivered");
+            uiFireMessage(mainIndex, 1, "hello", "{\"a\":1}");
+            if (!LogHasLineContaining("uitest: message hello {\"a\":1}"))
+                return Fail("the Message callback did not receive type and JSON");
+            uiFireMessage(mainIndex, 1, "throw", "null");
+            if (!LogHasLineContaining("Message callback threw"))
+                return Fail("a throwing Message callback did not log its failure");
+            uiFireMessage(mainIndex, 1, "after", "null");
+            if (!LogHasLineContaining("uitest: message after null"))
+                return Fail("a callback exception broke later Message delivery");
+
+            uiFireKeyboard(mainIndex, 1, 1);
+            uiFireKeyboard(mainIndex, 1, 0);
+            if (!LogHasLineContaining("uitest: keyboard main 1") ||
+                !LogHasLineContaining("uitest: keyboard main 0"))
+                return Fail("KeyboardChanged notifications were not delivered");
+
+            uiFireGeometry(offIndex, 0, 150, 160, 220, 140,
+                                 kCk2UiGeometrySource_Explicit);
+            if (!LogHasLineContaining("rects main="))
+                return Fail("missing report line");
+            std::vector<unsigned char> geometryBytes;
+            if (!ReadTestFileBytes(geometryPathW, geometryBytes))
+                return Fail("the UI geometry file disappeared");
+            std::string geometryText(geometryBytes.begin(), geometryBytes.end());
+            if (geometryText.find("\"off\":{\"x\":150,\"y\":160,\"width\":220,\"height\":140}") ==
+                std::string::npos)
+                return Fail("explicit geometry was not persisted: %s", geometryText.c_str());
+            uiFireGeometry(offIndex, 0, 160, 170, 220, 140,
+                                 kCk2UiGeometrySource_Clamp);
+            geometryBytes.clear();
+            if (!ReadTestFileBytes(geometryPathW, geometryBytes))
+                return Fail("the UI geometry file disappeared");
+            geometryText.assign(geometryBytes.begin(), geometryBytes.end());
+            if (geometryText.find("\"off\":{\"x\":150,\"y\":160,\"width\":220,\"height\":140}") ==
+                std::string::npos)
+                return Fail("a clamp geometry result overwrote the persisted rect");
+
+            uiFireGeometry(anchoredIndex, 0, 100, 200, 300, 200,
+                                 kCk2UiGeometrySource_Bounceoff);
+            uiFireClientArea(1280, 720);
+            if (!LogHasLineContaining("uitest: area 1280x720 anchored=760,440,300,200"))
+                return Fail("a bounceoff geometry result changed the anchor margins");
+            uiFireGeometry(anchoredIndex, 0, 50, 60, 300, 200,
+                                 kCk2UiGeometrySource_Player);
+            uiFireClientArea(1920, 1080);
+            if (!LogHasLineContaining("uitest: area 1920x1080 anchored=690,420,300,200"))
+                return Fail("a player geometry result did not re-derive anchor margins");
+            geometryBytes.clear();
+            if (!ReadTestFileBytes(geometryPathW, geometryBytes))
+                return Fail("the UI geometry file disappeared");
+            geometryText.assign(geometryBytes.begin(), geometryBytes.end());
+            if (geometryText.find("\"anchored\":{\"x\":5,\"y\":6,\"width\":111,\"height\":222}") ==
+                std::string::npos)
+                return Fail("anchored view geometry was written to the persistence file");
+
+            if (!InvokeUiEffect("ui_ops"))
+                return Fail("the UI fixture has no ui_ops effect");
+            if (!LogHasLineContaining(
+                    "uitest: ops hide=True show=True reload=True nav=True navabs=True focus=True "
+                    "release=True send=True audio=True devtools=True"))
+                return Fail("a runtime UI operation was refused");
+            if (!UiHasCommand(control, "hide:uitest/main") ||
+                !UiHasCommand(control, "show:uitest/main") ||
+                !UiHasCommand(control, "reload:uitest/main") ||
+                !UiHasCommand(control, "navigate:uitest/main:panel/page2.html") ||
+                !UiHasCommand(control, "navigate:uitest/main:panel/page3.html") ||
+                !UiHasCommand(control, "focus:uitest/main") ||
+                !UiHasCommand(control, "releasekeyboard:uitest/main") ||
+                !UiHasCommand(control, "send:uitest/main:ping:{\"n\":1}") ||
+                !UiHasCommand(control, "audioenabled:uitest/main:1") ||
+                !UiHasCommand(control, "devtools:uitest/main"))
+                return Fail("the runtime UI operations did not reach CK2UI");
+            if (control.viewDocument(mainIndex) != 4)
+                return Fail("document generation after reload/navigate is %llu, expected 4",
+                            static_cast<unsigned long long>(control.viewDocument(mainIndex)));
+            uiFireReady(mainIndex, 4);
+            if (CountLogLinesContaining("uitest: ready main") != 2)
+                return Fail("Ready did not fire for the reloaded/navigated document");
+            if (!InvokeUiEffect("ui_state"))
+                return Fail("the UI fixture has no ui_state effect");
+            if (!LogHasLineContaining("uitest: state Shown ready=True visible=True error="))
+                return Fail("the view is not Shown and ready after the operations");
+
+            // main is Shown with document generation 4 after Reload/Navigate.
+            geometryBytes.clear();
+            if (!ReadTestFileBytes(geometryPathW, geometryBytes))
+                return Fail("the UI geometry file disappeared");
+            geometryText.assign(geometryBytes.begin(), geometryBytes.end());
+            if (geometryText.find("\"main\"") != std::string::npos)
+                return Fail("main geometry was persisted before any accepted update");
+            uiFireGeometry(mainIndex, 3, 111, 222, 333, 222,
+                                 kCk2UiGeometrySource_Player);
+            geometryBytes.clear();
+            if (!ReadTestFileBytes(geometryPathW, geometryBytes))
+                return Fail("the UI geometry file disappeared");
+            geometryText.assign(geometryBytes.begin(), geometryBytes.end());
+            if (geometryText.find("\"main\"") != std::string::npos)
+                return Fail("stale geometry after Reload/Navigate was persisted");
+            uiFireGeometry(mainIndex, 4, 200, 300, 250, 180,
+                                 kCk2UiGeometrySource_Player);
+            geometryBytes.clear();
+            if (!ReadTestFileBytes(geometryPathW, geometryBytes))
+                return Fail("the UI geometry file disappeared");
+            geometryText.assign(geometryBytes.begin(), geometryBytes.end());
+            if (geometryText.find("\"main\":{\"x\":200,\"y\":300,\"width\":250,\"height\":180}") ==
+                std::string::npos)
+                return Fail("current-document geometry was not persisted: %s",
+                            geometryText.c_str());
+            if (!InvokeUiEffect("ui_report_rects"))
+                return Fail("the UI fixture has no ui_report_rects effect");
+            if (!LogHasLineContaining("uitest: rects main=200,300,250,180"))
+                return Fail("current-document geometry did not update the view rect");
+
+            if (!InvokeUiEffect("ui_setrect"))
+                return Fail("the UI fixture has no ui_setrect effect");
+            if (!LogHasLineContaining(
+                    "uitest: setrect True True True saved=100,120,340,250 off=33,44,220,140 "
+                    "plain=800,420,180,140"))
+                return Fail("SetRect/MoveTo/Resize did not update the current rects");
+            if (!UiHasCommand(control, "setrect:uitest/saved:100,120,340,250") ||
+                !UiHasCommand(control, "moveto:uitest/off:33,44") ||
+                !UiHasCommand(control, "resize:uitest/plain:180,140"))
+                return Fail("SetRect/MoveTo/Resize did not reach CK2UI");
+            geometryBytes.clear();
+            if (!ReadTestFileBytes(geometryPathW, geometryBytes))
+                return Fail("the UI geometry file disappeared");
+            geometryText.assign(geometryBytes.begin(), geometryBytes.end());
+            if (geometryText.find("\"saved\":{\"x\":100,\"y\":120,\"width\":340,\"height\":250}") ==
+                    std::string::npos ||
+                geometryText.find("\"off\":{\"x\":33,\"y\":44,\"width\":220,\"height\":140}") ==
+                    std::string::npos ||
+                geometryText.find("\"plain\":{\"x\":800,\"y\":420,\"width\":180,\"height\":140}") ==
+                    std::string::npos ||
+                geometryText.find("\"gone\":{\"x\":1,\"y\":2,\"width\":100,\"height\":100}") ==
+                    std::string::npos)
+                return Fail("SetRect persistence is wrong: %s", geometryText.c_str());
+
+            if (!InvokeUiEffect("ui_anchor_off"))
+                return Fail("the UI fixture has no ui_anchor_off effect");
+            if (!LogHasLineContaining("uitest: anchoroff True anchored=690,420,300,200"))
+                return Fail("SetAnchors(None, None) did not keep the current rect");
+            if (!UiHasCommand(control, "setanchors:uitest/anchored:0,0"))
+                return Fail("SetAnchors did not reach CK2UI");
+            geometryBytes.clear();
+            if (!ReadTestFileBytes(geometryPathW, geometryBytes))
+                return Fail("the UI geometry file disappeared");
+            geometryText.assign(geometryBytes.begin(), geometryBytes.end());
+            if (geometryText.find("\"anchored\":{\"x\":690,\"y\":420,\"width\":300,\"height\":200}") ==
+                std::string::npos)
+                return Fail("disabling anchors did not make the rect persist");
+            uiFireGeometry(anchoredIndex, 0, 200, 210, 300, 200,
+                                 kCk2UiGeometrySource_Player);
+            geometryBytes.clear();
+            if (!ReadTestFileBytes(geometryPathW, geometryBytes))
+                return Fail("the UI geometry file disappeared");
+            geometryText.assign(geometryBytes.begin(), geometryBytes.end());
+            if (geometryText.find("\"anchored\":{\"x\":200,\"y\":210,\"width\":300,\"height\":200}") ==
+                std::string::npos)
+                return Fail("geometry after disabling anchors was not persisted");
+
+            if (!InvokeUiEffect("ui_audio"))
+                return Fail("the UI fixture has no ui_audio effect");
+            if (!UiHasCommand(control, "audio:uitest:0:0.5") ||
+                !UiHasCommand(control, "audio:uitest:0:0.25"))
+                return Fail("UiAudio changes did not reach CK2UI");
+
+            if (!InvokeUiEffect("ui_close"))
+                return Fail("the UI fixture has no ui_close effect");
+            if (!LogHasLineContaining("uitest: close True state Closed"))
+                return Fail("Close did not move the view to Closed");
+            if (!UiHasCommand(control, "close:uitest/main"))
+                return Fail("Close did not reach CK2UI");
+            uiFireGeometry(mainIndex, 4, 300, 300, 250, 180,
+                                 kCk2UiGeometrySource_Player);
+            geometryBytes.clear();
+            if (!ReadTestFileBytes(geometryPathW, geometryBytes))
+                return Fail("the UI geometry file disappeared");
+            geometryText.assign(geometryBytes.begin(), geometryBytes.end());
+            if (geometryText.find("\"main\":{\"x\":200,\"y\":300,\"width\":250,\"height\":180}") ==
+                std::string::npos ||
+                geometryText.find("\"main\":{\"x\":300") != std::string::npos)
+                return Fail("geometry after Close was applied or persisted");
+            uiFireClosed(mainIndex, 4, kCk2UiCloseReason_ModRequest);
+            if (!LogHasLineContaining("uitest: closed main ModRequest"))
+                return Fail("Closed(ModRequest) was not delivered");
+
+            if (!InvokeUiEffect("ui_show"))
+                return Fail("the UI fixture has no ui_show effect");
+            if (!LogHasLineContaining("uitest: show True state Loading"))
+                return Fail("Show from Closed did not move the view to Loading");
+            if (control.viewDocument(mainIndex) != 5)
+                return Fail("the recreated document generation is %llu, expected 5",
+                            static_cast<unsigned long long>(control.viewDocument(mainIndex)));
+            uiFireGeometry(mainIndex, 4, 310, 310, 250, 180,
+                                 kCk2UiGeometrySource_Player);
+            geometryBytes.clear();
+            if (!ReadTestFileBytes(geometryPathW, geometryBytes))
+                return Fail("the UI geometry file disappeared");
+            geometryText.assign(geometryBytes.begin(), geometryBytes.end());
+            if (geometryText.find("\"main\":{\"x\":200,\"y\":300,\"width\":250,\"height\":180}") ==
+                std::string::npos ||
+                geometryText.find("\"main\":{\"x\":310") != std::string::npos)
+                return Fail("stale geometry after Close/Show was applied or persisted");
+            uiFireShown(mainIndex, 5);
+            uiFireReady(mainIndex, 5);
+            if (CountLogLinesContaining("uitest: ready main") != 3)
+                return Fail("Ready did not fire for the recreated document");
+
+            uiFireFailed(mainIndex, 5, "browser crashed");
+            if (!LogHasLineContaining("uitest: closed main Failed"))
+                return Fail("viewFailed did not deliver Closed(Failed)");
+            if (!InvokeUiEffect("ui_state"))
+                return Fail("the UI fixture has no ui_state effect");
+            if (!LogHasLineContaining("uitest: state RuntimeFailed ready=False visible=False error=browser crashed"))
+                return Fail("viewFailed did not set RuntimeFailed and LastError");
+
+            if (!InvokeUiEffect("ui_show"))
+                return Fail("the UI fixture has no ui_show effect");
+            if (control.viewDocument(mainIndex) != 6)
+                return Fail("the retried document generation is %llu, expected 6",
+                            static_cast<unsigned long long>(control.viewDocument(mainIndex)));
+            uiFireShown(mainIndex, 6);
+            uiFireReady(mainIndex, 6);
+            if (CountLogLinesContaining("uitest: ready main") != 4)
+                return Fail("Ready did not fire after retrying a failed view");
+            uiFireClosed(mainIndex, 6, kCk2UiCloseReason_PageRequest);
+            if (!LogHasLineContaining("uitest: closed main PageRequest"))
+                return Fail("a page-requested close was not delivered");
+
+            uiFireAvailability(kCk2UiAvailability_Unavailable, "runtime lost");
+            if (!LogHasLineContaining("uitest: availability Unavailable error=runtime lost"))
+                return Fail("AvailabilityChanged did not report the lost runtime");
+            if (!InvokeUiEffect("ui_try_show"))
+                return Fail("the UI fixture has no ui_try_show effect");
+            if (!LogHasLineContaining("uitest: tryshow False state Closed"))
+                return Fail("Show was accepted while the runtime was Unavailable");
+            uiFireAvailability(kCk2UiAvailability_Available, "");
+            if (!InvokeUiEffect("ui_try_show"))
+                return Fail("the UI fixture has no ui_try_show effect");
+            if (!LogHasLineContaining("uitest: tryshow True state Loading"))
+                return Fail("Show was not accepted after the runtime returned");
+            if (control.viewDocument(mainIndex) != 7)
+                return Fail("the document generation after recovery is %llu, expected 7",
+                            static_cast<unsigned long long>(control.viewDocument(mainIndex)));
+            uiFireShown(mainIndex, 7);
+            uiFireReady(mainIndex, 7);
+            if (CountLogLinesContaining("uitest: ready main") != 5)
+                return Fail("Ready did not fire after availability recovery");
+        }
+
+        const int stopResult = shutdown();
+        Say("[test-host] ui: Ck2NetHost_Shutdown -> %d\n", stopResult);
+        if (stopResult != 0)
+            return Fail("Ck2NetHost_Shutdown answered %d", stopResult);
+        runtime.close(runtime.context);
+        FreeLibrary(runtime.hostfxrModule);
+        Say("[test-host] UI CHECKS PASSED\n");
+        return 0;
+    }
 }
 
 int wmain(int argc, wchar_t** argv)
@@ -5498,6 +9027,30 @@ int wmain(int argc, wchar_t** argv)
         return RunHttpTest(argc, argv, false);
     if (argc >= 2 && std::wcscmp(argv[1], L"--http-busy") == 0)
         return RunHttpTest(argc, argv, true);
+    if (argc >= 2 && std::wcscmp(argv[1], L"--ui") == 0)
+        return RunUiTest(argc, argv, "starting");
+    if (argc >= 2 && std::wcscmp(argv[1], L"--ui-available") == 0)
+        return RunUiTest(argc, argv, "available");
+    if (argc >= 2 && std::wcscmp(argv[1], L"--ui-missing") == 0)
+        return RunUiTest(argc, argv, "missing");
+    if (argc >= 2 && std::wcscmp(argv[1], L"--ui-bad-export") == 0)
+        return RunUiTest(argc, argv, "bad-export");
+    if (argc >= 2 && std::wcscmp(argv[1], L"--ui-bad-version") == 0)
+        return RunUiTest(argc, argv, "bad-version");
+    if (argc >= 2 && std::wcscmp(argv[1], L"--ui-bad-table") == 0)
+        return RunUiTest(argc, argv, "bad-table");
+    if (argc >= 2 && std::wcscmp(argv[1], L"--ui-null-entry") == 0)
+        return RunUiTest(argc, argv, "null-entry");
+    if (argc >= 2 && std::wcscmp(argv[1], L"--ui-null-table") == 0)
+        return RunUiTest(argc, argv, "null-table");
+    if (argc >= 2 && std::wcscmp(argv[1], L"--ui-refuse-origin") == 0)
+        return RunUiTest(argc, argv, "refuse-origin");
+    if (argc >= 2 && std::wcscmp(argv[1], L"--ui-refuse-callbacks") == 0)
+        return RunUiTest(argc, argv, "refuse-callbacks");
+    if (argc >= 2 && std::wcscmp(argv[1], L"--ui-missing-getapi") == 0)
+        return RunUiTest(argc, argv, "missing-getapi");
+    if (argc >= 2 && std::wcscmp(argv[1], L"--ui-busy") == 0)
+        return RunUiTest(argc, argv, "busy");
 
     if (argc < 2)
     {

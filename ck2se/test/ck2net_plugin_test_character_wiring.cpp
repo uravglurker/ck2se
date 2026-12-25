@@ -819,13 +819,11 @@ void RunCharacterWiringTests(HMODULE module, bool (*load)(const Ck2seInterface*)
                   id == 13,
               "the shipped table's step reads the third id");
         void* object = nullptr;
-        g_byIdCloning = true;
         Check(characterById(11, &object) == 1 && object == g_worldCharacters[0],
               "the shipped table's ById resolves a live id");
         object = reinterpret_cast<void*>(0x1);
         Check(characterById(13, &object) == 0 && object == nullptr,
               "the shipped table's ById answers invalid for a dead id");
-        g_byIdCloning = false;
 
         Check(g_worldCtorInstalledId == 13699 && g_worldCtorDetour != nullptr,
               "the shipped load installed the world-ctor detour");
@@ -862,10 +860,11 @@ void RunCharacterWiringTests(HMODULE module, bool (*load)(const Ck2seInterface*)
         setCharacterContext(nullptr);
         g_pluginLog.clear();
         void* configureObject = reinterpret_cast<void*>(0x1);
-        Check(characterById(11, &configureObject) == 0 && configureObject == nullptr,
-              "ById at Configure time (no body context) answers empty");
-        Check(PluginLogged("no body evaluation context"),
-              "the Configure-time refusal names the missing context");
+        Check(characterById(11, &configureObject) == 1 &&
+                  configureObject == g_worldCharacters[0],
+              "ById at Configure time (no body context) resolves a live id");
+        Check(!PluginLogged("no body evaluation context"),
+              "ById writes no missing-body-context refusal line");
         setCharacterContext(g_scopeLive);
     }
 
@@ -883,10 +882,14 @@ void RunCharacterWiringTests(HMODULE module, bool (*load)(const Ck2seInterface*)
     g_missingByIdContext = true;
     g_pluginLog.clear();
     load(&g_interface);
-    Check(worldWired != nullptr && worldWired() == 0,
-          "without ById's context helpers the world entries are refused");
-    Check(PluginLogged("the world entries are not wired"),
-          "the context refusal names the world entries");
+    Check(worldWired != nullptr && worldWired() == 1,
+          "without the scope context helpers the world entries are still wired");
+    void* contextlessObject = nullptr;
+    Check(characterById != nullptr && characterById(11, &contextlessObject) == 1 &&
+              contextlessObject == g_worldCharacters[0],
+          "ById still resolves without any context helper");
+    Check(PluginLogged("ScopeLink is disabled"),
+          "the scope engine refusal names the missing context helpers");
     g_missingByIdContext = false;
 
     g_missingCharacterEntryPoints = true;

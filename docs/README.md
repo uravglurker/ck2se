@@ -22,6 +22,7 @@ Reading path for a new reader:
 | [testing.md](testing.md) | Testing against a running game: launch, tiers, route map, verification recipes, logs |
 | [samples/hearthlight.md](samples/hearthlight.md) | Worked C# sample mod: feature map, build/test, script keys |
 | [plugins/wasd-pan.md](plugins/wasd-pan.md) | Native plugin tutorial and the `wasd_pan` example |
+| [ck2ui/README.md](../ck2ui/README.md) | CK2UI module: pinned WebView2 SDK build, flat host ABI, browser capture/render path and module limits |
 
 ## Reference
 
@@ -30,6 +31,7 @@ Reading path for a new reader:
 | [ck2se.md](ck2se.md) | CK2SE core reference: launcher, hook engine, plugin ABI and discovery, diagnostics |
 | [ck2al.md](ck2al.md) | CK2AL address library: files, byte layout, id policy, resolver contract, tests |
 | [ck2net-http.md](ck2net-http.md) | HTTP API contract: route registration, game-thread dispatch and the `/game/*` route reference |
+| [ck2net-webui.md](ck2net-webui.md) | Web UI API contract: views, placement helpers, anchors, z-order, input, bridge and assets |
 | [ABI.md](ABI.md) | Generated CK2NET native/managed host ABI contract |
 | [generators.md](generators.md) | Generator commands, tracked inputs and data layout, gates, regeneration order |
 | [releasing.md](releasing.md) | Version sources, bump/tag procedure, release workflow, artifact rules |

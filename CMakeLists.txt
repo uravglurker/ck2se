@@ -100,6 +100,10 @@ set(CK2SE_RC_DESCRIPTION "CK2SE example plugin (WasdPan)")
 set(CK2SE_RC_INTERNAL "wasd_pan")
 set(CK2SE_RC_ORIGINAL "wasd_pan.dll")
 configure_file("${CK2SE_DIR}/version.rc.in" "${CK2SE_GENERATED_DIR}/version-wasd_pan.rc" @ONLY)
+set(CK2SE_RC_DESCRIPTION "CK2UI web UI plugin")
+set(CK2SE_RC_INTERNAL "CK2UI")
+set(CK2SE_RC_ORIGINAL "CK2UI.dll")
+configure_file("${CK2SE_DIR}/version.rc.in" "${CK2SE_GENERATED_DIR}/version-ck2ui.rc" @ONLY)
 
 if(NOT EXISTS "${CK2AL_INCLUDE_DIR}/ck2al.hpp")
   message(FATAL_ERROR
@@ -182,6 +186,7 @@ enable_testing()
 
 add_subdirectory(ck2se)
 add_subdirectory(ck2net)
+add_subdirectory(ck2ui)
 
 # CK2AL resolver harness. It reads a game executable at run time, so it is a
 # build target only and is not registered with CTest.

@@ -87,17 +87,17 @@ ck2se test                 # build + every Tier A (game-free) suite
 ck2se release              # build + Tier A + zip/checksums + artifact checks
 ```
 
-`deploy` copies the staged tree (`CK2SE.exe`, `CK2SE.dll`, `ck2al-3-3-3-0.bin`, `plugins\CK2NET.dll`, `plugins\managed\*`, `README.md`, `LICENSE`, `NOTICE`) into `--install-dir` (default: saved `install.dir`, else `<Documents>\Paradox Interactive\Crusader Kings II\ck2se`). It refuses a target inside a game installation, the CK2 user folder (`settings.txt`), and a missing `dist\`. The Hearthlight sample and `wasd_pan` example are developer material, not in the archive and not placed by `deploy` ([samples/hearthlight.md](samples/hearthlight.md), [plugins/wasd-pan.md](plugins/wasd-pan.md)). `build`, `test`, `package` and `release` write nothing outside the repository apart from `%TEMP%\hearthlight-host-run.log`; only `deploy`, `new-mod --deploy` and `configure` write user folders or the user config.
+`deploy` copies the staged tree (`CK2SE.exe`, `CK2SE.dll`, `ck2al-3-3-3-0.bin`, `plugins\CK2NET.dll`, `plugins\CK2UI.dll`, `plugins\managed\*`, `README.md`, `LICENSE`, `NOTICE`) into `--install-dir` (default: saved `install.dir`, else `<Documents>\Paradox Interactive\Crusader Kings II\ck2se`). It refuses a target inside a game installation, the CK2 user folder (`settings.txt`), and a missing `dist\`. The Hearthlight sample and `wasd_pan` example are developer material, not in the archive and not placed by `deploy` ([samples/hearthlight.md](samples/hearthlight.md), [plugins/wasd-pan.md](plugins/wasd-pan.md)). `build`, `test`, `package` and `release` write nothing outside the repository apart from `%TEMP%\hearthlight-host-run.log`; only `deploy`, `new-mod --deploy` and `configure` write user folders or the user config.
 
 ## Test tiers
 
 | Tier | Needs | Command | In CI |
 | --- | --- | --- | --- |
-| A | Windows x64, Visual Studio 2022 (MSVC v143, C++20), CMake 3.21+, .NET 10 SDK, git. No game. | `ck2se test` (stays game-free even with saved `game.exe` or `CK2_GAME_EXE`) | yes |
+| A | Windows x64, Visual Studio 2022 (MSVC v143, C++20), Windows SDK with C++/WinRT headers, CMake 3.21+, .NET 10 SDK, git; first configure fetches the pinned WebView2 SDK from nuget.org (cached under `build\third_party\webview2\` for offline builds). No game. | `ck2se test` (stays game-free even with saved `game.exe` or `CK2_GAME_EXE`) | yes |
 | B | a CK2 3.3.3 `CK2game.exe`, read-only; never launched | `ck2se test --game <path to CK2game.exe>`, or `ck2se test --game` (uses `CK2_GAME_EXE` or saved `game.exe`) | no |
 | C | a running game launched through `CK2SE.exe` (HTTP API on `127.0.0.1:1066`) | live diagnostic verbs below | never |
 
-**Tier A** (`ck2se test`) runs `build` then every game-free suite. The suites are: ctest (the registered native tests, including the `plugin_fixtures_setup` fixture, plugin ABI and mod-plugin harnesses, launcher discovery and launcher process checks), `ToolsTests` and `BuildTests`, `samples/HearthlightTests`, `Ck2Net.Surface --self-test` and `--validate`, the v1 `CompatHarness`, `ck2se host --run` (the `test-host.exe` fixtures, the Hearthlight sample run and witness; binds port 1066, so no game may be running), the `ck2net_plugin_test` harness in `--skip-image` mode, `registry_gate_test`, and the publication gate.
+**Tier A** (`ck2se test`) runs `build` then every game-free suite. The suites are: ctest (the registered native tests, including the `plugin_fixtures_setup` fixture, plugin ABI and mod-plugin harnesses, launcher discovery and launcher process checks), `ToolsTests` and `BuildTests`, `samples/HearthlightTests`, `Ck2Net.Surface --self-test` and `--validate`, the v1 `CompatHarness`, `ck2se host --run` (the `test-host.exe` fixtures, the Hearthlight sample run and witness, and the CK2UI bridge fixture over a test-only ABI stand-in; binds port 1066, so no game may be running), the `ck2net_plugin_test` harness in `--skip-image` mode, `registry_gate_test`, and the publication gate.
 
 It writes only under `build\`, `dist\`, project `bin\`/`obj\` and `%TEMP%\hearthlight-host-run.log`. Details are in [build.md](build.md).
 
@@ -114,7 +114,7 @@ It writes only under `build\`, `dist\`, project `bin\`/`obj\` and `%TEMP%\hearth
 
 ## Routes
 
-Base URL `http://127.0.0.1:1066`. Errors are JSON `{"status":code,"error":"..."}`: 400 validation, 404 unknown route/event/character/save/title/rule/DLC, 409 wrong phase or refused state, 503 engine unavailable / game-thread timeout (default 5 s) / renderer not ready, 500 unexpected handler. The core registers 29 `/game/*` templates in `ck2net\Host\Managed\CoreRoutes.cs`. The full contract, per-route request and response shapes and thread rules are in [ck2net-http.md](ck2net-http.md); this is the map by job:
+Base URL `http://127.0.0.1:1066`. Errors are JSON `{"status":code,"error":"..."}`: 400 validation, 404 unknown route/event/character/save/title/rule/DLC, 409 wrong phase or refused state, 503 engine unavailable / game-thread timeout (default 5 s) / renderer not ready, 500 unexpected handler. The core registers 29 `/game/*` action/data templates in `ck2net\Host\Managed\CoreRoutes.cs`, plus the `/game/assets` and `/ui` static routes. The full contract, per-route request and response shapes and thread rules are in [ck2net-http.md](ck2net-http.md); this is the map by job:
 
 | Job | Routes |
 | --- | --- |

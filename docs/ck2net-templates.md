@@ -18,6 +18,7 @@ by `mod.cmd` and plain `dotnet build`; a `.gitignore` keeps `bin/` and `obj/` ou
 ```
 ck2se new-mod D:\Mods\example
 ck2se new-mod D:\Mods\example --name "Example Mod" --deploy
+ck2se new-mod D:\Mods\my-long-folder-name --id example
 ```
 
 The positional argument is the project folder (`--path` names it instead).
@@ -39,7 +40,8 @@ Options:
   mod folder.
 - `--id <id>`: mod id (default: the project folder name lowercased, other
   characters as underscores); names the `[Ck2NetMod]` id, the config file and
-  the deployed mod folder.
+  the deployed mod folder. Pass `--id` when the folder name is long: the id
+  prefixes every script key and, for web-UI mods, the `/ui/<id>/...` routes.
 - `--path <dir>`: project folder, same as the positional argument; `--force`
   clears an existing output folder (keeping `.git`) and scaffolds fresh.
 - `--mods-root <dir>`: deploy target (default `CK2SE_MODS_ROOT`, a saved
@@ -60,7 +62,7 @@ ASCII-only Windows PowerShell 5.1, no other dependencies):
 | Command | What it does |
 | --- | --- |
 | `mod.cmd build` | builds Release against the configured `Ck2Net.Api` (`dotnet build -c Release`), copies nothing |
-| `mod.cmd deploy` | builds Release, replaces the deployed mod folder and copies the mod into the configured CK2 mod folder (`-p:DeployMod=true`) |
+| `mod.cmd deploy` | builds Release, replaces the deployed mod folder and copies the mod into the configured CK2 mod folder (`-p:DeployMod=true`), including the project's `ui\` folder when present |
 | `mod.cmd configure` | discovers or prompts for the machine paths and writes `%LOCALAPPDATA%\CK2SE\<modid>.build.json` (alias `reconfigure`) |
 | `mod.cmd show` | prints the config file path and its values |
 | `mod.cmd help` | prints every verb and option |
@@ -108,6 +110,11 @@ scaffolding machine with no flags. Precedence, highest first:
 | `Ck2NetApiDir` | `-p:Ck2NetApiDir=<dir>` > `CK2SE_DIR` (when it holds `Ck2Net.Api.dll`) > build config `apiDir` > CK2SE checkout above the project (`build\bin\Release\ck2net\managed`, then `Debug`) |
 | `ModsRoot` | `-p:ModsRoot=<dir>` > `CK2SE_MODS_ROOT` > build config `modsRoot` > `%USERPROFILE%\Documents\Paradox Interactive\Crusader Kings II\mod` |
 | Build config | `-p:Ck2NetBuildConfig=<file>` > `CK2SE_BUILD_CONFIG` > `%LOCALAPPDATA%\CK2SE\<modid>.build.json` |
+
+A web-UI mod keeps its static app under the project's `ui\` folder (for example
+`ui\index.html`, `ui\hud\topbar.html`); deploy copies it to
+`<ModsRoot>\<id>\ui\` preserving subdirectories, and creates no `ui` folder when
+the project has none. See [ck2net-webui.md](ck2net-webui.md).
 
 `dotnet build` compiles Debug by default and writes only `bin\` and `obj\`;
 `mod.cmd build`/`deploy` pass `-c Release`. Deploying is always opt-in:

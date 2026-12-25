@@ -24,10 +24,12 @@
 
 ## Prerequisites and build
 
-Windows x64, Visual Studio 2022 with the MSVC v143 x64 C++ toolset (C++20) and
-the CMake tools component, the .NET 10 SDK pinned by `global.json`, and `git` on
-`PATH`. Requirements, toolchain discovery and every option are in
-[docs/build.md](docs/build.md).
+Windows x64, Visual Studio 2022 with the MSVC v143 x64 C++ toolset (C++20), the
+CMake tools component and the Windows SDK with C++/WinRT headers, the .NET 10 SDK
+pinned by `global.json`, and `git` on `PATH`. The first configure also needs
+nuget.org access for the pinned WebView2 SDK (cached under
+`build\third_party\webview2\` afterwards). Requirements, toolchain discovery and
+every option are in [docs/build.md](docs/build.md).
 
 Build and test through the root `ck2se` entrypoint (`ck2se.cmd`; from PowerShell
 `.\ck2se`, from Git Bash `./ck2se.cmd`). `ck2se build` runs the generator gates,

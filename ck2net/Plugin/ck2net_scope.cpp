@@ -972,5 +972,126 @@ unsigned char __cdecl TableRemoveModifiers(void* character) {
     return result;
 }
 
+namespace {
+
+// One explicit clean evaluation context for game-thread work outside a body, held until the
+// managed caller closes it. The stack is thread_local because the scope is game-thread only.
+constexpr int kMaxCharacterScopes = 8;
+constexpr const char* kCharacterScopeKey = "Character.InScope";
+#if defined(CK2NET_TEST_SEAMS)
+int g_testCharacterScopeDestroys = 0;
+#endif
+
+struct CharacterScopeSession {
+    alignas(16) unsigned char context[kScopeContextSize];
+    char modId[ck2net::kModIdMax + 1];
+    bool live;
+};
+
+thread_local CharacterScopeSession g_characterScopeSessions[kMaxCharacterScopes] = {};
+thread_local CharacterScopeSession* g_characterScopeStack[kMaxCharacterScopes] = {};
+thread_local int g_characterScopeDepth = 0;
+std::atomic<std::uint32_t> g_characterScopeSerial{0};
+
+std::int32_t CharacterScopeSeed() noexcept {
+    std::uint32_t dateWord = 0;
+    const void* world = nullptr;
+    if (ck2net::CharacterWorld(world) && world != nullptr) {
+        __try {
+            dateWord = *reinterpret_cast<const std::uint32_t*>(
+                static_cast<const unsigned char*>(world) + ck2net::kWorldDateOffset);
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+            dateWord = 0;
+        }
+    }
+    const std::uint32_t serial =
+        g_characterScopeSerial.fetch_add(1, std::memory_order_relaxed) + 1;
+    return static_cast<std::int32_t>(dateWord + 0x9e3779b9u * serial);
+}
+
+}  // namespace
+
+void* __cdecl TablePushCharacterScope(void* character, const char* modId) {
+    const unsigned long gameThread = g_gameThreadId.load(std::memory_order_acquire);
+    if (gameThread != 0 && gameThread != GetCurrentThreadId()) {
+        Log(2, "Character.InScope: called off the game thread - no scope opened");
+        return nullptr;
+    }
+    if (!g_scopeLinkWired || g_scopeLink.contextVtable == nullptr ||
+        g_scopeLink.setCharacter == nullptr || g_scopeLink.destroyContext == nullptr) {
+        Log(2, "Character.InScope: the scope engine is unavailable in this load - no scope "
+               "opened");
+        return nullptr;
+    }
+    if (character == nullptr || !ScopeLinkCharacterAlive(character)) {
+        Log(2, "Character.InScope: the character is empty or not live - no scope opened");
+        return nullptr;
+    }
+    if (g_characterScopeDepth >= kMaxCharacterScopes) {
+        Log(2, "Character.InScope: nested scopes reached %d - no scope opened",
+            kMaxCharacterScopes);
+        return nullptr;
+    }
+
+    CharacterScopeSession* session = nullptr;
+    for (int index = 0; index < kMaxCharacterScopes; ++index) {
+        if (!g_characterScopeSessions[index].live) {
+            session = &g_characterScopeSessions[index];
+            break;
+        }
+    }
+    if (session == nullptr) {
+        Log(2, "Character.InScope: no free scope slot - no scope opened");
+        return nullptr;
+    }
+
+    std::memset(session, 0, sizeof(*session));
+    const char* mod = modId != nullptr && modId[0] != '\0' ? modId : "?";
+    std::snprintf(session->modId, sizeof(session->modId), "%s", mod);
+    if (!BuildRouteContext(session->context, character, CharacterScopeSeed())) {
+        Log(2, "Character.InScope: the evaluation context could not be built in this load - no "
+               "scope opened");
+        return nullptr;
+    }
+    if (!Ck2NetClause_PushAttribution(session->modId, kCharacterScopeKey, character,
+                                      session->context)) {
+        ScopeLinkDestroyContext(session->context);
+        Log(2, "Character.InScope: the attribution stack is full - no scope opened");
+        return nullptr;
+    }
+
+    session->live = true;
+    g_characterScopeStack[g_characterScopeDepth++] = session;
+    return session;
+}
+
+void __cdecl TablePopCharacterScope(void* token) {
+    if (token == nullptr) return;
+    auto* session = static_cast<CharacterScopeSession*>(token);
+    if (g_characterScopeDepth <= 0 ||
+        g_characterScopeStack[g_characterScopeDepth - 1] != session || !session->live) {
+        Log(2, "Character.InScope: Pop ignored a token that is not the active top scope");
+        return;
+    }
+
+    --g_characterScopeDepth;
+    g_characterScopeStack[g_characterScopeDepth] = nullptr;
+    session->live = false;
+    if (Ck2NetClause_PopAttribution() == 0) {
+        Log(2, "Character.InScope: the attribution stack was empty on Pop");
+    }
+#if defined(CK2NET_TEST_SEAMS)
+    ++g_testCharacterScopeDestroys;
+#endif
+    ScopeLinkDestroyContext(session->context);
+}
+
+int CharacterScopeDestroyCount() {
+#if defined(CK2NET_TEST_SEAMS)
+    return g_testCharacterScopeDestroys;
+#else
+    return 0;
+#endif
+}
 
 }  // namespace ck2net_internal

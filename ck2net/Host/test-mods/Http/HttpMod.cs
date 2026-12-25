@@ -46,6 +46,15 @@ namespace TestMods.Http
         public int TimedOutWorkRuns { get; set; }
     }
 
+    public sealed class ScopeReply
+    {
+        public int Id { get; set; }
+
+        public bool Valid { get; set; }
+
+        public bool Ran { get; set; }
+    }
+
     [Ck2NetMod("httptest")]
     public sealed class HttpMod : Ck2NetMod
     {
@@ -207,6 +216,35 @@ namespace TestMods.Http
                 {
                     TimedOutWorkRuns = Volatile.Read(ref s_timedOutWorkRuns),
                 }));
+
+            net.HttpApi.MapGetAsync("/httptest/scope", async request =>
+            {
+                ScopeReply reply = await request.OnGameThread(() =>
+                {
+                    Character c = Characters.ById(4242);
+                    bool ran = false;
+                    if (c.IsValid)
+                    {
+                        c.SetFlag("scope_probe_flag");
+                        c.InScope(() =>
+                        {
+                            ran = true;
+                            c.ClearFlag("scope_probe_flag");
+                        });
+                    }
+                    return new ScopeReply { Id = c.Id, Valid = c.IsValid, Ran = ran };
+                });
+                return HttpResult.Ok(reply);
+            });
+
+            net.HttpApi.MapGet("/httptest/scope-offthread", request =>
+            {
+                Character c = Characters.ById(4242);
+                bool ran = false;
+                if (c.IsValid)
+                    c.InScope(() => { ran = true; });
+                return HttpResult.Ok(new ScopeReply { Id = c.Id, Valid = c.IsValid, Ran = ran });
+            });
         }
     }
 }

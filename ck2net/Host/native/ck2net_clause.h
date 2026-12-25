@@ -161,6 +161,11 @@ const Ck2NetClauseAttribution* Ck2NetClause_Current(void);
 
 void* Ck2NetClause_ContextCharacter(void* context, int slot);
 
+// Pushes one call-scoped attribution onto the game thread's stack: the head's modId bytes must
+// stay valid until the matching Pop. False at the 16-entry cap, leaving the current one set.
+int Ck2NetClause_PushAttribution(const char* modId, const char* key, void* scope, void* context);
+int Ck2NetClause_PopAttribution(void);
+
 void Ck2NetClause_FillApi(Ck2NetClauseApi* api);
 
 enum

@@ -93,6 +93,7 @@ int wmain(int argc, wchar_t** argv) {
     ck2net::Character_Shutdown();
     int carriedClones = 0;
     int sessionFireContexts = 0;
+    int characterScopeDestroys = 0;
     if (module != nullptr) {
         auto count = reinterpret_cast<int (*)()>(
             GetProcAddress(module, "Ck2NetTest_ScopeCarryCount"));
@@ -100,19 +101,23 @@ int wmain(int argc, wchar_t** argv) {
         auto routeContexts = reinterpret_cast<int (*)()>(
             GetProcAddress(module, "Ck2NetTest_SessionFireContexts"));
         if (routeContexts != nullptr) sessionFireContexts = routeContexts();
+        auto scopeDestroys = reinterpret_cast<int (*)()>(
+            GetProcAddress(module, "Ck2NetTest_CharacterScopeDestroys"));
+        if (scopeDestroys != nullptr) characterScopeDestroys = scopeDestroys();
     }
     const int scopeLinkClones = g_scopeClones - g_tier2Clones;
     std::printf("\n[scope link balance over the whole run] clones %d (tier-2 %d, scope link %d), "
-                "destroys %d, resolves %d, by-id clones %d, fire carries %d, fire chain nodes %d\n",
+                "destroys %d, resolves %d, fire carries %d, fire chain nodes %d, explicit scopes "
+                "%d\n",
                 g_scopeClones, g_tier2Clones, scopeLinkClones, g_scopeDestroys, g_scopeResolves,
-                g_byIdClones, carriedClones, g_scopeChainCopies);
+                carriedClones, g_scopeChainCopies, characterScopeDestroys);
     Check(scopeLinkClones ==
               2 * g_scopeResolves + g_eventTargetArmCalls + carriedClones + g_scopeChainCopies,
           "over the whole run a navigation call cloned two contexts, a save one, a fire its "
           "carry and its FROM node");
-    Check(g_scopeDestroys == g_scopeClones + g_byIdClones + sessionFireContexts,
-          "over the whole run every cloned context was destroyed, a faulted clone excepted, and "
-          "every route fire's fresh context was destroyed once");
+    Check(g_scopeDestroys == g_scopeClones + sessionFireContexts + characterScopeDestroys,
+          "over the whole run every cloned context was destroyed, a faulted clone excepted, "
+          "every route fire's fresh context was destroyed once and every explicit scope closed");
     if (!g_skipImage && !g_imageGateFailure.empty()) {
         Check(false, "the game-required image gate accepted the CK2game.exe argument");
     }

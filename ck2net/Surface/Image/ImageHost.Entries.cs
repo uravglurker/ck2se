@@ -822,4 +822,17 @@ internal sealed unsafe partial class ImageHost
         RefuseInt("ReturnToMenu", "a frozen image has no live game thread or session idler");
         return 4;
     }
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static nint PushCharacterScopeEntry(nint character, nint modId)
+    {
+        RefuseVoid("PushCharacterScope", "a frozen image has no live game thread");
+        return 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static void PopCharacterScopeEntry(nint token)
+    {
+        RefuseVoid("PopCharacterScope", "a frozen image has no live game thread");
+    }
 }
