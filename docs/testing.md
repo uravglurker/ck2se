@@ -114,7 +114,7 @@ It writes only under `build\`, `dist\`, project `bin\`/`obj\` and `%TEMP%\hearth
 
 ## Routes
 
-Base URL `http://127.0.0.1:1066`. Errors are JSON `{"status":code,"error":"..."}`: 400 validation, 404 unknown route/event/character/save/title/rule/DLC, 409 wrong phase or refused state, 503 engine unavailable / game-thread timeout (default 5 s) / renderer not ready, 500 unexpected handler. The core registers 29 `/game/*` templates in `ck2net\Host\Managed\CoreRoutes.cs`. The full contract, per-route request and response shapes and thread rules are in [ck2net-http.md](ck2net-http.md); this is the map by job:
+Base URL `http://127.0.0.1:1066`. Errors are JSON `{"status":code,"error":"..."}`: 400 validation, 404 unknown route/event/character/save/title/rule/DLC, 409 wrong phase or refused state, 503 engine unavailable / game-thread timeout (default 5 s) / renderer not ready, 500 unexpected handler. The core registers 29 `/game/*` action/data templates in `ck2net\Host\Managed\CoreRoutes.cs`, plus the `/game/assets` and `/ui` static routes. The full contract, per-route request and response shapes and thread rules are in [ck2net-http.md](ck2net-http.md); this is the map by job:
 
 | Job | Routes |
 | --- | --- |

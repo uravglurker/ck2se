@@ -44,7 +44,8 @@ catch-all: it matches one or more remaining path segments and exposes them joine
 returns a prefix view of the same map.
 
 Handlers return an `HttpResult`; a handler exception becomes a 500 JSON response, not process death. Core CK2NET
-registers its 29 `/game/*` templates through the same registry (as mod `ck2net`), plus the two `/ui` static UI
+registers its 29 `/game/*` action/data templates through the same registry (as mod `ck2net`), plus the static
+`/game/assets` templates (`/game/assets`, `/game/assets/{root}`, `/game/assets/{root}/{path...}`) and the two `/ui`
 templates (`/ui/{mod}` and `/ui/{mod}/{path...}`, see [ck2net-webui.md](ck2net-webui.md)). A duplicate method + template is
 refused with one log line naming the mod that registered it first and the mod refused; the first wins. Registration
 outside `Configure` is refused with one log line and returns false. Routes answer from the moment the managed host
@@ -753,6 +754,32 @@ Status codes: `200` above; `400` name over 256 UTF-8 bytes or with control chara
 request; `404` `no DLC named <name>`; `503` route unwired, registry or `HasDlc` test unresolved/faulted, buffer cap,
 or dispatcher timeout.
 
+## GET /game/assets/&lt;root&gt;/&lt;path&gt;
+
+`GET` or `HEAD /game/assets/<root>/<path>` serves game and active-mod content read-only; the roots, allowed
+extensions, content types and overlay order are the contract in [ck2net-webui.md](ck2net-webui.md), Section 3:
+
+| Root | Base folders (per active mod, then game install) | Served types |
+| --- | --- | --- |
+| `gfx` | `gfx\` | `.png`, `.jpg`, `.jpeg`, `.webp`, `.gif` pass through; `.dds`, `.tga`, `.bmp` are refused with `404` until conversion lands in M5 |
+| `sound` | `sound\` | `.wav`, `.ogg`, `.mp3` with single-range serving |
+| `music` | `music\` | `.ogg`, `.mp3`, `.wav` with single-range serving |
+| `fonts` | `fonts\` then `gfx\fonts\` | `.ttf`, `.otf`, `.woff`, `.woff2` (mods first; game install after) |
+| `data` | `localisation\`, `common\`, `history\`, `interface\`, `map\` | `.txt` `text/plain`, `.csv` `text/csv`, `.json` `application/json`, `.yml`/`.gui` `application/octet-stream` |
+
+Active configured mods are checked in reverse load order (a later mod wins over an earlier mod); the game install is
+checked last. The game install root is the directory of the running executable (`CK2game.exe`); tests and development
+can set `CK2NET_GAME_DIR` to another root. User directories are never a source. Paths are decoded and checked from the
+raw request target like `/ui/`: traversal, encoded separators, drives, reserved names, reparse-point escapes,
+directories and directory listings answer `404` JSON; unknown roots, disallowed extensions and missing/unloaded-mod
+files do too. Asset success and `304` responses carry `Cache-Control: private, max-age=3600` and an `ETag` from the
+served root/path, size and write time; every asset response, including `404` and `416` errors, carries
+`X-Content-Type-Options: nosniff`. A matching `If-None-Match` answers `304` with the cache headers. Size caps are
+32 MiB for images, data and fonts and 64 MiB for audio; oversize files answer `404`. Audio roots advertise
+`Accept-Ranges: bytes`; a single `Range: bytes=start-end` (also `start-` and `-suffix`) answers `206` with
+`Content-Range`, clamped end and the byte slice; malformed, multi-range or unsatisfiable ranges answer `416` JSON
+with `Content-Range: bytes */<size>`. Other methods answer `405`; no write route exists.
+
 ## GET /ui/&lt;mod&gt;/&lt;path&gt;
 
 `GET` or `HEAD /ui/<mod>/<path>` serves an active mod's `<mod>\ui\<path>` files read-only; the path rules, content
@@ -768,8 +795,9 @@ JSON; no directory listing or write route exists, and other methods answer `405`
 
 ## Response shape
 
-`Ok` (200), `Created` (201) and `Accepted` (202) serialize the value as JSON; `NoContent` is 204 with no body. `Bytes`
-is 200 with raw bytes, a media type and optional headers; `NotModified` is 304 with optional headers and no body. The
+`Ok` (200), `Created` (201) and `Accepted` (202) serialize the value as JSON; `NoContent` is 204 with no body.
+`Bytes` is 200 with raw bytes, a media type and optional headers; `Binary(statusCode, content, contentType, headers)`
+is the general raw-bytes form used for `206 Partial Content`; `NotModified` is 304 with optional headers and no body. The
 error helpers `BadRequest` (400), `NotFound` (404), `Conflict` (409), `Unavailable` (503), `Error(string)` (500) and
 `Error(status, message)` write `{"status":400,"error":"..."}` with the matching status. Unmatched routes answer 404 in
 the same shape, a wrong method 405 (`{"status":405,"error":"method <M> not allowed for <path>"}`), and an invalid JSON

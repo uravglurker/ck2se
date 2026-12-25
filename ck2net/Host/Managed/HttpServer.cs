@@ -185,8 +185,12 @@ namespace Ck2Net.Host
                 {
                     ModLoader.Log(2, $"ck2net: HTTP request failed: {HttpServer.OneLine(exception)}");
                     if (!context.Response.HasStarted)
-                        await WriteResultAsync(context, HttpResult.Error("internal server error"), false,
+                    {
+                        bool isHead = string.Equals(context.Request.Method, "HEAD",
+                            StringComparison.OrdinalIgnoreCase);
+                        await WriteResultAsync(context, HttpResult.Error("internal server error"), isHead,
                             context.RequestAborted).ConfigureAwait(false);
+                    }
                     else
                         context.Abort();
                 }

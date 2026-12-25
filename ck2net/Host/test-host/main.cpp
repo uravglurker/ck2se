@@ -464,6 +464,63 @@ namespace
         return std::string();
     }
 
+    bool EnsureTestDirectory(const std::wstring& path)
+    {
+        if (path.empty())
+            return false;
+        DWORD attributes = GetFileAttributesW(path.c_str());
+        if (attributes != INVALID_FILE_ATTRIBUTES)
+            return (attributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
+        size_t slash = path.find_last_of(L"\\/");
+        if (slash != std::wstring::npos && slash > 2 &&
+            !EnsureTestDirectory(path.substr(0, slash)))
+            return false;
+        if (CreateDirectoryW(path.c_str(), nullptr))
+            return true;
+        return GetLastError() == ERROR_ALREADY_EXISTS;
+    }
+
+    bool WriteTestFile(const std::wstring& path, const char* bytes, std::size_t length)
+    {
+        size_t slash = path.find_last_of(L"\\/");
+        if (slash == std::wstring::npos || !EnsureTestDirectory(path.substr(0, slash)))
+            return false;
+        HANDLE file = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS,
+                                  FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (file == INVALID_HANDLE_VALUE)
+            return false;
+        DWORD written = 0;
+        bool ok = true;
+        if (length > 0)
+        {
+            ok = WriteFile(file, bytes, static_cast<DWORD>(length), &written, nullptr) != 0 &&
+                 written == length;
+        }
+        CloseHandle(file);
+        return ok;
+    }
+
+    bool WriteTestText(const std::wstring& path, const char* text)
+    {
+        return WriteTestFile(path, text, std::strlen(text));
+    }
+
+    bool CreateSizedTestFile(const std::wstring& path, unsigned long long size)
+    {
+        size_t slash = path.find_last_of(L"\\/");
+        if (slash == std::wstring::npos || !EnsureTestDirectory(path.substr(0, slash)))
+            return false;
+        HANDLE file = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS,
+                                  FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (file == INVALID_HANDLE_VALUE)
+            return false;
+        LARGE_INTEGER distance{};
+        distance.QuadPart = static_cast<LONGLONG>(size);
+        BOOL ok = SetFilePointerEx(file, distance, nullptr, FILE_BEGIN) && SetEndOfFile(file);
+        CloseHandle(file);
+        return ok != 0;
+    }
+
     std::string RunUiStaticChecks(int port, const std::wstring& uiRootW)
     {
         auto fetch = [&](const char* label, const char* method, const std::string& path,
@@ -728,6 +785,31 @@ namespace
                        response.body;
         }
 
+        // Another loaded mod's UI tree is served on its own prefix (shared local origin).
+        HttpTestResponse otherMod;
+        problem = fetch("other active mod", "GET", "/ui/httpdup/index.html", 200, otherMod);
+        if (!problem.empty())
+            return problem;
+        const char* otherBody =
+            "<!DOCTYPE html>\n<html><body><h1>httpdup-ui</h1></body></html>\n";
+        if (otherMod.body != otherBody)
+            return "ui other active mod body [" + otherMod.body + "]";
+        problem = expectHeader(otherMod, "ui other active mod", "Content-Type",
+                               "text/html; charset=utf-8");
+        if (!problem.empty())
+            return problem;
+        HttpTestResponse headMissing;
+        problem = fetch("index HEAD missing", "HEAD", "/ui/httptest/missing.html", 404,
+                        headMissing);
+        if (!problem.empty())
+            return problem;
+        if (!headMissing.body.empty())
+            return "ui index HEAD missing wrote a body";
+        problem = expectHeader(headMissing, "ui index HEAD missing", "Content-Type",
+                               "application/json; charset=utf-8");
+        if (!problem.empty())
+            return problem;
+
         // Only configured mods are served: unknown, unloaded and other mods' files are 404.
         const char* missingPaths[] = {
             "/ui/nosuch/index.html",
@@ -757,6 +839,475 @@ namespace
             if (afterPost.body != indexBody)
                 return "ui index changed after POST";
         }
+        return std::string();
+    }
+
+    std::string RunAssetChecks(int port)
+    {
+        auto fetch = [&](const char* label, const char* method, const std::string& path,
+                         int expectedStatus, HttpTestResponse& response,
+                         const std::string& extraHeaders = std::string()) -> std::string {
+            if (!HttpCallTo("127.0.0.1", port, method, path, "", response, 4000, extraHeaders))
+                return std::string(label) + ": request failed (" + response.error + ")";
+            Say("[test-host] http asset %s: %s %s -> %d %s\n", label, method, path.c_str(),
+                response.status,
+                response.body.size() > 120 ? response.body.substr(0, 120).c_str()
+                                           : response.body.c_str());
+            if (response.status != expectedStatus)
+                return std::string(label) + ": status " + std::to_string(response.status) +
+                       ", expected " + std::to_string(expectedStatus) + " (body: " +
+                       response.body + ")";
+            return std::string();
+        };
+        auto expectHeader = [&](const HttpTestResponse& response, const char* label,
+                                const char* name, const std::string& expected) -> std::string {
+            std::string value = HttpHeaderValue(response, name);
+            if (value == expected)
+                return std::string();
+            return std::string(label) + ": header " + name + " is '" + value +
+                   "', expected '" + expected + "'";
+        };
+        auto expectAsset = [&](const char* label, const std::string& path, const char* contentType,
+                               const std::string& body) -> std::string {
+            HttpTestResponse response;
+            std::string problem = fetch(label, "GET", path, 200, response);
+            if (!problem.empty())
+                return problem;
+            if (response.body != body)
+                return std::string(label) + ": body [" + response.body + "], expected [" + body + "]";
+            problem = expectHeader(response, label, "Content-Type", contentType);
+            if (!problem.empty())
+                return problem;
+            problem = expectHeader(response, label, "Cache-Control", "private, max-age=3600");
+            if (!problem.empty())
+                return problem;
+            problem = expectHeader(response, label, "X-Content-Type-Options", "nosniff");
+            if (!problem.empty())
+                return problem;
+            if (HttpHeaderValue(response, "ETag").empty())
+                return std::string(label) + ": no ETag header";
+            return std::string();
+        };
+        auto expectMissing = [&](const char* label, const std::string& path) -> std::string {
+            HttpTestResponse response;
+            std::string problem = fetch(label, "GET", path, 404, response);
+            if (!problem.empty())
+                return problem;
+            if (response.body.find("\"status\":404") == std::string::npos)
+                return std::string(label) + ": body is not a 404 JSON error: " + response.body;
+            return expectHeader(response, label, "X-Content-Type-Options", "nosniff");
+        };
+        auto expectRange = [&](const char* label, const std::string& path, const char* range,
+                               int expectedStatus, const std::string& expectedBody,
+                               const char* expectedRange) -> std::string {
+            HttpTestResponse response;
+            std::string problem = fetch(label, "GET", path, expectedStatus, response,
+                                        std::string("Range: ") + range + "\r\n");
+            if (!problem.empty())
+                return problem;
+            if (expectedStatus == 416)
+            {
+                if (response.body.find("\"status\":416") == std::string::npos)
+                    return std::string(label) + ": body is not a 416 JSON error: " +
+                           response.body;
+            }
+            else if (response.body != expectedBody)
+            {
+                return std::string(label) + ": body [" + response.body + "], expected [" +
+                       expectedBody + "]";
+            }
+            problem = expectHeader(response, label, "Content-Range", expectedRange);
+            if (!problem.empty())
+                return problem;
+            problem = expectHeader(response, label, "Accept-Ranges", "bytes");
+            if (!problem.empty())
+                return problem;
+            problem = expectHeader(response, label, "X-Content-Type-Options", "nosniff");
+            if (!problem.empty())
+                return problem;
+            if (expectedStatus == 206 &&
+                HttpHeaderValue(response, "ETag").empty())
+                return std::string(label) + ": no ETag header";
+            return std::string();
+        };
+
+        // Overlay: the later configured mod wins over the earlier mod and the game install.
+        std::string problem = expectAsset("overlay later mod", "/game/assets/gfx/overlay.png",
+                                          "image/png", "mod-later-overlay\n");
+        if (!problem.empty())
+            return problem;
+        problem = expectAsset("early mod only", "/game/assets/gfx/modone.png", "image/png",
+                              "mod-early-only\n");
+        if (!problem.empty())
+            return problem;
+        problem = expectAsset("later mod only", "/game/assets/gfx/modtwo.png", "image/png",
+                              "mod-later-only\n");
+        if (!problem.empty())
+            return problem;
+        problem = expectAsset("mod sound overlay", "/game/assets/sound/over.wav", "audio/wav",
+                              "mod-later-sound");
+        if (!problem.empty())
+            return problem;
+        problem = expectAsset("mod music overlay", "/game/assets/music/over.ogg", "audio/ogg",
+                              "mod-later-ogg");
+        if (!problem.empty())
+            return problem;
+        problem = expectAsset("mod data overlay", "/game/assets/data/localisation/over.txt",
+                              "text/plain", "later-over-txt");
+        if (!problem.empty())
+            return problem;
+        problem = expectAsset("mod data csv overlay", "/game/assets/data/common/over.csv",
+                              "text/csv", "later,over");
+        if (!problem.empty())
+            return problem;
+        problem = expectAsset("early mod data unique", "/game/assets/data/common/early.csv",
+                              "text/csv", "early,csv");
+        if (!problem.empty())
+            return problem;
+        problem = expectAsset("early mod interface", "/game/assets/data/interface/early.gui",
+                              "application/octet-stream", "early-gui");
+        if (!problem.empty())
+            return problem;
+        problem = expectAsset("early mod history", "/game/assets/data/history/early.yml",
+                              "application/octet-stream", "early-yml");
+        if (!problem.empty())
+            return problem;
+        problem = expectAsset("early mod map", "/game/assets/data/map/early.json",
+                              "application/json", "{\"early\":true}");
+        if (!problem.empty())
+            return problem;
+
+        // Game install fallback and pass-through image types.
+        problem = expectAsset("game png", "/game/assets/gfx/game.png", "image/png", "game-png\n");
+        if (!problem.empty())
+            return problem;
+        const char* gfxPassThrough[] = {
+            "/game/assets/gfx/game.jpg", "/game/assets/gfx/game.jpeg",
+            "/game/assets/gfx/game.webp", "/game/assets/gfx/interface/nested.gif",
+        };
+        const char* gfxContentTypes[] = {
+            "image/jpeg", "image/jpeg", "image/webp", "image/gif",
+        };
+        const char* gfxBodies[] = {
+            "game-jpg\n", "game-jpeg\n", "game-webp\n", "game-nested-gif\n",
+        };
+        for (int index = 0; index < 4; ++index)
+        {
+            problem = expectAsset(gfxPassThrough[index], gfxPassThrough[index],
+                                  gfxContentTypes[index], gfxBodies[index]);
+            if (!problem.empty())
+                return problem;
+        }
+
+        // Fonts: mod fonts, mod gfx\fonts, game install fonts and game gfx\fonts scalable fonts.
+        problem = expectAsset("mod early font", "/game/assets/fonts/modearly.woff", "font/woff",
+                              "early-woff");
+        if (!problem.empty())
+            return problem;
+        problem = expectAsset("mod later font", "/game/assets/fonts/modlater.woff2",
+                              "font/woff2", "later-woff2");
+        if (!problem.empty())
+            return problem;
+        problem = expectAsset("mod gfx fonts", "/game/assets/fonts/modgfx.ttf", "font/ttf",
+                              "early-gfx-ttf");
+        if (!problem.empty())
+            return problem;
+        problem = expectAsset("game ttf", "/game/assets/fonts/game.ttf", "font/ttf", "game-ttf");
+        if (!problem.empty())
+            return problem;
+        problem = expectAsset("game otf", "/game/assets/fonts/game.otf", "font/otf", "game-otf");
+        if (!problem.empty())
+            return problem;
+        problem = expectAsset("game woff", "/game/assets/fonts/game.woff", "font/woff",
+                              "game-woff");
+        if (!problem.empty())
+            return problem;
+        problem = expectAsset("game woff2", "/game/assets/fonts/game.woff2", "font/woff2",
+                              "game-woff2");
+        if (!problem.empty())
+            return problem;
+        problem = expectAsset("game gfx fonts", "/game/assets/fonts/gamefont.ttf", "font/ttf",
+                              "game-gfx-ttf\n");
+        if (!problem.empty())
+            return problem;
+        problem = expectMissing("bitmap fnt refused", "/game/assets/fonts/Arial12.fnt");
+        if (!problem.empty())
+            return problem;
+        problem = expectMissing("bitmap font tga refused", "/game/assets/fonts/Arial12.tga");
+        if (!problem.empty())
+            return problem;
+
+        // Data root subfolders and content types.
+        problem = expectAsset("data localisation", "/game/assets/data/localisation/english/game.txt",
+                              "text/plain", "loc-game\n");
+        if (!problem.empty())
+            return problem;
+        problem = expectAsset("data common csv", "/game/assets/data/common/game.csv", "text/csv",
+                              "a,b\n");
+        if (!problem.empty())
+            return problem;
+        problem = expectAsset("data history yml", "/game/assets/data/history/game.yml",
+                              "application/octet-stream", "yml-data");
+        if (!problem.empty())
+            return problem;
+        problem = expectAsset("data interface gui", "/game/assets/data/interface/game.gui",
+                              "application/octet-stream", "gui-data");
+        if (!problem.empty())
+            return problem;
+        problem = expectAsset("data map json", "/game/assets/data/map/game.json",
+                              "application/json", "{\"x\":1}\n");
+        if (!problem.empty())
+            return problem;
+
+        // ETag / Cache-Control / If-None-Match on the asset route.
+        HttpTestResponse png;
+        problem = fetch("png etag", "GET", "/game/assets/gfx/game.png", 200, png);
+        if (!problem.empty())
+            return problem;
+        std::string pngEtag = HttpHeaderValue(png, "ETag");
+        if (pngEtag.empty())
+            return "asset png: no ETag header";
+        HttpTestResponse cached;
+        problem = fetch("png 304", "GET", "/game/assets/gfx/game.png", 304, cached,
+                        "If-None-Match: " + pngEtag + "\r\n");
+        if (!problem.empty())
+            return problem;
+        if (!cached.body.empty())
+            return "asset png 304 wrote a body";
+        problem = expectHeader(cached, "asset png 304", "ETag", pngEtag);
+        if (!problem.empty())
+            return problem;
+        problem = expectHeader(cached, "asset png 304", "Cache-Control",
+                               "private, max-age=3600");
+        if (!problem.empty())
+            return problem;
+        problem = expectHeader(cached, "asset png 304", "X-Content-Type-Options", "nosniff");
+        if (!problem.empty())
+            return problem;
+        HttpTestResponse stale;
+        problem = fetch("png stale tag", "GET", "/game/assets/gfx/game.png", 200, stale,
+                        "If-None-Match: \"stale\"\r\n");
+        if (!problem.empty())
+            return problem;
+        if (stale.body != "game-png\n")
+            return "asset png stale tag body [" + stale.body + "]";
+
+        // Audio content types and ranges: 206 with Content-Range, clamped end, suffix and open
+        // ranges.
+        problem = expectAsset("audio mp3", "/game/assets/sound/game.mp3", "audio/mpeg",
+                              "game-mp3\n");
+        if (!problem.empty())
+            return problem;
+        problem = expectAsset("music wav", "/game/assets/music/game.wav", "audio/wav",
+                              "music-wav\n");
+        if (!problem.empty())
+            return problem;
+        const char* wavPath = "/game/assets/sound/game.wav";
+        HttpTestResponse fullWav;
+        problem = fetch("wav full", "GET", wavPath, 200, fullWav);
+        if (!problem.empty())
+            return problem;
+        if (fullWav.body != "0123456789")
+            return "asset wav body [" + fullWav.body + "]";
+        problem = expectHeader(fullWav, "asset wav full", "Content-Type", "audio/wav");
+        if (!problem.empty())
+            return problem;
+        problem = expectHeader(fullWav, "asset wav full", "Accept-Ranges", "bytes");
+        if (!problem.empty())
+            return problem;
+        problem = expectHeader(fullWav, "asset wav full", "Cache-Control",
+                               "private, max-age=3600");
+        if (!problem.empty())
+            return problem;
+        problem = expectHeader(fullWav, "asset wav full", "X-Content-Type-Options", "nosniff");
+        if (!problem.empty())
+            return problem;
+        std::string wavEtag = HttpHeaderValue(fullWav, "ETag");
+        if (wavEtag.empty())
+            return "asset wav: no ETag header";
+        HttpTestResponse headWav;
+        problem = fetch("wav HEAD", "HEAD", wavPath, 200, headWav);
+        if (!problem.empty())
+            return problem;
+        if (!headWav.body.empty())
+            return "asset wav HEAD wrote a body";
+        problem = expectHeader(headWav, "asset wav HEAD", "Content-Type", "audio/wav");
+        if (!problem.empty())
+            return problem;
+        problem = expectHeader(headWav, "asset wav HEAD", "Content-Length", "10");
+        if (!problem.empty())
+            return problem;
+        problem = expectHeader(headWav, "asset wav HEAD", "ETag", wavEtag);
+        if (!problem.empty())
+            return problem;
+        problem = expectHeader(headWav, "asset wav HEAD", "Accept-Ranges", "bytes");
+        if (!problem.empty())
+            return problem;
+        HttpTestResponse headRange;
+        problem = fetch("wav HEAD range", "HEAD", wavPath, 206, headRange,
+                        "Range: bytes=2-5\r\n");
+        if (!problem.empty())
+            return problem;
+        if (!headRange.body.empty())
+            return "asset wav HEAD range wrote a body";
+        problem = expectHeader(headRange, "asset wav HEAD range", "Content-Range",
+                               "bytes 2-5/10");
+        if (!problem.empty())
+            return problem;
+        problem = expectHeader(headRange, "asset wav HEAD range", "Content-Length", "4");
+        if (!problem.empty())
+            return problem;
+        problem = expectHeader(headRange, "asset wav HEAD range", "Content-Type", "audio/wav");
+        if (!problem.empty())
+            return problem;
+
+        const char* rangeCases[][4] = {
+            {"bytes=2-5", "2345", "bytes 2-5/10"},
+            {"bytes=7-", "789", "bytes 7-9/10"},
+            {"bytes=-3", "789", "bytes 7-9/10"},
+            {"bytes=8-100", "89", "bytes 8-9/10"},
+            {"bytes=0-0", "0", "bytes 0-0/10"},
+        };
+        for (const auto& item : rangeCases)
+        {
+            problem = expectRange(item[0], wavPath, item[0], 206, item[1], item[2]);
+            if (!problem.empty())
+                return problem;
+        }
+        HttpTestResponse rangeCache;
+        problem = fetch("wav range 304", "GET", wavPath, 304, rangeCache,
+                        "If-None-Match: " + wavEtag + "\r\nRange: bytes=0-1\r\n");
+        if (!problem.empty())
+            return problem;
+        if (!rangeCache.body.empty())
+            return "asset wav range 304 wrote a body";
+
+        const char* badRanges[] = {
+            "bytes=10-", "bytes=5-2", "bytes=abc", "bytes=-",
+            "bytes=0-1,3-4", "items=0-1", "bytes=", "bytes=999999999999999999999-",
+        };
+        for (const char* range : badRanges)
+        {
+            problem = expectRange(range, wavPath, range, 416, "", "bytes */10");
+            if (!problem.empty())
+                return problem;
+        }
+        problem = expectRange("music range", "/game/assets/music/game.ogg", "bytes=0-1", 206,
+                              "01", "bytes 0-1/10");
+        if (!problem.empty())
+            return problem;
+        HttpTestResponse musicRange;
+        problem = fetch("music range type", "GET", "/game/assets/music/game.ogg", 206,
+                        musicRange, "Range: bytes=0-1\r\n");
+        if (!problem.empty())
+            return problem;
+        problem = expectHeader(musicRange, "asset music range", "Content-Type", "audio/ogg");
+        if (!problem.empty())
+            return problem;
+        problem = expectAsset("mod wav range overlay", "/game/assets/sound/over.wav",
+                              "audio/wav", "mod-later-sound");
+        if (!problem.empty())
+            return problem;
+        problem = expectRange("mod wav range", "/game/assets/sound/over.wav", "bytes=0-3", 206,
+                              "mod-", "bytes 0-3/15");
+        if (!problem.empty())
+            return problem;
+        HttpTestResponse emptyWav;
+        problem = fetch("empty wav", "GET", "/game/assets/sound/empty.wav", 200, emptyWav);
+        if (!problem.empty())
+            return problem;
+        if (!emptyWav.body.empty())
+            return "asset empty wav body not empty";
+        problem = expectRange("empty wav range", "/game/assets/sound/empty.wav", "bytes=0-", 416,
+                              "", "bytes */0");
+        if (!problem.empty())
+            return problem;
+        HttpTestResponse pngRange;
+        problem = fetch("non-audio range ignored", "GET", "/game/assets/gfx/game.png", 200,
+                        pngRange, "Range: bytes=0-1\r\n");
+        if (!problem.empty())
+            return problem;
+        if (pngRange.body != "game-png\n")
+            return "asset png with Range body [" + pngRange.body + "]";
+
+        // Size caps: 32 MiB for images/data/fonts, 64 MiB for audio; checked before reading.
+        problem = expectMissing("image cap", "/game/assets/gfx/oversize.png");
+        if (!problem.empty())
+            return problem;
+        problem = expectMissing("data cap", "/game/assets/data/localisation/oversize.txt");
+        if (!problem.empty())
+            return problem;
+        problem = expectMissing("audio cap", "/game/assets/sound/oversize.wav");
+        if (!problem.empty())
+            return problem;
+        HttpTestResponse oversizeRange;
+        problem = fetch("audio cap with range", "GET", "/game/assets/sound/oversize.wav", 404,
+                        oversizeRange, "Range: bytes=0-1\r\n");
+        if (!problem.empty())
+            return problem;
+
+        // Deferred image conversion: DDS/TGA/BMP exist on disk but are not served until M5.
+        problem = expectMissing("dds deferred", "/game/assets/gfx/game.dds");
+        if (!problem.empty())
+            return problem;
+        problem = expectMissing("tga deferred", "/game/assets/gfx/game.tga");
+        if (!problem.empty())
+            return problem;
+        problem = expectMissing("bmp deferred", "/game/assets/gfx/game.bmp");
+        if (!problem.empty())
+            return problem;
+
+        // Path safety and confinement: traversal, encoded separators, drives, reserved names
+        // and reparse points are 404; user directories and unloaded mods are never served.
+        const char* deniedPaths[] = {
+            "/game/assets/gfx/../game.png",
+            "/game/assets/gfx/%2e%2e/game.png",
+            "/game/assets/gfx/%2E%2E/game.png",
+            "/game/assets/gfx/..%2fgame.png",
+            "/game/assets/gfx/assets%2fgame.png",
+            "/game/assets/gfx/%2fetc/passwd",
+            "/game/assets/gfx/%5cwindows/win.ini",
+            "/game/assets/gfx/C:/Windows/win.ini",
+            "/game/assets/gfx/assets%5c..%5cgame.png",
+            "/game/assets/gfx/./../game.png",
+            "/game/assets/gfx/CON.png",
+            "/game/assets/gfx/game.png%20",
+            "/game/assets/data/localisation/../common/game.csv",
+            "/game/assets/data/secret/hidden.txt",
+            "/game/assets/gfx/linked/secret.png",
+            "/game/assets/gfx/linked/game.png",
+            "/game/assets/gfx/linkedgame/game.png",
+            "/game/assets/gfx/linkedgame",
+            "/game/assets/gfx/disabled.png",
+            "/game/assets/data/localisation/useronly.txt",
+            "/game/assets/gfx/notallowed.txt",
+            "/game/assets/gfx/noext",
+            "/game/assets/sound/notallowed.txt",
+            "/game/assets/data/localisation/notallowed.png",
+            "/game/assets/nope/game.png",
+            "/game/assets/gfx/interface",
+            "/game/assets/gfx",
+            "/game/assets/gfx/",
+            "/game/assets",
+        };
+        for (const char* path : deniedPaths)
+        {
+            problem = expectMissing(path, path);
+            if (!problem.empty())
+                return problem;
+        }
+
+        // No write route: POST to an asset path is 405 and the file is unchanged.
+        HttpTestResponse post;
+        problem = fetch("post refused", "POST", "/game/assets/gfx/game.png", 405, post);
+        if (!problem.empty())
+            return problem;
+        HttpTestResponse afterPost;
+        problem = fetch("png after post", "GET", "/game/assets/gfx/game.png", 200, afterPost);
+        if (!problem.empty())
+            return problem;
+        if (afterPost.body != "game-png\n")
+            return "asset png changed after POST";
         return std::string();
     }
 
@@ -920,17 +1471,23 @@ namespace
         std::wstring uiRootW;
         std::wstring uiOutsideW;
         std::wstring uiJunctionW;
+        std::wstring gameRootW;
+        std::wstring assetModOneRootW;
+        std::wstring assetOutsideW;
+        std::wstring modAssetJunctionW;
+        std::wstring gameAssetJunctionW;
         std::string moddedSaveGamesUtf8;
         HANDLE lockedSaveFile = INVALID_HANDLE_VALUE;
-        // Removes the static UI fixture junction even when a check returns early, so a failed
-        // run cannot leave a reparse point in the shared fixture tree behind.
+        // Removes fixture junctions even when a check returns early, so a failed run cannot
+        // leave a reparse point in the shared fixture tree behind.
         struct JunctionCleanup
         {
-            std::wstring path;
+            std::vector<std::wstring> paths;
             ~JunctionCleanup()
             {
-                if (!path.empty())
-                    RemoveDirectoryW(path.c_str());
+                for (const std::wstring& path : paths)
+                    if (!path.empty())
+                        RemoveDirectoryW(path.c_str());
             }
         } junctionCleanup;
         if (!busyMode)
@@ -1025,7 +1582,8 @@ namespace
                 wchar_t modFull[MAX_PATH * 2] = {};
                 if (GetFullPathNameW(argv[2], MAX_PATH * 2, modFull, nullptr) == 0)
                     return Fail("could not resolve the UI fixture mod folder");
-                uiRootW = std::wstring(modFull) + L"\\ui";
+                assetModOneRootW = modFull;
+                uiRootW = assetModOneRootW + L"\\ui";
                 uiOutsideW = saveRootW + L"\\ui-outside";
                 CreateDirectoryW(uiOutsideW.c_str(), nullptr);
                 const char uiSecret[] = "ui-outside-secret\n";
@@ -1036,7 +1594,89 @@ namespace
                     L"cmd.exe /c mklink /J \"" + uiJunctionW + L"\" \"" + uiOutsideW + L"\"";
                 if (_wsystem(uiJunctionCommand.c_str()) != 0)
                     return Fail("could not create the UI reparse-point fixture junction");
-                junctionCleanup.path = uiJunctionW;
+                junctionCleanup.paths.push_back(uiJunctionW);
+
+                // Synthetic game install and asset reparse fixtures for /game/assets.
+                gameRootW = saveRootW + L"\\game";
+                struct GameAssetFixture
+                {
+                    const wchar_t* Relative;
+                    const char* Body;
+                };
+                const GameAssetFixture gameFiles[] = {
+                    {L"gfx\\game.png", "game-png\n"},
+                    {L"gfx\\game.jpg", "game-jpg\n"},
+                    {L"gfx\\game.jpeg", "game-jpeg\n"},
+                    {L"gfx\\game.webp", "game-webp\n"},
+                    {L"gfx\\game.gif", "game-gif\n"},
+                    {L"gfx\\overlay.png", "game-overlay\n"},
+                    {L"gfx\\interface\\nested.gif", "game-nested-gif\n"},
+                    {L"gfx\\game.dds", "game-dds\n"},
+                    {L"gfx\\game.tga", "game-tga\n"},
+                    {L"gfx\\game.bmp", "game-bmp\n"},
+                    {L"gfx\\notallowed.txt", "game-notallowed\n"},
+                    {L"gfx\\noext", "game-noext\n"},
+                    {L"gfx\\fonts\\gamefont.ttf", "game-gfx-ttf\n"},
+                    {L"gfx\\fonts\\Arial12.fnt", "bitmap-fnt\n"},
+                    {L"gfx\\fonts\\Arial12.tga", "bitmap-tga\n"},
+                    {L"sound\\game.wav", "0123456789"},
+                    {L"sound\\game.ogg", "game-ogg\n"},
+                    {L"sound\\game.mp3", "game-mp3\n"},
+                    {L"sound\\over.wav", "game-sound-over"},
+                    {L"sound\\notallowed.txt", "sound-notallowed\n"},
+                    {L"music\\game.ogg", "0123456789"},
+                    {L"music\\game.mp3", "music-mp3\n"},
+                    {L"music\\game.wav", "music-wav\n"},
+                    {L"fonts\\game.ttf", "game-ttf"},
+                    {L"fonts\\game.otf", "game-otf"},
+                    {L"fonts\\game.woff", "game-woff"},
+                    {L"fonts\\game.woff2", "game-woff2"},
+                    {L"localisation\\english\\game.txt", "loc-game\n"},
+                    {L"localisation\\over.txt", "game-over-txt"},
+                    {L"localisation\\notallowed.png", "data-notallowed\n"},
+                    {L"common\\game.csv", "a,b\n"},
+                    {L"common\\over.csv", "game,over"},
+                    {L"history\\game.yml", "yml-data"},
+                    {L"interface\\game.gui", "gui-data"},
+                    {L"map\\game.json", "{\"x\":1}\n"},
+                    {L"secret\\hidden.txt", "secret-data\n"},
+                };
+                for (const GameAssetFixture& item : gameFiles)
+                {
+                    if (!WriteTestText(gameRootW + L"\\" + item.Relative, item.Body))
+                        return Fail("could not create the synthetic game asset fixture %ls",
+                                    item.Relative);
+                }
+                if (!WriteTestFile(gameRootW + L"\\sound\\empty.wav", "", 0) ||
+                    !CreateSizedTestFile(gameRootW + L"\\gfx\\oversize.png",
+                                         32ULL * 1024 * 1024 + 1) ||
+                    !CreateSizedTestFile(gameRootW + L"\\localisation\\oversize.txt",
+                                         32ULL * 1024 * 1024 + 1) ||
+                    !CreateSizedTestFile(gameRootW + L"\\sound\\oversize.wav",
+                                         64ULL * 1024 * 1024 + 1))
+                    return Fail("could not create the synthetic game sized asset fixtures");
+                if (!WriteTestText(saveRootW + L"\\localisation\\useronly.txt",
+                                   "user-only-data\n"))
+                    return Fail("could not create the user directory asset fixture");
+                assetOutsideW = saveRootW + L"\\asset-outside";
+                if (!WriteTestText(assetOutsideW + L"\\secret.png", "outside-secret\n") ||
+                    !WriteTestText(assetOutsideW + L"\\game.png", "outside-game\n"))
+                    return Fail("could not create the asset reparse-point outside files");
+                modAssetJunctionW = assetModOneRootW + L"\\gfx\\linked";
+                gameAssetJunctionW = gameRootW + L"\\gfx\\linkedgame";
+                const std::wstring assetJunctionOne =
+                    L"cmd.exe /c mklink /J \"" + modAssetJunctionW + L"\" \"" +
+                    assetOutsideW + L"\"";
+                const std::wstring assetJunctionTwo =
+                    L"cmd.exe /c mklink /J \"" + gameAssetJunctionW + L"\" \"" +
+                    assetOutsideW + L"\"";
+                if (_wsystem(assetJunctionOne.c_str()) != 0 ||
+                    _wsystem(assetJunctionTwo.c_str()) != 0)
+                    return Fail("could not create the asset reparse-point fixture junctions");
+                junctionCleanup.paths.push_back(modAssetJunctionW);
+                junctionCleanup.paths.push_back(gameAssetJunctionW);
+                if (SetEnvironmentVariableW(L"CK2NET_GAME_DIR", gameRootW.c_str()) == 0)
+                    return Fail("could not set CK2NET_GAME_DIR for the asset fixture");
             }
         }
 
@@ -1231,6 +1871,13 @@ namespace
             std::string uiProblem = RunUiStaticChecks(port, uiRootW);
             if (!uiProblem.empty()) return Fail("%s", uiProblem.c_str());
             Say("[test-host] http ui static checks passed\n");
+        }
+
+        // Asset route: GET/HEAD /game/assets/<root>/... serves active mods over the game install.
+        {
+            std::string assetProblem = RunAssetChecks(port);
+            if (!assetProblem.empty()) return Fail("%s", assetProblem.c_str());
+            Say("[test-host] http asset checks passed\n");
         }
 
         // Game-thread dispatch: a route handler awaits OnGameThread; the simulated pump thread
@@ -5836,11 +6483,29 @@ namespace
 
         if (lockedSaveFile != INVALID_HANDLE_VALUE) CloseHandle(lockedSaveFile);
         if (!uiJunctionW.empty()) RemoveDirectoryW(uiJunctionW.c_str());
+        if (!modAssetJunctionW.empty()) RemoveDirectoryW(modAssetJunctionW.c_str());
+        if (!gameAssetJunctionW.empty()) RemoveDirectoryW(gameAssetJunctionW.c_str());
         if (!uiRootW.empty()) DeleteFileW((uiRootW + L"\\runtime.txt").c_str());
         if (!uiOutsideW.empty())
         {
             DeleteFileW((uiOutsideW + L"\\secret.txt").c_str());
             RemoveDirectoryW(uiOutsideW.c_str());
+        }
+        if (!gameRootW.empty())
+        {
+            const std::wstring removeGame = L"cmd.exe /c rmdir /s /q \"" + gameRootW + L"\"";
+            _wsystem(removeGame.c_str());
+        }
+        if (!assetOutsideW.empty())
+        {
+            const std::wstring removeOutside =
+                L"cmd.exe /c rmdir /s /q \"" + assetOutsideW + L"\"";
+            _wsystem(removeOutside.c_str());
+        }
+        if (!saveRootW.empty())
+        {
+            DeleteFileW((saveRootW + L"\\localisation\\useronly.txt").c_str());
+            RemoveDirectoryW((saveRootW + L"\\localisation").c_str());
         }
         if (!saveRootW.empty())
         {

@@ -213,7 +213,24 @@ namespace Ck2Net.Api
 
         internal string? ContentType { get; }
 
-        internal IReadOnlyDictionary<string, string>? Headers { get; }
+        internal IReadOnlyDictionary<string, string>? Headers { get; private set; }
+
+        /// <summary>Adds response headers to any result kind; the host writes them before the body.</summary>
+        internal HttpResult WithHeaders(IReadOnlyDictionary<string, string>? headers)
+        {
+            if (headers == null || headers.Count == 0)
+                return this;
+            if (Headers == null)
+            {
+                Headers = headers;
+                return this;
+            }
+            var combined = new Dictionary<string, string>(Headers, StringComparer.Ordinal);
+            foreach (KeyValuePair<string, string> header in headers)
+                combined[header.Key] = header.Value;
+            Headers = combined;
+            return this;
+        }
 
         /// <summary>Runs after the response is completed; null for an ordinary result.</summary>
         internal Func<Task>? AfterWrite { get; private set; }
@@ -235,14 +252,19 @@ namespace Ck2Net.Api
 
         public static HttpResult NoContent() => new(204, null, false);
 
-        /// <summary>200 with raw bytes, the given media type and optional response headers.</summary>
-        public static HttpResult Bytes(byte[] content, string contentType,
+        /// <summary>A response with raw bytes, the given status code, media type and optional headers.</summary>
+        public static HttpResult Binary(int statusCode, byte[] content, string contentType,
             IReadOnlyDictionary<string, string>? headers = null)
         {
             ArgumentNullException.ThrowIfNull(content);
             ArgumentNullException.ThrowIfNull(contentType);
-            return new HttpResult(200, content, contentType, headers);
+            return new HttpResult(statusCode, content, contentType, headers);
         }
+
+        /// <summary>200 with raw bytes, the given media type and optional response headers.</summary>
+        public static HttpResult Bytes(byte[] content, string contentType,
+            IReadOnlyDictionary<string, string>? headers = null) =>
+            Binary(200, content, contentType, headers);
 
         /// <summary>304 Not Modified with no body and optional headers such as ETag and Cache-Control.</summary>
         public static HttpResult NotModified(IReadOnlyDictionary<string, string>? headers = null) =>

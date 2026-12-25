@@ -126,6 +126,8 @@ public sealed partial class BuildContext
             "<!DOCTYPE html>\n<html><body><h1>httptest-panel</h1></body></html>\n");
         WriteAsciiFile(Path.Combine(ui, "assets", "app.js"), "var ui = \"httptest-js\";\n");
         WriteAsciiFile(Path.Combine(ui, "noindex", "keep.txt"), "httptest-noindex\n");
+        WriteAsciiFile(Path.Combine(modsDir, "httpdup", "ui", "index.html"),
+            "<!DOCTYPE html>\n<html><body><h1>httpdup-ui</h1></body></html>\n");
 
         var types = new (string Name, string Body)[]
         {
@@ -156,6 +158,36 @@ public sealed partial class BuildContext
             WriteAsciiFile(Path.Combine(ui, "types", name), body + "\n");
 
         WriteAsciiFile(Path.Combine(modsDir, "disabled", "ui", "secret.txt"), "disabled-mod-secret\n");
+    }
+
+    // Synthetic asset roots: the loaded Http mod is the early mod, HttpDup the later overlay
+    // winner, and the unloaded disabled folder must never shadow an active mod or game file.
+    private static void WriteAssetFixtures(string modsDir)
+    {
+        string early = Path.Combine(modsDir, "http");
+        WriteAsciiFile(Path.Combine(early, "gfx", "overlay.png"), "mod-early-overlay\n");
+        WriteAsciiFile(Path.Combine(early, "gfx", "modone.png"), "mod-early-only\n");
+        WriteAsciiFile(Path.Combine(early, "sound", "over.wav"), "mod-early-sound");
+        WriteAsciiFile(Path.Combine(early, "sound", "early.wav"), "early-wav-data");
+        WriteAsciiFile(Path.Combine(early, "music", "early.ogg"), "early-ogg");
+        WriteAsciiFile(Path.Combine(early, "fonts", "modearly.woff"), "early-woff");
+        WriteAsciiFile(Path.Combine(early, "gfx", "fonts", "modgfx.ttf"), "early-gfx-ttf");
+        WriteAsciiFile(Path.Combine(early, "localisation", "over.txt"), "early-over-txt");
+        WriteAsciiFile(Path.Combine(early, "common", "early.csv"), "early,csv");
+        WriteAsciiFile(Path.Combine(early, "interface", "early.gui"), "early-gui");
+        WriteAsciiFile(Path.Combine(early, "history", "early.yml"), "early-yml");
+        WriteAsciiFile(Path.Combine(early, "map", "early.json"), "{\"early\":true}");
+
+        string later = Path.Combine(modsDir, "httpdup");
+        WriteAsciiFile(Path.Combine(later, "gfx", "overlay.png"), "mod-later-overlay\n");
+        WriteAsciiFile(Path.Combine(later, "gfx", "modtwo.png"), "mod-later-only\n");
+        WriteAsciiFile(Path.Combine(later, "sound", "over.wav"), "mod-later-sound");
+        WriteAsciiFile(Path.Combine(later, "music", "over.ogg"), "mod-later-ogg");
+        WriteAsciiFile(Path.Combine(later, "fonts", "modlater.woff2"), "later-woff2");
+        WriteAsciiFile(Path.Combine(later, "localisation", "over.txt"), "later-over-txt");
+        WriteAsciiFile(Path.Combine(later, "common", "over.csv"), "later,over");
+
+        WriteAsciiFile(Path.Combine(modsDir, "disabled", "gfx", "disabled.png"), "disabled-png\n");
     }
 
     private void AssertManagedPayload(string managedDir)
@@ -297,6 +329,7 @@ public sealed partial class BuildContext
         CopyGoodHostFixture(modsDir, Path.Combine(modsDir, "dup"), Array.Empty<string>());
         WriteAsciiFile(Path.Combine(modsDir, "mixed-entry", "mod.json"), "{ \"entry\": \"Good.dll\" }");
         WriteUiFixtures(modsDir);
+        WriteAssetFixtures(modsDir);
 
         AssertManagedPayload(managedDir);
         WriteLine($"[ck2net] built {Path.Combine(buildDir, "test-host.exe")}");
