@@ -41,28 +41,38 @@ namespace Ck2Net.Host
         {
             content = Array.Empty<byte>();
             string path = Path.Combine(cacheRoot, key + ".png");
+            Entry? entry;
             lock (Gate)
             {
                 EnsureScannedLocked(cacheRoot);
-                if (!Entries.TryGetValue(path, out Entry? entry))
+                if (!Entries.TryGetValue(path, out entry))
                     return false;
-                try
+                entry.Used = ++_tick;
+            }
+            try
+            {
+                byte[] bytes = File.ReadAllBytes(path);
+                if (bytes.Length != entry.Size)
                 {
-                    byte[] bytes = File.ReadAllBytes(path);
-                    if (bytes.Length != entry.Size)
-                    {
-                        RemoveLocked(path, entry);
-                        return false;
-                    }
-                    entry.Used = ++_tick;
-                    content = bytes;
-                    return true;
-                }
-                catch (Exception)
-                {
-                    RemoveLocked(path, entry);
+                    RemoveIfCurrent(path, entry);
                     return false;
                 }
+                content = bytes;
+                return true;
+            }
+            catch (Exception)
+            {
+                RemoveIfCurrent(path, entry);
+                return false;
+            }
+        }
+
+        private static void RemoveIfCurrent(string path, Entry expected)
+        {
+            lock (Gate)
+            {
+                if (Entries.TryGetValue(path, out Entry? current) && ReferenceEquals(current, expected))
+                    RemoveLocked(path, current);
             }
         }
 
@@ -120,7 +130,10 @@ namespace Ck2Net.Host
                     {
                         var info = new FileInfo(file);
                         if (info.Length <= 0 || info.Length > CapacityBytes)
+                        {
+                            TryDelete(file);
                             continue;
+                        }
                         found.Add((file, info.Length, info.LastWriteTimeUtc));
                     }
                     catch (Exception)
@@ -144,9 +157,10 @@ namespace Ck2Net.Host
                 Entries[file] = new Entry { Size = size, Used = ++_tick };
                 _totalBytes += size;
             }
+            EvictLocked(null);
         }
 
-        private static void EvictLocked(string keepPath)
+        private static void EvictLocked(string? keepPath)
         {
             while (_totalBytes > CapacityBytes)
             {
@@ -154,7 +168,8 @@ namespace Ck2Net.Host
                 long oldest = long.MaxValue;
                 foreach (KeyValuePair<string, Entry> pair in Entries)
                 {
-                    if (string.Equals(pair.Key, keepPath, StringComparison.OrdinalIgnoreCase))
+                    if (keepPath != null &&
+                        string.Equals(pair.Key, keepPath, StringComparison.OrdinalIgnoreCase))
                         continue;
                     if (pair.Value.Used >= oldest)
                         continue;

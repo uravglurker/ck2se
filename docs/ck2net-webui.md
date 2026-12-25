@@ -256,7 +256,7 @@ Image conversion (project: `gfx`):
 | `.png`, `.jpg`, `.jpeg`, `.webp`, `.gif` | Serve unchanged with the matching content type. |
 
 - Conversion runs on demand off the game thread, keyed by source owner, path, size, mtime and format.
-  Repeated requests hit a disk/memory cache (128 MiB LRU limit). Limits: 2 concurrent conversions,
+  Repeated requests hit a disk cache with an in-memory LRU index (128 MiB limit). Limits: 2 concurrent conversions,
   maximum source 32 MiB, maximum decoded image 8192 x 8192 pixels and 64 megapixels. Oversize source
   files (the per-root caps below) are 404 with one deduplicated log line per source; corrupt images
   are 404 with one deduplicated log line per source when conversion runs (M5).

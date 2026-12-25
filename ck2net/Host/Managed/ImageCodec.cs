@@ -58,7 +58,12 @@ namespace Ck2Net.Host
         private static bool TryValidateDimensions(long width, long height, out string error)
         {
             error = string.Empty;
-            if (width <= 0 || height <= 0 || width > MaxSide || height > MaxSide)
+            if (width <= 0 || height <= 0)
+            {
+                error = "image dimensions are zero";
+                return false;
+            }
+            if (width > MaxSide || height > MaxSide)
             {
                 error = "image dimensions exceed the " + MaxSide + " pixel side limit";
                 return false;
@@ -140,8 +145,9 @@ namespace Ck2Net.Host
                 }
                 dxgiFormat = ReadU32(source, 128);
                 uint resourceDimension = ReadU32(source, 132);
-                uint arraySize = ReadU32(source, 136);
-                if (resourceDimension != 3 || arraySize != 1)
+                uint miscFlag = ReadU32(source, 136);
+                uint arraySize = ReadU32(source, 140);
+                if (resourceDimension != 3 || arraySize != 1 || (miscFlag & 0x4u) != 0)
                 {
                     error = "unsupported DDS resource layout";
                     return false;
@@ -201,18 +207,18 @@ namespace Ck2Net.Host
                 return false;
             }
 
-            rgba = new byte[width * height * 4];
             if (mode == DdsMode.Bc1 || mode == DdsMode.Bc2 || mode == DdsMode.Bc3)
             {
                 int blocksX = (width + 3) / 4;
                 int blocksY = (height + 3) / 4;
                 int blockBytes = mode == DdsMode.Bc1 ? 8 : 16;
                 long needed = (long)blocksX * blocksY * blockBytes;
-                if (dataOffset + needed > source.Length)
+                if (dataOffset > source.Length || needed > source.Length - dataOffset)
                 {
                     error = "truncated DDS pixel data";
                     return false;
                 }
+                rgba = new byte[width * height * 4];
                 int offset = dataOffset;
                 for (int blockY = 0; blockY < blocksY; blockY++)
                 {
@@ -236,11 +242,13 @@ namespace Ck2Net.Host
             long strideLong = rowBytes;
             if (mode == DdsMode.Masked && (flags & 0x8u) != 0 && pitch >= (uint)rowBytes)
                 strideLong = pitch;
-            if (strideLong <= 0 || dataOffset + strideLong * height > source.Length)
+            if (strideLong <= 0 || dataOffset > source.Length ||
+                strideLong * height > source.Length - dataOffset)
             {
                 error = "truncated DDS pixel data";
                 return false;
             }
+            rgba = new byte[width * height * 4];
             int stride = (int)strideLong;
             for (int y = 0; y < height; y++)
             {
@@ -315,7 +323,8 @@ namespace Ck2Net.Host
             int colorCount = mode == DdsMode.Bc1 && ReadU16(source, offset) <= ReadU16(source, offset + 2)
                 ? 3
                 : 4;
-            DecodeColorBlock(source, colorOffset, colorCount, out uint[] colors);
+            Span<uint> colors = stackalloc uint[4];
+            DecodeColorBlock(source, colorOffset, colorCount, colors);
             uint indices = ReadU32(source, colorOffset + 4);
             for (int py = 0; py < 4; py++)
             {
@@ -355,11 +364,10 @@ namespace Ck2Net.Host
         }
 
         private static void DecodeColorBlock(byte[] source, int offset, int colorCount,
-            out uint[] colors)
+            Span<uint> colors)
         {
             Decode565(ReadU16(source, offset), out byte r0, out byte g0, out byte b0);
             Decode565(ReadU16(source, offset + 2), out byte r1, out byte g1, out byte b1);
-            colors = new uint[4];
             colors[0] = (uint)(r0 | (g0 << 8) | (b0 << 16));
             colors[1] = (uint)(r1 | (g1 << 8) | (b1 << 16));
             if (colorCount == 3)
@@ -460,7 +468,12 @@ namespace Ck2Net.Host
                 error = "unsupported TGA pixel depth";
                 return false;
             }
-            if (width == 0 || height == 0 || !TryValidateDimensions(width, height, out error))
+            if (width <= 0 || height <= 0)
+            {
+                error = "TGA dimensions are zero";
+                return false;
+            }
+            if (!TryValidateDimensions(width, height, out error))
                 return false;
             int bytesPerPixel = pixelDepth / 8;
             int pixelCount = width * height;
@@ -470,18 +483,25 @@ namespace Ck2Net.Host
                 error = "truncated TGA pixel data";
                 return false;
             }
+            if (imageType == 2)
+            {
+                long payload = (long)pixelCount * bytesPerPixel;
+                if (payload > source.Length - offset)
+                {
+                    error = "truncated TGA pixel data";
+                    return false;
+                }
+            }
+            else if (!ValidateTgaRle(source, offset, pixelCount, bytesPerPixel, out error))
+            {
+                return false;
+            }
             bool topOrigin = (descriptor & 0x20) != 0;
             bool rightOrigin = (descriptor & 0x10) != 0;
             rgba = new byte[pixelCount * 4];
             int pixelIndex = 0;
             if (imageType == 2)
             {
-                long payload = (long)pixelCount * bytesPerPixel;
-                if (offset + payload > source.Length)
-                {
-                    error = "truncated TGA pixel data";
-                    return false;
-                }
                 for (; pixelIndex < pixelCount; pixelIndex++)
                 {
                     WriteTgaPixel(source, offset + pixelIndex * bytesPerPixel, bytesPerPixel,
@@ -537,6 +557,50 @@ namespace Ck2Net.Host
             return true;
         }
 
+        private static bool ValidateTgaRle(byte[] source, int offset, int pixelCount,
+            int bytesPerPixel, out string error)
+        {
+            error = string.Empty;
+            int cursor = offset;
+            int pixels = 0;
+            while (pixels < pixelCount)
+            {
+                if (cursor >= source.Length)
+                {
+                    error = "truncated TGA RLE data";
+                    return false;
+                }
+                int packet = source[cursor++];
+                int count = (packet & 0x7F) + 1;
+                if (pixels + count > pixelCount)
+                {
+                    error = "invalid TGA RLE packet";
+                    return false;
+                }
+                if ((packet & 0x80) != 0)
+                {
+                    if (source.Length - cursor < bytesPerPixel)
+                    {
+                        error = "truncated TGA RLE data";
+                        return false;
+                    }
+                    cursor += bytesPerPixel;
+                }
+                else
+                {
+                    long bytes = (long)count * bytesPerPixel;
+                    if (bytes > source.Length - cursor)
+                    {
+                        error = "truncated TGA RLE data";
+                        return false;
+                    }
+                    cursor += (int)bytes;
+                }
+                pixels += count;
+            }
+            return true;
+        }
+
         private static void WriteTgaPixel(byte[] source, int offset, int bytesPerPixel,
             byte[] rgba, int width, int height, int pixelIndex, bool topOrigin, bool rightOrigin)
         {
@@ -565,22 +629,29 @@ namespace Ck2Net.Host
                 error = "invalid BMP header";
                 return false;
             }
-            int dataOffset = (int)ReadU32(source, 10);
-            int dibSize = (int)ReadU32(source, 14);
-            if (dibSize < 40 || 14 + dibSize > source.Length)
+            uint dataOffsetValue = ReadU32(source, 10);
+            uint dibSize = ReadU32(source, 14);
+            if (dibSize < 40 || dibSize > (uint)(source.Length - 14))
             {
                 error = "invalid BMP info header";
                 return false;
             }
+            long dibEnd = 14L + dibSize;
+            if ((long)dataOffsetValue < dibEnd || dataOffsetValue > (uint)source.Length)
+            {
+                error = "invalid BMP pixel offset";
+                return false;
+            }
+            int dataOffset = (int)dataOffsetValue;
             width = ReadI32(source, 18);
             int rawHeight = ReadI32(source, 22);
             int planes = ReadU16(source, 26);
             int bitCount = ReadU16(source, 28);
             uint compression = ReadU32(source, 30);
-            if (width <= 0 || rawHeight == 0 || rawHeight == int.MinValue ||
-                planes != 1 || (bitCount != 8 && bitCount != 16 && bitCount != 24 &&
-                                bitCount != 32) ||
-                (compression != 0 && compression != 3))
+            if (width <= 0 || rawHeight == 0 || rawHeight == int.MinValue || planes != 1 ||
+                (bitCount != 8 && bitCount != 16 && bitCount != 24 && bitCount != 32) ||
+                (compression != 0 && compression != 3) ||
+                (compression == 3 && bitCount != 16 && bitCount != 32))
             {
                 error = "unsupported BMP pixel format";
                 return false;
@@ -589,14 +660,10 @@ namespace Ck2Net.Host
             height = topDown ? -rawHeight : rawHeight;
             if (!TryValidateDimensions(width, height, out error))
                 return false;
-            if (dataOffset < 14 + dibSize || dataOffset > source.Length)
-            {
-                error = "invalid BMP pixel offset";
-                return false;
-            }
             int pixelBytes = bitCount / 8;
             long strideLong = ((long)width * bitCount + 31) / 32 * 4;
-            if (strideLong <= 0 || dataOffset + strideLong * height > source.Length)
+            if (strideLong <= 0 || strideLong > int.MaxValue ||
+                strideLong * height > source.Length - dataOffset)
             {
                 error = "truncated BMP pixel data";
                 return false;
@@ -609,16 +676,34 @@ namespace Ck2Net.Host
             bool bitFields = compression == 3;
             if (bitFields)
             {
-                if (source.Length < 14 + 40 + 12)
+                const int maskOffset = 14 + 40;
+                if (source.Length < maskOffset + 12)
                 {
                     error = "truncated BMP masks";
                     return false;
                 }
-                redMask = ReadU32(source, 14 + 40);
-                greenMask = ReadU32(source, 14 + 44);
-                blueMask = ReadU32(source, 14 + 48);
-                if (dibSize >= 56 && 14 + 56 <= source.Length)
-                    alphaMask = ReadU32(source, 14 + 52);
+                redMask = ReadU32(source, maskOffset);
+                greenMask = ReadU32(source, maskOffset + 4);
+                blueMask = ReadU32(source, maskOffset + 8);
+                if (dibSize >= 56)
+                {
+                    if (source.Length < maskOffset + 16)
+                    {
+                        error = "truncated BMP masks";
+                        return false;
+                    }
+                    alphaMask = ReadU32(source, maskOffset + 12);
+                }
+                uint limit = bitCount == 32 ? 0xFFFFFFFFu : 0xFFFFu;
+                uint combined = redMask | greenMask | blueMask | alphaMask;
+                if (redMask == 0 || greenMask == 0 || blueMask == 0 ||
+                    (combined & ~limit) != 0 || (redMask & greenMask) != 0 ||
+                    (redMask & blueMask) != 0 || (greenMask & blueMask) != 0 ||
+                    (alphaMask & (redMask | greenMask | blueMask)) != 0)
+                {
+                    error = "unsupported BMP bitfield masks";
+                    return false;
+                }
             }
             else if (bitCount == 16)
             {
@@ -628,23 +713,25 @@ namespace Ck2Net.Host
             }
 
             byte[] palette = Array.Empty<byte>();
-            if (bitCount == 8 && !bitFields)
+            if (bitCount == 8)
             {
                 uint usedColors = ReadU32(source, 14 + 32);
                 int paletteEntries = usedColors != 0 && usedColors < 256 ? (int)usedColors : 256;
-                int paletteOffset = 14 + dibSize;
-                if (paletteOffset + paletteEntries * 4 > dataOffset ||
-                    paletteOffset + paletteEntries * 4 > source.Length)
+                long paletteOffset = 14L + dibSize;
+                long paletteBytes = (long)paletteEntries * 4;
+                if (paletteOffset + paletteBytes > dataOffset ||
+                    paletteOffset + paletteBytes > source.Length)
                 {
                     error = "invalid BMP palette";
                     return false;
                 }
+                int paletteStart = (int)paletteOffset;
                 palette = new byte[paletteEntries * 3];
                 for (int index = 0; index < paletteEntries; index++)
                 {
-                    palette[index * 3] = source[paletteOffset + index * 4 + 2];
-                    palette[index * 3 + 1] = source[paletteOffset + index * 4 + 1];
-                    palette[index * 3 + 2] = source[paletteOffset + index * 4];
+                    palette[index * 3] = source[paletteStart + index * 4 + 2];
+                    palette[index * 3 + 1] = source[paletteStart + index * 4 + 1];
+                    palette[index * 3 + 2] = source[paletteStart + index * 4];
                 }
             }
 

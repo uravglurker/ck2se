@@ -775,7 +775,7 @@ path component under an owner root is checked for reparse points; traversal, enc
 names, reparse-point escapes, directories and directory listings answer `404` JSON; unknown roots, disallowed
 extensions and missing/unloaded-mod files do too (a malformed target such as an encoded NUL is refused by the HTTP
 parser with `400` before routing). Asset success and `304` responses carry
-`Cache-Control: private, max-age=3600` and an `ETag` from the serving owner (mod id or game install), root/path, size
+`Cache-Control: private, max-age=3600` and an `ETag` from the serving owner (mod id/root or game install root), root/path, size
 and write time; every response under `/game/assets` (including dispatcher 404/405/500 errors and route 404/416
 errors) carries `X-Content-Type-Options: nosniff`. A matching `If-None-Match` answers `304` with the cache headers.
 Size caps are 32 MiB for images, data and fonts and 64 MiB for audio; oversize files answer `404` with one
@@ -788,12 +788,15 @@ exists.
 `gfx` DDS/TGA/BMP conversion runs on demand off the game thread and decodes DDS with uncompressed masked/ARGB
 formats plus DXT1/DXT3/DXT5 (legacy fourCC and DX10 BC1/BC2/BC3), 24/32-bit and RLE TGA (bottom/top/right origin)
 and uncompressed 8/16/24/32-bit BMP to RGBA PNG; decoded images are capped at 8192 pixels per side and 64
-megapixels. Converted responses use `image/png` and an `ETag` that includes the `png-v1` format; a matching
+megapixels. Conversion holds the decoded RGBA buffer and encoded PNG in memory (a legal 64 MP image is up to about
+256 MiB of RGBA, so two concurrent conversions can be memory-heavy even though source files are capped at 32 MiB).
+Converted responses use `image/png` and an `ETag` that includes the `png-v1` format; a matching
 `If-None-Match` answers `304` without converting. Corrupt or undecodable images answer `404` with one deduplicated
 log line per source. The PNG cache lives at `<active user dir>\ck2net\ui-cache\`, keyed by owner, root/path, source
 size, source mtime and format, with a 128 MiB LRU limit; a request converts under a two-conversion concurrency limit
-and stores the result after serving it; if the active user directory does not resolve conversion answers `503`
-JSON (non-converted assets are unaffected).
+and stores the result in the cache before returning it (best-effort if the disk write fails); if the active user
+directory does not resolve conversion answers `503` JSON (non-converted assets are unaffected). Tests can set
+`CK2NET_ASSET_TEST_DELAY_MS` to delay each conversion inside its concurrency slot.
 
 ## GET /ui/&lt;mod&gt;/&lt;path&gt;
 

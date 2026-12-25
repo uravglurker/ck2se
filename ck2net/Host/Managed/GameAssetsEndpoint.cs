@@ -154,6 +154,11 @@ namespace Ck2Net.Host
                 byte[] source = ReadAll(stream, length);
                 var conversion = await Task.Run(() =>
                 {
+                    string? delayText = Environment.GetEnvironmentVariable(
+                        "CK2NET_ASSET_TEST_DELAY_MS");
+                    if (int.TryParse(delayText, NumberStyles.None, CultureInfo.InvariantCulture,
+                            out int delayMs) && delayMs > 0)
+                        Thread.Sleep(Math.Min(delayMs, 10000));
                     bool success = ImageCodec.TryConvertToPng(source, extension, out byte[] png,
                         out string error);
                     return (success, png, error);
@@ -316,7 +321,7 @@ namespace Ck2Net.Host
                 if (status != ResolutionStatus.NotFound)
                 {
                     if (status == ResolutionStatus.Found)
-                        owner = "mod:" + mods[index].Id;
+                        owner = "mod:" + mods[index].Id + ":" + NormalizeRoot(mods[index].Root);
                     return status;
                 }
             }
@@ -326,10 +331,24 @@ namespace Ck2Net.Host
             {
                 ResolutionStatus status = TryOwner(gameRoot, rootName, dataRoot, resolvePath, out fullPath);
                 if (status == ResolutionStatus.Found)
-                    owner = "game";
+                    owner = "game:" + NormalizeRoot(gameRoot);
                 return status;
             }
             return ResolutionStatus.NotFound;
+        }
+
+        private static string NormalizeRoot(string root)
+        {
+            try
+            {
+                return Path.GetFullPath(root)
+                    .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+                    .ToLowerInvariant();
+            }
+            catch (Exception)
+            {
+                return root.TrimEnd('\\', '/').ToLowerInvariant();
+            }
         }
 
         private static ResolutionStatus TryOwner(string ownerRoot, string rootName, string? dataRoot,

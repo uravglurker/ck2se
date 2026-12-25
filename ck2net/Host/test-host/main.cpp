@@ -530,6 +530,30 @@ namespace
         return ok;
     }
 
+    bool SetTestFileTimeValue(const std::wstring& path, unsigned long long value)
+    {
+        HANDLE file = CreateFileW(path.c_str(), FILE_WRITE_ATTRIBUTES,
+                                  FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+                                  OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (file == INVALID_HANDLE_VALUE)
+            return false;
+        FILETIME time{};
+        time.dwLowDateTime = static_cast<DWORD>(value & 0xFFFFFFFFull);
+        time.dwHighDateTime = static_cast<DWORD>(value >> 32);
+        BOOL ok = SetFileTime(file, nullptr, nullptr, &time);
+        CloseHandle(file);
+        return ok != 0;
+    }
+
+    unsigned long long GetTestFileTimeValue(const std::wstring& path)
+    {
+        WIN32_FILE_ATTRIBUTE_DATA data{};
+        if (!GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &data))
+            return 0;
+        return (static_cast<unsigned long long>(data.ftLastWriteTime.dwHighDateTime) << 32) |
+               data.ftLastWriteTime.dwLowDateTime;
+    }
+
     bool CreateSizedTestFile(const std::wstring& path, unsigned long long size)
     {
         size_t slash = path.find_last_of(L"\\/");
@@ -612,7 +636,8 @@ namespace
             out.resize(148, 0);
             SetLe32(out, 128, dxgiFormat);
             SetLe32(out, 132, 3);
-            SetLe32(out, 136, 1);
+            SetLe32(out, 136, 0);
+            SetLe32(out, 140, 1);
         }
         out.insert(out.end(), pixelData.begin(), pixelData.end());
         return out;
@@ -630,16 +655,21 @@ namespace
                             0xFF000000u);
     }
 
-    std::vector<unsigned char> BuildDxt1File()
+    std::vector<unsigned char> BuildDxt1Block()
     {
         std::vector<unsigned char> block;
         PushLe16(block, 0xF800u);
         PushLe16(block, 0x07E0u);
         PushLe32(block, 0xE4E4E4E4u);
-        return BuildDdsFile(4, 4, 0x31545844u, block);
+        return block;
     }
 
-    std::vector<unsigned char> BuildDxt3File()
+    std::vector<unsigned char> BuildDxt1File()
+    {
+        return BuildDdsFile(4, 4, 0x31545844u, BuildDxt1Block());
+    }
+
+    std::vector<unsigned char> BuildDxt3Block()
     {
         std::vector<unsigned char> block;
         for (int index = 0; index < 8; ++index)
@@ -647,7 +677,12 @@ namespace
         PushLe16(block, 0xF800u);
         PushLe16(block, 0x001Fu);
         PushLe32(block, 0xE4E4E4E4u);
-        return BuildDdsFile(4, 4, 0x33545844u, block);
+        return block;
+    }
+
+    std::vector<unsigned char> BuildDxt3File()
+    {
+        return BuildDdsFile(4, 4, 0x33545844u, BuildDxt3Block());
     }
 
     std::vector<unsigned char> BuildDxt5Block()
@@ -791,6 +826,215 @@ namespace
                 out[offset + 3] = rows[row][column][3];
             }
         }
+        return out;
+    }
+
+    std::vector<unsigned char> BuildTgaRightFile()
+    {
+        std::vector<unsigned char> out(18, 0);
+        out[2] = 2;
+        SetLe16(out, 12, 2);
+        SetLe16(out, 14, 2);
+        out[16] = 24;
+        out[17] = 0x10;
+        const unsigned char pixels[4][3] = {
+            {255, 255, 255}, {255, 0, 0},
+            {0, 255, 0}, {0, 0, 255},
+        };
+        for (int index = 0; index < 4; ++index)
+        {
+            out.push_back(pixels[index][0]);
+            out.push_back(pixels[index][1]);
+            out.push_back(pixels[index][2]);
+        }
+        return out;
+    }
+
+    std::vector<unsigned char> BuildTga32RleFile()
+    {
+        std::vector<unsigned char> out(18, 0);
+        out[2] = 10;
+        SetLe16(out, 12, 2);
+        SetLe16(out, 14, 2);
+        out[16] = 32;
+        out[17] = 0x20;
+        out.push_back(0x01);
+        out.push_back(0); out.push_back(0); out.push_back(255); out.push_back(128);
+        out.push_back(0); out.push_back(255); out.push_back(0); out.push_back(255);
+        out.push_back(0x81);
+        out.push_back(255); out.push_back(0); out.push_back(0); out.push_back(64);
+        return out;
+    }
+
+    std::vector<unsigned char> BuildBmp8File()
+    {
+        std::vector<unsigned char> out(70 + 8, 0);
+        out[0] = 'B';
+        out[1] = 'M';
+        SetLe32(out, 2, static_cast<unsigned>(out.size()));
+        SetLe32(out, 10, 70);
+        SetLe32(out, 14, 40);
+        SetLe32(out, 18, 2);
+        SetLe32(out, 22, 2);
+        SetLe16(out, 26, 1);
+        SetLe16(out, 28, 8);
+        SetLe32(out, 30, 0);
+        SetLe32(out, 34, 8);
+        SetLe32(out, 46, 4);
+        const unsigned char palette[4][4] = {
+            {0, 0, 255, 0}, {0, 255, 0, 0}, {255, 0, 0, 0}, {255, 255, 255, 0},
+        };
+        for (int index = 0; index < 4; ++index)
+        {
+            for (int channel = 0; channel < 4; ++channel)
+                out[54 + index * 4 + channel] = palette[index][channel];
+        }
+        // bottom row indices 0,1 (red, green); top row 2,3 (blue, white).
+        out[70] = 0;
+        out[71] = 1;
+        out[74] = 2;
+        out[75] = 3;
+        return out;
+    }
+
+    std::vector<unsigned char> BuildBmp16File()
+    {
+        std::vector<unsigned char> out(54 + 8, 0);
+        out[0] = 'B';
+        out[1] = 'M';
+        SetLe32(out, 2, static_cast<unsigned>(out.size()));
+        SetLe32(out, 10, 54);
+        SetLe32(out, 14, 40);
+        SetLe32(out, 18, 2);
+        SetLe32(out, 22, 2);
+        SetLe16(out, 26, 1);
+        SetLe16(out, 28, 16);
+        SetLe32(out, 30, 0);
+        SetLe32(out, 34, 8);
+        // bottom row red, green; top row blue, white.
+        SetLe16(out, 54, 0x7C00u);
+        SetLe16(out, 56, 0x03E0u);
+        SetLe16(out, 58, 0x001Fu);
+        SetLe16(out, 60, 0x7FFFu);
+        return out;
+    }
+
+    std::vector<unsigned char> BuildBmp16BitFieldsFile()
+    {
+        std::vector<unsigned char> out(66 + 8, 0);
+        out[0] = 'B';
+        out[1] = 'M';
+        SetLe32(out, 2, static_cast<unsigned>(out.size()));
+        SetLe32(out, 10, 66);
+        SetLe32(out, 14, 40);
+        SetLe32(out, 18, 2);
+        SetLe32(out, 22, 2);
+        SetLe16(out, 26, 1);
+        SetLe16(out, 28, 16);
+        SetLe32(out, 30, 3);
+        SetLe32(out, 34, 8);
+        SetLe32(out, 54, 0xF800u);
+        SetLe32(out, 58, 0x07E0u);
+        SetLe32(out, 62, 0x001Fu);
+        SetLe16(out, 66, 0xF800u);
+        SetLe16(out, 68, 0x07E0u);
+        SetLe16(out, 70, 0x001Fu);
+        SetLe16(out, 72, 0xFFFFu);
+        return out;
+    }
+
+    std::vector<unsigned char> BuildBmp24TopDownFile()
+    {
+        const unsigned stride = 8;
+        std::vector<unsigned char> out(54 + stride * 2, 0);
+        out[0] = 'B';
+        out[1] = 'M';
+        SetLe32(out, 2, static_cast<unsigned>(out.size()));
+        SetLe32(out, 10, 54);
+        SetLe32(out, 14, 40);
+        SetLe32(out, 18, 2);
+        SetLe32(out, 22, static_cast<unsigned>(-2));
+        SetLe16(out, 26, 1);
+        SetLe16(out, 28, 24);
+        SetLe32(out, 30, 0);
+        SetLe32(out, 34, stride * 2);
+        const unsigned char rows[2][2][3] = {
+            {{0, 0, 255}, {0, 255, 0}},
+            {{255, 0, 0}, {255, 255, 255}},
+        };
+        for (int row = 0; row < 2; ++row)
+        {
+            for (int column = 0; column < 2; ++column)
+            {
+                size_t offset = 54u + static_cast<size_t>(row) * stride +
+                                static_cast<size_t>(column) * 3;
+                out[offset] = rows[row][column][0];
+                out[offset + 1] = rows[row][column][1];
+                out[offset + 2] = rows[row][column][2];
+            }
+        }
+        return out;
+    }
+
+    std::vector<unsigned char> BuildBadHugeDibBmp()
+    {
+        std::vector<unsigned char> out(60, 0);
+        out[0] = 'B';
+        out[1] = 'M';
+        SetLe32(out, 10, 54);
+        SetLe32(out, 14, 0x7FFFFFFFu);
+        SetLe32(out, 18, 1);
+        SetLe32(out, 22, 1);
+        SetLe16(out, 26, 1);
+        SetLe16(out, 28, 24);
+        return out;
+    }
+
+    std::vector<unsigned char> BuildBadMaskBmp()
+    {
+        std::vector<unsigned char> out(70, 0);
+        out[0] = 'B';
+        out[1] = 'M';
+        SetLe32(out, 2, static_cast<unsigned>(out.size()));
+        SetLe32(out, 10, 66);
+        SetLe32(out, 14, 40);
+        SetLe32(out, 18, 1);
+        SetLe32(out, 22, 1);
+        SetLe16(out, 26, 1);
+        SetLe16(out, 28, 32);
+        SetLe32(out, 30, 3);
+        SetLe32(out, 34, 4);
+        // masks at 54/58/62 stay zero.
+        return out;
+    }
+
+    std::vector<unsigned char> BuildBadMaskBitsBmp()
+    {
+        std::vector<unsigned char> out(70, 0);
+        out[0] = 'B';
+        out[1] = 'M';
+        SetLe32(out, 2, static_cast<unsigned>(out.size()));
+        SetLe32(out, 10, 66);
+        SetLe32(out, 14, 40);
+        SetLe32(out, 18, 1);
+        SetLe32(out, 22, 1);
+        SetLe16(out, 26, 1);
+        SetLe16(out, 28, 16);
+        SetLe32(out, 30, 3);
+        SetLe32(out, 34, 4);
+        SetLe32(out, 54, 0x001F0000u);
+        SetLe32(out, 58, 0x000007E0u);
+        SetLe32(out, 62, 0x0000001Fu);
+        return out;
+    }
+
+    std::vector<unsigned char> BuildTgaHeaderOnly(int width, int height, int imageType)
+    {
+        std::vector<unsigned char> out(18, 0);
+        out[2] = static_cast<unsigned char>(imageType);
+        SetLe16(out, 12, static_cast<unsigned>(width));
+        SetLe16(out, 14, static_cast<unsigned>(height));
+        out[16] = 24;
         return out;
     }
 
@@ -1153,9 +1397,13 @@ namespace
         std::string runtimeEtag = HttpHeaderValue(runtimeFirst, "ETag");
         if (runtimeEtag.empty())
             return "ui runtime first: no ETag header";
-        Sleep(20);
+        unsigned long long runtimeTime = GetTestFileTimeValue(runtimeCleanup.path);
+        if (runtimeTime == 0)
+            return "could not read the UI runtime fixture time";
         if (!writeRuntime("runtime-two-longer\n"))
             return "could not rewrite the UI runtime fixture file";
+        if (!SetTestFileTimeValue(runtimeCleanup.path, runtimeTime + 20000000ULL))
+            return "could not set the UI runtime fixture time";
         HttpTestResponse runtimeSecond;
         problem = fetch("runtime rewritten", "GET", "/ui/httptest/runtime.txt", 200, runtimeSecond,
                         "If-None-Match: " + runtimeEtag + "\r\n");
@@ -1766,11 +2014,47 @@ namespace
                     CoUninitialize();
             }
         } comInit;
-        if (!CreateSizedTestFile(cacheRootW + L"\\dummy1.png", 70ULL * 1024 * 1024) ||
-            !CreateSizedTestFile(cacheRootW + L"\\dummy2.png", 70ULL * 1024 * 1024))
+        const unsigned long long baseCacheTime = 132000000000000000ULL;
+        const std::wstring hugeCache = cacheRootW + L"\\huge.png";
+        const std::wstring lockedCache = cacheRootW + L"\\locked.png";
+        const std::wstring dummyOneCache = cacheRootW + L"\\dummy1.png";
+        const std::wstring dummyTwoCache = cacheRootW + L"\\dummy2.png";
+        struct LockedCacheCleanup
+        {
+            std::wstring path;
+            ~LockedCacheCleanup()
+            {
+                if (!path.empty())
+                {
+                    SetFileAttributesW(path.c_str(), FILE_ATTRIBUTE_NORMAL);
+                    DeleteFileW(path.c_str());
+                }
+            }
+        } lockedCleanup;
+        lockedCleanup.path = lockedCache;
+        if (!CreateSizedTestFile(hugeCache, 130ULL * 1024 * 1024) ||
+            !CreateSizedTestFile(lockedCache, 70ULL * 1024 * 1024) ||
+            !CreateSizedTestFile(dummyOneCache, 70ULL * 1024 * 1024) ||
+            !CreateSizedTestFile(dummyTwoCache, 70ULL * 1024 * 1024))
             return "could not create the cache eviction fixtures";
+        if (!SetTestFileTimeValue(lockedCache, baseCacheTime) ||
+            !SetTestFileTimeValue(dummyOneCache, baseCacheTime + 100000000000ULL) ||
+            !SetTestFileTimeValue(dummyTwoCache, baseCacheTime + 200000000000ULL) ||
+            !SetFileAttributesW(lockedCache.c_str(), FILE_ATTRIBUTE_READONLY))
+            return "could not prepare the cache eviction fixture attributes";
 
         // Concurrent conversions on fresh sources while the game-thread status route answers.
+        // A 150 ms test-only delay inside each conversion slot makes the 2-slot limit observable:
+        // four conversions under two slots take at least two waves (~300 ms).
+        struct DelayEnvCleanup
+        {
+            ~DelayEnvCleanup()
+            {
+                SetEnvironmentVariableW(L"CK2NET_ASSET_TEST_DELAY_MS", nullptr);
+            }
+        } delayEnvCleanup;
+        if (!SetEnvironmentVariableW(L"CK2NET_ASSET_TEST_DELAY_MS", L"150"))
+            return "could not set the conversion test delay";
         const char* concurrentPaths[4] = {
             "/game/assets/gfx/dxt1.dds",
             "/game/assets/gfx/dxt3.dds",
@@ -1785,7 +2069,6 @@ namespace
         HttpTestResponse concurrentStatus;
         bool statusCall = false;
         std::atomic<bool> concurrentGo{false};
-        uint64_t concurrentStart = GetTickCount64();
         std::vector<std::thread> concurrentThreads;
         for (int index = 0; index < 4; ++index)
         {
@@ -1803,10 +2086,12 @@ namespace
             statusCall =
                 HttpCallTo("127.0.0.1", port, "GET", "/game/status", "", concurrentStatus, 5000);
         });
+        uint64_t concurrentStart = GetTickCount64();
         concurrentGo.store(true);
         for (std::thread& worker : concurrentThreads)
             worker.join();
-        (void)concurrentStart;
+        uint64_t concurrentElapsed = GetTickCount64() - concurrentStart;
+        SetEnvironmentVariableW(L"CK2NET_ASSET_TEST_DELAY_MS", nullptr);
         for (int index = 0; index < 4; ++index)
         {
             if (!concurrentCalls[index] || concurrentResponses[index].status != 200)
@@ -1820,15 +2105,26 @@ namespace
         }
         if (!statusCall || concurrentStatus.status != 200)
             return "game-thread status request failed during concurrent conversions";
-        Say("[test-host] http asset concurrent conversions: 4 PNGs + status while converting\n");
+        if (concurrentElapsed < 240)
+            return "concurrent conversions finished too fast for the 2-slot limit: " +
+                   std::to_string(concurrentElapsed) + " ms";
+        Say("[test-host] http asset concurrent conversions: 4 PNGs + status in %llu ms\n",
+            static_cast<unsigned long long>(concurrentElapsed));
 
-        // Cache cap: the 140 MiB of pre-existing entries must be evicted under the 128 MiB limit.
-        bool dummy1Exists =
-            GetFileAttributesW((cacheRootW + L"\\dummy1.png").c_str()) != INVALID_FILE_ATTRIBUTES;
-        bool dummy2Exists =
-            GetFileAttributesW((cacheRootW + L"\\dummy2.png").c_str()) != INVALID_FILE_ATTRIBUTES;
-        if (dummy1Exists && dummy2Exists)
-            return "cache eviction left both oversize dummy entries";
+        // Cache cap: pre-existing over-cap and 210 MiB of entries are reduced under 128 MiB;
+        // a read-only entry that cannot be deleted is dropped from the index safely.
+        if (GetFileAttributesW(hugeCache.c_str()) != INVALID_FILE_ATTRIBUTES)
+            return "cache scan left the over-cap huge.png entry";
+        if (GetFileAttributesW(lockedCache.c_str()) == INVALID_FILE_ATTRIBUTES)
+            return "read-only locked.png was unexpectedly deleted";
+        if (GetFileAttributesW(dummyOneCache.c_str()) != INVALID_FILE_ATTRIBUTES)
+            return "cache eviction did not remove the oldest deletable dummy";
+        if (GetFileAttributesW(dummyTwoCache.c_str()) == INVALID_FILE_ATTRIBUTES)
+            return "cache eviction removed too many dummy entries";
+        if (!SetFileAttributesW(lockedCache.c_str(), FILE_ATTRIBUTE_NORMAL) ||
+            !DeleteFileW(lockedCache.c_str()))
+            return "could not clean the locked cache fixture";
+        lockedCleanup.path.clear();
         unsigned long long cacheTotal = 0;
         {
             WIN32_FIND_DATAW cacheData{};
@@ -1943,6 +2239,90 @@ namespace
                                   expectedDxt5);
         if (!problem.empty())
             return problem;
+        problem = expectConverted("convert dx10 bc1", "/game/assets/gfx/dx10bc1.dds", 4, 4,
+                                  expectedDxt1);
+        if (!problem.empty())
+            return problem;
+        problem = expectConverted("convert dx10 bc2", "/game/assets/gfx/dx10bc2.dds", 4, 4,
+                                  expectedDxt3);
+        if (!problem.empty())
+            return problem;
+        problem = expectConverted("convert dx10 rgba8", "/game/assets/gfx/dx10rgba8.dds", 2, 2,
+                                  expectedA8);
+        if (!problem.empty())
+            return problem;
+        problem = expectConverted("convert dx10 bgra8", "/game/assets/gfx/dx10bgra8.dds", 2, 2,
+                                  expectedA8);
+        if (!problem.empty())
+            return problem;
+        std::vector<unsigned char> expectedBgrx;
+        AppendPixel(expectedBgrx, 255, 0, 0, 255);
+        AppendPixel(expectedBgrx, 0, 255, 0, 255);
+        AppendPixel(expectedBgrx, 0, 0, 255, 255);
+        AppendPixel(expectedBgrx, 255, 255, 0, 255);
+        problem = expectConverted("convert dx10 bgrx8", "/game/assets/gfx/dx10bgrx8.dds", 2, 2,
+                                  expectedBgrx);
+        if (!problem.empty())
+            return problem;
+        std::vector<unsigned char> expected565;
+        AppendPixel(expected565, 255, 0, 0, 255);
+        AppendPixel(expected565, 0, 255, 0, 255);
+        AppendPixel(expected565, 0, 0, 255, 255);
+        AppendPixel(expected565, 255, 255, 255, 255);
+        problem = expectConverted("convert dx10 565", "/game/assets/gfx/dx10r5g6b5.dds", 2, 2,
+                                  expected565);
+        if (!problem.empty())
+            return problem;
+        std::vector<unsigned char> expected5A1;
+        AppendPixel(expected5A1, 255, 0, 0, 255);
+        AppendPixel(expected5A1, 0, 255, 0, 255);
+        AppendPixel(expected5A1, 0, 0, 255, 255);
+        AppendPixel(expected5A1, 255, 255, 255, 0);
+        problem = expectConverted("convert dx10 5a1", "/game/assets/gfx/dx10b5g5r5a1.dds", 2, 2,
+                                  expected5A1);
+        if (!problem.empty())
+            return problem;
+
+        // Legacy masked uncompressed 8/16/24-bit DDS and odd-size/transparent BC inputs.
+        problem = expectConverted("convert masked 24", "/game/assets/gfx/masked24.dds", 2, 2,
+                                  expected565);
+        if (!problem.empty())
+            return problem;
+        problem = expectConverted("convert masked 16", "/game/assets/gfx/masked16.dds", 2, 2,
+                                  expected565);
+        if (!problem.empty())
+            return problem;
+        problem = expectConverted("convert masked 8", "/game/assets/gfx/masked8.dds", 2, 2,
+                                  expected565);
+        if (!problem.empty())
+            return problem;
+        std::vector<unsigned char> expectedDxt1Alpha;
+        const ExpectedColor dxt1AlphaPalette[4] = {
+            {0, 0, 255}, {255, 0, 0}, {85, 0, 170}, {0, 0, 0},
+        };
+        for (int y = 0; y < 4; ++y)
+        {
+            for (int x = 0; x < 4; ++x)
+            {
+                ExpectedColor color = dxt1AlphaPalette[x];
+                AppendPixel(expectedDxt1Alpha, color.R, color.G, color.B,
+                            x == 3 ? 0 : 255);
+            }
+        }
+        problem = expectConverted("convert dxt1 transparent", "/game/assets/gfx/dxt1alpha.dds",
+                                  4, 4, expectedDxt1Alpha);
+        if (!problem.empty())
+            return problem;
+        std::vector<unsigned char> expectedDxt1Odd;
+        for (int y = 0; y < 3; ++y)
+        {
+            AppendPixel(expectedDxt1Odd, 255, 0, 0, 255);
+            AppendPixel(expectedDxt1Odd, 0, 255, 0, 255);
+        }
+        problem = expectConverted("convert dxt1 odd size", "/game/assets/gfx/dxt1odd.dds", 2, 3,
+                                  expectedDxt1Odd);
+        if (!problem.empty())
+            return problem;
 
         std::vector<unsigned char> expectedTga24;
         AppendPixel(expectedTga24, 255, 0, 0, 255);
@@ -1989,6 +2369,47 @@ namespace
         if (!problem.empty())
             return problem;
 
+        problem = expectConverted("convert tga right origin", "/game/assets/gfx/tgaright.tga",
+                                  2, 2, expectedTga24);
+        if (!problem.empty())
+            return problem;
+        std::vector<unsigned char> expectedTga32Rle;
+        AppendPixel(expectedTga32Rle, 255, 0, 0, 128);
+        AppendPixel(expectedTga32Rle, 0, 255, 0, 255);
+        AppendPixel(expectedTga32Rle, 0, 0, 255, 64);
+        AppendPixel(expectedTga32Rle, 0, 0, 255, 64);
+        problem = expectConverted("convert tga 32 rle", "/game/assets/gfx/tga32rle.tga", 2, 2,
+                                  expectedTga32Rle);
+        if (!problem.empty())
+            return problem;
+
+        std::vector<unsigned char> expectedBmpPalette;
+        AppendPixel(expectedBmpPalette, 0, 0, 255, 255);
+        AppendPixel(expectedBmpPalette, 255, 255, 255, 255);
+        AppendPixel(expectedBmpPalette, 255, 0, 0, 255);
+        AppendPixel(expectedBmpPalette, 0, 255, 0, 255);
+        problem = expectConverted("convert bmp 8 palette", "/game/assets/gfx/bmp8.bmp", 2, 2,
+                                  expectedBmpPalette);
+        if (!problem.empty())
+            return problem;
+        std::vector<unsigned char> expectedBmp16;
+        AppendPixel(expectedBmp16, 0, 0, 255, 255);
+        AppendPixel(expectedBmp16, 255, 255, 255, 255);
+        AppendPixel(expectedBmp16, 255, 0, 0, 255);
+        AppendPixel(expectedBmp16, 0, 255, 0, 255);
+        problem = expectConverted("convert bmp 16", "/game/assets/gfx/bmp16.bmp", 2, 2,
+                                  expectedBmp16);
+        if (!problem.empty())
+            return problem;
+        problem = expectConverted("convert bmp 16 bitfields", "/game/assets/gfx/bmp16bf.bmp",
+                                  2, 2, expectedBmp16);
+        if (!problem.empty())
+            return problem;
+        problem = expectConverted("convert bmp 24 top-down", "/game/assets/gfx/bmp24td.bmp",
+                                  2, 2, expectedTga24);
+        if (!problem.empty())
+            return problem;
+
         // Cache reuse: a second request serves the cached PNG without rewriting the file.
         HttpTestResponse cacheFirst;
         problem = fetch("convert cache first", "GET", "/game/assets/gfx/a8r8g8b8.dds", 200,
@@ -2024,10 +2445,9 @@ namespace
         }
         if (cachedPath.empty())
             return "converted PNG was not found in the cache directory";
-        WIN32_FILE_ATTRIBUTE_DATA cacheBefore{};
-        if (!GetFileAttributesExW(cachedPath.c_str(), GetFileExInfoStandard, &cacheBefore))
-            return "could not stat the cached PNG";
-        Sleep(40);
+        const unsigned long long cacheStamp = baseCacheTime + 500000000000ULL;
+        if (!SetTestFileTimeValue(cachedPath, cacheStamp))
+            return "could not set the cached PNG timestamp";
         HttpTestResponse cacheSecond;
         problem = fetch("convert cache second", "GET", "/game/assets/gfx/a8r8g8b8.dds", 200,
                         cacheSecond);
@@ -2035,10 +2455,7 @@ namespace
             return problem;
         if (cacheSecond.body != cacheFirst.body)
             return "cached conversion response differs on repeat";
-        WIN32_FILE_ATTRIBUTE_DATA cacheAfter{};
-        if (!GetFileAttributesExW(cachedPath.c_str(), GetFileExInfoStandard, &cacheAfter))
-            return "could not restat the cached PNG";
-        if (CompareFileTime(&cacheBefore.ftLastWriteTime, &cacheAfter.ftLastWriteTime) != 0)
+        if (GetTestFileTimeValue(cachedPath) != cacheStamp)
             return "cache hit rewrote the cached PNG";
 
         // Converted responses keep ETag/Cache-Control/nosniff and support 304 and HEAD.
@@ -2112,10 +2529,14 @@ namespace
                                        255, &cacheRedEtag);
         if (!problem.empty())
             return problem;
-        Sleep(30);
+        const std::wstring cacheSourcePath = gameRootW + L"\\gfx\\cache.dds";
+        unsigned long long sourceTime = GetTestFileTimeValue(cacheSourcePath);
+        if (sourceTime == 0)
+            return "could not read the cache.dds fixture time";
         std::vector<unsigned char> cacheBlue = BuildSolidDds(0, 0, 255, 255);
-        if (!WriteTestFile(gameRootW + L"\\gfx\\cache.dds",
-                           reinterpret_cast<const char*>(cacheBlue.data()), cacheBlue.size()))
+        if (!WriteTestFile(cacheSourcePath, reinterpret_cast<const char*>(cacheBlue.data()),
+                           cacheBlue.size()) ||
+            !SetTestFileTimeValue(cacheSourcePath, sourceTime + 20000000ULL))
             return "could not rewrite the cache.dds fixture";
         std::string cacheBlueEtag;
         problem = expectSolidConverted("cache source blue", "/game/assets/gfx/cache.dds", 0, 0,
@@ -2177,6 +2598,63 @@ namespace
         int hugeLines = CountLogLinesContaining("asset 'gfx/hugepixels.dds' could not be converted to PNG");
         if (hugeLines != 1)
             return "huge dds logged " + std::to_string(hugeLines) + " line(s), expected one";
+
+        // Tiny malformed big-dimension/offset headers fail before allocating or reading pixels.
+        problem = expectMissing("tiny huge dds", "/game/assets/gfx/tinyhuge.dds");
+        if (!problem.empty())
+            return problem;
+        problem = expectMissing("tiny huge tga", "/game/assets/gfx/tinyhuge.tga");
+        if (!problem.empty())
+            return problem;
+        problem = expectMissing("tiny huge rle tga", "/game/assets/gfx/tinyhugerle.tga");
+        if (!problem.empty())
+            return problem;
+        problem = expectMissing("huge bmp dib size", "/game/assets/gfx/badhuge.bmp");
+        if (!problem.empty())
+            return problem;
+        problem = expectMissing("bmp zero masks", "/game/assets/gfx/badmask.bmp");
+        if (!problem.empty())
+            return problem;
+        problem = expectMissing("bmp out-of-range mask", "/game/assets/gfx/badmaskbits.bmp");
+        if (!problem.empty())
+            return problem;
+        problem = expectMissing("zero dimension tga", "/game/assets/gfx/zerodim.tga");
+        if (!problem.empty())
+            return problem;
+        int zeroTgaLines = CountLogLinesContaining(
+            "asset 'gfx/zerodim.tga' could not be converted to PNG: TGA dimensions are zero");
+        if (zeroTgaLines != 1)
+            return "zero dimension tga did not log its explicit error";
+        int badTgaEmptyError = CountLogLinesContaining("could not be converted to PNG: - answered 404");
+        if (badTgaEmptyError != 0)
+            return "a conversion error logged an empty message";
+        int tinyHugeLines = CountLogLinesContaining("asset 'gfx/tinyhuge.tga' could not be converted to PNG");
+        if (tinyHugeLines != 1)
+            return "tiny huge tga logged " + std::to_string(tinyHugeLines) +
+                   " line(s), expected one";
+
+        // Conversion with an unresolved active user directory answers 503, then recovers.
+        {
+            const std::string savedActive = g_testHostActiveSaveDirectory;
+            g_testHostActiveSaveDirectory.clear();
+            HttpTestResponse unresolved;
+            problem = fetch("unresolved user dir", "GET", "/game/assets/gfx/unresolved.dds",
+                            503, unresolved);
+            g_testHostActiveSaveDirectory = savedActive;
+            if (!problem.empty())
+                return problem;
+            if (unresolved.body.find("\"status\":503") == std::string::npos)
+                return "unresolved user dir body is not 503 JSON: " + unresolved.body;
+            problem = expectHeader(unresolved, "unresolved user dir",
+                                   "X-Content-Type-Options", "nosniff");
+            if (!problem.empty())
+                return problem;
+            problem = expectSolidConverted("unresolved recovery",
+                                           "/game/assets/gfx/unresolved.dds", 0, 255, 0, 255,
+                                           nullptr);
+            if (!problem.empty())
+                return problem;
+        }
 
 
         // Path safety and confinement: traversal, encoded separators, drives, reserved names
@@ -2649,6 +3127,12 @@ namespace
                     255, 0, 0, 255,     // blue
                     0, 255, 255, 128,   // yellow, alpha 128
                 };
+                std::vector<unsigned char> rgbaPixels = {
+                    255, 0, 0, 255,     // red
+                    0, 255, 0, 255,     // green
+                    0, 0, 255, 255,     // blue
+                    255, 255, 0, 128,   // yellow, alpha 128
+                };
                 std::vector<unsigned char> a8Dds = BuildDdsFile(2, 2, 0, a8Pixels, 32,
                     0x00FF0000u, 0x0000FF00u, 0x000000FFu, 0xFF000000u);
                 std::vector<unsigned char> dxt1Dds = BuildDxt1File();
@@ -2657,11 +3141,77 @@ namespace
                     BuildDdsFile(4, 4, 0x35545844u, BuildDxt5Block());
                 std::vector<unsigned char> dx10Dds =
                     BuildDdsFile(4, 4, 0x30315844u, BuildDxt5Block(), 0, 0, 0, 0, 0, true, 77);
+                std::vector<unsigned char> dx10Bc1 =
+                    BuildDdsFile(4, 4, 0x30315844u, BuildDxt1Block(), 0, 0, 0, 0, 0, true, 71);
+                std::vector<unsigned char> dx10Bc2 =
+                    BuildDdsFile(4, 4, 0x30315844u, BuildDxt3Block(), 0, 0, 0, 0, 0, true, 74);
+                std::vector<unsigned char> dx10Rgba8 =
+                    BuildDdsFile(2, 2, 0x30315844u, rgbaPixels, 0, 0, 0, 0, 0, true, 28);
+                std::vector<unsigned char> bgraPixels = {
+                    0, 0, 255, 255,     0, 255, 0, 255,
+                    255, 0, 0, 255,     0, 255, 255, 128,
+                };
+                std::vector<unsigned char> dx10Bgra8 =
+                    BuildDdsFile(2, 2, 0x30315844u, bgraPixels, 0, 0, 0, 0, 0, true, 87);
+                std::vector<unsigned char> dx10Bgrx8 =
+                    BuildDdsFile(2, 2, 0x30315844u, bgraPixels, 0, 0, 0, 0, 0, true, 88);
+                std::vector<unsigned char> dx10Rgb565;
+                PushLe16(dx10Rgb565, 0xF800u);
+                PushLe16(dx10Rgb565, 0x07E0u);
+                PushLe16(dx10Rgb565, 0x001Fu);
+                PushLe16(dx10Rgb565, 0xFFFFu);
+                std::vector<unsigned char> dx10Rgb565Dds =
+                    BuildDdsFile(2, 2, 0x30315844u, dx10Rgb565, 0, 0, 0, 0, 0, true, 85);
+                std::vector<unsigned char> dx10Rgb5A1;
+                PushLe16(dx10Rgb5A1, 0xFC00u);
+                PushLe16(dx10Rgb5A1, 0x83E0u);
+                PushLe16(dx10Rgb5A1, 0x801Fu);
+                PushLe16(dx10Rgb5A1, 0x7FFFu);
+                std::vector<unsigned char> dx10Rgb5A1Dds =
+                    BuildDdsFile(2, 2, 0x30315844u, dx10Rgb5A1, 0, 0, 0, 0, 0, true, 86);
+                std::vector<unsigned char> masked24 = {
+                    0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255,
+                };
+                std::vector<unsigned char> masked24Dds = BuildDdsFile(2, 2, 0, masked24, 24,
+                    0x00FF0000u, 0x0000FF00u, 0x000000FFu, 0);
+                std::vector<unsigned char> masked16;
+                PushLe16(masked16, 0xF800u);
+                PushLe16(masked16, 0x07E0u);
+                PushLe16(masked16, 0x001Fu);
+                PushLe16(masked16, 0xFFFFu);
+                std::vector<unsigned char> masked16Dds = BuildDdsFile(2, 2, 0, masked16, 16,
+                    0xF800u, 0x07E0u, 0x001Fu, 0);
+                std::vector<unsigned char> masked8 = {0xE0, 0x1C, 0x03, 0xFF};
+                std::vector<unsigned char> masked8Dds = BuildDdsFile(2, 2, 0, masked8, 8,
+                    0xE0u, 0x1Cu, 0x03u, 0);
+                std::vector<unsigned char> dxt1Transparent;
+                PushLe16(dxt1Transparent, 0x001Fu);
+                PushLe16(dxt1Transparent, 0xF800u);
+                PushLe32(dxt1Transparent, 0xE4E4E4E4u);
+                std::vector<unsigned char> dxt1TransparentDds =
+                    BuildDdsFile(4, 4, 0x31545844u, dxt1Transparent);
+                std::vector<unsigned char> dxt1OddDds =
+                    BuildDdsFile(2, 3, 0x31545844u, BuildDxt1Block());
                 std::vector<unsigned char> tga24 = BuildTga24File();
                 std::vector<unsigned char> tga32 = BuildTga32File();
                 std::vector<unsigned char> tgaRle = BuildTgaRleFile();
+                std::vector<unsigned char> tgaRight = BuildTgaRightFile();
+                std::vector<unsigned char> tga32Rle = BuildTga32RleFile();
                 std::vector<unsigned char> bmp24 = BuildBmp24File();
                 std::vector<unsigned char> bmp32 = BuildBmp32File();
+                std::vector<unsigned char> bmp8 = BuildBmp8File();
+                std::vector<unsigned char> bmp16 = BuildBmp16File();
+                std::vector<unsigned char> bmp16Bf = BuildBmp16BitFieldsFile();
+                std::vector<unsigned char> bmp24TopDown = BuildBmp24TopDownFile();
+                std::vector<unsigned char> tinyHugeDds =
+                    BuildDdsFile(8000, 8000, 0x31545844u, {});
+                std::vector<unsigned char> hugeOutlineTga = BuildTgaHeaderOnly(8000, 8000, 2);
+                std::vector<unsigned char> hugeOutlineRle = BuildTgaHeaderOnly(8000, 8000, 10);
+                std::vector<unsigned char> zeroTga = BuildTgaHeaderOnly(0, 0, 2);
+                std::vector<unsigned char> badHugeBmp = BuildBadHugeDibBmp();
+                std::vector<unsigned char> badMaskBmp = BuildBadMaskBmp();
+                std::vector<unsigned char> badMaskBitsBmp = BuildBadMaskBitsBmp();
+                std::vector<unsigned char> unresolvedGreen = BuildSolidDds(0, 255, 0, 255);
                 std::vector<unsigned char> hugePixels = BuildDdsFile(8192, 8192, 0x31545844u, {});
                 std::vector<unsigned char> hugeSide = BuildDdsFile(8193, 1, 0x31545844u, {});
                 std::vector<unsigned char> cacheRed = BuildSolidDds(255, 0, 0, 255);
@@ -2671,12 +3221,38 @@ namespace
                     !writeGameBinary(L"gfx\\dxt1.dds", dxt1Dds) ||
                     !writeGameBinary(L"gfx\\dxt3.dds", dxt3Dds) ||
                     !writeGameBinary(L"gfx\\dxt5.dds", dxt5Dds) ||
+                    !writeGameBinary(L"gfx\\dx10bc1.dds", dx10Bc1) ||
+                    !writeGameBinary(L"gfx\\dx10bc2.dds", dx10Bc2) ||
                     !writeGameBinary(L"gfx\\dx10bc3.dds", dx10Dds) ||
+                    !writeGameBinary(L"gfx\\dx10rgba8.dds", dx10Rgba8) ||
+                    !writeGameBinary(L"gfx\\dx10bgra8.dds", dx10Bgra8) ||
+                    !writeGameBinary(L"gfx\\dx10bgrx8.dds", dx10Bgrx8) ||
+                    !writeGameBinary(L"gfx\\dx10r5g6b5.dds", dx10Rgb565Dds) ||
+                    !writeGameBinary(L"gfx\\dx10b5g5r5a1.dds", dx10Rgb5A1Dds) ||
+                    !writeGameBinary(L"gfx\\masked24.dds", masked24Dds) ||
+                    !writeGameBinary(L"gfx\\masked16.dds", masked16Dds) ||
+                    !writeGameBinary(L"gfx\\masked8.dds", masked8Dds) ||
+                    !writeGameBinary(L"gfx\\dxt1alpha.dds", dxt1TransparentDds) ||
+                    !writeGameBinary(L"gfx\\dxt1odd.dds", dxt1OddDds) ||
                     !writeGameBinary(L"gfx\\tga24.tga", tga24) ||
                     !writeGameBinary(L"gfx\\tga32.tga", tga32) ||
                     !writeGameBinary(L"gfx\\tgarle.tga", tgaRle) ||
+                    !writeGameBinary(L"gfx\\tgaright.tga", tgaRight) ||
+                    !writeGameBinary(L"gfx\\tga32rle.tga", tga32Rle) ||
                     !writeGameBinary(L"gfx\\bmp24.bmp", bmp24) ||
                     !writeGameBinary(L"gfx\\bmp32.bmp", bmp32) ||
+                    !writeGameBinary(L"gfx\\bmp8.bmp", bmp8) ||
+                    !writeGameBinary(L"gfx\\bmp16.bmp", bmp16) ||
+                    !writeGameBinary(L"gfx\\bmp16bf.bmp", bmp16Bf) ||
+                    !writeGameBinary(L"gfx\\bmp24td.bmp", bmp24TopDown) ||
+                    !writeGameBinary(L"gfx\\tinyhuge.dds", tinyHugeDds) ||
+                    !writeGameBinary(L"gfx\\tinyhuge.tga", hugeOutlineTga) ||
+                    !writeGameBinary(L"gfx\\tinyhugerle.tga", hugeOutlineRle) ||
+                    !writeGameBinary(L"gfx\\zerodim.tga", zeroTga) ||
+                    !writeGameBinary(L"gfx\\badhuge.bmp", badHugeBmp) ||
+                    !writeGameBinary(L"gfx\\badmask.bmp", badMaskBmp) ||
+                    !writeGameBinary(L"gfx\\badmaskbits.bmp", badMaskBitsBmp) ||
+                    !writeGameBinary(L"gfx\\unresolved.dds", unresolvedGreen) ||
                     !writeGameBinary(L"gfx\\hugepixels.dds", hugePixels) ||
                     !writeGameBinary(L"gfx\\hugeside.dds", hugeSide) ||
                     !writeGameBinary(L"gfx\\cache.dds", cacheRed) ||
