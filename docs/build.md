@@ -78,7 +78,7 @@ An option resolves as **explicit flag > environment variable > saved user config
 - The Windows SDK installed with Visual Studio, including the C++/WinRT headers (`cppwinrt\winrt\windows.graphics.capture.h`), for `CK2UI.dll`.
 - `git` on `PATH` for the publication gate. No Node.js.
 
-`CK2UI.dll` pins the native WebView2 SDK to NuGet `Microsoft.Web.WebView2` `1.0.4402.50`. CMake downloads the package once from nuget.org, verifies its SHA-256 and extracts it under `build\third_party\webview2\`; later configures reuse that cache offline. The WebView2 Runtime itself is not needed to build, load or test the plugin.
+`CK2UI.dll` pins the native WebView2 SDK to NuGet `Microsoft.Web.WebView2` `1.0.4402.50`. The first configure downloads the package from nuget.org (network access needed, or place the SHA-256-verified `.nupkg` in the cache), verifies its SHA-256 and extracts it under `build\third_party\webview2\`; later configures reuse that cache offline. The WebView2 Runtime itself is not needed to build, load or test the plugin. The SDK licence notice is reproduced in `NOTICE`.
 
 A missing prerequisite fails naming what to install and the override option (`--cmake`, `--vs-root`, `--dotnet`). Save overrides once with `ck2se configure --set dotnet=... --set cmake=...`.
 

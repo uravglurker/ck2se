@@ -76,7 +76,9 @@ The release archive holds exactly the layout in
 `ck2al-3-3-3-0.bin`, `plugins/CK2NET.dll`, `plugins/CK2UI.dll`, `plugins/managed/` (`Ck2Net.Api.dll`,
 `CK2NET.Host.dll`, `.deps.json`, `.runtimeconfig.json`), `include/`
 (`ck2se_plugin_api.h`, `ck2se_hook.h`), `README.md`, `LICENSE`, `NOTICE` - 14 files -
-under one `ck2se-<version>/` prefix, plus `SHA256SUMS`. There is no `runtime/`
+under one `ck2se-<version>/` prefix, plus `SHA256SUMS`. `NOTICE` carries the
+third-party notices, including the Microsoft WebView2 SDK licence for the
+`WebView2LoaderStatic.lib` statically linked into `CK2UI.dll`. There is no `runtime/`
 or `mods/` folder: Hearthlight (`samples/Hearthlight`) and `wasd_pan`
 (`examples/wasd_pan`) are developer material and are never staged. The archive
 never holds game files, decompiled content, private data or build intermediates.

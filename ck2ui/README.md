@@ -38,7 +38,8 @@ the WebView2 Runtime is needed only when the browser UI actually starts.
   CMake discovers the highest version holding `winrt\windows.graphics.capture.h`.
   Override with `-DCK2UI_WINRT_INCLUDE_DIR=<sdk>\Include\<ver>\cppwinrt`.
 - Linking `WebView2LoaderStatic.lib` statically has no runtime dependency: the DLL
-  loads without the WebView2 Runtime installed.
+  loads without the WebView2 Runtime installed. The package's licence notice is
+  reproduced in the repository root `NOTICE`.
 
 ## Plugin load and runtime startup
 

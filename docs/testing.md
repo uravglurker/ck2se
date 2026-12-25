@@ -93,7 +93,7 @@ ck2se release              # build + Tier A + zip/checksums + artifact checks
 
 | Tier | Needs | Command | In CI |
 | --- | --- | --- | --- |
-| A | Windows x64, Visual Studio 2022 (MSVC v143, C++20), CMake 3.21+, .NET 10 SDK, git. No game. | `ck2se test` (stays game-free even with saved `game.exe` or `CK2_GAME_EXE`) | yes |
+| A | Windows x64, Visual Studio 2022 (MSVC v143, C++20), Windows SDK with C++/WinRT headers, CMake 3.21+, .NET 10 SDK, git; first configure fetches the pinned WebView2 SDK from nuget.org (cached under `build\third_party\webview2\` for offline builds). No game. | `ck2se test` (stays game-free even with saved `game.exe` or `CK2_GAME_EXE`) | yes |
 | B | a CK2 3.3.3 `CK2game.exe`, read-only; never launched | `ck2se test --game <path to CK2game.exe>`, or `ck2se test --game` (uses `CK2_GAME_EXE` or saved `game.exe`) | no |
 | C | a running game launched through `CK2SE.exe` (HTTP API on `127.0.0.1:1066`) | live diagnostic verbs below | never |
 

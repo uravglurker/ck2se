@@ -21,6 +21,7 @@ internal static class Program
         VerbCommandTests.Register(runner);
         PluginRuleTests.Register(runner);
         PluginCommandTests.Register(runner);
+        NoticeTests.Register(runner);
         return runner.Run();
     }
 }

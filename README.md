@@ -51,12 +51,16 @@ Requirements:
 
 - Windows x64.
 - [Visual Studio 2022 Community](https://visualstudio.microsoft.com/vs/community/)
-  with the C++ toolset (MSVC v143, C++20) and the "C++ CMake tools for Windows"
-  component.
+  with the C++ toolset (MSVC v143, C++20), the "C++ CMake tools for Windows"
+  component and the Windows SDK with the C++/WinRT headers (for `CK2UI.dll`).
 - [CMake](https://cmake.org/download/) 3.21 or newer (the Visual Studio component
   installs it too).
 - [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0).
 - [Git](https://git-scm.com/download/win) on `PATH`.
+- Network access to nuget.org on the first configure/build: CMake downloads the
+  pinned WebView2 SDK (`Microsoft.Web.WebView2` 1.0.4402.50) once and caches it
+  under `build\third_party\webview2\`; later builds reuse it offline. The WebView2
+  Runtime is not needed to build or test.
 
 Full requirements and options are in [docs/build.md](docs/build.md).
 

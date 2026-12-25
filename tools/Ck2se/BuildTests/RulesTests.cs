@@ -314,6 +314,83 @@ internal static class LayoutRuleTests
     }
 }
 
+internal static class NoticeTests
+{
+    private static string RepoRoot()
+    {
+        DirectoryInfo? dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null)
+        {
+            if (File.Exists(Path.Combine(dir.FullName, "ck2se.cmd")) &&
+                Directory.Exists(Path.Combine(dir.FullName, "ck2se", "include")))
+            {
+                return dir.FullName;
+            }
+
+            dir = dir.Parent;
+        }
+
+        throw new Exception("cannot locate the CK2SE repository root from the test binary location");
+    }
+
+    private static string NormalizeSpace(string text)
+    {
+        var builder = new StringBuilder(text.Length);
+        bool pending = false;
+        foreach (char c in text)
+        {
+            if (char.IsWhiteSpace(c))
+            {
+                pending = builder.Length > 0;
+                continue;
+            }
+
+            if (pending)
+            {
+                builder.Append(' ');
+                pending = false;
+            }
+
+            builder.Append(c);
+        }
+
+        return builder.ToString();
+    }
+
+    public static void Register(TestRunner runner)
+    {
+        runner.Add("notice: third-party notices cover nlohmann/json and the WebView2 SDK", () =>
+        {
+            string repo = RepoRoot();
+            string notice = NormalizeSpace(File.ReadAllText(Path.Combine(repo, "NOTICE")));
+            Check.Contains(notice, "nlohmann/json (MIT License), Copyright (c) 2013-2022 Niels Lohmann.");
+            Check.Contains(notice, "Microsoft WebView2 SDK (Microsoft.Web.WebView2");
+            Check.Contains(notice, "Copyright (C) Microsoft Corporation. All rights reserved.");
+            Check.Contains(
+                notice,
+                "Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following disclaimer in the documentation and/or other materials provided with the distribution.");
+            Check.Contains(notice, "THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS");
+
+            string cmake = File.ReadAllText(Path.Combine(repo, "ck2ui", "CMakeLists.txt"));
+            const string marker = "set(CK2UI_WEBVIEW2_VERSION \"";
+            int start = cmake.IndexOf(marker, StringComparison.Ordinal);
+            Check.True(start >= 0, "CK2UI_WEBVIEW2_VERSION not found in ck2ui/CMakeLists.txt");
+            start += marker.Length;
+            int end = cmake.IndexOf('"', start);
+            Check.True(end > start, "CK2UI_WEBVIEW2_VERSION value not terminated");
+            string version = cmake.Substring(start, end - start);
+            Check.Contains(notice, $"Microsoft.Web.WebView2 {version}");
+
+            string packageLicense = Path.Combine(repo, "build", "third_party", "webview2", version, "LICENSE.txt");
+            if (File.Exists(packageLicense))
+            {
+                string license = NormalizeSpace(File.ReadAllText(packageLicense));
+                Check.Contains(notice, license, "NOTICE must reproduce the WebView2 SDK LICENSE.txt");
+            }
+        });
+    }
+}
+
 internal static class PackagingRuleTests
 {
     public static void Register(TestRunner runner)
