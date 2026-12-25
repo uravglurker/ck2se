@@ -622,6 +622,48 @@ public sealed partial class BuildContext
                 }
             }
 
+            string deployedUi = Path.Combine(modsRoot, "modid", "ui");
+            if (Directory.Exists(deployedUi))
+            {
+                throw new BuildException(
+                    $"template mod deploy check created a 'ui' folder in '{modsRoot}\\modid' for a project with no ui files.");
+            }
+
+            // Web UI assets: a project ui\ folder deploys under <ModsRoot>\<ModId>\ui\
+            // preserving subfolders, and a redeploy replaces the earlier ui tree.
+            string sourceUi = Path.Combine(destination, "ui");
+            Directory.CreateDirectory(Path.Combine(sourceUi, "hud"));
+            File.WriteAllText(Path.Combine(sourceUi, "index.html"), "<!DOCTYPE html>\n", new UTF8Encoding(false));
+            File.WriteAllText(Path.Combine(sourceUi, "hud", "topbar.html"), "<p>topbar</p>\n", new UTF8Encoding(false));
+            Directory.CreateDirectory(deployedUi);
+            File.WriteAllText(Path.Combine(deployedUi, "stale.txt"), "stale\n", new UTF8Encoding(false));
+
+            InvokeTool(
+                "template mod ui deploy check",
+                "cmd.exe",
+                new[] { "/d", "/c", "call", modCmd, "deploy", $"--config={configPath}" },
+                workingDirectory: destination);
+
+            foreach (string relative in new[]
+            {
+                "modid\\ui\\index.html",
+                "modid\\ui\\hud\\topbar.html",
+            })
+            {
+                string path = Path.Combine(modsRoot, relative);
+                if (!File.Exists(path))
+                {
+                    throw new BuildException(
+                        $"template mod ui deploy check did not copy the ui asset into the redirected ModsRoot '{modsRoot}' (missing '{relative}').");
+                }
+            }
+
+            if (File.Exists(Path.Combine(deployedUi, "stale.txt")))
+            {
+                throw new BuildException(
+                    $"template mod ui deploy check left a stale ui file in '{deployedUi}'; deploy must replace the mod folder.");
+            }
+
             // A stale config apiDir/modsRoot must lose to CK2SE_DIR/CK2SE_MODS_ROOT; deploy
             // prints and writes the same CK2SE_MODS_ROOT target MSBuild resolves.
             ModBuildConfigRules.Save(staleConfigPath, new ModBuildConfig
@@ -653,6 +695,8 @@ public sealed partial class BuildContext
                 "modid\\ck2se\\net\\Foo.dll",
                 "modid\\ck2se\\net\\Foo.deps.json",
                 "modid\\ck2se\\net\\mod.json",
+                "modid\\ui\\index.html",
+                "modid\\ui\\hud\\topbar.html",
             })
             {
                 string path = Path.Combine(envModsRoot, relative);

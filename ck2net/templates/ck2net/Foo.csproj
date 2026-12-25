@@ -66,7 +66,8 @@
 
     <!-- Opt-in deploy: dotnet build -p:DeployMod=true (or mod.cmd deploy) puts the mod
          where CK2NET scans: <ModsRoot>\<ModId>\ck2se\net\, plus the folder's descriptor,
-         localisation and the launcher .mod beside it. A plain build only compiles. -->
+         localisation, web UI assets (ui\ when the project has any) and the launcher
+         .mod beside it. A plain build only compiles. -->
     <Target Name="DeployMod" AfterTargets="Build" Condition="'$(DeployMod)' == 'true'">
         <ItemGroup>
             <ModFile Include="$(TargetPath)" />
@@ -74,10 +75,13 @@
                      Condition="Exists('$(TargetDir)$(AssemblyName).deps.json')" />
             <ModFile Include="$(MSBuildThisFileDirectory)mod.json" />
             <ModLocalisation Include="$(MSBuildThisFileDirectory)localisation\*.csv" />
+            <ModUi Include="$(MSBuildThisFileDirectory)ui\**\*"
+                   Condition="Exists('$(MSBuildThisFileDirectory)ui')" />
         </ItemGroup>
         <RemoveDir Directories="$(ModsRoot)\$(ModId)" />
         <MakeDir Directories="$(ModsRoot)\$(ModId)\ck2se\net" />
         <MakeDir Directories="$(ModsRoot)\$(ModId)\localisation" />
+        <MakeDir Directories="$(ModsRoot)\$(ModId)\ui" Condition="'@(ModUi)' != ''" />
         <Copy SourceFiles="@(ModFile)" DestinationFolder="$(ModsRoot)\$(ModId)\ck2se\net" />
         <Copy SourceFiles="$(MSBuildThisFileDirectory)descriptor.mod"
               DestinationFolder="$(ModsRoot)\$(ModId)" />
@@ -85,6 +89,9 @@
               DestinationFiles="$(ModsRoot)\$(ModId).mod" />
         <Copy SourceFiles="@(ModLocalisation)"
               DestinationFolder="$(ModsRoot)\$(ModId)\localisation" />
+        <Copy SourceFiles="@(ModUi)"
+              DestinationFolder="$(ModsRoot)\$(ModId)\ui\%(RecursiveDir)"
+              Condition="'@(ModUi)' != ''" />
     </Target>
 
     <Target Name="DeployModHint" AfterTargets="Build" Condition="'$(DeployMod)' != 'true'">

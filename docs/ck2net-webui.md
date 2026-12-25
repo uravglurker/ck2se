@@ -174,6 +174,11 @@ Build and deploy notes:
   (or a subfolder such as `<mod>\ui\panel\index.html` and `Source = "panel/index.html"`). Use
   relative asset URLs (`./assets/app.js`) or absolute `/ui/<mod>/assets/app.js` URLs; both resolve
   from the page's served location.
+- With the CK2NET mod template, put the static app under the project's `ui\` folder: `mod.cmd
+  deploy` (and `ck2se new-mod --deploy`) copies it to `<ModsRoot>\<id>\ui\` preserving
+  subdirectories, and a project with no `ui\` files deploys no `ui` folder. Pick a short mod id
+  (`ck2se new-mod <folder> --id <id>`) when the project folder name is long, because the id is
+  part of every `/ui/<id>/...` URL and script-key prefix.
 - `Source` and `Navigate` accept only paths under the owning mod's `/ui/<mod>/` tree. Serving the
   page from a mod-owned HTTP endpoint instead of the static `/ui/<mod>/` route is not part of this
   contract; the accepted rule is recorded in Section 10 (item 23).
