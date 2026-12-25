@@ -136,6 +136,19 @@ namespace Ck2Net.Api
             return true;
         }
 
+        internal static string LocalSource(UiApi owner, string source)
+        {
+            if (string.IsNullOrEmpty(source) || !source.Contains("://", StringComparison.Ordinal))
+                return source;
+            string origin = owner.Origin;
+            string prefix = origin.Length == 0
+                ? string.Empty
+                : origin + "/ui/" + owner.ModId + "/";
+            if (prefix.Length == 0 || !source.StartsWith(prefix, StringComparison.Ordinal))
+                return source;
+            return source.Substring(prefix.Length);
+        }
+
         private static bool IsSafeRelativePath(string path)
         {
             if (path.Length == 0)

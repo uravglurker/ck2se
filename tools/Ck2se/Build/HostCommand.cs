@@ -22,6 +22,7 @@ public sealed partial class BuildContext
             new HostFixture("roundtrip", PathOf("ck2net", "Host", "test-mods", "RoundTrip", "RoundTrip.csproj"), "RoundTrip", Array.Empty<string>(), false),
             new HostFixture("http", PathOf("ck2net", "Host", "test-mods", "Http", "Http.csproj"), "Http", Array.Empty<string>(), false),
             new HostFixture("httpdup", PathOf("ck2net", "Host", "test-mods", "HttpDup", "HttpDup.csproj"), "HttpDup", Array.Empty<string>(), false),
+            new HostFixture("ui", PathOf("ck2net", "Host", "test-mods", "Ui", "Ui.csproj"), "Ui", Array.Empty<string>(), false),
             new HostFixture("hearthlight", PathOf("samples", "Hearthlight", "Hearthlight.csproj"), "Hearthlight", Array.Empty<string>(), false),
         };
     }
@@ -263,12 +264,16 @@ public sealed partial class BuildContext
         }
 
         InvokeTool(
-            $"native build: cmake --build --preset {Preset} --target ck2net_standin --target test-host",
+            $"native build: cmake --build --preset {Preset} --target ck2net_standin --target ck2ui_standin --target test-host",
             Toolchain.CMakeExe,
-            new[] { "--build", "--preset", Preset, "--target", "ck2net_standin", "--target", "test-host" });
+            new[] { "--build", "--preset", Preset, "--target", "ck2net_standin", "--target", "ck2ui_standin", "--target", "test-host" });
         if (!DryRun && !File.Exists(Path.Combine(managedDir, "ck2net_standin.dll")))
         {
             throw new BuildException($"native stand-in build failed: ck2net_standin.dll is missing from '{managedDir}'.");
+        }
+        if (!DryRun && !File.Exists(Path.Combine(managedDir, "ck2ui_standin.dll")))
+        {
+            throw new BuildException($"native UI stand-in build failed: ck2ui_standin.dll is missing from '{managedDir}'.");
         }
 
         HostFixture[] fixtures = HostFixtures();
@@ -346,6 +351,49 @@ public sealed partial class BuildContext
         InvokeTool("test-host " + string.Join(" ", args), harness, args, workingDirectory);
     }
 
+    private int RunUiFixtures(string harness, string fixturesDir, string managedDir)
+    {
+        string pluginPath = Path.Combine(managedDir, "CK2UI.dll");
+        string uiStandin = Path.Combine(managedDir, "ck2ui_standin.dll");
+        string standin = Path.Combine(managedDir, "ck2net_standin.dll");
+        string? savedVersion = Environment.GetEnvironmentVariable("CK2UI_STANDIN_VERSION");
+        int runs = 0;
+        try
+        {
+            if (File.Exists(pluginPath))
+            {
+                File.Delete(pluginPath);
+            }
+
+            RunHostFixture(harness, fixturesDir, new[] { "--ui-missing", "mods\\ui" });
+            runs += 1;
+
+            File.Copy(standin, pluginPath, true);
+            RunHostFixture(harness, fixturesDir, new[] { "--ui-bad-export", "mods\\ui" });
+            runs += 1;
+
+            File.Copy(uiStandin, pluginPath, true);
+            Environment.SetEnvironmentVariable("CK2UI_STANDIN_VERSION", "2");
+            RunHostFixture(harness, fixturesDir, new[] { "--ui-bad-version", "mods\\ui" });
+            runs += 1;
+            Environment.SetEnvironmentVariable("CK2UI_STANDIN_VERSION", null);
+
+            RunHostFixture(harness, fixturesDir, new[] { "--ui", "mods\\ui" });
+            runs += 1;
+            RunHostFixture(harness, fixturesDir, new[] { "--ui-available", "mods\\ui" });
+            runs += 1;
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("CK2UI_STANDIN_VERSION", savedVersion);
+            if (File.Exists(pluginPath))
+            {
+                File.Delete(pluginPath);
+            }
+        }
+        return runs;
+    }
+
     private void RunHostFixtures(string buildDir, string fixturesDir, string managedDir)
     {
         AssertManagedPayload(managedDir);
@@ -415,6 +463,9 @@ public sealed partial class BuildContext
                     Environment.SetEnvironmentVariable("CK2NET_HTTP_PORT", savedHttpPort);
                 }
             }
+
+            WriteLine("[ck2net] run: UI bridge (missing, bad export, bad version, starting, available)");
+            fixtureRuns += RunUiFixtures(harness, fixturesDir, managedDir);
 
             WriteLine($"[ck2net] test-host fixtures: {fixtureRuns} run(s) passed");
         }

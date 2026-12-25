@@ -234,6 +234,11 @@ typedef struct Ck2UiApi {
     uint8_t (CK2UI_CALL* ViewOpenDevTools)(Ck2UiView* view);
     uint8_t (CK2UI_CALL* AllowRemoteOrigin)(const char* modId, const char* origin);
     uint8_t (CK2UI_CALL* SetAudio)(const char* modId, uint8_t muted, double volume);
+    // Host listener origin, "http://127.0.0.1:<port>", borrowed for the call. The
+    // plugin builds view URLs under origin + "/ui/<mod>/" and uses the origin for
+    // bridge injection and navigation checks; returns 1 on acceptance, 0 for a
+    // malformed or non-loopback origin.
+    uint8_t (CK2UI_CALL* SetOrigin)(const char* origin);
 } Ck2UiApi;
 
 // Exported by CK2UI.dll. Ck2ui_GetApi returns the process-wide table; the host checks
@@ -303,7 +308,7 @@ CK2UI_STATIC_ASSERT(offsetof(Ck2UiCallbacks, viewKeyboardChanged) == 72,
 CK2UI_STATIC_ASSERT(offsetof(Ck2UiCallbacks, viewGeometryChanged) == 80,
                     "Ck2UiCallbacks::viewGeometryChanged offset");
 
-CK2UI_STATIC_ASSERT(sizeof(Ck2UiApi) == 208, "Ck2UiApi layout is part of the ABI");
+CK2UI_STATIC_ASSERT(sizeof(Ck2UiApi) == 216, "Ck2UiApi layout is part of the ABI");
 CK2UI_STATIC_ASSERT(offsetof(Ck2UiApi, abiVersion) == 0,
                     "Ck2UiApi::abiVersion must be first");
 CK2UI_STATIC_ASSERT(offsetof(Ck2UiApi, structSize) == 4,
@@ -319,7 +324,9 @@ CK2UI_STATIC_ASSERT(offsetof(Ck2UiApi, ViewDestroy) == 72,
 CK2UI_STATIC_ASSERT(offsetof(Ck2UiApi, ViewSetAnchors) == 144,
                     "Ck2UiApi::ViewSetAnchors offset");
 CK2UI_STATIC_ASSERT(offsetof(Ck2UiApi, SetAudio) == 200,
-                    "Ck2UiApi::SetAudio is appended last in version 1");
+                    "Ck2UiApi::SetAudio offset");
+CK2UI_STATIC_ASSERT(offsetof(Ck2UiApi, SetOrigin) == 208,
+                    "Ck2UiApi::SetOrigin is appended last in version 1");
 
 CK2UI_STATIC_ASSERT(kCk2UiAvailability_Unavailable == 2,
                     "availability ordinals follow Ck2Net.Api.UiAvailability");

@@ -3,16 +3,41 @@
 // work arrives in later changes behind this same table.
 #include "ck2ui_abi.h"
 
+#include <cstring>
+#include <mutex>
+#include <string>
+
 namespace {
 
+std::mutex g_stateMutex;
 Ck2UiCallbacks g_callbacks{};
 bool g_callbacksRegistered = false;
+std::string g_origin;
+
+bool IsLoopbackOrigin(const char* origin) {
+    if (origin == nullptr) return false;
+    constexpr const char* kPrefix = "http://127.0.0.1:";
+    constexpr size_t kPrefixLength = 17;
+    if (std::strncmp(origin, kPrefix, kPrefixLength) != 0) return false;
+    const char* port = origin + kPrefixLength;
+    if (*port == '\0') return false;
+    uint32_t value = 0;
+    int digits = 0;
+    while (*port != '\0') {
+        if (*port < '0' || *port > '9' || digits >= 5) return false;
+        value = value * 10u + static_cast<uint32_t>(*port - '0');
+        ++digits;
+        ++port;
+    }
+    return digits > 0 && value >= 1 && value <= 65535;
+}
 
 uint8_t CK2UI_CALL ApiSetCallbacks(const Ck2UiCallbacks* callbacks) {
     if (callbacks == nullptr || callbacks->version != CK2UI_CALLBACKS_VERSION ||
         callbacks->structSize < sizeof(Ck2UiCallbacks)) {
         return 0;
     }
+    std::lock_guard<std::mutex> lock(g_stateMutex);
     g_callbacks = *callbacks;
     g_callbacksRegistered = true;
     return 1;
@@ -144,6 +169,13 @@ uint8_t CK2UI_CALL ApiSetAudio(const char* modId, uint8_t muted, double volume) 
     return 0;
 }
 
+uint8_t CK2UI_CALL ApiSetOrigin(const char* origin) {
+    if (!IsLoopbackOrigin(origin)) return 0;
+    std::lock_guard<std::mutex> lock(g_stateMutex);
+    g_origin = origin;
+    return 1;
+}
+
 const Ck2UiApi& BuildApi() {
     static const Ck2UiApi api = [] {
         Ck2UiApi table{};
@@ -174,6 +206,7 @@ const Ck2UiApi& BuildApi() {
         table.ViewOpenDevTools = &ApiViewOpenDevTools;
         table.AllowRemoteOrigin = &ApiAllowRemoteOrigin;
         table.SetAudio = &ApiSetAudio;
+        table.SetOrigin = &ApiSetOrigin;
         return table;
     }();
     return api;
@@ -186,4 +219,7 @@ CK2UI_API uint32_t CK2UI_CALL Ck2ui_AbiVersion(void) { return CK2UI_ABI_VERSION;
 CK2UI_API const Ck2UiApi* CK2UI_CALL Ck2ui_GetApi(void) { return &BuildApi(); }
 
 // Keep the callback copy referenced so a future availability change can use it.
-bool Ck2uiCallbacksRegistered() { return g_callbacksRegistered; }
+bool Ck2uiCallbacksRegistered() {
+    std::lock_guard<std::mutex> lock(g_stateMutex);
+    return g_callbacksRegistered;
+}

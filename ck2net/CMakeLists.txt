@@ -47,6 +47,7 @@ if(CK2SE_NETHOST_DIR)
     ${CK2SE_NETHOST_DIR}
     ${CK2NET_NATIVE_DIR}
     ${CK2NET_NATIVE_DIR}/gen
+    "${CMAKE_CURRENT_SOURCE_DIR}/../ck2ui/include"
   )
   set_target_properties(test-host PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CK2NET_HOST_OUT_DIR}")
   target_link_libraries(test-host PRIVATE
@@ -66,5 +67,15 @@ if(CK2SE_NETHOST_DIR)
   add_library(ck2net_standin SHARED Host/test-mods/Standin/standin.cpp)
   ck2se_target_defaults(ck2net_standin)
   set_target_properties(ck2net_standin PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${CK2NET_HOST_OUT_DIR}/managed")
+
+  # Test-only CK2UI ABI stand-in for the managed UI bridge fixtures; renamed to
+  # CK2UI.dll beside the test host assembly by `ck2se host --run`.
+  add_library(ck2ui_standin SHARED Host/test-mods/Ui/ck2ui_standin.cpp)
+  ck2se_target_defaults(ck2ui_standin)
+  target_compile_definitions(ck2ui_standin PRIVATE CK2UI_BUILDING)
+  target_include_directories(ck2ui_standin PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/../ck2ui/include")
+  set_target_properties(ck2ui_standin PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CK2NET_HOST_OUT_DIR}/managed")
 endif()

@@ -54,6 +54,7 @@ namespace Ck2Net.Host
                 GameThreadDispatcher.Attach();
                 ModLoader.Log(0, "ck2net: game-thread dispatch attached to the pump tick");
                 HttpServer.Start(Ck2NetRuntime.Registry.HttpApi.Routes);
+                UiHost.Attach(HttpServer.Origin);
                 return 0;
             }
             catch (Exception exception)

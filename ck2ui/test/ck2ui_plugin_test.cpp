@@ -152,7 +152,7 @@ int main(int argc, char** argv) {
     }
 
     static_assert(CK2UI_ABI_VERSION == 1, "this harness checks ABI version 1");
-    static_assert(sizeof(Ck2UiApi) == 208, "Ck2UiApi layout");
+    static_assert(sizeof(Ck2UiApi) == 216, "Ck2UiApi layout");
     static_assert(sizeof(Ck2UiCallbacks) == 88, "Ck2UiCallbacks layout");
     static_assert(sizeof(Ck2UiViewConfig) == 88, "Ck2UiViewConfig layout");
 
@@ -265,8 +265,25 @@ int main(int argc, char** argv) {
               api->ViewFocus != nullptr && api->ViewReleaseKeyboard != nullptr &&
               api->ViewSend != nullptr && api->ViewSetAudioEnabled != nullptr &&
               api->ViewOpenDevTools != nullptr && api->AllowRemoteOrigin != nullptr &&
-              api->SetAudio != nullptr,
+              api->SetAudio != nullptr && api->SetOrigin != nullptr,
           "every flat ABI entry is populated");
+    Check(api->SetOrigin("http://127.0.0.1:1066") == 1,
+          "SetOrigin accepts the loopback listener origin");
+    Check(api->SetOrigin("http://127.0.0.1:65535") == 1,
+          "SetOrigin accepts the highest port");
+    Check(api->SetOrigin("http://127.0.0.1:0") == 0,
+          "SetOrigin refuses port zero");
+    Check(api->SetOrigin("http://127.0.0.1:65536") == 0,
+          "SetOrigin refuses a port above 65535");
+    Check(api->SetOrigin("http://127.0.0.1") == 0,
+          "SetOrigin refuses an origin without a port");
+    Check(api->SetOrigin("http://127.0.0.1:1066/ui") == 0,
+          "SetOrigin refuses an origin with a path");
+    Check(api->SetOrigin("http://localhost:1066") == 0,
+          "SetOrigin refuses a non-IP loopback name");
+    Check(api->SetOrigin("https://127.0.0.1:1066") == 0,
+          "SetOrigin refuses a non-http scheme");
+    Check(api->SetOrigin(nullptr) == 0, "SetOrigin refuses null");
 
     Check(api->Availability() == kCk2UiAvailability_Unavailable,
           "stub backend reports Unavailable");

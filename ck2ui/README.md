@@ -54,7 +54,10 @@ are borrowed only for the call or callback that receives them. Enum constants ma
 the managed ordinals in `ck2net/Api` and the internal M2 backend seam.
 
 Exports: `Ck2ui_AbiVersion()` returns 1; `Ck2ui_GetApi()` returns the process-wide
-`const Ck2UiApi*` table (check `abiVersion` and `structSize` before using members).
+`const Ck2UiApi*` table. `Ck2UiApi` is 216 bytes in ABI 1: `SetOrigin` is appended
+last at offset 208, so a host checks `abiVersion` and `structSize` before using it.
+The table is append-only within an ABI version; appended members grow `structSize`,
+and a shorter table is refused by the host.
 
 Host context and notifications:
 
@@ -69,6 +72,7 @@ Host context and notifications:
 | `ViewFocus`, `ViewReleaseKeyboard` | Active view and keyboard capture requests. |
 | `ViewSend` | Bridge message (`type`, JSON payload). |
 | `ViewSetAudioEnabled`, `SetAudio`, `AllowRemoteOrigin`, `ViewOpenDevTools` | Per-view and per-mod audio, remote origins and developer tools. |
+| `SetOrigin` | Host listener origin (`http://127.0.0.1:<port>`), borrowed for the call; views navigate under `origin + "/ui/<mod>/"` and bridge checks use it. |
 
 Callbacks run on the game thread. Geometry notifications carry `source` with
 `Player`/`Explicit` distinct from `Bounceoff`/`Clamp` so the managed model only
@@ -77,14 +81,18 @@ document generation; zero means the notification is not tied to a document.
 
 The stub backend in this change reports `Availability = Unavailable`, an empty
 `ClientArea`, `Phase = Unknown`, devtools disabled and a non-empty `LastError`.
-`SetCallbacks` accepts a valid current callback struct; every view or mod command
-returns `0` (refusal, no state change), `ViewCreate` clears its out handle, and
-`ViewDestroy` is a no-op. No callbacks fire. Browser, capture, compositing and input
-work later fills this same table without changing its layout.
+`SetCallbacks` accepts a valid current callback struct; `SetOrigin` accepts an exact
+loopback `http://127.0.0.1:<port>` origin and refuses malformed or non-loopback
+values; every view or mod command returns `0` (refusal, no state change),
+`ViewCreate` clears its out handle, and `ViewDestroy` is a no-op. No callbacks fire.
+Callback and origin state is mutex-protected because the table accepts calls from
+any thread. Browser, capture, compositing and input work fills the same append-only
+table; adding a member appends after `SetOrigin` and grows `structSize`.
 
 ## Test
 
 `ck2se build` builds `CK2UI.dll` and copies it to `build/bin/<Config>/tests/abi/CK2UI.dll`
 for the plugin ABI harness. `ck2se test` runs `ck2ui_plugin_test` (loads the DLL,
-checks `Ck2sePlugin_Version` is data, exercises load refusals/readiness and the ABI
-stub table) and the shared plugin ABI check.
+checks `Ck2sePlugin_Version` is data, exercises load refusals/readiness, the ABI
+stub table including `SetOrigin` validation, and the 216-byte table layout) and the
+shared plugin ABI check.

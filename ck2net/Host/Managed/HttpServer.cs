@@ -27,6 +27,19 @@ namespace Ck2Net.Host
         private static Thread? _thread;
         private static ManualResetEventSlim? _stopSignal;
         private static bool _started;
+        private static string _origin = string.Empty;
+
+        internal static string Origin
+        {
+            get
+            {
+                string origin = Volatile.Read(ref _origin);
+                if (origin.Length != 0)
+                    return origin;
+                return "http://127.0.0.1:" +
+                    ResolvePort().ToString(CultureInfo.InvariantCulture);
+            }
+        }
 
         internal static void Start(HttpRouteRegistry routes)
         {
@@ -38,6 +51,8 @@ namespace Ck2Net.Host
             }
 
             int port = ResolvePort();
+            Volatile.Write(ref _origin,
+                "http://127.0.0.1:" + port.ToString(CultureInfo.InvariantCulture));
             var signal = new ManualResetEventSlim(false);
             var thread = new Thread(() => Run(routes, port, signal))
             {

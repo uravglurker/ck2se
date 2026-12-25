@@ -194,6 +194,9 @@ All URLs and bridge origin checks derive from the actual HTTP listener origin:
   [ck2net-http.md](ck2net-http.md). Pages should use relative URLs (`/ui/...`, `/game/...`,
   `/hearth/...`) so they work on any port. The bridge's origin check uses the live origin, not a
   compiled-in port.
+- The managed host passes the live origin to CK2UI through `Ck2UiApi::SetOrigin`, appended to the
+  flat C ABI (version 1); view sources stay local paths under `/ui/<mod>/` in the ABI and the plugin
+  builds the loopback URL from that origin.
 
 ### Mod web assets: `/ui/<mod>/...`
 
@@ -1058,14 +1061,21 @@ Section 4). It is loaded through normal CK2SE plugin loading, not a game install
 
 | Part | Owns |
 | --- | --- |
-| CK2SE web UI plugin DLL (`plugins/CK2UI.dll`, `ck2ui/`) | Engine and platform work: frame/Present hooks, D3D9 texture upload and compositing, WebView2 composition/capture and WinRT/D3D11, input gating and keyboard focus, tooltip suppression, view table, z-rank, bounceoff solver, anchor layout and client-area reporting. It exports a flat C ABI of POD structs and UTF-8 strings (`ck2ui/include/ck2ui_abi.h`, `Ck2ui_GetApi`/`Ck2ui_AbiVersion`); no C++ STL types cross the DLL boundary, matching CK2SE plugin rules. The module builds and loads game-free with the pinned WebView2 SDK; its scaffold reports `Unavailable` until the browser backend is present. |
-| CK2NET managed host | The mod-facing managed API (`UiApi`, `UiView`, `UiLayout`, anchors/configuration), HTTP listener routes (`/ui/<mod>/...`, `/game/assets/...`, dev shim), image conversion cache, and delivery of plugin events and messages to mod callbacks on the game thread. |
+| CK2SE web UI plugin DLL (`plugins/CK2UI.dll`, `ck2ui/`) | Engine and platform work: frame/Present hooks, D3D9 texture upload and compositing, WebView2 composition/capture and WinRT/D3D11, input gating and keyboard focus, tooltip suppression, view table, z-rank, bounceoff solver, anchor layout and client-area reporting. It exports a flat C ABI of POD structs and UTF-8 strings (`ck2ui/include/ck2ui_abi.h`, `Ck2ui_GetApi`/`Ck2ui_AbiVersion`, append-only table with `SetOrigin` last); no C++ STL types cross the DLL boundary, matching CK2SE plugin rules. The module builds and loads game-free with the pinned WebView2 SDK; its scaffold reports `Unavailable` until the browser backend is present. |
+| CK2NET managed host | The mod-facing managed API (`UiApi`, `UiView`, `UiLayout`, anchors/configuration), HTTP listener routes (`/ui/<mod>/...`, `/game/assets/...`, dev shim), image conversion cache, the CK2UI bridge over the flat C ABI, geometry persistence, and delivery of plugin events and messages to mod callbacks on the game thread. |
 
 - `UiApi.Availability` reports `Unavailable` with one log line when the plugin DLL or the browser
-  runtime is missing; the game keeps running and `Show()` remains refused.
+  runtime is missing; the game keeps running and `Show()` remains refused. The host loads
+  `CK2UI.dll` from the plugin directory beside the managed host (`CK2NET_UI_PLUGIN` overrides the
+  path as operator/test configuration), resolves and checks the ABI and callback versions, and
+  attaches the bridge before mod `Configure` runs; registered views are synced when the plugin
+  later becomes `Available`.
 - `UiApi.ClientArea` and the anchor/bounceoff re-layout are owned by the plugin's view table and
   exposed through the host; the pure `UiLayout` math lives on the managed side so helpers work
   regardless of browser readiness.
+- Geometry persistence (`ck2net/ui/<mod>.json` in the active user directory) is host-side: the
+  bridge loads clamped saved rects for unanchored views, saves accepted mod/player/bounceoff
+  geometry changes, and bypasses anchored views until `SetAnchors(None, None)`.
 - The `UiApi` surface is the only public contract between mods and the plugin; the plugin's flat
   C ABI and host marshalling are implementation details.
 

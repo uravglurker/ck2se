@@ -50,6 +50,7 @@ namespace Ck2Net.Api
         private bool _isReady;
         private bool _readyFired;
         private bool _closeEventPending;
+        private volatile bool _applyingClientArea;
         private long _documentGeneration;
         private int _pendingCloseNotifications;
         private bool _pendingRuntimeAnchorCapture;
@@ -997,6 +998,17 @@ namespace Ck2Net.Api
 
         internal long CreateSeq => _createSeq;
 
+        internal bool HasExplicitGeometry
+        {
+            get
+            {
+                lock (_gate)
+                    return _hasExplicitRect || _hasGeometrySeed;
+            }
+        }
+
+        internal bool IsApplyingClientArea => _applyingClientArea;
+
         internal long DocumentGeneration
         {
             get
@@ -1112,7 +1124,17 @@ namespace Ck2Net.Api
                         changed = after;
                 }
                 if (changed.HasValue)
-                    UiBackend.Current.SetRect(_owner, this, changed.Value);
+                {
+                    _applyingClientArea = true;
+                    try
+                    {
+                        UiBackend.Current.SetRect(_owner, this, changed.Value);
+                    }
+                    finally
+                    {
+                        _applyingClientArea = false;
+                    }
+                }
             }
         }
 

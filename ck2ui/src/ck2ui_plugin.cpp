@@ -1,4 +1,5 @@
 #include "ck2se_plugin_api.h"
+#include "ck2ui_abi.h"
 
 #include <cstdarg>
 #include <cstdio>
@@ -85,6 +86,6 @@ CK2SE_PLUGIN_EXPORT bool Ck2sePlugin_Load(const Ck2seInterface* ck2se) {
     Log(kLogLevel_Info,
         "load: CK2UI ready (plugin %u.%u.%u, ABI %u, browser runtime lazy)",
         VersionMajor(CK2UI_PLUGIN_VERSION), VersionMinor(CK2UI_PLUGIN_VERSION),
-        VersionPatch(CK2UI_PLUGIN_VERSION), 1u);
+        VersionPatch(CK2UI_PLUGIN_VERSION), CK2UI_ABI_VERSION);
     return true;
 }
