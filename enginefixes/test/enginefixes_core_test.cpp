@@ -336,6 +336,19 @@ void TestGuiScale() {
         Check(r.scale == 2.0f, "scale: a max below min collapses to the min bound");
     }
     {
+        const GuiScaleResult r =
+            ComputeGuiScale(1.0f, 192, 100, 1.0005f, 3.0f, 1024, 720, 1025, 5000);
+        Check(r.capApplied && !r.capHeldAtMin && r.scale == 1.0005f &&
+                  static_cast<double>(r.scale) <= static_cast<double>(r.logicalCap),
+              "scale: a custom min off the 0.001 grid stays inside min and the cap");
+    }
+    {
+        const GuiScaleResult r =
+            ComputeGuiScale(1.0f, 192, 100, 1.0005f, 3.0f, 1024, 720, 900, 900);
+        Check(r.capApplied && r.capHeldAtMin && r.scale == 1.0005f,
+              "scale: a cap below a custom min holds the exact min without rounding up");
+    }
+    {
         Check(IsValidDpi(48) && IsValidDpi(960) && !IsValidDpi(47) && !IsValidDpi(961) &&
                   !IsValidDpi(0),
               "scale: the valid DPI band is 48..960");

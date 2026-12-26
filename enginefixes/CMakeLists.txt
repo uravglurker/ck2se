@@ -51,6 +51,7 @@ ck2se_target_defaults(enginefixes_plugin_test)
 target_include_directories(enginefixes_plugin_test PRIVATE
   "${CK2SE_INCLUDE_DIR}"
   "${CK2SE_THIRD_PARTY_DIR}"
+  "${CMAKE_CURRENT_SOURCE_DIR}/src"
 )
 set_target_properties(enginefixes_plugin_test PROPERTIES
   RUNTIME_OUTPUT_DIRECTORY "${CK2SE_TEST_OUT_DIR}")

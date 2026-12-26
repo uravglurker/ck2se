@@ -1,6 +1,7 @@
 // Game-free harness for enginefixes.dll: version data export, load refusals, ABI shape
 // and load against a fake CK2SE interface host with config and log checks.
 #include "ck2se_plugin_api.h"
+#include "enginefixes_dpi.h"
 
 #include <windows.h>
 
@@ -103,6 +104,30 @@ std::uint64_t g_nullTrampolineId = 0;
 std::uint64_t g_deniedDataId = 0;
 std::uint32_t g_hookToken = 0;
 alignas(8) std::uintptr_t g_fakeDataSlot = 0;
+alignas(8) std::uintptr_t g_fakeSettingsSlotWords[4] = {};
+bool g_useFakeSettingsSlot = false;
+
+void* g_capturedGraphicsCtorDetour = nullptr;
+int g_gfxTrampolineCalls = 0;
+void* g_gfxTrampolineSelf = nullptr;
+std::uintptr_t g_gfxTrampolineHwnd = 0;
+void* g_gfxTrampolineSettings = nullptr;
+float g_gfxTrampolineScale = 0.0f;
+
+void* FakeGraphicsCtorTrampoline(void* self, std::uintptr_t hwndLike, void* settings,
+                                 void* param4) {
+    (void)param4;
+    ++g_gfxTrampolineCalls;
+    g_gfxTrampolineSelf = self;
+    g_gfxTrampolineHwnd = hwndLike;
+    g_gfxTrampolineSettings = settings;
+    g_gfxTrampolineScale = 0.0f;
+    if (settings != nullptr) {
+        std::memcpy(&g_gfxTrampolineScale,
+                    static_cast<const unsigned char*>(settings) + 0x70, sizeof(float));
+    }
+    return self;
+}
 
 constexpr std::uint64_t kIdEventPump = 24172ull;
 constexpr std::uint64_t kIdMouseGetter = 23031ull;
@@ -123,6 +148,14 @@ void ResetFeatureFakes() {
     g_nullTrampolineId = 0;
     g_deniedDataId = 0;
     g_hookToken = 0;
+    g_useFakeSettingsSlot = false;
+    std::memset(g_fakeSettingsSlotWords, 0, sizeof(g_fakeSettingsSlotWords));
+    g_capturedGraphicsCtorDetour = nullptr;
+    g_gfxTrampolineCalls = 0;
+    g_gfxTrampolineSelf = nullptr;
+    g_gfxTrampolineHwnd = 0;
+    g_gfxTrampolineSettings = nullptr;
+    g_gfxTrampolineScale = 0.0f;
 }
 
 bool FakeInstallById(PluginHandle, std::uint64_t id, void* detour, ck2se::HookHandle* out) {
@@ -135,11 +168,15 @@ bool FakeInstallById(PluginHandle, std::uint64_t id, void* detour, ck2se::HookHa
         out->trampoline =
             id == g_nullTrampolineId
                 ? nullptr
-                : reinterpret_cast<void*>(static_cast<std::uintptr_t>(0x20000ull + id));
+                : (id == kIdGraphicsCtor
+                       ? reinterpret_cast<void*>(&FakeGraphicsCtorTrampoline)
+                       : reinterpret_cast<void*>(
+                             static_cast<std::uintptr_t>(0x20000ull + id)));
         out->id = id;
         out->token = ++g_hookToken;
         out->reserved = 0;
     }
+    if (id == kIdGraphicsCtor) g_capturedGraphicsCtorDetour = detour;
     return true;
 }
 bool FakeUninstall(PluginHandle, const ck2se::HookHandle*) {
@@ -153,9 +190,15 @@ bool FakeInstallByAddress(PluginHandle, void*, void*, ck2se::HookHandle*) {
 std::uintptr_t FakeLookupById(std::uint64_t id) {
     ++g_lookupByIdCalls;
     g_lookupIds.push_back(id);
-    if (id == kIdSdlWindow || id == kIdGraphics || id == kIdSystemSettings) {
+    if (id == kIdSdlWindow || id == kIdGraphics) {
         if (id == g_deniedDataId) return 0;
         return reinterpret_cast<std::uintptr_t>(&g_fakeDataSlot);
+    }
+    if (id == kIdSystemSettings) {
+        if (id == g_deniedDataId) return 0;
+        return g_useFakeSettingsSlot
+                   ? reinterpret_cast<std::uintptr_t>(&g_fakeSettingsSlotWords[0])
+                   : reinterpret_cast<std::uintptr_t>(&g_fakeDataSlot);
     }
     return 0;
 }
@@ -196,6 +239,45 @@ bool TestProcessIsPmv2() {
     const void* perMonitorV2 = reinterpret_cast<const void*>(static_cast<std::intptr_t>(-4));
     return context != nullptr && g_getDpiAwareness(context) == 2 &&
            g_areDpiContextsEqual(context, const_cast<void*>(perMonitorV2)) != 0;
+}
+
+using GetDpiForWindowFn = UINT(WINAPI*)(HWND);
+using MonitorFromPointFn = HMONITOR(WINAPI*)(POINT, DWORD);
+using GetDpiForMonitorFn = HRESULT(WINAPI*)(HMONITOR, int, UINT*, UINT*);
+
+// Mirrors the plugin's DPI selection (window, then primary monitor, then 96).
+int QueryTestDpi(HWND hwnd) {
+    HMODULE user32 = GetModuleHandleA("user32.dll");
+    if (user32 == nullptr) user32 = LoadLibraryA("user32.dll");
+    HMODULE shcore = GetModuleHandleA("shcore.dll");
+    if (shcore == nullptr) shcore = LoadLibraryA("shcore.dll");
+    int windowDpi = 0;
+    if (user32 != nullptr && hwnd != nullptr) {
+        const auto getDpiForWindow = reinterpret_cast<GetDpiForWindowFn>(
+            GetProcAddress(user32, "GetDpiForWindow"));
+        if (getDpiForWindow != nullptr) windowDpi = static_cast<int>(getDpiForWindow(hwnd));
+        if (windowDpi >= 48 && windowDpi <= 960) return windowDpi;
+    }
+    int monitorDpi = 0;
+    if (user32 != nullptr && shcore != nullptr) {
+        const auto monitorFromPoint = reinterpret_cast<MonitorFromPointFn>(
+            GetProcAddress(user32, "MonitorFromPoint"));
+        const auto getDpiForMonitor = reinterpret_cast<GetDpiForMonitorFn>(
+            GetProcAddress(shcore, "GetDpiForMonitor"));
+        if (monitorFromPoint != nullptr && getDpiForMonitor != nullptr) {
+            const POINT origin{0, 0};
+            const HMONITOR monitor = monitorFromPoint(origin, 1);
+            if (monitor != nullptr) {
+                UINT dpiX = 0;
+                UINT dpiY = 0;
+                if (getDpiForMonitor(monitor, 0, &dpiX, &dpiY) == 0) {
+                    monitorDpi = static_cast<int>(dpiX);
+                }
+            }
+        }
+    }
+    if (monitorDpi >= 48 && monitorDpi <= 960) return monitorDpi;
+    return 96;
 }
 
 std::string g_baseUserDirUtf8;
@@ -642,6 +724,106 @@ int main(int argc, char** argv) {
         Check(g_installByIdCalls == 1 && g_installedIds.size() == 1 &&
                   g_installedIds[0] == kIdGraphicsCtor,
               "dpi: a second high-DPI load still installs the constructor hook");
+    }
+
+    {
+        WriteFileText(activeConfig,
+                      "{\"version\": 1, \"high_dpi\": true, \"dpi_scale_percent\": 150, "
+                      "\"resizable_window\": false}\n");
+        ResetFeatureFakes();
+        ClearLogs();
+
+        alignas(8) unsigned char systemSettings[0x20] = {};
+        alignas(8) unsigned char gameSettings[0x80] = {};
+        alignas(8) unsigned char launcherSettings[0x80] = {};
+        const auto putPointer = [](unsigned char* base, std::size_t offset, const void* value) {
+            std::memcpy(base + offset, &value, sizeof(value));
+        };
+        const auto putFloat = [](unsigned char* base, std::size_t offset, float value) {
+            std::memcpy(base + offset, &value, sizeof(value));
+        };
+        const auto putInt = [](unsigned char* base, std::size_t offset, int value) {
+            std::memcpy(base + offset, &value, sizeof(value));
+        };
+        const auto getFloat = [](const unsigned char* base, std::size_t offset) {
+            float value = 0.0f;
+            std::memcpy(&value, base + offset, sizeof(value));
+            return value;
+        };
+        const auto initSettings = [&](unsigned char* settings, float user) {
+            putInt(settings, 0x48, 3840);
+            putInt(settings, 0x4c, 2160);
+            putFloat(settings, 0x70, user);
+            putFloat(settings, 0x74, 1.0f);
+            putFloat(settings, 0x78, 3.0f);
+            putFloat(settings, 0x7c, 1.01f);
+        };
+        initSettings(gameSettings, 1.0f);
+        initSettings(launcherSettings, 1.25f);
+
+        // Data id slot -> system-settings object -> GraphicsSettings* at +0x10.
+        putPointer(systemSettings, 0x10, gameSettings);
+        g_fakeSettingsSlotWords[0] = reinterpret_cast<std::uintptr_t>(systemSettings);
+        // The qword at slot+0x10 is unrelated; a single-dereference read picks it.
+        g_fakeSettingsSlotWords[2] = reinterpret_cast<std::uintptr_t>(launcherSettings);
+        g_useFakeSettingsSlot = true;
+
+        Ck2seInterface apiIn = MakeInterface();
+        Check(load(&apiIn), "Load succeeds before exercising the Graphics constructor detour");
+        Check(g_capturedGraphicsCtorDetour != nullptr && g_installByIdCalls == 1 &&
+                  g_installedIds[0] == kIdGraphicsCtor,
+              "dpi: the harness captures the installed Graphics constructor detour");
+
+        using DetourFn = void* (*)(void*, std::uintptr_t, void*, void*);
+        const auto detour = reinterpret_cast<DetourFn>(g_capturedGraphicsCtorDetour);
+        if (detour != nullptr) {
+            int dummySelf = 0;
+            const HWND desktop = GetDesktopWindow();
+            const int dpi = QueryTestDpi(desktop);
+            const enginefixes::GuiScaleResult expected = enginefixes::ComputeGuiScale(
+                1.0f, dpi, 150, 1.0f, 3.0f, enginefixes::kMinLogicalWidth,
+                enginefixes::kMinLogicalHeight, 3840, 2160);
+            Check(expected.scale > 1.0f,
+                  "dpi: the expected effective scale exceeds the user value");
+
+            g_gfxTrampolineCalls = 0;
+            void* returned = detour(&dummySelf, reinterpret_cast<std::uintptr_t>(desktop),
+                                    gameSettings, nullptr);
+            Check(returned == &dummySelf && g_gfxTrampolineCalls == 1 &&
+                      g_gfxTrampolineSelf == &dummySelf &&
+                      g_gfxTrampolineSettings == gameSettings,
+                  "dpi: the detour resolves the game settings and calls the trampoline once");
+            Check(g_gfxTrampolineScale == expected.scale,
+                  "dpi: the trampoline sees the DPI-derived effective scale at settings+0x70");
+            Check(getFloat(gameSettings, 0x70) == 1.0f,
+                  "dpi: the detour restores the user gui_scale after the trampoline");
+            Check(HasLog("dpi: gui_scale user=1.000") && HasLog("effective="),
+                  "dpi: the detour logs the applied scale line");
+
+            ClearLogs();
+            g_gfxTrampolineCalls = 0;
+            g_gfxTrampolineScale = 0.0f;
+            returned = detour(&dummySelf, reinterpret_cast<std::uintptr_t>(desktop),
+                              launcherSettings, nullptr);
+            Check(returned == &dummySelf && g_gfxTrampolineCalls == 1 &&
+                      g_gfxTrampolineSettings == launcherSettings,
+                  "dpi: the detour calls the trampoline for the launcher settings");
+            Check(g_gfxTrampolineScale == 1.25f &&
+                      getFloat(launcherSettings, 0x70) == 1.25f && !HasLog("dpi: gui_scale"),
+                  "dpi: the launcher settings are skipped without a write or a log");
+
+            g_fakeSettingsSlotWords[0] = 0;
+            ClearLogs();
+            g_gfxTrampolineCalls = 0;
+            g_gfxTrampolineScale = 0.0f;
+            returned = detour(&dummySelf, reinterpret_cast<std::uintptr_t>(desktop),
+                              gameSettings, nullptr);
+            Check(returned == &dummySelf && g_gfxTrampolineCalls == 1 &&
+                      g_gfxTrampolineScale == 1.0f && getFloat(gameSettings, 0x70) == 1.0f &&
+                      !HasLog("dpi: gui_scale"),
+                  "dpi: a null system-settings object skips the scale injection");
+        }
+        g_useFakeSettingsSlot = false;
     }
 
     {

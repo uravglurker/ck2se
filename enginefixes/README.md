@@ -39,9 +39,11 @@ module is game-free to build and test.
   per-monitor v2 awareness with `SetProcessDpiAwareness` and
   `SetProcessDPIAware` fallbacks while the game is still suspended, then hooks
   the `Graphics` constructor (CK2AL id 22291). For the game's global
-  `GraphicsSettings` (CK2AL data id 202274 `system_settings` +0x10) the detour
-  writes `clamp(user * dpi/96 * dpi_scale_percent/100, gui_scale_min,
-  gui_scale_max)` capped so the logical size stays at least 1024x720, calls the
+  `GraphicsSettings` (CK2AL data id 202274 `system_settings` resolves to the
+  slot holding the system-settings object; the `GraphicsSettings*` is at `+0x10`
+  of that object) the detour writes `clamp(user * dpi/96 *
+  dpi_scale_percent/100, gui_scale_min, gui_scale_max)` capped so the logical
+  size stays at least 1024x720, calls the
   trampoline and restores the user value at `settings+0x70`. DPI comes from
   `GetDpiForWindow`, then the primary monitor DPI, then 96. Each apply logs one
   line; a missing id, refused hook or missing trampoline logs one refusal line

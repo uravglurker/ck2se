@@ -109,14 +109,17 @@ inline GuiScaleResult ComputeGuiScale(float user, int dpi, int percent, float mi
     }
 
     value = std::round(value * kDpiScaleRounding) / kDpiScaleRounding;
+    double upperBound = maxScale;
     if (out.capApplied && !out.capHeldAtMin) {
         const double capFloor =
             std::floor(static_cast<double>(out.logicalCap) * kDpiScaleRounding) /
             kDpiScaleRounding;
-        if (value > capFloor) value = capFloor;
+        if (capFloor < upperBound) upperBound = capFloor;
     }
+    if (upperBound < minScale) upperBound = minScale;
     if (value < minScale) value = minScale;
-    if (value > maxScale) value = maxScale;
+    if (value > upperBound) value = upperBound;
+    if (out.capHeldAtMin) value = minScale;
     out.scale = static_cast<float>(value);
     return out;
 }

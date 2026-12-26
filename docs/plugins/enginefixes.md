@@ -49,8 +49,10 @@ With `high_dpi=true` (default):
   (logical size, transforms and the font-replacement flag are derived from
   `GraphicsSettings+0x70/+0x7c` once at startup), so the settings value must be
   in place before the constructor runs. The detour acts only for the game's
-  global `GraphicsSettings` (CK2AL data id 202274 `system_settings`, settings
-  pointer at `+0x10`) and skips the launcher's stack-local settings. It reads
+  global `GraphicsSettings`: CK2AL data id 202274 `system_settings` resolves to
+  a pointer slot whose value is the system-settings object, and the
+  `GraphicsSettings*` is at `+0x10` of that object. The launcher's stack-local
+  settings are skipped. It reads
   the user scale, `gui_scale_min` and `gui_scale_max` (`+0x70/+0x74/+0x78`) and
   the render size (`+0x48/+0x4c`), then computes:
 

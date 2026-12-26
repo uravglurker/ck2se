@@ -60,7 +60,7 @@ std::wstring ResolveFallbackDirectory() {
 // still suspended, and the Graphics constructor hook injects an automatic
 // gui_scale for the display DPI without persisting it.
 constexpr std::uint64_t kIdGraphicsCtor = 22291ull;    // Graphics constructor
-constexpr std::uint64_t kIdSystemSettings = 202274ull;  // global system settings object
+constexpr std::uint64_t kIdSystemSettings = 202274ull;  // system settings pointer slot
 
 constexpr std::size_t kSystemSettingsGraphicsSettings = 0x10;
 constexpr std::size_t kSettingsWidth = 0x48;
@@ -125,10 +125,15 @@ void* ReadSlotPointer(std::uintptr_t slot) {
 
 void* ReadGameGraphicsSettings() {
     if (g_systemSettingsSlot == 0) return nullptr;
+    // The CK2AL data id resolves to the pointer slot; the slot holds the
+    // system-settings object and its GraphicsSettings* lives at object+0x10.
+    void* systemSettings = ReadSlotPointer(g_systemSettingsSlot);
+    if (systemSettings == nullptr) return nullptr;
     void* value = nullptr;
     __try {
-        value = *reinterpret_cast<void* const*>(g_systemSettingsSlot +
-                                                kSystemSettingsGraphicsSettings);
+        value = *reinterpret_cast<void* const*>(
+            static_cast<const unsigned char*>(systemSettings) +
+            kSystemSettingsGraphicsSettings);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         value = nullptr;
     }
