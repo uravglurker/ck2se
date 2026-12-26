@@ -299,10 +299,10 @@ the new size, so the picture stays at native pixels.
   mismatch, unreadable main-menu browser state or fault (`window: ui rebuild
   failed at teardown|build`) logs and disables rebuilding for the session;
   there is no retry loop. Pending launch/view swap defers (`window: ui rebuild
-  deferred ...`) without disabling. The earlier code that treated
-  `frontend[0x6d]+0x990` is not the Options window (it is unrelated
-  Application data; the Options window belongs to the menu_settings controller
-  and is destroyed by its destructor during teardown). With
+  deferred ...`) without disabling. `app+0x990` (`frontend[0x6d]` is the
+  Application object) is unrelated Application data, not the Options window;
+  the Options window belongs to the menu_settings controller and is destroyed
+  by its destructor during teardown. With
   `window_rebuild=false` the plugin logs `window: frontend rebuild is off -
   resize keeps the current UI` and emits status `off`.
 - **In-game HUD path (deferred).** If the active view is the in-game idler
@@ -311,9 +311,8 @@ the new size, so the picture stays at native pixels.
   `window: in-game HUD rebuild needs a reload; Graphics resized only` line, and
   keeps the Graphics resize + sprite safety hooks so the session stays alive.
   Return to the menu and reload (or reload from a save) to get the HUD built at
-  the new logical size. A live leave->enter attempt was tried and crashed the
-  loaded save (an access violation inside the HUD enter routine), so it is not
-  shipped.
+  the new logical size. A live leave->enter cycle faults inside the HUD enter
+  routine, so it is not shipped.
 - **Minimum window size.** On the first plain-windowed game frame the plugin
   asks SDL for a `1024x720` minimum window size (`SDL_SetWindowMinimumSize`,
   resolved from `SDL2.dll`; skipped if unavailable) so the OS drag stops at the

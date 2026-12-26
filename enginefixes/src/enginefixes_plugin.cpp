@@ -1525,14 +1525,6 @@ RebuildOutcome RebuildFrontend(const enginefixes::ResizeLayout& layout) {
         outcome.status = RebuildStatus::BrowserDeferred;
         return outcome;
     }
-    void* oldView = nullptr;
-    if (!SafeReadPointer(view, kFrontendView, &oldView)) {
-        enginefixes::Log(kLogLevel_Error,
-                         "window: ui rebuild refused - frontend view field is unreadable");
-        g_rebuildDisabled = true;
-        outcome.status = RebuildStatus::Refused;
-        return outcome;
-    }
 
     // The per-view window context caches the logical size subwindows are laid
     // out with; fullscreen window definitions cache it at +0xd8 in the store's
