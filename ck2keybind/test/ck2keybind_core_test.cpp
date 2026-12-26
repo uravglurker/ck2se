@@ -2,6 +2,7 @@
 // chords, override/persistence model, conflicts, custom actions, capture and dispatch.
 #include "ck2keybind_abi.h"
 #include "ck2keybind_core.h"
+#include "ck2keybind_input.h"
 #include "ck2keybind_store.h"
 
 #include <windows.h>
@@ -1259,7 +1260,536 @@ void TestDispatch() {
         out = noToggle.DispatchKeyDown(ChordOf("F10"), false, &error);
         Check(out.toggleUnconsumed && CountLogs("no toggle callback") == 1,
               "dispatch: the missing toggle callback is logged only once");
+        out = noToggle.DispatchKeyDown(ChordOf("F10"), true, &error);
+        Check(out.toggleUnconsumed && !out.consumed,
+              "dispatch: a repeat of the unhandled toggle is not consumed either");
     }
+}
+
+std::uint32_t UsCharScancode(std::uint32_t ch) {
+    if (ch >= 'a' && ch <= 'z') return 4u + (ch - 'a');
+    if (ch >= 'A' && ch <= 'Z') return 4u + (ch - 'A');
+    if (ch >= '1' && ch <= '9') return 30u + (ch - '1');
+    if (ch == '0') return 39u;
+    switch (ch) {
+        case ' ': return 44;
+        case '-': return 45;
+        case '=': return 46;
+        case '[': return 47;
+        case ']': return 48;
+        case '\\': return 49;
+        case ';': return 51;
+        case '\'': return 52;
+        case '`': return 53;
+        case ',': return 54;
+        case '.': return 55;
+        case '/': return 56;
+        default: return 0;
+    }
+}
+
+KeyDescriptor Desc(std::int32_t code, std::uint8_t isCharacter) {
+    KeyDescriptor d;
+    d.code = code;
+    d.isCharacter = isCharacter;
+    return d;
+}
+
+RawKeyEvent KeyDown(std::uint32_t scancode, std::uint16_t mod, bool repeat = false) {
+    RawKeyEvent e;
+    e.kind = RawEventKind::KeyDown;
+    e.scancode = scancode;
+    e.mod = mod;
+    e.repeat = repeat;
+    return e;
+}
+
+RawKeyEvent KeyUp(std::uint32_t scancode, std::uint16_t mod = 0) {
+    RawKeyEvent e;
+    e.kind = RawEventKind::KeyUp;
+    e.scancode = scancode;
+    e.mod = mod;
+    return e;
+}
+
+RawKeyEvent TextEvent(RawEventKind kind = RawEventKind::TextInput) {
+    RawKeyEvent e;
+    e.kind = kind;
+    return e;
+}
+
+void TestDescriptorAndMatcher() {
+    ClearLogs();
+    {
+        KeyChord chord{};
+        Check(DescriptorToChord(Desc(0x1b, 0), &UsCharScancode, &chord) &&
+                  chord == ChordOf("ESCAPE"),
+              "descriptor: named ESCAPE maps to the ESCAPE chord");
+        Check(DescriptorToChord(Desc(0x0d, 0), &UsCharScancode, &chord) &&
+                  chord == ChordOf("ENTER"),
+              "descriptor: named ENTER maps to the ENTER chord");
+        Check(DescriptorToChord(Desc(0x43, 0), &UsCharScancode, &chord) &&
+                  chord == ChordOf("F10"),
+              "descriptor: named F10 maps to F10");
+        Check(DescriptorToChord(Desc(0x52, 0), &UsCharScancode, &chord) &&
+                  chord == ChordOf("UP") && DescriptorToChord(Desc(0x4f, 0), &UsCharScancode, &chord) &&
+                  chord == ChordOf("RIGHT") &&
+                  DescriptorToChord(Desc(0x4b, 0), &UsCharScancode, &chord) &&
+                  chord == ChordOf("PAGE_UP") &&
+                  DescriptorToChord(Desc(0x7f, 0), &UsCharScancode, &chord) &&
+                  chord == ChordOf("DEL"),
+              "descriptor: named arrows, PAGE_UP and DEL map to chords");
+        Check(DescriptorToChord(Desc('w', 1), &UsCharScancode, &chord) && chord == ChordOf("W") &&
+                  DescriptorToChord(Desc('V', 1), &UsCharScancode, &chord) &&
+                  chord == ChordOf("SHIFT+V") &&
+                  DescriptorToChord(Desc('z', 1), &UsCharScancode, &chord) &&
+                  chord == ChordOf("Z") &&
+                  DescriptorToChord(Desc('?', 1), &UsCharScancode, &chord) &&
+                  chord == ChordOf("SHIFT+SLASH") &&
+                  DescriptorToChord(Desc('"', 1), &UsCharScancode, &chord) &&
+                  chord == ChordOf("SHIFT+APOSTROPHE") &&
+                  DescriptorToChord(Desc('1', 1), &UsCharScancode, &chord) &&
+                  chord == ChordOf("1") &&
+                  DescriptorToChord(Desc(',', 1), &UsCharScancode, &chord) &&
+                  chord == ChordOf("COMMA") &&
+                  DescriptorToChord(Desc('.', 1), &UsCharScancode, &chord) &&
+                  chord == ChordOf("PERIOD") &&
+                  DescriptorToChord(Desc('-', 1), &UsCharScancode, &chord) &&
+                  chord == ChordOf("MINUS"),
+              "descriptor: character codes map through the census rules and layout resolver");
+        Check(!DescriptorToChord(Desc(0, 0), &UsCharScancode, &chord) &&
+                  !DescriptorToChord(Desc('w', 1), nullptr, &chord) &&
+                  !DescriptorToChord(Desc(0x99, 0), &UsCharScancode, &chord),
+              "descriptor: unbound, unresolvable and unknown codes are refused");
+    }
+    {
+        Core core;
+        GuiNameMap names;
+        names.Build(core);
+        Check(names.Contains("AgreeButton") && names.Contains("agreebutton") &&
+                  names.Contains("MAPMODE_REALMS") && !names.Contains("not_in_table") &&
+                  !names.Contains(""),
+              "matcher: element names are found case-insensitively and non-table names fail");
+        Check(names.Find("mapmode_realms", "shortcut") == core.FindAction("mapmode_realms.shortcut") &&
+                  names.Find("splitinhalfbutton", "priority_shortcut") ==
+                      core.FindAction("splitinhalfbutton.priority_shortcut") &&
+                  names.Find("splitinhalfbutton", "shortcut") ==
+                      core.FindAction("splitinhalfbutton.shortcut"),
+              "matcher: the name map splits shortcut and priority_shortcut actions");
+
+        const KeyChord enter = ChordOf("ENTER");
+        const KeyChord escape = ChordOf("ESCAPE");
+        MatcherDecision d = DecideCarrierMatch(core, names, "AgreeButton", Desc(0x0d, 0),
+                                               Desc(0, 0), enter, false, false, &UsCharScancode);
+        Check(d.match && d.actionIndex == core.FindAction("AgreeButton.shortcut") &&
+                  d.synthetic.code == 0x0d && d.synthetic.isCharacter == 0,
+              "matcher: AgreeButton with ENTER matches ENTER in the plain pass");
+        d = DecideCarrierMatch(core, names, "agreementbutton", Desc(0x0d, 0), Desc(0, 0), enter,
+                               false, false, &UsCharScancode);
+        Check(!d.match, "matcher: a different element name does not match a table name");
+        d = DecideCarrierMatch(core, names, "AGREEBUTTON", Desc(0x0d, 0), Desc(0, 0), enter,
+                               false, false, &UsCharScancode);
+        Check(d.match, "matcher: live element-name lookup is case-insensitive");
+        d = DecideCarrierMatch(core, names, "AgreeButton", Desc(0x1b, 0), Desc(0, 0), escape,
+                               false, false, &UsCharScancode);
+        Check(d.match && d.synthetic.code == 0x1b,
+              "matcher: a divergent AgreeButton declaration matches its own ESCAPE descriptor");
+        d = DecideCarrierMatch(core, names, "AgreeButton", Desc(0x1b, 0), Desc(0, 0), enter,
+                               false, false, &UsCharScancode);
+        Check(!d.match,
+              "matcher: the group defaultChord does not make ESCAPE match ENTER");
+        d = DecideCarrierMatch(core, names, "close_button", Desc('z', 1), Desc(0, 0),
+                               ChordOf("Z"), false, false, &UsCharScancode);
+        Check(d.match && d.synthetic.code == 'z' && d.synthetic.isCharacter == 1,
+              "matcher: close_button keeps its Z character declaration");
+        d = DecideCarrierMatch(core, names, "loadtoshipbutton", Desc('v', 1), Desc(0, 0),
+                               ChordOf("SHIFT+V"), false, false, &UsCharScancode);
+        Check(!d.match, "matcher: SHIFT+V does not match a lowercase v descriptor");
+        d = DecideCarrierMatch(core, names, "loadtoshipbutton", Desc('V', 1), Desc(0, 0),
+                               ChordOf("SHIFT+V"), false, false, &UsCharScancode);
+        Check(d.match, "matcher: SHIFT+V matches the uppercase V descriptor");
+
+        const KeyChord n = ChordOf("N");
+        const KeyChord s = ChordOf("S");
+        d = DecideCarrierMatch(core, names, "splitinhalfbutton", Desc('n', 1), Desc('s', 1), s,
+                               true, false, &UsCharScancode);
+        Check(d.match && d.actionIndex == core.FindAction("splitinhalfbutton.priority_shortcut") &&
+                  d.synthetic.code == 's',
+              "matcher: priority pass selects the priority descriptor");
+        d = DecideCarrierMatch(core, names, "splitinhalfbutton", Desc('n', 1), Desc('s', 1), n,
+                               true, false, &UsCharScancode);
+        Check(!d.match, "matcher: priority pass ignores the plain descriptor");
+        d = DecideCarrierMatch(core, names, "splitinhalfbutton", Desc('n', 1), Desc('s', 1), n,
+                               false, false, &UsCharScancode);
+        Check(d.match && d.actionIndex == core.FindAction("splitinhalfbutton.shortcut") &&
+                  d.synthetic.code == 'n',
+              "matcher: plain pass selects the plain descriptor first");
+        d = DecideCarrierMatch(core, names, "splitinhalfbutton", Desc('n', 1), Desc('s', 1), s,
+                               false, false, &UsCharScancode);
+        Check(d.match && d.actionIndex == core.FindAction("splitinhalfbutton.priority_shortcut"),
+              "matcher: plain pass falls back to the priority descriptor");
+        d = DecideCarrierMatch(core, names, "splitinhalfbutton", Desc('n', 1), Desc('s', 1), s,
+                               false, true, &UsCharScancode);
+        Check(d.match && d.synthetic.code == 's',
+              "matcher: checkbox order matches plain then priority without a pass flag");
+
+        Check(DecideMatcherMode(false, false, true, false) == MatcherMode::kPassOriginal &&
+                  DecideMatcherMode(false, true, true, false) == MatcherMode::kSuppress &&
+                  DecideMatcherMode(false, true, false, false) == MatcherMode::kPassOriginal &&
+                  DecideMatcherMode(true, true, true, false) == MatcherMode::kCarrier &&
+                  DecideMatcherMode(true, true, false, false) == MatcherMode::kSuppress &&
+                  DecideMatcherMode(false, true, true, true) == MatcherMode::kSuppress &&
+                  DecideMatcherMode(false, false, true, true) == MatcherMode::kPassOriginal &&
+                  DecideMatcherMode(true, true, true, true) == MatcherMode::kSuppress,
+              "matcher: mode keeps clicks vanilla, blocks raw keys on table controls, routes "
+              "the carrier and gates keys while the menu is open");
+
+        std::string error;
+        Check(core.SetChord("AgreeButton.shortcut", "CTRL+ALT+A", &error) ==
+                  kCk2KeybindResult_Ok,
+              "matcher: AgreeButton override set");
+        d = DecideCarrierMatch(core, names, "AgreeButton", Desc(0x1b, 0), Desc(0, 0),
+                               ChordOf("CTRL+ALT+A"), false, false, &UsCharScancode);
+        Check(d.match && d.synthetic.code == 0x1b,
+              "matcher: with an override every declaration matches the override");
+        d = DecideCarrierMatch(core, names, "AgreeButton", Desc(0x1b, 0), Desc(0, 0), escape,
+                               false, false, &UsCharScancode);
+        Check(!d.match, "matcher: an overridden declaration no longer matches its vanilla chord");
+        Check(core.SetChord("splitinhalfbutton.shortcut", "", &error) == kCk2KeybindResult_Ok,
+              "matcher: shortcut override to unbound");
+        d = DecideCarrierMatch(core, names, "splitinhalfbutton", Desc('n', 1), Desc('s', 1), n,
+                               false, false, &UsCharScancode);
+        Check(!d.match &&
+                  DecideCarrierMatch(core, names, "splitinhalfbutton", Desc('n', 1), Desc('s', 1),
+                                     s, false, false, &UsCharScancode)
+                      .match,
+              "matcher: an unbound override disables that property only");
+    }
+}
+
+void TestFrontEndDispatchAndGates() {
+    ClearLogs();
+    Core core;
+    CallbackState state;
+    Ck2KeybindCallbacks callbacks = MakeCallbacks(&state, true, true, true);
+    core.SetCallbacks(&callbacks);
+    std::string error;
+    Check(core.RegisterCustomAction("mod_fire", "mod", "Fire", "CTRL+ALT+K", &error) ==
+              kCk2KeybindResult_Ok,
+          "front: custom action registered");
+    Check(core.SetChord("engine.map_export", "CTRL+ALT+M", &error) == kCk2KeybindResult_Ok,
+          "front: map export bound to CTRL+ALT+M");
+    InputFrontEnd front(&core);
+
+    {
+        const EventOutcome out = front.ProcessEvent(KeyDown(6, 0));  // claimed C
+        Check(out.swallow && out.pushCarrier && out.carrierChord == ChordOf("C") &&
+                  out.primary == DispatchPrimary::Gui && front.Counters().gui == 1 &&
+                  front.Counters().carriers == 1 && front.IsKeyHidden(6),
+              "front: a claimed GUI letter consumes the key, hides it and queues a carrier");
+        const EventOutcome text = front.ProcessEvent(TextEvent());
+        Check(text.swallow && front.Counters().textSwallowed == 1,
+              "front: the paired TEXTINPUT of a claimed key is swallowed");
+        const EventOutcome up = front.ProcessEvent(KeyUp(6));
+        Check(up.swallow && !front.IsKeyHidden(6), "front: the claimed key-up is swallowed");
+        const EventOutcome after = front.ProcessEvent(TextEvent());
+        Check(!after.swallow, "front: unclaimed text passes after the key-up");
+    }
+    {
+        const EventOutcome w = front.ProcessEvent(KeyDown(26, 0));
+        Check(w.swallow && w.pushCarrier && w.carrierChord == ChordOf("W"),
+              "front: plain W is claimed as the GUI mapmode chord");
+        front.ProcessEvent(KeyUp(26));
+        const EventOutcome ctrlW = front.ProcessEvent(KeyDown(26, 0x0040));
+        Check(!ctrlW.swallow && !ctrlW.pushCarrier && ctrlW.primary == DispatchPrimary::Unclaimed,
+              "front: CTRL+W is a different exact-set chord and passes unclaimed");
+        front.ProcessEvent(KeyUp(26));
+        const EventOutcome shiftV = front.ProcessEvent(KeyDown(25, 0x0001));
+        Check(shiftV.swallow && shiftV.pushCarrier && shiftV.carrierChord == ChordOf("SHIFT+V"),
+              "front: SHIFT+V resolves the shifted declaration");
+        front.ProcessEvent(KeyUp(25));
+        const EventOutcome ctrlV = front.ProcessEvent(KeyDown(25, 0x0040));
+        Check(!ctrlV.swallow, "front: CTRL+V does not fire a V binding");
+        front.ProcessEvent(KeyUp(25));
+    }
+    {
+        const int triggersBefore = state.triggerCount;
+        const EventOutcome custom = front.ProcessEvent(KeyDown(14, 0x0040 | 0x0100));
+        Check(custom.swallow && !custom.pushCarrier && custom.primary == DispatchPrimary::Custom &&
+                  state.triggerCount == triggersBefore + 1 &&
+                  state.triggeredIds.back() == "mod_fire" && front.Counters().custom == 1,
+              "front: a custom chord fires actionTriggered and consumes with no carrier");
+        const EventOutcome repeat =
+            front.ProcessEvent(KeyDown(14, 0x0040 | 0x0100, true));
+        Check(repeat.swallow && !repeat.pushCarrier && state.triggerCount == triggersBefore + 1 &&
+                  front.Counters().repeatIgnored == 1,
+              "front: a custom chord repeat is swallowed without firing again");
+        front.ProcessEvent(KeyUp(14));
+    }
+    {
+        const EventOutcome shot = front.ProcessEvent(KeyDown(68, 0));  // F11
+        Check(shot.swallow && front.HasScreenshotTap() && front.Counters().engineTaps == 1,
+              "front: F11 claims the screenshot tap");
+        Check(front.ConsumeScreenshotTap() && !front.ConsumeScreenshotTap(),
+              "front: the screenshot tap is a one-shot latch");
+        front.ProcessEvent(KeyUp(68));
+        const EventOutcome mapTap = front.ProcessEvent(KeyDown(16, 0x0040 | 0x0100));  // M
+        Check(mapTap.swallow && front.HasMapExportTap() && front.ConsumeMapExportTap(),
+              "front: the map-export tap is claimed and latched");
+        front.ProcessEvent(KeyUp(16));
+    }
+    {
+        const int togglesBefore = state.toggleCount;
+        const EventOutcome f10 = front.ProcessEvent(KeyDown(67, 0));
+        Check(f10.swallow && f10.primary == DispatchPrimary::Toggle &&
+                  state.toggleCount == togglesBefore + 1 && front.IsKeyHidden(67),
+              "front: the toggle chord fires toggleRequested and is consumed");
+        const EventOutcome f10Repeat = front.ProcessEvent(KeyDown(67, 0, true));
+        Check(f10Repeat.swallow && state.toggleCount == togglesBefore + 1,
+              "front: toggle repeat is swallowed and does not fire again");
+        const EventOutcome f10Up = front.ProcessEvent(KeyUp(67));
+        Check(f10Up.swallow && !front.IsKeyHidden(67),
+              "front: the toggle key-up is swallowed so the poll never sees it");
+    }
+    {
+        core.SetMenuOpen(true);
+        front.OnMenuOpenChanged(true);
+        const int triggersBefore = state.triggerCount;
+        const EventOutcome swallowed = front.ProcessEvent(KeyDown(14, 0x0040 | 0x0100));
+        Check(swallowed.swallow && swallowed.primary == DispatchPrimary::MenuSwallowed &&
+                  state.triggerCount == triggersBefore && front.Counters().menuSwallowed > 0,
+              "front: the open menu swallows claimed chords before dispatch");
+        const EventOutcome menuText = front.ProcessEvent(TextEvent());
+        Check(menuText.swallow, "front: the open menu swallows text input");
+        front.ProcessEvent(KeyUp(14));
+        const int togglesBefore = state.toggleCount;
+        const EventOutcome toggleWhileOpen = front.ProcessEvent(KeyDown(67, 0));
+        Check(toggleWhileOpen.swallow && state.toggleCount == togglesBefore + 1,
+              "front: the toggle still fires while the menu is open");
+        front.ProcessEvent(KeyUp(67));
+        std::uint8_t real[kSdlScancodeCount] = {};
+        real[14] = 1;
+        real[30] = 1;
+        std::uint8_t view[kSdlScancodeCount] = {};
+        front.BuildView(real, true, view);
+        bool allZero = true;
+        for (std::uint8_t value : view) {
+            if (value != 0) allZero = false;
+        }
+        Check(allZero, "front: the keyboard-state view is all zeros while the menu is open");
+        core.SetMenuOpen(false);
+        front.OnMenuOpenChanged(false);
+        const EventOutcome afterMenu = front.ProcessEvent(KeyDown(6, 0));
+        Check(afterMenu.swallow && afterMenu.pushCarrier,
+              "front: chords dispatch again after the menu closes");
+        front.ProcessEvent(KeyUp(6));
+    }
+    {
+        Core noCallbacksCore;
+        InputFrontEnd noCallbacks(&noCallbacksCore);
+        ClearLogs();
+        const EventOutcome out = noCallbacks.ProcessEvent(KeyDown(67, 0));
+        Check(!out.swallow && out.primary == DispatchPrimary::Toggle &&
+                  CountLogs("no toggle callback") == 1,
+              "front: without a toggle callback F10 is not consumed");
+        const EventOutcome repeat = noCallbacks.ProcessEvent(KeyDown(67, 0, true));
+        Check(!repeat.swallow && repeat.primary == DispatchPrimary::Toggle,
+              "front: without a callback an F10 repeat passes through too");
+    }
+    {
+        Core logCore;
+        CallbackState logState;
+        Ck2KeybindCallbacks logCallbacks = MakeCallbacks(&logState, true, true, true);
+        logCore.SetCallbacks(&logCallbacks);
+        std::string logError;
+        logCore.RegisterCustomAction("mod_log", "mod", "Log", "CTRL+ALT+J", &logError);
+        InputFrontEnd logFront(&logCore);
+        ClearLogs();
+        logFront.ProcessEvent(KeyDown(13, 0x0040 | 0x0100));  // J
+        logFront.ProcessEvent(KeyUp(13));
+        logFront.ProcessEvent(KeyDown(13, 0x0040 | 0x0100));
+        logFront.ProcessEvent(KeyUp(13));
+        Check(logState.triggerCount == 2 && CountLogs("mod_log (custom)") == 1,
+              "front: action log lines are deduplicated while the callback still fires");
+    }
+}
+
+void TestFrontEndCapture() {
+    ClearLogs();
+    Core core;
+    CallbackState state;
+    Ck2KeybindCallbacks callbacks = MakeCallbacks(&state, true, true, true);
+    core.SetCallbacks(&callbacks);
+    InputFrontEnd front(&core);
+    core.SetMenuOpen(true);
+    front.OnMenuOpenChanged(true);
+    std::string error;
+
+    Check(core.BeginCapture("mapmode_realms.shortcut", &error) == kCk2KeybindResult_Ok,
+          "capture-front: BeginCapture arms capture");
+    const EventOutcome modDown = front.ProcessEvent(KeyDown(224, 0x0040));
+    Check(modDown.swallow && core.Capturing() && state.captureCount == 0,
+          "capture-front: a lone modifier keydown stays armed and is swallowed");
+    const EventOutcome modUp = front.ProcessEvent(KeyUp(224));
+    Check(modUp.swallow && core.Capturing(), "capture-front: the modifier key-up is swallowed");
+    const EventOutcome modR = front.ProcessEvent(KeyDown(231, 0x0800));
+    Check(modR.swallow && core.Capturing() && state.captureCount == 0,
+          "capture-front: a lone right GUI modifier also stays armed");
+    front.ProcessEvent(KeyUp(231));
+    const EventOutcome chosen = front.ProcessEvent(KeyDown(14, 0x0001 | 0x0040));
+    Check(chosen.swallow && !core.Capturing() && state.captureCount == 1 &&
+                  state.captureChord == "CTRL+SHIFT+K" &&
+                  state.captureResult == kCk2KeybindCapture_Chosen,
+          "capture-front: the first non-modifier key composes and reports Chosen");
+    Check(core.Overrides().empty() && core.CurrentChordString(core.FindAction("mapmode_realms.shortcut")) == "W",
+          "capture-front: capture never auto-applies the chosen chord");
+    front.ProcessEvent(KeyUp(14));
+
+    Check(core.BeginCapture("mapmode_realms.shortcut", &error) == kCk2KeybindResult_Ok,
+          "capture-front: capture armed for ESCAPE");
+    const EventOutcome escape = front.ProcessEvent(KeyDown(41, 0));
+    Check(escape.swallow && !core.Capturing() && state.captureCount == 2 &&
+              state.captureResult == kCk2KeybindCapture_Cancelled && state.captureChord.empty(),
+          "capture-front: ESCAPE cancels capture with an empty chord");
+    front.ProcessEvent(KeyUp(41));
+
+    Check(core.BeginCapture("mapmode_realms.shortcut", &error) == kCk2KeybindResult_Ok,
+          "capture-front: capture armed for reserved chord");
+    const EventOutcome reserved = front.ProcessEvent(KeyDown(67, 0));
+    Check(reserved.swallow && !core.Capturing() && state.captureCount == 3 &&
+              state.captureResult == kCk2KeybindCapture_Invalid,
+          "capture-front: the reserved toggle chord reports Invalid");
+    front.ProcessEvent(KeyUp(67));
+
+    Check(core.BeginCapture("mapmode_realms.shortcut", &error) == kCk2KeybindResult_Ok,
+          "capture-front: capture armed for Windows key chord");
+    const EventOutcome gui = front.ProcessEvent(KeyDown(14, 0x0400));
+    Check(gui.swallow && !core.Capturing() && state.captureCount == 4 &&
+              state.captureResult == kCk2KeybindCapture_Invalid,
+          "capture-front: a Windows-modifier chord reports Invalid");
+    front.ProcessEvent(KeyUp(14));
+
+    Check(core.BeginCapture("mapmode_realms.shortcut", &error) == kCk2KeybindResult_Ok,
+          "capture-front: capture armed for repeat");
+    const EventOutcome repeat = front.ProcessEvent(KeyDown(14, 0, true));
+    Check(repeat.swallow && core.Capturing() && state.captureCount == 4,
+          "capture-front: a repeat keydown stays armed during capture");
+    front.ProcessEvent(KeyUp(14));
+
+    core.SetMenuOpen(false);
+    front.OnMenuOpenChanged(false);
+    Check(!core.Capturing() && state.captureCount == 5 &&
+              state.captureResult == kCk2KeybindCapture_Cancelled,
+          "capture-front: closing the menu cancels an armed capture");
+}
+
+void TestPanPlanner() {
+    ClearLogs();
+    Core core;
+    std::string error;
+    core.SetChord("engine.camera.up", "W", &error);
+    core.SetChord("engine.camera.down", "S", &error);
+    core.SetChord("engine.camera.left", "A", &error);
+    core.SetChord("engine.camera.right", "D", &error);
+    InputFrontEnd front(&core);
+
+    std::uint8_t keys[kSdlScancodeCount] = {};
+    PanPlan plan = front.PlanPan(keys, false);
+    Check(plan.count == 0 && !front.PanActive(kPanUp),
+          "pan: idle keys plan no events");
+    keys[26] = 1;  // W
+    plan = front.PlanPan(keys, false);
+    Check(plan.count == 1 && plan.events[0].down && plan.events[0].direction == kPanUp &&
+              front.PanActive(kPanUp) && front.Counters().panDown == 1,
+          "pan: activation emits one arrow KEYDOWN");
+    plan = front.PlanPan(keys, false);
+    Check(plan.count == 0 && front.Counters().panDown == 1,
+          "pan: holding emits nothing more");
+    std::uint8_t view[kSdlScancodeCount] = {};
+    front.BuildView(keys, false, view);
+    Check(view[26] == 0 && view[82] == 1,
+          "pan: the view hides the base key and presents the up arrow as held");
+
+    keys[225] = 1;  // LSHIFT disqualifies the exact modifier set
+    plan = front.PlanPan(keys, false);
+    Check(plan.count == 1 && !plan.events[0].down && plan.events[0].direction == kPanUp &&
+              !front.PanActive(kPanUp) && front.Counters().panUp == 1,
+          "pan: a modifier change releases the held direction");
+    keys[225] = 0;
+    plan = front.PlanPan(keys, false);
+    Check(plan.count == 1 && plan.events[0].down && front.PanActive(kPanUp),
+          "pan: matching the exact set again reactivates");
+
+    keys[7] = 1;  // D right
+    plan = front.PlanPan(keys, false);
+    Check(plan.count == 1 && plan.events[0].down && plan.events[0].direction == kPanRight &&
+              front.PanActive(kPanUp) && front.PanActive(kPanRight),
+          "pan: directions activate independently");
+
+    plan = front.PlanPan(keys, true);
+    Check(plan.count == 2 && !plan.events[0].down && !plan.events[1].down &&
+              !front.PanActive(kPanUp) && !front.PanActive(kPanRight),
+          "pan: opening the menu releases every held direction");
+    plan = front.PlanPan(keys, false);
+    Check(plan.count == 2 && plan.events[0].down && plan.events[1].down,
+          "pan: directions re-arm after the menu closes");
+
+    core.SetChord("engine.camera.up", "E", &error);  // binding change while W held
+    plan = front.PlanPan(keys, false);
+    Check(plan.count == 1 && !plan.events[0].down && plan.events[0].direction == kPanUp,
+          "pan: a chord change releases the old held direction");
+    keys[8] = 1;  // E
+    plan = front.PlanPan(keys, false);
+    Check(plan.count == 1 && plan.events[0].down && plan.events[0].direction == kPanUp,
+          "pan: the new binding activates from the live key state");
+    core.SetChord("engine.camera.right", "", &error);  // unbind
+    plan = front.PlanPan(keys, false);
+    Check(plan.count == 1 && !plan.events[0].down && plan.events[0].direction == kPanRight &&
+              front.Counters().panUp == 5,
+          "pan: unbinding a held direction releases it");
+
+    std::uint8_t none[kSdlScancodeCount] = {};
+    front.PlanPan(none, false);  // release up (E) before the next scenario
+    core.SetChord("engine.camera.left", "CTRL+A", &error);
+    std::uint8_t modKeys[kSdlScancodeCount] = {};
+    modKeys[4] = 1;  // A
+    plan = front.PlanPan(modKeys, false);
+    Check(plan.count == 0 && !front.PanActive(kPanLeft),
+          "pan: the base key without the chord modifier does not activate");
+    modKeys[224] = 1;  // LCTRL
+    plan = front.PlanPan(modKeys, false);
+    Check(plan.count == 1 && plan.events[0].down && plan.events[0].direction == kPanLeft,
+          "pan: the exact modifier set activates the chord");
+}
+
+void TestCarrierPending() {
+    ClearLogs();
+    Core core;
+    InputFrontEnd front(&core);
+    Check(front.PendingCarrierCount() == 0 && !front.HasActiveCarrier() &&
+              !front.ActivateNextCarrier(),
+          "carrier: empty pending state activates nothing");
+    front.QueueCarrier(ChordOf("CTRL+1"));
+    front.QueueCarrier(ChordOf("CTRL+2"));
+    Check(front.PendingCarrierCount() == 2 && !front.HasActiveCarrier(),
+          "carrier: queued chords stay pending until the injected event is polled");
+    Check(front.ActivateNextCarrier() && front.HasActiveCarrier() &&
+              front.ActiveCarrierChord() == ChordOf("CTRL+1") &&
+              front.PendingCarrierCount() == 1,
+          "carrier: activation pops the oldest pending chord");
+    Check(front.ActivateNextCarrier() && front.ActiveCarrierChord() == ChordOf("CTRL+2") &&
+              front.PendingCarrierCount() == 0,
+          "carrier: activation is FIFO");
+    Check(!front.ActivateNextCarrier() && !front.HasActiveCarrier(),
+          "carrier: an empty queue clears the active chord");
+    front.QueueCarrier(ChordOf("CTRL+3"));
+    front.ActivateNextCarrier();
+    front.ClearActiveCarrier();
+    Check(!front.HasActiveCarrier(), "carrier: ClearActiveCarrier ends the dispatch window");
+    front.QueueCarrier(ChordOf("CTRL+4"));
+    front.DropQueuedCarrierBack();
+    Check(front.PendingCarrierCount() == 0,
+          "carrier: a failed push can drop the last queued chord");
 }
 
 void TestAbiLayout() {
@@ -1291,6 +1821,11 @@ int main() {
     TestStore();
     TestCustomActions();
     TestDispatch();
+    TestDescriptorAndMatcher();
+    TestFrontEndDispatchAndGates();
+    TestFrontEndCapture();
+    TestPanPlanner();
+    TestCarrierPending();
     TestAbiLayout();
     std::printf("%d check(s), %d failure(s)\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;

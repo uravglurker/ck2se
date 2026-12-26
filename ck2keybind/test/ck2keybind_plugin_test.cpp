@@ -5,6 +5,7 @@
 
 #include <windows.h>
 
+#include <algorithm>
 #include <cstdarg>
 #include <cstddef>
 #include <cstdint>
@@ -83,6 +84,9 @@ enum class Missing {
 
 Missing g_missing = Missing::None;
 int g_hookInstalls = 0;
+bool g_hookInstallSucceeds = false;
+std::vector<std::uint64_t> g_hookIdsRequested;
+int g_addressHookInstalls = 0;
 
 void FakeLog(PluginHandle plugin, std::uint32_t level, const char* format, ...) {
     (void)plugin;
@@ -98,14 +102,30 @@ void FakeLog(PluginHandle plugin, std::uint32_t level, const char* format, ...) 
     g_logs.push_back(g_lastLog);
 }
 
-bool FakeInstallById(PluginHandle, std::uint64_t, void*, ck2se::HookHandle*) {
+bool FakeInstallById(PluginHandle, std::uint64_t id, void*, ck2se::HookHandle* out) {
     ++g_hookInstalls;
-    return false;
+    g_hookIdsRequested.push_back(id);
+    if (!g_hookInstallSucceeds || out == nullptr) return false;
+    out->target = reinterpret_cast<void*>(static_cast<std::uintptr_t>(0x10000 + id));
+    out->detour = nullptr;
+    out->trampoline = reinterpret_cast<void*>(static_cast<std::uintptr_t>(0x20000 + id));
+    out->id = id;
+    out->token = static_cast<std::uint32_t>(id);
+    out->reserved = 0;
+    return true;
 }
 bool FakeUninstall(PluginHandle, const ck2se::HookHandle*) { return true; }
-bool FakeInstallByAddress(PluginHandle, void*, void*, ck2se::HookHandle*) {
+bool FakeInstallByAddress(PluginHandle, void* target, void*, ck2se::HookHandle* out) {
     ++g_hookInstalls;
-    return false;
+    ++g_addressHookInstalls;
+    if (!g_hookInstallSucceeds || out == nullptr) return false;
+    out->target = target;
+    out->detour = nullptr;
+    out->trampoline = reinterpret_cast<void*>(static_cast<std::uintptr_t>(0x30000 + g_addressHookInstalls));
+    out->id = 0;
+    out->token = static_cast<std::uint32_t>(0x8000 + g_addressHookInstalls);
+    out->reserved = 0;
+    return true;
 }
 std::uintptr_t FakeLookupById(std::uint64_t) { return 0; }
 PluginHandle FakeGetPluginHandle() { return 7; }
@@ -409,7 +429,19 @@ int main(int argc, char** argv) {
         Ck2seInterface apiIn = MakeInterface();
         const bool loadedOk = load(&apiIn);
         Check(loadedOk, "Load succeeds with Logging, Trampoline, AddressLibrary and UserDirectory");
-        Check(g_hookInstalls == 0, "Load installs no hooks in the core card");
+        const auto requested = [&](std::uint64_t id) {
+            return std::find(g_hookIdsRequested.begin(), g_hookIdsRequested.end(), id) !=
+                   g_hookIdsRequested.end();
+        };
+        Check(requested(24172) && requested(12049) && requested(24152) && requested(22606) &&
+                  requested(22702),
+              "Load requests the five CK2AL hook ids");
+        Check(HasLog("refusal: hook id 24172") && HasLog("refusal: hook id 24152") &&
+                  HasLog("refusal: hook id 22606") && HasLog("refusal: hook id 22702") &&
+                  HasLog("refusal: hook id 12049"),
+              "refused CK2AL hooks log their refusal lines");
+        Check(HasLog("armed:") && HasLog("inert"),
+              "Load logs an armed summary when hooks are refused");
         Check(HasLog("load: keybind config") && HasLog("user_active"),
               "Load logs the chosen active user directory config path");
         Check(HasLog("legacy keybind.txt") && HasLog("ignored"),
@@ -715,7 +747,14 @@ int main(int argc, char** argv) {
               callbackState.captureChord.empty() &&
               callbackState.captureResult == kCk2KeybindCapture_Cancelled,
           "CancelCapture reports Cancelled with an empty chord");
-    api->SetMenuOpen(0);
+    callbackState = CallbackState{};
+    Check(api->BeginCapture("mapmode_realms.shortcut") == kCk2KeybindResult_Ok,
+          "BeginCapture arms capture again");
+    Check(api->SetMenuOpen(0) == 0 && api->MenuOpen() == 0 && callbackState.captureCount == 1 &&
+              callbackState.captureAction == "mapmode_realms.shortcut" &&
+              callbackState.captureChord.empty() &&
+              callbackState.captureResult == kCk2KeybindCapture_Cancelled,
+          "closing the menu cancels an armed capture");
 
     Check(api->SetMenuOpen(0) == 0, "the menu closes cleanly");
     {
@@ -773,6 +812,28 @@ int main(int argc, char** argv) {
         g_activeDirectoryUnavailable = false;
         Check(HasLog("load: keybind config") && HasLog("user_base"),
               "an empty active directory falls back to the base user directory");
+    }
+    {
+        g_hookInstallSucceeds = true;
+        g_hookIdsRequested.clear();
+        ClearLogs();
+        Ck2seInterface apiIn = MakeInterface();
+        Check(load(&apiIn), "Load succeeds when the trampoline installs hooks");
+        bool allFive = true;
+        for (const std::uint64_t id : {24172ull, 12049ull, 24152ull, 22606ull, 22702ull}) {
+            if (std::find(g_hookIdsRequested.begin(), g_hookIdsRequested.end(), id) ==
+                g_hookIdsRequested.end()) {
+                allFive = false;
+            }
+        }
+        Check(allFive && HasLog("hooked: event pump (id 24172") &&
+                  HasLog("hooked: guiButton shortcut matcher (id 24152") &&
+                  HasLog("hooked: checkbox shortcut matcher (id 22606") &&
+                  HasLog("hooked: F10/F11 key poll (id 12049") &&
+                  HasLog("hooked: GUI key dispatch gate (id 22702") &&
+                  HasLog("armed:") && !HasLog("refusal: hook id"),
+              "installed hooks log their hooked lines and the armed summary");
+        g_hookInstallSucceeds = false;
     }
     fs::remove_all(root, ec);
     std::printf("%d check(s), %d failure(s)\n", g_checks, g_failures);

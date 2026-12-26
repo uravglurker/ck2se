@@ -757,25 +757,24 @@ DispatchOutcome Core::DispatchKeyDown(const KeyChord& chord, bool repeat, std::s
 
     if (chord == toggleChord_) {
         out.primary = DispatchPrimary::Toggle;
+        if (callbacks_.toggleRequested == nullptr) {
+            out.toggleUnconsumed = true;
+            if (!toggleNoCallbackLogged_) {
+                Log(kLogWarn,
+                    "keybind: toggle chord '%s' pressed with no toggle callback; passing "
+                    "through",
+                    toggleChordText_.c_str());
+                toggleNoCallbackLogged_ = true;
+            }
+            return out;
+        }
+        out.toggle = true;
+        out.consumed = true;
         if (repeat) {
-            out.toggle = true;
             out.repeatIgnored = true;
-            out.consumed = true;
             return out;
         }
-        if (callbacks_.toggleRequested != nullptr) {
-            out.toggle = true;
-            out.consumed = true;
-            callbacks_.toggleRequested(callbacks_.user);
-            return out;
-        }
-        out.toggleUnconsumed = true;
-        if (!toggleNoCallbackLogged_) {
-            Log(kLogWarn,
-                "keybind: toggle chord '%s' pressed with no toggle callback; passing through",
-                toggleChordText_.c_str());
-            toggleNoCallbackLogged_ = true;
-        }
+        callbacks_.toggleRequested(callbacks_.user);
         return out;
     }
 

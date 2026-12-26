@@ -12,9 +12,12 @@ flat C ABI the CK2NET host binds to. The module is game-free to build and test.
 | `src/ck2keybind_core.h`, `src/ck2keybind_core.cpp` | Pure core: chord parser/formatter/validator, generated action table model, overrides and effective chords, conflicts, JSON persistence model, custom action registry, capture and dispatch state. |
 | `src/ck2keybind_store.h`, `src/ck2keybind_store.cpp` | Config path building, bounded read and atomic `keybinds.json` replace (temp + `MoveFileExW`), plus the legacy-path helper. |
 | `src/ck2keybind_abi.cpp` | `Ck2keybind_AbiVersion`, `Ck2keybind_GetApi`, runtime state and the append-only function table. |
-| `src/ck2keybind_plugin.cpp` | CK2SE plugin exports (`Ck2sePlugin_Version` data, `Ck2sePlugin_Load`), interface checks, user-dir resolution and the config path log line. |
+| `src/ck2keybind_input.h`, `src/ck2keybind_input.cpp` | Pure game-free input front end: modifier folding, descriptor and chord resolution, GUI name map, matcher decisions, toggle/menu/capture gates, pan planner, carrier queue and keyboard-state view. |
+| `src/ck2keybind_hooks.cpp` | SDL2 export resolution and hooks (`SDL_PollEvent`, `SDL_GetKeyboardState`), CK2AL hook installation and refusal logging, pump tick (pan, active user-dir refresh), key-tap flag poll, carrier and arrow injection. |
+| `src/ck2keybind_dispatch.cpp` | Matcher detours for the guiButton and checkbox shortcut matchers and the menu-open key gate; control identity and descriptor reads. |
+| `src/ck2keybind_plugin.cpp` | CK2SE plugin exports (`Ck2sePlugin_Version` data, `Ck2sePlugin_Load`), interface checks, user-dir resolution, hook installation and the config path log line. |
 | `src/ck2keybind_action_table.h` | Generated action table (`ck2keybind/gen/` inputs, `gen-keybind-actions`); do not edit by hand. |
-| `test/ck2keybind_core_test.cpp` | Game-free CTest suite for the pure core, persistence model and store. |
+| `test/ck2keybind_core_test.cpp` | Game-free CTest suite for the pure core, input front end, persistence model and store. |
 | `test/ck2keybind_plugin_test.cpp` | Game-free CTest harness for the shipped DLL: exports, load refusal, ABI table, calls and custom actions. |
 | `CMakeLists.txt` | `CK2KEYBIND` target, `tests/abi/CK2KEYBIND.dll` copy and both CTest executables. |
 
@@ -23,8 +26,8 @@ flat C ABI the CK2NET host binds to. The module is game-free to build and test.
 - C++20, x64, `/W4`, static CRT (`/MT`), compiling against `ck2se/include/ck2se_plugin_api.h` and the vendored `nlohmann/json`.
 - Target `CK2KEYBIND` writes `build/bin/<Config>/plugins/CK2KEYBIND.dll` with the release version resource generated from `ck2se/version.rc.in`.
 - `Ck2sePlugin_Version` declares name `CK2Keybind`, author `CK2SE contributors`, CK2 3.3.3.0 compatibility and the release `VERSION`.
-- `Ck2sePlugin_Load` requires the Logging, Trampoline (v2) and AddressLibrary interfaces. The UserDirectory interface is queried: the active user directory (`GetActiveUserDirectory` on v2, else `GetUserDirectory`) selects the config path and the base user directory is checked for a legacy `keybind.txt`, which is only reported as ignored. Missing UserDirectory logs a warning and falls back to `%LOCALAPPDATA%\CK2SE`.
-- The config file is `<user dir>\ck2options\keybinds.json`; the chosen path is logged once. No SDL or engine hooks are installed yet; the input layer and matcher hooks build on this module and its ABI.
+- `Ck2sePlugin_Load` requires the Logging, Trampoline (v2) and AddressLibrary interfaces. The UserDirectory interface is queried: the active user directory (`GetActiveUserDirectory` on v2, else `GetUserDirectory`) selects the config path and the base user directory is checked for a legacy `keybind.txt`, which is only reported as ignored. Missing UserDirectory logs a warning and falls back to `%LOCALAPPDATA%\CK2SE`. When the active directory changes after the mod mount, the first pump ticks re-probe it and reload `keybinds.json` from the new path.
+- The config file is `<user dir>\ck2options\keybinds.json`; the chosen path is logged once. Load then installs the input hooks and logs one `hooked:` line per installed hook, a `refusal:` line per refused hook and one `armed:` summary. A refused hook leaves that feature inert without failing the load, so the game-free harness and a partial chain still answer the ABI.
 
 ## Action table and chords
 
@@ -33,6 +36,16 @@ flat C ABI the CK2NET host binds to. The module is game-free to build and test.
 - Validation returns the single-line error texts of the design contract and a result code; conflicts are reported separately and never reject `SetChord`.
 - Effective chord rules: a user override replaces the chord for every declaration of an action; without an override a GUI action matches each declaration's own shipped chord and a divergent group's `defaultChord` is display/reset metadata only; engine and custom actions use their default chord.
 - `SetChord(actionId, defaultChord)` removes the override; `ResetChord` removes the override; `ResetAll` clears every override (including dormant unregistered ids) but leaves the toggle chord.
+
+## Input engine
+
+- Installed hooks: `SDL_PollEvent` and `SDL_GetKeyboardState` by address (chained with any other listener on the SDL exports), the event pump (CK2AL 24172, per-frame tick), the F10/F11 key poll (12049, screenshot/map-export app flags), the guiButton matcher (24152), the checkbox matcher (22606) and the GUI key dispatch gate (22702). Definitions are never rewritten; the property applier (24217) and string assign (2685) are not hooked.
+- `SDL_PollEvent` observes raw key events and builds a chord from the physical scancode plus the exact folded modifier set (CTRL, ALT, SHIFT, GUI; caps/num lock ignored). Modifier-only scancodes (224..231) never compose a chord: a lone modifier during capture stays armed.
+- Resolution order is toggle (reserved, before the menu-open gate), then engine actions, then GUI actions, then custom actions; a matched chord consumes its raw events and paired text input. GUI chords queue one pending chord and inject an F12 carrier `KEYDOWN`/`KEYUP` pair. The matcher detours resolve each live control's element name (`+0x10`) and bound descriptor (`+0x9C..` / `+0x124..`), compare the pending chord against the action override or the control's own per-declaration vanilla chord, call the original matcher with a synthetic descriptor event, and propagate consumption (`+0x20`). Table controls ignore raw key events; non-table controls keep vanilla behaviour and never see the carrier.
+- Toggle: a toggle-chord press is consumed and hidden from the keyboard-state view until key-up; the callback fires on the game thread. With no toggle callback installed the chord is not consumed and vanilla keeps F10. While the menu is open every key and text event is swallowed except the toggle and native capture, the state view returns zeros, GUI key events are dropped, and engine actions are inactive.
+- Native capture: `BeginCapture` (menu open only) keeps modifiers armed; ESCAPE or `CancelCapture` reports Cancelled, the toggle and Windows-key chords report Invalid, and the chosen chord is reported only to the callback (never auto-applied). Closing the menu cancels an armed capture.
+- Engine actions: the four camera pan actions are held chords driven by the live key state and exact modifier set; activation pushes an arrow `KEYDOWN` and deactivation pushes an arrow `KEYUP` through `SDL_PushEvent`, and the keyboard-state view hides the base scancode and presents the arrow as held. Menu open, chord change or unbinding releases active directions. The screenshot and map-export taps set the same app flags the 12049 poll writes (`+0x6796`, `+0x6798`).
+- Custom actions consume their chord with no carrier and call `actionTriggered` on the game thread from the SDL hook.
 
 ## Persistence
 
@@ -52,4 +65,4 @@ Callbacks run on the game thread with no plugin lock held. `SetCallbacks` accept
 
 ## Test
 
-`ck2se build` builds `CK2KEYBIND.dll` and copies it to `build/bin/<Config>/tests/abi/CK2KEYBIND.dll` for the shared plugin ABI check. `ck2se test` runs `ck2keybind_core_test` (grammar matrix, action table shape, effective chords, override merge/reset, JSON round-trip and tolerance, store atomic replace with an injected failure, conflicts, custom registry, capture and dispatch) and `ck2keybind_plugin_test` (loads the DLL, checks exports and load refusals, ABI layout, chord/reset/menu/capture calls, callbacks versions and custom registration), plus `plugin_abi_test`'s version-shape check.
+`ck2se build` builds `CK2KEYBIND.dll` and copies it to `build/bin/<Config>/tests/abi/CK2KEYBIND.dll` for the shared plugin ABI check. `ck2se test` runs `ck2keybind_core_test` (grammar matrix, action table shape, effective chords, override merge/reset, JSON round-trip and tolerance, store atomic replace with an injected failure, conflicts, custom registry, capture and dispatch, descriptor/chord mapping, matcher decisions, front-end gates, pan planner and carrier queue) and `ck2keybind_plugin_test` (loads the DLL, checks exports and load refusals, hook requests and refusal logging, ABI layout, chord/reset/menu/capture calls, callbacks versions and custom registration), plus `plugin_abi_test`'s version-shape check.

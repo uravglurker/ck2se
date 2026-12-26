@@ -1,0 +1,485 @@
+#include "ck2keybind_hooks.h"
+
+#include "ck2keybind_dispatch.h"
+#include "ck2keybind_internal.h"
+#include "ck2keybind_store.h"
+
+#include <windows.h>
+
+#include <atomic>
+#include <cstring>
+#include <deque>
+#include <mutex>
+#include <set>
+#include <string>
+
+namespace ck2keybind {
+namespace hooks {
+namespace {
+
+constexpr std::uint64_t kIdEventPump = 24172ull;
+constexpr std::uint64_t kIdPollKeys = 12049ull;
+constexpr std::uint64_t kIdGuiButtonMatcher = 24152ull;
+constexpr std::uint64_t kIdCheckboxMatcher = 22606ull;
+constexpr std::uint64_t kIdWindowDispatch = 22702ull;
+
+constexpr std::uint32_t kSdlKeyDown = 0x300;
+constexpr std::uint32_t kSdlKeyUp = 0x301;
+constexpr std::uint32_t kSdlTextEditing = 0x302;
+constexpr std::uint32_t kSdlTextInput = 0x303;
+constexpr std::size_t kSdlKeyRepeatOffset = 13;
+constexpr std::size_t kSdlKeyScancodeOffset = 16;
+constexpr std::size_t kSdlKeySymOffset = 20;
+constexpr std::size_t kSdlKeyModOffset = 24;
+constexpr std::size_t kSdlEventBytes = 56;
+
+constexpr std::uint32_t kCarrierScancode = 69;  // F12, a reserved dispatch key
+constexpr std::int32_t kCarrierSym = 0x40000045;
+
+// The F11 screenshot flag byte at app+0x6796 and the F10 map-export int at
+// app+0x6798 are the two writes the engine's key poll (CK2AL 12049) makes.
+constexpr std::size_t kScreenshotFlagOffset = 0x6796;
+constexpr std::size_t kMapExportFlagOffset = 0x6798;
+
+constexpr int kUserDirProbeWindowTicks = 600;
+constexpr int kUserDirProbeInterval = 10;
+
+using PumpFn = unsigned long long (*)(void*, void*, void*);
+using PollKeysFn = void (*)(void*);
+using SdlPollEventFn = int (*)(void*);
+using SdlGetKeyboardStateFn = const std::uint8_t* (*)(int*);
+using SdlPushEventFn = int (*)(const void*);
+using SdlGetTicksFn = std::uint32_t (*)(void);
+using SdlGetScancodeFromKeyFn = int (*)(std::int32_t);
+
+std::atomic<PumpFn> g_pumpOriginal{nullptr};
+std::atomic<PollKeysFn> g_pollKeysOriginal{nullptr};
+std::atomic<SdlPollEventFn> g_sdlPollOriginal{nullptr};
+std::atomic<SdlGetKeyboardStateFn> g_sdlKeyboardOriginal{nullptr};
+std::atomic<SdlPushEventFn> g_sdlPushEvent{nullptr};
+std::atomic<SdlGetTicksFn> g_sdlGetTicks{nullptr};
+std::atomic<SdlGetScancodeFromKeyFn> g_sdlGetScancodeFromKey{nullptr};
+
+ck2se::HookHandle g_pumpHook{};
+ck2se::HookHandle g_pollKeysHook{};
+ck2se::HookHandle g_sdlPollHook{};
+ck2se::HookHandle g_sdlKeyboardHook{};
+
+InputFrontEnd g_frontEnd;
+GuiNameMap g_guiNames;
+
+struct InjectedTag {
+    std::uint32_t type = 0;
+    std::int32_t scancode = 0;
+    bool carrier = false;
+};
+std::deque<InjectedTag> g_injected;
+
+const Ck2seUserDirectoryInterface* g_userDirectory = nullptr;
+std::wstring g_userDirChosen;
+int g_userDirTicks = 0;
+bool g_userDirDone = false;
+bool g_menuWasOpen = false;
+
+bool LogOnceKey(const std::string& key, std::uint32_t level, const char* text) {
+    static std::mutex mutex;
+    static std::set<std::string> seen;
+    {
+        std::lock_guard<std::mutex> lock(mutex);
+        if (!seen.insert(key).second) return false;
+    }
+    Log(level, "%s", text);
+    return true;
+}
+
+void WriteSwallow(void* rawEvent) {
+    const std::uint32_t empty = 0;
+    std::memcpy(rawEvent, &empty, sizeof(empty));
+}
+
+bool PushKeyEvent(std::uint32_t type, std::int32_t scancode, std::int32_t sym, bool carrier) {
+    SdlPushEventFn push = g_sdlPushEvent.load(std::memory_order_acquire);
+    if (push == nullptr) {
+        LogOnceKey("sdl-push-missing", kLogWarn,
+                   "keybind: SDL_PushEvent is unavailable; synthetic carrier/pan events are "
+                   "dropped");
+        return false;
+    }
+    alignas(8) std::uint8_t buffer[kSdlEventBytes] = {};
+    std::memcpy(buffer + 0x00, &type, sizeof(type));
+    SdlGetTicksFn ticks = g_sdlGetTicks.load(std::memory_order_acquire);
+    const std::uint32_t timestamp = ticks != nullptr ? ticks() : 0;
+    std::memcpy(buffer + 0x04, &timestamp, sizeof(timestamp));
+    buffer[0x0C] = type == kSdlKeyDown ? 1 : 0;
+    buffer[0x0D] = 0;
+    std::memcpy(buffer + 0x10, &scancode, sizeof(scancode));
+    std::memcpy(buffer + 0x14, &sym, sizeof(sym));
+    if (push(buffer) == 0) return false;
+    g_injected.push_back(InjectedTag{type, scancode, carrier});
+    return true;
+}
+
+bool PushCarrierPair(const KeyChord& chord) {
+    (void)chord;
+    const std::int32_t scancode = static_cast<std::int32_t>(kCarrierScancode);
+    if (!PushKeyEvent(kSdlKeyDown, scancode, kCarrierSym, true)) return false;
+    PushKeyEvent(kSdlKeyUp, scancode, kCarrierSym, true);
+    return true;
+}
+
+bool ConsumeInjectedEvent(std::uint32_t type, std::int32_t scancode) {
+    if (g_injected.empty()) return false;
+    const InjectedTag tag = g_injected.front();
+    if (tag.type != type || tag.scancode != scancode) return false;
+    g_injected.pop_front();
+    if (tag.carrier) {
+        if (type == kSdlKeyDown) {
+            g_frontEnd.ActivateNextCarrier();
+        } else {
+            g_frontEnd.ClearActiveCarrier();
+        }
+    }
+    return true;
+}
+
+void ProcessSdlEvent(void* rawEvent) {
+    auto* bytes = static_cast<std::uint8_t*>(rawEvent);
+    std::uint32_t type = 0;
+    std::memcpy(&type, bytes, sizeof(type));
+    if (type == kSdlKeyDown || type == kSdlKeyUp) {
+        std::int32_t scancode = 0;
+        std::uint16_t mod = 0;
+        std::memcpy(&scancode, bytes + kSdlKeyScancodeOffset, sizeof(scancode));
+        std::memcpy(&mod, bytes + kSdlKeyModOffset, sizeof(mod));
+        const bool repeat = bytes[kSdlKeyRepeatOffset] != 0;
+        if (ConsumeInjectedEvent(type, scancode)) return;
+        RawKeyEvent event;
+        event.kind = type == kSdlKeyDown ? RawEventKind::KeyDown : RawEventKind::KeyUp;
+        event.scancode = scancode < 0 ? 0xFFFFFFFFu : static_cast<std::uint32_t>(scancode);
+        event.mod = mod;
+        event.repeat = repeat;
+        const EventOutcome outcome = g_frontEnd.ProcessEvent(event);
+        if (outcome.pushCarrier) {
+            if (PushCarrierPair(outcome.carrierChord)) {
+                g_frontEnd.QueueCarrier(outcome.carrierChord);
+            } else {
+                LogOnceKey("carrier-push-failed", kLogWarn,
+                           "keybind: could not push the F12 carrier event; the chord stays "
+                           "consumed");
+            }
+        }
+        if (outcome.swallow) WriteSwallow(rawEvent);
+        return;
+    }
+    if (type == kSdlTextInput || type == kSdlTextEditing) {
+        RawKeyEvent event;
+        event.kind = type == kSdlTextInput ? RawEventKind::TextInput : RawEventKind::TextEditing;
+        const EventOutcome outcome = g_frontEnd.ProcessEvent(event);
+        if (outcome.swallow) WriteSwallow(rawEvent);
+        return;
+    }
+}
+
+void ProcessSdlEventSafe(void* rawEvent) { ProcessSdlEvent(rawEvent); }
+
+int SdlPollEventDetour(void* rawEvent) {
+    SdlPollEventFn original = g_sdlPollOriginal.load(std::memory_order_acquire);
+    if (original == nullptr) {
+        LogOnceKey("sdl-poll-missing", kLogError,
+                   "keybind: SDL_PollEvent trampoline is missing; passing no events");
+        return 0;
+    }
+    g_frontEnd.ClearActiveCarrier();
+    const int result = original(rawEvent);
+    if (result == 0 || rawEvent == nullptr) return result;
+    ProcessSdlEventSafe(rawEvent);
+    return result;
+}
+
+const std::uint8_t* SdlGetKeyboardStateDetour(int* numkeys) {
+    static const std::uint8_t zeros[kSdlScancodeCount] = {};
+    SdlGetKeyboardStateFn original = g_sdlKeyboardOriginal.load(std::memory_order_acquire);
+    if (original == nullptr) {
+        LogOnceKey("sdl-state-missing", kLogError,
+                   "keybind: SDL_GetKeyboardState trampoline is missing; returning zeros");
+        if (numkeys != nullptr) *numkeys = static_cast<int>(kSdlScancodeCount);
+        return zeros;
+    }
+    const std::uint8_t* real = original(numkeys);
+    if (numkeys != nullptr) *numkeys = static_cast<int>(kSdlScancodeCount);
+    if (real == nullptr) return real;
+    Core* core = runtime::Current();
+    if (core != nullptr && core->MenuOpen() != 0) return zeros;
+    thread_local std::uint8_t view[kSdlScancodeCount];
+    g_frontEnd.BuildView(real, false, view);
+    return view;
+}
+
+void PollKeysDetour(void* app) {
+    PollKeysFn original = g_pollKeysOriginal.load(std::memory_order_acquire);
+    if (original == nullptr) {
+        LogOnceKey("poll-keys-missing", kLogError,
+                   "keybind: the F10/F11 key poll trampoline is missing");
+        return;
+    }
+    original(app);
+    if (app == nullptr) return;
+    const bool screenshot = g_frontEnd.HasScreenshotTap();
+    const bool mapExport = g_frontEnd.HasMapExportTap();
+    if (!screenshot && !mapExport) return;
+    auto* base = static_cast<std::uint8_t*>(app);
+    if (screenshot) {
+        *reinterpret_cast<volatile std::uint8_t*>(base + kScreenshotFlagOffset) = 1;
+    }
+    if (mapExport) {
+        *reinterpret_cast<volatile std::int32_t*>(base + kMapExportFlagOffset) = 1;
+    }
+    if (screenshot) g_frontEnd.ConsumeScreenshotTap();
+    if (mapExport) g_frontEnd.ConsumeMapExportTap();
+}
+
+void OnPumpTick() {
+    if (!g_userDirDone) {
+        const bool probe =
+            (g_userDirTicks == 0) || ((g_userDirTicks % kUserDirProbeInterval) == 0);
+        if (probe && g_userDirectory != nullptr && g_userDirectory->interfaceVersion >= 2 &&
+            g_userDirectory->GetActiveUserDirectory != nullptr) {
+            char buffer[1024] = {};
+            const std::uint32_t length = g_userDirectory->GetActiveUserDirectory(
+                buffer, static_cast<std::uint32_t>(sizeof(buffer)));
+            if (length > 0 && length < sizeof(buffer)) {
+                buffer[length] = '\0';
+                const std::wstring active =
+                    store::WideFromUtf8(std::string(buffer, length));
+                if (!active.empty() && active != g_userDirChosen) {
+                    const std::wstring path = store::ConfigPathForUserDir(active);
+                    if (runtime::ReloadConfigFromPath(path)) {
+                        Log(kLogInfo,
+                            "load: active user directory changed; keybind config '%s'",
+                            store::Utf8FromWide(path).c_str());
+                        g_userDirChosen = active;
+                    }
+                    g_userDirDone = true;
+                }
+            }
+        }
+        ++g_userDirTicks;
+        if (g_userDirTicks > kUserDirProbeWindowTicks) g_userDirDone = true;
+    }
+
+    Core* core = runtime::Current();
+    if (core == nullptr) return;
+    SdlGetKeyboardStateFn stateFn = g_sdlKeyboardOriginal.load(std::memory_order_acquire);
+    const std::uint8_t* real = stateFn != nullptr ? stateFn(nullptr) : nullptr;
+    const PanPlan plan = g_frontEnd.PlanPan(real, core->MenuOpen() != 0);
+    for (std::size_t i = 0; i < plan.count; ++i) {
+        const PanEvent& event = plan.events[i];
+        if (event.direction < 0 || event.direction >= kPanDirections) continue;
+        const std::int32_t scancode =
+            static_cast<std::int32_t>(kArrowScancode[event.direction]);
+        const std::int32_t sym = kArrowSym[event.direction];
+        PushKeyEvent(event.down ? kSdlKeyDown : kSdlKeyUp, scancode, sym, false);
+    }
+}
+
+unsigned long long PumpDetour(void* one, void* two, void* three) {
+    PumpFn original = g_pumpOriginal.load(std::memory_order_acquire);
+    if (original == nullptr) {
+        LogOnceKey("pump-missing", kLogError, "keybind: event pump trampoline is missing");
+        return 0;
+    }
+    OnPumpTick();
+    return original(one, two, three);
+}
+
+bool InstallHookById(PluginHandle plugin, const Ck2seTrampolineInterface* trampoline,
+                     std::uint64_t id, void* detour, const char* label,
+                     ck2se::HookHandle* out) {
+    ck2se::HookHandle handle{};
+    if (trampoline->InstallByID(plugin, id, detour, &handle)) {
+        *out = handle;
+        Log(kLogInfo, "hooked: %s (id %llu) at %p, trampoline %p", label,
+            static_cast<unsigned long long>(id), handle.target, handle.trampoline);
+        return true;
+    }
+    Log(kLogWarn, "refusal: hook id %llu (%s) was refused; continuing without that hook",
+        static_cast<unsigned long long>(id), label);
+    return false;
+}
+
+bool ResolveSdl(HMODULE* moduleOut) {
+    HMODULE module = GetModuleHandleA("SDL2.dll");
+    if (module == nullptr) module = LoadLibraryA("SDL2.dll");
+    if (module == nullptr) {
+        Log(kLogWarn, "load: SDL2.dll is unavailable; SDL input hooks are not installed");
+        return false;
+    }
+    *moduleOut = module;
+    if (auto push = reinterpret_cast<SdlPushEventFn>(GetProcAddress(module, "SDL_PushEvent"))) {
+        g_sdlPushEvent.store(push, std::memory_order_release);
+    } else {
+        Log(kLogWarn, "load: SDL_PushEvent export was not found; carrier and pan events cannot "
+                      "be pushed");
+    }
+    if (auto ticks = reinterpret_cast<SdlGetTicksFn>(GetProcAddress(module, "SDL_GetTicks"))) {
+        g_sdlGetTicks.store(ticks, std::memory_order_release);
+    }
+    if (auto scan = reinterpret_cast<SdlGetScancodeFromKeyFn>(
+            GetProcAddress(module, "SDL_GetScancodeFromKey"))) {
+        g_sdlGetScancodeFromKey.store(scan, std::memory_order_release);
+    } else {
+        Log(kLogWarn, "load: SDL_GetScancodeFromKey export was not found; character descriptors "
+                      "cannot be resolved");
+    }
+    return true;
+}
+
+}  // namespace
+
+Core* CorePtr() { return runtime::Current(); }
+
+const GuiNameMap& GuiNames() { return g_guiNames; }
+
+bool MenuIsOpen() {
+    Core* core = runtime::Current();
+    return core != nullptr && core->MenuOpen() != 0;
+}
+
+bool ActiveCarrier(KeyChord* chord) {
+    if (!g_frontEnd.HasActiveCarrier()) return false;
+    if (chord != nullptr) *chord = g_frontEnd.ActiveCarrierChord();
+    return true;
+}
+
+std::uint32_t CharToScancode(std::uint32_t keycode) {
+    SdlGetScancodeFromKeyFn fn = g_sdlGetScancodeFromKey.load(std::memory_order_acquire);
+    if (fn == nullptr) return 0;
+    const int scancode = fn(static_cast<std::int32_t>(keycode));
+    return scancode > 0 ? static_cast<std::uint32_t>(scancode) : 0;
+}
+
+const FrontEndCounters& Counters() { return g_frontEnd.Counters(); }
+
+bool Install(PluginHandle plugin, const Ck2seTrampolineInterface* trampoline) {
+    if (trampoline == nullptr || trampoline->InstallByID == nullptr) return false;
+    Core* core = runtime::Current();
+    if (core == nullptr) return false;
+    g_frontEnd.Reset(core);
+    g_guiNames.Build(*core);
+    g_menuWasOpen = false;
+
+    int installed = 0;
+
+    if (InstallHookById(plugin, trampoline, kIdEventPump, reinterpret_cast<void*>(&PumpDetour),
+                        "event pump", &g_pumpHook)) {
+        g_pumpOriginal.store(ck2se::hook_original<PumpFn>(g_pumpHook),
+                             std::memory_order_release);
+        ++installed;
+    }
+    if (InstallHookById(plugin, trampoline, kIdPollKeys,
+                        reinterpret_cast<void*>(&PollKeysDetour), "F10/F11 key poll",
+                        &g_pollKeysHook)) {
+        g_pollKeysOriginal.store(ck2se::hook_original<PollKeysFn>(g_pollKeysHook),
+                                 std::memory_order_release);
+        ++installed;
+    }
+
+    ck2se::HookHandle guiMatcher{};
+    if (InstallHookById(plugin, trampoline, kIdGuiButtonMatcher,
+                        reinterpret_cast<void*>(&dispatch::GuiButtonDetour),
+                        "guiButton shortcut matcher", &guiMatcher)) {
+        dispatch::SetGuiButtonOriginal(
+            ck2se::hook_original<dispatch::GuiButtonMatcherFn>(guiMatcher));
+        ++installed;
+    }
+    ck2se::HookHandle checkboxMatcher{};
+    if (InstallHookById(plugin, trampoline, kIdCheckboxMatcher,
+                        reinterpret_cast<void*>(&dispatch::CheckboxDetour),
+                        "checkbox shortcut matcher", &checkboxMatcher)) {
+        dispatch::SetCheckboxOriginal(
+            ck2se::hook_original<dispatch::CheckboxMatcherFn>(checkboxMatcher));
+        ++installed;
+    }
+    ck2se::HookHandle windowDispatch{};
+    if (InstallHookById(plugin, trampoline, kIdWindowDispatch,
+                        reinterpret_cast<void*>(&dispatch::WindowDispatchDetour),
+                        "GUI key dispatch gate", &windowDispatch)) {
+        dispatch::SetWindowDispatchOriginal(
+            ck2se::hook_original<dispatch::WindowDispatchFn>(windowDispatch));
+        ++installed;
+    }
+
+    HMODULE sdl = nullptr;
+    if (ResolveSdl(&sdl)) {
+        const bool haveByAddress = trampoline->interfaceVersion >= 2 &&
+                                   trampoline->InstallByAddress != nullptr;
+        void* pollTarget = reinterpret_cast<void*>(GetProcAddress(sdl, "SDL_PollEvent"));
+        if (pollTarget == nullptr) {
+            Log(kLogWarn, "refusal: SDL_PollEvent export was not found");
+        } else if (!haveByAddress) {
+            Log(kLogWarn, "refusal: InstallByAddress is unavailable; SDL_PollEvent is not hooked");
+        } else {
+            ck2se::HookHandle handle{};
+            if (trampoline->InstallByAddress(plugin, pollTarget,
+                                             reinterpret_cast<void*>(&SdlPollEventDetour),
+                                             &handle)) {
+                g_sdlPollHook = handle;
+                g_sdlPollOriginal.store(ck2se::hook_original<SdlPollEventFn>(handle),
+                                        std::memory_order_release);
+                Log(kLogInfo, "hooked: SDL_PollEvent at %p, trampoline %p", handle.target,
+                    handle.trampoline);
+                ++installed;
+            } else {
+                Log(kLogWarn, "refusal: SDL_PollEvent hook was refused");
+            }
+        }
+        void* keyboardTarget =
+            reinterpret_cast<void*>(GetProcAddress(sdl, "SDL_GetKeyboardState"));
+        if (keyboardTarget == nullptr) {
+            Log(kLogWarn, "refusal: SDL_GetKeyboardState export was not found");
+        } else if (!haveByAddress) {
+            Log(kLogWarn,
+                "refusal: InstallByAddress is unavailable; SDL_GetKeyboardState is not hooked");
+        } else {
+            ck2se::HookHandle handle{};
+            if (trampoline->InstallByAddress(plugin, keyboardTarget,
+                                             reinterpret_cast<void*>(&SdlGetKeyboardStateDetour),
+                                             &handle)) {
+                g_sdlKeyboardHook = handle;
+                g_sdlKeyboardOriginal.store(ck2se::hook_original<SdlGetKeyboardStateFn>(handle),
+                                            std::memory_order_release);
+                Log(kLogInfo, "hooked: SDL_GetKeyboardState at %p, trampoline %p", handle.target,
+                    handle.trampoline);
+                ++installed;
+            } else {
+                Log(kLogWarn, "refusal: SDL_GetKeyboardState hook was refused");
+            }
+        }
+    }
+
+    Log(kLogInfo,
+        "armed: %d hook(s) active; toggle '%s', menu gate, native capture, combos and camera pan "
+        "%s; definitions are never rewritten",
+        installed, core->ToggleChordString().c_str(),
+        installed > 0 ? "ready" : "inert (hooks refused)");
+    return true;
+}
+
+void ConfigureUserDirectory(const Ck2seUserDirectoryInterface* userDirectory,
+                            const std::wstring& chosenDirectory) {
+    g_userDirectory = userDirectory;
+    g_userDirChosen = chosenDirectory;
+    g_userDirTicks = 0;
+    g_userDirDone = false;
+}
+
+void OnMenuOpenChanged(bool open) {
+    g_frontEnd.OnMenuOpenChanged(open);
+    if (open != g_menuWasOpen) {
+        g_menuWasOpen = open;
+        Log(kLogInfo, "input: menu gate %s", open ? "on" : "off");
+    }
+}
+
+}  // namespace hooks
+}  // namespace ck2keybind

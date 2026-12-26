@@ -7,6 +7,9 @@ add_library(CK2KEYBIND SHARED
   src/ck2keybind_abi.cpp
   src/ck2keybind_core.cpp
   src/ck2keybind_store.cpp
+  src/ck2keybind_input.cpp
+  src/ck2keybind_hooks.cpp
+  src/ck2keybind_dispatch.cpp
   "${CK2SE_GENERATED_DIR}/version-ck2keybind.rc"
 )
 ck2se_target_defaults(CK2KEYBIND)
@@ -34,6 +37,7 @@ add_executable(ck2keybind_core_test
   test/ck2keybind_core_test.cpp
   src/ck2keybind_core.cpp
   src/ck2keybind_store.cpp
+  src/ck2keybind_input.cpp
 )
 ck2se_target_defaults(ck2keybind_core_test)
 target_include_directories(ck2keybind_core_test PRIVATE

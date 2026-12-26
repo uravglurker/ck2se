@@ -9,6 +9,7 @@ namespace ck2keybind {
 namespace runtime {
 
 bool Initialize(const std::wstring& configPath);
+bool ReloadConfigFromPath(const std::wstring& configPath);
 bool IsLoaded();
 Core* Current();
 bool WriteConfig();

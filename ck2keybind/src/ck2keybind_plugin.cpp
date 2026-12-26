@@ -1,5 +1,6 @@
 #include "ck2se_plugin_api.h"
 #include "ck2keybind_abi.h"
+#include "ck2keybind_hooks.h"
 #include "ck2keybind_internal.h"
 #include "ck2keybind_store.h"
 
@@ -152,6 +153,8 @@ CK2SE_PLUGIN_EXPORT bool Ck2sePlugin_Load(const Ck2seInterface* ck2se) {
         }
 
         ck2keybind::runtime::Initialize(configPath);
+        ck2keybind::hooks::ConfigureUserDirectory(userDirectory, chosenDirectory);
+        ck2keybind::hooks::Install(handle, trampoline);
         const std::size_t actions =
             ck2keybind::runtime::Current() != nullptr
                 ? ck2keybind::runtime::Current()->ActionCount()

@@ -1,5 +1,6 @@
 // Flat C ABI entry points and process-wide runtime state for CK2KEYBIND.dll.
 #include "ck2keybind_abi.h"
+#include "ck2keybind_hooks.h"
 #include "ck2keybind_internal.h"
 #include "ck2keybind_store.h"
 
@@ -20,10 +21,15 @@ thread_local std::string g_lastError;
 
 bool Initialize(const std::wstring& configPath) {
     g_core = std::make_unique<Core>();
+    g_lastError.clear();
+    return ReloadConfigFromPath(configPath);
+}
+
+bool ReloadConfigFromPath(const std::wstring& configPath) {
+    if (g_core == nullptr) return false;
     g_configPath = configPath;
     g_leaveConfigUntouched = false;
     g_loggedUntouchedWrite = false;
-    g_lastError.clear();
 
     std::string contents;
     bool exists = false;
@@ -210,7 +216,9 @@ std::uint8_t CK2KEYBIND_CALL ApiSetMenuOpen(std::uint8_t open) {
     return Guard<std::uint8_t>(
         [&] {
             if (!runtime::IsLoaded()) return static_cast<std::uint8_t>(0);
-            return runtime::Current()->SetMenuOpen(open != 0);
+            const std::uint8_t accepted = runtime::Current()->SetMenuOpen(open != 0);
+            hooks::OnMenuOpenChanged(open != 0);
+            return accepted;
         },
         static_cast<std::uint8_t>(0));
 }
