@@ -6,6 +6,8 @@
 #include <cstdint>
 #include <string>
 
+#include "enginefixes_dpi.h"
+
 namespace enginefixes {
 
 inline constexpr int kConfigVersion = 1;
@@ -23,6 +25,7 @@ void Log(std::uint32_t level, const char* format, ...);
 
 struct Config {
     bool highDpi = true;
+    int dpiScalePercent = kDpiScalePercentDefault;
     bool resizableWindow = true;
     bool windowMouseRemap = true;
 };
@@ -31,7 +34,8 @@ Config DefaultConfig();
 
 // Missing files are defaults silently; oversize or malformed content falls back to
 // defaults with one warning line. Unknown keys are ignored; a non-boolean value for
-// a known key uses that key's default with one warning.
+// a known boolean key uses that key's default with one warning, and a
+// non-integral or out-of-range dpi_scale_percent (25..400) uses 100 likewise.
 Config ParseConfigText(const std::string& text, bool exists, bool oversize);
 
 namespace store {

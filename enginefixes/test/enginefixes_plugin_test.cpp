@@ -106,8 +106,10 @@ alignas(8) std::uintptr_t g_fakeDataSlot = 0;
 
 constexpr std::uint64_t kIdEventPump = 24172ull;
 constexpr std::uint64_t kIdMouseGetter = 23031ull;
+constexpr std::uint64_t kIdGraphicsCtor = 22291ull;
 constexpr std::uint64_t kIdSdlWindow = 202273ull;
 constexpr std::uint64_t kIdGraphics = 202272ull;
+constexpr std::uint64_t kIdSystemSettings = 202274ull;
 
 void ResetFeatureFakes() {
     g_installByIdCalls = 0;
@@ -151,13 +153,50 @@ bool FakeInstallByAddress(PluginHandle, void*, void*, ck2se::HookHandle*) {
 std::uintptr_t FakeLookupById(std::uint64_t id) {
     ++g_lookupByIdCalls;
     g_lookupIds.push_back(id);
-    if (id == kIdSdlWindow || id == kIdGraphics) {
+    if (id == kIdSdlWindow || id == kIdGraphics || id == kIdSystemSettings) {
         if (id == g_deniedDataId) return 0;
         return reinterpret_cast<std::uintptr_t>(&g_fakeDataSlot);
     }
     return 0;
 }
 PluginHandle FakeGetPluginHandle() { return 7; }
+
+using GetThreadDpiAwarenessContextFn = void* (*)();
+using GetAwarenessFromDpiAwarenessContextFn = int (*)(void*);
+using AreDpiAwarenessContextsEqualFn = int (*)(void*, void*);
+
+GetThreadDpiAwarenessContextFn g_getThreadDpiAwarenessContext = nullptr;
+GetAwarenessFromDpiAwarenessContextFn g_getDpiAwareness = nullptr;
+AreDpiAwarenessContextsEqualFn g_areDpiContextsEqual = nullptr;
+
+void ResolveTestDpiApis() {
+    HMODULE user32 = GetModuleHandleA("user32.dll");
+    if (user32 == nullptr) user32 = LoadLibraryA("user32.dll");
+    if (user32 == nullptr) return;
+    g_getThreadDpiAwarenessContext = reinterpret_cast<GetThreadDpiAwarenessContextFn>(
+        GetProcAddress(user32, "GetThreadDpiAwarenessContext"));
+    g_getDpiAwareness = reinterpret_cast<GetAwarenessFromDpiAwarenessContextFn>(
+        GetProcAddress(user32, "GetAwarenessFromDpiAwarenessContext"));
+    g_areDpiContextsEqual = reinterpret_cast<AreDpiAwarenessContextsEqualFn>(
+        GetProcAddress(user32, "AreDpiAwarenessContextsEqual"));
+}
+
+bool TestProcessIsUnaware() {
+    if (g_getThreadDpiAwarenessContext == nullptr || g_getDpiAwareness == nullptr) return false;
+    void* context = g_getThreadDpiAwarenessContext();
+    return context != nullptr && g_getDpiAwareness(context) == 0;
+}
+
+bool TestProcessIsPmv2() {
+    if (g_getThreadDpiAwarenessContext == nullptr || g_getDpiAwareness == nullptr ||
+        g_areDpiContextsEqual == nullptr) {
+        return false;
+    }
+    void* context = g_getThreadDpiAwarenessContext();
+    const void* perMonitorV2 = reinterpret_cast<const void*>(static_cast<std::intptr_t>(-4));
+    return context != nullptr && g_getDpiAwareness(context) == 2 &&
+           g_areDpiContextsEqual(context, const_cast<void*>(perMonitorV2)) != 0;
+}
 
 std::string g_baseUserDirUtf8;
 std::string g_activeUserDirUtf8;
@@ -274,6 +313,7 @@ int main(int argc, char** argv) {
         std::printf("FAIL argument path is valid UTF-8\n");
         return 2;
     }
+    ResolveTestDpiApis();
 
     Check(sizeof(Ck2sePluginVersionData) == 460 &&
               offsetof(Ck2sePluginVersionData, name) == 0x04C &&
@@ -339,6 +379,10 @@ int main(int argc, char** argv) {
     const auto load = reinterpret_cast<PluginLoadFn>(GetProcAddress(module, "Ck2sePlugin_Load"));
     Check(load != nullptr, "exports Ck2sePlugin_Load");
     if (load == nullptr) return 1;
+    Check(g_getThreadDpiAwarenessContext != nullptr && g_getDpiAwareness != nullptr &&
+              g_areDpiContextsEqual != nullptr,
+          "the test host can query thread DPI awareness");
+    Check(TestProcessIsUnaware(), "the test process starts DPI unaware");
 
     Check(!load(nullptr), "Load(null) is refused");
     {
@@ -406,11 +450,14 @@ int main(int argc, char** argv) {
                   HasLog(ToUtf8(activeDir.wstring()) + "\\ck2options\\enginefixes.json"),
               "Load logs the active user directory config path");
         Check(HasLog("high_dpi=off") && HasLog("resizable_window=on") &&
-                  HasLog("window_mouse_remap=on"),
+                  HasLog("window_mouse_remap=on") && HasLog("dpi_scale_percent=100"),
               "Load logs each feature's effective state from the config");
         Check(HasLog("hooked: event pump") && HasLog("hooked: mouse getter") &&
                   HasLog("window: armed"),
               "Load logs both hooks and the armed line for the resizable window");
+        Check(TestProcessIsUnaware() && HasLog("dpi: high_dpi is off") &&
+                  !HasLog("awareness ok") && !HasLog("already DPI aware"),
+              "high_dpi=false makes no DPI awareness call and logs that it is off");
         Check(CountLevelLogs(kLogLevel_Warn) == 0 && CountLevelLogs(kLogLevel_Error) == 0,
               "a valid config with both hooks logs no warnings or errors");
         Check(HasLog("load: enginefixes ready") &&
@@ -556,17 +603,153 @@ int main(int argc, char** argv) {
     }
 
     {
+        WriteFileText(activeConfig,
+                      "{\"version\": 1, \"high_dpi\": true, \"dpi_scale_percent\": 150, "
+                      "\"resizable_window\": false}\n");
+        ResetFeatureFakes();
+        ClearLogs();
+        Ck2seInterface apiIn = MakeInterface();
+        Check(load(&apiIn), "Load succeeds with high_dpi=true");
+        Check(TestProcessIsPmv2(), "dpi: Load makes the process per-monitor v2 DPI aware");
+        Check(HasLog("dpi: per-monitor v2 awareness ok via SetProcessDpiAwarenessContext") &&
+                  HasLog("load: enginefixes config") && HasLog("high_dpi=on") &&
+                  HasLog("dpi_scale_percent=150"),
+              "dpi: the awareness call and effective percent are logged once");
+        Check(g_installByIdCalls == 1 && g_installedIds.size() == 1 &&
+                  g_installedIds[0] == kIdGraphicsCtor,
+              "high_dpi=true installs the Graphics constructor hook by CK2AL id");
+        Check(g_lookupByIdCalls == 1 && g_lookupIds.size() == 1 &&
+                  g_lookupIds[0] == kIdSystemSettings,
+              "high_dpi=true resolves the system_settings data id");
+        Check(HasLog("hooked: graphics constructor") && HasLog("dpi: armed") &&
+                  HasLog("GetDpiForWindow=yes") && HasLog("dpi_scale_percent=150"),
+              "high_dpi=true logs the constructor hook, trampoline and armed line");
+        Check(CountLevelLogs(kLogLevel_Warn) == 0 && CountLevelLogs(kLogLevel_Error) == 0,
+              "high_dpi=true with a valid config logs no warnings or errors");
+        Check(g_lastLog == "load: enginefixes ready",
+              "the readiness line is last after a high-DPI load");
+    }
+
+    {
+        ResetFeatureFakes();
+        ClearLogs();
+        Ck2seInterface apiIn = MakeInterface();
+        Check(load(&apiIn), "Load succeeds again with high_dpi=true");
+        Check(TestProcessIsPmv2() && HasLog("dpi: process is already DPI aware") &&
+                  !HasLog("awareness ok") && CountLevelLogs(kLogLevel_Warn) == 0 &&
+                  CountLevelLogs(kLogLevel_Error) == 0,
+              "dpi: an already-aware process skips the awareness call and stays PMv2");
+        Check(g_installByIdCalls == 1 && g_installedIds.size() == 1 &&
+                  g_installedIds[0] == kIdGraphicsCtor,
+              "dpi: a second high-DPI load still installs the constructor hook");
+    }
+
+    {
+        WriteFileText(activeConfig,
+                      "{\"version\": 1, \"high_dpi\": true, \"dpi_scale_percent\": 150, "
+                      "\"resizable_window\": true}\n");
+        ResetFeatureFakes();
+        g_refusedInstallId = kIdGraphicsCtor;
+        ClearLogs();
+        Ck2seInterface apiIn = MakeInterface();
+        Check(load(&apiIn), "Load still succeeds when the Graphics constructor hook is refused");
+        Check(g_installByIdCalls == 3 && g_installedIds.size() == 3 &&
+                  g_installedIds[0] == kIdGraphicsCtor && g_installedIds[1] == kIdEventPump &&
+                  g_installedIds[2] == kIdMouseGetter && g_uninstallCalls == 0,
+              "a refused Graphics constructor hook leaves the resizable window hooks installed");
+        Check(CountLevelLogs(kLogLevel_Error) == 1 && HasLog("graphics constructor") &&
+                  HasLog("refused") && HasLog("inert"),
+              "a refused Graphics constructor hook logs one refusal line naming the hook");
+        Check(HasLog("hooked: event pump") && HasLog("hooked: mouse getter") &&
+                  HasLog("window: armed") && !HasLog("hooked: graphics constructor") &&
+                  !HasLog("dpi: armed"),
+              "a refused Graphics constructor hook leaves only the scale injection inert");
+        Check(g_lastLog == "load: enginefixes ready",
+              "the readiness line is last after a refused Graphics constructor hook");
+    }
+
+    {
+        WriteFileText(activeConfig,
+                      "{\"version\": 1, \"high_dpi\": true, \"resizable_window\": false}\n");
+        ResetFeatureFakes();
+        g_nullTrampolineId = kIdGraphicsCtor;
+        ClearLogs();
+        Ck2seInterface apiIn = MakeInterface();
+        Check(load(&apiIn),
+              "Load still succeeds when the Graphics constructor hook has no trampoline");
+        Check(g_installByIdCalls == 1 && g_uninstallCalls == 1,
+              "a Graphics constructor hook without a trampoline is uninstalled");
+        Check(CountLevelLogs(kLogLevel_Error) == 1 && HasLog("graphics constructor") &&
+                  HasLog("no trampoline"),
+              "a Graphics constructor hook without a trampoline logs one refusal line");
+        Check(!HasLog("hooked: graphics constructor") && !HasLog("dpi: armed"),
+              "a Graphics constructor hook without a trampoline leaves the feature inert");
+        Check(g_lastLog == "load: enginefixes ready",
+              "the readiness line is last after a Graphics hook without a trampoline");
+    }
+
+    {
+        ResetFeatureFakes();
+        g_deniedDataId = kIdSystemSettings;
+        ClearLogs();
+        Ck2seInterface apiIn = MakeInterface();
+        Check(load(&apiIn), "Load still succeeds when the system_settings data id is missing");
+        Check(g_lookupByIdCalls == 1 && g_lookupIds.size() == 1 &&
+                  g_lookupIds[0] == kIdSystemSettings && g_installByIdCalls == 0,
+              "a missing system_settings id stops the high-DPI feature before any hook request");
+        Check(CountLevelLogs(kLogLevel_Error) == 1 && HasLog("system_settings") &&
+                  HasLog("inert"),
+              "a missing system_settings id logs one refusal line naming the id");
+        Check(!HasLog("hooked: graphics constructor") && !HasLog("dpi: armed"),
+              "a missing system_settings id leaves the scale injection inert");
+    }
+
+    {
+        WriteFileText(activeConfig,
+                      "{\"version\": 1, \"high_dpi\": false, \"dpi_scale_percent\": 10, "
+                      "\"resizable_window\": false}\n");
+        ResetFeatureFakes();
+        ClearLogs();
+        Ck2seInterface apiIn = MakeInterface();
+        Check(load(&apiIn), "Load succeeds with high_dpi=false and an out-of-range percent");
+        Check(TestProcessIsPmv2() && HasLog("dpi: high_dpi is off") && HasLog("high_dpi=off") &&
+                  HasLog("dpi_scale_percent=100") && !HasLog("dpi: armed") &&
+                  g_installByIdCalls == 0 && g_lookupByIdCalls == 0,
+              "high_dpi=false skips awareness and the hook and logs the off state");
+        Check(CountLevelLogs(kLogLevel_Warn) == 1 && HasLog("dpi_scale_percent") &&
+                  HasLog("25..400") && CountLevelLogs(kLogLevel_Error) == 0,
+              "an out-of-range dpi_scale_percent falls back to 100 with one warning");
+    }
+
+    {
+        WriteFileText(activeConfig,
+                      "{\"version\": 1, \"high_dpi\": true, \"dpi_scale_percent\": 125.5, "
+                      "\"resizable_window\": false}\n");
+        ResetFeatureFakes();
+        ClearLogs();
+        Ck2seInterface apiIn = MakeInterface();
+        Check(load(&apiIn), "Load succeeds with a non-integral dpi_scale_percent");
+        Check(HasLog("dpi_scale_percent=100") && HasLog("hooked: graphics constructor") &&
+                  CountLevelLogs(kLogLevel_Warn) == 1 && HasLog("not an integer") &&
+                  CountLevelLogs(kLogLevel_Error) == 0,
+              "a non-integral dpi_scale_percent falls back to 100 with one warning");
+    }
+
+    {
         fs::remove(activeConfig, ec);
         ResetFeatureFakes();
         ClearLogs();
         Ck2seInterface apiIn = MakeInterface();
         Check(load(&apiIn), "Load succeeds when the config file is missing");
         Check(HasLog("load: enginefixes config") && HasLog("high_dpi=on") &&
-                  HasLog("resizable_window=on") && HasLog("window_mouse_remap=on") &&
-                  CountLevelLogs(kLogLevel_Warn) == 0 && CountLevelLogs(kLogLevel_Error) == 0,
+                  HasLog("dpi_scale_percent=100") && HasLog("resizable_window=on") &&
+                  HasLog("window_mouse_remap=on") && CountLevelLogs(kLogLevel_Warn) == 0 &&
+                  CountLevelLogs(kLogLevel_Error) == 0,
               "a missing config uses defaults silently");
-        Check(g_installByIdCalls == 2,
-              "the default config enables the resizable window hooks");
+        Check(g_installByIdCalls == 3 && g_installedIds.size() == 3 &&
+                  g_installedIds[0] == kIdGraphicsCtor && g_installedIds[1] == kIdEventPump &&
+                  g_installedIds[2] == kIdMouseGetter && g_lookupByIdCalls == 3,
+              "the default config enables the high-DPI and resizable window hooks");
         Check(g_lastLog == "load: enginefixes ready",
               "the readiness line is last after a missing config");
     }
@@ -581,7 +764,7 @@ int main(int argc, char** argv) {
                   CountLevelLogs(kLogLevel_Error) == 0,
               "a malformed config logs one warning naming the reason");
         Check(HasLog("high_dpi=on") && HasLog("resizable_window=on") &&
-                  HasLog("window_mouse_remap=on") && g_installByIdCalls == 2,
+                  HasLog("window_mouse_remap=on") && g_installByIdCalls == 3,
               "a malformed config falls back to all defaults");
         Check(g_lastLog == "load: enginefixes ready",
               "the readiness line is last after a malformed config");
@@ -595,8 +778,10 @@ int main(int argc, char** argv) {
         Ck2seInterface apiIn = MakeInterface();
         Check(load(&apiIn), "Load succeeds with a v1 UserDirectory interface");
         Check(HasLog(ToUtf8(baseDir.wstring())) && HasLog("resizable_window=off") &&
-                  CountLevelLogs(kLogLevel_Warn) == 0 &&
-                  g_installByIdCalls == 0 && g_lookupByIdCalls == 0,
+                  HasLog("hooked: graphics constructor") && CountLevelLogs(kLogLevel_Warn) == 0 &&
+                  CountLevelLogs(kLogLevel_Error) == 0 && g_installByIdCalls == 1 &&
+                  g_installedIds[0] == kIdGraphicsCtor && g_lookupByIdCalls == 1 &&
+                  g_lookupIds[0] == kIdSystemSettings,
               "a v1 UserDirectory uses the base user directory config path");
         g_userDirectoryV1 = false;
     }
@@ -607,7 +792,7 @@ int main(int argc, char** argv) {
         Ck2seInterface apiIn = MakeInterface();
         Check(load(&apiIn), "Load succeeds when the active user directory is unavailable");
         Check(HasLog(ToUtf8(baseDir.wstring())) && HasLog("resizable_window=off") &&
-                  g_installByIdCalls == 0,
+                  g_installByIdCalls == 1 && g_installedIds[0] == kIdGraphicsCtor,
               "an empty active directory falls back to the base user directory");
         g_activeDirectoryUnavailable = false;
     }

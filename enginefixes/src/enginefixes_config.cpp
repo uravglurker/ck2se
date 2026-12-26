@@ -64,7 +64,33 @@ Config ParseConfigText(const std::string& text, bool exists, bool oversize) {
             *out ? "true" : "false");
     };
 
+    const auto readPercent = [&root](const char* key, int* out, int minValue, int maxValue) {
+        if (!root.contains(key)) return;
+        const nlohmann::json& value = root[key];
+        if (value.is_number_integer()) {
+            long long parsed = 0;
+            if (value.is_number_unsigned()) {
+                const unsigned long long raw = value.get<unsigned long long>();
+                parsed = raw > static_cast<unsigned long long>(maxValue)
+                             ? static_cast<long long>(maxValue) + 1
+                             : static_cast<long long>(raw);
+            } else {
+                parsed = value.get<long long>();
+            }
+            if (parsed >= minValue && parsed <= maxValue) {
+                *out = static_cast<int>(parsed);
+                return;
+            }
+            Log(kLogWarn, "enginefixes: '%s' is outside %d..%d; using default %d", key,
+                minValue, maxValue, *out);
+            return;
+        }
+        Log(kLogWarn, "enginefixes: '%s' is not an integer; using default %d", key, *out);
+    };
+
     readBool("high_dpi", &config.highDpi);
+    readPercent("dpi_scale_percent", &config.dpiScalePercent, kDpiScalePercentMin,
+                kDpiScalePercentMax);
     readBool("resizable_window", &config.resizableWindow);
     readBool("window_mouse_remap", &config.windowMouseRemap);
     return config;

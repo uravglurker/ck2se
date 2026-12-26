@@ -1,10 +1,12 @@
 #include "ck2se_plugin_api.h"
 #include "enginefixes_config.h"
+#include "enginefixes_dpi.h"
 #include "enginefixes_window.h"
 
 #include <windows.h>
 
 #include <atomic>
+#include <cstdint>
 #include <cstdio>
 #include <string>
 #include <utility>
@@ -54,6 +56,33 @@ std::wstring ResolveFallbackDirectory() {
     return base;
 }
 
+// High-DPI mode: process per-monitor awareness is set in Load while the game is
+// still suspended, and the Graphics constructor hook injects an automatic
+// gui_scale for the display DPI without persisting it.
+constexpr std::uint64_t kIdGraphicsCtor = 22291ull;    // Graphics constructor
+constexpr std::uint64_t kIdSystemSettings = 202274ull;  // global system settings object
+
+constexpr std::size_t kSystemSettingsGraphicsSettings = 0x10;
+constexpr std::size_t kSettingsWidth = 0x48;
+constexpr std::size_t kSettingsHeight = 0x4c;
+constexpr std::size_t kSettingsGuiScale = 0x70;
+constexpr std::size_t kSettingsGuiScaleMin = 0x74;
+constexpr std::size_t kSettingsGuiScaleMax = 0x78;
+constexpr std::size_t kSettingsGuiScaleFontThreshold = 0x7c;
+
+using GraphicsCtorFn = void* (*)(void*, std::uintptr_t, void*, void*);
+using GetDpiForWindowFn = UINT(WINAPI*)(HWND);
+using MonitorFromPointFn = HMONITOR(WINAPI*)(POINT, DWORD);
+using GetDpiForMonitorFn = HRESULT(WINAPI*)(HMONITOR, int, UINT*, UINT*);
+
+std::uintptr_t g_systemSettingsSlot = 0;
+ck2se::HookHandle g_gfxCtorHook{};
+GraphicsCtorFn g_gfxCtorOriginal = nullptr;
+GetDpiForWindowFn g_getDpiForWindow = nullptr;
+MonitorFromPointFn g_monitorFromPoint = nullptr;
+GetDpiForMonitorFn g_getDpiForMonitor = nullptr;
+std::atomic<int> g_dpiScalePercent{enginefixes::kDpiScalePercentDefault};
+
 // Resizable windowed window (stretch mode): the game keeps its startup backbuffer
 // and layout, the pump samples the SDL client size and the mouse getter remaps the
 // cursor from client pixels into render pixels.
@@ -92,6 +121,334 @@ void* ReadSlotPointer(std::uintptr_t slot) {
         value = nullptr;
     }
     return value;
+}
+
+void* ReadGameGraphicsSettings() {
+    if (g_systemSettingsSlot == 0) return nullptr;
+    void* value = nullptr;
+    __try {
+        value = *reinterpret_cast<void* const*>(g_systemSettingsSlot +
+                                                kSystemSettingsGraphicsSettings);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        value = nullptr;
+    }
+    return value;
+}
+
+struct GraphicsSettingsSnapshot {
+    float user = 1.0f;
+    float minScale = 1.0f;
+    float maxScale = 3.0f;
+    float fontThreshold = 1.01f;
+    int renderWidth = 0;
+    int renderHeight = 0;
+};
+
+bool ReadGraphicsSettings(void* settings, GraphicsSettingsSnapshot* out) {
+    if (settings == nullptr || out == nullptr) return false;
+    bool ok = false;
+    __try {
+        const auto* bytes = static_cast<const unsigned char*>(settings);
+        out->user = *reinterpret_cast<const float*>(bytes + kSettingsGuiScale);
+        out->minScale = *reinterpret_cast<const float*>(bytes + kSettingsGuiScaleMin);
+        out->maxScale = *reinterpret_cast<const float*>(bytes + kSettingsGuiScaleMax);
+        out->fontThreshold =
+            *reinterpret_cast<const float*>(bytes + kSettingsGuiScaleFontThreshold);
+        out->renderWidth = *reinterpret_cast<const int*>(bytes + kSettingsWidth);
+        out->renderHeight = *reinterpret_cast<const int*>(bytes + kSettingsHeight);
+        ok = true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        ok = false;
+    }
+    return ok;
+}
+
+bool WriteGuiScale(void* settings, float value) {
+    if (settings == nullptr) return false;
+    bool ok = false;
+    __try {
+        *reinterpret_cast<float*>(static_cast<unsigned char*>(settings) + kSettingsGuiScale) =
+            value;
+        ok = true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        ok = false;
+    }
+    return ok;
+}
+
+void ResolveDpiQueryApis() {
+    HMODULE user32 = GetModuleHandleA("user32.dll");
+    if (user32 == nullptr) user32 = LoadLibraryA("user32.dll");
+    if (user32 != nullptr) {
+        g_getDpiForWindow = reinterpret_cast<GetDpiForWindowFn>(
+            GetProcAddress(user32, "GetDpiForWindow"));
+        g_monitorFromPoint = reinterpret_cast<MonitorFromPointFn>(
+            GetProcAddress(user32, "MonitorFromPoint"));
+    }
+    HMODULE shcore = GetModuleHandleA("shcore.dll");
+    if (shcore == nullptr) shcore = LoadLibraryA("shcore.dll");
+    if (shcore != nullptr) {
+        g_getDpiForMonitor = reinterpret_cast<GetDpiForMonitorFn>(
+            GetProcAddress(shcore, "GetDpiForMonitor"));
+    }
+}
+
+struct DpiQueryResult {
+    int dpi = enginefixes::kDefaultDpi;
+    const char* source = "default96";
+    bool hwndTruncated = false;
+};
+
+// The engine carries the HWND as a 32-bit value; the window's DPI is preferred,
+// then the primary monitor, then 96. Every call is SEH-guarded because the
+// handle value is engine-owned and cannot be validated beforehand.
+DpiQueryResult QueryWindowDpi(std::uintptr_t hwndLike) {
+    DpiQueryResult out;
+    const std::uint32_t low = static_cast<std::uint32_t>(hwndLike);
+    out.hwndTruncated = static_cast<std::uintptr_t>(low) != hwndLike;
+    const HWND hwnd = reinterpret_cast<HWND>(static_cast<std::uintptr_t>(low));
+
+    int windowDpi = 0;
+    if (hwnd != nullptr && g_getDpiForWindow != nullptr) {
+        UINT dpi = 0;
+        __try {
+            dpi = g_getDpiForWindow(hwnd);
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+            dpi = 0;
+        }
+        windowDpi = static_cast<int>(dpi);
+    }
+
+    int monitorDpi = 0;
+    if (g_monitorFromPoint != nullptr && g_getDpiForMonitor != nullptr) {
+        UINT dpiX = 0;
+        UINT dpiY = 0;
+        __try {
+            const POINT origin{0, 0};
+            const HMONITOR monitor = g_monitorFromPoint(origin, MONITOR_DEFAULTTOPRIMARY);
+            if (monitor != nullptr) {
+                if (g_getDpiForMonitor(monitor, 0 /* MDT_EFFECTIVE_DPI */, &dpiX, &dpiY) != 0) {
+                    dpiX = 0;
+                }
+            }
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+            dpiX = 0;
+        }
+        monitorDpi = static_cast<int>(dpiX);
+    }
+
+    const enginefixes::DpiChoice choice = enginefixes::ChooseDpi(windowDpi, monitorDpi);
+    out.dpi = choice.dpi;
+    switch (choice.source) {
+        case enginefixes::DpiSource::Window:
+            out.source = "window";
+            break;
+        case enginefixes::DpiSource::Monitor:
+            out.source = "monitor";
+            break;
+        case enginefixes::DpiSource::Default:
+        default:
+            out.source = "default96";
+            break;
+    }
+    return out;
+}
+
+void LogGuiScaleApplied(const enginefixes::GuiScaleResult& result,
+                        const GraphicsSettingsSnapshot& snapshot, std::uintptr_t hwndLike,
+                        const DpiQueryResult& query) {
+    char cap[48];
+    if (result.capApplied) {
+        std::snprintf(cap, sizeof(cap), "cap=%.3f%s", result.logicalCap,
+                      result.capHeldAtMin ? "(min)" : "");
+    } else {
+        std::snprintf(cap, sizeof(cap), "cap=none");
+    }
+    char hwnd[96];
+    std::snprintf(hwnd, sizeof(hwnd), "hwnd=0x%08llx%s dpi_source=%s",
+                  static_cast<unsigned long long>(static_cast<std::uint32_t>(hwndLike)),
+                  query.hwndTruncated ? ",upper-bits-dropped" : "", query.source);
+    enginefixes::Log(
+        kLogLevel_Info,
+        "dpi: gui_scale user=%.3f dpi=%d percent=%d effective=%.3f render=%dx%d %s%s%s "
+        "fonts=%s %s",
+        result.user, result.dpi, result.percent, result.scale, result.renderWidth,
+        result.renderHeight, cap, result.minClamped ? " min_clamp" : "",
+        result.maxClamped ? " max_clamp" : "",
+        result.scale >= snapshot.fontThreshold ? "scaled" : "normal", hwnd);
+}
+
+void* GraphicsCtorDetour(void* self, std::uintptr_t hwndLike, void* settings, void* param4) {
+    const GraphicsCtorFn original = g_gfxCtorOriginal;
+    if (original == nullptr) return nullptr;
+
+    // The constructor also runs for the launcher's stack-local settings; only the
+    // game's global GraphicsSettings gets the DPI-derived scale.
+    void* gameSettings = ReadGameGraphicsSettings();
+    if (settings == nullptr || gameSettings == nullptr || settings != gameSettings) {
+        return original(self, hwndLike, settings, param4);
+    }
+
+    GraphicsSettingsSnapshot snapshot{};
+    if (!ReadGraphicsSettings(settings, &snapshot)) {
+        return original(self, hwndLike, settings, param4);
+    }
+
+    const DpiQueryResult query = QueryWindowDpi(hwndLike);
+    const int percent = g_dpiScalePercent.load(std::memory_order_relaxed);
+    const enginefixes::GuiScaleResult result = enginefixes::ComputeGuiScale(
+        snapshot.user, query.dpi, percent, snapshot.minScale, snapshot.maxScale,
+        enginefixes::kMinLogicalWidth, enginefixes::kMinLogicalHeight, snapshot.renderWidth,
+        snapshot.renderHeight);
+    if (!WriteGuiScale(settings, result.scale)) {
+        return original(self, hwndLike, settings, param4);
+    }
+
+    void* created = original(self, hwndLike, settings, param4);
+    // Restore the user value so the in-game slider and settings.txt keep it and
+    // the DPI scale does not compound on the next start.
+    if (!WriteGuiScale(settings, snapshot.user)) {
+        enginefixes::Log(kLogLevel_Warn,
+                         "dpi: could not restore the user gui_scale after Graphics construction");
+    }
+    LogGuiScaleApplied(result, snapshot, hwndLike, query);
+    return created;
+}
+
+void ResetHighDpiState() {
+    g_systemSettingsSlot = 0;
+    g_gfxCtorHook = ck2se::HookHandle{};
+    g_gfxCtorOriginal = nullptr;
+    g_getDpiForWindow = nullptr;
+    g_monitorFromPoint = nullptr;
+    g_getDpiForMonitor = nullptr;
+    g_dpiScalePercent.store(enginefixes::kDpiScalePercentDefault, std::memory_order_relaxed);
+}
+
+void ApplyProcessDpiAwareness() {
+    enginefixes::DpiAwarenessApi api{};
+    HMODULE user32 = GetModuleHandleA("user32.dll");
+    if (user32 == nullptr) user32 = LoadLibraryA("user32.dll");
+    if (user32 != nullptr) {
+        api.isProcessDpiAware = reinterpret_cast<bool (*)()>(
+            GetProcAddress(user32, "IsProcessDPIAware"));
+        api.setProcessDpiAwarenessContext = reinterpret_cast<bool (*)(std::intptr_t)>(
+            GetProcAddress(user32, "SetProcessDpiAwarenessContext"));
+        api.setProcessDPIAware =
+            reinterpret_cast<bool (*)()>(GetProcAddress(user32, "SetProcessDPIAware"));
+    }
+    HMODULE shcore = GetModuleHandleA("shcore.dll");
+    if (shcore == nullptr) shcore = LoadLibraryA("shcore.dll");
+    if (shcore != nullptr) {
+        api.setProcessDpiAwareness =
+            reinterpret_cast<long (*)(int)>(GetProcAddress(shcore, "SetProcessDpiAwareness"));
+    }
+    api.getLastError = &GetLastError;
+
+    const enginefixes::DpiAwarenessResult result = enginefixes::ApplyDpiAwareness(api);
+    char contextDetail[48];
+    if (result.triedContext) {
+        std::snprintf(contextDetail, sizeof(contextDetail), "failed win32 %lu",
+                      result.contextError);
+    } else {
+        std::snprintf(contextDetail, sizeof(contextDetail), "unavailable");
+    }
+    char monitorDetail[48];
+    if (result.triedMonitor) {
+        std::snprintf(monitorDetail, sizeof(monitorDetail), "failed hr 0x%08lX",
+                      static_cast<unsigned long>(result.monitorResult));
+    } else {
+        std::snprintf(monitorDetail, sizeof(monitorDetail), "unavailable");
+    }
+    char systemDetail[48];
+    if (result.triedSystem) {
+        std::snprintf(systemDetail, sizeof(systemDetail), "failed win32 %lu",
+                      result.systemError);
+    } else {
+        std::snprintf(systemDetail, sizeof(systemDetail), "unavailable");
+    }
+
+    switch (result.outcome) {
+        case enginefixes::DpiAwarenessOutcome::AlreadyAware:
+            enginefixes::Log(kLogLevel_Info,
+                             "dpi: process is already DPI aware - no awareness call made");
+            break;
+        case enginefixes::DpiAwarenessOutcome::PerMonitorV2:
+            enginefixes::Log(kLogLevel_Info,
+                             "dpi: per-monitor v2 awareness ok via "
+                             "SetProcessDpiAwarenessContext(PER_MONITOR_AWARE_V2)");
+            break;
+        case enginefixes::DpiAwarenessOutcome::PerMonitor:
+            enginefixes::Log(kLogLevel_Info,
+                             "dpi: SetProcessDpiAwarenessContext(PER_MONITOR_AWARE_V2) %s - "
+                             "per-monitor awareness ok via SetProcessDpiAwareness",
+                             contextDetail);
+            break;
+        case enginefixes::DpiAwarenessOutcome::System:
+            enginefixes::Log(kLogLevel_Info,
+                             "dpi: SetProcessDpiAwarenessContext(PER_MONITOR_AWARE_V2) %s and "
+                             "SetProcessDpiAwareness(PER_MONITOR_DPI_AWARE) %s - system "
+                             "awareness ok via SetProcessDPIAware",
+                             contextDetail, monitorDetail);
+            break;
+        case enginefixes::DpiAwarenessOutcome::Failed:
+        default:
+            enginefixes::Log(kLogLevel_Warn,
+                             "dpi: no awareness call succeeded (SetProcessDpiAwarenessContext "
+                             "%s, SetProcessDpiAwareness %s, SetProcessDPIAware %s) - "
+                             "continuing without a change",
+                             contextDetail, monitorDetail, systemDetail);
+            break;
+    }
+}
+
+void InstallHighDpiScaleHook(const Ck2seTrampolineInterface* trampoline,
+                             const Ck2seAddressLibraryInterface* addressLibrary,
+                             int dpiScalePercent) {
+    ResetHighDpiState();
+    const PluginHandle handle = g_handle.load(std::memory_order_relaxed);
+
+    g_systemSettingsSlot = addressLibrary->LookupByID(kIdSystemSettings);
+    if (g_systemSettingsSlot == 0) {
+        enginefixes::Log(kLogLevel_Error,
+                         "dpi: CK2AL data id %llu (system_settings) is missing - high-DPI "
+                         "gui_scale stays inert",
+                         static_cast<unsigned long long>(kIdSystemSettings));
+        return;
+    }
+    ResolveDpiQueryApis();
+
+    if (!trampoline->InstallByID(handle, kIdGraphicsCtor,
+                                 reinterpret_cast<void*>(&GraphicsCtorDetour),
+                                 &g_gfxCtorHook)) {
+        enginefixes::Log(kLogLevel_Error,
+                         "dpi: graphics constructor hook (id %llu) was refused - high-DPI "
+                         "gui_scale stays inert",
+                         static_cast<unsigned long long>(kIdGraphicsCtor));
+        return;
+    }
+    g_gfxCtorOriginal = ck2se::hook_original<GraphicsCtorFn>(g_gfxCtorHook);
+    if (g_gfxCtorOriginal == nullptr) {
+        if (trampoline->Uninstall != nullptr) trampoline->Uninstall(handle, &g_gfxCtorHook);
+        g_gfxCtorHook = ck2se::HookHandle{};
+        enginefixes::Log(kLogLevel_Error,
+                         "dpi: graphics constructor hook (id %llu) has no trampoline - "
+                         "high-DPI gui_scale stays inert",
+                         static_cast<unsigned long long>(kIdGraphicsCtor));
+        return;
+    }
+    g_dpiScalePercent.store(dpiScalePercent, std::memory_order_relaxed);
+    enginefixes::Log(kLogLevel_Info,
+                     "hooked: graphics constructor (id %llu) at %p, trampoline %p",
+                     static_cast<unsigned long long>(kIdGraphicsCtor), g_gfxCtorHook.target,
+                     g_gfxCtorHook.trampoline);
+    enginefixes::Log(kLogLevel_Info,
+                     "dpi: armed - gui_scale = clamp(user * dpi/96 * percent/100, min, max) "
+                     "with a %dx%d logical floor (dpi_scale_percent=%d, "
+                     "GetDpiForWindow=%s, GetDpiForMonitor=%s)",
+                     enginefixes::kMinLogicalWidth, enginefixes::kMinLogicalHeight,
+                     dpiScalePercent, g_getDpiForWindow != nullptr ? "yes" : "no",
+                     g_getDpiForMonitor != nullptr ? "yes" : "no");
 }
 
 bool ReadGraphicsRenderSize(int* width, int* height) {
@@ -377,12 +734,20 @@ CK2SE_PLUGIN_EXPORT bool Ck2sePlugin_Load(const Ck2seInterface* ck2se) {
         const std::wstring configPath = enginefixes::store::ConfigPathForUserDir(chosenDirectory);
         const enginefixes::Config config = enginefixes::LoadConfig(configPath);
         enginefixes::Log(kLogLevel_Info,
-                         "load: enginefixes config '%s' (high_dpi=%s, resizable_window=%s, "
-                         "window_mouse_remap=%s)",
+                         "load: enginefixes config '%s' (high_dpi=%s, dpi_scale_percent=%d, "
+                         "resizable_window=%s, window_mouse_remap=%s)",
                          enginefixes::store::Utf8FromWide(configPath).c_str(),
-                         config.highDpi ? "on" : "off",
+                         config.highDpi ? "on" : "off", config.dpiScalePercent,
                          config.resizableWindow ? "on" : "off",
                          config.windowMouseRemap ? "on" : "off");
+        if (config.highDpi) {
+            ApplyProcessDpiAwareness();
+            InstallHighDpiScaleHook(trampoline, addressLibrary, config.dpiScalePercent);
+        } else {
+            enginefixes::Log(kLogLevel_Info,
+                             "dpi: high_dpi is off - no DPI awareness call and no gui_scale "
+                             "hook");
+        }
         if (config.resizableWindow) {
             InstallResizableWindow(trampoline, addressLibrary, config.windowMouseRemap);
         } else {
