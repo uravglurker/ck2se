@@ -49,7 +49,7 @@ BOM, LF or CRLF, at most 64 KiB. It is read-only for now.
 | `version` | number | `1` | Config format version. |
 | `high_dpi` | boolean | `true` | Enable the high-DPI display mode. |
 | `resizable_window` | boolean | `true` | Enable the resizable windowed window. |
-| `window_mouse_remap` | boolean | `true` | Remap mouse coordinates from the stretched window to the render size. |
+| `window_mouse_remap` | boolean | `true` | Remap mouse coordinates from the stretched window to the render size. Ignored when `resizable_window` is false. |
 
 A missing file is the defaults. Malformed, oversize or unreadable content falls
 back to defaults with one warning line naming the reason. Unknown keys are

@@ -99,6 +99,7 @@ std::vector<std::uint64_t> g_installedIds;
 std::vector<std::uint64_t> g_lookupIds;
 bool g_installByIdSucceeds = true;
 std::uint64_t g_refusedInstallId = 0;
+std::uint64_t g_nullTrampolineId = 0;
 std::uint64_t g_deniedDataId = 0;
 std::uint32_t g_hookToken = 0;
 alignas(8) std::uintptr_t g_fakeDataSlot = 0;
@@ -117,6 +118,7 @@ void ResetFeatureFakes() {
     g_lookupIds.clear();
     g_installByIdSucceeds = true;
     g_refusedInstallId = 0;
+    g_nullTrampolineId = 0;
     g_deniedDataId = 0;
     g_hookToken = 0;
 }
@@ -129,7 +131,9 @@ bool FakeInstallById(PluginHandle, std::uint64_t id, void* detour, ck2se::HookHa
         out->target = reinterpret_cast<void*>(static_cast<std::uintptr_t>(0x10000ull + id));
         out->detour = detour;
         out->trampoline =
-            reinterpret_cast<void*>(static_cast<std::uintptr_t>(0x20000ull + id));
+            id == g_nullTrampolineId
+                ? nullptr
+                : reinterpret_cast<void*>(static_cast<std::uintptr_t>(0x20000ull + id));
         out->id = id;
         out->token = ++g_hookToken;
         out->reserved = 0;
@@ -515,6 +519,40 @@ int main(int argc, char** argv) {
               "a refused mouse hook leaves the resizable window inert");
         Check(g_lastLog == "load: enginefixes ready",
               "the readiness line is last after a refused mouse hook");
+    }
+
+    {
+        ResetFeatureFakes();
+        g_nullTrampolineId = kIdEventPump;
+        ClearLogs();
+        Ck2seInterface apiIn = MakeInterface();
+        Check(load(&apiIn), "Load still succeeds when the event pump hook has no trampoline");
+        Check(g_installByIdCalls == 1 && g_uninstallCalls == 1,
+              "a pump hook without a trampoline is uninstalled before the mouse hook is requested");
+        Check(CountLevelLogs(kLogLevel_Error) == 1 && HasLog("event pump") &&
+                  HasLog("no trampoline"),
+              "a pump hook without a trampoline logs one refusal line naming the hook");
+        Check(!HasLog("hooked:") && !HasLog("window: armed"),
+              "a pump hook without a trampoline leaves the resizable window inert");
+        Check(g_lastLog == "load: enginefixes ready",
+              "the readiness line is last after a pump hook without a trampoline");
+    }
+
+    {
+        ResetFeatureFakes();
+        g_nullTrampolineId = kIdMouseGetter;
+        ClearLogs();
+        Ck2seInterface apiIn = MakeInterface();
+        Check(load(&apiIn), "Load still succeeds when the mouse getter hook has no trampoline");
+        Check(g_installByIdCalls == 2 && g_uninstallCalls == 2,
+              "a mouse hook without a trampoline rolls back both hooks");
+        Check(CountLevelLogs(kLogLevel_Error) == 1 && HasLog("mouse getter") &&
+                  HasLog("no trampoline"),
+              "a mouse hook without a trampoline logs one refusal line naming the hook");
+        Check(!HasLog("hooked:") && !HasLog("window: armed"),
+              "a mouse hook without a trampoline leaves the resizable window inert");
+        Check(g_lastLog == "load: enginefixes ready",
+              "the readiness line is last after a mouse hook without a trampoline");
     }
 
     {
