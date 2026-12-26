@@ -350,8 +350,7 @@ int main(int argc, char** argv) {
         Check(g_installByIdCalls == 0 && g_installByAddressCalls == 0 && g_lookupByIdCalls == 0,
               "Load installs no hooks and performs no address lookups");
         Check(HasLog("load: enginefixes config") &&
-                  HasLog("ck2options\\enginefixes.json") &&
-                  HasLog(ToUtf8(activeDir.wstring())),
+                  HasLog(ToUtf8(activeDir.wstring()) + "\\ck2options\\enginefixes.json"),
               "Load logs the active user directory config path");
         Check(HasLog("high_dpi=off") && HasLog("resizable_window=on"),
               "Load logs each feature's effective state from the config");
@@ -414,8 +413,15 @@ int main(int argc, char** argv) {
         Check(CountLevelLogs(kLogLevel_Warn) == 1 &&
                   HasLog("user directory") && HasLog("fallback"),
               "a missing UserDirectory logs a warning and uses the fallback directory");
-        Check(HasLog("load: enginefixes config") && HasLog("CK2SE") &&
-                  HasLog("enginefixes.json"),
+        wchar_t localAppData[MAX_PATH] = {};
+        const DWORD localAppDataLength =
+            GetEnvironmentVariableW(L"LOCALAPPDATA", localAppData, MAX_PATH);
+        const std::wstring fallbackDir =
+            (localAppDataLength > 0 && localAppDataLength < MAX_PATH)
+                ? std::wstring(localAppData, localAppDataLength) + L"\\CK2SE"
+                : L".\\CK2SE";
+        Check(HasLog("load: enginefixes config") &&
+                  HasLog(ToUtf8(fallbackDir) + "\\ck2options\\enginefixes.json"),
               "the fallback config path lives under LOCALAPPDATA\\CK2SE");
         Check(g_lastLog == "load: enginefixes ready",
               "the readiness line is last after the fallback");
