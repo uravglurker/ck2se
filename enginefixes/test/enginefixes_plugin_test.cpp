@@ -9,6 +9,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -140,6 +141,7 @@ constexpr std::uint64_t kIdResetEngineId = 25029ull;
 constexpr std::uint64_t kIdFrontendBuild = 13092ull;
 constexpr std::uint64_t kIdFrontendTeardown = 13094ull;
 constexpr std::uint64_t kIdTooltipOverlayFree = 22858ull;
+constexpr std::uint64_t kIdStoreCloseAll = 22679ull;
 constexpr std::uint64_t kResizeEngineIds[] = {5576ull,  22351ull, 22350ull, 22352ull,
                                               22319ull, 25029ull, 22320ull, 22310ull,
                                               7558ull};
@@ -179,6 +181,7 @@ float* FakeProjectionMatrixOp(float* out, float, float, float, float) {
 int g_teardownCalls = 0;
 int g_buildCalls = 0;
 int g_tooltipFreeCalls = 0;
+int g_closeAllCalls = 0;
 int g_hideCalls = 0;
 int g_killCalls = 0;
 int g_callSequence[32] = {};
@@ -187,6 +190,7 @@ void* g_lastHiddenElement = nullptr;
 void* g_lastKilledWindow = nullptr;
 bool g_teardownRaises = false;
 bool g_buildRaises = false;
+bool g_closeAllRaises = false;
 bool g_hideRaises = false;
 bool g_killRaises = false;
 alignas(8) unsigned char g_fakeNewView[8] = {};
@@ -200,6 +204,13 @@ void RecordCall(int kind) {
 void FakeTooltipOverlayFreeOp() {
     ++g_tooltipFreeCalls;
     RecordCall(5);
+}
+
+void FakeStoreCloseAllOp(void* store) {
+    (void)store;
+    ++g_closeAllCalls;
+    RecordCall(2);
+    if (g_closeAllRaises) RaiseException(0xC0000005u, 0, 0, nullptr);
 }
 
 void FakeFrontendTeardownOp(void* view) {
@@ -265,6 +276,7 @@ void ResetFeatureFakes() {
     g_teardownCalls = 0;
     g_buildCalls = 0;
     g_tooltipFreeCalls = 0;
+    g_closeAllCalls = 0;
     g_hideCalls = 0;
     g_killCalls = 0;
     g_callSequenceCount = 0;
@@ -273,6 +285,7 @@ void ResetFeatureFakes() {
     g_lastKilledWindow = nullptr;
     g_teardownRaises = false;
     g_buildRaises = false;
+    g_closeAllRaises = false;
     g_hideRaises = false;
     g_killRaises = false;
 }
@@ -330,6 +343,9 @@ std::uintptr_t FakeLookupById(std::uint64_t id) {
     }
     if (id == kIdTooltipOverlayFree) {
         return reinterpret_cast<std::uintptr_t>(&FakeTooltipOverlayFreeOp);
+    }
+    if (id == kIdStoreCloseAll) {
+        return reinterpret_cast<std::uintptr_t>(&FakeStoreCloseAllOp);
     }
     if (id == 25029ull) {
         return reinterpret_cast<std::uintptr_t>(&FakeResetDeviceOp);
@@ -439,11 +455,10 @@ struct FakeResizeHarness {
     alignas(8) unsigned char store[0x40] = {};
     alignas(8) unsigned char tooltip[8] = {};
     alignas(8) unsigned char rootWindow[0x800] = {};
-    alignas(8) unsigned char definition[0x400] = {};
     alignas(8) unsigned char rightClickMenu[0x100] = {};
-    alignas(8) unsigned char optionsWindow[0x100] = {};
-    alignas(8) unsigned char rightClickMenu2[0x100] = {};
-    alignas(8) unsigned char optionsWindow2[0x100] = {};
+    alignas(8) unsigned char rttView[0x100] = {};
+    alignas(8) unsigned char mainMenuController[0x40] = {};
+    alignas(8) unsigned char definition[0x400] = {};
     alignas(8) void* controllers[8] = {};
     alignas(8) unsigned char fakeSdlWindow[8] = {};
 };
@@ -488,20 +503,19 @@ void SetupFakeResizeHarness(FakeResizeHarness* h, int renderWidth, int renderHei
     PutByte(h->definition, 0x370, 1);
     PutInt(h->definition, 0xd8, renderWidth);
     PutInt(h->definition, 0xdc, renderHeight);
-    PutPtr(h->frontendView, 0x3e8, h->rightClickMenu);
     PutByte(h->frontendView, 0x1425, 0);
     PutFloat(h->frontendView, 0x1428, 12.0f);
     PutFloat(h->frontendView, 0x1430, 34.0f);
+    PutPtr(h->frontendView, 0x3e8, h->rightClickMenu);
+    SetupFakeWindow(h->rightClickMenu, sizeof(h->rightClickMenu));
+    SetupFakeWindow(h->rttView, sizeof(h->rttView));
     PutPtr(h->frontendView, 0x1408, h->controllers);
+    PutPtr(h->frontendView, 0x1410, reinterpret_cast<void*>(&h->controllers[8]));
     for (int i = 0; i < 8; ++i) {
         h->controllers[i] = reinterpret_cast<void*>(static_cast<std::uintptr_t>(0x1000 + i * 8));
     }
+    h->controllers[0] = h->mainMenuController;
     PutByte(h->app, 0xe0, 0);
-    PutPtr(h->app, 0x990, h->optionsWindow);
-    SetupFakeWindow(h->rightClickMenu, sizeof(h->rightClickMenu));
-    SetupFakeWindow(h->optionsWindow, sizeof(h->optionsWindow));
-    SetupFakeWindow(h->rightClickMenu2, sizeof(h->rightClickMenu2));
-    SetupFakeWindow(h->optionsWindow2, sizeof(h->optionsWindow2));
     g_fakeDataSlot = reinterpret_cast<std::uintptr_t>(h->fakeSdlWindow);
     if (g_fakeSdlSetSize != nullptr) g_fakeSdlSetSize(renderWidth, renderHeight);
 }
@@ -707,6 +721,7 @@ using PluginLoadFn = bool (*)(const Ck2seInterface*);
 }  // namespace
 
 int main(int argc, char** argv) {
+    _putenv_s("CK2SE_ENGINEFIXES_MENU_SETTLE_MS", "0");
     if (argc < 2) {
         std::printf("usage: enginefixes_plugin_test.exe <enginefixes.dll>\n");
         return 2;
@@ -1455,23 +1470,22 @@ int main(int argc, char** argv) {
                       GetInt(h.renderer, 0x30) == 3440 && GetInt(h.renderer, 0x34) == 1080 &&
                       (GetInt(h.graphics, 0x638) & 0xffff) == 0x0101,
                   "resize path: the committed layout writes the render/logical/device fields");
-            Check(g_teardownCalls == 1 && g_buildCalls == 1 && g_tooltipFreeCalls == 1 &&
-                      g_hideCalls == 2 && g_killCalls == 2 && g_callSequenceCount == 7 &&
-                      g_callSequence[0] == 0 && g_callSequence[1] == 1 &&
-                      g_callSequence[2] == 0 && g_callSequence[3] == 1 &&
-                      g_callSequence[4] == 3 && g_callSequence[5] == 4 &&
-                      g_callSequence[6] == 5,
-                  "resize path: rightClick/Options cleanup runs before teardown, then build and "
-                  "tooltip overlay free");
-            Check(g_lastHiddenElement == h.optionsWindow + 0x28 &&
-                      g_lastKilledWindow == h.optionsWindow,
-                  "resize path: both top-level windows are hidden and killed via their slots");
+            Check(g_teardownCalls == 1 && g_buildCalls == 1 &&
+                      g_tooltipFreeCalls == 1 && g_hideCalls == 1 && g_killCalls == 1 &&
+                      g_callSequenceCount == 5 && g_callSequence[0] == 0 &&
+                      g_callSequence[1] == 1 && g_callSequence[2] == 3 &&
+                      g_callSequence[3] == 4 && g_callSequence[4] == 5,
+                  "resize path: rightClickMenu is hidden/killed, then teardown, build and "
+                  "tooltip overlay free run in order");
+            Check(g_lastHiddenElement == h.rightClickMenu + 0x28 &&
+                      g_lastKilledWindow == h.rightClickMenu &&
+                      GetPtr(h.frontendView, 0x3e8) == nullptr,
+                  "resize path: rightClickMenu is hidden/killed and cleared");
             bool controllersZeroed = true;
             for (int i = 0; i < 8; ++i) {
                 if (h.controllers[i] != nullptr) controllersZeroed = false;
             }
-            Check(controllersZeroed && GetPtr(h.frontendView, 0x3e8) == nullptr &&
-                      GetPtr(h.app, 0x990) == nullptr &&
+            Check(controllersZeroed &&
                       GetPtr(h.frontendView, 0x7a0) == g_fakeNewView &&
                       GetPtr(h.frontendView, 0x1388) == g_fakeNewRoot &&
                       GetPtr(h.frontendView, 0x5a8) == g_fakeNewTooltip &&
@@ -1491,15 +1505,11 @@ int main(int argc, char** argv) {
             Check(CountLevelLogs(kLogLevel_Warn) == 0 && CountLevelLogs(kLogLevel_Error) == 0,
                   "resize path: a successful frontend rebuild logs no warnings or errors");
 
-            PutPtr(h.frontendView, 0x3e8, h.rightClickMenu2);
-            PutPtr(h.app, 0x990, h.optionsWindow2);
             PutPtr(h.frontendView, 0x1388, h.rootWindow);
             ClearLogs();
             ResizeTo(h, 1600, 900);
             Check(GetInt(h.graphics, 0x1d8) == 1600 && GetInt(h.graphics, 0x1dc) == 900 &&
                       g_teardownCalls == 2 && g_buildCalls == 2 &&
-                      GetPtr(h.frontendView, 0x3e8) == nullptr &&
-                      GetPtr(h.app, 0x990) == nullptr &&
                       GetInt(h.frontendView, 0x5c0 + 0xd8) == 1600 &&
                       GetInt(h.frontendView, 0x5c0 + 0xdc) == 900 &&
                       GetInt(h.definition, 0xd8) == 1600 &&
@@ -1521,7 +1531,8 @@ int main(int argc, char** argv) {
             ClearLogs();
             ResizeTo(h, 3440, 1080);
             Check(GetInt(h.graphics, 0x1d8) == 3440 && g_teardownCalls == 0 &&
-                      g_buildCalls == 0 && g_hideCalls == 0 && g_killCalls == 0,
+                      g_closeAllCalls == 0 && g_buildCalls == 0 && g_hideCalls == 0 &&
+                      g_killCalls == 0,
                   "resize refusal: a mismatched vtable disables the rebuild but keeps the "
                   "resize");
             Check(HasLog("window: resized to 3440x1080") &&
@@ -1553,7 +1564,8 @@ int main(int argc, char** argv) {
             ClearLogs();
             ResizeTo(h, 3440, 1080);
             Check(GetInt(h.graphics, 0x1d8) == 3440 && g_teardownCalls == 0 &&
-                      g_buildCalls == 0 && g_hideCalls == 0 && g_killCalls == 0,
+                      g_closeAllCalls == 0 && g_buildCalls == 0 && g_hideCalls == 0 &&
+                      g_killCalls == 0,
                   "precondition refusal: a null ToolTip refuses the rebuild but keeps the "
                   "resize");
             Check(HasLog("window: ui rebuild refused - frontend precondition mismatch") &&
@@ -1623,6 +1635,98 @@ int main(int argc, char** argv) {
                       g_buildCalls == 0 && HasLog("window: ui rebuild disabled render 1600x900") &&
                       CountLevelLogs(kLogLevel_Error) == 0,
                   "teardown failure: the rebuild is disabled for the session without retrying");
+        }
+
+        {
+            // Default settle wait (no environment override): a resize right after
+            // the frontend appears waits instead of applying.
+            _putenv_s("CK2SE_ENGINEFIXES_MENU_SETTLE_MS", "");
+            ResetFeatureFakes();
+            ClearLogs();
+            SetFakeFrontendVtable(reinterpret_cast<void*>(&FakeFrontendBuildOp),
+                                  reinterpret_cast<void*>(&FakeFrontendTeardownOp));
+            Ck2seInterface apiIn = MakeInterface();
+            Check(load(&apiIn), "settle gate: Load succeeds with the default settle wait");
+            FakeResizeHarness h;
+            SetupFakeResizeHarness(&h, 2560, 1080);
+            ResizeTo(h, 2560, 1080);
+            ClearLogs();
+            ResizeTo(h, 3440, 1080);
+            Check(GetInt(h.graphics, 0x1d8) == 2560 && g_teardownCalls == 0 &&
+                      g_closeAllCalls == 0 && g_buildCalls == 0 &&
+                      HasLog("window: resize to 3440x1080 waits for the main menu to finish "
+                             "opening") &&
+                      !HasLog("window: resized to 3440x1080") &&
+                      CountLevelLogs(kLogLevel_Warn) == 0 && CountLevelLogs(kLogLevel_Error) == 0,
+                  "settle gate: a resize on the just-opened frontend waits without committing "
+                  "or rebuilding");
+        }
+
+        {
+            // A short settle wait can be satisfied: 30 pump frames plus the wait.
+            _putenv_s("CK2SE_ENGINEFIXES_MENU_SETTLE_MS", "40");
+            ResetFeatureFakes();
+            ClearLogs();
+            SetFakeFrontendVtable(reinterpret_cast<void*>(&FakeFrontendBuildOp),
+                                  reinterpret_cast<void*>(&FakeFrontendTeardownOp));
+            Ck2seInterface apiIn = MakeInterface();
+            Check(load(&apiIn), "settle gate release: Load succeeds with a short settle wait");
+            FakeResizeHarness h;
+            SetupFakeResizeHarness(&h, 2560, 1080);
+            ResizeTo(h, 2560, 1080);
+            ClearLogs();
+            ResizeTo(h, 3440, 1080);
+            Check(HasLog("window: resize to 3440x1080 waits for the main menu to finish "
+                         "opening") &&
+                      GetInt(h.graphics, 0x1d8) == 2560,
+                  "settle gate release: the first attempt waits");
+            Sleep(60);
+            for (int i = 0; i < 30; ++i) RunPumpOnce(h.frontendView);
+            RunFrameReadyOnce(h.graphics);
+            Check(GetInt(h.graphics, 0x1d8) == 3440 && g_teardownCalls == 1 &&
+                      g_buildCalls == 1 && g_tooltipFreeCalls == 1 &&
+                      HasLog("window: ui rebuild frontend render 3440x1080 logical 3440x1080"),
+                  "settle gate release: once the menu has settled the pending resize applies "
+                  "and rebuilds");
+            _putenv_s("CK2SE_ENGINEFIXES_MENU_SETTLE_MS", "0");
+        }
+
+        {
+            ResetFeatureFakes();
+            ClearLogs();
+            SetFakeFrontendVtable(reinterpret_cast<void*>(&FakeFrontendBuildOp),
+                                  reinterpret_cast<void*>(&FakeFrontendTeardownOp));
+            Ck2seInterface apiIn = MakeInterface();
+            Check(load(&apiIn), "browser deferral: Load succeeds for the browser guard test");
+            FakeResizeHarness h;
+            SetupFakeResizeHarness(&h, 2560, 1080);
+            ResizeTo(h, 2560, 1080);
+            PutPtr(h.mainMenuController, 0x18, h.rttView);
+            ClearLogs();
+            ResizeTo(h, 3440, 1080);
+            Check(GetInt(h.graphics, 0x1d8) == 3440 && g_teardownCalls == 0 &&
+                      g_buildCalls == 0 && g_hideCalls == 0 && g_killCalls == 0 &&
+                      HasLog("window: main-menu UI rebuild deferred - Steam browser window is "
+                             "open; Graphics resized only") &&
+                      HasLog("window: ui rebuild browser-deferred render 3440x1080 logical "
+                             "3440x1080") &&
+                      CountLevelLogs(kLogLevel_Error) == 0,
+                  "browser deferral: an open main-menu Steam browser window keeps the resize "
+                  "without rebuilding");
+            ClearLogs();
+            ResizeTo(h, 1600, 900);
+            Check(GetInt(h.graphics, 0x1d8) == 1600 && g_teardownCalls == 0 &&
+                      g_buildCalls == 0 &&
+                      HasLog("window: ui rebuild browser-deferred render 1600x900") &&
+                      !HasLog("Steam browser window is open"),
+                  "browser deferral: the one-time line is logged once and the resize still "
+                  "applies");
+            PutPtr(h.mainMenuController, 0x18, nullptr);
+            ClearLogs();
+            ResizeTo(h, 2560, 1080);
+            Check(g_teardownCalls == 1 && g_buildCalls == 1 &&
+                      HasLog("window: ui rebuild frontend render 2560x1080"),
+                  "browser deferral: with the browser window closed the rebuild runs again");
         }
 
         {

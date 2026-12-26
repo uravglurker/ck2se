@@ -104,8 +104,8 @@ constexpr std::uint64_t kIdApplyViewport = 22310ull;        // push viewport and
 constexpr std::uint64_t kIdProjectionMatrix = 7558ull;      // Graphics::Init projection matrix builder
 constexpr std::uint64_t kIdGfxSpriteDraw = 24907ull;        // textSpriteType sprite draw (ortho matrix at +0x2b8)
 constexpr std::uint64_t kIdSpriteDraw = 23207ull;           // spriteType sprite draw (ortho matrix at +0xec)
-constexpr std::uint64_t kIdFrontendBuild = 13092ull;        // frontend enter/build (vtable +0x20)
-constexpr std::uint64_t kIdFrontendTeardown = 13094ull;     // frontend leave/teardown (vtable +0x28)
+constexpr std::uint64_t kIdFrontendBuild = 13092ull;        // frontend enter/build (vtable +0x20, pinned check)
+constexpr std::uint64_t kIdFrontendTeardown = 13094ull;     // frontend leave/teardown (vtable +0x28, pinned check)
 constexpr std::uint64_t kIdTooltipOverlayFree = 22858ull;   // frees the tooltip overlay singleton
 
 // Frontend rebuild: pinned vtable RVAs in the main module and the frontend
@@ -119,19 +119,22 @@ constexpr std::size_t kFrontendApp = 0x368;
 constexpr std::size_t kFrontendView = 0x7a0;
 constexpr std::size_t kFrontendTooltip = 0x5a8;
 constexpr std::size_t kFrontendRoot = 0x1388;
-constexpr std::size_t kFrontendRightClickMenu = 0x3e8;
 constexpr std::size_t kFrontendLaunchPending = 0x1425;
+constexpr std::size_t kFrontendRightClickMenu = 0x3e8;
 constexpr std::size_t kFrontendControllers = 0x1408;
+constexpr std::size_t kFrontendControllersEnd = 0x1410;
+constexpr std::size_t kMainMenuControllerIndex = 0;
+constexpr std::size_t kMainMenuControllerRttView = 0x18;
+constexpr std::size_t kWindowElementOffset = 0x28;
+constexpr std::size_t kElementHideSlot = 0x78;
+constexpr std::size_t kWindowKillSlot = 0xb0;
+constexpr std::size_t kMaxFrontendControllers = 64;
 constexpr std::size_t kFrontendWindowContext = 0x5c0;
 constexpr std::size_t kWindowContextLogical = 0xd8;
 constexpr std::size_t kFrontendLastTickTime = 0x1428;
 constexpr std::size_t kFrontendElapsedTime = 0x1430;
 constexpr std::size_t kFrontendControllerCount = 8;
 constexpr std::size_t kAppViewSwapPending = 0xe0;
-constexpr std::size_t kAppOptionsWindow = 0x990;
-constexpr std::size_t kWindowElementOffset = 0x28;
-constexpr std::size_t kElementHideSlot = 0x78;
-constexpr std::size_t kWindowKillSlot = 0xb0;
 constexpr std::size_t kWindowDefinition = 0xc8;
 constexpr std::size_t kWindowSubwindowsBegin = 0x780;
 constexpr std::size_t kWindowSubwindowsEnd = 0x788;
@@ -190,6 +193,14 @@ constexpr std::size_t kSpriteOrthoX = 0xec;
 constexpr std::size_t kSpriteOrthoY = 0x100;
 constexpr std::size_t kMaxResizeResources = 1u << 20;
 
+// A freshly opened main menu still finishes its first-frame setup (windows,
+// Steam promo browser, preloads) for a few seconds after the frontend becomes
+// the active view. Rebuilding the frontend before it settles was observed to
+// fail-fast inside the frontend build; a resize waits until the view has been
+// active this long (and for at least this many pump frames).
+constexpr unsigned long long kMenuSettleMs = 5000ull;
+constexpr unsigned long long kMenuSettleFrames = 30ull;
+
 using PumpFn = unsigned long long (*)(void*, void*, void*);
 using FrameReadyFn = unsigned long long (*)(void*);
 using SdlGetWindowSizeFn = void (*)(void*, int*, int*);
@@ -226,11 +237,18 @@ void* g_lastPumpView = nullptr;
 
 bool g_windowRebuild = false;
 bool g_rebuildIdsResolved = false;
+void* g_pumpViewTracked = nullptr;
+unsigned long long g_pumpViewSinceMs = 0;
+unsigned long long g_pumpViewFrames = 0;
+unsigned long long g_menuSettleMs = kMenuSettleMs;
+unsigned long long g_menuSettleFrames = kMenuSettleFrames;
+bool g_loggedMenuNotReady = false;
 void* g_frontendBuild = nullptr;
 void* g_frontendTeardown = nullptr;
 void* g_tooltipOverlayFree = nullptr;
 bool g_rebuildDisabled = false;
 bool g_loggedInGameDeferred = false;
+bool g_loggedBrowserDeferred = false;
 bool g_loggedFrontendRebuildSkipped = false;
 bool g_loggedUnknownView = false;
 
@@ -239,6 +257,7 @@ enum class RebuildStatus {
     Disabled,
     Rebuilt,
     InGameDeferred,
+    BrowserDeferred,
     Deferred,
     Refused,
     Skipped,
@@ -252,6 +271,7 @@ const char* RebuildStatusName(RebuildStatus status) {
         case RebuildStatus::Disabled: return "disabled";
         case RebuildStatus::Rebuilt: return "frontend";
         case RebuildStatus::InGameDeferred: return "in-game-deferred";
+        case RebuildStatus::BrowserDeferred: return "browser-deferred";
         case RebuildStatus::Deferred: return "deferred";
         case RebuildStatus::Refused: return "refused";
         case RebuildStatus::Skipped: return "skipped";
@@ -1336,11 +1356,63 @@ bool VerifyPinnedFrontendVtable(std::uintptr_t imageBase, void* expectedBuild,
     return buildEntry == expectedBuild && teardownEntry == expectedTeardown;
 }
 
-// Rebuilds the main-menu frontend in place (teardown -> clear controller vector
-// -> build) at the new logical size. The per-view window context caches the
-// logical size subwindows are built with, so it is updated before the build.
-// Any failure or refused precondition disables rebuilding for the session; no
-// retry loop.
+// Tracks whether the vanilla main-menu Steam promo browser is open: the
+// main-menu controller (controller vector entry 0) opens a top-level rtt_view
+// window at +0x18. Rebuilding the frontend while it is open recreates the
+// Steam HTML browser and its paint callback can fire against an unbound
+// destination (observed AV at CK2game.exe+0xd53c49 inside SteamAPI_RunCallbacks
+// via the HTML surface paint callback), so the rebuild is deferred while the
+// browser window exists. Returns false when the controller vector or the
+// controller's rtt_view field cannot be read (fail closed).
+bool MainMenuBrowserState(void* view, bool* browserOpen) {
+    if (view == nullptr || browserOpen == nullptr) return false;
+    *browserOpen = false;
+    void* begin = nullptr;
+    void* end = nullptr;
+    if (!SafeReadPointer(view, kFrontendControllers, &begin) ||
+        !SafeReadPointer(view, kFrontendControllersEnd, &end)) {
+        return false;
+    }
+    if (begin == nullptr) return end == nullptr;
+    if (end == nullptr) return false;
+    const std::uintptr_t beginAddress = reinterpret_cast<std::uintptr_t>(begin);
+    const std::uintptr_t endAddress = reinterpret_cast<std::uintptr_t>(end);
+    if (endAddress < beginAddress) return false;
+    const std::uintptr_t span = endAddress - beginAddress;
+    if ((span % sizeof(void*)) != 0) return false;
+    const std::size_t count = static_cast<std::size_t>(span / sizeof(void*));
+    if (count == 0) return true;
+    if (count > kMaxFrontendControllers) return false;
+    void* mainMenu = nullptr;
+    if (!SafeReadPointer(begin, kMainMenuControllerIndex * sizeof(void*), &mainMenu)) return false;
+    if (mainMenu == nullptr) return true;
+    void* rttView = nullptr;
+    if (!SafeReadPointer(mainMenu, kMainMenuControllerRttView, &rttView)) return false;
+    *browserOpen = rttView != nullptr;
+    return true;
+}
+
+// Hides and kills rightClickMenu (frontend[0x7d]); the frontend teardown does
+// not destroy it. The Steam promo rtt_view and the controller windows are left
+// to their own owners.
+bool CleanupFrontendTopLevelWindows(void* view) {
+    void* rightClickMenu = nullptr;
+    if (!SafeReadPointer(view, kFrontendRightClickMenu, &rightClickMenu)) return false;
+    if (rightClickMenu != nullptr) {
+        if (!HideAndKillWindow(rightClickMenu) ||
+            !SafeWritePointer(view, kFrontendRightClickMenu, nullptr)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// Rebuilds the main-menu frontend in place at the new logical size
+// (teardown -> clear controller vector -> build) when the main-menu Steam
+// promo browser is not open. The menu browser guard keeps the committed
+// Graphics resize only while rtt_view exists (recreating the Steam HTML
+// browser crashes its paint callback). Any failure or refused precondition
+// disables rebuilding for the session; no retry loop.
 RebuildOutcome RebuildFrontend(const enginefixes::ResizeLayout& layout) {
     RebuildOutcome outcome;
     if (!g_windowRebuild) {
@@ -1441,9 +1513,30 @@ RebuildOutcome RebuildFrontend(const enginefixes::ResizeLayout& layout) {
         outcome.status = RebuildStatus::Refused;
         return outcome;
     }
+    bool browserOpen = false;
+    if (!MainMenuBrowserState(view, &browserOpen)) {
+        enginefixes::Log(kLogLevel_Error,
+                         "window: ui rebuild refused - main-menu browser state is unreadable");
+        g_rebuildDisabled = true;
+        outcome.status = RebuildStatus::Refused;
+        return outcome;
+    }
+    if (browserOpen) {
+        outcome.status = RebuildStatus::BrowserDeferred;
+        return outcome;
+    }
+    void* oldView = nullptr;
+    if (!SafeReadPointer(view, kFrontendView, &oldView)) {
+        enginefixes::Log(kLogLevel_Error,
+                         "window: ui rebuild refused - frontend view field is unreadable");
+        g_rebuildDisabled = true;
+        outcome.status = RebuildStatus::Refused;
+        return outcome;
+    }
 
-    // The per-view window context is embedded in the frontend object; its
-    // cached logical size at +0xd8 is what subwindows are laid out with.
+    // The per-view window context caches the logical size subwindows are laid
+    // out with; fullscreen window definitions cache it at +0xd8 in the store's
+    // definition objects, which outlive the frontend.
     void* windowContext = static_cast<unsigned char*>(view) + kFrontendWindowContext;
     const int logicalPair[2] = {layout.logicalWidth, layout.logicalHeight};
     if (!WriteBytes(windowContext, kWindowContextLogical, logicalPair, sizeof(logicalPair))) {
@@ -1455,27 +1548,11 @@ RebuildOutcome RebuildFrontend(const enginefixes::ResizeLayout& layout) {
     DefinitionWalk walk;
     UpdateFrontendDefinitionTree(root, 0, layout.logicalWidth, layout.logicalHeight, &walk);
 
-    void* rightClickMenu = nullptr;
-    void* optionsWindow = nullptr;
-    SafeReadPointer(view, kFrontendRightClickMenu, &rightClickMenu);
-    SafeReadPointer(app, kAppOptionsWindow, &optionsWindow);
-    if (rightClickMenu != nullptr) {
-        if (!HideAndKillWindow(rightClickMenu)) {
-            enginefixes::Log(kLogLevel_Error, "window: ui rebuild failed at teardown");
-            g_rebuildDisabled = true;
-            outcome.status = RebuildStatus::FailedTeardown;
-            return outcome;
-        }
-        SafeWritePointer(view, kFrontendRightClickMenu, nullptr);
-    }
-    if (optionsWindow != nullptr) {
-        if (!HideAndKillWindow(optionsWindow) ||
-            !SafeWritePointer(app, kAppOptionsWindow, nullptr)) {
-            enginefixes::Log(kLogLevel_Error, "window: ui rebuild failed at teardown");
-            g_rebuildDisabled = true;
-            outcome.status = RebuildStatus::FailedTeardown;
-            return outcome;
-        }
+    if (!CleanupFrontendTopLevelWindows(view)) {
+        enginefixes::Log(kLogLevel_Error, "window: ui rebuild failed at teardown");
+        g_rebuildDisabled = true;
+        outcome.status = RebuildStatus::FailedTeardown;
+        return outcome;
     }
 
     if (!SafeCallVtable(view, kFrontendTeardownSlot, view)) {
@@ -1786,6 +1863,12 @@ void LogRebuildOutcome(const RebuildOutcome& outcome, const enginefixes::ResizeL
         enginefixes::Log(kLogLevel_Info,
                          "window: in-game HUD rebuild needs a reload; Graphics resized only");
     }
+    if (outcome.status == RebuildStatus::BrowserDeferred && !g_loggedBrowserDeferred) {
+        g_loggedBrowserDeferred = true;
+        enginefixes::Log(kLogLevel_Info,
+                         "window: main-menu UI rebuild deferred - Steam browser window is open; "
+                         "Graphics resized only");
+    }
     enginefixes::Log(kLogLevel_Info,
                      "window: ui rebuild %s render %dx%d logical %dx%d scale %.3f dpi %d "
                      "client %dx%d",
@@ -1793,6 +1876,25 @@ void LogRebuildOutcome(const RebuildOutcome& outcome, const enginefixes::ResizeL
                      layout.logicalWidth, layout.logicalHeight, static_cast<double>(scale), dpi,
                      g_resizeCoordinator.observedClientWidth,
                      g_resizeCoordinator.observedClientHeight);
+}
+
+bool ActiveViewIsFrontend() {
+    if (g_lastPumpView == nullptr) return false;
+    void* vtable = nullptr;
+    if (!SafeReadPointer(g_lastPumpView, 0, &vtable) || vtable == nullptr) return false;
+    const std::uintptr_t imageBase =
+        reinterpret_cast<std::uintptr_t>(GetModuleHandleA(nullptr));
+    if (imageBase == 0) return false;
+    return vtable == reinterpret_cast<void*>(imageBase + kFrontendVtableRva);
+}
+
+bool FrontendMenuSettled() {
+    if (g_lastPumpView == nullptr || g_lastPumpView != g_pumpViewTracked) return false;
+    if (g_pumpViewSinceMs == 0) return false;
+    const unsigned long long now = GetTickCount64();
+    if (now < g_pumpViewSinceMs) return false;
+    return now - g_pumpViewSinceMs >= g_menuSettleMs &&
+           g_pumpViewFrames >= g_menuSettleFrames;
 }
 
 void MaybeApplyPendingResize(void* graphics) {
@@ -1848,6 +1950,18 @@ void MaybeApplyPendingResize(void* graphics) {
     }
     g_loggedDeviceBusy = false;
 
+    if (g_windowRebuild && !g_rebuildDisabled && ActiveViewIsFrontend() &&
+        !FrontendMenuSettled()) {
+        if (!g_loggedMenuNotReady) {
+            g_loggedMenuNotReady = true;
+            enginefixes::Log(kLogLevel_Info,
+                             "window: resize to %dx%d waits for the main menu to finish "
+                             "opening",
+                             targetWidth, targetHeight);
+        }
+        return;
+    }
+
     float effectiveScale = state.scale;
     int fontFlag = -1;
     if (dpiChanged) {
@@ -1891,6 +2005,7 @@ void MaybeApplyPendingResize(void* graphics) {
     if (ApplyResize(graphics, state, layout, effectiveScale, fontFlag, &rebuild, &failure)) {
         if (g_highDpiArmed && trackedDpi > 0) g_appliedDpi = trackedDpi;
         g_resizeCoordinator.MarkApplied(targetWidth, targetHeight, trackedDpi);
+        g_loggedMenuNotReady = false;
         enginefixes::Log(kLogLevel_Info,
                          "window: resized to %dx%d (logical %dx%d, scale %.3f, dpi %d, "
                          "client %dx%d)",
@@ -1987,6 +2102,14 @@ void GfxSpriteDrawDetour(void* sprite, void* a2, void* a3, void* a4, unsigned in
 
 unsigned long long PumpDetour(void* view, void* mouseState, void* other) {
     g_lastPumpView = view;
+    if (view != g_pumpViewTracked) {
+        g_pumpViewTracked = view;
+        g_pumpViewSinceMs = GetTickCount64();
+        g_pumpViewFrames = 0;
+        g_loggedMenuNotReady = false;
+    } else if (g_pumpViewFrames < 0xFFFFFFFFull) {
+        ++g_pumpViewFrames;
+    }
     const PumpFn original = g_pumpOriginal;
     const unsigned long long result =
         original != nullptr ? original(view, mouseState, other) : 0ull;
@@ -2028,11 +2151,18 @@ void ResetWindowState() {
     g_lastPumpView = nullptr;
     g_windowRebuild = false;
     g_rebuildIdsResolved = false;
+    g_pumpViewTracked = nullptr;
+    g_pumpViewSinceMs = 0;
+    g_pumpViewFrames = 0;
+    g_menuSettleMs = kMenuSettleMs;
+    g_menuSettleFrames = kMenuSettleFrames;
+    g_loggedMenuNotReady = false;
     g_frontendBuild = nullptr;
     g_frontendTeardown = nullptr;
     g_tooltipOverlayFree = nullptr;
     g_rebuildDisabled = false;
     g_loggedInGameDeferred = false;
+    g_loggedBrowserDeferred = false;
     g_loggedFrontendRebuildSkipped = false;
     g_loggedUnknownView = false;
 }
@@ -2057,6 +2187,25 @@ void InstallResizableWindow(const Ck2seTrampolineInterface* trampoline,
     ResetWindowState();
     const PluginHandle handle = g_handle.load(std::memory_order_relaxed);
     g_windowRebuild = windowRebuild;
+    // Optional override for game-free tests (0 disables the settle wait).
+    char settleEnv[32] = {};
+    const DWORD settleLength = GetEnvironmentVariableA(
+        "CK2SE_ENGINEFIXES_MENU_SETTLE_MS", settleEnv, static_cast<DWORD>(sizeof(settleEnv)));
+    if (settleLength > 0 && settleLength < sizeof(settleEnv)) {
+        unsigned long value = 0;
+        bool valid = true;
+        for (DWORD i = 0; i < settleLength; ++i) {
+            if (settleEnv[i] < '0' || settleEnv[i] > '9' || value > 60000ul) {
+                valid = false;
+                break;
+            }
+            value = value * 10ul + static_cast<unsigned long>(settleEnv[i] - '0');
+        }
+        if (valid && value <= 60000ul) {
+            g_menuSettleMs = value;
+            if (value == 0) g_menuSettleFrames = 0;
+        }
+    }
 
     g_sdlWindowSlot = addressLibrary->LookupByID(kIdSdlWindow);
     if (g_sdlWindowSlot == 0) {
@@ -2090,29 +2239,34 @@ void InstallResizableWindow(const Ck2seTrampolineInterface* trampoline,
     }
 
     if (windowRebuild) {
-        void* frontendBuild = reinterpret_cast<void*>(addressLibrary->LookupByID(kIdFrontendBuild));
-        void* frontendTeardown =
-            reinterpret_cast<void*>(addressLibrary->LookupByID(kIdFrontendTeardown));
-        void* tooltipOverlayFree =
-            reinterpret_cast<void*>(addressLibrary->LookupByID(kIdTooltipOverlayFree));
-        if (frontendBuild != nullptr && frontendTeardown != nullptr &&
-            tooltipOverlayFree != nullptr) {
-            g_frontendBuild = frontendBuild;
-            g_frontendTeardown = frontendTeardown;
-            g_tooltipOverlayFree = tooltipOverlayFree;
+        struct RebuildId {
+            std::uint64_t id;
+            const char* role;
+            void** slot;
+            void* value;
+        };
+        RebuildId ids[] = {
+            {kIdFrontendBuild, "frontend_build", &g_frontendBuild,
+             reinterpret_cast<void*>(addressLibrary->LookupByID(kIdFrontendBuild))},
+            {kIdFrontendTeardown, "frontend_teardown", &g_frontendTeardown,
+             reinterpret_cast<void*>(addressLibrary->LookupByID(kIdFrontendTeardown))},
+            {kIdTooltipOverlayFree, "tooltip_overlay_free", &g_tooltipOverlayFree,
+             reinterpret_cast<void*>(addressLibrary->LookupByID(kIdTooltipOverlayFree))},
+        };
+        const RebuildId* missing = nullptr;
+        for (const RebuildId& entry : ids) {
+            if (entry.value == nullptr) {
+                missing = &entry;
+                break;
+            }
+        }
+        if (missing == nullptr) {
+            for (const RebuildId& entry : ids) *entry.slot = entry.value;
             g_rebuildIdsResolved = true;
         } else {
-            const std::uint64_t missingId =
-                frontendBuild == nullptr ? kIdFrontendBuild
-                                         : (frontendTeardown == nullptr ? kIdFrontendTeardown
-                                                                        : kIdTooltipOverlayFree);
-            const char* missingRole = frontendBuild == nullptr
-                                          ? "frontend_build"
-                                          : (frontendTeardown == nullptr ? "frontend_teardown"
-                                                                         : "tooltip_overlay_free");
             enginefixes::Log(kLogLevel_Error,
                              "window: CK2AL id %llu (%s) is missing - ui rebuild disabled",
-                             static_cast<unsigned long long>(missingId), missingRole);
+                             static_cast<unsigned long long>(missing->id), missing->role);
         }
     } else {
         enginefixes::Log(kLogLevel_Info,

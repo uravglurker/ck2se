@@ -12,9 +12,9 @@ module is game-free to build and test.
 | `src/enginefixes_config.h`, `src/enginefixes_config.cpp` | Pure core: version-1 JSON config model (`high_dpi`, `dpi_scale_percent`, `resizable_window`, `window_rebuild`), tolerant parser, logging sink, user-dir path helper and bounded `enginefixes.json` read. |
 | `src/enginefixes_dpi.h` | Pure high-DPI helpers: `ComputeGuiScale` (DPI factor, percent, clamp, 1024x720 logical cap, rounding), `ChooseDpi` fallback selection, the DPI-awareness fallback policy, the verified-awareness query/classification and compat-layer matching/log-text builders with injectable function pointers. |
 | `src/enginefixes_window.h` | Pure true-resize helpers: client size clamp, coalesced resize coordinator with optional DPI target, render/logical size and transform offset derivation, the 32-float transform block, view reflow math and the viewport field builders. |
-| `src/enginefixes_plugin.cpp` | CK2SE plugin exports (`Ck2sePlugin_Version` data, `Ck2sePlugin_Load`), interface checks, user-dir resolution, config load, DPI awareness in `Load`, the `Graphics` constructor hook (DPI scale + HWND capture), the resizable window hooks (pump size/DPI sampling plus the frame-ready resize/device-reset path), frontend rebuild on the committed change (teardown, engine layout-cache refreshes, controller clear, build) and the deferred in-game log. |
+| `src/enginefixes_plugin.cpp` | CK2SE plugin exports (`Ck2sePlugin_Version` data, `Ck2sePlugin_Load`), interface checks, user-dir resolution, config load, DPI awareness in `Load`, the `Graphics` constructor hook (DPI scale + HWND capture), the resizable window hooks (pump size/DPI sampling plus the frame-ready resize/device-reset path with the menu settle wait), frontend rebuild on the committed change (teardown, engine layout-cache refreshes, controller clear, build) guarded off while the main-menu Steam promo browser window is open, and the deferred in-game log. |
 | `test/enginefixes_core_test.cpp` | Game-free CTest suite for config defaults, tolerance rules (`window_rebuild` included), parse, DPI scale math and DPI-change recompute, awareness policy with fake function pointers, verified-awareness outcomes, compat-layer matching, awareness log text, the bounded store read path, resize clamp, coordinator coalescing/failure/DPI state, non-16:9 resize layout, view reflow, transform block and viewport fields. |
-| `test/enginefixes_plugin_test.cpp`, `test/fake_sdl2.cpp` | Game-free CTest harness for the shipped DLL and a tiny fake `SDL2.dll`: exports, data-version shape, load refusals, load against a fake interface host, DPI/awareness and resize hook install/refusal/off/rollback paths, `window_rebuild` off, and a fake Graphics/device harness for frontend rebuild success, vtable/precondition refusal, pending-launch/swap deferral, teardown/build fault containment and log lines. |
+| `test/enginefixes_plugin_test.cpp`, `test/fake_sdl2.cpp` | Game-free CTest harness for the shipped DLL and a tiny fake `SDL2.dll`: exports, data-version shape, load refusals, load against a fake interface host, DPI/awareness and resize hook install/refusal/off/rollback paths, `window_rebuild` off, and a fake Graphics/device harness for frontend rebuild success, vtable/precondition refusal, pending-launch/swap deferral, Steam-browser deferral, menu settle wait/release, teardown/build fault containment and log lines. |
 | `CMakeLists.txt` | `ENGINEFIXES` target, `tests/abi/enginefixes.dll` copy and both CTest executables. |
 
 ## Build and load
@@ -73,13 +73,17 @@ module is game-free to build and test.
   are skipped, a failed reset restores the old state and falls back to the
   engine's device-lost recovery, and the `1024x720` minimum window size is
   requested once per plain-windowed window. With `window_rebuild=true` the
-  committed change also rebuilds the main-menu frontend in place: refreshes the
-  per-view window context and fullscreen window-definition logical caches,
-  hides+kills the stale right-click and Options windows, calls teardown/build
-  through the verified frontend vtable, clears the controller vector, resets the
-  tick time fields and verifies the new view/root; any refusal or fault disables
-  the rebuild for the session without retry. The in-game HUD is not rebuilt
-  (deferred to reload, logged); the session stays alive. Registered render views
+  committed change rebuilds the main-menu frontend in place when no main-menu
+  Steam promo browser window (`rtt_view`) is open: refreshes the per-view window
+  context and fullscreen window-definition logical caches, hides+kills the
+  stale right-click menu, calls teardown/build through the verified frontend
+  vtable, clears the controller vector, frees the tooltip overlay, resets the
+  tick time fields and verifies the new view/root; any refusal or fault
+  disables the rebuild for the session without retry. A resize while that
+  Steam browser window is open is deferred (Graphics resized only, logged),
+  and a frontend resize waits until the active menu view has been up for 5 s.
+  The in-game HUD is not rebuilt (deferred to reload, logged); the session
+  stays alive. Registered render views
   are rescaled to the new render size and both sprite draw paths (CK2AL ids
   24907 and 23207) refresh their cached 2D ortho scale from the live `Graphics`
   render size as a safety net. Missing data/function ids, refused hooks or
@@ -121,5 +125,5 @@ refusals, config path and state log lines, real process DPI awareness
 transition and verified log, user-dir fallbacks, high-DPI and resize hook
 install/refusal/off/rollback paths, `window_rebuild` off, fake
 SDL2/Graphics harness for frontend rebuild success, vtable/precondition
-refusal, deferral and fault containment), plus `plugin_abi_test`'s version-shape
-check.
+refusal, deferral, Steam-browser deferral, the menu settle wait and fault
+containment), plus `plugin_abi_test`'s version-shape check.

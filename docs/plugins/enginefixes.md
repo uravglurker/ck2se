@@ -217,6 +217,12 @@ the new size, so the picture stays at native pixels.
   the applied or last-failed size/DPI is not retried. The apply-time check
   re-reads the live window, client size and DPI so a launcher-window sample is
   never applied to the game Graphics.
+  When the active view is the main-menu frontend, a settled resize also waits
+  until that frontend view has been active for 5 s (and at least 30 pump
+  frames), so a resize during the menu's first opening frames is held without
+  committing layout; one `window: resize to WxH waits for the main menu to
+  finish opening` line is logged while it waits (`CK2SE_ENGINEFIXES_MENU_SETTLE_MS`
+  overrides the wait for game-free tests, `0` disables it).
 - **DPI scale recompute.** When `high_dpi=true` and the settled DPI changed, the
   plugin recomputes the effective `gui_scale` from the user value, the sampled
   DPI, `dpi_scale_percent`, `gui_scale_min/max` and the 1024x720 logical floor
@@ -264,25 +270,41 @@ the new size, so the picture stays at native pixels.
 - **Frontend rebuild (`window_rebuild`).** After the device reset commit, when
   the last pump sample's active view is the main-menu frontend (pinned vtable
   `base+0x1064B80`; slots `+0x20`/`+0x28` verified against CK2AL ids 13092 /
-  13094 before any call), the plugin: checks the frontend preconditions (store
+  13094 before any call), the plugin checks the frontend preconditions (store
   `[0x62]` and app `[0x6d]` non-null, pending launch `+0x1425 == 0`, pending
   view swap `app+0xe0 == 0`, derived ToolTip `[0xb5]` and root window `[0x271]`
-  non-null); refreshes the engine layout caches (the per-view window context
-  logical size at `frontend+0x5c0+0xd8`, and every fullscreen window definition
-  `def+0xd8` in the old window tree, using the `fullscreen` byte `def+0x370`);
-  hides + kills the open `rightClickMenu` (`frontend[0x7d]`) and the Options
-  window (`app+0x990`, then zeroes the pointer); calls the frontend leave slot
-  `+0x28` (CK2AL id 13094); zeroes the 8 controller-vector qwords at
+  non-null). **Steam promo browser guard:** the vanilla main-menu controller
+  opens the Steam HTML promo browser in a top-level `rtt_view` window
+  (controller vector entry 0, `+0x18`). Rebuilding the frontend while that
+  browser is open recreates it and the engine's Steam HTML paint callback can
+  fire against an unbound destination (observed access violation at
+  `CK2game.exe+0xd53c49` inside `SteamAPI_RunCallbacks`), so the rebuild is
+  deferred while the window exists: the plugin logs one `window: main-menu UI
+  rebuild deferred - Steam browser window is open; Graphics resized only` line
+  and one `window: ui rebuild browser-deferred render ...` line and keeps the
+  committed Graphics resize; the current menu layout stays at its old logical
+  size until the next reload/restart. When the browser window is absent the
+  rebuild runs: it refreshes the engine layout caches (the per-view window
+  context logical size at `frontend+0x5c0+0xd8`, and every fullscreen window
+  definition `def+0xd8` in the old window tree, using the `fullscreen` byte
+  `def+0x370`); hides + kills the open `rightClickMenu` (`frontend[0x7d]`) and
+  zeroes the pointer; calls the frontend leave slot `+0x28` (CK2AL id 13094;
+  the teardown's controller destructors destroy the Options and multiplayer
+  windows themselves); zeroes the 8 controller-vector qwords at
   `frontend+0x1408`; calls the enter/build slot `+0x20` (CK2AL id 13092); frees
   the tooltip overlay singleton (CK2AL id 22858); zeroes the frontend tick time
   fields `+0x1428/+0x1430` (the build replaces the timer singleton and a stale
   timestamp stalls the menu entrance animation); and verifies the rebuilt view
   `[0xf4]` and root `[0x271]` are non-null. Any refused vtable/precondition
-  mismatch or fault (`window: ui rebuild failed at teardown|build`) logs and
-  disables rebuilding for the session; there is no retry loop. Pending
-  launch/view swap defers (`window: ui rebuild deferred ...`) without
-  disabling. With `window_rebuild=false` the plugin logs `window: frontend
-  rebuild is off - resize keeps the current UI` and emits status `off`.
+  mismatch, unreadable main-menu browser state or fault (`window: ui rebuild
+  failed at teardown|build`) logs and disables rebuilding for the session;
+  there is no retry loop. Pending launch/view swap defers (`window: ui rebuild
+  deferred ...`) without disabling. The earlier code that treated
+  `frontend[0x6d]+0x990` is not the Options window (it is unrelated
+  Application data; the Options window belongs to the menu_settings controller
+  and is destroyed by its destructor during teardown). With
+  `window_rebuild=false` the plugin logs `window: frontend rebuild is off -
+  resize keeps the current UI` and emits status `off`.
 - **In-game HUD path (deferred).** If the active view is the in-game idler
   (pinned vtable `base+0x105AA20`), the plugin does not rebuild the HUD in this
   version: it logs `window: ui rebuild in-game-deferred render ... ` and one
@@ -347,13 +369,14 @@ the new size, so the picture stays at native pixels.
 - **Limits.** The minimum render size is `1024x720`; with `gui_scale > 1` the
   logical size follows `render/scale` (the DPI recompute caps it at the
   1024x720 logical floor). Each applied resize is a device reset plus resource
-  rebuild, and the frontend rebuild allocates a fresh menu tree, so rapid drags
-  are coalesced until the size settles. Bitmap fonts are not resampled; the
-  alternate `fontname_gui_scaled` font is chosen at load time, so crossing the
-  font threshold at runtime is not applied to already-loaded fonts. In-game
-  HUD rebuild is deferred to reload. The main-menu Steam promo window
-  (`rtt_view`) is opened outside the frontend root; its own inner layout can
-  stay stale after a wider/narrower rebuild until the menu is reopened.
+  rebuild and rapid drags are coalesced until the size settles. Bitmap fonts
+  are not resampled; the alternate `fontname_gui_scaled` font is chosen at
+  load time, so crossing the font threshold at runtime is not applied to
+  already-loaded fonts. The in-game HUD rebuild is deferred to reload, and the
+  main-menu frontend rebuild is deferred while the vanilla Steam promo browser
+  window (`rtt_view`) is open; in both cases the Graphics size/scale still
+  applies and the current UI layout stays at its old logical size until the
+  menu/session is reloaded.
 - **Modes.** Fullscreen and borderless are never modified: their settings bytes
   or present `Windowed` flag make the plugin skip the target, and the window
   flags stay vanilla. With `resizable_window=false` the plugin logs `window:
@@ -389,6 +412,7 @@ non-16:9/scale layouts, view reflow, transform block and viewport fields;
 config log lines, the real process DPI awareness transition, hook
 install/refusal/off/rollback paths, `window_rebuild` off, and a fake
 SDL2/Graphics/device harness for frontend rebuild success, vtable and
-precondition refusal, deferral, teardown/build fault containment and log lines.
+precondition refusal, deferral, Steam-browser deferral, the menu settle wait,
+teardown/build fault containment and log lines.
 Module details and the file table:
 [enginefixes/README.md](../../enginefixes/README.md).
