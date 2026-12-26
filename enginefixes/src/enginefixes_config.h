@@ -27,6 +27,7 @@ struct Config {
     bool highDpi = true;
     int dpiScalePercent = kDpiScalePercentDefault;
     bool resizableWindow = true;
+    bool windowRebuild = true;
 };
 
 Config DefaultConfig();

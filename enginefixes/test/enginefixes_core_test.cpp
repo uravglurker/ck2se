@@ -69,7 +69,7 @@ void TestParse() {
     ClearLogs();
     {
         const Config config = ParseConfigText("", false, false);
-        Check(config.highDpi && config.resizableWindow && g_logs.empty(),
+        Check(config.highDpi && config.resizableWindow && config.windowRebuild && g_logs.empty(),
               "parse: a missing config file is defaults without a warning");
     }
     {
@@ -77,8 +77,31 @@ void TestParse() {
         const Config config =
             ParseConfigText("{\"version\":1,\"high_dpi\":false,\"resizable_window\":false}", true,
                             false);
-        Check(!config.highDpi && !config.resizableWindow && g_logs.empty(),
+        Check(!config.highDpi && !config.resizableWindow && config.windowRebuild &&
+                  g_logs.empty(),
               "parse: version 1 booleans override both defaults");
+    }
+    {
+        ClearLogs();
+        const Config config = ParseConfigText("{\"window_rebuild\":false}", true, false);
+        Check(!config.windowRebuild && config.highDpi && config.resizableWindow &&
+                  g_logs.empty(),
+              "parse: window_rebuild=false disables the rebuild without touching other keys");
+    }
+    {
+        ClearLogs();
+        const Config config = ParseConfigText("{\"window_rebuild\":1}", true, false);
+        Check(config.windowRebuild && CountLevelLogs(kLogWarn) == 1 &&
+                  HasLog("window_rebuild"),
+              "parse: non-boolean window_rebuild falls back to true with one warning");
+    }
+    {
+        ClearLogs();
+        const Config config = ParseConfigText(
+            "{\"high_dpi\":true,\"resizable_window\":true,\"window_rebuild\":false}", true,
+            false);
+        Check(config.highDpi && config.resizableWindow && !config.windowRebuild && g_logs.empty(),
+              "parse: window_rebuild is independent of resizable_window");
     }
     {
         ClearLogs();
@@ -157,7 +180,7 @@ void TestParse() {
         ClearLogs();
         const Config config = ParseConfigText("{\"dpi_scale_percent\":125}", true, false);
         Check(config.dpiScalePercent == 125 && config.highDpi && config.resizableWindow &&
-                  g_logs.empty(),
+                  config.windowRebuild && g_logs.empty(),
               "parse: dpi_scale_percent accepts an in-range integer without a warning");
     }
     {
@@ -345,6 +368,37 @@ void TestGuiScale() {
             ComputeGuiScale(1.0f, 192, 100, 1.0005f, 3.0f, 1024, 720, 900, 900);
         Check(r.capApplied && r.capHeldAtMin && r.scale == 1.0005f,
               "scale: a cap below a custom min holds the exact min without rounding up");
+    }
+    {
+        const GuiScaleResult r =
+            ComputeGuiScale(1.0f, 144, 100, 1.0f, 3.0f, 1024, 720, 3440, 1080);
+        Check(r.scale == 1.5f && !r.capApplied && r.renderWidth == 3440 &&
+                  r.renderHeight == 1080,
+              "scale: a monitor move to 144 dpi at 3440x1080 gives 1.5 without the floor cap");
+    }
+    {
+        const GuiScaleResult r =
+            ComputeGuiScale(1.0f, 192, 100, 1.0f, 3.0f, 1024, 720, 2560, 1080);
+        Check(r.scale == 1.5f && r.capApplied && !r.capHeldAtMin && r.logicalCap == 1.5f,
+              "scale: a monitor move to 192 dpi at 2560x1080 is capped to 1.5 by the floor");
+    }
+    {
+        const GuiScaleResult r =
+            ComputeGuiScale(1.25f, 144, 100, 1.0f, 3.0f, 1024, 720, 2560, 1440);
+        Check(r.scale == 1.875f && !r.capApplied,
+              "scale: 144 dpi with user 1.25 at 2560x1440 gives 1.875");
+    }
+    {
+        const GuiScaleResult r =
+            ComputeGuiScale(1.0f, 192, 100, 1.0f, 3.0f, 1024, 720, 3440, 1440);
+        Check(r.scale == 2.0f && !r.capApplied && r.logicalCap == 2.0f,
+              "scale: 192 dpi at 3440x1440 fits the 2.0 scale under the floor cap");
+    }
+    {
+        const GuiScaleResult r =
+            ComputeGuiScale(1.0f, 96, 100, 1.0f, 3.0f, 1024, 720, 2560, 1440);
+        Check(r.scale == 1.0f && !r.capApplied,
+              "scale: a move back to 96 dpi recomputes the 1.0 identity");
     }
     {
         Check(IsValidDpi(48) && IsValidDpi(960) && !IsValidDpi(47) && !IsValidDpi(961) &&
@@ -948,6 +1002,48 @@ void TestResizeCoordinator() {
     }
 }
 
+void TestResizeCoordinatorDpi() {
+    ResizeCoordinator coordinator;
+    coordinator.Observe(2560, 1080, kMinRenderWidth, kMinRenderHeight, 96);
+    coordinator.Observe(2560, 1080, kMinRenderWidth, kMinRenderHeight, 96);
+    Check(coordinator.Ready() && coordinator.targetDpi == 96,
+          "dpi coordinator: a seeded dpi target settles like a size target");
+    coordinator.MarkApplied(2560, 1080, 96);
+    Check(!coordinator.Ready(),
+          "dpi coordinator: an applied size+dpi target is not offered again");
+    Check(coordinator.Observe(2560, 1080, kMinRenderWidth, kMinRenderHeight, 144) &&
+              !coordinator.Ready() && coordinator.targetDpi == 144 &&
+              coordinator.stableSamples == 1,
+          "dpi coordinator: a dpi change at the same size restarts the stability count");
+    Check(coordinator.Observe(2560, 1080, kMinRenderWidth, kMinRenderHeight, 144) &&
+              coordinator.Ready(),
+          "dpi coordinator: the same size at the new dpi becomes ready");
+    coordinator.MarkApplied(2560, 1080, 144);
+    Check(!coordinator.Ready(), "dpi coordinator: the new dpi target is marked applied");
+    coordinator.Observe(2560, 1080, kMinRenderWidth, kMinRenderHeight, 96);
+    coordinator.Observe(2560, 1080, kMinRenderWidth, kMinRenderHeight, 96);
+    Check(coordinator.Ready() && coordinator.targetDpi == 96,
+          "dpi coordinator: moving back to 96 dpi is a new target");
+    coordinator.MarkApplied(2560, 1080, 96);
+    Check(!coordinator.Ready(), "dpi coordinator: the restored dpi target is applied");
+    Check(!coordinator.Revalidate(true, 2560, 1080, kMinRenderWidth, kMinRenderHeight, 192) &&
+              coordinator.targetDpi == 192 && coordinator.stableSamples == 1 &&
+              !coordinator.Ready(),
+          "dpi coordinator: a dpi change at apply time restarts the target");
+    coordinator.Observe(2560, 1080, kMinRenderWidth, kMinRenderHeight, 192);
+    Check(coordinator.Ready() &&
+              coordinator.Revalidate(true, 2560, 1080, kMinRenderWidth, kMinRenderHeight, 192),
+          "dpi coordinator: the settled dpi validates at apply time");
+    coordinator.MarkFailed(2560, 1080, 192);
+    Check(!coordinator.Ready(), "dpi coordinator: a failed size+dpi target is not retried");
+    coordinator.Observe(2560, 1080, kMinRenderWidth, kMinRenderHeight, 96);
+    coordinator.Observe(2560, 1080, kMinRenderWidth, kMinRenderHeight, 96);
+    Check(!coordinator.hasFailed && coordinator.targetDpi == 96 &&
+              !coordinator.Ready() && coordinator.stableSamples == 2,
+          "dpi coordinator: a dpi change away from the failed target clears the failure and "
+          "settles on the restored dpi");
+}
+
 void TestResizeLayout() {
     {
         const ResizeLayout layout = ComputeResizeLayout(1920, 1080, 1.0f);
@@ -993,6 +1089,33 @@ void TestResizeLayout() {
         const ResizeLayout hugeScale = ComputeResizeLayout(1024, 720, 2000.0f);
         Check(!zeroWidth.valid && !zeroHeight.valid && !hugeScale.valid,
               "layout: a non-positive render size or a zero logical size is invalid");
+    }
+    {
+        const ResizeLayout layout = ComputeResizeLayout(3440, 1080, 1.5f);
+        Check(layout.valid && layout.logicalWidth == 2293 && layout.logicalHeight == 720 &&
+                  layout.offsetX == 573.5f && layout.offsetY == -180.0f,
+              "layout: scale 1.5 at the 32:10 aspect derives the exact logical/offsets");
+    }
+    {
+        const ResizeLayout layout = ComputeResizeLayout(2560, 1440, 1.5f);
+        Check(layout.valid && layout.logicalWidth == 1706 && layout.logicalHeight == 960 &&
+                  layout.offsetX == 427.0f && layout.offsetY == -240.0f,
+              "layout: scale 1.5 at 16:9 derives the exact logical/offsets");
+    }
+    {
+        const ResizeLayout layout = ComputeResizeLayout(2880, 1620, 1.5f);
+        Check(layout.valid && layout.logicalWidth == 1920 && layout.logicalHeight == 1080 &&
+                  layout.offsetX == 480.0f && layout.offsetY == -270.0f,
+              "layout: scale 1.5 at 2880x1620 gives a 1920x1080 logical layout");
+    }
+    {
+        const GuiScaleResult scaled =
+            ComputeGuiScale(1.0f, 192, 100, 1.0f, 3.0f, 1024, 720, 2560, 1080);
+        const ResizeLayout layout = ComputeResizeLayout(2560, 1080, scaled.scale);
+        Check(scaled.scale == 1.5f && layout.valid && layout.logicalWidth == 1706 &&
+                  layout.logicalHeight == 720 && layout.logicalWidth >= 1024 &&
+                  layout.logicalHeight >= 720,
+              "layout: the DPI recomputed scale keeps the logical floor at 2560x1080");
     }
 }
 
@@ -1097,24 +1220,6 @@ void TestViewReflow() {
         Check(ComputeViewAspect(0, 1080) == 0.0f && ComputeViewAspect(2560, 0) == 0.0f,
               "view: an invalid render size has no aspect");
     }
-}
-
-void TestAnchorPlacement() {
-    const enginefixes::AnchorPoint left = enginefixes::PlaceAnchor(15.0f, 5.0f, 0, 3440, 1385);
-    Check(left.x == 15 && left.y == 5, "anchor: upper-left keeps the base point");
-    const enginefixes::AnchorPoint right = enginefixes::PlaceAnchor(-155.0f, 8.0f, 1, 3440, 1385);
-    Check(right.x == -155 + 3440 && right.y == 8, "anchor: upper-right adds the logical width");
-    const enginefixes::AnchorPoint bottom = enginefixes::PlaceAnchor(-155.0f, 8.0f, 3, 3440, 1385);
-    Check(bottom.x == -155 + 3440 && bottom.y == 8 + 1385, "anchor: lower-right adds both extents");
-    const enginefixes::AnchorPoint centre = enginefixes::PlaceAnchor(10.0f, 20.0f, 4, 1600, 900);
-    Check(centre.x == 810 && centre.y == 470, "anchor: centre adds half the logical size");
-    const enginefixes::AnchorPoint upperCentre = enginefixes::PlaceAnchor(10.0f, 20.0f, 5, 1600, 900);
-    Check(upperCentre.x == 810 && upperCentre.y == 20, "anchor: upper-centre adds half width only");
-    const enginefixes::AnchorPoint packedPoint = enginefixes::PlaceAnchor(-10.0f, -20.0f, 0, 1600, 900);
-    Check(enginefixes::PackAnchorPoint(packedPoint) == 0xffecfff6u,
-          "anchor: negative short pair packs as 16-bit two's complement");
-    const enginefixes::AnchorPoint bad = enginefixes::PlaceAnchor(0.0f, 0.0f, 0, 0, 900);
-    Check(bad.x == 0 && bad.y == 0, "anchor: zero logical size still yields a finite point");
 }
 
 void TestTransformAndViewport() {
@@ -1268,10 +1373,10 @@ int main() {
     TestDpiVerification();
     TestResizeClamp();
     TestResizeCoordinator();
+    TestResizeCoordinatorDpi();
     TestResizeRevalidate();
     TestResizeLayout();
     TestViewReflow();
-    TestAnchorPlacement();
     TestTransformAndViewport();
     TestStore();
     SetLogSink(nullptr);

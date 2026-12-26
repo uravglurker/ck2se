@@ -44,9 +44,19 @@ set_target_properties(enginefixes_core_test PROPERTIES
 add_test(NAME enginefixes_core_test COMMAND "$<TARGET_FILE:enginefixes_core_test>")
 set_tests_properties(enginefixes_core_test PROPERTIES WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
 
+add_library(enginefixes_fake_sdl SHARED
+  test/fake_sdl2.cpp
+)
+ck2se_target_defaults(enginefixes_fake_sdl)
+set_target_properties(enginefixes_fake_sdl PROPERTIES
+  OUTPUT_NAME SDL2
+  RUNTIME_OUTPUT_DIRECTORY "${CK2SE_TEST_OUT_DIR}"
+)
+
 add_executable(enginefixes_plugin_test
   test/enginefixes_plugin_test.cpp
 )
+add_dependencies(enginefixes_plugin_test enginefixes_fake_sdl)
 ck2se_target_defaults(enginefixes_plugin_test)
 target_include_directories(enginefixes_plugin_test PRIVATE
   "${CK2SE_INCLUDE_DIR}"

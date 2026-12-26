@@ -39,89 +39,114 @@ struct ResizeCoordinator {
     bool seeded = false;
     int observedClientWidth = 0;
     int observedClientHeight = 0;
+    int observedDpi = 0;
     int targetWidth = 0;
     int targetHeight = 0;
+    int targetDpi = 0;
     int stableSamples = 0;
     bool hasApplied = false;
     int appliedWidth = 0;
     int appliedHeight = 0;
+    int appliedDpi = 0;
     bool hasFailed = false;
     int failedWidth = 0;
     int failedHeight = 0;
+    int failedDpi = 0;
 
-    // Returns true when a non-zero client sample was accepted.
+    static bool DpiMatches(int target, int compared) {
+        return target == 0 || compared == 0 || target == compared;
+    }
+
+    // Returns true when a non-zero client sample was accepted. A non-zero dpi
+    // change counts as a change of the target just like a size change.
     bool Observe(int clientWidth, int clientHeight, int minWidth = kMinRenderWidth,
-                 int minHeight = kMinRenderHeight) {
+                 int minHeight = kMinRenderHeight, int dpi = 0) {
         const Size target = ClampRenderSize(clientWidth, clientHeight, minWidth, minHeight);
         if (target.width <= 0 || target.height <= 0) return false;
+        const int normalizedDpi = dpi > 0 ? dpi : 0;
         observedClientWidth = clientWidth;
         observedClientHeight = clientHeight;
+        if (normalizedDpi > 0) observedDpi = normalizedDpi;
         if (!seeded) {
             seeded = true;
             targetWidth = target.width;
             targetHeight = target.height;
+            targetDpi = normalizedDpi;
             stableSamples = 1;
             return true;
         }
-        if (target.width == targetWidth && target.height == targetHeight) {
+        const bool sameSize = target.width == targetWidth && target.height == targetHeight;
+        const bool sameDpi = normalizedDpi == 0 || targetDpi == 0 || normalizedDpi == targetDpi;
+        if (sameSize && sameDpi) {
+            if (normalizedDpi > 0 && targetDpi == 0) targetDpi = normalizedDpi;
             if (stableSamples < 1000000) ++stableSamples;
             return true;
         }
         targetWidth = target.width;
         targetHeight = target.height;
+        if (normalizedDpi > 0) targetDpi = normalizedDpi;
         stableSamples = 1;
-        if (hasFailed && (target.width != failedWidth || target.height != failedHeight)) {
+        if (hasFailed && (target.width != failedWidth || target.height != failedHeight ||
+                          (targetDpi != 0 && failedDpi != 0 && targetDpi != failedDpi))) {
             hasFailed = false;
         }
         return true;
     }
 
-    // True when the latest target is stable and is neither the applied size nor
-    // the size of a previous failed reset.
+    // True when the latest target is stable and is neither the applied target
+    // nor the target of a previous failed reset.
     bool Ready(int requiredSamples = kResizeStableSamples) const {
         if (!seeded || stableSamples < requiredSamples) return false;
-        if (hasApplied && targetWidth == appliedWidth && targetHeight == appliedHeight) {
+        if (hasApplied && targetWidth == appliedWidth && targetHeight == appliedHeight &&
+            DpiMatches(targetDpi, appliedDpi)) {
             return false;
         }
-        if (hasFailed && targetWidth == failedWidth && targetHeight == failedHeight) {
+        if (hasFailed && targetWidth == failedWidth && targetHeight == failedHeight &&
+            DpiMatches(targetDpi, failedDpi)) {
             return false;
         }
         return true;
     }
 
-    void MarkApplied(int width, int height) {
+    void MarkApplied(int width, int height, int dpi = 0) {
         hasApplied = true;
         appliedWidth = width;
         appliedHeight = height;
+        appliedDpi = dpi > 0 ? dpi : targetDpi;
         hasFailed = false;
     }
 
-    void MarkFailed(int width, int height) {
+    void MarkFailed(int width, int height, int dpi = 0) {
         hasFailed = true;
         failedWidth = width;
         failedHeight = height;
+        failedDpi = dpi > 0 ? dpi : targetDpi;
     }
 
-    // Re-checks the live client sample at apply time without advancing the
-    // pump-driven stability count. A different window (launcher -> game)
-    // resets the coordinator and seeds it from the new window; a client size
-    // that moved since the last pump sample restarts the stability count. Both
+    // Re-checks the live client size and DPI at apply time without advancing
+    // the pump-driven stability count. A different window (launcher -> game)
+    // resets the coordinator and seeds it from the new window; a sample that
+    // moved since the last pump sample restarts the stability count. Both
     // return false so a pending target sampled from another window or an old
-    // size is never applied.
+    // size/DPI is never applied.
     bool Revalidate(bool sameWindow, int clientWidth, int clientHeight,
-                    int minWidth = kMinRenderWidth, int minHeight = kMinRenderHeight) {
+                    int minWidth = kMinRenderWidth, int minHeight = kMinRenderHeight,
+                    int dpi = 0) {
+        const int normalizedDpi = dpi > 0 ? dpi : 0;
         if (!sameWindow) {
             Reset();
-            Observe(clientWidth, clientHeight, minWidth, minHeight);
+            Observe(clientWidth, clientHeight, minWidth, minHeight, normalizedDpi);
             return false;
         }
         if (clientWidth <= 0 || clientHeight <= 0) return false;
         if (!seeded) {
-            Observe(clientWidth, clientHeight, minWidth, minHeight);
+            Observe(clientWidth, clientHeight, minWidth, minHeight, normalizedDpi);
             return false;
         }
-        if (clientWidth != observedClientWidth || clientHeight != observedClientHeight) {
-            Observe(clientWidth, clientHeight, minWidth, minHeight);
+        const bool dpiMoved = normalizedDpi > 0 && observedDpi != normalizedDpi;
+        if (clientWidth != observedClientWidth || clientHeight != observedClientHeight ||
+            dpiMoved) {
+            Observe(clientWidth, clientHeight, minWidth, minHeight, normalizedDpi);
             stableSamples = 1;
             return false;
         }
@@ -246,49 +271,6 @@ inline ViewRect ScaleViewRect(const ViewRect& rect, int oldRenderWidth, int oldR
 inline float ComputeViewAspect(int renderWidth, int renderHeight) {
     if (renderWidth <= 0 || renderHeight <= 0) return 0.0f;
     return static_cast<float>(renderWidth) / static_cast<float>(renderHeight);
-}
-
-
-// Element anchor placement: the engine stores a base point (float x/y), an
-// orientation (0 upper-left, 1 upper-right, 2 lower-left, 3 lower-right,
-// 4 centre, 5 upper-centre, 6 lower-centre) and the logical screen size the
-// element was created for. Placing maps the base point onto the logical screen
-// in 16-bit element coordinates (the placement routine casts the float base to
-// a short before adding the size offset).
-struct AnchorPoint {
-    short x = 0;
-    short y = 0;
-};
-
-inline AnchorPoint PlaceAnchor(float baseX, float baseY, int orientation, int logicalWidth,
-                               int logicalHeight) {
-    AnchorPoint out;
-    if (!std::isfinite(baseX) || !std::isfinite(baseY)) return out;
-    short x = static_cast<short>(static_cast<int>(baseX));
-    short y = static_cast<short>(static_cast<int>(baseY));
-    const short width = static_cast<short>(logicalWidth);
-    const short height = static_cast<short>(logicalHeight);
-    const short halfWidth = static_cast<short>(logicalWidth / 2);
-    const short halfHeight = static_cast<short>(logicalHeight / 2);
-    switch (orientation) {
-        case 1: x = static_cast<short>(x + width); break;
-        case 2: y = static_cast<short>(y + height); break;
-        case 3: x = static_cast<short>(x + width); y = static_cast<short>(y + height); break;
-        case 4: x = static_cast<short>(x + halfWidth); y = static_cast<short>(y + halfHeight); break;
-        case 5: x = static_cast<short>(x + halfWidth); break;
-        case 6: x = static_cast<short>(x + halfWidth); y = static_cast<short>(y + height); break;
-        default: break;
-    }
-    out.x = x;
-    out.y = y;
-    return out;
-}
-
-// Packs the engine's placed-element short pair (x in the low word, y in the
-// high word).
-inline std::uint32_t PackAnchorPoint(const AnchorPoint& point) {
-    return static_cast<std::uint32_t>(static_cast<std::uint16_t>(point.x)) |
-           (static_cast<std::uint32_t>(static_cast<std::uint16_t>(point.y)) << 16);
 }
 
 }  // namespace enginefixes

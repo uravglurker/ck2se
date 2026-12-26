@@ -133,18 +133,26 @@ constexpr std::uint64_t kIdEventPump = 24172ull;
 constexpr std::uint64_t kIdFrameReady = 22327ull;
 constexpr std::uint64_t kIdGfxSpriteDraw = 24907ull;
 constexpr std::uint64_t kIdSpriteDraw = 23207ull;
-constexpr std::uint64_t kIdUiWalk = 22700ull;
 constexpr std::uint64_t kIdGraphicsCtor = 22291ull;
 constexpr std::uint64_t kIdSdlWindow = 202273ull;
 constexpr std::uint64_t kIdSystemSettings = 202274ull;
 constexpr std::uint64_t kIdResetEngineId = 25029ull;
+constexpr std::uint64_t kIdFrontendBuild = 13092ull;
+constexpr std::uint64_t kIdFrontendTeardown = 13094ull;
+constexpr std::uint64_t kIdTooltipOverlayFree = 22858ull;
 constexpr std::uint64_t kResizeEngineIds[] = {5576ull,  22351ull, 22350ull, 22352ull,
                                               22319ull, 25029ull, 22320ull, 22310ull,
                                               7558ull};
 constexpr int kResizeEngineIdCount =
     static_cast<int>(sizeof(kResizeEngineIds) / sizeof(kResizeEngineIds[0]));
+constexpr std::uint64_t kRebuildIds[] = {13092ull, 13094ull, 22858ull};
+constexpr int kRebuildIdCount =
+    static_cast<int>(sizeof(kRebuildIds) / sizeof(kRebuildIds[0]));
+
+constexpr std::uintptr_t kFrontendVtableRva = 0x1064B80;
 
 void* g_capturedFrameDetour = nullptr;
+void* g_capturedPumpDetour = nullptr;
 int g_frameTrampolineCalls = 0;
 void* g_frameTrampolineGraphics = nullptr;
 
@@ -152,6 +160,82 @@ unsigned long long FakeFrameReadyTrampoline(void* graphics) {
     ++g_frameTrampolineCalls;
     g_frameTrampolineGraphics = graphics;
     return 0x77ull;
+}
+
+unsigned long long FakePumpTrampoline(void* view, void* mouse, void* other) {
+    (void)view;
+    (void)mouse;
+    (void)other;
+    return 0ull;
+}
+
+void FakeGraphicsOp(void*) {}
+bool FakeResetDeviceOp(void*, void*, void*, void*) { return true; }
+float* FakeProjectionMatrixOp(float* out, float, float, float, float) {
+    if (out != nullptr) out[0] = 1.0f;
+    return out;
+}
+
+int g_teardownCalls = 0;
+int g_buildCalls = 0;
+int g_tooltipFreeCalls = 0;
+int g_hideCalls = 0;
+int g_killCalls = 0;
+int g_callSequence[32] = {};
+int g_callSequenceCount = 0;
+void* g_lastHiddenElement = nullptr;
+void* g_lastKilledWindow = nullptr;
+bool g_teardownRaises = false;
+bool g_buildRaises = false;
+bool g_hideRaises = false;
+bool g_killRaises = false;
+alignas(8) unsigned char g_fakeNewView[8] = {};
+alignas(8) unsigned char g_fakeNewRoot[8] = {};
+alignas(8) unsigned char g_fakeNewTooltip[8] = {};
+
+void RecordCall(int kind) {
+    if (g_callSequenceCount < 32) g_callSequence[g_callSequenceCount++] = kind;
+}
+
+void FakeTooltipOverlayFreeOp() {
+    ++g_tooltipFreeCalls;
+    RecordCall(5);
+}
+
+void FakeFrontendTeardownOp(void* view) {
+    ++g_teardownCalls;
+    RecordCall(3);
+    if (g_teardownRaises) RaiseException(0xC0000005u, 0, 0, nullptr);
+    if (view != nullptr) {
+        *reinterpret_cast<void**>(static_cast<unsigned char*>(view) + 0x7a0) = nullptr;
+        *reinterpret_cast<void**>(static_cast<unsigned char*>(view) + 0x1388) = nullptr;
+        *reinterpret_cast<void**>(static_cast<unsigned char*>(view) + 0x5a8) = nullptr;
+    }
+}
+
+void FakeFrontendBuildOp(void* view) {
+    ++g_buildCalls;
+    RecordCall(4);
+    if (g_buildRaises) RaiseException(0xC0000005u, 0, 0, nullptr);
+    if (view != nullptr) {
+        *reinterpret_cast<void**>(static_cast<unsigned char*>(view) + 0x7a0) = g_fakeNewView;
+        *reinterpret_cast<void**>(static_cast<unsigned char*>(view) + 0x1388) = g_fakeNewRoot;
+        *reinterpret_cast<void**>(static_cast<unsigned char*>(view) + 0x5a8) = g_fakeNewTooltip;
+    }
+}
+
+void FakeHideElementOp(void* element) {
+    ++g_hideCalls;
+    g_lastHiddenElement = element;
+    RecordCall(0);
+    if (g_hideRaises) RaiseException(0xC0000005u, 0, 0, nullptr);
+}
+
+void FakeKillWindowOp(void* window) {
+    ++g_killCalls;
+    g_lastKilledWindow = window;
+    RecordCall(1);
+    if (g_killRaises) RaiseException(0xC0000005u, 0, 0, nullptr);
 }
 
 void ResetFeatureFakes() {
@@ -175,8 +259,22 @@ void ResetFeatureFakes() {
     g_gfxTrampolineSettings = nullptr;
     g_gfxTrampolineScale = 0.0f;
     g_capturedFrameDetour = nullptr;
+    g_capturedPumpDetour = nullptr;
     g_frameTrampolineCalls = 0;
     g_frameTrampolineGraphics = nullptr;
+    g_teardownCalls = 0;
+    g_buildCalls = 0;
+    g_tooltipFreeCalls = 0;
+    g_hideCalls = 0;
+    g_killCalls = 0;
+    g_callSequenceCount = 0;
+    std::memset(g_callSequence, 0, sizeof(g_callSequence));
+    g_lastHiddenElement = nullptr;
+    g_lastKilledWindow = nullptr;
+    g_teardownRaises = false;
+    g_buildRaises = false;
+    g_hideRaises = false;
+    g_killRaises = false;
 }
 
 bool FakeInstallById(PluginHandle, std::uint64_t id, void* detour, ck2se::HookHandle* out) {
@@ -193,14 +291,17 @@ bool FakeInstallById(PluginHandle, std::uint64_t id, void* detour, ck2se::HookHa
                        ? reinterpret_cast<void*>(&FakeGraphicsCtorTrampoline)
                        : (id == kIdFrameReady
                               ? reinterpret_cast<void*>(&FakeFrameReadyTrampoline)
-                              : reinterpret_cast<void*>(
-                                    static_cast<std::uintptr_t>(0x20000ull + id))));
+                              : (id == kIdEventPump
+                                     ? reinterpret_cast<void*>(&FakePumpTrampoline)
+                                     : reinterpret_cast<void*>(
+                                           static_cast<std::uintptr_t>(0x20000ull + id)))));
         out->id = id;
         out->token = ++g_hookToken;
         out->reserved = 0;
     }
     if (id == kIdGraphicsCtor) g_capturedGraphicsCtorDetour = detour;
     if (id == kIdFrameReady) g_capturedFrameDetour = detour;
+    if (id == kIdEventPump) g_capturedPumpDetour = detour;
     return true;
 }
 bool FakeUninstall(PluginHandle, const ck2se::HookHandle*) {
@@ -221,14 +322,208 @@ std::uintptr_t FakeLookupById(std::uint64_t id) {
                    ? reinterpret_cast<std::uintptr_t>(&g_fakeSettingsSlotWords[0])
                    : reinterpret_cast<std::uintptr_t>(&g_fakeDataSlot);
     }
+    if (id == kIdFrontendBuild) {
+        return reinterpret_cast<std::uintptr_t>(&FakeFrontendBuildOp);
+    }
+    if (id == kIdFrontendTeardown) {
+        return reinterpret_cast<std::uintptr_t>(&FakeFrontendTeardownOp);
+    }
+    if (id == kIdTooltipOverlayFree) {
+        return reinterpret_cast<std::uintptr_t>(&FakeTooltipOverlayFreeOp);
+    }
+    if (id == 25029ull) {
+        return reinterpret_cast<std::uintptr_t>(&FakeResetDeviceOp);
+    }
+    if (id == 7558ull) {
+        return reinterpret_cast<std::uintptr_t>(&FakeProjectionMatrixOp);
+    }
     for (int i = 0; i < kResizeEngineIdCount; ++i) {
         if (id == kResizeEngineIds[i]) {
-            return static_cast<std::uintptr_t>(0x30000ull + id);
+            return reinterpret_cast<std::uintptr_t>(&FakeGraphicsOp);
         }
     }
     return 0;
 }
 PluginHandle FakeGetPluginHandle() { return 7; }
+
+using FakeSdlSetSizeFn = void (*)(int, int);
+using FakeSdlGetMinimumSizeFn = void (*)(int*, int*);
+FakeSdlSetSizeFn g_fakeSdlSetSize = nullptr;
+FakeSdlGetMinimumSizeFn g_fakeSdlGetMinimumSize = nullptr;
+
+void PutPtr(void* base, std::size_t offset, void* value) {
+    std::memcpy(static_cast<unsigned char*>(base) + offset, &value, sizeof(value));
+}
+void PutInt(void* base, std::size_t offset, int value) {
+    std::memcpy(static_cast<unsigned char*>(base) + offset, &value, sizeof(value));
+}
+void PutFloat(void* base, std::size_t offset, float value) {
+    std::memcpy(static_cast<unsigned char*>(base) + offset, &value, sizeof(value));
+}
+void PutByte(void* base, std::size_t offset, unsigned char value) {
+    static_cast<unsigned char*>(base)[offset] = value;
+}
+int GetInt(const void* base, std::size_t offset) {
+    int value = 0;
+    std::memcpy(&value, static_cast<const unsigned char*>(base) + offset, sizeof(value));
+    return value;
+}
+float GetFloat(const void* base, std::size_t offset) {
+    float value = 0.0f;
+    std::memcpy(&value, static_cast<const unsigned char*>(base) + offset, sizeof(value));
+    return value;
+}
+void* GetPtr(const void* base, std::size_t offset) {
+    void* value = nullptr;
+    std::memcpy(&value, static_cast<const unsigned char*>(base) + offset, sizeof(value));
+    return value;
+}
+unsigned char GetByte(const void* base, std::size_t offset) {
+    return static_cast<const unsigned char*>(base)[offset];
+}
+
+long FakeTestCooperativeLevel(void*) { return 0; }
+alignas(8) void* g_deviceVtable[8] = {};
+alignas(8) void* g_fakeWindowVtable[32] = {};
+alignas(8) void* g_fakeElementVtable[32] = {};
+std::uintptr_t g_mainModuleBase = 0;
+void* g_fakeVtableMapping = nullptr;
+
+bool WritePointerAt(std::uintptr_t address, void* value) {
+    bool ok = false;
+    __try {
+        *reinterpret_cast<void**>(address) = value;
+        ok = true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        ok = false;
+    }
+    return ok;
+}
+
+bool SetFakeFrontendVtable(void* build, void* teardown) {
+    if (g_mainModuleBase == 0) return false;
+    const std::uintptr_t vtable = g_mainModuleBase + kFrontendVtableRva;
+    return WritePointerAt(vtable + 0x20, build) && WritePointerAt(vtable + 0x28, teardown);
+}
+
+void InitFakeEngineVtables() {
+    g_deviceVtable[3] = reinterpret_cast<void*>(&FakeTestCooperativeLevel);
+    g_fakeWindowVtable[0xb0 / sizeof(void*)] = reinterpret_cast<void*>(&FakeKillWindowOp);
+    g_fakeElementVtable[0x78 / sizeof(void*)] = reinterpret_cast<void*>(&FakeHideElementOp);
+    g_mainModuleBase = reinterpret_cast<std::uintptr_t>(GetModuleHandleA(nullptr));
+    if (g_mainModuleBase != 0) {
+        const std::uintptr_t vtable = g_mainModuleBase + kFrontendVtableRva;
+        const std::uintptr_t allocationBase = vtable & ~static_cast<std::uintptr_t>(0xFFFF);
+        g_fakeVtableMapping =
+            VirtualAlloc(reinterpret_cast<void*>(allocationBase), 0x10000,
+                         MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+    }
+    SetFakeFrontendVtable(reinterpret_cast<void*>(&FakeFrontendBuildOp),
+                          reinterpret_cast<void*>(&FakeFrontendTeardownOp));
+}
+
+void SetupFakeWindow(void* window, std::size_t bytes) {
+    std::memset(window, 0, bytes);
+    PutPtr(window, 0, g_fakeWindowVtable);
+    PutPtr(window, 0x28, g_fakeElementVtable);
+}
+
+struct FakeResizeHarness {
+    alignas(8) unsigned char graphics[0x700] = {};
+    alignas(8) unsigned char renderer[0x100] = {};
+    alignas(8) unsigned char settings[0x80] = {};
+    alignas(8) unsigned char viewportObject[0x20] = {};
+    alignas(8) unsigned char device[0x10] = {};
+    alignas(8) unsigned char frontendView[0x1500] = {};
+    alignas(8) unsigned char app[0x1000] = {};
+    alignas(8) unsigned char store[0x40] = {};
+    alignas(8) unsigned char tooltip[8] = {};
+    alignas(8) unsigned char rootWindow[0x800] = {};
+    alignas(8) unsigned char definition[0x400] = {};
+    alignas(8) unsigned char rightClickMenu[0x100] = {};
+    alignas(8) unsigned char optionsWindow[0x100] = {};
+    alignas(8) unsigned char rightClickMenu2[0x100] = {};
+    alignas(8) unsigned char optionsWindow2[0x100] = {};
+    alignas(8) void* controllers[8] = {};
+    alignas(8) unsigned char fakeSdlWindow[8] = {};
+};
+
+void SetupFakeResizeHarness(FakeResizeHarness* h, int renderWidth, int renderHeight) {
+    std::memset(h, 0, sizeof(*h));
+    PutPtr(h->device, 0, g_deviceVtable);
+    PutPtr(h->renderer, 0x08, h->device);
+    PutInt(h->renderer, 0x30, renderWidth);
+    PutInt(h->renderer, 0x34, renderHeight);
+    PutInt(h->renderer, 0x58, 1);
+    PutByte(h->settings, 0x58, 0);
+    PutByte(h->settings, 0x59, 0);
+    PutFloat(h->settings, 0x70, 1.0f);
+    PutFloat(h->settings, 0x74, 1.0f);
+    PutFloat(h->settings, 0x78, 3.0f);
+    PutFloat(h->settings, 0x7c, 1.01f);
+    PutInt(h->settings, 0x48, 3840);
+    PutInt(h->settings, 0x4c, 2160);
+    PutPtr(h->graphics, 0x88, h->renderer);
+    PutInt(h->graphics, 0x1d8, renderWidth);
+    PutInt(h->graphics, 0x1dc, renderHeight);
+    PutInt(h->graphics, 0x1e0, renderWidth);
+    PutInt(h->graphics, 0x1e4, renderHeight);
+    PutFloat(h->graphics, 0x1e8, 1.0f);
+    PutByte(h->graphics, 0x26c, 0);
+    PutPtr(h->graphics, 0x5c8, h->settings);
+    PutPtr(h->graphics, 0x608, h->viewportObject);
+    PutPtr(h->graphics, 0x188, nullptr);
+    PutInt(h->graphics, 0x198, 0);
+    PutPtr(h->frontendView, 0,
+           reinterpret_cast<void*>(g_mainModuleBase + kFrontendVtableRva));
+    PutPtr(h->frontendView, 0x310, h->store);
+    PutPtr(h->frontendView, 0x368, h->app);
+    PutInt(h->frontendView, 0x5c0 + 0xd8, renderWidth);
+    PutInt(h->frontendView, 0x5c0 + 0xdc, renderHeight);
+    PutPtr(h->frontendView, 0x5a8, h->tooltip);
+    PutPtr(h->frontendView, 0x1388, h->rootWindow);
+    PutPtr(h->rootWindow, 0xc8, h->definition);
+    PutPtr(h->rootWindow, 0x780, nullptr);
+    PutPtr(h->rootWindow, 0x788, nullptr);
+    PutByte(h->definition, 0x370, 1);
+    PutInt(h->definition, 0xd8, renderWidth);
+    PutInt(h->definition, 0xdc, renderHeight);
+    PutPtr(h->frontendView, 0x3e8, h->rightClickMenu);
+    PutByte(h->frontendView, 0x1425, 0);
+    PutFloat(h->frontendView, 0x1428, 12.0f);
+    PutFloat(h->frontendView, 0x1430, 34.0f);
+    PutPtr(h->frontendView, 0x1408, h->controllers);
+    for (int i = 0; i < 8; ++i) {
+        h->controllers[i] = reinterpret_cast<void*>(static_cast<std::uintptr_t>(0x1000 + i * 8));
+    }
+    PutByte(h->app, 0xe0, 0);
+    PutPtr(h->app, 0x990, h->optionsWindow);
+    SetupFakeWindow(h->rightClickMenu, sizeof(h->rightClickMenu));
+    SetupFakeWindow(h->optionsWindow, sizeof(h->optionsWindow));
+    SetupFakeWindow(h->rightClickMenu2, sizeof(h->rightClickMenu2));
+    SetupFakeWindow(h->optionsWindow2, sizeof(h->optionsWindow2));
+    g_fakeDataSlot = reinterpret_cast<std::uintptr_t>(h->fakeSdlWindow);
+    if (g_fakeSdlSetSize != nullptr) g_fakeSdlSetSize(renderWidth, renderHeight);
+}
+
+void RunPumpOnce(void* view) {
+    if (g_capturedPumpDetour == nullptr) return;
+    using PumpDetourFn = unsigned long long (*)(void*, void*, void*);
+    reinterpret_cast<PumpDetourFn>(g_capturedPumpDetour)(view, nullptr, nullptr);
+}
+
+void RunFrameReadyOnce(void* graphics) {
+    if (g_capturedFrameDetour == nullptr) return;
+    using FrameDetourFn = unsigned long long (*)(void*);
+    reinterpret_cast<FrameDetourFn>(g_capturedFrameDetour)(graphics);
+}
+
+void ResizeTo(FakeResizeHarness& h, int width, int height) {
+    if (g_fakeSdlSetSize != nullptr) g_fakeSdlSetSize(width, height);
+    RunPumpOnce(h.frontendView);
+    RunPumpOnce(h.frontendView);
+    RunFrameReadyOnce(h.graphics);
+}
 
 using GetThreadDpiAwarenessContextFn = void* (*)();
 using GetAwarenessFromDpiAwarenessContextFn = int (*)(void*);
@@ -422,6 +717,28 @@ int main(int argc, char** argv) {
         return 2;
     }
     ResolveTestDpiApis();
+    InitFakeEngineVtables();
+    Check(g_fakeVtableMapping != nullptr,
+          "the test host can map the pinned frontend vtable RVA");
+    wchar_t testExePath[MAX_PATH] = {};
+    const DWORD testExeLength = GetModuleFileNameW(nullptr, testExePath, MAX_PATH);
+    std::wstring testExeDir;
+    if (testExeLength > 0 && testExeLength < MAX_PATH) {
+        std::wstring testExeWide(testExePath, testExeLength);
+        const std::size_t slash = testExeWide.find_last_of(L"\\/");
+        if (slash != std::wstring::npos) testExeDir = testExeWide.substr(0, slash);
+    }
+    HMODULE fakeSdl =
+        testExeDir.empty() ? nullptr : LoadLibraryW((testExeDir + L"\\SDL2.dll").c_str());
+    Check(fakeSdl != nullptr, "the fake SDL2.dll loads for the resize sampling tests");
+    if (fakeSdl != nullptr) {
+        g_fakeSdlSetSize = reinterpret_cast<FakeSdlSetSizeFn>(
+            GetProcAddress(fakeSdl, "FakeSdlSetSize"));
+        g_fakeSdlGetMinimumSize = reinterpret_cast<FakeSdlGetMinimumSizeFn>(
+            GetProcAddress(fakeSdl, "FakeSdlGetMinimumSize"));
+    }
+    Check(g_fakeSdlSetSize != nullptr && g_fakeSdlGetMinimumSize != nullptr,
+          "the fake SDL2.dll exports its test controls");
 
     Check(sizeof(Ck2sePluginVersionData) == 460 &&
               offsetof(Ck2sePluginVersionData, name) == 0x04C &&
@@ -546,18 +863,19 @@ int main(int argc, char** argv) {
         Ck2seInterface apiIn = MakeInterface();
         const bool loadedOk = load(&apiIn);
         Check(loadedOk, "Load succeeds with Logging, Trampoline v2 and AddressLibrary");
-        Check(g_installByIdCalls == 5 &&
-                  g_installedIds.size() == 5 && g_installedIds[0] == kIdEventPump &&
+        Check(g_installByIdCalls == 4 &&
+                  g_installedIds.size() == 4 && g_installedIds[0] == kIdEventPump &&
                   g_installedIds[1] == kIdFrameReady &&
                   g_installedIds[2] == kIdGfxSpriteDraw &&
-                  g_installedIds[3] == kIdSpriteDraw && g_installedIds[4] == kIdUiWalk,
-              "resizable_window=on installs the pump, frame-ready, two sprite draw and ui walk "
-              "hooks by CK2AL id");
+                  g_installedIds[3] == kIdSpriteDraw,
+              "resizable_window=on installs the pump, frame-ready and two sprite draw hooks "
+              "by CK2AL id");
         Check(g_installByAddressCalls == 0, "the resize feature installs no by-address hooks");
-        Check(g_lookupByIdCalls == 1 + kResizeEngineIdCount &&
-                  g_lookupIds.size() == static_cast<std::size_t>(1 + kResizeEngineIdCount) &&
+        const int expectedLookups = 1 + kResizeEngineIdCount + kRebuildIdCount;
+        Check(g_lookupByIdCalls == expectedLookups &&
+                  g_lookupIds.size() == static_cast<std::size_t>(expectedLookups) &&
                   g_lookupIds[0] == kIdSdlWindow,
-              "resizable_window=on resolves the sdl_window data id and the engine helper ids");
+              "resizable_window=on resolves the sdl_window data id, reset helper and rebuild ids");
         bool allEngineIds = true;
         for (int i = 0; i < kResizeEngineIdCount; ++i) {
             bool found = false;
@@ -566,15 +884,25 @@ int main(int argc, char** argv) {
             }
             if (!found) allEngineIds = false;
         }
+        bool allRebuildIds = true;
+        for (int i = 0; i < kRebuildIdCount; ++i) {
+            bool found = false;
+            for (std::uint64_t id : g_lookupIds) {
+                if (id == kRebuildIds[i]) found = true;
+            }
+            if (!found) allRebuildIds = false;
+        }
         Check(allEngineIds, "resizable_window=on resolves every reset-sequence helper id");
+        Check(allRebuildIds, "window_rebuild=on resolves the frontend rebuild ids");
         Check(HasLog("load: enginefixes config") &&
                   HasLog(ToUtf8(activeDir.wstring()) + "\\ck2options\\enginefixes.json"),
               "Load logs the active user directory config path");
         Check(HasLog("high_dpi=off") && HasLog("resizable_window=on") &&
-                  !HasLog("window_mouse_remap") && HasLog("dpi_scale_percent=100"),
+                  HasLog("window_rebuild=on") && !HasLog("window_mouse_remap") &&
+                  HasLog("dpi_scale_percent=100"),
               "Load logs each feature's effective state without the removed mouse knob");
         Check(HasLog("hooked: event pump") && HasLog("hooked: frame ready") &&
-                  HasLog("window: armed"),
+                  HasLog("window: armed") && HasLog("frontend rebuild on"),
               "Load logs both hooks and the armed line for the resizable window");
         Check(TestProcessIsUnaware() && HasLog("dpi: high_dpi is off") &&
                   !HasLog("awareness ok") && !HasLog("already DPI aware"),
@@ -607,9 +935,9 @@ int main(int argc, char** argv) {
         ClearLogs();
         Ck2seInterface apiIn = MakeInterface();
         Check(load(&apiIn), "Load succeeds with the removed window_mouse_remap key present");
-        Check(g_installByIdCalls == 5 && g_installedIds.size() == 5 &&
+        Check(g_installByIdCalls == 4 && g_installedIds.size() == 4 &&
                   g_installedIds[0] == kIdEventPump && g_installedIds[1] == kIdFrameReady &&
-                  g_installedIds[4] == kIdUiWalk,
+                  g_installedIds[3] == kIdSpriteDraw,
               "the removed window_mouse_remap key does not change the installed hooks");
         Check(HasLog("hooked: event pump") && HasLog("hooked: frame ready") &&
                   !HasLog("window_mouse_remap") && HasLog("window: armed"),
@@ -631,6 +959,47 @@ int main(int argc, char** argv) {
               "resizable_window=false logs that no resize hooks are installed");
         Check(CountLevelLogs(kLogLevel_Warn) == 0 && CountLevelLogs(kLogLevel_Error) == 0,
               "resizable_window=false logs no warnings or errors");
+    }
+
+    {
+        WriteFileText(activeConfig,
+                      "{\"version\": 1, \"high_dpi\": false, \"resizable_window\": true, "
+                      "\"window_rebuild\": false}\n");
+        ResetFeatureFakes();
+        ClearLogs();
+        Ck2seInterface apiIn = MakeInterface();
+        Check(load(&apiIn), "Load succeeds with window_rebuild=false");
+        Check(g_installByIdCalls == 4 && g_installedIds.size() == 4 &&
+                  g_installedIds[0] == kIdEventPump && g_installedIds[1] == kIdFrameReady &&
+                  g_installedIds[2] == kIdGfxSpriteDraw && g_installedIds[3] == kIdSpriteDraw,
+              "window_rebuild=false still installs the four resize hooks");
+        Check(g_lookupByIdCalls == 1 + kResizeEngineIdCount &&
+                  g_lookupIds.back() == 7558ull,
+              "window_rebuild=false skips the frontend rebuild id lookups");
+        Check(HasLog("window_rebuild=off") && HasLog("window: frontend rebuild is off") &&
+                  HasLog("frontend rebuild off") && !HasLog("frontend rebuild on"),
+              "window_rebuild=false logs the off path and the armed state");
+        Check(CountLevelLogs(kLogLevel_Warn) == 0 && CountLevelLogs(kLogLevel_Error) == 0,
+              "window_rebuild=false logs no warnings or errors");
+    }
+
+    {
+        WriteFileText(activeConfig,
+                      "{\"version\": 1, \"high_dpi\": false, \"resizable_window\": true, "
+                      "\"window_rebuild\": true}\n");
+        ResetFeatureFakes();
+        g_deniedDataId = kIdFrontendTeardown;
+        ClearLogs();
+        Ck2seInterface apiIn = MakeInterface();
+        Check(load(&apiIn), "Load still succeeds when a frontend rebuild id is missing");
+        Check(g_installByIdCalls == 4 && g_installedIds.size() == 4,
+              "a missing frontend rebuild id leaves the resize hooks installed");
+        Check(CountLevelLogs(kLogLevel_Error) == 1 && HasLog("frontend_teardown") &&
+                  HasLog("ui rebuild disabled"),
+              "a missing frontend rebuild id logs one refusal line naming the id");
+        Check(HasLog("window: armed") && HasLog("frontend rebuild unavailable") &&
+                  !HasLog("frontend rebuild on"),
+              "the armed line reports the frontend rebuild as unavailable");
     }
 
     WriteFileText(activeConfig, "{\"version\": 1, \"high_dpi\": false, \"resizable_window\": true}\n");
@@ -890,11 +1259,10 @@ int main(int argc, char** argv) {
         ClearLogs();
         Ck2seInterface apiIn = MakeInterface();
         Check(load(&apiIn), "Load still succeeds when the Graphics constructor hook is refused");
-        Check(g_installByIdCalls == 6 && g_installedIds.size() == 6 &&
+        Check(g_installByIdCalls == 5 && g_installedIds.size() == 5 &&
                   g_installedIds[0] == kIdGraphicsCtor && g_installedIds[1] == kIdEventPump &&
                   g_installedIds[2] == kIdFrameReady && g_installedIds[3] == kIdGfxSpriteDraw &&
-                  g_installedIds[4] == kIdSpriteDraw && g_installedIds[5] == kIdUiWalk &&
-                  g_uninstallCalls == 0,
+                  g_installedIds[4] == kIdSpriteDraw && g_uninstallCalls == 0,
               "a refused Graphics constructor hook leaves the resizable window hooks installed");
         Check(CountLevelLogs(kLogLevel_Error) == 1 && HasLog("graphics constructor") &&
                   HasLog("refused") && HasLog("inert"),
@@ -982,14 +1350,15 @@ int main(int argc, char** argv) {
         Check(load(&apiIn), "Load succeeds when the config file is missing");
         Check(HasLog("load: enginefixes config") && HasLog("high_dpi=on") &&
                   HasLog("dpi_scale_percent=100") && HasLog("resizable_window=on") &&
-                  !HasLog("window_mouse_remap") && CountLevelLogs(kLogLevel_Warn) == 0 &&
+                  HasLog("window_rebuild=on") && !HasLog("window_mouse_remap") &&
+                  CountLevelLogs(kLogLevel_Warn) == 0 &&
                   CountLevelLogs(kLogLevel_Error) == 0,
               "a missing config uses defaults silently");
-        Check(g_installByIdCalls == 6 && g_installedIds.size() == 6 &&
+        Check(g_installByIdCalls == 5 && g_installedIds.size() == 5 &&
                   g_installedIds[0] == kIdGraphicsCtor && g_installedIds[1] == kIdEventPump &&
                   g_installedIds[2] == kIdFrameReady && g_installedIds[3] == kIdGfxSpriteDraw &&
-                  g_installedIds[4] == kIdSpriteDraw && g_installedIds[5] == kIdUiWalk &&
-                  g_lookupByIdCalls == 2 + kResizeEngineIdCount,
+                  g_installedIds[4] == kIdSpriteDraw &&
+                  g_lookupByIdCalls == 2 + kResizeEngineIdCount + kRebuildIdCount,
               "the default config enables the high-DPI and resizable window hooks");
         Check(g_lastLog == "load: enginefixes ready",
               "the readiness line is last after a missing config");
@@ -1005,7 +1374,8 @@ int main(int argc, char** argv) {
                   CountLevelLogs(kLogLevel_Error) == 0,
               "a malformed config logs one warning naming the reason");
         Check(HasLog("high_dpi=on") && HasLog("resizable_window=on") &&
-                  !HasLog("window_mouse_remap") && g_installByIdCalls == 6,
+                  HasLog("window_rebuild=on") && !HasLog("window_mouse_remap") &&
+                  g_installByIdCalls == 5,
               "a malformed config falls back to all defaults");
         Check(g_lastLog == "load: enginefixes ready",
               "the readiness line is last after a malformed config");
@@ -1059,6 +1429,228 @@ int main(int argc, char** argv) {
         Check(g_lastLog == "load: enginefixes ready",
               "the readiness line is last after the fallback");
         g_missing = Missing::None;
+    }
+
+    if (g_fakeVtableMapping != nullptr && g_fakeSdlSetSize != nullptr) {
+        WriteFileText(activeConfig,
+                      "{\"version\": 1, \"high_dpi\": false, \"resizable_window\": true, "
+                      "\"window_rebuild\": true}\n");
+        {
+            ResetFeatureFakes();
+            ClearLogs();
+            SetFakeFrontendVtable(reinterpret_cast<void*>(&FakeFrontendBuildOp),
+                                  reinterpret_cast<void*>(&FakeFrontendTeardownOp));
+            Ck2seInterface apiIn = MakeInterface();
+            Check(load(&apiIn), "resize path: Load succeeds for the frontend rebuild harness");
+            FakeResizeHarness h;
+            SetupFakeResizeHarness(&h, 2560, 1080);
+            ResizeTo(h, 2560, 1080);
+            Check(!HasLog("window: resized to"),
+                  "resize path: the startup size does not trigger a resize");
+            ClearLogs();
+            ResizeTo(h, 3440, 1080);
+            Check(GetInt(h.graphics, 0x1d8) == 3440 && GetInt(h.graphics, 0x1dc) == 1080 &&
+                      GetInt(h.graphics, 0x1e0) == 3440 && GetInt(h.graphics, 0x1e4) == 1080 &&
+                      GetFloat(h.graphics, 0x1e8) == 1.0f &&
+                      GetInt(h.renderer, 0x30) == 3440 && GetInt(h.renderer, 0x34) == 1080 &&
+                      (GetInt(h.graphics, 0x638) & 0xffff) == 0x0101,
+                  "resize path: the committed layout writes the render/logical/device fields");
+            Check(g_teardownCalls == 1 && g_buildCalls == 1 && g_tooltipFreeCalls == 1 &&
+                      g_hideCalls == 2 && g_killCalls == 2 && g_callSequenceCount == 7 &&
+                      g_callSequence[0] == 0 && g_callSequence[1] == 1 &&
+                      g_callSequence[2] == 0 && g_callSequence[3] == 1 &&
+                      g_callSequence[4] == 3 && g_callSequence[5] == 4 &&
+                      g_callSequence[6] == 5,
+                  "resize path: rightClick/Options cleanup runs before teardown, then build and "
+                  "tooltip overlay free");
+            Check(g_lastHiddenElement == h.optionsWindow + 0x28 &&
+                      g_lastKilledWindow == h.optionsWindow,
+                  "resize path: both top-level windows are hidden and killed via their slots");
+            bool controllersZeroed = true;
+            for (int i = 0; i < 8; ++i) {
+                if (h.controllers[i] != nullptr) controllersZeroed = false;
+            }
+            Check(controllersZeroed && GetPtr(h.frontendView, 0x3e8) == nullptr &&
+                      GetPtr(h.app, 0x990) == nullptr &&
+                      GetPtr(h.frontendView, 0x7a0) == g_fakeNewView &&
+                      GetPtr(h.frontendView, 0x1388) == g_fakeNewRoot &&
+                      GetPtr(h.frontendView, 0x5a8) == g_fakeNewTooltip &&
+                      GetInt(h.frontendView, 0x5c0 + 0xd8) == 3440 &&
+                      GetInt(h.frontendView, 0x5c0 + 0xdc) == 1080 &&
+                      GetInt(h.definition, 0xd8) == 3440 &&
+                      GetInt(h.definition, 0xdc) == 1080 &&
+                      GetFloat(h.frontendView, 0x1428) == 0.0f &&
+                      GetFloat(h.frontendView, 0x1430) == 0.0f,
+                  "resize path: the controller vector and stale window pointers are cleared, "
+                  "the window context logical size is updated and the build fields are restored");
+            Check(HasLog("window: resized to 3440x1080 (logical 3440x1080, scale 1.000, dpi 96, "
+                         "client 3440x1080)") &&
+                      HasLog("window: ui rebuild frontend render 3440x1080 logical 3440x1080 "
+                             "scale 1.000 dpi 96 client 3440x1080"),
+                  "resize path: the resize and frontend rebuild lines are logged");
+            Check(CountLevelLogs(kLogLevel_Warn) == 0 && CountLevelLogs(kLogLevel_Error) == 0,
+                  "resize path: a successful frontend rebuild logs no warnings or errors");
+
+            PutPtr(h.frontendView, 0x3e8, h.rightClickMenu2);
+            PutPtr(h.app, 0x990, h.optionsWindow2);
+            PutPtr(h.frontendView, 0x1388, h.rootWindow);
+            ClearLogs();
+            ResizeTo(h, 1600, 900);
+            Check(GetInt(h.graphics, 0x1d8) == 1600 && GetInt(h.graphics, 0x1dc) == 900 &&
+                      g_teardownCalls == 2 && g_buildCalls == 2 &&
+                      GetPtr(h.frontendView, 0x3e8) == nullptr &&
+                      GetPtr(h.app, 0x990) == nullptr &&
+                      GetInt(h.frontendView, 0x5c0 + 0xd8) == 1600 &&
+                      GetInt(h.frontendView, 0x5c0 + 0xdc) == 900 &&
+                      GetInt(h.definition, 0xd8) == 1600 &&
+                      GetInt(h.definition, 0xdc) == 900 &&
+                      HasLog("window: ui rebuild frontend render 1600x900 logical 1600x900"),
+                  "resize path: a later resize rebuilds the frontend again at the new size");
+        }
+
+        {
+            ResetFeatureFakes();
+            ClearLogs();
+            SetFakeFrontendVtable(reinterpret_cast<void*>(&FakeGraphicsOp),
+                                  reinterpret_cast<void*>(&FakeFrontendTeardownOp));
+            Ck2seInterface apiIn = MakeInterface();
+            Check(load(&apiIn), "resize refusal: Load succeeds with a mismatched pinned vtable");
+            FakeResizeHarness h;
+            SetupFakeResizeHarness(&h, 2560, 1080);
+            ResizeTo(h, 2560, 1080);
+            ClearLogs();
+            ResizeTo(h, 3440, 1080);
+            Check(GetInt(h.graphics, 0x1d8) == 3440 && g_teardownCalls == 0 &&
+                      g_buildCalls == 0 && g_hideCalls == 0 && g_killCalls == 0,
+                  "resize refusal: a mismatched vtable disables the rebuild but keeps the "
+                  "resize");
+            Check(HasLog("window: resized to 3440x1080") &&
+                      HasLog("window: ui rebuild refused - frontend vtable mismatch") &&
+                      HasLog("window: ui rebuild refused render 3440x1080") &&
+                      CountLevelLogs(kLogLevel_Error) == 1 &&
+                      CountLevelLogs(kLogLevel_Warn) == 0,
+                  "resize refusal: the vtable mismatch is logged once and refused");
+            ClearLogs();
+            ResizeTo(h, 1600, 900);
+            Check(GetInt(h.graphics, 0x1d8) == 1600 && g_teardownCalls == 0 &&
+                      g_buildCalls == 0 && HasLog("window: ui rebuild disabled render 1600x900") &&
+                      !HasLog("refused - frontend vtable mismatch") &&
+                      CountLevelLogs(kLogLevel_Error) == 0,
+                  "resize refusal: a disabled rebuild is not retried or re-logged as an error");
+        }
+
+        {
+            ResetFeatureFakes();
+            ClearLogs();
+            SetFakeFrontendVtable(reinterpret_cast<void*>(&FakeFrontendBuildOp),
+                                  reinterpret_cast<void*>(&FakeFrontendTeardownOp));
+            Ck2seInterface apiIn = MakeInterface();
+            Check(load(&apiIn), "precondition refusal: Load succeeds for the precondition test");
+            FakeResizeHarness h;
+            SetupFakeResizeHarness(&h, 2560, 1080);
+            ResizeTo(h, 2560, 1080);
+            PutPtr(h.frontendView, 0x5a8, nullptr);
+            ClearLogs();
+            ResizeTo(h, 3440, 1080);
+            Check(GetInt(h.graphics, 0x1d8) == 3440 && g_teardownCalls == 0 &&
+                      g_buildCalls == 0 && g_hideCalls == 0 && g_killCalls == 0,
+                  "precondition refusal: a null ToolTip refuses the rebuild but keeps the "
+                  "resize");
+            Check(HasLog("window: ui rebuild refused - frontend precondition mismatch") &&
+                      HasLog("window: ui rebuild refused render 3440x1080") &&
+                      CountLevelLogs(kLogLevel_Error) == 1,
+                  "precondition refusal: the mismatch is logged once and refused");
+        }
+
+        {
+            ResetFeatureFakes();
+            ClearLogs();
+            SetFakeFrontendVtable(reinterpret_cast<void*>(&FakeFrontendBuildOp),
+                                  reinterpret_cast<void*>(&FakeFrontendTeardownOp));
+            Ck2seInterface apiIn = MakeInterface();
+            Check(load(&apiIn), "deferral: Load succeeds for the pending launch/swap test");
+            FakeResizeHarness h;
+            SetupFakeResizeHarness(&h, 2560, 1080);
+            ResizeTo(h, 2560, 1080);
+            PutByte(h.frontendView, 0x1425, 1);
+            ClearLogs();
+            ResizeTo(h, 3440, 1080);
+            Check(GetInt(h.graphics, 0x1d8) == 3440 && g_teardownCalls == 0 &&
+                      g_buildCalls == 0 &&
+                      HasLog("window: ui rebuild deferred - pending launch or view swap") &&
+                      HasLog("window: ui rebuild deferred render 3440x1080") &&
+                      CountLevelLogs(kLogLevel_Error) == 0,
+                  "deferral: a pending launch defers the rebuild without disabling it");
+            PutByte(h.frontendView, 0x1425, 0);
+            PutByte(h.app, 0xe0, 1);
+            ClearLogs();
+            ResizeTo(h, 2000, 1000);
+            Check(GetInt(h.graphics, 0x1d8) == 2000 && g_teardownCalls == 0 &&
+                      g_buildCalls == 0 && HasLog("window: ui rebuild deferred render 2000x1000"),
+                  "deferral: a pending view swap also defers the rebuild");
+            PutByte(h.app, 0xe0, 0);
+            ClearLogs();
+            ResizeTo(h, 1600, 900);
+            Check(g_teardownCalls == 1 && g_buildCalls == 1 &&
+                      HasLog("window: ui rebuild frontend render 1600x900 logical 1600x900") &&
+                      CountLevelLogs(kLogLevel_Error) == 0,
+                  "deferral: the next settled resize with no pending swap rebuilds normally");
+        }
+
+        {
+            ResetFeatureFakes();
+            ClearLogs();
+            SetFakeFrontendVtable(reinterpret_cast<void*>(&FakeFrontendBuildOp),
+                                  reinterpret_cast<void*>(&FakeFrontendTeardownOp));
+            Ck2seInterface apiIn = MakeInterface();
+            Check(load(&apiIn), "teardown failure: Load succeeds for the fault test");
+            FakeResizeHarness h;
+            SetupFakeResizeHarness(&h, 2560, 1080);
+            ResizeTo(h, 2560, 1080);
+            g_teardownRaises = true;
+            ClearLogs();
+            ResizeTo(h, 3440, 1080);
+            Check(GetInt(h.graphics, 0x1d8) == 3440 && g_teardownCalls == 1 &&
+                      g_buildCalls == 0 && g_tooltipFreeCalls == 0 &&
+                      HasLog("window: ui rebuild failed at teardown") &&
+                      HasLog("window: ui rebuild failed-teardown render 3440x1080") &&
+                      CountLevelLogs(kLogLevel_Error) == 1,
+                  "teardown failure: the fault is logged, the build is skipped and the resize "
+                  "keeps the committed layout");
+            ClearLogs();
+            ResizeTo(h, 1600, 900);
+            Check(GetInt(h.graphics, 0x1d8) == 1600 && g_teardownCalls == 1 &&
+                      g_buildCalls == 0 && HasLog("window: ui rebuild disabled render 1600x900") &&
+                      CountLevelLogs(kLogLevel_Error) == 0,
+                  "teardown failure: the rebuild is disabled for the session without retrying");
+        }
+
+        {
+            ResetFeatureFakes();
+            ClearLogs();
+            SetFakeFrontendVtable(reinterpret_cast<void*>(&FakeFrontendBuildOp),
+                                  reinterpret_cast<void*>(&FakeFrontendTeardownOp));
+            Ck2seInterface apiIn = MakeInterface();
+            Check(load(&apiIn), "build failure: Load succeeds for the build fault test");
+            FakeResizeHarness h;
+            SetupFakeResizeHarness(&h, 2560, 1080);
+            ResizeTo(h, 2560, 1080);
+            g_buildRaises = true;
+            ClearLogs();
+            ResizeTo(h, 3440, 1080);
+            Check(GetInt(h.graphics, 0x1d8) == 3440 && g_teardownCalls == 1 &&
+                      g_buildCalls == 1 && g_tooltipFreeCalls == 0 &&
+                      HasLog("window: ui rebuild failed at build") &&
+                      HasLog("window: ui rebuild failed-build render 3440x1080") &&
+                      CountLevelLogs(kLogLevel_Error) == 1,
+                  "build failure: the fault is logged and the rebuild is marked failed");
+            ClearLogs();
+            ResizeTo(h, 1600, 900);
+            Check(GetInt(h.graphics, 0x1d8) == 1600 && g_teardownCalls == 1 &&
+                      g_buildCalls == 1 && HasLog("window: ui rebuild disabled render 1600x900") &&
+                      CountLevelLogs(kLogLevel_Error) == 0,
+                  "build failure: the rebuild is disabled for the session without retrying");
+        }
     }
 
     fs::remove_all(root, ec);
