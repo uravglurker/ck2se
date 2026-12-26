@@ -6,15 +6,13 @@
 #include <atomic>
 #include <cstdint>
 #include <cstring>
+#include <mutex>
+#include <set>
+#include <string>
 
 namespace ck2keybind {
 namespace dispatch {
 namespace {
-
-constexpr std::size_t kElementNameOffset = 0x10;
-constexpr std::size_t kStringSizeOffset = 0x10;
-constexpr std::size_t kStringCapacityOffset = 0x18;
-constexpr std::size_t kSmallStringCapacity = 15;
 
 constexpr std::size_t kGuiButtonPlainCode = 0x9C;
 constexpr std::size_t kGuiButtonPlainChar = 0xA0;
@@ -34,25 +32,25 @@ std::atomic<GuiButtonMatcherFn> g_guiButtonOriginal{nullptr};
 std::atomic<CheckboxMatcherFn> g_checkboxOriginal{nullptr};
 std::atomic<WindowDispatchFn> g_windowDispatchOriginal{nullptr};
 
-void ReadControlName(const void* control, char* out, std::size_t capacity) {
-    if (out == nullptr || capacity == 0) return;
-    out[0] = '\0';
-    if (control == nullptr) return;
-    const auto* base = static_cast<const std::uint8_t*>(control) + kElementNameOffset;
-    std::uint64_t size = 0;
-    std::uint64_t capacityBytes = 0;
-    std::memcpy(&size, base + kStringSizeOffset, sizeof(size));
-    std::memcpy(&capacityBytes, base + kStringCapacityOffset, sizeof(capacityBytes));
-    if (capacityBytes < size || size + 1 > capacity || size > 255) return;
-    const char* data = nullptr;
-    if (capacityBytes > kSmallStringCapacity) {
-        std::memcpy(&data, base, sizeof(data));
-        if (data == nullptr) return;
-    } else {
-        data = reinterpret_cast<const char*>(base);
+// Logs each fired control once per chord so a live session shows the carrier
+// reaching the control without flooding the log.
+void LogCarrierFire(const char* name, int actionIndex, const KeyChord& chord) {
+    static std::mutex mutex;
+    static std::set<std::string> seen;
+    const std::string chordText = FormatChord(chord);
+    const std::string key = std::string(name) + "|" + chordText;
+    {
+        std::lock_guard<std::mutex> lock(mutex);
+        if (!seen.insert(key).second) return;
     }
-    std::memcpy(out, data, static_cast<std::size_t>(size));
-    out[size] = '\0';
+    Core* core = hooks::CorePtr();
+    std::string actionId;
+    if (core != nullptr && actionIndex >= 0 &&
+        static_cast<std::size_t>(actionIndex) < core->ActionCount()) {
+        actionId = core->ActionAt(static_cast<std::size_t>(actionIndex)).id;
+    }
+    Log(kLogInfo, "keybind: carrier '%s' fired control '%s' (%s)", chordText.c_str(), name,
+        actionId.c_str());
 }
 
 KeyDescriptor ReadDescriptor(const void* control, std::size_t codeOffset,
@@ -111,7 +109,7 @@ void GuiButtonDetour(void* control, int* event, void* param3, char priorityPass)
     const bool carrier = hooks::ActiveCarrier(&pending);
     const std::int32_t type = EventType(event);
     char name[256] = {};
-    ReadControlName(control, name, sizeof(name));
+    ReadElementName(control, name, sizeof(name));
     const bool tableControl = hooks::GuiNames().Contains(name);
     const MatcherMode mode =
         DecideMatcherMode(carrier, type == 1, tableControl, hooks::MenuIsOpen());
@@ -128,6 +126,7 @@ void GuiButtonDetour(void* control, int* event, void* param3, char priorityPass)
         DecideCarrierMatch(*core, hooks::GuiNames(), name, plain, priority, pending,
                            priorityPass != 0, false, &hooks::CharToScancode);
     if (!decision.match) return;
+    LogCarrierFire(name, decision.actionIndex, pending);
 
     alignas(8) std::uint8_t synthetic[kGuiEventBytes];
     std::memcpy(synthetic, event, sizeof(synthetic));
@@ -152,7 +151,7 @@ void CheckboxDetour(void* control, int* event) {
     const bool carrier = hooks::ActiveCarrier(&pending);
     const std::int32_t type = EventType(event);
     char name[256] = {};
-    ReadControlName(control, name, sizeof(name));
+    ReadElementName(control, name, sizeof(name));
     const bool tableControl = hooks::GuiNames().Contains(name);
     const MatcherMode mode =
         DecideMatcherMode(carrier, type == 1, tableControl, hooks::MenuIsOpen());
@@ -169,6 +168,7 @@ void CheckboxDetour(void* control, int* event) {
         DecideCarrierMatch(*core, hooks::GuiNames(), name, plain, priority, pending, false, true,
                            &hooks::CharToScancode);
     if (!decision.match) return;
+    LogCarrierFire(name, decision.actionIndex, pending);
 
     alignas(8) std::uint8_t synthetic[kGuiEventBytes];
     std::memcpy(synthetic, event, sizeof(synthetic));

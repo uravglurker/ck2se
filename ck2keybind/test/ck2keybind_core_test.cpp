@@ -1387,6 +1387,49 @@ RawKeyEvent TextEvent(RawEventKind kind = RawEventKind::TextInput) {
     return e;
 }
 
+// Writes an MSVC std::string image (data at +0, size at +0x10, capacity at
+// +0x18) the way the live element and its definition object hold their names.
+void WriteMsString(unsigned char* base, const std::string& text, bool heap,
+                   std::string* storage) {
+    std::memset(base, 0, 0x20);
+    std::uint64_t size = text.size();
+    std::uint64_t capacity = 15;
+    if (heap) {
+        *storage = text;
+        const char* data = storage->c_str();
+        std::memcpy(base, &data, sizeof(data));
+        capacity = std::max<std::uint64_t>(16, size + 1);
+    } else if (!text.empty()) {
+        std::memcpy(base, text.data(), text.size());
+    }
+    std::memcpy(base + 0x10, &size, sizeof(size));
+    std::memcpy(base + 0x18, &capacity, sizeof(capacity));
+}
+
+// Live shortcut control image: std::string name at +0x10, definition pointer
+// at +0x30, guiButton descriptors at +0x9C/+0xA0 (plain) and +0xA4/+0xA8.
+struct ControlFixture {
+    alignas(8) unsigned char bytes[0x1c0] = {};
+    alignas(8) unsigned char definition[0x50] = {};
+    std::string heapStorage;
+
+    void SetDefinitionName(const std::string& name, bool heap) {
+        std::memset(definition, 0, sizeof(definition));
+        WriteMsString(definition + 0x10, name, heap, &heapStorage);
+        const std::uint64_t pointer = reinterpret_cast<std::uint64_t>(definition);
+        std::memcpy(bytes + 0x30, &pointer, sizeof(pointer));
+    }
+
+    void SetLiveName(const std::string& name, bool heap) {
+        WriteMsString(bytes + 0x10, name, heap, &heapStorage);
+    }
+
+    void SetPlainDescriptor(std::int32_t code, std::uint8_t isCharacter) {
+        std::memcpy(bytes + 0x9c, &code, sizeof(code));
+        bytes[0xa0] = isCharacter;
+    }
+};
+
 void TestDescriptorAndMatcher() {
     ClearLogs();
     {
@@ -1835,6 +1878,42 @@ void TestPanPlanner() {
           "pan: the exact modifier set activates the chord");
 }
 
+void TestElementNameResolution() {
+    ControlFixture fixture;
+    char name[256] = {};
+    fixture.SetLiveName("AgreeButton", false);
+    Check(ReadElementName(fixture.bytes, name, sizeof(name)) &&
+              std::string(name) == "AgreeButton",
+          "name: the live element string at +0x10 is read first");
+    fixture.SetDefinitionName("mapmode_realms", false);
+    fixture.SetLiveName("", false);
+    Check(ReadElementName(fixture.bytes, name, sizeof(name)) &&
+              std::string(name) == "mapmode_realms",
+          "name: an empty live string falls back to the definition name at +0x30");
+    fixture.SetDefinitionName("mapmode_defacto_duchies", true);
+    Check(ReadElementName(fixture.bytes, name, sizeof(name)) &&
+              std::string(name) == "mapmode_defacto_duchies",
+          "name: a heap-backed definition name resolves with its capacity");
+    fixture.SetLiveName("live_name", false);
+    Check(ReadElementName(fixture.bytes, name, sizeof(name)) &&
+              std::string(name) == "live_name",
+          "name: a non-empty live string still wins over the definition");
+    fixture.SetLiveName("", false);
+    const std::uint64_t badSize = 4096;
+    std::memcpy(fixture.bytes + 0x20, &badSize, sizeof(badSize));
+    Check(ReadElementName(fixture.bytes, name, sizeof(name)) &&
+              std::string(name) == "mapmode_defacto_duchies",
+          "name: a malformed live string falls back to the definition");
+    const std::uint64_t noDefinition = 0;
+    std::memcpy(fixture.bytes + 0x30, &noDefinition, sizeof(noDefinition));
+    fixture.SetLiveName("", false);
+    Check(!ReadElementName(fixture.bytes, name, sizeof(name)) && name[0] == '\0',
+          "name: empty live name and no definition yields an empty name");
+    Check(!ReadElementName(nullptr, name, sizeof(name)) &&
+              !ReadElementName(fixture.bytes, nullptr, 0),
+          "name: null control and zero capacity are refused");
+}
+
 void TestCarrierPending() {
     ClearLogs();
     Core core;
@@ -1916,12 +1995,23 @@ void TestCarrierDispatchOrder() {
               front.ActiveCarrierChord() == ChordOf("W") &&
               front.PendingCarrierCount() == 0 && front.QueuedCarrierCount() == 0,
           "carrier-order: 22702 drain binds the pending chord after the polls");
+    // The live window-child guiButton leaves its own name string at +0x10
+    // empty; the .gui name is on the definition object at +0x30. Reading only
+    // the live string made the detour treat every control as non-table.
+    ControlFixture control;
+    control.SetDefinitionName("mapmode_realms", false);
+    control.SetLiveName("", false);
+    control.SetPlainDescriptor('w', 1);
+    char controlName[256] = {};
+    Check(ReadElementName(control.bytes, controlName, sizeof(controlName)) &&
+              std::string(controlName) == "mapmode_realms",
+          "carrier-order: the live control name resolves from its definition");
     const MatcherMode mode = DecideMatcherMode(front.HasActiveCarrier(), true,
-                                               names.Contains("mapmode_realms"), false);
+                                               names.Contains(controlName), false);
     Check(mode == MatcherMode::kCarrier,
           "carrier-order: the matcher detour routes the carrier to the table control");
     const MatcherDecision decision = DecideCarrierMatch(
-        core, names, "mapmode_realms", Desc('w', 1), Desc(0, 0), front.ActiveCarrierChord(),
+        core, names, controlName, Desc('w', 1), Desc(0, 0), front.ActiveCarrierChord(),
         false, false, &UsCharScancode);
     Check(decision.match && decision.synthetic.code == 'w' && decision.synthetic.isCharacter == 1 &&
               decision.actionIndex == core.FindAction("mapmode_realms.shortcut"),
@@ -1996,6 +2086,7 @@ int main() {
     TestFrontEndDispatchAndGates();
     TestFrontEndCapture();
     TestPanPlanner();
+    TestElementNameResolution();
     TestCarrierPending();
     TestCarrierDispatchOrder();
     TestAbiLayout();

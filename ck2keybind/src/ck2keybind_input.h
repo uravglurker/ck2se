@@ -40,6 +40,13 @@ struct KeyDescriptor {
 bool DescriptorToChord(const KeyDescriptor& descriptor, CharToScancodeFn charMap,
                        KeyChord* out);
 
+// Resolves the element name a shortcut control is declared with. The live
+// control keeps an MSVC std::string at +0x10, but window-child controls leave
+// that copy empty and carry the .gui name on the definition object at +0x30
+// (std::string at definition+0x10). Reads the live name first, then the
+// definition name. False when neither holds a usable name.
+bool ReadElementName(const void* control, char* out, std::size_t capacity);
+
 // Case-insensitive GUI action lookup by live element name and property.
 struct GuiNameMap {
     struct Entry {

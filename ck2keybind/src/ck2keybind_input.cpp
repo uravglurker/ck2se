@@ -6,6 +6,35 @@
 namespace ck2keybind {
 namespace {
 
+constexpr std::size_t kElementNameOffset = 0x10;
+constexpr std::size_t kElementDefinitionOffset = 0x30;
+constexpr std::size_t kMsStringSizeOffset = 0x10;
+constexpr std::size_t kMsStringCapacityOffset = 0x18;
+constexpr std::size_t kMsSmallStringCapacity = 15;
+constexpr std::size_t kMaxElementNameBytes = 255;
+
+bool ReadMsString(const void* stringObject, char* out, std::size_t capacity) {
+    if (stringObject == nullptr || out == nullptr || capacity == 0) return false;
+    const auto* bytes = static_cast<const std::uint8_t*>(stringObject);
+    std::uint64_t size = 0;
+    std::uint64_t capacityBytes = 0;
+    std::memcpy(&size, bytes + kMsStringSizeOffset, sizeof(size));
+    std::memcpy(&capacityBytes, bytes + kMsStringCapacityOffset, sizeof(capacityBytes));
+    if (capacityBytes < size || size + 1 > capacity || size > kMaxElementNameBytes) {
+        return false;
+    }
+    const char* data = nullptr;
+    if (capacityBytes > kMsSmallStringCapacity) {
+        std::memcpy(&data, bytes, sizeof(data));
+        if (data == nullptr) return false;
+    } else {
+        data = reinterpret_cast<const char*>(bytes);
+    }
+    if (size > 0) std::memcpy(out, data, static_cast<std::size_t>(size));
+    out[size] = '\0';
+    return size > 0;
+}
+
 constexpr std::uint16_t kSdlKmodLShift = 0x0001;
 constexpr std::uint16_t kSdlKmodRShift = 0x0002;
 constexpr std::uint16_t kSdlKmodLCtrl = 0x0040;
@@ -123,6 +152,19 @@ bool ComputeRequiredChord(const Core& core, int actionIndex, const KeyDescriptor
 }
 
 }  // namespace
+
+bool ReadElementName(const void* control, char* out, std::size_t capacity) {
+    if (out == nullptr || capacity == 0) return false;
+    out[0] = '\0';
+    if (control == nullptr) return false;
+    const auto* bytes = static_cast<const std::uint8_t*>(control);
+    if (ReadMsString(bytes + kElementNameOffset, out, capacity)) return true;
+    std::uint64_t definition = 0;
+    std::memcpy(&definition, bytes + kElementDefinitionOffset, sizeof(definition));
+    if (definition == 0) return false;
+    return ReadMsString(reinterpret_cast<const void*>(definition + kElementNameOffset), out,
+                        capacity);
+}
 
 std::uint8_t FoldSdlModifiers(std::uint16_t mod) {
     std::uint8_t bits = 0;
