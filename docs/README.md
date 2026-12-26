@@ -22,7 +22,7 @@ Reading path for a new reader:
 | [testing.md](testing.md) | Testing against a running game: launch, tiers, route map, verification recipes, logs |
 | [samples/hearthlight.md](samples/hearthlight.md) | Worked C# sample mod: feature map, build/test, script keys |
 | [plugins/wasd-pan.md](plugins/wasd-pan.md) | Native plugin tutorial and the `wasd_pan` example |
-| [plugins/enginefixes.md](plugins/enginefixes.md) | EngineFixes plugin: config file keys, defaults and build target |
+| [plugins/enginefixes.md](plugins/enginefixes.md) | EngineFixes plugin: high-DPI mode, resizable windowed window, config file keys, defaults, log lines and build target |
 | [ck2ui/README.md](../ck2ui/README.md) | CK2UI module: pinned WebView2 SDK build, flat host ABI, browser capture/render path and module limits |
 
 ## Reference

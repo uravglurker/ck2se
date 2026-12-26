@@ -226,7 +226,7 @@ Intermediate and test outputs go under `build/`; `ck2se build` stages the releas
 build/bin/<Config>/
   CK2SE.exe, CK2SE.dll            launcher and core
   ck2al-3-3-3-0.bin               address library (staged beside the core for start)
-  plugins/                        wasd_pan.dll (example, not staged), CK2NET.dll, CK2UI.dll
+  plugins/                        wasd_pan.dll (example, not staged), CK2NET.dll, CK2UI.dll, enginefixes.dll
     managed/                      CK2NET managed host payload (staged for start)
   tests/                          native tests, fixture DLLs, plugin/packaging fixtures
   ck2net/test-host.exe            native ck2net harness
@@ -244,6 +244,7 @@ dist/                             staged install/release tree (rebuilt by every 
   plugins/
     CK2NET.dll
     CK2UI.dll
+    enginefixes.dll
     managed/                      Ck2Net.Api.dll, CK2NET.Host.dll,
                                   CK2NET.Host.deps.json, CK2NET.Host.runtimeconfig.json
   include/                        plugin ABI headers: ck2se_plugin_api.h, ck2se_hook.h
@@ -265,8 +266,11 @@ The archive root is the install folder: extracting `ck2se-<version>/` puts `CK2S
 | `wasd_pan` | shared library | `plugins/wasd_pan.dll` | `examples/wasd_pan/wasd_pan.cpp` |
 | `CK2NET` | shared library | `plugins/CK2NET.dll` | `ck2net/Plugin/*.cpp` (no test seam), `ck2net/Host/native/*.cpp` (no fixtures), `ck2se/core/registry_gate.cpp` |
 | `CK2UI` | shared library | `plugins/CK2UI.dll` | `ck2ui/src/*.cpp` (plugin exports, view engine and pure geometry, WebView2 composition/capture and JS bridge, D3D9 Present/EndScene draw, SDL input/tooltip hooks) |
+| `ENGINEFIXES` | shared library | `plugins/enginefixes.dll` | `enginefixes/src/*.cpp` (plugin exports, config core, high-DPI gui_scale/awareness and resizable-window hooks) |
 | `CK2NET_TestSeams` | shared library | `tests/ck2net/CK2NET.dll` | as `CK2NET` plus the test seam and `CK2NET_TEST_SEAMS` |
 | `ck2ui_plugin_test` | executable | `tests/ck2ui_plugin_test.exe` | `ck2ui/test/ck2ui_plugin_test.cpp` |
+| `enginefixes_core_test` | executable | `tests/enginefixes_core_test.exe` | `enginefixes/test/enginefixes_core_test.cpp`, `enginefixes/src/enginefixes_config.cpp` |
+| `enginefixes_plugin_test` | executable | `tests/enginefixes_plugin_test.exe` | `enginefixes/test/enginefixes_plugin_test.cpp` |
 | `test-host` | executable | `ck2net/test-host.exe` | `ck2net/Host/test-host/main.cpp`, native clause/base/modifier sources and fixtures, `gen/ck2net_base_table.g.cpp` |
 | `ck2net_standin` | shared library | `ck2net/managed/ck2net_standin.dll` | `ck2net/Host/test-mods/Standin/standin.cpp` |
 | `ck2ui_standin` | shared library | `ck2net/managed/ck2ui_standin.dll` | `ck2net/Host/test-mods/Ui/ck2ui_standin.cpp` |

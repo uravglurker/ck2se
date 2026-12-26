@@ -48,7 +48,10 @@ module is game-free to build and test.
   `GetDpiForWindow`, then the primary monitor DPI, then 96. Each apply logs one
   line; a missing id, refused hook or missing trampoline logs one refusal line
   and leaves the feature inert; `Load` still succeeds. `high_dpi=false` makes no
-  awareness call and installs no high-DPI hook.
+  awareness call and installs no high-DPI hook. Moving to another-DPI monitor
+  needs a restart, fonts switch to `fontname_gui_scaled` at the threshold
+  rather than resampling, and the in-game slider shows the user value; details
+  and log lines are in [docs/plugins/enginefixes.md](../docs/plugins/enginefixes.md).
 - With `resizable_window=true` the plugin hooks the event pump (CK2AL id 24172)
   to sample and coalesce the SDL client size, and the shared frame-ready entry
   (CK2AL id 22327, called by every game render path before drawing) to apply a
@@ -58,7 +61,10 @@ module is game-free to build and test.
   old state and falls back to the engine's device-lost recovery, and the
   `1024x720` minimum window size is requested once per plain-windowed window.
   Missing data/function ids, refused hooks or missing trampolines log one
-  refusal line and leave the feature inert; `Load` still succeeds.
+  refusal line and leave the feature inert; `Load` still succeeds. Open
+  windows keep their old anchored positions until closed and reopened; the
+  render floor is on render size only. Behaviour and log lines are in
+  [docs/plugins/enginefixes.md](../docs/plugins/enginefixes.md).
 
 ## Config
 
@@ -67,7 +73,7 @@ BOM, LF or CRLF, at most 64 KiB. It is read-only for now.
 
 | Key | Type | Default | Meaning |
 | --- | --- | --- | --- |
-| `version` | number | `1` | Config format version. |
+| `version` | number | `1` | Config format version marker; the parser accepts it and does not reject other values. |
 | `high_dpi` | boolean | `true` | Enable the high-DPI display mode (process DPI awareness and automatic UI scale). |
 | `dpi_scale_percent` | integer | `100` | Multiplier in percent on top of the display DPI factor for the automatic UI scale (`25..400`). |
 | `resizable_window` | boolean | `true` | Enable true render resize for the plain windowed window. |

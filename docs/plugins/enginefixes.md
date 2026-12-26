@@ -5,28 +5,54 @@ beside `CK2NET.dll` and `CK2UI.dll`, resolves its interfaces and reads a per-use
 JSON config. This page documents the high-DPI display mode and the resizable
 windowed window feature.
 
+## Load and interfaces
+
+`Ck2sePlugin_Version` is exported as data and declares name `EngineFixes`,
+author `CK2SE contributors`, version from `VERSION` and CK2 3.3.3.0
+compatibility. `Ck2sePlugin_Load` requires the Logging, Trampoline and
+AddressLibrary interfaces: a missing Logging interface returns `false`, and a
+missing Trampoline or AddressLibrary interface logs
+`load: the trampoline interface (v2) is missing - EngineFixes refuses to load`
+(or the address library equivalent) and returns `false`. UserDirectory is
+optional: the config path uses the active user directory
+(`GetActiveUserDirectory` on v2, else `GetUserDirectory`), and a missing or
+silent interface logs one warning and falls back to `%LOCALAPPDATA%\CK2SE`.
+
+Load reads the config, logs one line naming the path and each effective feature
+state (`load: enginefixes config '<path>' (high_dpi=on, dpi_scale_percent=100,
+resizable_window=on)`), then applies each enabled feature. A missing CK2AL id,
+refused hook or missing trampoline inside a feature logs one refusal line and
+leaves that feature inert; it never fails `Load`, which ends with
+`load: enginefixes ready`. With both features off `Load` installs nothing and
+the game stays vanilla.
+
 ## Config
 
 The config file is `<CK2 user directory>\ck2options\enginefixes.json`: UTF-8
-with optional BOM, LF or CRLF, at most 64 KiB, read-only for now.
+with optional BOM, LF or CRLF, at most 64 KiB, read-only (the plugin never
+writes it).
 
 | Key | Type | Default | Meaning |
 | --- | --- | --- | --- |
-| `version` | number | `1` | Config format version. |
+| `version` | number | `1` | Config format version marker; the parser accepts it and does not reject other values. |
 | `high_dpi` | boolean | `true` | Enable the high-DPI display mode (process DPI awareness and automatic UI scale). |
 | `dpi_scale_percent` | integer | `100` | Multiplier in percent on top of the display DPI factor for the automatic UI scale (`25..400`). |
 | `resizable_window` | boolean | `true` | Enable true render resize for the plain windowed window (windowed, not fullscreen or borderless). |
 
 The stretch-mode `window_mouse_remap` key is removed; a file that still has it
-is accepted and the key is ignored like any other unknown key.
+is accepted and the key is ignored like any other unknown key, without a
+warning.
 
-A missing file uses the defaults. Malformed, oversize or unreadable content uses
-the defaults with one warning log line naming the reason. Unknown keys are
-ignored. A non-boolean value for a known boolean key falls back to that key's
-default with one warning; a non-integral or out-of-range `dpi_scale_percent`
-uses `100` with one warning. On load the plugin logs the config path and each
-feature's effective `on`/`off` state and scale percent, then
-`load: enginefixes ready`.
+A missing file uses the defaults silently. Malformed, oversize or unreadable
+content uses the defaults with one warning log line naming the reason:
+`enginefixes: malformed JSON; using defaults`,
+`enginefixes: config is larger than 64 KiB; using defaults`, or
+`enginefixes: could not read the config (<error>); using defaults`. Unknown keys
+are ignored. A non-boolean value for a known boolean key falls back to that
+key's default with `enginefixes: '<key>' is not a boolean; using default
+true|false`; a non-integral `dpi_scale_percent` logs `enginefixes: '<key>' is
+not an integer; using default 100` and an out-of-range one logs `enginefixes:
+'<key>' is outside 25..400; using default 100`.
 
 ## High-DPI display mode
 
@@ -72,15 +98,28 @@ With `high_dpi=true` (default):
   else 96. A DPI outside 48..960 counts as invalid. The engine carries the
   window handle as 32 bits; the log records when upper bits were dropped. Every
   read is SEH-guarded.
-- **Logging.** Each apply logs one line with the user scale, DPI, percent,
-  effective scale, render size, cap and clamp flags, whether the font threshold
-  is crossed (`fonts=scaled` when `effective >= gui_scale_font_replacement`, at
-  which point the engine substitutes the `fontname_gui_scaled` bitmap font) and
-  the window handle with its DPI source. Load logs `hooked: graphics
-  constructor ...` and `dpi: armed ...`. A missing `system_settings` id, a
-  refused hook or a missing trampoline logs one refusal line and leaves the
-  feature inert; `Load` still succeeds. `high_dpi=false` logs that DPI is off,
-  calls nothing and installs no hook.
+- **Logging.** Load logs the awareness result (`dpi: per-monitor v2 awareness ok
+  via SetProcessDpiAwarenessContext(PER_MONITOR_AWARE_V2)`,
+  `dpi: process is already DPI aware - no awareness call made`, the per-monitor
+  or system fallback lines, or `dpi: no awareness call succeeded (...) -
+  continuing without a change`), `hooked: graphics constructor (id 22291) at
+  <target>, trampoline <trampoline>` and `dpi: armed - gui_scale = clamp(user *
+  dpi/96 * percent/100, min, max) with a 1024x720 logical floor
+  (dpi_scale_percent=..., GetDpiForWindow=yes|no, GetDpiForMonitor=yes|no)`. Each
+  apply logs `dpi: gui_scale user=... dpi=... percent=... effective=...
+  render=...x... cap=... fonts=scaled|normal hwnd=0x... dpi_source=window|monitor|default96`,
+  with optional `min_clamp`/`max_clamp` flags, `cap=none` or `cap=<value>`
+  (`(min)` when held at the minimum scale), `fonts=scaled` when
+  `effective >= gui_scale_font_replacement` (at which point the engine
+  substitutes the `fontname_gui_scaled` bitmap font), and `upper-bits-dropped`
+  when the 32-bit window handle lost bits. A failed restore of the user value
+  warns `dpi: could not restore the user gui_scale after Graphics construction`.
+  Refusals log one line and leave the feature inert: `dpi: CK2AL data id 202274
+  (system_settings) is missing - high-DPI gui_scale stays inert`,
+  `dpi: graphics constructor hook (id 22291) was refused - high-DPI gui_scale
+  stays inert`, or `... has no trampoline - ...`. `high_dpi=false` logs
+  `dpi: high_dpi is off - no DPI awareness call and no gui_scale hook`, makes no
+  awareness call, installs no hook and leaves the process vanilla.
 - **Limits.** Moving the window to a monitor with a different DPI needs a
   restart: the engine and SDL 2.0.5 have no `WM_DPICHANGED` handling and the
   startup scale is fixed. Text does not resample; the engine only switches to
@@ -125,8 +164,10 @@ the new size, so the picture stays at native pixels.
   runs, when a settled target
   differs from the current `Graphics` render size, the plugin checks
   `IDirect3DDevice9::TestCooperativeLevel`; if the device is not ready the
-  resize is skipped and the engine's own device-lost handling in the trampoline
-  recovers first.
+  resize is skipped and the plugin logs one
+  `window: resize to WxH waits for the device (TestCooperativeLevel hr=...)`
+  line until the device is ready, so the engine's own device-lost handling in
+  the trampoline recovers first.
 - **Apply sequence.** Fullscreen and borderless are skipped (they are only
   handled when the settings bytes `+0x58/+0x59` are both clear and the present
   parameters' `Windowed` flag is set). For plain windowed the plugin reads the
@@ -159,16 +200,33 @@ the new size, so the picture stays at native pixels.
 - **Failures.** The data id and the reset-sequence function ids are resolved at
   load; a missing id, a refused hook or a missing trampoline logs one refusal
   line and leaves the feature inert without failing `Load`, and a refused or
-  trampolineless second hook rolls back the pump hook. Every engine read, walk
-  and call is SEH-guarded and resource walks are bounded. If `Reset` fails (or
-  its call faults), the plugin logs one `window: resize to WxH failed at
-  <step> (TestCooperativeLevel hr=...)` line, restores the old present size and
-  `Graphics` fields, and marks that size failed so it is not retried until the
-  client size changes. If the device is still usable the old backbuffer objects
-  and resources are rebuilt; if it is lost, the ready flag is cleared so the
+  trampolineless second hook rolls back the pump hook. Refusal lines name the
+  missing item, for example `window: CK2AL data id 202273 (sdl_window) is
+  missing - resizable window stays inert`, `window: CK2AL id <id> (<role>) is
+  missing - resizable window stays inert`, `window: event pump hook (id 24172)
+  was refused - ...` or the `frame-ready hook (id 22327)` equivalent.
+  `SDL_GetWindowSize` unavailable logs `window: SDL_GetWindowSize is unavailable
+  - resize tracking stays inert`. Every engine read, walk and call is SEH-guarded
+  and resource walks are bounded. If a resize fails before `Reset` takes effect
+  (field write, resource release or device reset), the plugin logs one
+  `window: resize to WxH failed at <step> (TestCooperativeLevel hr=..., client
+  CWxCH) - keeping OWxOH` line, restores the old present size and `Graphics`
+  fields, and marks that size failed so it is not retried until the client size
+  changes. After a resource-release or reset failure, if the device is still
+  usable the old backbuffer objects and resources are rebuilt; if it is lost,
+  the ready flag is cleared so the
   engine's own device-lost path runs on its next check without a spin or sleep
-  loop (the window falls back to vanilla stretch for that size).
-- **Mouse.** There is no mouse hook any more: the render target now matches the
+  loop (the window falls back to vanilla stretch for that size). A failure
+  after `Reset` succeeded (resource re-create, viewport or device-flag write)
+  keeps the committed layout and logs one `window: resize to WxH committed but
+  <step> failed (TestCooperativeLevel hr=..., client CWxCH) - keeping WxH`
+  line. An unusable `Graphics` scale logs `window: resize to WxH skipped -
+  Graphics gui_scale <scale> is unusable` and marks the size failed.
+- **Arming log.** A successful install logs `hooked: event pump (id 24172) at
+  <target>, trampoline <trampoline>`, `hooked: frame ready (id 22327) ...` and
+  `window: armed - windowed client resizes re-render at the new size (minimum
+  1024x720, settled over 2 pump samples; fullscreen and borderless untouched)`.
+- **Mouse.** The plugin installs no mouse hook: the render target matches the
   client pixel grid, so the engine's mouse getter pixel coordinates already
   match element coordinates (which the engine scales by `Graphics+0x1e8`). The
   getter keeps its vanilla decoration arithmetic (including the hard-coded
@@ -188,15 +246,29 @@ the new size, so the picture stays at native pixels.
   rapid drags are coalesced until the size settles. Text is not resampled.
 - **Modes.** Fullscreen and borderless are never modified: their settings bytes
   or present `Windowed` flag make the plugin skip the target, and the window
-  flags stay vanilla. With `resizable_window=false` no resize hooks are
-  installed and the window behaviour is vanilla.
+  flags stay vanilla. With `resizable_window=false` the plugin logs `window:
+  resizable_window is off - no resize hooks installed`, installs no hooks and
+  the window behaviour is vanilla.
 
-## Build target
+## Build and test
 
 CMake target `ENGINEFIXES` compiles `enginefixes/src` against
 `ck2se/include/ck2se_plugin_api.h` and the vendored `nlohmann/json` (C++20, x64,
 `/W4`, `/MT`). It writes `build/bin/<Config>/plugins/enginefixes.dll` with the
 generated version resource, copies it to
 `build/bin/<Config>/tests/abi/enginefixes.dll` for the shared plugin ABI check,
-and `ck2se build` stages it to `dist/plugins/enginefixes.dll`. Module details
-and tests: [enginefixes/README.md](../../enginefixes/README.md).
+and `ck2se build` stages it to `dist/plugins/enginefixes.dll`.
+
+Build and run the game-free tests:
+
+```
+ck2se build --target ENGINEFIXES   # build only the plugin
+ck2se test                         # full Tier A gate
+ctest --preset release -R enginefixes   # just the two enginefixes suites
+```
+
+`enginefixes_core_test` covers the config parser and tolerance rules, DPI scale
+math, awareness fallback policy, bounded config read, resize clamp, resize
+coordinator and layout helpers; `enginefixes_plugin_test` covers the shipped
+DLL's exports, load refusals, config log lines and the hook install/refusal/off
+paths. Module details and the file table: [enginefixes/README.md](../../enginefixes/README.md).
