@@ -20,7 +20,7 @@ silent interface logs one warning and falls back to `%LOCALAPPDATA%\CK2SE`.
 
 Load reads the config, logs one line naming the path and each effective feature
 state (`load: enginefixes config '<path>' (high_dpi=on, dpi_scale_percent=100,
-resizable_window=on)`), then applies each enabled feature. A missing CK2AL id,
+resizable_window=on, window_rebuild=on)`), then applies each enabled feature. A missing CK2AL id,
 refused hook or missing trampoline inside a feature logs one refusal line and
 leaves that feature inert; it never fails `Load`, which ends with
 `load: enginefixes ready`. With both features off `Load` installs nothing and
@@ -38,6 +38,7 @@ writes it).
 | `high_dpi` | boolean | `true` | Enable the high-DPI display mode (process DPI awareness and automatic UI scale). |
 | `dpi_scale_percent` | integer | `100` | Multiplier in percent on top of the display DPI factor for the automatic UI scale (`25..400`). |
 | `resizable_window` | boolean | `true` | Enable true render resize for the plain windowed window (windowed, not fullscreen or borderless). |
+| `window_rebuild` | boolean | `true` | Rebuild the main-menu frontend in place at the new logical size after a committed resize/DPI change; when off the resize keeps the current UI. |
 
 The stretch-mode `window_mouse_remap` key is removed; a file that still has it
 is accepted and the key is ignored like any other unknown key, without a
@@ -162,9 +163,20 @@ With `high_dpi=true` (default):
   stays inert`, or `... has no trampoline - ...`. `high_dpi=false` logs
   `dpi: high_dpi is off - no DPI awareness call and no gui_scale hook`, makes no
   awareness call, installs no hook and leaves the process vanilla.
-- **Limits.** Moving the window to a monitor with a different DPI needs a
-  restart: the engine and SDL 2.0.5 have no `WM_DPICHANGED` handling and the
-  startup scale is fixed. A DPI compatibility override on `CK2game.exe`
+- **Per-monitor DPI moves.** The `Graphics` constructor hook captures the game
+  HWND (32-bit low part). The resize pump sampler queries `GetDpiForWindow` on
+  it each frame (fallback: primary-monitor DPI, then 96). With `high_dpi=true`
+  and `resizable_window=true`, a changed DPI counts as a new settle target just
+  like a size change; when it applies, the plugin recomputes the effective
+  `gui_scale` from the current user `gui_scale`, the sampled DPI,
+  `dpi_scale_percent`, `gui_scale_min/max` and the 1024x720 logical floor,
+  writes `Graphics+0x1e8` (and the font flag `Graphics+0x26c` when it changes),
+  resets the device and rebuilds the main-menu frontend at the new logical size
+  (see below). It logs the recomputed `dpi: gui_scale ...` line and the
+  `window: ui rebuild frontend ...` line; moving back restores the previous
+  scale. The in-game HUD does not rebuild on a DPI move (reload to menu or
+  restart).
+- **Limits.** A DPI compatibility override on `CK2game.exe`
   ("Disable display scaling on high DPI settings", `~ DPIUNAWARE` in
   `AppCompatFlags\Layers`) blocks process awareness; clear it or high-DPI
   awareness cannot apply and the log warns about it. Text does not resample; the engine only switches to
@@ -192,130 +204,163 @@ settled client size change it updates the engine size/transform/viewport state,
 resets the D3D9 device with the new backbuffer size and lets the frame draw at
 the new size, so the picture stays at native pixels.
 
-- **Resize sampling and coalescing.** With `resizable_window` on, the plugin
-  detours the per-frame event pump (CK2AL id 24172) and samples the SDL window
-  client size through `SDL_GetWindowSize`, resolved from the loaded `SDL2.dll`
-  at the first sample. The `SDL_Window*` comes from the CK2AL data id 202273
-  (`sdl_window`). Zero or negative sizes (minimized) are ignored and a sample
-  never touches engine state. The new client size is clamped up to the
-  `1024x720` floor (the engine's settings clamp) and must stay unchanged for two
-  pump samples before it becomes a target, so a drag that changes size every
-  frame resets the count and only one reset runs per settled size. A target
-  equal to the applied or last-failed size is not retried.
+- **Resize and DPI sampling.** With `resizable_window` on, the plugin detours
+  the per-frame event pump (CK2AL id 24172) and samples the SDL window client
+  size through `SDL_GetWindowSize` (resolved from `SDL2.dll` at the first
+  sample; `SDL_Window*` from CK2AL data id 202273) and the window DPI through
+  `GetDpiForWindow` on the captured game HWND. Zero or negative sizes
+  (minimized) are ignored and a sample never touches engine state. The new
+  client size is clamped up to the `1024x720` floor (the engine's settings
+  clamp) and must stay unchanged, together with the tracked DPI, for two pump
+  samples before it becomes a target, so a drag that changes size every frame
+  resets the count and only one reset runs per settled size. A target equal to
+  the applied or last-failed size/DPI is not retried. The apply-time check
+  re-reads the live window, client size and DPI so a launcher-window sample is
+  never applied to the game Graphics.
+- **DPI scale recompute.** When `high_dpi=true` and the settled DPI changed, the
+  plugin recomputes the effective `gui_scale` from the user value, the sampled
+  DPI, `dpi_scale_percent`, `gui_scale_min/max` and the 1024x720 logical floor
+  (same formula as startup). It writes `Graphics+0x1e8` (and the font flag
+  `Graphics+0x26c` when the threshold result changes), logs the
+  `dpi: gui_scale ...` line, then uses the new scale for the logical size,
+  transform block and frontend rebuild. Pre-commit failures restore the old
+  scale and flag.
 - **Frame seam.** The plugin detours the shared frame-ready entry (CK2AL id
   22327), which every game render path calls before drawing and before its own
   device check, including the in-game frame render (CK2AL id 12080) and the
   main-menu render path. The launcher does not call it. Before the trampoline
-  runs, when a settled target
-  differs from the current `Graphics` render size, the plugin checks
-  `IDirect3DDevice9::TestCooperativeLevel`; if the device is not ready the
-  resize is skipped and the plugin logs one
+  runs, when a settled target differs from the current `Graphics` render
+  size/DPI, the plugin checks `IDirect3DDevice9::TestCooperativeLevel`; if the
+  device is not ready the resize is skipped and the plugin logs one
   `window: resize to WxH waits for the device (TestCooperativeLevel hr=...)`
   line until the device is ready, so the engine's own device-lost handling in
   the trampoline recovers first.
 - **Apply sequence.** Fullscreen and borderless are skipped (they are only
   handled when the settings bytes `+0x58/+0x59` are both clear and the present
-  parameters' `Windowed` flag is set). For plain windowed the plugin reads the
-  scale at `Graphics+0x1e8` and derives render/logical sizes and the two
-  transform offsets exactly as `Graphics::Init` does:
-  `logical = (int)(render / scale)`,
+  parameters' `Windowed` flag is set). For plain windowed the plugin derives
+  render/logical sizes and the two transform offsets exactly as
+  `Graphics::Init` does: `logical = (int)(render / scale)`,
   `offsetX = (renderW - logicalW) * 0.5`,
   `offsetY = (logicalH - renderH) * 0.5`. It publishes the new
-  `Graphics+0x1d8/+0x1dc` render size, `+0x1e0/+0x1e4` logical size, the 32
-  transform/projection floats at `+0x1ec..+0x268`, the `+0x270` projection
-  matrix rebuilt by the same helper `Graphics::Init` calls (CK2AL id 7558), the
-  viewport object fields at `Graphics+0x608` and the renderer viewport rect at
-  `+0x70..+0x84`, and writes the new width/height into the D3D9 present
-  parameters at renderer `+0x30/+0x34`. It then runs the engine's reset
-  sequence: release the managed
-  resource lists (`Graphics+0x108`/`+0x660` through CK2AL id 5576), the managed
-  vector (`+0x620` through id 22350) and the cached backbuffer/depth-stencil
-  (id 22319); call the reset wrapper (id 25029, `IDirect3DDevice9::Reset` with
-  the updated present parameters); re-query the backbuffer/depth-stencil
-  (id 22320); re-create the managed resources (ids 22351/22352, after the
-  sizes were published so they pick up the new size); apply the viewport and
-  render state (id 22310); and set `Graphics+0x638` to `0x101` so the views
-  rebuild their cached device resources. One `window: resized to WxH (logical
-  LWxLH, scale S, client CWxCH)` line is logged per applied size.
+  `Graphics+0x1d8/+0x1dc` render size, `+0x1e0/+0x1e4` logical size, the scale
+  `+0x1e8`/font flag `+0x26c` when changed, the 32 transform floats at
+  `+0x1ec..+0x268` (using the effective scale), the `+0x270` projection matrix
+  rebuilt with CK2AL id 7558, the viewport object fields at `Graphics+0x608`
+  and renderer viewport rect at `+0x70..+0x84`, and the D3D9 present size at
+  renderer `+0x30/+0x34`. It then runs the engine's reset sequence: release
+  the managed resource lists (`Graphics+0x108`/`+0x660` through CK2AL id
+  5576), the managed vector (`+0x620` through id 22350) and cached
+  backbuffer/depth-stencil (id 22319); call the reset wrapper (id 25029,
+  `IDirect3DDevice9::Reset` with the updated present parameters); re-query
+  backbuffer/depth-stencil (id 22320); re-create managed resources (ids
+  22351/22352); apply viewport/render state (id 22310); set `Graphics+0x638`
+  to `0x101`; rebuild the active UI when applicable (below); and reflow the
+  remaining registered render views (`Graphics+0x188` list, 0x418-byte views)
+  from the old to the new render size (viewport rect plus base camera aspect
+  `+0x1a0`), skipping the view created by the rebuild. One `window: resized to
+  WxH (logical LWxLH, scale S, dpi D, client CWxCH)` line is logged per applied
+  change, followed by one `window: ui rebuild <status> render WxH logical LWxLH
+  scale S dpi D client CWxCH` line.
+- **Frontend rebuild (`window_rebuild`).** After the device reset commit, when
+  the last pump sample's active view is the main-menu frontend (pinned vtable
+  `base+0x1064B80`; slots `+0x20`/`+0x28` verified against CK2AL ids 13092 /
+  13094 before any call), the plugin: checks the frontend preconditions (store
+  `[0x62]` and app `[0x6d]` non-null, pending launch `+0x1425 == 0`, pending
+  view swap `app+0xe0 == 0`, derived ToolTip `[0xb5]` and root window `[0x271]`
+  non-null); refreshes the engine layout caches (the per-view window context
+  logical size at `frontend+0x5c0+0xd8`, and every fullscreen window definition
+  `def+0xd8` in the old window tree, using the `fullscreen` byte `def+0x370`);
+  hides + kills the open `rightClickMenu` (`frontend[0x7d]`) and the Options
+  window (`app+0x990`, then zeroes the pointer); calls the frontend leave slot
+  `+0x28` (CK2AL id 13094); zeroes the 8 controller-vector qwords at
+  `frontend+0x1408`; calls the enter/build slot `+0x20` (CK2AL id 13092); frees
+  the tooltip overlay singleton (CK2AL id 22858); zeroes the frontend tick time
+  fields `+0x1428/+0x1430` (the build replaces the timer singleton and a stale
+  timestamp stalls the menu entrance animation); and verifies the rebuilt view
+  `[0xf4]` and root `[0x271]` are non-null. Any refused vtable/precondition
+  mismatch or fault (`window: ui rebuild failed at teardown|build`) logs and
+  disables rebuilding for the session; there is no retry loop. Pending
+  launch/view swap defers (`window: ui rebuild deferred ...`) without
+  disabling. With `window_rebuild=false` the plugin logs `window: frontend
+  rebuild is off - resize keeps the current UI` and emits status `off`.
+- **In-game HUD path (deferred).** If the active view is the in-game idler
+  (pinned vtable `base+0x105AA20`), the plugin does not rebuild the HUD in this
+  version: it logs `window: ui rebuild in-game-deferred render ... ` and one
+  `window: in-game HUD rebuild needs a reload; Graphics resized only` line, and
+  keeps the Graphics resize + sprite safety hooks so the session stays alive.
+  Return to the menu and reload (or reload from a save) to get the HUD built at
+  the new logical size. A live leave->enter attempt was tried and crashed the
+  loaded save (an access violation inside the HUD enter routine), so it is not
+  shipped.
 - **Minimum window size.** On the first plain-windowed game frame the plugin
   asks SDL for a `1024x720` minimum window size (`SDL_SetWindowMinimumSize`,
   resolved from `SDL2.dll`; skipped if unavailable) so the OS drag stops at the
   floor. If the window is already below the floor, the clamp keeps the render
   at `1024x720`.
-- **Failures.** The data id and the reset-sequence function ids are resolved at
-  load; a missing id, a refused hook or a missing trampoline logs one refusal
-  line and leaves the feature inert without failing `Load`, and a refused or
-  trampolineless second hook rolls back the pump hook. Refusal lines name the
-  missing item, for example `window: CK2AL data id 202273 (sdl_window) is
+- **Failures.** Data ids, reset-sequence function ids and rebuild function ids
+  are resolved at load; a missing id, refused hook or missing trampoline logs
+  one refusal line and leaves the affected feature inert without failing `Load`
+  (a missing rebuild id disables the UI rebuild but keeps the resize). Refusal
+  lines name the item, for example `window: CK2AL data id 202273 (sdl_window) is
   missing - resizable window stays inert`, `window: CK2AL id <id> (<role>) is
-  missing - resizable window stays inert`, `window: event pump hook (id 24172)
-  was refused - ...` or the `frame-ready hook (id 22327)` equivalent.
+  missing - resizable window stays inert`, `window: CK2AL id <id> (<role>) is
+  missing - ui rebuild disabled`, `window: event pump hook (id 24172) was
+  refused - ...` or the `frame-ready hook (id 22327)` equivalent.
   `SDL_GetWindowSize` unavailable logs `window: SDL_GetWindowSize is unavailable
-  - resize tracking stays inert`. Every engine read, walk and call is SEH-guarded
-  and resource walks are bounded. If a resize fails before `Reset` takes effect
-  (field write, resource release or device reset), the plugin logs one
-  `window: resize to WxH failed at <step> (TestCooperativeLevel hr=..., client
-  CWxCH) - keeping OWxOH` line, restores the old present size and `Graphics`
-  fields, and marks that size failed so it is not retried until the client size
-  changes. After a resource-release or reset failure, if the device is still
-  usable the old backbuffer objects and resources are rebuilt; if it is lost,
-  the ready flag is cleared so the
-  engine's own device-lost path runs on its next check without a spin or sleep
-  loop (the window falls back to vanilla stretch for that size). A failure
-  after `Reset` succeeded (resource re-create, viewport or device-flag write)
-  keeps the committed layout and logs one `window: resize to WxH committed but
-  <step> failed (TestCooperativeLevel hr=..., client CWxCH) - keeping WxH`
-  line. An unusable `Graphics` scale logs `window: resize to WxH skipped -
-  Graphics gui_scale <scale> is unusable` and marks the size failed.
+  - resize tracking stays inert`. Every engine read, walk and call is
+  SEH-guarded and walks are bounded. If a resize fails before `Reset` takes
+  effect (field write, resource release or device reset), the plugin logs one
+  `window: resize to WxH failed at <step> (TestCooperativeLevel hr=..., dpi D,
+  client CWxCH) - keeping OWxOH` line, restores the old present size and
+  `Graphics` fields (including scale/font flag), and marks that target failed
+  so it is not retried until the client size/DPI changes. After a
+  resource-release or reset failure, if the device is still usable the old
+  backbuffer objects and resources are rebuilt; if it is lost the ready flag is
+  cleared so the engine's own device-lost path runs without a spin loop. A
+  failure after `Reset` succeeded (resource re-create, viewport, device flags
+  or view reflow) keeps the committed layout and logs one `window: resize to
+  WxH committed but <step> failed (TestCooperativeLevel hr=..., dpi D, client
+  CWxCH) - keeping WxH` line. An unusable scale logs `window: resize to WxH
+  skipped - Graphics gui_scale <scale> is unusable` and marks the target
+  failed.
 - **Arming log.** A successful install logs `hooked: event pump (id 24172) at
   <target>, trampoline <trampoline>`, `hooked: frame ready (id 22327) ...`,
   `hooked: gfx sprite draw (id 24907) ...`, `hooked: sprite draw (id 23207) ...`
   and `window: armed - windowed client resizes re-render at the new size
   (minimum 1024x720, settled over 2 pump samples; fullscreen and borderless
-  untouched)`.
+  untouched; frontend rebuild on|off|unavailable)`.
 - **Mouse.** The plugin installs no mouse hook: the render target matches the
   client pixel grid, so the engine's mouse getter pixel coordinates already
-  match element coordinates (which the engine scales by `Graphics+0x1e8`). The
-  getter keeps its vanilla decoration arithmetic (including the hard-coded
-  4 px left border), which is unchanged from unmodded windowed mode; live click
-  accuracy should still be confirmed at resized and scaled sizes.
-- **Render views and 2D sprite projection.** Every registered render view
-  (`Graphics+0x188` list, 0x418-byte views) is snapshotted and rescaled to the
-  new render size (viewport rect plus base camera aspect at `+0x1a0`), and
-  restored on failure. The 2D sprite classes cache their 4x4 ortho matrix at
-  construction; the plugin hooks both sprite draw paths, CK2AL id 24907
-  (textSpriteType/gfx sprites, ortho scale at sprite `+0x2b8/+0x2cc`,
-  `Graphics*` at `+0x268`) and id 23207 (plain spriteType icons, ortho scale at
-  `+0xec/+0x100`, `Graphics*` at `+0x50`), and refreshes the two scales from the
-  sprite's live `Graphics` render size before each draw. The draw still calls
-  the trampoline; a refused or trampolineless sprite hook rolls back the other
-  hooks and leaves the feature inert.
-- **UI anchor reflow.** The plugin captures the GUI manager through the
-  existing manager-walk hook (CK2AL id 22700) and, after a committed resize
-  (and on the following frames while late elements appear), walks the visible
-  element list (`manager+0xa8..+0xb0`): window and control cached logical sizes
-  are updated to the new logical size (`+0x890/+0x894` and `+0x17c/+0x180`),
-  window orientation positions are recomputed into the stored packed offset
-  (`window+0x44c`), and screen-level icon elements are re-anchored from their
-  base point and orientation (`PlaceAnchor` in `enginefixes_window.h`), with
-  their cached logical size updated. The icon re-anchor subtracts the logical
-  size delta the engine still adds to screen-level icon coordinates, so the
-  frame lands at the new layout instead of keeping startup offsets. Layout
-  fields are snapshotted for rollback and every dereference is SEH-guarded.
+  match element coordinates (which the engine scales by `Graphics+0x1e8`, or
+  the recomputed scale after a DPI move). The getter keeps its vanilla
+  decoration arithmetic (including the hard-coded 4 px left border), which is
+  unchanged from unmodded windowed mode.
+- **2D sprite projection.** The 2D sprite classes cache their 4x4 ortho
+  matrix at construction; the plugin hooks both sprite draw paths, CK2AL id
+  24907 (textSpriteType/gfx sprites, ortho scale at sprite `+0x2b8/+0x2cc`,
+  `Graphics*` at `+0x268`) and id 23207 (plain spriteType icons, ortho scale
+  at `+0xec/+0x100`, `Graphics*` at `+0x50`), and refreshes the two scales
+  from the sprite's live `Graphics` render size before each draw. They stay as
+  a safety net for anything not rebuilt; a refused or trampolineless sprite
+  hook rolls back the other hooks and leaves the feature inert. The obsolete
+  GUI manager-walk/anchor reflow (CK2AL id 22700) was removed.
 - **Limits.** The minimum render size is `1024x720`; with `gui_scale > 1` the
-  logical size follows `render/scale` and can drop below `1024x720` near the
-  render floor. Each applied resize is a device reset plus resource rebuild, so
-  rapid drags are coalesced until the size settles. Text is not resampled.
-  Screen-level icon detection uses the render-wrapper hierarchy depth (four
-  levels below the GUI root) observed for the frontend screen; a UI screen
-  whose icon wrapper nesting differs could keep the engine offset. UI reflow
-  runs after the device reset has committed, so a failure there is reported as
-  a committed-layout failure rather than restoring the old anchors.
+  logical size follows `render/scale` (the DPI recompute caps it at the
+  1024x720 logical floor). Each applied resize is a device reset plus resource
+  rebuild, and the frontend rebuild allocates a fresh menu tree, so rapid drags
+  are coalesced until the size settles. Bitmap fonts are not resampled; the
+  alternate `fontname_gui_scaled` font is chosen at load time, so crossing the
+  font threshold at runtime is not applied to already-loaded fonts. In-game
+  HUD rebuild is deferred to reload. The main-menu Steam promo window
+  (`rtt_view`) is opened outside the frontend root; its own inner layout can
+  stay stale after a wider/narrower rebuild until the menu is reopened.
 - **Modes.** Fullscreen and borderless are never modified: their settings bytes
   or present `Windowed` flag make the plugin skip the target, and the window
   flags stay vanilla. With `resizable_window=false` the plugin logs `window:
   resizable_window is off - no resize hooks installed`, installs no hooks and
-  the window behaviour is vanilla.
+  the window behaviour is vanilla. With `window_rebuild=false` the resize still
+  renders at the new size but keeps the existing UI (`window: ui rebuild off
+  ...`).
 
 ## Build and test
 
@@ -334,11 +379,16 @@ ck2se test                         # full Tier A gate
 ctest --preset release -R enginefixes   # just the two enginefixes suites
 ```
 
-`enginefixes_core_test` covers the config parser and tolerance rules, DPI scale
-math, awareness fallback policy, verified-awareness outcome classification,
-compat-layer flag/path matching and the awareness log lines, bounded config
-read, resize clamp, resize coordinator and layout helpers;
+`enginefixes_core_test` covers the config parser and tolerance rules
+(including `window_rebuild`), DPI scale math (including DPI-change recompute
+and the logical floor), awareness fallback policy, verified-awareness outcome
+classification, compat-layer flag/path matching and the awareness log lines,
+bounded config read, resize clamp, resize coordinator with DPI targets,
+non-16:9/scale layouts, view reflow, transform block and viewport fields;
 `enginefixes_plugin_test` covers the shipped DLL's exports, load refusals,
-config log lines, the real process DPI awareness transition and the
-hook install/refusal/off paths. Module details and the file table:
+config log lines, the real process DPI awareness transition, hook
+install/refusal/off/rollback paths, `window_rebuild` off, and a fake
+SDL2/Graphics/device harness for frontend rebuild success, vtable and
+precondition refusal, deferral, teardown/build fault containment and log lines.
+Module details and the file table:
 [enginefixes/README.md](../../enginefixes/README.md).

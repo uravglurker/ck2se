@@ -9,12 +9,12 @@ module is game-free to build and test.
 
 | Path | Purpose |
 | --- | --- |
-| `src/enginefixes_config.h`, `src/enginefixes_config.cpp` | Pure core: version-1 JSON config model (`high_dpi`, `dpi_scale_percent`, `resizable_window`), tolerant parser, logging sink, user-dir path helper and bounded `enginefixes.json` read. |
+| `src/enginefixes_config.h`, `src/enginefixes_config.cpp` | Pure core: version-1 JSON config model (`high_dpi`, `dpi_scale_percent`, `resizable_window`, `window_rebuild`), tolerant parser, logging sink, user-dir path helper and bounded `enginefixes.json` read. |
 | `src/enginefixes_dpi.h` | Pure high-DPI helpers: `ComputeGuiScale` (DPI factor, percent, clamp, 1024x720 logical cap, rounding), `ChooseDpi` fallback selection, the DPI-awareness fallback policy, the verified-awareness query/classification and compat-layer matching/log-text builders with injectable function pointers. |
-| `src/enginefixes_window.h` | Pure true-resize helpers: client size clamp, coalesced resize coordinator, render/logical size and transform offset derivation, the 32-float transform block and the viewport field builders. |
-| `src/enginefixes_plugin.cpp` | CK2SE plugin exports (`Ck2sePlugin_Version` data, `Ck2sePlugin_Load`), interface checks, user-dir resolution, config load, DPI awareness in `Load`, the `Graphics` constructor hook and the resizable window hooks (pump sampling plus the frame-ready resize/device-reset path). |
-| `test/enginefixes_core_test.cpp` | Game-free CTest suite for config defaults, tolerance rules, parse, DPI scale math, awareness policy with fake function pointers, verified-awareness outcomes, compat-layer matching, awareness log text, the bounded store read path, resize clamp, coordinator coalescing/failure state, resize layout, transform block and viewport fields. |
-| `test/enginefixes_plugin_test.cpp` | Game-free CTest harness for the shipped DLL: exports, data-version shape, load refusals, load against a fake interface host and the DPI/awareness and resize hook install/refusal/off paths. |
+| `src/enginefixes_window.h` | Pure true-resize helpers: client size clamp, coalesced resize coordinator with optional DPI target, render/logical size and transform offset derivation, the 32-float transform block, view reflow math and the viewport field builders. |
+| `src/enginefixes_plugin.cpp` | CK2SE plugin exports (`Ck2sePlugin_Version` data, `Ck2sePlugin_Load`), interface checks, user-dir resolution, config load, DPI awareness in `Load`, the `Graphics` constructor hook (DPI scale + HWND capture), the resizable window hooks (pump size/DPI sampling plus the frame-ready resize/device-reset path), frontend rebuild on the committed change (teardown, engine layout-cache refreshes, controller clear, build) and the deferred in-game log. |
+| `test/enginefixes_core_test.cpp` | Game-free CTest suite for config defaults, tolerance rules (`window_rebuild` included), parse, DPI scale math and DPI-change recompute, awareness policy with fake function pointers, verified-awareness outcomes, compat-layer matching, awareness log text, the bounded store read path, resize clamp, coordinator coalescing/failure/DPI state, non-16:9 resize layout, view reflow, transform block and viewport fields. |
+| `test/enginefixes_plugin_test.cpp`, `test/fake_sdl2.cpp` | Game-free CTest harness for the shipped DLL and a tiny fake `SDL2.dll`: exports, data-version shape, load refusals, load against a fake interface host, DPI/awareness and resize hook install/refusal/off/rollback paths, `window_rebuild` off, and a fake Graphics/device harness for frontend rebuild success, vtable/precondition refusal, pending-launch/swap deferral, teardown/build fault containment and log lines. |
 | `CMakeLists.txt` | `ENGINEFIXES` target, `tests/abi/enginefixes.dll` copy and both CTest executables. |
 
 ## Build and load
@@ -58,26 +58,33 @@ module is game-free to build and test.
   `GetDpiForWindow`, then the primary monitor DPI, then 96. Each apply logs one
   line; a missing id, refused hook or missing trampoline logs one refusal line
   and leaves the feature inert; `Load` still succeeds. `high_dpi=false` makes no
-  awareness call and installs no high-DPI hook. Moving to another-DPI monitor
-  needs a restart, fonts switch to `fontname_gui_scaled` at the threshold
-  rather than resampling, and the in-game slider shows the user value; details
-  and log lines are in [docs/plugins/enginefixes.md](../docs/plugins/enginefixes.md).
+  awareness call and installs no high-DPI hook. With `resizable_window=true` the
+  pump also samples DPI and a monitor move recomputes `gui_scale` at the main
+  menu (frontend rebuild); the in-game HUD applies it on reload. Fonts switch to
+  `fontname_gui_scaled` at the threshold rather than resampling, and the in-game
+  slider shows the user value; details and log lines are in
+  [docs/plugins/enginefixes.md](../docs/plugins/enginefixes.md).
 - With `resizable_window=true` the plugin hooks the event pump (CK2AL id 24172)
-  to sample and coalesce the SDL client size, and the shared frame-ready entry
-  (CK2AL id 22327, called by every game render path before drawing) to apply a
-  settled size: render/logical sizes, transform block, viewport, present
-  parameters, managed-resource release/re-create and the D3D9 device reset
-  sequence. Fullscreen and borderless are skipped, a failed reset restores the
-  old state and falls back to the engine's device-lost recovery, and the
-  `1024x720` minimum window size is requested once per plain-windowed window.
-  On a committed resize the plugin also reflows the open UI: it updates window
-  and control logical sizes, recomputes window orientation offsets, re-anchors
-  screen-level icons to the new layout, rescales registered render views and
-  refreshes the cached 2D ortho scale on both sprite draw paths (CK2AL ids
-  24907 and 23207) from the live `Graphics` render size. Missing
-  data/function ids, refused hooks or missing trampolines log one refusal line
-  and leave the feature inert; `Load` still succeeds. The render floor is on
-  render size only. Behaviour and log lines are in
+  to sample and coalesce the SDL client size and DPI, and the shared frame-ready
+  entry (CK2AL id 22327, called by every game render path before drawing) to
+  apply a settled size: render/logical sizes, effective scale/font flag,
+  transform block, viewport, present parameters, managed-resource
+  release/re-create and the D3D9 device reset sequence. Fullscreen and borderless
+  are skipped, a failed reset restores the old state and falls back to the
+  engine's device-lost recovery, and the `1024x720` minimum window size is
+  requested once per plain-windowed window. With `window_rebuild=true` the
+  committed change also rebuilds the main-menu frontend in place: refreshes the
+  per-view window context and fullscreen window-definition logical caches,
+  hides+kills the stale right-click and Options windows, calls teardown/build
+  through the verified frontend vtable, clears the controller vector, resets the
+  tick time fields and verifies the new view/root; any refusal or fault disables
+  the rebuild for the session without retry. The in-game HUD is not rebuilt
+  (deferred to reload, logged); the session stays alive. Registered render views
+  are rescaled to the new render size and both sprite draw paths (CK2AL ids
+  24907 and 23207) refresh their cached 2D ortho scale from the live `Graphics`
+  render size as a safety net. Missing data/function ids, refused hooks or
+  missing trampolines log one refusal line and leave the affected feature inert;
+  `Load` still succeeds. Behaviour and log lines are in
   [docs/plugins/enginefixes.md](../docs/plugins/enginefixes.md).
 
 ## Config
@@ -91,6 +98,7 @@ BOM, LF or CRLF, at most 64 KiB. It is read-only for now.
 | `high_dpi` | boolean | `true` | Enable the high-DPI display mode (process DPI awareness and automatic UI scale). |
 | `dpi_scale_percent` | integer | `100` | Multiplier in percent on top of the display DPI factor for the automatic UI scale (`25..400`). |
 | `resizable_window` | boolean | `true` | Enable true render resize for the plain windowed window. |
+| `window_rebuild` | boolean | `true` | Rebuild the main-menu frontend at the new logical size after a committed resize/DPI change. |
 
 The old stretch-mode `window_mouse_remap` key is removed and ignored like any
 other unknown key. A missing file is the defaults. Malformed, oversize or
@@ -103,12 +111,15 @@ out-of-range `dpi_scale_percent` uses `100` with one warning.
 
 `ck2se build` builds `enginefixes.dll` and copies it to
 `build/bin/<Config>/tests/abi/enginefixes.dll`. `ck2se test` runs
-`enginefixes_core_test` (defaults, parse tolerance, BOM/CRLF, DPI scale math,
-awareness fallback policy, verified-awareness classification, compat-layer
-matching, awareness log text, bounded store read, resize clamp, coordinator
-coalescing and failure state, resize layout, transform block and viewport
-fields) and `enginefixes_plugin_test` (exports, `Ck2sePlugin_Version` is data,
-load refusals, config path and state log lines, real process DPI awareness
+`enginefixes_core_test` (defaults, parse tolerance including `window_rebuild`,
+BOM/CRLF, DPI scale math and DPI-change recompute, awareness fallback policy,
+verified-awareness classification, compat-layer matching, awareness log text,
+bounded store read, resize clamp, coordinator coalescing/failure/DPI state,
+non-16:9 resize layout, view reflow, transform block and viewport fields) and
+`enginefixes_plugin_test` (exports, `Ck2sePlugin_Version` is data, load
+refusals, config path and state log lines, real process DPI awareness
 transition and verified log, user-dir fallbacks, high-DPI and resize hook
-install, refusal and config-off paths), plus `plugin_abi_test`'s version-shape
+install/refusal/off/rollback paths, `window_rebuild` off, fake
+SDL2/Graphics harness for frontend rebuild success, vtable/precondition
+refusal, deferral and fault containment), plus `plugin_abi_test`'s version-shape
 check.
