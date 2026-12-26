@@ -13,12 +13,16 @@ namespace runtime {
 namespace {
 std::unique_ptr<Core> g_core;
 std::wstring g_configPath;
+bool g_leaveConfigUntouched = false;
+bool g_loggedUntouchedWrite = false;
 thread_local std::string g_lastError;
 }  // namespace
 
 bool Initialize(const std::wstring& configPath) {
     g_core = std::make_unique<Core>();
     g_configPath = configPath;
+    g_leaveConfigUntouched = false;
+    g_loggedUntouchedWrite = false;
     g_lastError.clear();
 
     std::string contents;
@@ -30,8 +34,7 @@ bool Initialize(const std::wstring& configPath) {
             store::Utf8FromWide(configPath).c_str(), readError.c_str());
         exists = false;
     }
-    bool leaveUntouched = false;
-    g_core->LoadConfigText(contents, exists, oversize, &leaveUntouched);
+    g_core->LoadConfigText(contents, exists, oversize, &g_leaveConfigUntouched);
     return true;
 }
 
@@ -41,6 +44,15 @@ Core* Current() { return g_core.get(); }
 
 bool WriteConfig() {
     if (g_core == nullptr) return false;
+    if (g_leaveConfigUntouched) {
+        if (!g_loggedUntouchedWrite) {
+            g_loggedUntouchedWrite = true;
+            Log(kLogWarn,
+                "keybinds: config '%s' is from a newer version; not overwriting it",
+                store::Utf8FromWide(g_configPath).c_str());
+        }
+        return false;
+    }
     const std::string text = g_core->SerializeConfig();
     std::string error;
     if (!store::WriteConfigFileAtomic(g_configPath, text, &error)) {

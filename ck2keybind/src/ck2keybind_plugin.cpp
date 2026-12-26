@@ -114,10 +114,10 @@ CK2SE_PLUGIN_EXPORT bool Ck2sePlugin_Load(const Ck2seInterface* ck2se) {
         const auto* userDirectory = static_cast<const Ck2seUserDirectoryInterface*>(
             ck2se->QueryInterface(kInterface_UserDirectory));
         std::wstring baseDirectory;
-        const bool haveBase = ReadDirectory(userDirectory,
-                                            userDirectory != nullptr ? userDirectory->GetUserDirectory
-                                                                     : nullptr,
-                                            &baseDirectory);
+        const bool haveBase =
+            userDirectory != nullptr && userDirectory->interfaceVersion >= 1 &&
+                    userDirectory->GetUserDirectory != nullptr &&
+                ReadDirectory(userDirectory, userDirectory->GetUserDirectory, &baseDirectory);
         std::wstring chosenDirectory = baseDirectory;
         bool haveDirectory = haveBase;
         if (userDirectory != nullptr && userDirectory->interfaceVersion >= 2 &&

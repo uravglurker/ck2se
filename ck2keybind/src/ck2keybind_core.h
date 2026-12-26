@@ -50,7 +50,7 @@ struct ParseResult {
     std::string error;
 };
 
-// Max canonical chord length in bytes, including the NUL when stored in the ABI.
+// Max chord text length in bytes accepted by ParseChord (canonical chords are far shorter).
 inline constexpr std::size_t kMaxChordBytes = 48;
 inline constexpr std::size_t kMaxConfigBytes = 64u * 1024u;
 inline constexpr const char* kDefaultToggleChord = "F10";

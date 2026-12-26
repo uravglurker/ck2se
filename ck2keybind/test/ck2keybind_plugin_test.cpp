@@ -112,6 +112,8 @@ PluginHandle FakeGetPluginHandle() { return 7; }
 
 std::string g_baseUserDirUtf8;
 std::string g_activeUserDirUtf8;
+bool g_userDirectoryV1 = false;
+bool g_activeDirectoryUnavailable = false;
 
 std::uint32_t CopyPath(const std::string& text, char* buffer, std::uint32_t capacity) {
     if (buffer == nullptr || capacity == 0) return 0;
@@ -127,6 +129,7 @@ std::uint32_t FakeGetModDirectory(char* buffer, std::uint32_t capacity) {
     return CopyPath(g_baseUserDirUtf8 + "\\mod", buffer, capacity);
 }
 std::uint32_t FakeGetActiveUserDirectory(char* buffer, std::uint32_t capacity) {
+    if (g_activeDirectoryUnavailable) return 0;
     return CopyPath(g_activeUserDirUtf8, buffer, capacity);
 }
 
@@ -150,6 +153,12 @@ const Ck2seUserDirectoryInterface g_userDirectoryInterface = {
     &FakeGetModDirectory,
     &FakeGetActiveUserDirectory,
 };
+const Ck2seUserDirectoryInterface g_userDirectoryInterfaceV1 = {
+    1,
+    &FakeGetUserDirectory,
+    &FakeGetModDirectory,
+    nullptr,
+};
 
 void* FakeQueryInterface(std::uint32_t id) {
     if (g_missing == Missing::QueryInterface) return nullptr;
@@ -163,7 +172,8 @@ void* FakeQueryInterface(std::uint32_t id) {
         return const_cast<Ck2seAddressLibraryInterface*>(&g_addressLibraryInterface);
     }
     if (id == kInterface_UserDirectory) {
-        return const_cast<Ck2seUserDirectoryInterface*>(&g_userDirectoryInterface);
+        return const_cast<Ck2seUserDirectoryInterface*>(
+            g_userDirectoryV1 ? &g_userDirectoryInterfaceV1 : &g_userDirectoryInterface);
     }
     return nullptr;
 }
@@ -708,6 +718,62 @@ int main(int argc, char** argv) {
     api->SetMenuOpen(0);
 
     Check(api->SetMenuOpen(0) == 0, "the menu closes cleanly");
+    {
+        const std::string newer =
+            "{\"version\": 2, \"toggle\": \"CTRL+X\", "
+            "\"overrides\": {\"mapmode_realms.shortcut\": \"Y\"}}\n";
+        {
+            std::ofstream file(std::filesystem::path(configPath), std::ios::binary);
+            file << newer;
+        }
+        ClearLogs();
+        Ck2seInterface apiIn = MakeInterface();
+        Check(load(&apiIn), "Load accepts a version-2 config file");
+        Check(HasLog("newer than 1"), "Load logs the newer config version");
+        {
+            Ck2KeybindActionInfo info{};
+            info.structSize = sizeof(info);
+            const std::uint32_t index = FindActionById(api, "mapmode_realms.shortcut");
+            Check(api->ActionAt(index, &info) == 1 &&
+                      std::strcmp(info.currentChord, "W") == 0 && info.isOverride == 0,
+                  "a version-2 config loads no overrides");
+        }
+        Check(api->SetChord("mapmode_realms.shortcut", "Y") == kCk2KeybindResult_Ok,
+              "SetChord still applies in memory next to a version-2 file");
+        Check(ReadFileBytes(configPath) == newer && HasLog("not overwriting"),
+              "a version-2 keybinds.json is left untouched by later edits");
+        {
+            Ck2KeybindActionInfo info{};
+            info.structSize = sizeof(info);
+            Check(api->ActionAt(FindActionById(api, "mapmode_realms.shortcut"), &info) == 1 &&
+                      std::strcmp(info.currentChord, "Y") == 0 && info.isOverride == 1,
+                  "the in-memory change is kept when the config file is not written");
+        }
+    }
+    {
+        g_userDirectoryV1 = true;
+        ClearLogs();
+        Ck2seInterface apiIn = MakeInterface();
+        Check(load(&apiIn), "Load succeeds with a UserDirectory v1 interface");
+        g_userDirectoryV1 = false;
+        Check(HasLog("load: keybind config") && HasLog("user_base"),
+              "a v1 user directory falls back to GetUserDirectory");
+        Check(api->SetChord("mapmode_realms.shortcut", "Y") == kCk2KeybindResult_Ok,
+              "SetChord works with the v1 fallback path");
+        Check(fs::exists(baseDir / L"ck2options" / L"keybinds.json"),
+              "the v1 fallback writes under the base user directory");
+        Check(ReadFileBytes(baseDir / L"keybind.txt") == "legacy content\n",
+              "the v1 fallback still leaves legacy keybind.txt alone");
+    }
+    {
+        g_activeDirectoryUnavailable = true;
+        ClearLogs();
+        Ck2seInterface apiIn = MakeInterface();
+        Check(load(&apiIn), "Load succeeds when GetActiveUserDirectory answers 0");
+        g_activeDirectoryUnavailable = false;
+        Check(HasLog("load: keybind config") && HasLog("user_base"),
+              "an empty active directory falls back to the base user directory");
+    }
     fs::remove_all(root, ec);
     std::printf("%d check(s), %d failure(s)\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;

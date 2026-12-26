@@ -931,7 +931,31 @@ void TestCustomActions() {
         Ck2KeybindCallbacks v2 = MakeCallbacks(&state, true, true, true);
         Check(core.SetCallbacks(&v2) && core.CallbacksReadyForCustom(),
               "custom: callbacks version 2 with actionTriggered is ready");
+        {
+            Ck2KeybindCallbacks badVersion = v2;
+            badVersion.version = CK2KEYBIND_CALLBACKS_VERSION + 1;
+            Ck2KeybindCallbacks shortV2 = v2;
+            shortV2.structSize = sizeof(shortV2) - 1;
+            Check(!core.SetCallbacks(&badVersion) && !core.SetCallbacks(&shortV2) &&
+                      core.CallbacksReadyForCustom(),
+                  "custom: a rejected SetCallbacks keeps the installed callbacks");
+        }
         ClearLogs();
+        error.clear();
+        Check(core.RegisterCustomAction("engine.screenshot", "mymod", "Screenshot",
+                                        "CTRL+ALT+S", &error) == kCk2KeybindResult_Duplicate &&
+                  error.find("first owner 'ck2keybind'") != std::string::npos &&
+                  CountLogs("duplicate") == 1 && core.ActionCount() == 107,
+              "custom: a built-in engine id collision is refused Duplicate and first wins");
+        ClearLogs();
+        error.clear();
+        Check(core.RegisterCustomAction("AgreeButton.shortcut", "mymod", "Agree",
+                                        "CTRL+ALT+A", &error) == kCk2KeybindResult_Duplicate &&
+                  error.find("first owner 'vanilla'") != std::string::npos &&
+                  core.ActionCount() == 107,
+              "custom: a built-in GUI id collision is refused Duplicate and first wins");
+        ClearLogs();
+        error.clear();
         Check(core.RegisterCustomAction("mymod_open_panel", "mymod", "Open my panel",
                                         "CTRL+ALT+P", &error) == kCk2KeybindResult_Ok &&
                   error.empty() && core.ActionCount() == 108 &&

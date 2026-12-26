@@ -607,22 +607,22 @@ void Core::LoadConfigText(const std::string& text, bool exists, bool oversize,
 
 bool Core::SetCallbacks(const Ck2KeybindCallbacks* callbacks) {
     if (callbacks == nullptr) return false;
-    std::memset(&callbacks_, 0, sizeof(callbacks_));
-    toggleNoCallbackLogged_ = false;
+    Ck2KeybindCallbacks copy{};
     const std::size_t v1Size = offsetof(Ck2KeybindCallbacks, actionTriggered);
     if (callbacks->version == 1) {
         if (callbacks->structSize < v1Size) return false;
-        std::memcpy(&callbacks_, callbacks, v1Size);
-        callbacks_.version = 1;
-        callbacks_.actionTriggered = nullptr;
-        return true;
-    }
-    if (callbacks->version == 2) {
+        std::memcpy(&copy, callbacks, v1Size);
+        copy.version = 1;
+        copy.actionTriggered = nullptr;
+    } else if (callbacks->version == 2) {
         if (callbacks->structSize < sizeof(Ck2KeybindCallbacks)) return false;
-        std::memcpy(&callbacks_, callbacks, sizeof(Ck2KeybindCallbacks));
-        return true;
+        std::memcpy(&copy, callbacks, sizeof(Ck2KeybindCallbacks));
+    } else {
+        return false;
     }
-    return false;
+    callbacks_ = copy;
+    toggleNoCallbackLogged_ = false;
+    return true;
 }
 
 bool Core::CallbacksReadyForCustom() const {
