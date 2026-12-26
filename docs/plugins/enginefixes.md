@@ -223,27 +223,49 @@ the new size, so the picture stays at native pixels.
   line. An unusable `Graphics` scale logs `window: resize to WxH skipped -
   Graphics gui_scale <scale> is unusable` and marks the size failed.
 - **Arming log.** A successful install logs `hooked: event pump (id 24172) at
-  <target>, trampoline <trampoline>`, `hooked: frame ready (id 22327) ...` and
-  `window: armed - windowed client resizes re-render at the new size (minimum
-  1024x720, settled over 2 pump samples; fullscreen and borderless untouched)`.
+  <target>, trampoline <trampoline>`, `hooked: frame ready (id 22327) ...`,
+  `hooked: gfx sprite draw (id 24907) ...`, `hooked: sprite draw (id 23207) ...`
+  and `window: armed - windowed client resizes re-render at the new size
+  (minimum 1024x720, settled over 2 pump samples; fullscreen and borderless
+  untouched)`.
 - **Mouse.** The plugin installs no mouse hook: the render target matches the
   client pixel grid, so the engine's mouse getter pixel coordinates already
   match element coordinates (which the engine scales by `Graphics+0x1e8`). The
   getter keeps its vanilla decoration arithmetic (including the hard-coded
   4 px left border), which is unchanged from unmodded windowed mode; live click
   accuracy should still be confirmed at resized and scaled sizes.
-- **UI reflow.** `Graphics+0x1e0/+0x1e4` is updated, so tooltips and windows
-  opened after the resize anchor against the new logical size. Already-open
-  windows do not reflow: a window computes its anchor offset (centre/right/
-  bottom orientations add half the logical size) once in its constructor and
-  stores the resulting coordinates in its elements, so anchored elements of
-  open windows keep their old coordinates until the window is closed and
-  reopened. The engine exposes no separate relayout entry point, so this is a
-  documented limitation rather than a patched one.
+- **Render views and 2D sprite projection.** Every registered render view
+  (`Graphics+0x188` list, 0x418-byte views) is snapshotted and rescaled to the
+  new render size (viewport rect plus base camera aspect at `+0x1a0`), and
+  restored on failure. The 2D sprite classes cache their 4x4 ortho matrix at
+  construction; the plugin hooks both sprite draw paths, CK2AL id 24907
+  (textSpriteType/gfx sprites, ortho scale at sprite `+0x2b8/+0x2cc`,
+  `Graphics*` at `+0x268`) and id 23207 (plain spriteType icons, ortho scale at
+  `+0xec/+0x100`, `Graphics*` at `+0x50`), and refreshes the two scales from the
+  sprite's live `Graphics` render size before each draw. The draw still calls
+  the trampoline; a refused or trampolineless sprite hook rolls back the other
+  hooks and leaves the feature inert.
+- **UI anchor reflow.** The plugin captures the GUI manager through the
+  existing manager-walk hook (CK2AL id 22700) and, after a committed resize
+  (and on the following frames while late elements appear), walks the visible
+  element list (`manager+0xa8..+0xb0`): window and control cached logical sizes
+  are updated to the new logical size (`+0x890/+0x894` and `+0x17c/+0x180`),
+  window orientation positions are recomputed into the stored packed offset
+  (`window+0x44c`), and screen-level icon elements are re-anchored from their
+  base point and orientation (`PlaceAnchor` in `enginefixes_window.h`), with
+  their cached logical size updated. The icon re-anchor subtracts the logical
+  size delta the engine still adds to screen-level icon coordinates, so the
+  frame lands at the new layout instead of keeping startup offsets. Layout
+  fields are snapshotted for rollback and every dereference is SEH-guarded.
 - **Limits.** The minimum render size is `1024x720`; with `gui_scale > 1` the
   logical size follows `render/scale` and can drop below `1024x720` near the
   render floor. Each applied resize is a device reset plus resource rebuild, so
   rapid drags are coalesced until the size settles. Text is not resampled.
+  Screen-level icon detection uses the render-wrapper hierarchy depth (four
+  levels below the GUI root) observed for the frontend screen; a UI screen
+  whose icon wrapper nesting differs could keep the engine offset. UI reflow
+  runs after the device reset has committed, so a failure there is reported as
+  a committed-layout failure rather than restoring the old anchors.
 - **Modes.** Fullscreen and borderless are never modified: their settings bytes
   or present `Windowed` flag make the plugin skip the target, and the window
   flags stay vanilla. With `resizable_window=false` the plugin logs `window:

@@ -655,6 +655,127 @@ void TestResizeLayout() {
     }
 }
 
+void TestResizeRevalidate() {
+    {
+        ResizeCoordinator coordinator;
+        coordinator.Observe(1000, 600);
+        coordinator.Observe(1000, 600);
+        Check(coordinator.Ready() && coordinator.targetWidth == 1024 &&
+                  coordinator.targetHeight == 720,
+              "revalidate: a settled launcher sample is a 1024x720 target");
+        Check(!coordinator.Revalidate(false, 2560, 1080),
+              "revalidate: a different window discards the pending target");
+        Check(!coordinator.Ready() && coordinator.seeded && coordinator.stableSamples == 1 &&
+                  coordinator.targetWidth == 2560 && coordinator.targetHeight == 1080 &&
+                  coordinator.observedClientWidth == 2560,
+              "revalidate: the new window seeds from its own size");
+        coordinator.Observe(2560, 1080);
+        Check(coordinator.Ready(),
+              "revalidate: the new window target settles over the pump samples");
+    }
+    {
+        ResizeCoordinator coordinator;
+        coordinator.Observe(2560, 1080);
+        coordinator.Observe(2560, 1080);
+        Check(coordinator.Revalidate(true, 2560, 1080) && coordinator.Ready() &&
+                  coordinator.stableSamples == 2,
+              "revalidate: the same window and size keeps the sample count");
+        Check(!coordinator.Revalidate(true, 1600, 900),
+              "revalidate: a client size change at apply time restarts the target");
+        Check(coordinator.targetWidth == 1600 && coordinator.stableSamples == 1 &&
+                  !coordinator.Ready(),
+              "revalidate: the changed size needs fresh samples");
+        Check(!coordinator.Revalidate(true, 0, 0),
+              "revalidate: a zero client size is refused");
+        Check(coordinator.targetWidth == 1600 && coordinator.stableSamples == 1,
+              "revalidate: a zero sample does not advance the target");
+        coordinator.Observe(1600, 900);
+        Check(coordinator.Ready() && coordinator.Revalidate(true, 1600, 900),
+              "revalidate: the settled size validates");
+    }
+    {
+        ResizeCoordinator coordinator;
+        Check(!coordinator.Revalidate(false, 0, 0) && !coordinator.seeded && !coordinator.Ready(),
+              "revalidate: a zero-size new window has no target");
+        Check(!coordinator.Revalidate(true, 1280, 720) && !coordinator.Ready(),
+              "revalidate: an unseeded coordinator is never ready after a same-window check");
+        coordinator.Observe(1280, 720);
+        coordinator.Observe(1280, 720);
+        Check(coordinator.Revalidate(true, 1280, 720) && coordinator.Ready(),
+              "revalidate: seeded samples settle");
+    }
+    {
+        ResizeCoordinator coordinator;
+        coordinator.Observe(800, 600);
+        coordinator.Observe(800, 600);
+        Check(coordinator.Ready() && coordinator.targetWidth == 1024 &&
+                  coordinator.targetHeight == 720,
+              "revalidate: floor clamp applies to revalidated targets");
+        Check(!coordinator.Revalidate(true, 640, 480),
+              "revalidate: a below-floor size change restarts the target");
+        Check(coordinator.targetWidth == 1024 && coordinator.targetHeight == 720 &&
+                  coordinator.stableSamples == 1,
+              "revalidate: the clamped target stays 1024x720 with fresh samples");
+    }
+}
+
+void TestViewReflow() {
+    {
+        const ViewRect r = ScaleViewRect(ViewRect{0, 0, 1024, 720}, 1024, 720, 2560, 1080);
+        Check(r.x == 0 && r.y == 0 && r.width == 2560 && r.height == 1080,
+              "view: a full-screen view maps to the full new render size");
+    }
+    {
+        const ViewRect r = ScaleViewRect(ViewRect{0, 0, 1024, 720}, 2560, 1080, 1600, 900);
+        Check(r.width == 640 && r.height == 600,
+              "view: a sub-rect maps proportionally (rounded)");
+    }
+    {
+        const ViewRect r = ScaleViewRect(ViewRect{10, 20, 800, 600}, 1600, 900, 3200, 1800);
+        Check(r.x == 20 && r.y == 40 && r.width == 1600 && r.height == 1200,
+              "view: offset and extent both scale by the render ratio");
+    }
+    {
+        const ViewRect r = ScaleViewRect(ViewRect{0, 0, 2560, 1080}, 2560, 1080, 3440, 1385);
+        Check(r.width == 3440 && r.height == 1385,
+              "view: maximize 2560x1080 -> 3440x1385 covers the new frame");
+        const ViewRect back = ScaleViewRect(r, 3440, 1385, 2560, 1080);
+        Check(back.width == 2560 && back.height == 1080,
+              "view: restore maps the view back to 2560x1080");
+    }
+    {
+        const ViewRect r = ScaleViewRect(ViewRect{0, 0, 2560, 1080}, 2560, 1080, 200, 100);
+        Check(r.width >= 1 && r.height >= 1, "view: a tiny target keeps a 1px extent");
+        const ViewRect inv = ScaleViewRect(ViewRect{0, 0, 2560, 1080}, 0, 1080, 2560, 1080);
+        Check(inv.width == 0 && inv.height == 0 && inv.x == 0 && inv.y == 0,
+              "view: a zero old render size has no reflow");
+    }
+    {
+        Check(ComputeViewAspect(2560, 1080) == 2560.0f / 1080.0f,
+              "view: aspect is render width over height");
+        Check(ComputeViewAspect(0, 1080) == 0.0f && ComputeViewAspect(2560, 0) == 0.0f,
+              "view: an invalid render size has no aspect");
+    }
+}
+
+void TestAnchorPlacement() {
+    const enginefixes::AnchorPoint left = enginefixes::PlaceAnchor(15.0f, 5.0f, 0, 3440, 1385);
+    Check(left.x == 15 && left.y == 5, "anchor: upper-left keeps the base point");
+    const enginefixes::AnchorPoint right = enginefixes::PlaceAnchor(-155.0f, 8.0f, 1, 3440, 1385);
+    Check(right.x == -155 + 3440 && right.y == 8, "anchor: upper-right adds the logical width");
+    const enginefixes::AnchorPoint bottom = enginefixes::PlaceAnchor(-155.0f, 8.0f, 3, 3440, 1385);
+    Check(bottom.x == -155 + 3440 && bottom.y == 8 + 1385, "anchor: lower-right adds both extents");
+    const enginefixes::AnchorPoint centre = enginefixes::PlaceAnchor(10.0f, 20.0f, 4, 1600, 900);
+    Check(centre.x == 810 && centre.y == 470, "anchor: centre adds half the logical size");
+    const enginefixes::AnchorPoint upperCentre = enginefixes::PlaceAnchor(10.0f, 20.0f, 5, 1600, 900);
+    Check(upperCentre.x == 810 && upperCentre.y == 20, "anchor: upper-centre adds half width only");
+    const enginefixes::AnchorPoint packedPoint = enginefixes::PlaceAnchor(-10.0f, -20.0f, 0, 1600, 900);
+    Check(enginefixes::PackAnchorPoint(packedPoint) == 0xffecfff6u,
+          "anchor: negative short pair packs as 16-bit two's complement");
+    const enginefixes::AnchorPoint bad = enginefixes::PlaceAnchor(0.0f, 0.0f, 0, 0, 900);
+    Check(bad.x == 0 && bad.y == 0, "anchor: zero logical size still yields a finite point");
+}
+
 void TestTransformAndViewport() {
     {
         const ResizeLayout layout = ComputeResizeLayout(1920, 1080, 1.25f);
@@ -805,7 +926,10 @@ int main() {
     TestDpiAwareness();
     TestResizeClamp();
     TestResizeCoordinator();
+    TestResizeRevalidate();
     TestResizeLayout();
+    TestViewReflow();
+    TestAnchorPlacement();
     TestTransformAndViewport();
     TestStore();
     SetLogSink(nullptr);

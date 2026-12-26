@@ -131,6 +131,9 @@ void* FakeGraphicsCtorTrampoline(void* self, std::uintptr_t hwndLike, void* sett
 
 constexpr std::uint64_t kIdEventPump = 24172ull;
 constexpr std::uint64_t kIdFrameReady = 22327ull;
+constexpr std::uint64_t kIdGfxSpriteDraw = 24907ull;
+constexpr std::uint64_t kIdSpriteDraw = 23207ull;
+constexpr std::uint64_t kIdUiWalk = 22700ull;
 constexpr std::uint64_t kIdGraphicsCtor = 22291ull;
 constexpr std::uint64_t kIdSdlWindow = 202273ull;
 constexpr std::uint64_t kIdSystemSettings = 202274ull;
@@ -543,10 +546,13 @@ int main(int argc, char** argv) {
         Ck2seInterface apiIn = MakeInterface();
         const bool loadedOk = load(&apiIn);
         Check(loadedOk, "Load succeeds with Logging, Trampoline v2 and AddressLibrary");
-        Check(g_installByIdCalls == 2 &&
-                  g_installedIds.size() == 2 && g_installedIds[0] == kIdEventPump &&
-                  g_installedIds[1] == kIdFrameReady,
-              "resizable_window=on installs the event pump and frame-ready hooks by CK2AL id");
+        Check(g_installByIdCalls == 5 &&
+                  g_installedIds.size() == 5 && g_installedIds[0] == kIdEventPump &&
+                  g_installedIds[1] == kIdFrameReady &&
+                  g_installedIds[2] == kIdGfxSpriteDraw &&
+                  g_installedIds[3] == kIdSpriteDraw && g_installedIds[4] == kIdUiWalk,
+              "resizable_window=on installs the pump, frame-ready, two sprite draw and ui walk "
+              "hooks by CK2AL id");
         Check(g_installByAddressCalls == 0, "the resize feature installs no by-address hooks");
         Check(g_lookupByIdCalls == 1 + kResizeEngineIdCount &&
                   g_lookupIds.size() == static_cast<std::size_t>(1 + kResizeEngineIdCount) &&
@@ -601,8 +607,9 @@ int main(int argc, char** argv) {
         ClearLogs();
         Ck2seInterface apiIn = MakeInterface();
         Check(load(&apiIn), "Load succeeds with the removed window_mouse_remap key present");
-        Check(g_installByIdCalls == 2 && g_installedIds.size() == 2 &&
-                  g_installedIds[0] == kIdEventPump && g_installedIds[1] == kIdFrameReady,
+        Check(g_installByIdCalls == 5 && g_installedIds.size() == 5 &&
+                  g_installedIds[0] == kIdEventPump && g_installedIds[1] == kIdFrameReady &&
+                  g_installedIds[4] == kIdUiWalk,
               "the removed window_mouse_remap key does not change the installed hooks");
         Check(HasLog("hooked: event pump") && HasLog("hooked: frame ready") &&
                   !HasLog("window_mouse_remap") && HasLog("window: armed"),
@@ -880,9 +887,11 @@ int main(int argc, char** argv) {
         ClearLogs();
         Ck2seInterface apiIn = MakeInterface();
         Check(load(&apiIn), "Load still succeeds when the Graphics constructor hook is refused");
-        Check(g_installByIdCalls == 3 && g_installedIds.size() == 3 &&
+        Check(g_installByIdCalls == 6 && g_installedIds.size() == 6 &&
                   g_installedIds[0] == kIdGraphicsCtor && g_installedIds[1] == kIdEventPump &&
-                  g_installedIds[2] == kIdFrameReady && g_uninstallCalls == 0,
+                  g_installedIds[2] == kIdFrameReady && g_installedIds[3] == kIdGfxSpriteDraw &&
+                  g_installedIds[4] == kIdSpriteDraw && g_installedIds[5] == kIdUiWalk &&
+                  g_uninstallCalls == 0,
               "a refused Graphics constructor hook leaves the resizable window hooks installed");
         Check(CountLevelLogs(kLogLevel_Error) == 1 && HasLog("graphics constructor") &&
                   HasLog("refused") && HasLog("inert"),
@@ -973,9 +982,10 @@ int main(int argc, char** argv) {
                   !HasLog("window_mouse_remap") && CountLevelLogs(kLogLevel_Warn) == 0 &&
                   CountLevelLogs(kLogLevel_Error) == 0,
               "a missing config uses defaults silently");
-        Check(g_installByIdCalls == 3 && g_installedIds.size() == 3 &&
+        Check(g_installByIdCalls == 6 && g_installedIds.size() == 6 &&
                   g_installedIds[0] == kIdGraphicsCtor && g_installedIds[1] == kIdEventPump &&
-                  g_installedIds[2] == kIdFrameReady &&
+                  g_installedIds[2] == kIdFrameReady && g_installedIds[3] == kIdGfxSpriteDraw &&
+                  g_installedIds[4] == kIdSpriteDraw && g_installedIds[5] == kIdUiWalk &&
                   g_lookupByIdCalls == 2 + kResizeEngineIdCount,
               "the default config enables the high-DPI and resizable window hooks");
         Check(g_lastLog == "load: enginefixes ready",
@@ -992,7 +1002,7 @@ int main(int argc, char** argv) {
                   CountLevelLogs(kLogLevel_Error) == 0,
               "a malformed config logs one warning naming the reason");
         Check(HasLog("high_dpi=on") && HasLog("resizable_window=on") &&
-                  !HasLog("window_mouse_remap") && g_installByIdCalls == 3,
+                  !HasLog("window_mouse_remap") && g_installByIdCalls == 6,
               "a malformed config falls back to all defaults");
         Check(g_lastLog == "load: enginefixes ready",
               "the readiness line is last after a malformed config");

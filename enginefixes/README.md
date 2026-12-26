@@ -60,10 +60,14 @@ module is game-free to build and test.
   sequence. Fullscreen and borderless are skipped, a failed reset restores the
   old state and falls back to the engine's device-lost recovery, and the
   `1024x720` minimum window size is requested once per plain-windowed window.
-  Missing data/function ids, refused hooks or missing trampolines log one
-  refusal line and leave the feature inert; `Load` still succeeds. Open
-  windows keep their old anchored positions until closed and reopened; the
-  render floor is on render size only. Behaviour and log lines are in
+  On a committed resize the plugin also reflows the open UI: it updates window
+  and control logical sizes, recomputes window orientation offsets, re-anchors
+  screen-level icons to the new layout, rescales registered render views and
+  refreshes the cached 2D ortho scale on both sprite draw paths (CK2AL ids
+  24907 and 23207) from the live `Graphics` render size. Missing
+  data/function ids, refused hooks or missing trampolines log one refusal line
+  and leave the feature inert; `Load` still succeeds. The render floor is on
+  render size only. Behaviour and log lines are in
   [docs/plugins/enginefixes.md](../docs/plugins/enginefixes.md).
 
 ## Config

@@ -100,6 +100,9 @@ constexpr std::uint64_t kIdReleaseVectorEntry = 22350ull;   // release one manag
 constexpr std::uint64_t kIdRecreateVectorEntry = 22352ull;  // re-create one managed vector entry
 constexpr std::uint64_t kIdApplyViewport = 22310ull;        // push viewport and render state
 constexpr std::uint64_t kIdProjectionMatrix = 7558ull;      // Graphics::Init projection matrix builder
+constexpr std::uint64_t kIdGfxSpriteDraw = 24907ull;        // textSpriteType sprite draw (ortho matrix at +0x2b8)
+constexpr std::uint64_t kIdSpriteDraw = 23207ull;           // spriteType sprite draw (ortho matrix at +0xec)
+constexpr std::uint64_t kIdUiWalk = 22700ull;              // GUI manager walk (visible list capture)
 
 constexpr std::size_t kGraphicsRenderer = 0x88;
 constexpr std::size_t kGraphicsRenderWidth = 0x1d8;
@@ -107,6 +110,16 @@ constexpr std::size_t kGraphicsRenderHeight = 0x1dc;
 constexpr std::size_t kGraphicsLogicalWidth = 0x1e0;
 constexpr std::size_t kGraphicsLogicalHeight = 0x1e4;
 constexpr std::size_t kGraphicsGuiScale = 0x1e8;
+// Render views registered on Graphics: head node at +0x188, count at +0x198.
+// A node is {view, prev, next at +0x10, flag}; a view is a 0x418-byte object
+// whose first six dwords are its viewport rect and whose camera aspect lives
+// at +0x1a0 (base camera only, marked by the view's +0x51 flag).
+constexpr std::size_t kGraphicsViewHead = 0x188;
+constexpr std::size_t kGraphicsViewCount = 0x198;
+constexpr std::size_t kGraphicsViewAspect = 0x1a0;
+constexpr std::size_t kGraphicsViewBaseCamera = 0x51;
+constexpr std::size_t kViewNodeNext = 0x10;
+constexpr std::size_t kMaxResizeViews = 32;
 constexpr std::size_t kGraphicsTransform = 0x1ec;  // 32 floats through +0x268
 constexpr std::size_t kGraphicsProjection = 0x270;  // 16 floats through +0x2ac
 constexpr std::size_t kGraphicsSettings = 0x5c8;
@@ -125,7 +138,40 @@ constexpr std::size_t kRendererPresentWidth = 0x30;
 constexpr std::size_t kRendererPresentHeight = 0x34;
 constexpr std::size_t kRendererWindowed = 0x58;
 constexpr std::size_t kRendererViewport = 0x70;  // 6 dwords through +0x84
+// A gfx sprite instance (created by CK2AL id 24905) keeps its Graphics at
+// +0x268 and caches the 4x4 2D ortho projection built at construction at
+// +0x2b8: the first row's x scale is 2/renderWidth and y scale is
+// 2/renderHeight. Text/font objects registered on Graphics caches the logical
+// size qword at +0x48 (the managed node holds it at node+0x10).
+constexpr std::size_t kGfxSpriteGraphics = 0x268;
+constexpr std::size_t kGfxSpriteOrthoX = 0x2b8;
+constexpr std::size_t kGfxSpriteOrthoY = 0x2cc;
+constexpr std::size_t kSpriteGraphics = 0x50;
+constexpr std::size_t kSpriteOrthoX = 0xec;
+constexpr std::size_t kSpriteOrthoY = 0x100;
+// The bitmap-font class (CK2AL id 23773 ctor then the type 0x14f wrapper
+// FUN_140630da0) ends with vtable RVA 0x10597a8.
 constexpr std::size_t kMaxResizeResources = 1u << 20;
+// GUI manager visible list and icon element layout fields.
+constexpr std::size_t kManagerVisibleBegin = 0xa8;
+constexpr std::size_t kManagerVisibleEnd = 0xb0;
+constexpr std::size_t kMaxUiElements = 1024;
+constexpr std::size_t kMaxUiAnchors = 256;
+constexpr std::uintptr_t kIconElementVtableRva = 0x10e00a0;
+constexpr std::size_t kElementBaseX = 0xe0;
+constexpr std::size_t kElementBaseY = 0xe4;
+constexpr std::size_t kElementPlaced = 0xfc;
+constexpr std::size_t kElementOrientation = 0x108;
+constexpr std::size_t kElementLogicalWidth = 0x10c;
+constexpr std::size_t kElementLogicalHeight = 0x110;
+constexpr std::size_t kElementPlaceSlot = 0x200;
+constexpr std::uintptr_t kWindowElementVtableRva = 0x10e7d80;
+constexpr std::uintptr_t kControlElementVtableRva = 0x10e6a90;
+constexpr std::size_t kWindowLogicalWidth = 0x890;
+constexpr std::size_t kWindowLogicalHeight = 0x894;
+constexpr std::size_t kControlLogicalWidth = 0x17c;
+constexpr std::size_t kControlLogicalHeight = 0x180;
+constexpr std::size_t kMaxLogicalWrites = 512;
 
 using PumpFn = unsigned long long (*)(void*, void*, void*);
 using FrameReadyFn = unsigned long long (*)(void*);
@@ -135,6 +181,10 @@ using EntryOpFn = void (*)(void*);
 using GraphicsOpFn = void (*)(void*);
 using ResetDeviceFn = bool (*)(void*, void*, void*, void*);
 using ProjectionMatrixFn = float* (*)(float*, float, float, float, float);
+using GfxSpriteDrawFn = void (*)(void*, void*, void*, void*, unsigned int);
+using SpriteDrawFn = void (*)(void*, void*, void*, void*, unsigned int, unsigned short, void*, int);
+using UiWalkFn = void (*)(void*, void*, void*, void*);
+
 
 std::uintptr_t g_sdlWindowSlot = 0;
 SdlGetWindowSizeFn g_getWindowSize = nullptr;
@@ -146,10 +196,30 @@ void* g_sampledWindow = nullptr;
 
 ck2se::HookHandle g_pumpHook{};
 ck2se::HookHandle g_frameHook{};
+ck2se::HookHandle g_gfxSpriteDrawHook{};
+ck2se::HookHandle g_spriteDrawHook{};
 PumpFn g_pumpOriginal = nullptr;
 FrameReadyFn g_frameOriginal = nullptr;
+GfxSpriteDrawFn g_gfxSpriteDrawOriginal = nullptr;
+SpriteDrawFn g_spriteDrawOriginal = nullptr;
+ck2se::HookHandle g_uiWalkHook{};
+UiWalkFn g_uiWalkOriginal = nullptr;
+void* g_uiManager = nullptr;
+
+void UiWalkDetour(void* mgr, void* a2, void* a3, void* a4) {
+    g_uiManager = mgr;
+    const UiWalkFn original = g_uiWalkOriginal;
+    if (original != nullptr) original(mgr, a2, a3, a4);
+}
 
 enginefixes::ResizeCoordinator g_resizeCoordinator;
+int g_anchorBaseWidth = 0;
+int g_anchorBaseHeight = 0;
+int g_reflowFrames = 0;
+int g_reflowOldWidth = 0;
+int g_reflowOldHeight = 0;
+int g_reflowNewWidth = 0;
+int g_reflowNewHeight = 0;
 bool g_inResize = false;
 bool g_loggedDeviceBusy = false;
 
@@ -809,6 +879,13 @@ bool WriteProjectionMatrix(void* graphics, int width, int height) {
     return true;
 }
 
+struct ViewSnapshot {
+    void* view = nullptr;
+    std::uint32_t words[6] = {};
+    float aspect = 1.0f;
+    bool baseCamera = false;
+};
+
 struct SavedLayout {
     int renderWidth = 0;
     int renderHeight = 0;
@@ -822,10 +899,100 @@ struct SavedLayout {
     std::uint32_t viewportObject[6] = {};
     bool haveRendererViewport = false;
     std::uint32_t rendererViewport[6] = {};
+    int viewCount = 0;
+    ViewSnapshot views[kMaxResizeViews] = {};
 };
+
+// Snapshots every render view registered on Graphics so a failed resize can
+// restore them. The engine never resizes these views itself (each screen
+// creates its view with the startup render size), so a failed capture leaves
+// the resize untouched.
+bool CaptureViews(void* graphics, SavedLayout* saved) {
+    saved->viewCount = 0;
+    if (graphics == nullptr || saved == nullptr) return false;
+    std::uint32_t count = 0;
+    void* node = nullptr;
+    __try {
+        const auto* bytes = static_cast<const unsigned char*>(graphics);
+        count = *reinterpret_cast<const std::uint32_t*>(bytes + kGraphicsViewCount);
+        node = *reinterpret_cast<void* const*>(bytes + kGraphicsViewHead);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+    if (count > kMaxResizeViews) return false;
+    for (std::uint32_t index = 0; index < count; ++index) {
+        if (node == nullptr) return false;
+        void* view = nullptr;
+        void* next = nullptr;
+        ViewSnapshot snapshot;
+        __try {
+            const auto* nodeBytes = static_cast<const unsigned char*>(node);
+            view = *reinterpret_cast<void* const*>(nodeBytes);
+            next = *reinterpret_cast<void* const*>(nodeBytes + kViewNodeNext);
+            if (view != nullptr) {
+                std::memcpy(snapshot.words, view, sizeof(snapshot.words));
+                const auto* viewBytes = static_cast<const unsigned char*>(view);
+                snapshot.aspect = *reinterpret_cast<const float*>(viewBytes + kGraphicsViewAspect);
+                snapshot.baseCamera = viewBytes[kGraphicsViewBaseCamera] != 0;
+            }
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+            return false;
+        }
+        snapshot.view = view;
+        saved->views[index] = snapshot;
+        node = next;
+    }
+    saved->viewCount = static_cast<int>(count);
+    return true;
+}
+
+void RestoreViews(const SavedLayout& saved) {
+    for (int index = 0; index < saved.viewCount; ++index) {
+        const ViewSnapshot& snapshot = saved.views[index];
+        if (snapshot.view == nullptr) continue;
+        WriteBytes(snapshot.view, 0, snapshot.words, sizeof(snapshot.words));
+        if (snapshot.baseCamera) {
+            WriteBytes(snapshot.view, kGraphicsViewAspect, &snapshot.aspect,
+                       sizeof(snapshot.aspect));
+        }
+    }
+}
+
+// Reflows every registered view to the new render size: its viewport rect is
+// mapped from the old render size and its camera aspect follows the new render
+// aspect (the per-frame camera update rebuilds the projection from it).
+bool ReflowViews(const SavedLayout& saved, int oldWidth, int oldHeight, int newWidth,
+                 int newHeight) {
+    const float aspect = enginefixes::ComputeViewAspect(newWidth, newHeight);
+    if (!(aspect > 0.0f)) return false;
+    for (int index = 0; index < saved.viewCount; ++index) {
+        const ViewSnapshot& snapshot = saved.views[index];
+        if (snapshot.view == nullptr) continue;
+        enginefixes::ViewRect rect;
+        rect.height = static_cast<int>(snapshot.words[0]);
+        rect.width = static_cast<int>(snapshot.words[1]);
+        rect.x = static_cast<int>(snapshot.words[4]);
+        rect.y = static_cast<int>(snapshot.words[5]);
+        const enginefixes::ViewRect scaled =
+            enginefixes::ScaleViewRect(rect, oldWidth, oldHeight, newWidth, newHeight);
+        std::uint32_t words[6] = {};
+        std::memcpy(words, snapshot.words, sizeof(words));
+        words[0] = static_cast<std::uint32_t>(scaled.height);
+        words[1] = static_cast<std::uint32_t>(scaled.width);
+        words[4] = static_cast<std::uint32_t>(scaled.x);
+        words[5] = static_cast<std::uint32_t>(scaled.y);
+        if (!WriteBytes(snapshot.view, 0, words, sizeof(words))) return false;
+        if (snapshot.baseCamera &&
+            !WriteBytes(snapshot.view, kGraphicsViewAspect, &aspect, sizeof(aspect))) {
+            return false;
+        }
+    }
+    return true;
+}
 
 void RestoreGraphicsLayout(void* graphics, const GraphicsResizeState& state,
                            const SavedLayout& saved) {
+    RestoreViews(saved);
     WriteGraphicsInt(graphics, kGraphicsRenderWidth, saved.renderWidth);
     WriteGraphicsInt(graphics, kGraphicsRenderHeight, saved.renderHeight);
     WriteGraphicsInt(graphics, kGraphicsLogicalWidth, saved.logicalWidth);
@@ -843,6 +1010,9 @@ void RestoreGraphicsLayout(void* graphics, const GraphicsResizeState& state,
     WriteProjectionMatrix(graphics, saved.renderWidth, saved.renderHeight);
     WritePresentSize(state.renderer, saved.presentWidth, saved.presentHeight);
 }
+
+bool ReflowCachedLogical(int oldWidth, int oldHeight, int newWidth, int newHeight);
+bool ReflowIconElements(int oldWidth, int oldHeight, int newWidth, int newHeight);
 
 // Applies the new render size with the engine's reset sequence: publish the
 // render/logical/transform/viewport fields and present size, release managed
@@ -874,6 +1044,15 @@ bool ApplyResize(void* graphics, const GraphicsResizeState& state,
     saved.haveRendererViewport =
         ReadBytes(state.renderer, kRendererViewport, saved.rendererViewport,
                   sizeof(saved.rendererViewport));
+    if (!CaptureViews(graphics, &saved)) {
+        failure->step = "capture views";
+        failure->deviceReady = true;
+        return false;
+    }
+    if (g_anchorBaseWidth <= 0 || g_anchorBaseHeight <= 0) {
+        g_anchorBaseWidth = saved.logicalWidth;
+        g_anchorBaseHeight = saved.logicalHeight;
+    }
 
     const bool wroteSizes =
         WriteGraphicsInt(graphics, kGraphicsRenderWidth, layout.renderWidth) &&
@@ -897,12 +1076,16 @@ bool ApplyResize(void* graphics, const GraphicsResizeState& state,
     const bool wroteProjection = WriteProjectionMatrix(graphics, layout.renderWidth, layout.renderHeight);
     const bool wrotePresent =
         WritePresentSize(state.renderer, layout.renderWidth, layout.renderHeight);
-    if (!wroteSizes || !wroteTransform || !wroteViewport || !wroteProjection || !wrotePresent) {
-        failure->step = !wroteSizes       ? "write render sizes"
-                        : !wroteTransform ? "write transforms"
-                        : !wroteViewport  ? "write viewport"
-                        : !wroteProjection ? "write projection"
-                                           : "write present parameters";
+    const bool reflowedViews = ReflowViews(saved, state.renderWidth, state.renderHeight,
+                                           layout.renderWidth, layout.renderHeight);
+    if (!wroteSizes || !wroteTransform || !wroteViewport || !wroteProjection || !wrotePresent ||
+        !reflowedViews) {
+        failure->step = !wroteSizes          ? "write render sizes"
+                        : !wroteTransform    ? "write transforms"
+                        : !wroteViewport     ? "write viewport"
+                        : !wroteProjection   ? "write projection"
+                        : !wrotePresent      ? "write present parameters"
+                                             : "update views";
         failure->deviceReady = true;
         RestoreGraphicsLayout(graphics, state, saved);
         return false;
@@ -956,6 +1139,14 @@ bool ApplyResize(void* graphics, const GraphicsResizeState& state,
         failure->step = !recreated        ? "recreate resources"
                         : !appliedViewport ? "apply viewport"
                                            : "write device flags";
+        failure->deviceReady = true;
+        return false;
+    }
+    if (!ReflowCachedLogical(state.renderWidth, state.renderHeight, layout.renderWidth,
+                             layout.renderHeight) ||
+        !ReflowIconElements(state.renderWidth, state.renderHeight, layout.renderWidth,
+                            layout.renderHeight)) {
+        failure->step = "reflow ui";
         failure->deviceReady = true;
         return false;
     }
@@ -1025,9 +1216,371 @@ void SampleClientSize() {
                                 enginefixes::kMinRenderHeight);
 }
 
+// Re-reads the live SDL window and client size at the frame-ready seam so a
+// pending target sampled from a different window or size is never applied. The
+// in-process launcher owns a 1000x600 SDL window before the game app exists;
+// its samples must not be applied to the game's Graphics after the real window
+// replaces it. Returns true only when the pending sample still belongs to the
+// current window and its current client size.
+bool ValidatePendingSample() {
+    if (g_getWindowSize == nullptr && !g_sdlResolveFailed) ResolveSdlGetWindowSize();
+    if (g_getWindowSize == nullptr) return false;
+    void* window = ReadSlotPointer(g_sdlWindowSlot);
+    if (window == nullptr) return false;
+
+    const bool sameWindow = window == g_sampledWindow;
+    int width = 0;
+    int height = 0;
+    __try {
+        g_getWindowSize(window, &width, &height);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+    if (!sameWindow) g_sampledWindow = window;
+    return g_resizeCoordinator.Revalidate(sameWindow, width, height,
+                                          enginefixes::kMinRenderWidth,
+                                          enginefixes::kMinRenderHeight);
+}
+
+struct LogicalWrite {
+    unsigned char* address = nullptr;
+    int oldValue = 0;
+};
+
+int g_reflowedWindows = 0;
+int g_reflowedControls = 0;
+
+// Updates the cached logical screen size on visible windows (+0x890/+0x894)
+// and controls (+0x17c/+0x180) to the new logical size. Snapshot/restore keeps
+// a failed resize from leaving half-updated sizes behind.
+bool ReflowCachedLogical(int oldWidth, int oldHeight, int newWidth, int newHeight) {
+    if (oldWidth <= 0 || oldHeight <= 0 || newWidth <= 0 || newHeight <= 0) return false;
+    void* manager = g_uiManager;
+    if (manager == nullptr) return true;
+    void* begin = nullptr;
+    void* end = nullptr;
+    __try {
+        const auto* m = static_cast<const unsigned char*>(manager);
+        begin = *reinterpret_cast<void* const*>(m + kManagerVisibleBegin);
+        end = *reinterpret_cast<void* const*>(m + kManagerVisibleEnd);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+    if (begin == nullptr || end == nullptr) return true;
+    const std::uintptr_t b = reinterpret_cast<std::uintptr_t>(begin);
+    const std::uintptr_t e = reinterpret_cast<std::uintptr_t>(end);
+    if (e < b || ((e - b) % 8) != 0) return false;
+    const std::size_t count = static_cast<std::size_t>((e - b) / 8);
+    if (count > kMaxUiElements) return false;
+    LogicalWrite writes[kMaxLogicalWrites];
+    std::size_t writeCount = 0;
+    int windows = 0;
+    int controls = 0;
+    struct WindowAnchor {
+        unsigned char* window = nullptr;
+        std::uint32_t basePacked = 0;
+        int orientation = 0;
+    };
+    WindowAnchor windowAnchors[kMaxUiElements];
+    std::size_t windowAnchorCount = 0;
+    const std::uintptr_t gameBase = reinterpret_cast<std::uintptr_t>(GetModuleHandleA(nullptr));
+    for (std::size_t index = 0; index < count; ++index) {
+        void* element = nullptr;
+        __try {
+            element = *reinterpret_cast<void* const*>(
+                static_cast<unsigned char*>(begin) + index * 8);
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+            continue;
+        }
+        if (reinterpret_cast<std::uintptr_t>(element) < 0x10000) continue;
+        auto* bytes = static_cast<unsigned char*>(element);
+        std::uintptr_t vtable = 0;
+        __try {
+            vtable = *reinterpret_cast<const std::uintptr_t*>(bytes);
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+            continue;
+        }
+        std::size_t widthOffset = 0;
+        std::size_t heightOffset = 0;
+        if (vtable == gameBase + kWindowElementVtableRva) {
+            widthOffset = kWindowLogicalWidth;
+            heightOffset = kWindowLogicalHeight;
+        } else if (vtable == gameBase + kControlElementVtableRva) {
+            widthOffset = kControlLogicalWidth;
+            heightOffset = kControlLogicalHeight;
+        } else {
+            continue;
+        }
+        int width = 0;
+        int height = 0;
+        __try {
+            width = *reinterpret_cast<const int*>(bytes + widthOffset);
+            height = *reinterpret_cast<const int*>(bytes + heightOffset);
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+            continue;
+        }
+        if (widthOffset == kWindowLogicalWidth && windowAnchorCount < kMaxUiElements) {
+            unsigned char* wb = bytes - 0x28;
+            std::uint32_t placed = 0;
+            int orientation = 0;
+            __try {
+                placed = *reinterpret_cast<const std::uint32_t*>(wb + 0x44c);
+                orientation = *reinterpret_cast<const int*>(wb + 0x878);
+            } __except (EXCEPTION_EXECUTE_HANDLER) {
+                placed = 0;
+                orientation = 0;
+            }
+            int bx = static_cast<short>(placed & 0xffff);
+            int by = static_cast<short>((placed >> 16) & 0xffff);
+            const int cw = *reinterpret_cast<const int*>(bytes + kWindowLogicalWidth);
+            const int ch = *reinterpret_cast<const int*>(bytes + kWindowLogicalHeight);
+            switch (orientation) {
+                case 1: bx -= cw; break;
+                case 2: by -= ch; break;
+                case 3: bx -= cw; by -= ch; break;
+                case 4: bx -= cw / 2; by -= ch / 2; break;
+                case 5: bx -= cw / 2; break;
+                case 6: bx -= cw / 2; by -= ch; break;
+                default: break;
+            }
+            windowAnchors[windowAnchorCount].window = wb;
+            windowAnchors[windowAnchorCount].orientation = orientation;
+            windowAnchors[windowAnchorCount].basePacked =
+                static_cast<std::uint32_t>(static_cast<std::uint16_t>(static_cast<short>(bx))) |
+                (static_cast<std::uint32_t>(static_cast<std::uint16_t>(static_cast<short>(by))) << 16);
+            ++windowAnchorCount;
+        }
+        if (width == newWidth && height == newHeight) continue;
+        const int anchorW = g_anchorBaseWidth > 0 ? g_anchorBaseWidth : oldWidth;
+        const int anchorH = g_anchorBaseHeight > 0 ? g_anchorBaseHeight : oldHeight;
+        const bool fromOld = width == oldWidth && height == oldHeight;
+        const bool fromBase = width == anchorW && height == anchorH;
+        if (!fromOld && !fromBase) continue;
+        if (writeCount + 2 > kMaxLogicalWrites) {
+            for (std::size_t i = 0; i < writeCount; ++i) {
+                WriteBytes(writes[i].address, 0, &writes[i].oldValue, sizeof(int));
+            }
+            return false;
+        }
+        writes[writeCount].address = bytes + widthOffset;
+        writes[writeCount].oldValue = width;
+        ++writeCount;
+        writes[writeCount].address = bytes + heightOffset;
+        writes[writeCount].oldValue = height;
+        ++writeCount;
+        if (widthOffset == kWindowLogicalWidth) {
+            ++windows;
+        } else {
+            ++controls;
+        }
+    }
+    bool ok = true;
+    for (std::size_t i = 0; i < writeCount; ++i) {
+        const int value = (i % 2 == 0) ? newWidth : newHeight;
+        if (!WriteBytes(writes[i].address, 0, &value, sizeof(int))) {
+            ok = false;
+            break;
+        }
+    }
+    if (!ok) {
+        for (std::size_t i = 0; i < writeCount; ++i) {
+            WriteBytes(writes[i].address, 0, &writes[i].oldValue, sizeof(int));
+        }
+        return false;
+    }
+    for (std::size_t i = 0; i < windowAnchorCount; ++i) {
+        unsigned char* wb = windowAnchors[i].window;
+        const std::uint32_t basePacked = windowAnchors[i].basePacked;
+        int px = static_cast<short>(basePacked & 0xffff);
+        int py = static_cast<short>((basePacked >> 16) & 0xffff);
+        switch (windowAnchors[i].orientation) {
+            case 1: px += newWidth; break;
+            case 2: py += newHeight; break;
+            case 3: px += newWidth; py += newHeight; break;
+            case 4: px += newWidth / 2; py += newHeight / 2; break;
+            case 5: px += newWidth / 2; break;
+            case 6: px += newWidth / 2; py += newHeight; break;
+            default: break;
+        }
+        const std::uint32_t placed =
+            static_cast<std::uint32_t>(static_cast<std::uint16_t>(static_cast<short>(px))) |
+            (static_cast<std::uint32_t>(static_cast<std::uint16_t>(static_cast<short>(py))) << 16);
+        WriteBytes(wb, 0x44c, &placed, sizeof(placed));
+    }
+    g_reflowedWindows = windows;
+    g_reflowedControls = controls;
+    return true;
+}
+
+struct AnchorSnapshot {
+    unsigned char* element = nullptr;
+    std::uint32_t placed = 0;
+    int logicalWidth = 0;
+    int logicalHeight = 0;
+};
+
+int g_reflowedIcons = 0;
+
+void RestoreAnchors(const AnchorSnapshot* snapshots, std::size_t count) {
+    for (std::size_t i = 0; i < count; ++i) {
+        if (snapshots[i].element == nullptr) continue;
+        WriteBytes(snapshots[i].element, kElementLogicalWidth, &snapshots[i].logicalWidth,
+                   sizeof(int));
+        WriteBytes(snapshots[i].element, kElementLogicalHeight, &snapshots[i].logicalHeight,
+                   sizeof(int));
+        WriteBytes(snapshots[i].element, kElementPlaced, &snapshots[i].placed,
+                   sizeof(std::uint32_t));
+    }
+}
+
+// Re-anchors visible icon elements for the new logical screen size: writes
+// the new cached logical size and the placed short pair computed from the
+// element's base point and orientation, then asks the element to re-place its
+// sprite. Snapshots the writable fields first so a failure restores them.
+bool ReflowIconElements(int oldWidth, int oldHeight, int newWidth, int newHeight) {
+    if (oldWidth <= 0 || oldHeight <= 0 || newWidth <= 0 || newHeight <= 0) return false;
+    void* manager = g_uiManager;
+    if (manager == nullptr) return true;
+    void* begin = nullptr;
+    void* end = nullptr;
+    __try {
+        const auto* m = static_cast<const unsigned char*>(manager);
+        begin = *reinterpret_cast<void* const*>(m + kManagerVisibleBegin);
+        end = *reinterpret_cast<void* const*>(m + kManagerVisibleEnd);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+    if (begin == nullptr || end == nullptr) return true;
+    const std::uintptr_t b = reinterpret_cast<std::uintptr_t>(begin);
+    const std::uintptr_t e = reinterpret_cast<std::uintptr_t>(end);
+    if (e < b || ((e - b) % 8) != 0) return false;
+    const std::size_t count = static_cast<std::size_t>((e - b) / 8);
+    if (count > kMaxUiElements) return false;
+    AnchorSnapshot snapshots[kMaxUiAnchors];
+    std::size_t snapshotCount = 0;
+    const std::uintptr_t gameBase = reinterpret_cast<std::uintptr_t>(GetModuleHandleA(nullptr));
+    const std::uintptr_t iconVtable = gameBase + kIconElementVtableRva;
+    for (std::size_t index = 0; index < count; ++index) {
+        void* element = nullptr;
+        __try {
+            element = *reinterpret_cast<void* const*>(
+                static_cast<unsigned char*>(begin) + index * 8);
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+            continue;
+        }
+        if (reinterpret_cast<std::uintptr_t>(element) < 0x10000) continue;
+        auto* bytes = static_cast<unsigned char*>(element);
+        std::uintptr_t vtable = 0;
+        float baseX = 0.0f;
+        float baseY = 0.0f;
+        int orientation = 0;
+        int logicalWidth = 0;
+        int logicalHeight = 0;
+        __try {
+            vtable = *reinterpret_cast<const std::uintptr_t*>(bytes);
+            if (vtable != iconVtable) continue;
+            baseX = *reinterpret_cast<const float*>(bytes + kElementBaseX);
+            baseY = *reinterpret_cast<const float*>(bytes + kElementBaseY);
+            orientation = *reinterpret_cast<const int*>(bytes + kElementOrientation);
+            logicalWidth = *reinterpret_cast<const int*>(bytes + kElementLogicalWidth);
+            logicalHeight = *reinterpret_cast<const int*>(bytes + kElementLogicalHeight);
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+            continue;
+        }
+        (void)logicalWidth;
+        (void)logicalHeight;
+        std::uintptr_t wrapper = 0;
+        std::uintptr_t parent = 0;
+        std::uintptr_t grandParent = 0;
+        __try {
+            wrapper = *reinterpret_cast<const std::uintptr_t*>(bytes + 0xc0);
+            if (wrapper > 0x10000) {
+                parent = *reinterpret_cast<const std::uintptr_t*>(
+                    reinterpret_cast<const unsigned char*>(wrapper) + 0x108);
+                if (parent > 0x10000) {
+                    grandParent = *reinterpret_cast<const std::uintptr_t*>(
+                        reinterpret_cast<const unsigned char*>(parent) + 0x108);
+                }
+            }
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+            continue;
+        }
+        (void)grandParent;
+        int hierarchyDepth = 0;
+        __try {
+            std::uintptr_t cursor = parent;
+            while (cursor > 0x10000 && hierarchyDepth < 12) {
+                cursor = *reinterpret_cast<const std::uintptr_t*>(
+                    reinterpret_cast<const unsigned char*>(cursor) + 0x108);
+                ++hierarchyDepth;
+            }
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+            continue;
+        }
+        // Screen-level icon sprites sit four levels below the GUI root; window
+        // child icons are shallower and follow their window's own transform.
+        const bool topLevel = hierarchyDepth >= 4;
+        if (!topLevel) continue;
+        if (snapshotCount >= kMaxUiAnchors) {
+            RestoreAnchors(snapshots, snapshotCount);
+            return false;
+        }
+        enginefixes::AnchorPoint point =
+            enginefixes::PlaceAnchor(baseX, baseY, orientation, newWidth, newHeight);
+        const int anchorBaseWidth = g_anchorBaseWidth > 0 ? g_anchorBaseWidth : oldWidth;
+        const int anchorBaseHeight = g_anchorBaseHeight > 0 ? g_anchorBaseHeight : oldHeight;
+        const int deltaWidth = newWidth - anchorBaseWidth;
+        const int deltaHeight = newHeight - anchorBaseHeight;
+        point.x = static_cast<short>(point.x - deltaWidth);
+        point.y = static_cast<short>(point.y - deltaHeight);
+        const std::uint32_t packed = enginefixes::PackAnchorPoint(point);
+        std::uint32_t oldPlaced = 0;
+        __try {
+            oldPlaced = *reinterpret_cast<const std::uint32_t*>(bytes + kElementPlaced);
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+            continue;
+        }
+        snapshots[snapshotCount].element = bytes;
+        snapshots[snapshotCount].placed = oldPlaced;
+        snapshots[snapshotCount].logicalWidth = logicalWidth;
+        snapshots[snapshotCount].logicalHeight = logicalHeight;
+        ++snapshotCount;
+        if (!WriteBytes(bytes, kElementLogicalWidth, &newWidth, sizeof(int)) ||
+            !WriteBytes(bytes, kElementLogicalHeight, &newHeight, sizeof(int))) {
+            RestoreAnchors(snapshots, snapshotCount);
+            return false;
+        }
+        using PlaceSlotFn = void (*)(void*, std::uint32_t);
+        PlaceSlotFn place = nullptr;
+        __try {
+            place = reinterpret_cast<PlaceSlotFn>(
+                *reinterpret_cast<void* const*>(reinterpret_cast<unsigned char*>(vtable) +
+                                               kElementPlaceSlot));
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+            place = nullptr;
+        }
+        bool placed = false;
+        if (place != nullptr) {
+            __try {
+                place(element, packed);
+                placed = true;
+            } __except (EXCEPTION_EXECUTE_HANDLER) {
+                placed = false;
+            }
+        }
+        if (!placed && !WriteBytes(bytes, kElementPlaced, &packed, sizeof(packed))) {
+            RestoreAnchors(snapshots, snapshotCount);
+            return false;
+        }
+    }
+    g_reflowedIcons = static_cast<int>(snapshotCount);
+    return true;
+}
+
 void MaybeApplyPendingResize(void* graphics) {
-    if (!g_resizeCoordinator.Ready(enginefixes::kResizeStableSamples)) return;
     if (graphics == nullptr) return;
+    if (!ValidatePendingSample()) return;
+    if (!g_resizeCoordinator.Ready(enginefixes::kResizeStableSamples)) return;
 
     GraphicsResizeState state;
     if (!ReadGraphicsResizeState(graphics, &state)) return;
@@ -1075,6 +1628,11 @@ void MaybeApplyPendingResize(void* graphics) {
 
     ResizeFailure failure;
     if (ApplyResize(graphics, state, layout, &failure)) {
+        g_reflowFrames = 120;
+        g_reflowOldWidth = state.renderWidth;
+        g_reflowOldHeight = state.renderHeight;
+        g_reflowNewWidth = layout.renderWidth;
+        g_reflowNewHeight = layout.renderHeight;
         g_resizeCoordinator.MarkApplied(targetWidth, targetHeight);
         enginefixes::Log(kLogLevel_Info,
                          "window: resized to %dx%d (logical %dx%d, scale %.3f, client %dx%d)",
@@ -1106,6 +1664,63 @@ void MaybeApplyPendingResize(void* graphics) {
     }
 }
 
+// A gfx sprite object caches its 2D ortho matrix at construction (row x scale
+// 2/renderWidth at +0x2b8, y scale 2/renderHeight at +0x2cc) from the render
+// size of the Graphics it belongs to (Graphics* at +0x268). A render resize
+// changes that size without rebuilding existing sprites, so refreshing the two
+// scales from the sprite's live Graphics before it draws keeps the 2D layer on
+// the current render grid.
+void RefreshGfxSpriteProjection(void* sprite) {
+    if (sprite == nullptr) return;
+    __try {
+        const auto* bytes = static_cast<const unsigned char*>(sprite);
+        void* graphics = *reinterpret_cast<void* const*>(bytes + kGfxSpriteGraphics);
+        if (graphics == nullptr) return;
+        const auto* graphicsBytes = static_cast<const unsigned char*>(graphics);
+        const int width = *reinterpret_cast<const int*>(graphicsBytes + kGraphicsRenderWidth);
+        const int height = *reinterpret_cast<const int*>(graphicsBytes + kGraphicsRenderHeight);
+        if (width <= 0 || height <= 0) return;
+        auto* writable = static_cast<unsigned char*>(sprite);
+        *reinterpret_cast<float*>(writable + kGfxSpriteOrthoX) =
+            2.0f / static_cast<float>(width);
+        *reinterpret_cast<float*>(writable + kGfxSpriteOrthoY) =
+            2.0f / static_cast<float>(height);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    }
+}
+
+void RefreshPlainSpriteProjection(void* sprite) {
+    if (sprite == nullptr) return;
+    __try {
+        const auto* bytes = static_cast<const unsigned char*>(sprite);
+        void* graphics = *reinterpret_cast<void* const*>(bytes + kSpriteGraphics);
+        if (graphics == nullptr) return;
+        const auto* graphicsBytes = static_cast<const unsigned char*>(graphics);
+        const int width = *reinterpret_cast<const int*>(graphicsBytes + kGraphicsRenderWidth);
+        const int height = *reinterpret_cast<const int*>(graphicsBytes + kGraphicsRenderHeight);
+        if (width <= 0 || height <= 0) return;
+        auto* writable = static_cast<unsigned char*>(sprite);
+        *reinterpret_cast<float*>(writable + kSpriteOrthoX) =
+            2.0f / static_cast<float>(width);
+        *reinterpret_cast<float*>(writable + kSpriteOrthoY) =
+            2.0f / static_cast<float>(height);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    }
+}
+
+void SpriteDrawDetour(void* sprite, void* a2, void* a3, void* a4, unsigned int a5,
+                      unsigned short a6, void* a7, int a8) {
+    RefreshPlainSpriteProjection(sprite);
+    const SpriteDrawFn original = g_spriteDrawOriginal;
+    if (original != nullptr) original(sprite, a2, a3, a4, a5, a6, a7, a8);
+}
+
+void GfxSpriteDrawDetour(void* sprite, void* a2, void* a3, void* a4, unsigned int a5) {
+    RefreshGfxSpriteProjection(sprite);
+    const GfxSpriteDrawFn original = g_gfxSpriteDrawOriginal;
+    if (original != nullptr) original(sprite, a2, a3, a4, a5);
+}
+
 unsigned long long PumpDetour(void* view, void* mouseState, void* other) {
     const PumpFn original = g_pumpOriginal;
     const unsigned long long result =
@@ -1120,6 +1735,15 @@ unsigned long long FrameReadyDetour(void* graphics) {
     if (!g_inResize) {
         g_inResize = true;
         MaybeApplyPendingResize(graphics);
+        if (g_reflowFrames > 0) {
+            --g_reflowFrames;
+            if (g_reflowOldWidth > 0 && g_reflowNewWidth > 0) {
+                ReflowCachedLogical(g_reflowOldWidth, g_reflowOldHeight, g_reflowNewWidth,
+                                    g_reflowNewHeight);
+                ReflowIconElements(g_reflowOldWidth, g_reflowOldHeight, g_reflowNewWidth,
+                                   g_reflowNewHeight);
+            }
+        }
         g_inResize = false;
     }
     return original(graphics);
@@ -1135,9 +1759,23 @@ void ResetWindowState() {
     g_sampledWindow = nullptr;
     g_pumpHook = ck2se::HookHandle{};
     g_frameHook = ck2se::HookHandle{};
+    g_uiWalkHook = ck2se::HookHandle{};
+    g_uiWalkOriginal = nullptr;
+    g_uiManager = nullptr;
+    g_gfxSpriteDrawHook = ck2se::HookHandle{};
+    g_spriteDrawHook = ck2se::HookHandle{};
     g_pumpOriginal = nullptr;
     g_frameOriginal = nullptr;
+    g_gfxSpriteDrawOriginal = nullptr;
+    g_spriteDrawOriginal = nullptr;
     g_resizeCoordinator.Reset();
+    g_anchorBaseWidth = 0;
+    g_anchorBaseHeight = 0;
+    g_reflowFrames = 0;
+    g_reflowOldWidth = 0;
+    g_reflowOldHeight = 0;
+    g_reflowNewWidth = 0;
+    g_reflowNewHeight = 0;
     g_inResize = false;
     g_loggedDeviceBusy = false;
     g_resizeEngine = ResizeEngine{};
@@ -1241,12 +1879,148 @@ void InstallResizableWindow(const Ck2seTrampolineInterface* trampoline,
         return;
     }
 
+    if (!trampoline->InstallByID(handle, kIdGfxSpriteDraw,
+                                 reinterpret_cast<void*>(&GfxSpriteDrawDetour),
+                                 &g_gfxSpriteDrawHook)) {
+        if (trampoline->Uninstall != nullptr) {
+            trampoline->Uninstall(handle, &g_frameHook);
+            trampoline->Uninstall(handle, &g_pumpHook);
+        }
+        g_frameHook = ck2se::HookHandle{};
+        g_pumpHook = ck2se::HookHandle{};
+        g_frameOriginal = nullptr;
+        g_pumpOriginal = nullptr;
+        enginefixes::Log(kLogLevel_Error,
+                         "window: gfx sprite draw hook (id %llu) was refused - resizable "
+                         "window stays inert",
+                         static_cast<unsigned long long>(kIdGfxSpriteDraw));
+        ResetWindowState();
+        return;
+    }
+    g_gfxSpriteDrawOriginal = ck2se::hook_original<GfxSpriteDrawFn>(g_gfxSpriteDrawHook);
+    if (g_gfxSpriteDrawOriginal == nullptr) {
+        if (trampoline->Uninstall != nullptr) {
+            trampoline->Uninstall(handle, &g_frameHook);
+            trampoline->Uninstall(handle, &g_pumpHook);
+            trampoline->Uninstall(handle, &g_gfxSpriteDrawHook);
+        }
+        g_frameHook = ck2se::HookHandle{};
+        g_pumpHook = ck2se::HookHandle{};
+        g_gfxSpriteDrawHook = ck2se::HookHandle{};
+        g_frameOriginal = nullptr;
+        g_pumpOriginal = nullptr;
+        enginefixes::Log(kLogLevel_Error,
+                         "window: gfx sprite draw hook (id %llu) has no trampoline - resizable "
+                         "window stays inert",
+                         static_cast<unsigned long long>(kIdGfxSpriteDraw));
+        ResetWindowState();
+        return;
+    }
+
+    if (!trampoline->InstallByID(handle, kIdSpriteDraw,
+                                 reinterpret_cast<void*>(&SpriteDrawDetour), &g_spriteDrawHook)) {
+        if (trampoline->Uninstall != nullptr) {
+            trampoline->Uninstall(handle, &g_frameHook);
+            trampoline->Uninstall(handle, &g_pumpHook);
+            trampoline->Uninstall(handle, &g_gfxSpriteDrawHook);
+        }
+        g_frameHook = ck2se::HookHandle{};
+        g_pumpHook = ck2se::HookHandle{};
+        g_gfxSpriteDrawHook = ck2se::HookHandle{};
+        g_frameOriginal = nullptr;
+        g_pumpOriginal = nullptr;
+        g_gfxSpriteDrawOriginal = nullptr;
+        enginefixes::Log(kLogLevel_Error,
+                         "window: sprite draw hook (id %llu) was refused - resizable "
+                         "window stays inert",
+                         static_cast<unsigned long long>(kIdSpriteDraw));
+        ResetWindowState();
+        return;
+    }
+    g_spriteDrawOriginal = ck2se::hook_original<SpriteDrawFn>(g_spriteDrawHook);
+    if (g_spriteDrawOriginal == nullptr) {
+        if (trampoline->Uninstall != nullptr) {
+            trampoline->Uninstall(handle, &g_frameHook);
+            trampoline->Uninstall(handle, &g_pumpHook);
+            trampoline->Uninstall(handle, &g_gfxSpriteDrawHook);
+            trampoline->Uninstall(handle, &g_spriteDrawHook);
+        }
+        g_frameHook = ck2se::HookHandle{};
+        g_pumpHook = ck2se::HookHandle{};
+        g_gfxSpriteDrawHook = ck2se::HookHandle{};
+        g_spriteDrawHook = ck2se::HookHandle{};
+        g_frameOriginal = nullptr;
+        g_pumpOriginal = nullptr;
+        g_gfxSpriteDrawOriginal = nullptr;
+        enginefixes::Log(kLogLevel_Error,
+                         "window: sprite draw hook (id %llu) has no trampoline - resizable "
+                         "window stays inert",
+                         static_cast<unsigned long long>(kIdSpriteDraw));
+        ResetWindowState();
+        return;
+    }
+
+    if (!trampoline->InstallByID(handle, kIdUiWalk,
+                                 reinterpret_cast<void*>(&UiWalkDetour), &g_uiWalkHook)) {
+        if (trampoline->Uninstall != nullptr) {
+            trampoline->Uninstall(handle, &g_frameHook);
+            trampoline->Uninstall(handle, &g_pumpHook);
+            trampoline->Uninstall(handle, &g_gfxSpriteDrawHook);
+            trampoline->Uninstall(handle, &g_spriteDrawHook);
+        }
+        g_frameHook = ck2se::HookHandle{};
+        g_pumpHook = ck2se::HookHandle{};
+        g_gfxSpriteDrawHook = ck2se::HookHandle{};
+        g_spriteDrawHook = ck2se::HookHandle{};
+        g_frameOriginal = nullptr;
+        g_pumpOriginal = nullptr;
+        g_gfxSpriteDrawOriginal = nullptr;
+        g_spriteDrawOriginal = nullptr;
+        enginefixes::Log(kLogLevel_Error,
+                         "window: ui walk hook (id %llu) was refused - resizable window stays "
+                         "inert",
+                         static_cast<unsigned long long>(kIdUiWalk));
+        ResetWindowState();
+        return;
+    }
+    g_uiWalkOriginal = ck2se::hook_original<UiWalkFn>(g_uiWalkHook);
+    if (g_uiWalkOriginal == nullptr) {
+        if (trampoline->Uninstall != nullptr) {
+            trampoline->Uninstall(handle, &g_frameHook);
+            trampoline->Uninstall(handle, &g_pumpHook);
+            trampoline->Uninstall(handle, &g_gfxSpriteDrawHook);
+            trampoline->Uninstall(handle, &g_spriteDrawHook);
+            trampoline->Uninstall(handle, &g_uiWalkHook);
+        }
+        g_frameHook = ck2se::HookHandle{};
+        g_pumpHook = ck2se::HookHandle{};
+        g_gfxSpriteDrawHook = ck2se::HookHandle{};
+        g_spriteDrawHook = ck2se::HookHandle{};
+        g_uiWalkHook = ck2se::HookHandle{};
+        g_frameOriginal = nullptr;
+        g_pumpOriginal = nullptr;
+        g_gfxSpriteDrawOriginal = nullptr;
+        g_spriteDrawOriginal = nullptr;
+        enginefixes::Log(kLogLevel_Error,
+                         "window: ui walk hook (id %llu) has no trampoline - resizable window "
+                         "stays inert",
+                         static_cast<unsigned long long>(kIdUiWalk));
+        ResetWindowState();
+        return;
+    }
+
     enginefixes::Log(kLogLevel_Info, "hooked: event pump (id %llu) at %p, trampoline %p",
                      static_cast<unsigned long long>(kIdEventPump), g_pumpHook.target,
                      g_pumpHook.trampoline);
     enginefixes::Log(kLogLevel_Info, "hooked: frame ready (id %llu) at %p, trampoline %p",
                      static_cast<unsigned long long>(kIdFrameReady), g_frameHook.target,
                      g_frameHook.trampoline);
+    enginefixes::Log(kLogLevel_Info, "hooked: gfx sprite draw (id %llu) at %p, trampoline %p",
+                     static_cast<unsigned long long>(kIdGfxSpriteDraw),
+                     g_gfxSpriteDrawHook.target, g_gfxSpriteDrawHook.trampoline);
+    enginefixes::Log(kLogLevel_Info, "hooked: sprite draw (id %llu) at %p, trampoline %p",
+                     static_cast<unsigned long long>(kIdSpriteDraw), g_spriteDrawHook.target,
+                     g_spriteDrawHook.trampoline);
     enginefixes::Log(kLogLevel_Info,
                      "window: armed - windowed client resizes re-render at the new size "
                      "(minimum %dx%d, settled over %d pump samples; fullscreen and borderless "
