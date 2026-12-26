@@ -141,16 +141,13 @@ constexpr std::size_t kRendererViewport = 0x70;  // 6 dwords through +0x84
 // A gfx sprite instance (created by CK2AL id 24905) keeps its Graphics at
 // +0x268 and caches the 4x4 2D ortho projection built at construction at
 // +0x2b8: the first row's x scale is 2/renderWidth and y scale is
-// 2/renderHeight. Text/font objects registered on Graphics caches the logical
-// size qword at +0x48 (the managed node holds it at node+0x10).
+// 2/renderHeight.
 constexpr std::size_t kGfxSpriteGraphics = 0x268;
 constexpr std::size_t kGfxSpriteOrthoX = 0x2b8;
 constexpr std::size_t kGfxSpriteOrthoY = 0x2cc;
 constexpr std::size_t kSpriteGraphics = 0x50;
 constexpr std::size_t kSpriteOrthoX = 0xec;
 constexpr std::size_t kSpriteOrthoY = 0x100;
-// The bitmap-font class (CK2AL id 23773 ctor then the type 0x14f wrapper
-// FUN_140630da0) ends with vtable RVA 0x10597a8.
 constexpr std::size_t kMaxResizeResources = 1u << 20;
 // GUI manager visible list and icon element layout fields.
 constexpr std::size_t kManagerVisibleBegin = 0xa8;
@@ -1247,9 +1244,6 @@ struct LogicalWrite {
     int oldValue = 0;
 };
 
-int g_reflowedWindows = 0;
-int g_reflowedControls = 0;
-
 // Updates the cached logical screen size on visible windows (+0x890/+0x894)
 // and controls (+0x17c/+0x180) to the new logical size. Snapshot/restore keeps
 // a failed resize from leaving half-updated sizes behind.
@@ -1274,8 +1268,6 @@ bool ReflowCachedLogical(int oldWidth, int oldHeight, int newWidth, int newHeigh
     if (count > kMaxUiElements) return false;
     LogicalWrite writes[kMaxLogicalWrites];
     std::size_t writeCount = 0;
-    int windows = 0;
-    int controls = 0;
     struct WindowAnchor {
         unsigned char* window = nullptr;
         std::uint32_t basePacked = 0;
@@ -1368,11 +1360,6 @@ bool ReflowCachedLogical(int oldWidth, int oldHeight, int newWidth, int newHeigh
         writes[writeCount].address = bytes + heightOffset;
         writes[writeCount].oldValue = height;
         ++writeCount;
-        if (widthOffset == kWindowLogicalWidth) {
-            ++windows;
-        } else {
-            ++controls;
-        }
     }
     bool ok = true;
     for (std::size_t i = 0; i < writeCount; ++i) {
@@ -1407,8 +1394,6 @@ bool ReflowCachedLogical(int oldWidth, int oldHeight, int newWidth, int newHeigh
             (static_cast<std::uint32_t>(static_cast<std::uint16_t>(static_cast<short>(py))) << 16);
         WriteBytes(wb, 0x44c, &placed, sizeof(placed));
     }
-    g_reflowedWindows = windows;
-    g_reflowedControls = controls;
     return true;
 }
 
@@ -1418,8 +1403,6 @@ struct AnchorSnapshot {
     int logicalWidth = 0;
     int logicalHeight = 0;
 };
-
-int g_reflowedIcons = 0;
 
 void RestoreAnchors(const AnchorSnapshot* snapshots, std::size_t count) {
     for (std::size_t i = 0; i < count; ++i) {
@@ -1487,25 +1470,17 @@ bool ReflowIconElements(int oldWidth, int oldHeight, int newWidth, int newHeight
         } __except (EXCEPTION_EXECUTE_HANDLER) {
             continue;
         }
-        (void)logicalWidth;
-        (void)logicalHeight;
         std::uintptr_t wrapper = 0;
         std::uintptr_t parent = 0;
-        std::uintptr_t grandParent = 0;
         __try {
             wrapper = *reinterpret_cast<const std::uintptr_t*>(bytes + 0xc0);
             if (wrapper > 0x10000) {
                 parent = *reinterpret_cast<const std::uintptr_t*>(
                     reinterpret_cast<const unsigned char*>(wrapper) + 0x108);
-                if (parent > 0x10000) {
-                    grandParent = *reinterpret_cast<const std::uintptr_t*>(
-                        reinterpret_cast<const unsigned char*>(parent) + 0x108);
-                }
             }
         } __except (EXCEPTION_EXECUTE_HANDLER) {
             continue;
         }
-        (void)grandParent;
         int hierarchyDepth = 0;
         __try {
             std::uintptr_t cursor = parent;
@@ -1573,7 +1548,6 @@ bool ReflowIconElements(int oldWidth, int oldHeight, int newWidth, int newHeight
             return false;
         }
     }
-    g_reflowedIcons = static_cast<int>(snapshotCount);
     return true;
 }
 
