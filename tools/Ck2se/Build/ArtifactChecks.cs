@@ -17,6 +17,7 @@ public sealed partial class BuildContext
     private static readonly string[] PePaths =
     {
         "CK2SE.exe", "CK2SE.dll", "plugins/CK2NET.dll", "plugins/CK2UI.dll",
+        "plugins/enginefixes.dll",
     };
 
     private static readonly string[] ManagedPaths =

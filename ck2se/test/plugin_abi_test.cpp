@@ -741,6 +741,8 @@ int main(int argc, char** argv) {
     CheckPluginVersionShape(pluginDirectory + L"\\zabi_fixture.dll", "zabi_fixture.dll", "AbiFixture");
     CheckPluginVersionShape(directory + L"\\abi\\CK2NET.dll", "CK2NET.dll", "CK2NET");
     CheckPluginVersionShape(directory + L"\\abi\\CK2UI.dll", "CK2UI.dll", "CK2UI");
+    CheckPluginVersionShape(directory + L"\\abi\\enginefixes.dll", "enginefixes.dll",
+                            "EngineFixes");
     CheckFunctionExportIsCaught(directory + L"\\abi\\BrokenFunctionVersion.dll",
                                 "BrokenFunctionVersion.dll");
 

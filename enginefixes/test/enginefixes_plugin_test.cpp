@@ -1,0 +1,428 @@
+// Game-free harness for enginefixes.dll: version data export, load refusals, ABI shape
+// and load against a fake CK2SE interface host with config and log checks.
+#include "ck2se_plugin_api.h"
+
+#include <windows.h>
+
+#include <cstdarg>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <string>
+#include <system_error>
+#include <utility>
+#include <vector>
+
+namespace {
+
+int g_checks = 0;
+int g_failures = 0;
+
+void Check(bool condition, const char* description) {
+    ++g_checks;
+    if (condition) {
+        std::printf("PASS %s\n", description);
+    } else {
+        ++g_failures;
+        std::printf("FAIL %s\n", description);
+    }
+}
+
+std::string ToUtf8(const std::wstring& wide) {
+    if (wide.empty()) return std::string();
+    const int size =
+        WideCharToMultiByte(CP_UTF8, 0, wide.c_str(), -1, nullptr, 0, nullptr, nullptr);
+    if (size <= 1) return std::string();
+    std::string out(static_cast<std::size_t>(size - 1), '\0');
+    WideCharToMultiByte(CP_UTF8, 0, wide.c_str(), -1, out.data(), size, nullptr, nullptr);
+    return out;
+}
+
+std::wstring FromUtf8(const char* text) {
+    if (text == nullptr || text[0] == '\0') return std::wstring();
+    const int size = MultiByteToWideChar(CP_UTF8, 0, text, -1, nullptr, 0);
+    if (size <= 1) return std::wstring();
+    std::wstring out(static_cast<std::size_t>(size - 1), L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, text, -1, out.data(), size);
+    return out;
+}
+
+struct LogEntry {
+    std::uint32_t level = 0;
+    std::string text;
+};
+
+std::vector<LogEntry> g_logs;
+std::string g_lastLog;
+
+bool HasLog(const std::string& needle) {
+    for (const LogEntry& entry : g_logs) {
+        if (entry.text.find(needle) != std::string::npos) return true;
+    }
+    return false;
+}
+
+int CountLevelLogs(std::uint32_t level) {
+    int count = 0;
+    for (const LogEntry& entry : g_logs) {
+        if (entry.level == level) ++count;
+    }
+    return count;
+}
+
+void ClearLogs() {
+    g_lastLog.clear();
+    g_logs.clear();
+}
+
+void FakeLog(PluginHandle plugin, std::uint32_t level, const char* format, ...) {
+    (void)plugin;
+    char buffer[2048];
+    va_list args;
+    va_start(args, format);
+    const int written = std::vsnprintf(buffer, sizeof(buffer), format, args);
+    va_end(args);
+    if (written < 0) return;
+    buffer[sizeof(buffer) - 1] = '\0';
+    g_lastLog = buffer;
+    g_logs.push_back(LogEntry{level, g_lastLog});
+}
+
+int g_installByIdCalls = 0;
+int g_installByAddressCalls = 0;
+int g_lookupByIdCalls = 0;
+
+bool FakeInstallById(PluginHandle, std::uint64_t, void*, ck2se::HookHandle*) {
+    ++g_installByIdCalls;
+    return false;
+}
+bool FakeUninstall(PluginHandle, const ck2se::HookHandle*) { return true; }
+bool FakeInstallByAddress(PluginHandle, void*, void*, ck2se::HookHandle*) {
+    ++g_installByAddressCalls;
+    return false;
+}
+std::uintptr_t FakeLookupById(std::uint64_t) {
+    ++g_lookupByIdCalls;
+    return 0;
+}
+PluginHandle FakeGetPluginHandle() { return 7; }
+
+std::string g_baseUserDirUtf8;
+std::string g_activeUserDirUtf8;
+bool g_userDirectoryV1 = false;
+bool g_activeDirectoryUnavailable = false;
+
+std::uint32_t CopyPath(const std::string& text, char* buffer, std::uint32_t capacity) {
+    if (buffer == nullptr || capacity == 0) return 0;
+    if (text.size() + 1 > capacity) return static_cast<std::uint32_t>(text.size() + 1);
+    std::memcpy(buffer, text.c_str(), text.size() + 1);
+    return static_cast<std::uint32_t>(text.size());
+}
+
+std::uint32_t FakeGetUserDirectory(char* buffer, std::uint32_t capacity) {
+    return CopyPath(g_baseUserDirUtf8, buffer, capacity);
+}
+std::uint32_t FakeGetModDirectory(char* buffer, std::uint32_t capacity) {
+    return CopyPath(g_baseUserDirUtf8 + "\\mod", buffer, capacity);
+}
+std::uint32_t FakeGetActiveUserDirectory(char* buffer, std::uint32_t capacity) {
+    if (g_activeDirectoryUnavailable) return 0;
+    return CopyPath(g_activeUserDirUtf8, buffer, capacity);
+}
+
+const Ck2seLoggingInterface g_loggingInterface = {
+    kInterfaceVersion_Logging,
+    &FakeLog,
+};
+const Ck2seTrampolineInterface g_trampolineInterface = {
+    kInterfaceVersion_Trampoline,
+    &FakeInstallById,
+    &FakeUninstall,
+    &FakeInstallByAddress,
+};
+const Ck2seTrampolineInterface g_trampolineInterfaceV1 = {
+    1,
+    &FakeInstallById,
+    &FakeUninstall,
+    nullptr,
+};
+const Ck2seAddressLibraryInterface g_addressLibraryInterface = {
+    kInterfaceVersion_AddressLibrary,
+    &FakeLookupById,
+};
+const Ck2seUserDirectoryInterface g_userDirectoryInterface = {
+    kInterfaceVersion_UserDirectory,
+    &FakeGetUserDirectory,
+    &FakeGetModDirectory,
+    &FakeGetActiveUserDirectory,
+};
+const Ck2seUserDirectoryInterface g_userDirectoryInterfaceV1 = {
+    1,
+    &FakeGetUserDirectory,
+    &FakeGetModDirectory,
+    nullptr,
+};
+
+enum class Missing {
+    None,
+    QueryInterface,
+    Logging,
+    Trampoline,
+    AddressLibrary,
+    UserDirectory,
+};
+
+Missing g_missing = Missing::None;
+bool g_trampolineV1 = false;
+
+void* FakeQueryInterface(std::uint32_t id) {
+    if (g_missing == Missing::QueryInterface) return nullptr;
+    if (id == kInterface_Logging && g_missing != Missing::Logging) {
+        return const_cast<Ck2seLoggingInterface*>(&g_loggingInterface);
+    }
+    if (id == kInterface_Trampoline && g_missing != Missing::Trampoline) {
+        return const_cast<Ck2seTrampolineInterface*>(
+            g_trampolineV1 ? &g_trampolineInterfaceV1 : &g_trampolineInterface);
+    }
+    if (id == kInterface_AddressLibrary && g_missing != Missing::AddressLibrary) {
+        return const_cast<Ck2seAddressLibraryInterface*>(&g_addressLibraryInterface);
+    }
+    if (id == kInterface_UserDirectory && g_missing != Missing::UserDirectory) {
+        return const_cast<Ck2seUserDirectoryInterface*>(
+            g_userDirectoryV1 ? &g_userDirectoryInterfaceV1 : &g_userDirectoryInterface);
+    }
+    return nullptr;
+}
+
+Ck2seInterface MakeInterface() {
+    Ck2seInterface api{};
+    api.ck2seVersion = kCk2seVersion;
+    api.runtimeVersion = kCk2RuntimeVersion;
+    api.QueryInterface = &FakeQueryInterface;
+    api.GetPluginHandle = &FakeGetPluginHandle;
+    return api;
+}
+
+void WriteFileText(const std::filesystem::path& path, const std::string& text) {
+    std::ofstream file(path, std::ios::binary | std::ios::trunc);
+    file.write(text.data(), static_cast<std::streamsize>(text.size()));
+}
+
+using PluginLoadFn = bool (*)(const Ck2seInterface*);
+
+}  // namespace
+
+int main(int argc, char** argv) {
+    if (argc < 2) {
+        std::printf("usage: enginefixes_plugin_test.exe <enginefixes.dll>\n");
+        return 2;
+    }
+    const std::wstring dllPath = FromUtf8(argv[1]);
+    if (dllPath.empty()) {
+        std::printf("FAIL argument path is valid UTF-8\n");
+        return 2;
+    }
+
+    Check(sizeof(Ck2sePluginVersionData) == 460 &&
+              offsetof(Ck2sePluginVersionData, name) == 0x04C &&
+              offsetof(Ck2sePluginVersionData, author) == 0x14C &&
+              sizeof(Ck2seInterface) == 24 &&
+              offsetof(Ck2seInterface, QueryInterface) == 0x08 &&
+              offsetof(Ck2seInterface, GetPluginHandle) == 0x10 &&
+              sizeof(Ck2seLoggingInterface) == 16 &&
+              sizeof(Ck2seTrampolineInterface) == 32 &&
+              offsetof(Ck2seTrampolineInterface, InstallByAddress) == 0x18 &&
+              sizeof(Ck2seAddressLibraryInterface) == 16 &&
+              sizeof(Ck2seUserDirectoryInterface) == 32 &&
+              offsetof(Ck2seUserDirectoryInterface, GetActiveUserDirectory) == 0x18,
+          "abi: pinned sizes and offsets match the header");
+
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    const fs::path root = fs::current_path() / L"enginefixes_plugin_test_userdir";
+    fs::remove_all(root, ec);
+    const fs::path baseDir = root / L"user_base";
+    const fs::path activeDir = root / L"user_active";
+    fs::create_directories(baseDir / L"ck2options", ec);
+    fs::create_directories(activeDir / L"ck2options", ec);
+    const fs::path activeConfig = activeDir / L"ck2options" / L"enginefixes.json";
+    const fs::path baseConfig = baseDir / L"ck2options" / L"enginefixes.json";
+    WriteFileText(activeConfig, "{\"version\": 1, \"high_dpi\": false, \"resizable_window\": true}\n");
+    WriteFileText(baseConfig, "{\"version\": 1, \"high_dpi\": true, \"resizable_window\": false}\n");
+    g_baseUserDirUtf8 = ToUtf8(baseDir.wstring());
+    g_activeUserDirUtf8 = ToUtf8(activeDir.wstring());
+
+    HMODULE module = LoadLibraryW(dllPath.c_str());
+    Check(module != nullptr, "enginefixes.dll loads");
+    if (module == nullptr) {
+        std::printf("       LoadLibraryW failed: win32 %lu\n",
+                    static_cast<unsigned long>(GetLastError()));
+        return 1;
+    }
+
+    const auto* version = reinterpret_cast<const Ck2sePluginVersionData*>(
+        GetProcAddress(module, "Ck2sePlugin_Version"));
+    Check(version != nullptr, "exports Ck2sePlugin_Version");
+    if (version != nullptr) {
+        MEMORY_BASIC_INFORMATION info{};
+        const bool queried = VirtualQuery(version, &info, sizeof(info)) != 0;
+        const bool executable =
+            queried &&
+            (info.Protect & (PAGE_EXECUTE | PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE |
+                             PAGE_EXECUTE_WRITECOPY)) != 0;
+        Check(queried && !executable, "Ck2sePlugin_Version is data, not a function");
+        Check(version->dataVersion == kCk2sePluginVersionDataVersion,
+              "Ck2sePlugin_Version declares dataVersion 1");
+        Check(std::strcmp(version->name, "EngineFixes") == 0,
+              "plugin names itself EngineFixes");
+        Check(std::strcmp(version->author, "CK2SE contributors") == 0,
+              "plugin declares the CK2SE contributors author");
+        Check(version->minimumCk2seVersion <= kCk2seVersion,
+              "minimum CK2SE version is not newer than this core");
+        Check(version->compatibleBuilds[0] == kCk2RuntimeVersion,
+              "plugin declares compatibility with CK2 3.3.3.0");
+        Check(version->pluginVersion != 0, "plugin declares its own version");
+    }
+
+    const auto load = reinterpret_cast<PluginLoadFn>(GetProcAddress(module, "Ck2sePlugin_Load"));
+    Check(load != nullptr, "exports Ck2sePlugin_Load");
+    if (load == nullptr) return 1;
+
+    Check(!load(nullptr), "Load(null) is refused");
+    {
+        Ck2seInterface apiIn = MakeInterface();
+        apiIn.QueryInterface = nullptr;
+        Check(!load(&apiIn), "Load refuses an interface table without QueryInterface");
+    }
+    {
+        Ck2seInterface apiIn = MakeInterface();
+        apiIn.GetPluginHandle = nullptr;
+        Check(!load(&apiIn), "Load refuses an interface table without GetPluginHandle");
+    }
+    {
+        g_missing = Missing::QueryInterface;
+        Ck2seInterface apiIn = MakeInterface();
+        Check(!load(&apiIn), "Load fails closed when QueryInterface answers null");
+        g_missing = Missing::None;
+    }
+    {
+        g_missing = Missing::Logging;
+        Ck2seInterface apiIn = MakeInterface();
+        Check(!load(&apiIn), "Load fails closed when Logging is missing");
+        g_missing = Missing::None;
+    }
+    {
+        g_missing = Missing::Trampoline;
+        ClearLogs();
+        Ck2seInterface apiIn = MakeInterface();
+        Check(!load(&apiIn), "Load fails closed when Trampoline is missing");
+        Check(HasLog("trampoline"), "Load logs the missing Trampoline interface");
+        g_missing = Missing::None;
+    }
+    {
+        g_trampolineV1 = true;
+        ClearLogs();
+        Ck2seInterface apiIn = MakeInterface();
+        Check(!load(&apiIn), "Load refuses a trampoline older than v2");
+        Check(HasLog("trampoline"), "Load logs the refused Trampoline version");
+        g_trampolineV1 = false;
+    }
+    {
+        g_missing = Missing::AddressLibrary;
+        ClearLogs();
+        Ck2seInterface apiIn = MakeInterface();
+        Check(!load(&apiIn), "Load fails closed when AddressLibrary is missing");
+        Check(HasLog("address library"), "Load logs the missing AddressLibrary interface");
+        g_missing = Missing::None;
+    }
+
+    {
+        g_installByIdCalls = 0;
+        g_installByAddressCalls = 0;
+        g_lookupByIdCalls = 0;
+        ClearLogs();
+        Ck2seInterface apiIn = MakeInterface();
+        const bool loadedOk = load(&apiIn);
+        Check(loadedOk, "Load succeeds with Logging, Trampoline v2 and AddressLibrary");
+        Check(g_installByIdCalls == 0 && g_installByAddressCalls == 0 && g_lookupByIdCalls == 0,
+              "Load installs no hooks and performs no address lookups");
+        Check(HasLog("load: enginefixes config") &&
+                  HasLog("ck2options\\enginefixes.json") &&
+                  HasLog(ToUtf8(activeDir.wstring())),
+              "Load logs the active user directory config path");
+        Check(HasLog("high_dpi=off") && HasLog("resizable_window=on"),
+              "Load logs each feature's effective state from the config");
+        Check(CountLevelLogs(kLogLevel_Warn) == 0, "a valid config logs no warnings");
+        Check(HasLog("load: enginefixes ready") &&
+                  g_lastLog == "load: enginefixes ready",
+              "Load logs readiness as its last line");
+    }
+
+    {
+        fs::remove(activeConfig, ec);
+        ClearLogs();
+        Ck2seInterface apiIn = MakeInterface();
+        Check(load(&apiIn), "Load succeeds when the config file is missing");
+        Check(HasLog("load: enginefixes config") && HasLog("high_dpi=on") &&
+                  HasLog("resizable_window=on") && CountLevelLogs(kLogLevel_Warn) == 0,
+              "a missing config uses defaults silently");
+        Check(g_lastLog == "load: enginefixes ready",
+              "the readiness line is last after a missing config");
+    }
+
+    {
+        WriteFileText(activeConfig, "{not json");
+        ClearLogs();
+        Ck2seInterface apiIn = MakeInterface();
+        Check(load(&apiIn), "Load succeeds with malformed config JSON");
+        Check(HasLog("malformed JSON") && CountLevelLogs(kLogLevel_Warn) == 1,
+              "a malformed config logs one warning naming the reason");
+        Check(HasLog("high_dpi=on") && HasLog("resizable_window=on"),
+              "a malformed config falls back to both defaults");
+        Check(g_lastLog == "load: enginefixes ready",
+              "the readiness line is last after a malformed config");
+    }
+    WriteFileText(activeConfig, "{\"version\": 1, \"high_dpi\": false, \"resizable_window\": true}\n");
+
+    {
+        g_userDirectoryV1 = true;
+        ClearLogs();
+        Ck2seInterface apiIn = MakeInterface();
+        Check(load(&apiIn), "Load succeeds with a v1 UserDirectory interface");
+        Check(HasLog(ToUtf8(baseDir.wstring())) && HasLog("resizable_window=off") &&
+                  CountLevelLogs(kLogLevel_Warn) == 0,
+              "a v1 UserDirectory uses the base user directory config path");
+        g_userDirectoryV1 = false;
+    }
+    {
+        g_activeDirectoryUnavailable = true;
+        ClearLogs();
+        Ck2seInterface apiIn = MakeInterface();
+        Check(load(&apiIn), "Load succeeds when the active user directory is unavailable");
+        Check(HasLog(ToUtf8(baseDir.wstring())) && HasLog("resizable_window=off"),
+              "an empty active directory falls back to the base user directory");
+        g_activeDirectoryUnavailable = false;
+    }
+    {
+        g_missing = Missing::UserDirectory;
+        ClearLogs();
+        Ck2seInterface apiIn = MakeInterface();
+        Check(load(&apiIn), "Load succeeds when UserDirectory is missing");
+        Check(CountLevelLogs(kLogLevel_Warn) == 1 &&
+                  HasLog("user directory") && HasLog("fallback"),
+              "a missing UserDirectory logs a warning and uses the fallback directory");
+        Check(HasLog("load: enginefixes config") && HasLog("CK2SE") &&
+                  HasLog("enginefixes.json"),
+              "the fallback config path lives under LOCALAPPDATA\\CK2SE");
+        Check(g_lastLog == "load: enginefixes ready",
+              "the readiness line is last after the fallback");
+        g_missing = Missing::None;
+    }
+
+    fs::remove_all(root, ec);
+    std::printf("%d check(s), %d failure(s)\n", g_checks, g_failures);
+    return g_failures == 0 ? 0 : 1;
+}
