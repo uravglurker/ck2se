@@ -792,6 +792,7 @@ struct ResizeFailure {
     const char* step = "ok";
     long hr = 0;
     bool deviceReady = false;
+    bool layoutCommitted = false;
 };
 
 // Rebuilds the Graphics+0x270 projection matrix exactly as Graphics::Init does
@@ -847,10 +848,11 @@ void RestoreGraphicsLayout(void* graphics, const GraphicsResizeState& state,
 // render/logical/transform/viewport fields and present size, release managed
 // resources and backbuffer/depth, Reset,
 // re-query backbuffer/depth, re-create resources (so they pick up the new
-// size), push the viewport and set the device flags to 0x101. Any failure
-// restores the old present size and Graphics fields; if the device is still
-// usable the old resources are rebuilt, otherwise the ready flag is cleared so
-// the engine's own device-lost path recovers.
+// size), push the viewport and set the device flags to 0x101. A failure before
+// Reset takes effect restores the old present size and Graphics fields; if the
+// device is still usable the old resources are rebuilt, otherwise the ready
+// flag is cleared so the engine's own device-lost path recovers. A failure
+// after Reset succeeded keeps the committed new layout and reports the step.
 bool ApplyResize(void* graphics, const GraphicsResizeState& state,
                  const enginefixes::ResizeLayout& layout, ResizeFailure* failure) {
     SavedLayout saved;
@@ -910,9 +912,10 @@ bool ApplyResize(void* graphics, const GraphicsResizeState& state,
         !SafeGraphicsOp(g_resizeEngine.releaseBackbuffer, graphics)) {
         failure->step = "release resources";
         long hr = 0;
-        QueryDeviceCooperativeLevel(state.renderer, &hr);
+        const bool deviceUsable =
+            QueryDeviceCooperativeLevel(state.renderer, &hr) && hr == 0;
         failure->hr = hr;
-        failure->deviceReady = hr == 0;
+        failure->deviceReady = deviceUsable;
         RestoreGraphicsLayout(graphics, state, saved);
         if (failure->deviceReady) {
             SafeGraphicsOp(g_resizeEngine.requeryBackbuffer, graphics);
@@ -928,9 +931,10 @@ bool ApplyResize(void* graphics, const GraphicsResizeState& state,
     if (!called || !resetOk) {
         failure->step = called ? "device reset" : "device reset call";
         long hr = 0;
-        QueryDeviceCooperativeLevel(state.renderer, &hr);
+        const bool deviceUsable =
+            QueryDeviceCooperativeLevel(state.renderer, &hr) && hr == 0;
         failure->hr = hr;
-        failure->deviceReady = hr == 0;
+        failure->deviceReady = deviceUsable;
         RestoreGraphicsLayout(graphics, state, saved);
         if (failure->deviceReady) {
             SafeGraphicsOp(g_resizeEngine.requeryBackbuffer, graphics);
@@ -943,6 +947,7 @@ bool ApplyResize(void* graphics, const GraphicsResizeState& state,
 
     // The device now has a backbuffer at the new size. The Graphics fields were
     // published first so the re-created managed resources see the new size.
+    failure->layoutCommitted = true;
     SafeGraphicsOp(g_resizeEngine.requeryBackbuffer, graphics);
     const bool recreated = RecreateGraphicsResources(graphics);
     const bool appliedViewport = SafeGraphicsOp(g_resizeEngine.applyViewport, graphics);
@@ -1079,14 +1084,25 @@ void MaybeApplyPendingResize(void* graphics) {
                          g_resizeCoordinator.observedClientHeight);
     } else {
         g_resizeCoordinator.MarkFailed(targetWidth, targetHeight);
-        enginefixes::Log(kLogLevel_Warn,
-                         "window: resize to %dx%d failed at %s (TestCooperativeLevel hr=0x%08lX, "
-                         "client %dx%d) - keeping %dx%d",
-                         targetWidth, targetHeight, failure.step,
-                         static_cast<unsigned long>(failure.hr),
-                         g_resizeCoordinator.observedClientWidth,
-                         g_resizeCoordinator.observedClientHeight, state.renderWidth,
-                         state.renderHeight);
+        if (failure.layoutCommitted) {
+            enginefixes::Log(kLogLevel_Warn,
+                             "window: resize to %dx%d committed but %s failed "
+                             "(TestCooperativeLevel hr=0x%08lX, client %dx%d) - keeping %dx%d",
+                             targetWidth, targetHeight, failure.step,
+                             static_cast<unsigned long>(failure.hr),
+                             g_resizeCoordinator.observedClientWidth,
+                             g_resizeCoordinator.observedClientHeight, targetWidth,
+                             targetHeight);
+        } else {
+            enginefixes::Log(kLogLevel_Warn,
+                             "window: resize to %dx%d failed at %s (TestCooperativeLevel "
+                             "hr=0x%08lX, client %dx%d) - keeping %dx%d",
+                             targetWidth, targetHeight, failure.step,
+                             static_cast<unsigned long>(failure.hr),
+                             g_resizeCoordinator.observedClientWidth,
+                             g_resizeCoordinator.observedClientHeight, state.renderWidth,
+                             state.renderHeight);
+        }
     }
 }
 
