@@ -48,9 +48,9 @@
 // The ABI version the DLL and its table implement. Counts, enum values and struct
 // layouts below are part of this version.
 #define CK2KEYBIND_ABI_VERSION 1u
-// Callbacks version 1 ends after captureCompleted; version 2 appends actionTriggered.
-// Any append to Ck2KeybindCallbacks increments this version.
-#define CK2KEYBIND_CALLBACKS_VERSION 2u
+// Callbacks version 1 ends after captureCompleted; version 2 appends actionTriggered;
+// version 3 appends bindingsChanged. Any append to Ck2KeybindCallbacks increments this version.
+#define CK2KEYBIND_CALLBACKS_VERSION 3u
 
 // Action kinds (match Ck2Net.Api.KeybindKind).
 enum Ck2KeybindActionKind {
@@ -122,6 +122,9 @@ typedef void (CK2KEYBIND_CALL* Ck2KeybindCaptureCompletedFn)(void* user, const c
                                                              const char* chord,
                                                              uint32_t result);
 typedef void (CK2KEYBIND_CALL* Ck2KeybindActionTriggeredFn)(void* user, const char* actionId);
+// Fired on the game thread when the native plugin reloads keybinds.json (for example after
+// the active user directory changes); the host should refresh its action snapshot.
+typedef void (CK2KEYBIND_CALL* Ck2KeybindBindingsChangedFn)(void* user);
 
 typedef struct Ck2KeybindCallbacks {
     uint32_t version;                 // CK2KEYBIND_CALLBACKS_VERSION
@@ -130,6 +133,7 @@ typedef struct Ck2KeybindCallbacks {
     Ck2KeybindToggleRequestedFn toggleRequested;
     Ck2KeybindCaptureCompletedFn captureCompleted;
     Ck2KeybindActionTriggeredFn actionTriggered;  // appended; callbacks version 2
+    Ck2KeybindBindingsChangedFn bindingsChanged;  // appended; callbacks version 3
 } Ck2KeybindCallbacks;
 
 // Flat function table returned by Ck2keybind_GetApi. All functions run on the game
@@ -210,7 +214,7 @@ CK2KEYBIND_STATIC_ASSERT(offsetof(Ck2KeybindCustomAction, label) == 24,
 CK2KEYBIND_STATIC_ASSERT(offsetof(Ck2KeybindCustomAction, defaultChord) == 32,
                          "Ck2KeybindCustomAction::defaultChord offset");
 
-CK2KEYBIND_STATIC_ASSERT(sizeof(Ck2KeybindCallbacks) == 40,
+CK2KEYBIND_STATIC_ASSERT(sizeof(Ck2KeybindCallbacks) == 48,
                          "Ck2KeybindCallbacks layout is part of the ABI");
 CK2KEYBIND_STATIC_ASSERT(offsetof(Ck2KeybindCallbacks, version) == 0,
                          "Ck2KeybindCallbacks::version must be first");
@@ -224,6 +228,8 @@ CK2KEYBIND_STATIC_ASSERT(offsetof(Ck2KeybindCallbacks, captureCompleted) == 24,
                          "Ck2KeybindCallbacks::captureCompleted offset");
 CK2KEYBIND_STATIC_ASSERT(offsetof(Ck2KeybindCallbacks, actionTriggered) == 32,
                          "Ck2KeybindCallbacks::actionTriggered is appended in callbacks version 2");
+CK2KEYBIND_STATIC_ASSERT(offsetof(Ck2KeybindCallbacks, bindingsChanged) == 40,
+                         "Ck2KeybindCallbacks::bindingsChanged is appended in callbacks version 3");
 
 CK2KEYBIND_STATIC_ASSERT(sizeof(Ck2KeybindApi) == 120,
                          "Ck2KeybindApi layout is part of the ABI");

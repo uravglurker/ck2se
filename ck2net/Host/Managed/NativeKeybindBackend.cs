@@ -206,6 +206,7 @@ namespace Ck2Net.Host
                 ToggleRequested = &OnToggleRequested,
                 CaptureCompleted = &OnCaptureCompleted,
                 ActionTriggered = &OnActionTriggered,
+                BindingsChanged = &OnBindingsChanged,
             };
             byte accepted = _api.SetCallbacks((nint)(&callbacks));
             if (accepted != 1)
@@ -453,6 +454,20 @@ namespace Ck2Net.Host
                     string id = Utf8(actionId) ?? string.Empty;
                     backend.Dispatch(() => KeybindBackend.NotifyActionTriggered(id));
                 }
+            }
+            catch (Exception exception)
+            {
+                ReportCallbackFailure(exception);
+            }
+        }
+
+        [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+        private static void OnBindingsChanged(nint user)
+        {
+            try
+            {
+                if (GCHandle.FromIntPtr(user).Target is NativeKeybindBackend backend)
+                    backend.Dispatch(backend.AfterChange);
             }
             catch (Exception exception)
             {

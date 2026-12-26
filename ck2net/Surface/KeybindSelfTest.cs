@@ -179,9 +179,9 @@ internal static unsafe class KeybindSelfTest
 
     private static void CheckAbiLayout()
     {
-        Check(NativeKeybindAbi.AbiVersion == 1 && NativeKeybindAbi.CallbacksVersion == 2 &&
+        Check(NativeKeybindAbi.AbiVersion == 1 && NativeKeybindAbi.CallbacksVersion == 3 &&
               NativeKeybindAbi.ApiSize == 120 && NativeKeybindAbi.ActionInfoSize == 520 &&
-              NativeKeybindAbi.CustomActionSize == 40 && NativeKeybindAbi.CallbacksSize == 40,
+              NativeKeybindAbi.CustomActionSize == 40 && NativeKeybindAbi.CallbacksSize == 48,
             "the CK2KEYBIND ABI constants are pinned");
         Check(sizeof(NativeKeybindAbi.NativeKeybindApi) == 120 &&
               (int)Marshal.OffsetOf<NativeKeybindAbi.NativeKeybindApi>("SetCallbacks") == 8 &&
@@ -194,8 +194,9 @@ internal static unsafe class KeybindSelfTest
             "the managed CK2KEYBIND action info is 520 bytes with source at 488");
         Check(sizeof(NativeKeybindAbi.NativeKeybindCustomAction) == 40 &&
               (int)Marshal.OffsetOf<NativeKeybindAbi.NativeKeybindCustomAction>("DefaultChord") == 32 &&
-              sizeof(NativeKeybindAbi.NativeKeybindCallbacks) == 40 &&
-              (int)Marshal.OffsetOf<NativeKeybindAbi.NativeKeybindCallbacks>("ActionTriggered") == 32,
+              sizeof(NativeKeybindAbi.NativeKeybindCallbacks) == 48 &&
+              (int)Marshal.OffsetOf<NativeKeybindAbi.NativeKeybindCallbacks>("ActionTriggered") == 32 &&
+              (int)Marshal.OffsetOf<NativeKeybindAbi.NativeKeybindCallbacks>("BindingsChanged") == 40,
             "the custom action and callback structs match the ABI sizes and offsets");
         Check(NativeKeybindAbi.ValidateLayout() is null,
             "the managed CK2KEYBIND ABI mirror validates every pinned size and offset");

@@ -9039,6 +9039,7 @@ namespace
         void (__cdecl* fireCaptureCompleted)(const char*, const char*, uint32_t) = nullptr;
         void (__cdecl* fireActionTriggered)(const char*) = nullptr;
         void (__cdecl* addDormantOverride)(const char*, const char*) = nullptr;
+        void (__cdecl* reloadOverride)(const char*, const char*) = nullptr;
 
         bool Load(const std::wstring& path)
         {
@@ -9069,13 +9070,15 @@ namespace
                 "ck2keybind_standin_fire_action_triggered");
             addDormantOverride = UiExport<void (__cdecl*)(const char*, const char*)>(module,
                 "ck2keybind_standin_add_dormant_override");
+            reloadOverride = UiExport<void (__cdecl*)(const char*, const char*)>(module,
+                "ck2keybind_standin_reload_override");
             return reset != nullptr && availability != nullptr && setAvailability != nullptr &&
                    commandCount != nullptr && command != nullptr && actionCount != nullptr &&
                    findAction != nullptr && actionChord != nullptr &&
                    actionOverride != nullptr && callbacksVersion != nullptr &&
                    menuOpen != nullptr && fireToggle != nullptr &&
                    fireCaptureCompleted != nullptr && fireActionTriggered != nullptr &&
-                   addDormantOverride != nullptr;
+                   addDormantOverride != nullptr && reloadOverride != nullptr;
         }
     };
 
@@ -9162,7 +9165,7 @@ namespace
                 return Fail("the host installed callbacks version %u, expected %u",
                             control.callbacksVersion(),
                             static_cast<unsigned>(CK2KEYBIND_CALLBACKS_VERSION));
-            if (!KeybindHasCommand(control, "setcallbacks:2:40"))
+            if (!KeybindHasCommand(control, "setcallbacks:3:48"))
                 return Fail("the host passed an unexpected callbacks struct to CK2KEYBIND");
         }
         else if (unavailable)
@@ -9275,6 +9278,45 @@ namespace
                     "default='CTRL+ALT+K' current='CTRL+ALT+K' override=False divergent=False "
                     "declarations=0"))
                 return Fail("the custom action row did not copy through the ABI");
+
+            const int reloadChangesBefore =
+                CountLogLinesContaining("keybindtest: bindings changed thread=game");
+            control.reloadOverride("mapmode_realms.shortcut", "Y");
+            if (CountLogLinesContaining("keybindtest: bindings changed thread=game") !=
+                reloadChangesBefore)
+                return Fail("the reload bindingsChanged callback was delivered inline");
+            if (!KeybindHasCommand(control, "reload:mapmode_realms.shortcut:Y"))
+                return Fail("the reload did not reach the stand-in");
+            if (KeybindActionChord(control, "mapmode_realms.shortcut") != "Y" ||
+                control.actionOverride(control.findAction("mapmode_realms.shortcut")) != 1)
+                return Fail("the stand-in reload did not apply the override");
+            DrainUiWork();
+            if (CountLogLinesContaining("keybindtest: bindings changed thread=game") !=
+                reloadChangesBefore + 1)
+                return Fail("BindingsChanged did not fire on the game thread for the native reload");
+            if (!InvokeUiEffect("keybind_report"))
+                return Fail("the keybind fixture has no keybind_report effect");
+            if (!LogHasLineContaining(
+                    "keybindtest: action mapmode_realms.shortcut kind=Gui source=vanilla "
+                    "group=main > minimap > mapmodes label=Mapmode realms property=shortcut "
+                    "default='W' current='Y' override=True divergent=False declarations=2"))
+                return Fail("the managed action snapshot did not refresh after the native config reload");
+            if (KeybindHasCommand(control, "setchord:"))
+                return Fail("the reload refresh called SetChord instead of reading the reloaded state");
+            const int clearChangesBefore =
+                CountLogLinesContaining("keybindtest: bindings changed thread=game");
+            control.reloadOverride("mapmode_realms.shortcut", "");
+            DrainUiWork();
+            if (CountLogLinesContaining("keybindtest: bindings changed thread=game") !=
+                clearChangesBefore + 1)
+                return Fail("BindingsChanged did not fire for the clearing reload");
+            if (!InvokeUiEffect("keybind_report"))
+                return Fail("the keybind fixture has no keybind_report effect");
+            if (CountLogLinesContaining(
+                    "keybindtest: action mapmode_realms.shortcut kind=Gui source=vanilla "
+                    "group=main > minimap > mapmodes label=Mapmode realms property=shortcut "
+                    "default='W' current='W' override=False divergent=False declarations=2") != 2)
+                return Fail("the managed action snapshot did not clear the reloaded override");
 
             if (!InvokeUiEffect("keybind_chords"))
                 return Fail("the keybind fixture has no keybind_chords effect");

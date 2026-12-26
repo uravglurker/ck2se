@@ -609,12 +609,19 @@ bool Core::SetCallbacks(const Ck2KeybindCallbacks* callbacks) {
     if (callbacks == nullptr) return false;
     Ck2KeybindCallbacks copy{};
     const std::size_t v1Size = offsetof(Ck2KeybindCallbacks, actionTriggered);
+    const std::size_t v2Size = offsetof(Ck2KeybindCallbacks, bindingsChanged);
     if (callbacks->version == 1) {
         if (callbacks->structSize < v1Size) return false;
         std::memcpy(&copy, callbacks, v1Size);
         copy.version = 1;
         copy.actionTriggered = nullptr;
+        copy.bindingsChanged = nullptr;
     } else if (callbacks->version == 2) {
+        if (callbacks->structSize < v2Size) return false;
+        std::memcpy(&copy, callbacks, v2Size);
+        copy.version = 2;
+        copy.bindingsChanged = nullptr;
+    } else if (callbacks->version == 3) {
         if (callbacks->structSize < sizeof(Ck2KeybindCallbacks)) return false;
         std::memcpy(&copy, callbacks, sizeof(Ck2KeybindCallbacks));
     } else {
@@ -626,8 +633,16 @@ bool Core::SetCallbacks(const Ck2KeybindCallbacks* callbacks) {
 }
 
 bool Core::CallbacksReadyForCustom() const {
-    return callbacks_.version >= 2 && callbacks_.structSize >= sizeof(Ck2KeybindCallbacks) &&
+    return callbacks_.version >= 2 &&
+           callbacks_.structSize >= offsetof(Ck2KeybindCallbacks, bindingsChanged) &&
            callbacks_.actionTriggered != nullptr;
+}
+
+void Core::NotifyBindingsChanged() {
+    if (callbacks_.version >= 3 && callbacks_.structSize >= sizeof(Ck2KeybindCallbacks) &&
+        callbacks_.bindingsChanged != nullptr) {
+        callbacks_.bindingsChanged(callbacks_.user);
+    }
 }
 
 std::uint8_t Core::SetMenuOpen(bool open) {

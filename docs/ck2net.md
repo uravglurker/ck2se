@@ -981,18 +981,18 @@ public sealed class MyMod : Ck2NetMod
 | Member | Meaning |
 | --- | --- |
 | `Available`, `LastError`, `ToggleChord` | whether `CK2KEYBIND` is loaded, the last refusal text, and the reserved toggle chord |
-| `Actions` | snapshot of every action row: `Id`, `Group`, `Label`, `Kind`, `Source`, `Property`, `DefaultChord`, `CurrentChord`, `IsOverride`, `Divergent`, `DeclarationCount` |
+| `Actions` | snapshot of every action row: `Id`, `Group`, `Label`, `Kind`, `Source`, `Property`, `DefaultChord`, `CurrentChord`, `IsOverride`, `Divergent`, `DeclarationCount`; refreshed after each successful change and after a native config reload |
 | `SetChord(actionId, chord)` | sets an override; the default chord clears it and `""` binds unbound |
 | `ResetChord(actionId)`, `ResetAll()` | remove one override or every override (the toggle stays) |
 | `MenuOpen` | native menu-open flag that gates key suppression and capture |
 | `BeginCapture(actionId)`, `CancelCapture()` | arm or cancel native capture; the menu must be open |
 | `CaptureCompleted` | `KeybindCapture { ActionId, Chord, Result }`; the result is never applied automatically, call `SetChord` |
-| `ToggleRequested`, `BindingsChanged` | events raised on the game thread after a toggle press or a successful change |
+| `ToggleRequested`, `BindingsChanged` | events raised on the game thread after a toggle press, a successful change or a native config reload |
 | `RegisterAction(id, label, defaultChord, handler)` | registers a custom action during `Configure`; returns a handle with `Id`, or `null` on refusal |
 
 `RegisterAction` refuses an id without the `<modId>_` prefix, an invalid id or chord, a duplicate (first wins), and registration outside `Configure`; every refusal returns `null` with one log line and `LastError`. A null or empty `id` or a null `handler` throws `ArgumentNullException` before any native call. Custom actions use the `<modId>_<name>` id grammar (`[a-z0-9_]`, at most 63 bytes), appear with `Kind = Mod`, `Source = group = <modId>` and `Property = "custom"`, and are rebindable, resettable and persisted by id like built-in actions.
 
-All keybind calls run on the game thread: HTTP route handlers reach them through `request.OnGameThread(...)`. Native callbacks and custom action handlers are queued to the next game-thread pump tick, never run inline from the native callback or on an HTTP thread. A handler exception is logged once and contained; the action stays registered. While the menu is open or a capture is armed, custom actions do not fire. Without the native plugin the game keeps running, `Available` is false and the surface answers empty or `Unavailable`.
+All keybind calls run on the game thread: HTTP route handlers reach them through `request.OnGameThread(...)`. Native callbacks and custom action handlers are queued to the next game-thread pump tick, never run inline from the native callback or on an HTTP thread. When `CK2KEYBIND` reloads `keybinds.json` (including the active-user-directory reload after mods mount), its native `bindingsChanged` callback is queued the same way; the host then refreshes the `Actions` snapshot and raises `BindingsChanged`. A handler exception is logged once and contained; the action stays registered. While the menu is open or a capture is armed, custom actions do not fire. Without the native plugin the game keeps running, `Available` is false and the surface answers empty or `Unavailable`.
 
 Module details (action table, chord grammar, input engine, flat C ABI, persistence): [ck2keybind/README.md](../ck2keybind/README.md).
 

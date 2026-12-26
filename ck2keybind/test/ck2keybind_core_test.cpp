@@ -761,10 +761,10 @@ void TestPersistence() {
               "persistence: dormant overrides are written back unchanged");
 
         Ck2KeybindCallbacks callbacks{};
-        callbacks.version = 2;
+        callbacks.version = CK2KEYBIND_CALLBACKS_VERSION;
         callbacks.structSize = sizeof(callbacks);
         callbacks.actionTriggered = [](void*, const char*) {};
-        Check(core.SetCallbacks(&callbacks), "persistence: callbacks v2 accepted for custom");
+        Check(core.SetCallbacks(&callbacks), "persistence: callbacks accepted for custom");
         std::string error;
         Check(core.RegisterCustomAction("mymod_custom", "mymod", "Custom", "CTRL+ALT+K",
                                         &error) == kCk2KeybindResult_Ok,
@@ -870,7 +870,18 @@ struct CallbackState {
     std::string captureAction;
     std::string captureChord;
     std::uint32_t captureResult = 99;
+    int bindingsChangedCount = 0;
 };
+
+struct CallbacksV2 {
+    std::uint32_t version;
+    std::uint32_t structSize;
+    void* user;
+    Ck2KeybindToggleRequestedFn toggleRequested;
+    Ck2KeybindCaptureCompletedFn captureCompleted;
+    Ck2KeybindActionTriggeredFn actionTriggered;
+};
+static_assert(sizeof(CallbacksV2) == 40, "callbacks version 2 prefix size");
 
 void CK2KEYBIND_CALL OnToggle(void* user) {
     ++static_cast<CallbackState*>(user)->toggleCount;
@@ -891,6 +902,10 @@ void CK2KEYBIND_CALL OnAction(void* user, const char* actionId) {
     state->triggeredIds.emplace_back(actionId != nullptr ? actionId : "");
 }
 
+void CK2KEYBIND_CALL OnBindingsChanged(void* user) {
+    ++static_cast<CallbackState*>(user)->bindingsChangedCount;
+}
+
 Ck2KeybindCallbacks MakeCallbacks(CallbackState* state, bool withToggle, bool withCapture,
                                   bool withAction) {
     Ck2KeybindCallbacks callbacks{};
@@ -900,7 +915,60 @@ Ck2KeybindCallbacks MakeCallbacks(CallbackState* state, bool withToggle, bool wi
     callbacks.toggleRequested = withToggle ? &OnToggle : nullptr;
     callbacks.captureCompleted = withCapture ? &OnCapture : nullptr;
     callbacks.actionTriggered = withAction ? &OnAction : nullptr;
+    callbacks.bindingsChanged = &OnBindingsChanged;
     return callbacks;
+}
+
+void TestCallbacks() {
+    CallbackState state;
+    {
+        Core core;
+        core.NotifyBindingsChanged();
+        Ck2KeybindCallbacks v1{};
+        v1.version = 1;
+        v1.structSize = 32;
+        v1.user = &state;
+        Check(core.SetCallbacks(&v1), "callbacks: version 1 accepted");
+        core.NotifyBindingsChanged();
+        Check(state.bindingsChangedCount == 0,
+              "callbacks: version 1 has no bindingsChanged callback");
+
+        CallbacksV2 v2{};
+        v2.version = 2;
+        v2.structSize = sizeof(CallbacksV2);
+        v2.user = &state;
+        v2.actionTriggered = &OnAction;
+        Check(core.SetCallbacks(reinterpret_cast<const Ck2KeybindCallbacks*>(&v2)) &&
+                  core.CallbacksReadyForCustom(),
+              "callbacks: version 2 prefix accepted for custom actions");
+        core.NotifyBindingsChanged();
+        Check(state.bindingsChangedCount == 0,
+              "callbacks: version 2 has no bindingsChanged callback");
+
+        Ck2KeybindCallbacks v3 = MakeCallbacks(&state, true, true, true);
+        Check(core.SetCallbacks(&v3) && core.CallbacksReadyForCustom(),
+              "callbacks: version 3 accepted");
+        core.NotifyBindingsChanged();
+        Check(state.bindingsChangedCount == 1,
+              "callbacks: version 3 fires bindingsChanged");
+        {
+            CallbacksV2 shortV2 = v2;
+            shortV2.structSize = sizeof(CallbacksV2) - 1;
+            Check(!core.SetCallbacks(reinterpret_cast<const Ck2KeybindCallbacks*>(&shortV2)),
+                  "callbacks: a short version 2 struct is refused");
+            Ck2KeybindCallbacks shortV3 = v3;
+            shortV3.structSize = sizeof(Ck2KeybindCallbacks) - 1;
+            Check(!core.SetCallbacks(&shortV3),
+                  "callbacks: a short version 3 struct is refused");
+            Ck2KeybindCallbacks badVersion = v3;
+            badVersion.version = CK2KEYBIND_CALLBACKS_VERSION + 1;
+            Check(!core.SetCallbacks(&badVersion),
+                  "callbacks: an unknown callbacks version is refused");
+            core.NotifyBindingsChanged();
+            Check(state.bindingsChangedCount == 2,
+                  "callbacks: a refused SetCallbacks keeps the installed callback");
+        }
+    }
 }
 
 void TestCustomActions() {
@@ -931,7 +999,7 @@ void TestCustomActions() {
         CallbackState state;
         Ck2KeybindCallbacks v2 = MakeCallbacks(&state, true, true, true);
         Check(core.SetCallbacks(&v2) && core.CallbacksReadyForCustom(),
-              "custom: callbacks version 2 with actionTriggered is ready");
+              "custom: callbacks with actionTriggered are ready");
         {
             Ck2KeybindCallbacks badVersion = v2;
             badVersion.version = CK2KEYBIND_CALLBACKS_VERSION + 1;
@@ -1250,8 +1318,9 @@ void TestDispatch() {
     {
         Core noToggle;
         CallbackState other;
-        Ck2KeybindCallbacks callbacksV2 = MakeCallbacks(&other, false, true, true);
-        Check(noToggle.SetCallbacks(&callbacksV2), "dispatch: callbacks without toggle accepted");
+        Ck2KeybindCallbacks callbacksNoToggle = MakeCallbacks(&other, false, true, true);
+        Check(noToggle.SetCallbacks(&callbacksNoToggle),
+              "dispatch: callbacks without toggle accepted");
         ClearLogs();
         out = noToggle.DispatchKeyDown(ChordOf("F10"), false, &error);
         Check(out.primary == DispatchPrimary::Toggle && out.toggleUnconsumed && !out.consumed &&
@@ -1892,19 +1961,22 @@ void TestCarrierDispatchOrder() {
 
 void TestAbiLayout() {
     static_assert(sizeof(Ck2KeybindActionInfo) == 520, "Ck2KeybindActionInfo size");
-    static_assert(sizeof(Ck2KeybindCallbacks) == 40, "Ck2KeybindCallbacks size");
+    static_assert(sizeof(Ck2KeybindCallbacks) == 48, "Ck2KeybindCallbacks size");
     static_assert(sizeof(Ck2KeybindCustomAction) == 40, "Ck2KeybindCustomAction size");
     static_assert(sizeof(Ck2KeybindApi) == 120, "Ck2KeybindApi size");
     static_assert(offsetof(Ck2KeybindActionInfo, source) == 488, "source offset");
     static_assert(offsetof(Ck2KeybindCallbacks, actionTriggered) == 32,
                   "actionTriggered offset");
+    static_assert(offsetof(Ck2KeybindCallbacks, bindingsChanged) == 40,
+                  "bindingsChanged offset");
     static_assert(CK2KEYBIND_ABI_VERSION == 1u, "ABI version");
-    static_assert(CK2KEYBIND_CALLBACKS_VERSION == 2u, "callbacks version");
+    static_assert(CK2KEYBIND_CALLBACKS_VERSION == 3u, "callbacks version");
     Check(sizeof(Ck2KeybindActionInfo) == 520 && sizeof(Ck2KeybindCustomAction) == 40 &&
-              sizeof(Ck2KeybindCallbacks) == 40 && sizeof(Ck2KeybindApi) == 120 &&
+              sizeof(Ck2KeybindCallbacks) == 48 && sizeof(Ck2KeybindApi) == 120 &&
               offsetof(Ck2KeybindActionInfo, source) == 488 &&
               offsetof(Ck2KeybindCallbacks, actionTriggered) == 32 &&
-              CK2KEYBIND_ABI_VERSION == 1u && CK2KEYBIND_CALLBACKS_VERSION == 2u,
+              offsetof(Ck2KeybindCallbacks, bindingsChanged) == 40 &&
+              CK2KEYBIND_ABI_VERSION == 1u && CK2KEYBIND_CALLBACKS_VERSION == 3u,
           "abi: pinned struct sizes, offsets and versions match the header");
 }
 
@@ -1917,6 +1989,7 @@ int main() {
     TestEffectiveChords();
     TestPersistence();
     TestStore();
+    TestCallbacks();
     TestCustomActions();
     TestDispatch();
     TestDescriptorAndMatcher();

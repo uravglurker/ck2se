@@ -41,6 +41,7 @@ bool ReloadConfigFromPath(const std::wstring& configPath) {
         exists = false;
     }
     g_core->LoadConfigText(contents, exists, oversize, &g_leaveConfigUntouched);
+    g_core->NotifyBindingsChanged();
     return true;
 }
 

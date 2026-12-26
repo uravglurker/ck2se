@@ -87,6 +87,15 @@ int g_hookInstalls = 0;
 bool g_hookInstallSucceeds = false;
 std::vector<std::uint64_t> g_hookIdsRequested;
 int g_addressHookInstalls = 0;
+void* g_pumpDetour = nullptr;
+
+unsigned long long FakePumpTrampoline(void*, void*, void*) { return 0; }
+int FakeSdlPoll(void*) { return 0; }
+const std::uint8_t* FakeSdlKeyboardState(int* count) {
+    if (count != nullptr) *count = 512;
+    static const std::uint8_t zeros[512] = {};
+    return zeros;
+}
 
 void FakeLog(PluginHandle plugin, std::uint32_t level, const char* format, ...) {
     (void)plugin;
@@ -102,13 +111,16 @@ void FakeLog(PluginHandle plugin, std::uint32_t level, const char* format, ...) 
     g_logs.push_back(g_lastLog);
 }
 
-bool FakeInstallById(PluginHandle, std::uint64_t id, void*, ck2se::HookHandle* out) {
+bool FakeInstallById(PluginHandle, std::uint64_t id, void* detour, ck2se::HookHandle* out) {
     ++g_hookInstalls;
     g_hookIdsRequested.push_back(id);
     if (!g_hookInstallSucceeds || out == nullptr) return false;
     out->target = reinterpret_cast<void*>(static_cast<std::uintptr_t>(0x10000 + id));
-    out->detour = nullptr;
-    out->trampoline = reinterpret_cast<void*>(static_cast<std::uintptr_t>(0x20000 + id));
+    out->detour = detour;
+    out->trampoline = id == 24172
+        ? reinterpret_cast<void*>(&FakePumpTrampoline)
+        : reinterpret_cast<void*>(static_cast<std::uintptr_t>(0x20000 + id));
+    if (id == 24172) g_pumpDetour = detour;
     out->id = id;
     out->token = static_cast<std::uint32_t>(id);
     out->reserved = 0;
@@ -121,7 +133,9 @@ bool FakeInstallByAddress(PluginHandle, void* target, void*, ck2se::HookHandle* 
     if (!g_hookInstallSucceeds || out == nullptr) return false;
     out->target = target;
     out->detour = nullptr;
-    out->trampoline = reinterpret_cast<void*>(static_cast<std::uintptr_t>(0x30000 + g_addressHookInstalls));
+    out->trampoline = g_addressHookInstalls == 1
+        ? reinterpret_cast<void*>(&FakeSdlPoll)
+        : reinterpret_cast<void*>(&FakeSdlKeyboardState);
     out->id = 0;
     out->token = static_cast<std::uint32_t>(0x8000 + g_addressHookInstalls);
     out->reserved = 0;
@@ -213,6 +227,7 @@ struct CallbackState {
     std::string captureAction;
     std::string captureChord;
     std::uint32_t captureResult = 99;
+    int bindingsChangedCount = 0;
 };
 
 void CK2KEYBIND_CALL OnToggle(void* user) { ++static_cast<CallbackState*>(user)->toggleCount; }
@@ -228,6 +243,10 @@ void CK2KEYBIND_CALL OnCapture(void* user, const char* actionId, const char* cho
 
 void CK2KEYBIND_CALL OnAction(void*, const char*) {}
 
+void CK2KEYBIND_CALL OnBindingsChanged(void* user) {
+    ++static_cast<CallbackState*>(user)->bindingsChangedCount;
+}
+
 struct CallbacksV1 {
     std::uint32_t version;
     std::uint32_t structSize;
@@ -236,6 +255,16 @@ struct CallbacksV1 {
     Ck2KeybindCaptureCompletedFn captureCompleted;
 };
 static_assert(sizeof(CallbacksV1) == 32, "callbacks version 1 prefix size");
+
+struct CallbacksV2 {
+    std::uint32_t version;
+    std::uint32_t structSize;
+    void* user;
+    Ck2KeybindToggleRequestedFn toggleRequested;
+    Ck2KeybindCaptureCompletedFn captureCompleted;
+    Ck2KeybindActionTriggeredFn actionTriggered;
+};
+static_assert(sizeof(CallbacksV2) == 40, "callbacks version 2 prefix size");
 
 using PluginLoadFn = bool (*)(const Ck2seInterface*);
 
@@ -262,18 +291,19 @@ int main(int argc, char** argv) {
     }
 
     static_assert(CK2KEYBIND_ABI_VERSION == 1u, "this harness checks ABI version 1");
-    static_assert(CK2KEYBIND_CALLBACKS_VERSION == 2u, "this harness checks callbacks version 2");
+    static_assert(CK2KEYBIND_CALLBACKS_VERSION == 3u, "this harness checks callbacks version 3");
     static_assert(sizeof(Ck2KeybindActionInfo) == 520, "Ck2KeybindActionInfo layout");
     static_assert(sizeof(Ck2KeybindCustomAction) == 40, "Ck2KeybindCustomAction layout");
-    static_assert(sizeof(Ck2KeybindCallbacks) == 40, "Ck2KeybindCallbacks layout");
+    static_assert(sizeof(Ck2KeybindCallbacks) == 48, "Ck2KeybindCallbacks layout");
     static_assert(sizeof(Ck2KeybindApi) == 120, "Ck2KeybindApi layout");
     Check(sizeof(Ck2KeybindActionInfo) == 520 &&
               offsetof(Ck2KeybindActionInfo, source) == 488 &&
               offsetof(Ck2KeybindActionInfo, kind) == 4 &&
               sizeof(Ck2KeybindCustomAction) == 40 &&
               offsetof(Ck2KeybindCustomAction, defaultChord) == 32 &&
-              sizeof(Ck2KeybindCallbacks) == 40 &&
+              sizeof(Ck2KeybindCallbacks) == 48 &&
               offsetof(Ck2KeybindCallbacks, actionTriggered) == 32 &&
+              offsetof(Ck2KeybindCallbacks, bindingsChanged) == 40 &&
               sizeof(Ck2KeybindApi) == 120 &&
               offsetof(Ck2KeybindApi, RegisterCustomAction) == 112,
           "abi: pinned sizes and offsets match the header");
@@ -612,7 +642,8 @@ int main(int argc, char** argv) {
     callbacks.toggleRequested = &OnToggle;
     callbacks.captureCompleted = &OnCapture;
     callbacks.actionTriggered = &OnAction;
-    Check(api->SetCallbacks(&callbacks) == 1, "SetCallbacks accepts callbacks version 2");
+    callbacks.bindingsChanged = &OnBindingsChanged;
+    Check(api->SetCallbacks(&callbacks) == 1, "SetCallbacks accepts callbacks version 3");
     Check(api->SetCallbacks(nullptr) == 0, "SetCallbacks refuses null");
     {
         Ck2KeybindCallbacks invalid = callbacks;
@@ -620,7 +651,20 @@ int main(int argc, char** argv) {
         Check(api->SetCallbacks(&invalid) == 0, "SetCallbacks refuses an unknown version");
         invalid = callbacks;
         invalid.structSize = sizeof(Ck2KeybindCallbacks) - 1;
-        Check(api->SetCallbacks(&invalid) == 0, "SetCallbacks refuses a short v2 struct");
+        Check(api->SetCallbacks(&invalid) == 0, "SetCallbacks refuses a short v3 struct");
+        CallbacksV2 v2{};
+        v2.version = 2;
+        v2.structSize = sizeof(CallbacksV2);
+        v2.user = &callbackState;
+        v2.toggleRequested = &OnToggle;
+        v2.captureCompleted = &OnCapture;
+        v2.actionTriggered = &OnAction;
+        Check(api->SetCallbacks(reinterpret_cast<const Ck2KeybindCallbacks*>(&v2)) == 1,
+              "SetCallbacks accepts callbacks version 2");
+        CallbacksV2 shortV2 = v2;
+        shortV2.structSize = sizeof(CallbacksV2) - 1;
+        Check(api->SetCallbacks(reinterpret_cast<const Ck2KeybindCallbacks*>(&shortV2)) == 0,
+              "SetCallbacks refuses a short v2 struct");
         CallbacksV1 v1{};
         v1.version = 1;
         v1.structSize = sizeof(CallbacksV1);
@@ -647,7 +691,7 @@ int main(int argc, char** argv) {
                   HasLog("refused"),
               "callbacks version 1 refuses RegisterCustomAction NotAllowed");
     }
-    Check(api->SetCallbacks(&callbacks) == 1, "SetCallbacks reinstalls callbacks version 2");
+    Check(api->SetCallbacks(&callbacks) == 1, "SetCallbacks reinstalls callbacks version 3");
 
     {
         Ck2KeybindCustomAction action{};
@@ -834,6 +878,63 @@ int main(int argc, char** argv) {
                   HasLog("armed:") && !HasLog("refusal: hook id"),
               "installed hooks log their hooked lines and the armed summary");
         g_hookInstallSucceeds = false;
+    }
+    {
+        const fs::path reloadBase = root / L"reload_base";
+        const fs::path reloadActive = root / L"reload_active";
+        fs::create_directories(reloadBase, ec);
+        fs::create_directories(reloadActive / L"ck2options", ec);
+        {
+            std::ofstream file(reloadActive / L"ck2options" / L"keybinds.json",
+                               std::ios::binary);
+            file << "{\"version\": 1, \"toggle\": \"F10\", "
+                    "\"overrides\": {\"mapmode_realms.shortcut\": \"Y\"}}\n";
+        }
+        const std::string savedBase = g_baseUserDirUtf8;
+        const std::string savedActive = g_activeUserDirUtf8;
+        g_baseUserDirUtf8 = ToUtf8(reloadBase.wstring());
+        g_activeUserDirUtf8 = g_baseUserDirUtf8;
+        g_pumpDetour = nullptr;
+        g_hookInstallSucceeds = true;
+        ClearLogs();
+        Ck2seInterface apiIn = MakeInterface();
+        Check(load(&apiIn), "Load succeeds before the active user directory changes");
+        g_hookInstallSucceeds = false;
+        {
+            Ck2KeybindActionInfo info{};
+            info.structSize = sizeof(info);
+            Check(api->ActionAt(FindActionById(api, "mapmode_realms.shortcut"), &info) == 1 &&
+                      std::strcmp(info.currentChord, "W") == 0 && info.isOverride == 0,
+                  "reload: before the directory change the action reports the default");
+        }
+        callbackState = CallbackState{};
+        Ck2KeybindCallbacks reloadCallbacks{};
+        reloadCallbacks.version = CK2KEYBIND_CALLBACKS_VERSION;
+        reloadCallbacks.structSize = sizeof(reloadCallbacks);
+        reloadCallbacks.user = &callbackState;
+        reloadCallbacks.bindingsChanged = &OnBindingsChanged;
+        Check(api->SetCallbacks(&reloadCallbacks) == 1,
+              "reload: callbacks version 3 accepted before the directory change");
+        g_activeUserDirUtf8 = ToUtf8(reloadActive.wstring());
+        Check(g_pumpDetour != nullptr, "reload: the pump hook detour was captured");
+        if (g_pumpDetour != nullptr) {
+            auto pump = reinterpret_cast<unsigned long long (*)(void*, void*, void*)>(
+                g_pumpDetour);
+            pump(nullptr, nullptr, nullptr);
+        }
+        Check(HasLog("active user directory changed") && HasLog("reload_active"),
+              "reload: the pump tick reloads keybinds.json from the changed active directory");
+        Check(callbackState.bindingsChangedCount == 1,
+              "reload: bindingsChanged fires once for the config reload");
+        {
+            Ck2KeybindActionInfo info{};
+            info.structSize = sizeof(info);
+            Check(api->ActionAt(FindActionById(api, "mapmode_realms.shortcut"), &info) == 1 &&
+                      std::strcmp(info.currentChord, "Y") == 0 && info.isOverride == 1,
+                  "reload: after the reload the action reflects the active directory override");
+        }
+        g_baseUserDirUtf8 = savedBase;
+        g_activeUserDirUtf8 = savedActive;
     }
     fs::remove_all(root, ec);
     std::printf("%d check(s), %d failure(s)\n", g_checks, g_failures);

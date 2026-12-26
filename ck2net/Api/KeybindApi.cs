@@ -26,7 +26,7 @@ namespace Ck2Net.Api
         /// <summary>The reserved menu toggle chord, for example <c>F10</c>; empty when unavailable.</summary>
         public string ToggleChord => KeybindBackend.Current.ToggleChord;
 
-        /// <summary>Snapshot of every action row, refreshed after each successful change.</summary>
+        /// <summary>Snapshot of every action row, refreshed after each successful change and after a native config reload.</summary>
         public IReadOnlyList<KeybindAction> Actions => KeybindBackend.Current.Actions;
 
         /// <summary>Forwards to the native menu-open flag that gates key suppression and capture.</summary>
@@ -54,7 +54,7 @@ namespace Ck2Net.Api
             remove => KeybindBackend.CaptureCompleted -= value;
         }
 
-        /// <summary>Raised on the game thread after a successful chord or action change.</summary>
+        /// <summary>Raised on the game thread after a successful chord or action change or a native config reload.</summary>
         public event Action? BindingsChanged
         {
             add => KeybindBackend.BindingsChanged += value;

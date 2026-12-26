@@ -150,6 +150,7 @@ class Core {
 
     bool SetCallbacks(const Ck2KeybindCallbacks* callbacks);
     bool CallbacksReadyForCustom() const;
+    void NotifyBindingsChanged();
 
     std::uint8_t MenuOpen() const { return menuOpen_ ? 1 : 0; }
     std::uint8_t SetMenuOpen(bool open);

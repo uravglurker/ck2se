@@ -7,11 +7,11 @@ namespace Ck2Net.Host
     internal static unsafe class NativeKeybindAbi
     {
         internal const uint AbiVersion = 1;
-        internal const uint CallbacksVersion = 2;
+        internal const uint CallbacksVersion = 3;
         internal const int ApiSize = 120;
         internal const int ActionInfoSize = 520;
         internal const int CustomActionSize = 40;
-        internal const int CallbacksSize = 40;
+        internal const int CallbacksSize = 48;
 
         [StructLayout(LayoutKind.Sequential)]
         internal struct NativeKeybindActionInfo
@@ -52,6 +52,7 @@ namespace Ck2Net.Host
             public delegate* unmanaged[Cdecl]<nint, void> ToggleRequested;
             public delegate* unmanaged[Cdecl]<nint, nint, nint, uint, void> CaptureCompleted;
             public delegate* unmanaged[Cdecl]<nint, nint, void> ActionTriggered;
+            public delegate* unmanaged[Cdecl]<nint, void> BindingsChanged;
         }
 
         [StructLayout(LayoutKind.Sequential)]
@@ -142,6 +143,7 @@ namespace Ck2Net.Host
             CheckOffset<NativeKeybindCallbacks>("ToggleRequested", 16, ref error);
             CheckOffset<NativeKeybindCallbacks>("CaptureCompleted", 24, ref error);
             CheckOffset<NativeKeybindCallbacks>("ActionTriggered", 32, ref error);
+            CheckOffset<NativeKeybindCallbacks>("BindingsChanged", 40, ref error);
             return error;
         }
 

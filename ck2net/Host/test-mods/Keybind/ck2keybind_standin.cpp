@@ -66,7 +66,8 @@ uint32_t ConfiguredCallbacksVersion() {
     if (text != nullptr && text[0] != '\0') {
         const int value = std::atoi(text);
         if (value == 1) return 1u;
-        if (value >= 2) return 2u;
+        if (value == 2) return 2u;
+        if (value >= 3) return 3u;
     }
     return CK2KEYBIND_CALLBACKS_VERSION;
 }
@@ -243,10 +244,12 @@ void FillActionInfoLocked(const ActionRecord& action, Ck2KeybindActionInfo* out)
 uint8_t CK2KEYBIND_CALL ApiSetCallbacks(const Ck2KeybindCallbacks* callbacks) {
     if (callbacks == nullptr) return 0;
     const uint32_t configured = ConfiguredCallbacksVersion();
-    if (callbacks->version != 1 && callbacks->version != 2) return 0;
+    if (callbacks->version < 1 || callbacks->version > 3) return 0;
     if (callbacks->version > configured) return 0;
     if (callbacks->version == 1) {
         if (callbacks->structSize < 32) return 0;
+    } else if (callbacks->version == 2) {
+        if (callbacks->structSize < 40) return 0;
     } else if (callbacks->structSize < sizeof(Ck2KeybindCallbacks)) {
         return 0;
     }
@@ -263,6 +266,7 @@ uint8_t CK2KEYBIND_CALL ApiSetCallbacks(const Ck2KeybindCallbacks* callbacks) {
     g_callbacks.toggleRequested = callbacks->toggleRequested;
     g_callbacks.captureCompleted = callbacks->captureCompleted;
     if (callbacks->version >= 2) g_callbacks.actionTriggered = callbacks->actionTriggered;
+    if (callbacks->version >= 3) g_callbacks.bindingsChanged = callbacks->bindingsChanged;
     g_callbacksSet = true;
     char summary[64];
     std::snprintf(summary, sizeof(summary), "setcallbacks:%u:%u",
@@ -702,4 +706,32 @@ extern "C" __declspec(dllexport) void __cdecl ck2keybind_standin_fire_action_tri
     }
     if (callbacks.actionTriggered != nullptr)
         callbacks.actionTriggered(callbacks.user, id.c_str());
+}
+
+// Simulates a native config reload (for example the active-user-directory reload): swaps the
+// action's override without going through SetChord and fires bindingsChanged on the game thread.
+extern "C" __declspec(dllexport) void __cdecl ck2keybind_standin_reload_override(
+    const char* id, const char* chord) {
+    Ck2KeybindCallbacks callbacks{};
+    std::string actionId;
+    std::string chordText = chord != nullptr ? chord : "";
+    {
+        std::lock_guard<std::mutex> lock(g_mutex);
+        if (id == nullptr) return;
+        const int index = FindActionLocked(id);
+        if (index < 0) return;
+        ActionRecord& action = g_actions[static_cast<size_t>(index)];
+        if (chordText.empty()) {
+            action.hasOverride = false;
+            action.overrideChord.clear();
+        } else {
+            action.hasOverride = true;
+            action.overrideChord = chordText;
+        }
+        actionId = action.id;
+        callbacks = CopyCallbacksLocked();
+        RecordLocked("reload:" + actionId + ":" + chordText);
+    }
+    if (callbacks.version >= 3 && callbacks.bindingsChanged != nullptr)
+        callbacks.bindingsChanged(callbacks.user);
 }
