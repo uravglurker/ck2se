@@ -93,19 +93,64 @@ void FakeLog(PluginHandle plugin, std::uint32_t level, const char* format, ...) 
 
 int g_installByIdCalls = 0;
 int g_installByAddressCalls = 0;
+int g_uninstallCalls = 0;
 int g_lookupByIdCalls = 0;
+std::vector<std::uint64_t> g_installedIds;
+std::vector<std::uint64_t> g_lookupIds;
+bool g_installByIdSucceeds = true;
+std::uint64_t g_refusedInstallId = 0;
+std::uint64_t g_deniedDataId = 0;
+std::uint32_t g_hookToken = 0;
+alignas(8) std::uintptr_t g_fakeDataSlot = 0;
 
-bool FakeInstallById(PluginHandle, std::uint64_t, void*, ck2se::HookHandle*) {
-    ++g_installByIdCalls;
-    return false;
+constexpr std::uint64_t kIdEventPump = 24172ull;
+constexpr std::uint64_t kIdMouseGetter = 23031ull;
+constexpr std::uint64_t kIdSdlWindow = 202273ull;
+constexpr std::uint64_t kIdGraphics = 202272ull;
+
+void ResetFeatureFakes() {
+    g_installByIdCalls = 0;
+    g_installByAddressCalls = 0;
+    g_uninstallCalls = 0;
+    g_lookupByIdCalls = 0;
+    g_installedIds.clear();
+    g_lookupIds.clear();
+    g_installByIdSucceeds = true;
+    g_refusedInstallId = 0;
+    g_deniedDataId = 0;
+    g_hookToken = 0;
 }
-bool FakeUninstall(PluginHandle, const ck2se::HookHandle*) { return true; }
+
+bool FakeInstallById(PluginHandle, std::uint64_t id, void* detour, ck2se::HookHandle* out) {
+    ++g_installByIdCalls;
+    g_installedIds.push_back(id);
+    if (!g_installByIdSucceeds || id == g_refusedInstallId) return false;
+    if (out != nullptr) {
+        out->target = reinterpret_cast<void*>(static_cast<std::uintptr_t>(0x10000ull + id));
+        out->detour = detour;
+        out->trampoline =
+            reinterpret_cast<void*>(static_cast<std::uintptr_t>(0x20000ull + id));
+        out->id = id;
+        out->token = ++g_hookToken;
+        out->reserved = 0;
+    }
+    return true;
+}
+bool FakeUninstall(PluginHandle, const ck2se::HookHandle*) {
+    ++g_uninstallCalls;
+    return true;
+}
 bool FakeInstallByAddress(PluginHandle, void*, void*, ck2se::HookHandle*) {
     ++g_installByAddressCalls;
     return false;
 }
-std::uintptr_t FakeLookupById(std::uint64_t) {
+std::uintptr_t FakeLookupById(std::uint64_t id) {
     ++g_lookupByIdCalls;
+    g_lookupIds.push_back(id);
+    if (id == kIdSdlWindow || id == kIdGraphics) {
+        if (id == g_deniedDataId) return 0;
+        return reinterpret_cast<std::uintptr_t>(&g_fakeDataSlot);
+    }
     return 0;
 }
 PluginHandle FakeGetPluginHandle() { return 7; }
@@ -340,72 +385,196 @@ int main(int argc, char** argv) {
     }
 
     {
-        g_installByIdCalls = 0;
-        g_installByAddressCalls = 0;
-        g_lookupByIdCalls = 0;
+        ResetFeatureFakes();
         ClearLogs();
         Ck2seInterface apiIn = MakeInterface();
         const bool loadedOk = load(&apiIn);
         Check(loadedOk, "Load succeeds with Logging, Trampoline v2 and AddressLibrary");
-        Check(g_installByIdCalls == 0 && g_installByAddressCalls == 0 && g_lookupByIdCalls == 0,
-              "Load installs no hooks and performs no address lookups");
+        Check(g_installByIdCalls == 2 &&
+                  g_installedIds.size() == 2 && g_installedIds[0] == kIdEventPump &&
+                  g_installedIds[1] == kIdMouseGetter,
+              "resizable_window=on installs the event pump and mouse getter hooks by CK2AL id");
+        Check(g_installByAddressCalls == 0, "the resize feature installs no by-address hooks");
+        Check(g_lookupByIdCalls == 2 && g_lookupIds.size() == 2 &&
+                  g_lookupIds[0] == kIdSdlWindow && g_lookupIds[1] == kIdGraphics,
+              "resizable_window=on resolves the sdl_window and graphics data ids");
         Check(HasLog("load: enginefixes config") &&
                   HasLog(ToUtf8(activeDir.wstring()) + "\\ck2options\\enginefixes.json"),
               "Load logs the active user directory config path");
-        Check(HasLog("high_dpi=off") && HasLog("resizable_window=on"),
+        Check(HasLog("high_dpi=off") && HasLog("resizable_window=on") &&
+                  HasLog("window_mouse_remap=on"),
               "Load logs each feature's effective state from the config");
-        Check(CountLevelLogs(kLogLevel_Warn) == 0, "a valid config logs no warnings");
+        Check(HasLog("hooked: event pump") && HasLog("hooked: mouse getter") &&
+                  HasLog("window: armed"),
+              "Load logs both hooks and the armed line for the resizable window");
+        Check(CountLevelLogs(kLogLevel_Warn) == 0 && CountLevelLogs(kLogLevel_Error) == 0,
+              "a valid config with both hooks logs no warnings or errors");
         Check(HasLog("load: enginefixes ready") &&
                   g_lastLog == "load: enginefixes ready",
               "Load logs readiness as its last line");
     }
 
     {
+        WriteFileText(activeConfig,
+                      "{\"version\": 1, \"high_dpi\": false, \"resizable_window\": true, "
+                      "\"window_mouse_remap\": false}\n");
+        ResetFeatureFakes();
+        ClearLogs();
+        Ck2seInterface apiIn = MakeInterface();
+        Check(load(&apiIn), "Load succeeds with window_mouse_remap=false");
+        Check(g_installByIdCalls == 1 && g_installedIds.size() == 1 &&
+                  g_installedIds[0] == kIdEventPump,
+              "window_mouse_remap=false installs only the event pump hook");
+        Check(g_lookupByIdCalls == 1 && g_lookupIds.size() == 1 &&
+                  g_lookupIds[0] == kIdSdlWindow,
+              "window_mouse_remap=false does not resolve the graphics data id");
+        Check(HasLog("window_mouse_remap=off") && HasLog("hooked: event pump") &&
+                  !HasLog("hooked: mouse getter") && HasLog("window: armed"),
+              "window_mouse_remap=false logs the pump hook and skips the mouse getter");
+        Check(CountLevelLogs(kLogLevel_Warn) == 0 && CountLevelLogs(kLogLevel_Error) == 0,
+              "window_mouse_remap=false logs no warnings or errors");
+    }
+
+    {
+        WriteFileText(activeConfig,
+                      "{\"version\": 1, \"high_dpi\": false, \"resizable_window\": false}\n");
+        ResetFeatureFakes();
+        ClearLogs();
+        Ck2seInterface apiIn = MakeInterface();
+        Check(load(&apiIn), "Load succeeds with resizable_window=false");
+        Check(g_installByIdCalls == 0 && g_lookupByIdCalls == 0 && g_uninstallCalls == 0,
+              "resizable_window=false requests no hooks and no address lookups");
+        Check(HasLog("resizable_window=off") && HasLog("no resize hooks"),
+              "resizable_window=false logs that no resize hooks are installed");
+        Check(CountLevelLogs(kLogLevel_Warn) == 0 && CountLevelLogs(kLogLevel_Error) == 0,
+              "resizable_window=false logs no warnings or errors");
+    }
+
+    WriteFileText(activeConfig, "{\"version\": 1, \"high_dpi\": false, \"resizable_window\": true}\n");
+    {
+        ResetFeatureFakes();
+        g_installByIdSucceeds = false;
+        ClearLogs();
+        Ck2seInterface apiIn = MakeInterface();
+        Check(load(&apiIn), "Load still succeeds when the event pump hook is refused");
+        Check(g_installByIdCalls == 1 && g_installedIds.size() == 1 &&
+                  g_installedIds[0] == kIdEventPump,
+              "a refused pump hook stops the feature without requesting the mouse hook");
+        Check(g_uninstallCalls == 0, "nothing is uninstalled when the first hook is refused");
+        Check(CountLevelLogs(kLogLevel_Error) == 1 && HasLog("event pump") &&
+                  HasLog("refused"),
+              "a refused pump hook logs one refusal line naming the hook");
+        Check(!HasLog("hooked:") && !HasLog("window: armed"),
+              "a refused pump hook leaves the resizable window inert");
+        Check(g_lastLog == "load: enginefixes ready",
+              "the readiness line is last after a refused pump hook");
+    }
+
+    {
+        ResetFeatureFakes();
+        g_deniedDataId = kIdSdlWindow;
+        ClearLogs();
+        Ck2seInterface apiIn = MakeInterface();
+        Check(load(&apiIn), "Load still succeeds when the sdl_window data id is missing");
+        Check(g_lookupByIdCalls == 1 && g_installByIdCalls == 0,
+              "a missing sdl_window id stops the feature before any hook request");
+        Check(CountLevelLogs(kLogLevel_Error) == 1 && HasLog("sdl_window") &&
+                  HasLog("inert"),
+              "a missing sdl_window id logs one refusal line naming the id");
+        Check(!HasLog("hooked:") && !HasLog("window: armed"),
+              "a missing sdl_window id leaves the resizable window inert");
+    }
+
+    {
+        ResetFeatureFakes();
+        g_deniedDataId = kIdGraphics;
+        ClearLogs();
+        Ck2seInterface apiIn = MakeInterface();
+        Check(load(&apiIn), "Load still succeeds when the graphics data id is missing");
+        Check(g_lookupByIdCalls == 2 && g_installByIdCalls == 0,
+              "a missing graphics id stops the mouse remap before any hook request");
+        Check(CountLevelLogs(kLogLevel_Error) == 1 && HasLog("graphics") && HasLog("inert"),
+              "a missing graphics id logs one refusal line naming the id");
+        Check(!HasLog("hooked:") && !HasLog("window: armed"),
+              "a missing graphics id leaves the resizable window inert");
+    }
+
+    {
+        ResetFeatureFakes();
+        g_refusedInstallId = kIdMouseGetter;
+        ClearLogs();
+        Ck2seInterface apiIn = MakeInterface();
+        Check(load(&apiIn), "Load still succeeds when the mouse getter hook is refused");
+        Check(g_installByIdCalls == 2 && g_installedIds.size() == 2 &&
+                  g_installedIds[1] == kIdMouseGetter && g_uninstallCalls == 1,
+              "a refused mouse hook rolls back the pump hook");
+        Check(CountLevelLogs(kLogLevel_Error) == 1 && HasLog("mouse getter") &&
+                  HasLog("refused"),
+              "a refused mouse hook logs one refusal line naming the hook");
+        Check(!HasLog("hooked:") && !HasLog("window: armed"),
+              "a refused mouse hook leaves the resizable window inert");
+        Check(g_lastLog == "load: enginefixes ready",
+              "the readiness line is last after a refused mouse hook");
+    }
+
+    {
         fs::remove(activeConfig, ec);
+        ResetFeatureFakes();
         ClearLogs();
         Ck2seInterface apiIn = MakeInterface();
         Check(load(&apiIn), "Load succeeds when the config file is missing");
         Check(HasLog("load: enginefixes config") && HasLog("high_dpi=on") &&
-                  HasLog("resizable_window=on") && CountLevelLogs(kLogLevel_Warn) == 0,
+                  HasLog("resizable_window=on") && HasLog("window_mouse_remap=on") &&
+                  CountLevelLogs(kLogLevel_Warn) == 0 && CountLevelLogs(kLogLevel_Error) == 0,
               "a missing config uses defaults silently");
+        Check(g_installByIdCalls == 2,
+              "the default config enables the resizable window hooks");
         Check(g_lastLog == "load: enginefixes ready",
               "the readiness line is last after a missing config");
     }
 
     {
         WriteFileText(activeConfig, "{not json");
+        ResetFeatureFakes();
         ClearLogs();
         Ck2seInterface apiIn = MakeInterface();
         Check(load(&apiIn), "Load succeeds with malformed config JSON");
-        Check(HasLog("malformed JSON") && CountLevelLogs(kLogLevel_Warn) == 1,
+        Check(HasLog("malformed JSON") && CountLevelLogs(kLogLevel_Warn) == 1 &&
+                  CountLevelLogs(kLogLevel_Error) == 0,
               "a malformed config logs one warning naming the reason");
-        Check(HasLog("high_dpi=on") && HasLog("resizable_window=on"),
-              "a malformed config falls back to both defaults");
+        Check(HasLog("high_dpi=on") && HasLog("resizable_window=on") &&
+                  HasLog("window_mouse_remap=on") && g_installByIdCalls == 2,
+              "a malformed config falls back to all defaults");
         Check(g_lastLog == "load: enginefixes ready",
               "the readiness line is last after a malformed config");
     }
     WriteFileText(activeConfig, "{\"version\": 1, \"high_dpi\": false, \"resizable_window\": true}\n");
 
     {
+        ResetFeatureFakes();
         g_userDirectoryV1 = true;
         ClearLogs();
         Ck2seInterface apiIn = MakeInterface();
         Check(load(&apiIn), "Load succeeds with a v1 UserDirectory interface");
         Check(HasLog(ToUtf8(baseDir.wstring())) && HasLog("resizable_window=off") &&
-                  CountLevelLogs(kLogLevel_Warn) == 0,
+                  CountLevelLogs(kLogLevel_Warn) == 0 &&
+                  g_installByIdCalls == 0 && g_lookupByIdCalls == 0,
               "a v1 UserDirectory uses the base user directory config path");
         g_userDirectoryV1 = false;
     }
     {
+        ResetFeatureFakes();
         g_activeDirectoryUnavailable = true;
         ClearLogs();
         Ck2seInterface apiIn = MakeInterface();
         Check(load(&apiIn), "Load succeeds when the active user directory is unavailable");
-        Check(HasLog(ToUtf8(baseDir.wstring())) && HasLog("resizable_window=off"),
+        Check(HasLog(ToUtf8(baseDir.wstring())) && HasLog("resizable_window=off") &&
+                  g_installByIdCalls == 0,
               "an empty active directory falls back to the base user directory");
         g_activeDirectoryUnavailable = false;
     }
     {
+        ResetFeatureFakes();
         g_missing = Missing::UserDirectory;
         ClearLogs();
         Ck2seInterface apiIn = MakeInterface();

@@ -24,6 +24,7 @@ void Log(std::uint32_t level, const char* format, ...);
 struct Config {
     bool highDpi = true;
     bool resizableWindow = true;
+    bool windowMouseRemap = true;
 };
 
 Config DefaultConfig();

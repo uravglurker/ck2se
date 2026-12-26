@@ -66,6 +66,7 @@ Config ParseConfigText(const std::string& text, bool exists, bool oversize) {
 
     readBool("high_dpi", &config.highDpi);
     readBool("resizable_window", &config.resizableWindow);
+    readBool("window_mouse_remap", &config.windowMouseRemap);
     return config;
 }
 
