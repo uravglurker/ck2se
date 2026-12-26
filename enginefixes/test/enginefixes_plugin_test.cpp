@@ -746,9 +746,11 @@ int main(int argc, char** argv) {
         Check(load(&apiIn), "Load succeeds with high_dpi=true");
         Check(TestProcessIsPmv2(), "dpi: Load makes the process per-monitor v2 DPI aware");
         Check(HasLog("dpi: per-monitor v2 awareness ok via SetProcessDpiAwarenessContext") &&
+                  HasLog("verified (actual:") && HasLog("GetProcessDpiAwareness=2") &&
+                  HasLog("thread_context=2 (per-monitor v2)") &&
                   HasLog("load: enginefixes config") && HasLog("high_dpi=on") &&
                   HasLog("dpi_scale_percent=150"),
-              "dpi: the awareness call and effective percent are logged once");
+              "dpi: the verified awareness call and effective percent are logged once");
         Check(g_installByIdCalls == 1 && g_installedIds.size() == 1 &&
                   g_installedIds[0] == kIdGraphicsCtor,
               "high_dpi=true installs the Graphics constructor hook by CK2AL id");
@@ -770,7 +772,8 @@ int main(int argc, char** argv) {
         Ck2seInterface apiIn = MakeInterface();
         Check(load(&apiIn), "Load succeeds again with high_dpi=true");
         Check(TestProcessIsPmv2() && HasLog("dpi: process is already DPI aware") &&
-                  !HasLog("awareness ok") && CountLevelLogs(kLogLevel_Warn) == 0 &&
+                  HasLog("(actual: GetProcessDpiAwareness=2") && !HasLog("awareness ok") &&
+                  CountLevelLogs(kLogLevel_Warn) == 0 &&
                   CountLevelLogs(kLogLevel_Error) == 0,
               "dpi: an already-aware process skips the awareness call and stays PMv2");
         Check(g_installByIdCalls == 1 && g_installedIds.size() == 1 &&

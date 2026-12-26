@@ -11,6 +11,7 @@
 #include <cstring>
 #include <string>
 #include <utility>
+#include <vector>
 
 #ifndef ENGINEFIXES_PLUGIN_VERSION
 #error "ENGINEFIXES_PLUGIN_VERSION must be defined by the build from the repository VERSION."
@@ -451,81 +452,137 @@ void ResetHighDpiState() {
     g_dpiScalePercent.store(enginefixes::kDpiScalePercentDefault, std::memory_order_relaxed);
 }
 
+constexpr wchar_t kCompatLayersSubKey[] =
+    L"Software\\Microsoft\\Windows NT\\CurrentVersion\\AppCompatFlags\\Layers";
+constexpr DWORD kMaxCompatLayerEntries = 4096;
+
+std::wstring CurrentProcessImagePath() {
+    wchar_t path[4096] = {};
+    const DWORD length =
+        GetModuleFileNameW(nullptr, path, static_cast<DWORD>(sizeof(path) / sizeof(path[0])));
+    if (length == 0 || length >= sizeof(path) / sizeof(path[0])) return std::wstring();
+    return std::wstring(path, length);
+}
+
+std::string ImageFileBaseName(const std::wstring& imagePath) {
+    std::size_t slash = imagePath.find_last_of(L"\\/");
+    const std::wstring name =
+        slash == std::wstring::npos ? imagePath : imagePath.substr(slash + 1);
+    return enginefixes::store::Utf8FromWide(name);
+}
+
+// Reads the Layers values for one hive. Read-only: opens the key with KEY_READ
+// and never writes it. Bounded entry count and value sizes; oversized entries
+// are skipped.
+std::vector<enginefixes::CompatLayerEntry> ReadCompatLayerValues(HKEY root) {
+    std::vector<enginefixes::CompatLayerEntry> entries;
+    HKEY key = nullptr;
+    if (RegOpenKeyExW(root, kCompatLayersSubKey, 0, KEY_READ, &key) != ERROR_SUCCESS) {
+        return entries;
+    }
+    for (DWORD index = 0; index < kMaxCompatLayerEntries; ++index) {
+        wchar_t name[1024] = {};
+        wchar_t data[512] = {};
+        DWORD nameLength = static_cast<DWORD>(sizeof(name) / sizeof(name[0]));
+        DWORD dataLength = static_cast<DWORD>(sizeof(data));
+        DWORD type = 0;
+        const LONG result = RegEnumValueW(key, index, name, &nameLength, nullptr, &type,
+                                          reinterpret_cast<LPBYTE>(data), &dataLength);
+        if (result == ERROR_NO_MORE_ITEMS) break;
+        if (result != ERROR_SUCCESS) continue;
+        if (type != REG_SZ && type != REG_EXPAND_SZ) continue;
+        name[sizeof(name) / sizeof(name[0]) - 1] = L'\0';
+        data[sizeof(data) / sizeof(data[0]) - 1] = L'\0';
+        enginefixes::CompatLayerEntry entry;
+        entry.imagePath = enginefixes::store::Utf8FromWide(std::wstring(name, nameLength));
+        entry.flags = enginefixes::store::Utf8FromWide(std::wstring(data));
+        entries.push_back(std::move(entry));
+    }
+    RegCloseKey(key);
+    return entries;
+}
+
+// Looks for a DPIUNAWARE compatibility override on the running executable in
+// HKCU first, then HKLM. Registry value names are compared case-insensitively
+// against the full image path.
+enginefixes::CompatLayerMatch DetectDpiCompatOverride(const std::wstring& imagePath) {
+    enginefixes::CompatLayerMatch match;
+    if (imagePath.empty()) return match;
+    const std::string exePath = enginefixes::store::Utf8FromWide(imagePath);
+    if (exePath.empty()) return match;
+    const std::vector<enginefixes::CompatLayerEntry> userEntries =
+        ReadCompatLayerValues(HKEY_CURRENT_USER);
+    match = enginefixes::FindDpiCompatOverride(exePath, userEntries.data(), userEntries.size());
+    if (match.found) {
+        match.location =
+            "HKCU\\Software\\Microsoft\\Windows NT\\CurrentVersion\\AppCompatFlags\\Layers";
+        return match;
+    }
+    const std::vector<enginefixes::CompatLayerEntry> machineEntries =
+        ReadCompatLayerValues(HKEY_LOCAL_MACHINE);
+    match = enginefixes::FindDpiCompatOverride(exePath, machineEntries.data(),
+                                               machineEntries.size());
+    if (match.found) {
+        match.location =
+            "HKLM\\Software\\Microsoft\\Windows NT\\CurrentVersion\\AppCompatFlags\\Layers";
+    }
+    return match;
+}
+
+// Sets process DPI awareness while the game is still suspended, then verifies
+// the actual process/thread awareness instead of trusting a success return. A
+// compatibility override ("~ DPIUNAWARE") blocks awareness and is named in the
+// warning so the user knows which setting to clear.
 void ApplyProcessDpiAwareness() {
-    enginefixes::DpiAwarenessApi api{};
+    enginefixes::DpiAwarenessApi awarenessApi{};
+    enginefixes::DpiAwarenessQueryApi queryApi{};
     HMODULE user32 = GetModuleHandleA("user32.dll");
     if (user32 == nullptr) user32 = LoadLibraryA("user32.dll");
     if (user32 != nullptr) {
-        api.isProcessDpiAware = reinterpret_cast<bool (*)()>(
+        awarenessApi.isProcessDpiAware = reinterpret_cast<bool (*)()>(
             GetProcAddress(user32, "IsProcessDPIAware"));
-        api.setProcessDpiAwarenessContext = reinterpret_cast<bool (*)(std::intptr_t)>(
-            GetProcAddress(user32, "SetProcessDpiAwarenessContext"));
-        api.setProcessDPIAware =
+        awarenessApi.setProcessDpiAwarenessContext =
+            reinterpret_cast<bool (*)(std::intptr_t)>(
+                GetProcAddress(user32, "SetProcessDpiAwarenessContext"));
+        awarenessApi.setProcessDPIAware =
             reinterpret_cast<bool (*)()>(GetProcAddress(user32, "SetProcessDPIAware"));
+        queryApi.isProcessDpiAware = awarenessApi.isProcessDpiAware;
+        queryApi.getThreadDpiAwarenessContext = reinterpret_cast<void* (*)()>(
+            GetProcAddress(user32, "GetThreadDpiAwarenessContext"));
+        queryApi.getAwarenessFromDpiAwarenessContext = reinterpret_cast<int (*)(void*)>(
+            GetProcAddress(user32, "GetAwarenessFromDpiAwarenessContext"));
+        queryApi.areDpiAwarenessContextsEqual = reinterpret_cast<int (*)(void*, void*)>(
+            GetProcAddress(user32, "AreDpiAwarenessContextsEqual"));
     }
     HMODULE shcore = GetModuleHandleA("shcore.dll");
     if (shcore == nullptr) shcore = LoadLibraryA("shcore.dll");
     if (shcore != nullptr) {
-        api.setProcessDpiAwareness =
+        awarenessApi.setProcessDpiAwareness =
             reinterpret_cast<long (*)(int)>(GetProcAddress(shcore, "SetProcessDpiAwareness"));
+        queryApi.getProcessDpiAwareness =
+            reinterpret_cast<long (*)(void*, int*)>(
+                GetProcAddress(shcore, "GetProcessDpiAwareness"));
     }
-    api.getLastError = &GetLastError;
+    awarenessApi.getLastError = &GetLastError;
 
-    const enginefixes::DpiAwarenessResult result = enginefixes::ApplyDpiAwareness(api);
-    char contextDetail[48];
-    if (result.triedContext) {
-        std::snprintf(contextDetail, sizeof(contextDetail), "failed win32 %lu",
-                      result.contextError);
-    } else {
-        std::snprintf(contextDetail, sizeof(contextDetail), "unavailable");
-    }
-    char monitorDetail[48];
-    if (result.triedMonitor) {
-        std::snprintf(monitorDetail, sizeof(monitorDetail), "failed hr 0x%08lX",
-                      static_cast<unsigned long>(result.monitorResult));
-    } else {
-        std::snprintf(monitorDetail, sizeof(monitorDetail), "unavailable");
-    }
-    char systemDetail[48];
-    if (result.triedSystem) {
-        std::snprintf(systemDetail, sizeof(systemDetail), "failed win32 %lu",
-                      result.systemError);
-    } else {
-        std::snprintf(systemDetail, sizeof(systemDetail), "unavailable");
+    const enginefixes::DpiAwarenessResult attempt =
+        enginefixes::ApplyDpiAwareness(awarenessApi);
+    const enginefixes::DpiActualAwareness actual =
+        enginefixes::QueryActualDpiAwareness(queryApi);
+    enginefixes::CompatLayerMatch compat;
+    if (actual.queried && !actual.aware) {
+        compat = DetectDpiCompatOverride(CurrentProcessImagePath());
     }
 
-    switch (result.outcome) {
-        case enginefixes::DpiAwarenessOutcome::AlreadyAware:
-            enginefixes::Log(kLogLevel_Info,
-                             "dpi: process is already DPI aware - no awareness call made");
-            break;
-        case enginefixes::DpiAwarenessOutcome::PerMonitorV2:
-            enginefixes::Log(kLogLevel_Info,
-                             "dpi: per-monitor v2 awareness ok via "
-                             "SetProcessDpiAwarenessContext(PER_MONITOR_AWARE_V2)");
-            break;
-        case enginefixes::DpiAwarenessOutcome::PerMonitor:
-            enginefixes::Log(kLogLevel_Info,
-                             "dpi: SetProcessDpiAwarenessContext(PER_MONITOR_AWARE_V2) %s - "
-                             "per-monitor awareness ok via SetProcessDpiAwareness",
-                             contextDetail);
-            break;
-        case enginefixes::DpiAwarenessOutcome::System:
-            enginefixes::Log(kLogLevel_Info,
-                             "dpi: SetProcessDpiAwarenessContext(PER_MONITOR_AWARE_V2) %s and "
-                             "SetProcessDpiAwareness(PER_MONITOR_DPI_AWARE) %s - system "
-                             "awareness ok via SetProcessDPIAware",
-                             contextDetail, monitorDetail);
-            break;
-        case enginefixes::DpiAwarenessOutcome::Failed:
-        default:
-            enginefixes::Log(kLogLevel_Warn,
-                             "dpi: no awareness call succeeded (SetProcessDpiAwarenessContext "
-                             "%s, SetProcessDpiAwareness %s, SetProcessDPIAware %s) - "
-                             "continuing without a change",
-                             contextDetail, monitorDetail, systemDetail);
-            break;
-    }
+    enginefixes::DpiAwarenessLogInput input;
+    input.attempt = attempt;
+    input.actual = actual;
+    input.compat = compat;
+    input.exeName = ImageFileBaseName(CurrentProcessImagePath());
+    const enginefixes::DpiAwarenessLog outcome = enginefixes::BuildDpiAwarenessLog(input);
+    const std::uint32_t level =
+        outcome.level == enginefixes::kDpiLogWarn ? kLogLevel_Warn : kLogLevel_Info;
+    enginefixes::Log(level, "%s", outcome.text.c_str());
 }
 
 void InstallHighDpiScaleHook(const Ck2seTrampolineInterface* trampoline,

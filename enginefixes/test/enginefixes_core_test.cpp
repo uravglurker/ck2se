@@ -485,6 +485,319 @@ void TestDpiAwareness() {
     }
 }
 
+struct FakeActualState {
+    bool processOk = true;
+    int processAwareness = 2;
+    bool contextOk = true;
+    int contextAwareness = 2;
+    bool contextV2 = true;
+    bool isAware = true;
+};
+
+FakeActualState g_fakeActual;
+
+long FakeGetProcessDpiAwareness(void*, int* awareness) {
+    if (!g_fakeActual.processOk) return 0x80004005L;
+    if (awareness != nullptr) *awareness = g_fakeActual.processAwareness;
+    return 0;
+}
+void* FakeGetThreadDpiContext() { return reinterpret_cast<void*>(static_cast<std::intptr_t>(0x1234)); }
+int FakeGetAwarenessFromContext(void*) {
+    return g_fakeActual.contextOk ? g_fakeActual.contextAwareness : -1;
+}
+int FakeAreDpiContextsEqual(void*, void* reference) {
+    const auto expected = reinterpret_cast<std::intptr_t>(reference);
+    return (g_fakeActual.contextV2 && expected == kDpiAwarenessContextPerMonitorV2) ? 1 : 0;
+}
+bool FakeIsProcessDpiAwareLegacy() { return g_fakeActual.isAware; }
+
+DpiAwarenessQueryApi MakeFakeQueryApi() {
+    g_fakeActual = FakeActualState{};
+    DpiAwarenessQueryApi api;
+    api.getProcessDpiAwareness = &FakeGetProcessDpiAwareness;
+    api.getThreadDpiAwarenessContext = &FakeGetThreadDpiContext;
+    api.getAwarenessFromDpiAwarenessContext = &FakeGetAwarenessFromContext;
+    api.areDpiAwarenessContextsEqual = &FakeAreDpiContextsEqual;
+    api.isProcessDpiAware = &FakeIsProcessDpiAwareLegacy;
+    return api;
+}
+
+DpiActualAwareness MakeActual(bool processOk, int processAwareness, bool contextOk,
+                              int contextAwareness, bool contextV2) {
+    DpiActualAwareness actual;
+    actual.processQueryOk = processOk;
+    actual.processAwareness = processAwareness;
+    actual.contextQueried = contextOk;
+    actual.contextAwareness = contextAwareness;
+    actual.contextPerMonitorV2 = contextV2;
+    actual.isProcessDpiAwareQueried = true;
+    actual.isProcessDpiAware = processAwareness >= 1;
+    actual.queried = processOk || contextOk;
+    if (processOk) {
+        actual.aware = processAwareness >= 1;
+    } else if (contextOk) {
+        actual.aware = contextAwareness >= 1;
+    }
+    return actual;
+}
+
+DpiAwarenessResult MakeAttempt(DpiAwarenessOutcome outcome) {
+    DpiAwarenessResult attempt;
+    attempt.outcome = outcome;
+    attempt.triedContext = true;
+    attempt.triedMonitor = outcome == DpiAwarenessOutcome::PerMonitor ||
+                           outcome == DpiAwarenessOutcome::System ||
+                           outcome == DpiAwarenessOutcome::Failed;
+    attempt.triedSystem = outcome == DpiAwarenessOutcome::System ||
+                          outcome == DpiAwarenessOutcome::Failed;
+    attempt.contextError = 5;
+    attempt.monitorResult = 0x80070005L;
+    attempt.systemError = 5;
+    return attempt;
+}
+
+void TestDpiVerification() {
+    {
+        DpiAwarenessQueryApi api = MakeFakeQueryApi();
+        const DpiActualAwareness actual = QueryActualDpiAwareness(api);
+        Check(actual.queried && actual.aware && actual.processQueryOk &&
+                  actual.processAwareness == 2 && actual.contextQueried &&
+                  actual.contextAwareness == 2 && actual.contextPerMonitorV2 &&
+                  actual.isProcessDpiAwareQueried && actual.isProcessDpiAware,
+              "verify: actual query reads process, thread context and the legacy check");
+    }
+    {
+        DpiAwarenessQueryApi api = MakeFakeQueryApi();
+        g_fakeActual.processOk = false;
+        const DpiActualAwareness actual = QueryActualDpiAwareness(api);
+        Check(actual.queried && actual.aware && !actual.processQueryOk &&
+                  actual.contextQueried && actual.contextPerMonitorV2,
+              "verify: the thread context query verifies when the process query fails");
+    }
+    {
+        DpiAwarenessQueryApi api = MakeFakeQueryApi();
+        g_fakeActual.processAwareness = 0;
+        g_fakeActual.contextAwareness = 0;
+        g_fakeActual.contextV2 = false;
+        g_fakeActual.isAware = true;
+        const DpiActualAwareness actual = QueryActualDpiAwareness(api);
+        Check(actual.queried && !actual.aware && actual.processAwareness == 0 &&
+                  actual.isProcessDpiAware,
+              "verify: the real query wins over a legacy IsProcessDPIAware true");
+    }
+    {
+        DpiAwarenessQueryApi api{};
+        api.isProcessDpiAware = &FakeIsProcessDpiAwareLegacy;
+        g_fakeActual = FakeActualState{};
+        const DpiActualAwareness actual = QueryActualDpiAwareness(api);
+        Check(!actual.queried && !actual.aware && actual.isProcessDpiAwareQueried &&
+                  actual.isProcessDpiAware,
+              "verify: the legacy check alone never counts as verification");
+    }
+
+    {
+        const DpiActualAwareness pmv2 = MakeActual(true, 2, true, 2, true);
+        Check(DecideDpiAwarenessOutcome(
+                  MakeAttempt(DpiAwarenessOutcome::PerMonitorV2), pmv2, false) ==
+                  DpiAwarenessDecision::PerMonitorV2Verified,
+              "decide: PMv2 applied and verified by process and v2 context is verified");
+    }
+    {
+        const DpiActualAwareness aware = MakeActual(true, 2, true, 2, false);
+        const DpiActualAwareness system = MakeActual(true, 1, true, 1, false);
+        Check(DecideDpiAwarenessOutcome(
+                  MakeAttempt(DpiAwarenessOutcome::PerMonitorV2), aware, false) ==
+                      DpiAwarenessDecision::VerifiedAware &&
+                  DecideDpiAwarenessOutcome(
+                      MakeAttempt(DpiAwarenessOutcome::System), system, false) ==
+                      DpiAwarenessDecision::VerifiedAware,
+              "decide: aware after a call without v2 confirmation is verified general awareness");
+    }
+    {
+        const DpiActualAwareness unqueried = MakeActual(false, -1, false, -1, false);
+        Check(!unqueried.queried &&
+                  DecideDpiAwarenessOutcome(
+                      MakeAttempt(DpiAwarenessOutcome::PerMonitorV2), unqueried, false) ==
+                      DpiAwarenessDecision::AppliedUnverified &&
+                  DecideDpiAwarenessOutcome(
+                      MakeAttempt(DpiAwarenessOutcome::Failed), unqueried, false) ==
+                      DpiAwarenessDecision::Failed,
+              "decide: a success without an actual query is applied-but-unverified");
+    }
+    {
+        const DpiActualAwareness unaware = MakeActual(true, 0, true, 0, false);
+        Check(DecideDpiAwarenessOutcome(
+                  MakeAttempt(DpiAwarenessOutcome::System), unaware, true) ==
+                      DpiAwarenessDecision::BlockedByCompatLayer &&
+                  DecideDpiAwarenessOutcome(
+                      MakeAttempt(DpiAwarenessOutcome::System), unaware, false) ==
+                      DpiAwarenessDecision::BlockedUnaware &&
+                  DecideDpiAwarenessOutcome(
+                      MakeAttempt(DpiAwarenessOutcome::Failed), unaware, false) ==
+                      DpiAwarenessDecision::BlockedUnaware,
+              "decide: a process still unaware is blocked, naming the compat layer when found");
+    }
+    {
+        const DpiActualAwareness aware = MakeActual(true, 2, true, 2, true);
+        Check(DecideDpiAwarenessOutcome(
+                  MakeAttempt(DpiAwarenessOutcome::AlreadyAware), aware, false) ==
+                      DpiAwarenessDecision::AlreadyAware &&
+                  DecideDpiAwarenessOutcome(
+                      MakeAttempt(DpiAwarenessOutcome::AlreadyAware), aware, true) ==
+                      DpiAwarenessDecision::AlreadyAware,
+              "decide: an already-aware process reports already aware");
+    }
+    {
+        const DpiActualAwareness unaware = MakeActual(true, 0, true, 0, false);
+        Check(DecideDpiAwarenessOutcome(
+                  MakeAttempt(DpiAwarenessOutcome::AlreadyAware), unaware, true) ==
+                      DpiAwarenessDecision::BlockedByCompatLayer &&
+                  DecideDpiAwarenessOutcome(
+                      MakeAttempt(DpiAwarenessOutcome::AlreadyAware), unaware, false) ==
+                      DpiAwarenessDecision::BlockedUnaware,
+              "decide: an already-aware claim overrides nothing when the actual query is unaware");
+    }
+
+    Check(CompatFlagsDisableHighDpi("~ DPIUNAWARE") &&
+              CompatFlagsDisableHighDpi("~ dpiunaware") &&
+              CompatFlagsDisableHighDpi("~ DPI UNAWARE") &&
+              CompatFlagsDisableHighDpi("~ GDIDPISCALING DPIUNAWARE") &&
+              CompatFlagsDisableHighDpi("DPIUNAWAREGDISCALED"),
+          "compat: every DPIUNAWARE flag spelling is detected");
+    Check(!CompatFlagsDisableHighDpi("~ HIGHDPIAWARE") &&
+              !CompatFlagsDisableHighDpi("HIGHDPIAWARE ") &&
+              !CompatFlagsDisableHighDpi("RUNASADMIN") && !CompatFlagsDisableHighDpi("") &&
+              !CompatFlagsDisableHighDpi("~ WIN8RTM"),
+          "compat: HIGHDPIAWARE and unrelated flags are not a blocking override");
+    {
+        const CompatLayerEntry entries[] = {
+            {"C:\\Games\\Other.exe", "~ DPIUNAWARE"},
+            {"c:/games/ck2/common/ck2/ck2game.exe", "~ DPIUNAWARE"},
+            {"C:\\Games\\CK2\\common\\CK2\\CK2GAME.EXE",
+             "HIGHDPIAWARE"},
+        };
+        const CompatLayerMatch match = FindDpiCompatOverride(
+            "C:\\Games\\CK2\\common\\CK2\\CK2game.exe", entries, 3);
+        Check(match.found && match.imagePath.find("games") != std::string::npos &&
+                  match.flags == "~ DPIUNAWARE",
+              "compat: the override matches the full exe path case-insensitively with slash "
+              "normalization");
+        const CompatLayerMatch noMatch = FindDpiCompatOverride(
+            "C:\\Games\\CK2\\common\\CK2\\CK2game.exe", entries, 1);
+        Check(!noMatch.found, "compat: an override for another executable does not match");
+        const CompatLayerEntry onlyHigh[] = {
+            {"C:\\Games\\CK2\\common\\CK2\\CK2game.exe",
+             "~ HIGHDPIAWARE"},
+        };
+        Check(!FindDpiCompatOverride(
+                   "C:\\Games\\CK2\\common\\CK2\\CK2game.exe",
+                   onlyHigh, 1)
+                   .found,
+              "compat: a HIGHDPIAWARE entry is not reported as a blocking override");
+        Check(!FindDpiCompatOverride("C:\\Games\\Other\\CK2game.exe", nullptr, 0).found,
+              "compat: an empty layer list never matches");
+    }
+
+    {
+        DpiAwarenessLogInput input;
+        input.attempt = MakeAttempt(DpiAwarenessOutcome::PerMonitorV2);
+        input.actual = MakeActual(true, 2, true, 2, true);
+        input.exeName = "CK2game.exe";
+        const DpiAwarenessLog log = BuildDpiAwarenessLog(input);
+        Check(log.level == kDpiLogInfo &&
+                  log.decision == DpiAwarenessDecision::PerMonitorV2Verified &&
+                  log.text.find("per-monitor v2 awareness ok via "
+                                "SetProcessDpiAwarenessContext(PER_MONITOR_AWARE_V2) - verified") !=
+                      std::string::npos &&
+                  log.text.find("GetProcessDpiAwareness=2") != std::string::npos &&
+                  log.text.find("thread_context=2 (per-monitor v2)") != std::string::npos,
+              "log: PMv2 verified line states the verified actual awareness");
+    }
+    {
+        DpiAwarenessLogInput input;
+        input.attempt = MakeAttempt(DpiAwarenessOutcome::PerMonitorV2);
+        input.actual = MakeActual(false, -1, false, -1, false);
+        const DpiAwarenessLog log = BuildDpiAwarenessLog(input);
+        Check(log.level == kDpiLogWarn &&
+                  log.decision == DpiAwarenessDecision::AppliedUnverified &&
+                  log.text.find("could not be queried") != std::string::npos &&
+                  log.text.find("applied but unverified") != std::string::npos,
+              "log: applied-but-unverified is a warning that does not claim success");
+    }
+    {
+        DpiAwarenessLogInput input;
+        input.attempt = MakeAttempt(DpiAwarenessOutcome::System);
+        input.actual = MakeActual(true, 0, true, 0, false);
+        input.compat.found = true;
+        input.compat.imagePath =
+            "C:\\Games\\CK2\\common\\CK2\\CK2game.exe";
+        input.compat.flags = "~ DPIUNAWARE";
+        input.compat.location =
+            "HKCU\\Software\\Microsoft\\Windows NT\\CurrentVersion\\AppCompatFlags\\Layers";
+        input.exeName = "CK2game.exe";
+        const DpiAwarenessLog log = BuildDpiAwarenessLog(input);
+        Check(log.level == kDpiLogWarn &&
+                  log.decision == DpiAwarenessDecision::BlockedByCompatLayer &&
+                  log.text.find("still DPI unaware") != std::string::npos &&
+                  log.text.find("found DPI compatibility override \"~ DPIUNAWARE\"") !=
+                      std::string::npos &&
+                  log.text.find("AppCompatFlags\\Layers") != std::string::npos &&
+                  log.text.find("Disable display scaling on high DPI settings") !=
+                      std::string::npos &&
+                  log.text.find("Properties -> Compatibility -> Change high DPI settings") !=
+                      std::string::npos &&
+                  log.text.find("high-DPI mode is inactive until then") != std::string::npos,
+              "log: blocked by compat layer warns with the override and the fix");
+    }
+    {
+        DpiAwarenessLogInput input;
+        input.attempt = MakeAttempt(DpiAwarenessOutcome::System);
+        input.actual = MakeActual(true, 0, true, 0, false);
+        input.exeName = "CK2game.exe";
+        const DpiAwarenessLog log = BuildDpiAwarenessLog(input);
+        Check(log.level == kDpiLogWarn &&
+                  log.decision == DpiAwarenessDecision::BlockedUnaware &&
+                  log.text.find("no DPI compatibility override was found") !=
+                      std::string::npos &&
+                  log.text.find("Disable display scaling on high DPI settings") !=
+                      std::string::npos &&
+                  log.text.find("high-DPI mode is inactive until then") != std::string::npos,
+              "log: an unaware process without a detected override warns with the generic fix");
+    }
+    {
+        DpiAwarenessLogInput input;
+        input.attempt = MakeAttempt(DpiAwarenessOutcome::AlreadyAware);
+        input.actual = MakeActual(true, 2, true, 2, true);
+        const DpiAwarenessLog log = BuildDpiAwarenessLog(input);
+        Check(log.level == kDpiLogInfo &&
+                  log.decision == DpiAwarenessDecision::AlreadyAware &&
+                  log.text.find("dpi: process is already DPI aware") != std::string::npos &&
+                  log.text.find("awareness ok") == std::string::npos,
+              "log: already-aware keeps the existing line shape with actual details");
+    }
+    {
+        DpiAwarenessLogInput input;
+        input.attempt = MakeAttempt(DpiAwarenessOutcome::Failed);
+        input.actual = MakeActual(true, 0, true, 0, false);
+        const DpiAwarenessLog log = BuildDpiAwarenessLog(input);
+        Check(log.level == kDpiLogWarn &&
+                  log.decision == DpiAwarenessDecision::BlockedUnaware &&
+                  log.text.find("no awareness call succeeded") != std::string::npos &&
+                  log.text.find("high-DPI mode is inactive until then") != std::string::npos,
+              "log: blocked outcome from failed calls reports the actual unaware state");
+    }
+    {
+        DpiAwarenessLogInput input;
+        input.attempt = MakeAttempt(DpiAwarenessOutcome::Failed);
+        input.actual = MakeActual(false, -1, false, -1, false);
+        const DpiAwarenessLog log = BuildDpiAwarenessLog(input);
+        Check(log.level == kDpiLogWarn && log.decision == DpiAwarenessDecision::Failed &&
+                  log.text.find("no awareness call succeeded") != std::string::npos &&
+                  log.text.find("continuing without a change") != std::string::npos,
+              "log: unverified failed calls keep the failure warning");
+    }
+}
+
 void TestResizeClamp() {
     {
         const Size size = ClampRenderSize(1280, 720);
@@ -924,6 +1237,7 @@ int main() {
     TestParse();
     TestGuiScale();
     TestDpiAwareness();
+    TestDpiVerification();
     TestResizeClamp();
     TestResizeCoordinator();
     TestResizeRevalidate();

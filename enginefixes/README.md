@@ -10,10 +10,10 @@ module is game-free to build and test.
 | Path | Purpose |
 | --- | --- |
 | `src/enginefixes_config.h`, `src/enginefixes_config.cpp` | Pure core: version-1 JSON config model (`high_dpi`, `dpi_scale_percent`, `resizable_window`), tolerant parser, logging sink, user-dir path helper and bounded `enginefixes.json` read. |
-| `src/enginefixes_dpi.h` | Pure high-DPI helpers: `ComputeGuiScale` (DPI factor, percent, clamp, 1024x720 logical cap, rounding), `ChooseDpi` fallback selection and the DPI-awareness fallback policy with injectable function pointers. |
+| `src/enginefixes_dpi.h` | Pure high-DPI helpers: `ComputeGuiScale` (DPI factor, percent, clamp, 1024x720 logical cap, rounding), `ChooseDpi` fallback selection, the DPI-awareness fallback policy, the verified-awareness query/classification and compat-layer matching/log-text builders with injectable function pointers. |
 | `src/enginefixes_window.h` | Pure true-resize helpers: client size clamp, coalesced resize coordinator, render/logical size and transform offset derivation, the 32-float transform block and the viewport field builders. |
 | `src/enginefixes_plugin.cpp` | CK2SE plugin exports (`Ck2sePlugin_Version` data, `Ck2sePlugin_Load`), interface checks, user-dir resolution, config load, DPI awareness in `Load`, the `Graphics` constructor hook and the resizable window hooks (pump sampling plus the frame-ready resize/device-reset path). |
-| `test/enginefixes_core_test.cpp` | Game-free CTest suite for config defaults, tolerance rules, parse, DPI scale math, awareness policy with fake function pointers, the bounded store read path, resize clamp, coordinator coalescing/failure state, resize layout, transform block and viewport fields. |
+| `test/enginefixes_core_test.cpp` | Game-free CTest suite for config defaults, tolerance rules, parse, DPI scale math, awareness policy with fake function pointers, verified-awareness outcomes, compat-layer matching, awareness log text, the bounded store read path, resize clamp, coordinator coalescing/failure state, resize layout, transform block and viewport fields. |
 | `test/enginefixes_plugin_test.cpp` | Game-free CTest harness for the shipped DLL: exports, data-version shape, load refusals, load against a fake interface host and the DPI/awareness and resize hook install/refusal/off paths. |
 | `CMakeLists.txt` | `ENGINEFIXES` target, `tests/abi/enginefixes.dll` copy and both CTest executables. |
 
@@ -37,7 +37,17 @@ module is game-free to build and test.
   `resizable_window` is on, and ends with `load: enginefixes ready`.
 - With `high_dpi=true` the plugin calls `SetProcessDpiAwarenessContext` for
   per-monitor v2 awareness with `SetProcessDpiAwareness` and
-  `SetProcessDPIAware` fallbacks while the game is still suspended, then hooks
+  `SetProcessDPIAware` fallbacks while the game is still suspended, then reads
+  the actual process/thread awareness (`GetProcessDpiAwareness`,
+  `GetThreadDpiAwarenessContext` plus `AreDpiAwarenessContextsEqual`) and logs
+  the true verified outcome; an unverifiable success warns, and a still-unaware
+  process warns naming a detected DPI compat override (`DPI UNAWARE` in
+  `AppCompatFlags\Layers` for the running exe path, matched case-insensitively,
+  read-only) and the fix (clear "Disable display scaling on high DPI settings"
+  in the executable's Properties -> Compatibility -> Change high DPI settings).
+  Without the override the process must become per-monitor v2 aware; a DPI
+  compatibility override blocks awareness and high-DPI mode is inactive until
+  it is cleared. Then the plugin hooks
   the `Graphics` constructor (CK2AL id 22291). For the game's global
   `GraphicsSettings` (CK2AL data id 202274 `system_settings` resolves to the
   slot holding the system-settings object; the `GraphicsSettings*` is at `+0x10`
@@ -94,9 +104,11 @@ out-of-range `dpi_scale_percent` uses `100` with one warning.
 `ck2se build` builds `enginefixes.dll` and copies it to
 `build/bin/<Config>/tests/abi/enginefixes.dll`. `ck2se test` runs
 `enginefixes_core_test` (defaults, parse tolerance, BOM/CRLF, DPI scale math,
-awareness fallback policy, bounded store read, resize clamp, coordinator
+awareness fallback policy, verified-awareness classification, compat-layer
+matching, awareness log text, bounded store read, resize clamp, coordinator
 coalescing and failure state, resize layout, transform block and viewport
 fields) and `enginefixes_plugin_test` (exports, `Ck2sePlugin_Version` is data,
 load refusals, config path and state log lines, real process DPI awareness
-transition, user-dir fallbacks, high-DPI and resize hook install, refusal and
-config-off paths), plus `plugin_abi_test`'s version-shape check.
+transition and verified log, user-dir fallbacks, high-DPI and resize hook
+install, refusal and config-off paths), plus `plugin_abi_test`'s version-shape
+check.

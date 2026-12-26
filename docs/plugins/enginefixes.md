@@ -68,10 +68,32 @@ With `high_dpi=true` (default):
   there: `SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2)`,
   falling back to `SetProcessDpiAwareness(PROCESS_PER_MONITOR_DPI_AWARE)`, then
   `SetProcessDPIAware`. An already DPI-aware process is left untouched. The
-  entry points are resolved dynamically from `user32.dll` and `shcore.dll`; one
-  log line names the call that succeeded or why each failed. A failure never
-  fails `Load`; the game's own `IsProcessDPIAware` check still runs. With
-  `high_dpi=false` no awareness call is made.
+  entry points are resolved dynamically from `user32.dll` and `shcore.dll`.
+  After the attempt the plugin reads the real awareness
+  (`GetProcessDpiAwareness` from `shcore.dll`, plus
+  `GetThreadDpiAwarenessContext`/`GetAwarenessFromDpiAwarenessContext` and
+  `AreDpiAwarenessContextsEqual` against the per-monitor-v2 pseudo-handle) and
+  logs the true outcome from that query, not from a success return. The legacy
+  `IsProcessDPIAware` answer is logged alongside but is not trusted as
+  verification. One log line names the verified call, or why each failed. A
+  failure never fails `Load`; the game's own `IsProcessDPIAware` check still
+  runs. With `high_dpi=false` no awareness call is made.
+- **Compatibility override requirement (known issue).** Windows blocks any
+  awareness change when the executable has a DPI compatibility override in
+  `HKCU` or `HKLM\Software\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Layers`
+  (the "Disable display scaling on high DPI settings" checkbox, stored as
+  `~ DPIUNAWARE`). Under that layer `SetProcessDpiAwarenessContext` and
+  `SetProcessDpiAwareness` fail with access denied and `SetProcessDPIAware`
+  returns true while the process stays unaware. The plugin reads (never
+  modifies) the Layers key for the running image path, matched
+  case-insensitively, and when the process is actually unaware it logs one
+  warning naming the override value and hive when found, the fix (clear
+  "Disable display scaling on high DPI settings" in the game executable's
+  Properties -> Compatibility -> Change high DPI settings and restart), and
+  that high-DPI mode is inactive until then. Remove any DPI override on
+  `CK2game.exe` or high-DPI awareness cannot apply. If the query reports the
+  process aware only at system or per-monitor level the log reports verified
+  awareness without claiming per-monitor v2.
 - **Automatic UI scale.** The plugin detours the `Graphics` constructor (CK2AL
   id 22291). The engine bakes `gui_scale` when `Graphics` is constructed
   (logical size, transforms and the font-replacement flag are derived from
@@ -98,11 +120,28 @@ With `high_dpi=true` (default):
   else 96. A DPI outside 48..960 counts as invalid. The engine carries the
   window handle as 32 bits; the log records when upper bits were dropped. Every
   read is SEH-guarded.
-- **Logging.** Load logs the awareness result (`dpi: per-monitor v2 awareness ok
-  via SetProcessDpiAwarenessContext(PER_MONITOR_AWARE_V2)`,
-  `dpi: process is already DPI aware - no awareness call made`, the per-monitor
-  or system fallback lines, or `dpi: no awareness call succeeded (...) -
-  continuing without a change`), `hooked: graphics constructor (id 22291) at
+- **Logging.** Load logs the verified awareness outcome. A verified per-monitor
+  v2 process logs `dpi: per-monitor v2 awareness ok via
+  SetProcessDpiAwarenessContext(PER_MONITOR_AWARE_V2) - verified (actual:
+  GetProcessDpiAwareness=2, thread_context=2 (per-monitor v2),
+  IsProcessDPIAware=1)` (the per-monitor and system fallback lines carry the
+  same `- verified (actual: ...)` suffix, and an already-aware process logs
+  `dpi: process is already DPI aware - no awareness call made (actual: ...)`).
+  When a call reports success but the actual query is unavailable the plugin
+  warns `dpi: <call> reported success but the actual process awareness could
+  not be queried (actual: ...) - treating awareness as applied but
+  unverified`. When the process is actually unaware after the attempt it warns
+  `dpi: process is still DPI unaware (actual: ...) after the awareness attempt
+  (<call summary>) - found DPI compatibility override "~ DPIUNAWARE" for
+  CK2game.exe in HKCU\Software\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Layers;
+  clear "Disable display scaling on high DPI settings" in CK2game.exe
+  Properties -> Compatibility -> Change high DPI settings and restart the game
+  - high-DPI mode is inactive until then` (without a detected override the line
+  says no DPI compatibility override was found and gives the same fix), and
+  `dpi: no awareness call succeeded (SetProcessDpiAwarenessContext ...,
+  SetProcessDpiAwareness ..., SetProcessDPIAware ...) - continuing without a
+  change (actual: ...)` when no call succeeded and the query failed. Load then
+  logs the constructor hook line `hooked: graphics constructor (id 22291) at
   <target>, trampoline <trampoline>` and `dpi: armed - gui_scale = clamp(user *
   dpi/96 * percent/100, min, max) with a 1024x720 logical floor
   (dpi_scale_percent=..., GetDpiForWindow=yes|no, GetDpiForMonitor=yes|no)`. Each
@@ -122,7 +161,10 @@ With `high_dpi=true` (default):
   awareness call, installs no hook and leaves the process vanilla.
 - **Limits.** Moving the window to a monitor with a different DPI needs a
   restart: the engine and SDL 2.0.5 have no `WM_DPICHANGED` handling and the
-  startup scale is fixed. Text does not resample; the engine only switches to
+  startup scale is fixed. A DPI compatibility override on `CK2game.exe`
+  ("Disable display scaling on high DPI settings", `~ DPIUNAWARE` in
+  `AppCompatFlags\Layers`) blocks process awareness; clear it or high-DPI
+  awareness cannot apply and the log warns about it. Text does not resample; the engine only switches to
   the `fontname_gui_scaled` alternate bitmap font at the font-replacement
   threshold. The in-game UI scale slider shows the user value, not the
   DPI-computed effective scale. With `high_dpi=false` the process stays
@@ -290,7 +332,10 @@ ctest --preset release -R enginefixes   # just the two enginefixes suites
 ```
 
 `enginefixes_core_test` covers the config parser and tolerance rules, DPI scale
-math, awareness fallback policy, bounded config read, resize clamp, resize
-coordinator and layout helpers; `enginefixes_plugin_test` covers the shipped
-DLL's exports, load refusals, config log lines and the hook install/refusal/off
-paths. Module details and the file table: [enginefixes/README.md](../../enginefixes/README.md).
+math, awareness fallback policy, verified-awareness outcome classification,
+compat-layer flag/path matching and the awareness log lines, bounded config
+read, resize clamp, resize coordinator and layout helpers;
+`enginefixes_plugin_test` covers the shipped DLL's exports, load refusals,
+config log lines, the real process DPI awareness transition and the
+hook install/refusal/off paths. Module details and the file table:
+[enginefixes/README.md](../../enginefixes/README.md).
