@@ -58,6 +58,7 @@ namespace Ck2Net.Host
                     UiHost.Attach(HttpServer.Origin);
                 else
                     UiHost.AttachUnavailable("the HTTP listener is not available; the web UI is unavailable");
+                KeybindHost.Attach();
                 return 0;
             }
             catch (Exception exception)

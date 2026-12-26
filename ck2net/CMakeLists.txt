@@ -48,6 +48,7 @@ if(CK2SE_NETHOST_DIR)
     ${CK2NET_NATIVE_DIR}
     ${CK2NET_NATIVE_DIR}/gen
     "${CMAKE_CURRENT_SOURCE_DIR}/../ck2ui/include"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../ck2keybind/include"
   )
   set_target_properties(test-host PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CK2NET_HOST_OUT_DIR}")
   target_link_libraries(test-host PRIVATE
@@ -86,5 +87,24 @@ if(CK2SE_NETHOST_DIR)
   target_include_directories(ck2ui_standin_nogetapi PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/../ck2ui/include")
   set_target_properties(ck2ui_standin_nogetapi PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${CK2NET_HOST_OUT_DIR}/managed")
+
+  # Test-only CK2KEYBIND ABI stand-in for the managed keybind bridge fixtures.
+  add_library(ck2keybind_standin SHARED Host/test-mods/Keybind/ck2keybind_standin.cpp)
+  ck2se_target_defaults(ck2keybind_standin)
+  target_compile_definitions(ck2keybind_standin PRIVATE CK2KEYBIND_BUILDING _CRT_SECURE_NO_WARNINGS)
+  target_include_directories(ck2keybind_standin PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/../ck2keybind/include")
+  set_target_properties(ck2keybind_standin PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${CK2NET_HOST_OUT_DIR}/managed")
+
+  # Missing Ck2keybind_GetApi export fixture: same stand-in without the table export.
+  add_library(ck2keybind_standin_nogetapi SHARED Host/test-mods/Keybind/ck2keybind_standin.cpp)
+  ck2se_target_defaults(ck2keybind_standin_nogetapi)
+  target_compile_definitions(ck2keybind_standin_nogetapi PRIVATE
+    CK2KEYBIND_BUILDING CK2KEYBIND_STANDIN_NO_GETAPI _CRT_SECURE_NO_WARNINGS)
+  target_include_directories(ck2keybind_standin_nogetapi PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/../ck2keybind/include")
+  set_target_properties(ck2keybind_standin_nogetapi PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CK2NET_HOST_OUT_DIR}/managed")
 endif()
