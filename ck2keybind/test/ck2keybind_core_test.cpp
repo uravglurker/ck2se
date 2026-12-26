@@ -1517,14 +1517,18 @@ void TestFrontEndDispatchAndGates() {
         const EventOutcome custom = front.ProcessEvent(KeyDown(14, 0x0040 | 0x0100));
         Check(custom.swallow && !custom.pushCarrier && custom.primary == DispatchPrimary::Custom &&
                   state.triggerCount == triggersBefore + 1 &&
-                  state.triggeredIds.back() == "mod_fire" && front.Counters().custom == 1,
-              "front: a custom chord fires actionTriggered and consumes with no carrier");
+                  state.triggeredIds.back() == "mod_fire" && front.Counters().custom == 1 &&
+                  front.IsKeyHidden(14),
+              "front: a custom chord fires actionTriggered, consumes with no carrier and hides "
+              "its key");
         const EventOutcome repeat =
             front.ProcessEvent(KeyDown(14, 0x0040 | 0x0100, true));
         Check(repeat.swallow && !repeat.pushCarrier && state.triggerCount == triggersBefore + 1 &&
                   front.Counters().repeatIgnored == 1,
               "front: a custom chord repeat is swallowed without firing again");
-        front.ProcessEvent(KeyUp(14));
+        const EventOutcome customUp = front.ProcessEvent(KeyUp(14));
+        Check(customUp.swallow && !front.IsKeyHidden(14),
+              "front: the custom chord key-up is swallowed and stops hiding the key");
     }
     {
         const EventOutcome shot = front.ProcessEvent(KeyDown(68, 0));  // F11
