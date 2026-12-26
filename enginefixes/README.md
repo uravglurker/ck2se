@@ -9,11 +9,11 @@ module is game-free to build and test.
 
 | Path | Purpose |
 | --- | --- |
-| `src/enginefixes_config.h`, `src/enginefixes_config.cpp` | Pure core: version-1 JSON config model (`high_dpi`, `dpi_scale_percent`, `resizable_window`, `window_mouse_remap`), tolerant parser, logging sink, user-dir path helper and bounded `enginefixes.json` read. |
+| `src/enginefixes_config.h`, `src/enginefixes_config.cpp` | Pure core: version-1 JSON config model (`high_dpi`, `dpi_scale_percent`, `resizable_window`), tolerant parser, logging sink, user-dir path helper and bounded `enginefixes.json` read. |
 | `src/enginefixes_dpi.h` | Pure high-DPI helpers: `ComputeGuiScale` (DPI factor, percent, clamp, 1024x720 logical cap, rounding), `ChooseDpi` fallback selection and the DPI-awareness fallback policy with injectable function pointers. |
-| `src/enginefixes_window.h` | Pure resizable-window helpers: client-to-render mouse remap math and the per-frame resize tracker. |
-| `src/enginefixes_plugin.cpp` | CK2SE plugin exports (`Ck2sePlugin_Version` data, `Ck2sePlugin_Load`), interface checks, user-dir resolution, config load, DPI awareness in `Load`, the `Graphics` constructor hook and the resizable window hooks. |
-| `test/enginefixes_core_test.cpp` | Game-free CTest suite for config defaults, tolerance rules, parse, DPI scale math, awareness policy with fake function pointers, the bounded store read path, mouse remap math and resize tracking. |
+| `src/enginefixes_window.h` | Pure true-resize helpers: client size clamp, coalesced resize coordinator, render/logical size and transform offset derivation, the 32-float transform block and the viewport field builders. |
+| `src/enginefixes_plugin.cpp` | CK2SE plugin exports (`Ck2sePlugin_Version` data, `Ck2sePlugin_Load`), interface checks, user-dir resolution, config load, DPI awareness in `Load`, the `Graphics` constructor hook and the resizable window hooks (pump sampling plus the frame-ready resize/device-reset path). |
+| `test/enginefixes_core_test.cpp` | Game-free CTest suite for config defaults, tolerance rules, parse, DPI scale math, awareness policy with fake function pointers, the bounded store read path, resize clamp, coordinator coalescing/failure state, resize layout, transform block and viewport fields. |
 | `test/enginefixes_plugin_test.cpp` | Game-free CTest harness for the shipped DLL: exports, data-version shape, load refusals, load against a fake interface host and the DPI/awareness and resize hook install/refusal/off paths. |
 | `CMakeLists.txt` | `ENGINEFIXES` target, `tests/abi/enginefixes.dll` copy and both CTest executables. |
 
@@ -50,10 +50,15 @@ module is game-free to build and test.
   and leaves the feature inert; `Load` still succeeds. `high_dpi=false` makes no
   awareness call and installs no high-DPI hook.
 - With `resizable_window=true` the plugin hooks the event pump (CK2AL id 24172)
-  to sample the SDL client size and, when `window_mouse_remap=true`, the mouse
-  getter (CK2AL id 23031) to remap cursor pixels into the fixed startup render
-  size. Missing data ids, refused hooks or missing trampolines log one refusal
-  line and leave the feature inert; `Load` still succeeds.
+  to sample and coalesce the SDL client size, and the shared frame-ready entry
+  (CK2AL id 22327, called by every game render path before drawing) to apply a
+  settled size: render/logical sizes, transform block, viewport, present
+  parameters, managed-resource release/re-create and the D3D9 device reset
+  sequence. Fullscreen and borderless are skipped, a failed reset restores the
+  old state and falls back to the engine's device-lost recovery, and the
+  `1024x720` minimum window size is requested once per plain-windowed window.
+  Missing data/function ids, refused hooks or missing trampolines log one
+  refusal line and leave the feature inert; `Load` still succeeds.
 
 ## Config
 
@@ -65,22 +70,23 @@ BOM, LF or CRLF, at most 64 KiB. It is read-only for now.
 | `version` | number | `1` | Config format version. |
 | `high_dpi` | boolean | `true` | Enable the high-DPI display mode (process DPI awareness and automatic UI scale). |
 | `dpi_scale_percent` | integer | `100` | Multiplier in percent on top of the display DPI factor for the automatic UI scale (`25..400`). |
-| `resizable_window` | boolean | `true` | Enable the resizable windowed window. |
-| `window_mouse_remap` | boolean | `true` | Remap mouse coordinates from the stretched window to the render size. Ignored when `resizable_window` is false. |
+| `resizable_window` | boolean | `true` | Enable true render resize for the plain windowed window. |
 
-A missing file is the defaults. Malformed, oversize or unreadable content falls
-back to defaults with one warning line naming the reason. Unknown keys are
-ignored. A non-boolean value for a known boolean key falls back to that key's
-default with one warning; a non-integral or out-of-range `dpi_scale_percent`
-uses `100` with one warning.
+The old stretch-mode `window_mouse_remap` key is removed and ignored like any
+other unknown key. A missing file is the defaults. Malformed, oversize or
+unreadable content falls back to defaults with one warning line naming the
+reason. Unknown keys are ignored. A non-boolean value for a known boolean key
+falls back to that key's default with one warning; a non-integral or
+out-of-range `dpi_scale_percent` uses `100` with one warning.
 
 ## Test
 
 `ck2se build` builds `enginefixes.dll` and copies it to
 `build/bin/<Config>/tests/abi/enginefixes.dll`. `ck2se test` runs
 `enginefixes_core_test` (defaults, parse tolerance, BOM/CRLF, DPI scale math,
-awareness fallback policy, bounded store read, mouse remap and resize tracker
-math) and `enginefixes_plugin_test` (exports, `Ck2sePlugin_Version` is data,
+awareness fallback policy, bounded store read, resize clamp, coordinator
+coalescing and failure state, resize layout, transform block and viewport
+fields) and `enginefixes_plugin_test` (exports, `Ck2sePlugin_Version` is data,
 load refusals, config path and state log lines, real process DPI awareness
 transition, user-dir fallbacks, high-DPI and resize hook install, refusal and
 config-off paths), plus `plugin_abi_test`'s version-shape check.

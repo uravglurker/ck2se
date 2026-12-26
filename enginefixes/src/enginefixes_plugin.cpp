@@ -8,6 +8,7 @@
 #include <atomic>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <string>
 #include <utility>
 
@@ -83,34 +84,87 @@ MonitorFromPointFn g_monitorFromPoint = nullptr;
 GetDpiForMonitorFn g_getDpiForMonitor = nullptr;
 std::atomic<int> g_dpiScalePercent{enginefixes::kDpiScalePercentDefault};
 
-// Resizable windowed window (stretch mode): the game keeps its startup backbuffer
-// and layout, the pump samples the SDL client size and the mouse getter remaps the
-// cursor from client pixels into render pixels.
-constexpr std::uint64_t kIdEventPump = 24172ull;    // per-frame SDL event pump
-constexpr std::uint64_t kIdMouseGetter = 23031ull;  // cursor in client pixels
-constexpr std::uint64_t kIdSdlWindow = 202273ull;   // global SDL_Window* slot
-constexpr std::uint64_t kIdGraphics = 202272ull;    // global Graphics* slot
+// Resizable windowed window (true render resize): the pump samples the SDL
+// client size and the shared frame-ready entry (CK2AL id 22327, called by every
+// render path before drawing) applies the settled size: present parameters,
+// engine device reset, render/logical sizes, transforms and viewport.
+constexpr std::uint64_t kIdEventPump = 24172ull;            // per-frame SDL event pump
+constexpr std::uint64_t kIdFrameReady = 22327ull;           // shared frame-ready / device check
+constexpr std::uint64_t kIdSdlWindow = 202273ull;           // global SDL_Window* slot
+constexpr std::uint64_t kIdReleaseBackbuffer = 22319ull;    // release backbuffer/depth
+constexpr std::uint64_t kIdResetDevice = 25029ull;          // IDirect3DDevice9::Reset wrapper
+constexpr std::uint64_t kIdRequeryBackbuffer = 22320ull;    // re-query backbuffer/depth
+constexpr std::uint64_t kIdReleaseListEntry = 5576ull;      // release one managed list entry
+constexpr std::uint64_t kIdRecreateListEntry = 22351ull;    // re-create one managed list entry
+constexpr std::uint64_t kIdReleaseVectorEntry = 22350ull;   // release one managed vector entry
+constexpr std::uint64_t kIdRecreateVectorEntry = 22352ull;  // re-create one managed vector entry
+constexpr std::uint64_t kIdApplyViewport = 22310ull;        // push viewport and render state
+constexpr std::uint64_t kIdProjectionMatrix = 7558ull;      // Graphics::Init projection matrix builder
 
+constexpr std::size_t kGraphicsRenderer = 0x88;
 constexpr std::size_t kGraphicsRenderWidth = 0x1d8;
 constexpr std::size_t kGraphicsRenderHeight = 0x1dc;
+constexpr std::size_t kGraphicsLogicalWidth = 0x1e0;
+constexpr std::size_t kGraphicsLogicalHeight = 0x1e4;
+constexpr std::size_t kGraphicsGuiScale = 0x1e8;
+constexpr std::size_t kGraphicsTransform = 0x1ec;  // 32 floats through +0x268
+constexpr std::size_t kGraphicsProjection = 0x270;  // 16 floats through +0x2ac
+constexpr std::size_t kGraphicsSettings = 0x5c8;
+constexpr std::size_t kGraphicsViewportObject = 0x608;
+constexpr std::size_t kGraphicsDeviceFlags = 0x638;  // +0 ready, +1 reset-seen
+constexpr std::size_t kGraphicsListACount = 0x104;
+constexpr std::size_t kGraphicsListAArray = 0x108;
+constexpr std::size_t kGraphicsListBCount = 0x65c;
+constexpr std::size_t kGraphicsListBArray = 0x660;
+constexpr std::size_t kGraphicsVectorBegin = 0x620;
+constexpr std::size_t kGraphicsVectorEnd = 0x628;
+constexpr std::size_t kSettingsFullScreen = 0x58;
+constexpr std::size_t kSettingsBorderless = 0x59;
+constexpr std::size_t kRendererDevice = 0x08;
+constexpr std::size_t kRendererPresentWidth = 0x30;
+constexpr std::size_t kRendererPresentHeight = 0x34;
+constexpr std::size_t kRendererWindowed = 0x58;
+constexpr std::size_t kRendererViewport = 0x70;  // 6 dwords through +0x84
+constexpr std::size_t kMaxResizeResources = 1u << 20;
 
 using PumpFn = unsigned long long (*)(void*, void*, void*);
-using MouseGetterFn = int* (*)(int*);
+using FrameReadyFn = unsigned long long (*)(void*);
 using SdlGetWindowSizeFn = void (*)(void*, int*, int*);
+using SdlSetWindowMinimumSizeFn = void (*)(void*, int, int);
+using EntryOpFn = void (*)(void*);
+using GraphicsOpFn = void (*)(void*);
+using ResetDeviceFn = bool (*)(void*, void*, void*, void*);
+using ProjectionMatrixFn = float* (*)(float*, float, float, float, float);
 
 std::uintptr_t g_sdlWindowSlot = 0;
-std::uintptr_t g_graphicsSlot = 0;
 SdlGetWindowSizeFn g_getWindowSize = nullptr;
+SdlSetWindowMinimumSizeFn g_setWindowMinimumSize = nullptr;
 bool g_sdlResolveFailed = false;
+bool g_sdlSetMinResolved = false;
+void* g_minSizeWindow = nullptr;
+void* g_sampledWindow = nullptr;
 
 ck2se::HookHandle g_pumpHook{};
-ck2se::HookHandle g_mouseHook{};
+ck2se::HookHandle g_frameHook{};
 PumpFn g_pumpOriginal = nullptr;
-MouseGetterFn g_mouseOriginal = nullptr;
+FrameReadyFn g_frameOriginal = nullptr;
 
-enginefixes::ResizeTracker g_resizeTracker;
-std::atomic<int> g_clientWidth{0};
-std::atomic<int> g_clientHeight{0};
+enginefixes::ResizeCoordinator g_resizeCoordinator;
+bool g_inResize = false;
+bool g_loggedDeviceBusy = false;
+
+struct ResizeEngine {
+    EntryOpFn releaseListEntry = nullptr;
+    EntryOpFn recreateListEntry = nullptr;
+    EntryOpFn releaseVectorEntry = nullptr;
+    EntryOpFn recreateVectorEntry = nullptr;
+    GraphicsOpFn releaseBackbuffer = nullptr;
+    ResetDeviceFn resetDevice = nullptr;
+    GraphicsOpFn requeryBackbuffer = nullptr;
+    GraphicsOpFn applyViewport = nullptr;
+    ProjectionMatrixFn projectionMatrix = nullptr;
+};
+ResizeEngine g_resizeEngine;
 
 void* ReadSlotPointer(std::uintptr_t slot) {
     if (slot == 0) return nullptr;
@@ -456,17 +510,451 @@ void InstallHighDpiScaleHook(const Ck2seTrampolineInterface* trampoline,
                      g_getDpiForMonitor != nullptr ? "yes" : "no");
 }
 
-bool ReadGraphicsRenderSize(int* width, int* height) {
-    void* graphics = ReadSlotPointer(g_graphicsSlot);
-    if (graphics == nullptr) return false;
+bool WriteBytes(void* base, std::size_t offset, const void* source, std::size_t bytes) {
+    if (base == nullptr || source == nullptr) return false;
     __try {
-        const auto* bytes = static_cast<const unsigned char*>(graphics);
-        *width = *reinterpret_cast<const int*>(bytes + kGraphicsRenderWidth);
-        *height = *reinterpret_cast<const int*>(bytes + kGraphicsRenderHeight);
-        return true;
+        std::memcpy(static_cast<unsigned char*>(base) + offset, source, bytes);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
     }
+    return true;
+}
+
+bool WriteGraphicsInt(void* graphics, std::size_t offset, int value) {
+    return WriteBytes(graphics, offset, &value, sizeof(value));
+}
+
+bool WriteGraphicsByte(void* graphics, std::size_t offset, unsigned char value) {
+    return WriteBytes(graphics, offset, &value, sizeof(value));
+}
+
+bool WriteGraphicsWord(void* graphics, std::size_t offset, std::uint16_t value) {
+    return WriteBytes(graphics, offset, &value, sizeof(value));
+}
+
+bool ReadPresentSize(void* renderer, int* width, int* height) {
+    if (renderer == nullptr || width == nullptr || height == nullptr) return false;
+    __try {
+        const auto* bytes = static_cast<const unsigned char*>(renderer);
+        *width = *reinterpret_cast<const int*>(bytes + kRendererPresentWidth);
+        *height = *reinterpret_cast<const int*>(bytes + kRendererPresentHeight);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+    return true;
+}
+
+bool WritePresentSize(void* renderer, int width, int height) {
+    if (renderer == nullptr) return false;
+    __try {
+        auto* bytes = static_cast<unsigned char*>(renderer);
+        *reinterpret_cast<int*>(bytes + kRendererPresentWidth) = width;
+        *reinterpret_cast<int*>(bytes + kRendererPresentHeight) = height;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+    return true;
+}
+
+struct GraphicsResizeState {
+    int renderWidth = 0;
+    int renderHeight = 0;
+    float scale = 1.0f;
+    void* renderer = nullptr;
+    void* settings = nullptr;
+    void* viewportObject = nullptr;
+    bool windowed = false;
+    bool dpWindowed = false;
+};
+
+// Reads the Graphics fields the resize path depends on. Every dereference is
+// SEH-guarded; a missing settings pointer or a non-windowed mode reports
+// windowed=false so the feature leaves fullscreen and borderless alone.
+bool ReadGraphicsResizeState(void* graphics, GraphicsResizeState* out) {
+    if (graphics == nullptr || out == nullptr) return false;
+    __try {
+        const auto* bytes = static_cast<const unsigned char*>(graphics);
+        out->renderWidth = *reinterpret_cast<const int*>(bytes + kGraphicsRenderWidth);
+        out->renderHeight = *reinterpret_cast<const int*>(bytes + kGraphicsRenderHeight);
+        out->scale = *reinterpret_cast<const float*>(bytes + kGraphicsGuiScale);
+        out->renderer = *reinterpret_cast<void* const*>(bytes + kGraphicsRenderer);
+        out->settings = *reinterpret_cast<void* const*>(bytes + kGraphicsSettings);
+        out->viewportObject = *reinterpret_cast<void* const*>(bytes + kGraphicsViewportObject);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+    if (out->renderer == nullptr) return false;
+    if (out->settings != nullptr) {
+        __try {
+            const auto* settings = static_cast<const unsigned char*>(out->settings);
+            const bool fullscreen =
+                *reinterpret_cast<const unsigned char*>(settings + kSettingsFullScreen) != 0;
+            const bool borderless =
+                *reinterpret_cast<const unsigned char*>(settings + kSettingsBorderless) != 0;
+            out->windowed = !fullscreen && !borderless;
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+            out->windowed = false;
+        }
+    }
+    __try {
+        const auto* renderer = static_cast<const unsigned char*>(out->renderer);
+        out->dpWindowed = *reinterpret_cast<const int*>(renderer + kRendererWindowed) != 0;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        out->dpWindowed = false;
+    }
+    return true;
+}
+
+// IDirect3DDevice9::TestCooperativeLevel is vtable slot 3 (0x18); the engine
+// checks it first thing in the frame-ready entry. Returns false when the call
+// could not be made.
+bool QueryDeviceCooperativeLevel(void* renderer, long* hrOut) {
+    if (hrOut != nullptr) *hrOut = 0;
+    if (renderer == nullptr) return false;
+    void* device = nullptr;
+    void* vtable = nullptr;
+    __try {
+        const auto* bytes = static_cast<const unsigned char*>(renderer);
+        device = *reinterpret_cast<void* const*>(bytes + kRendererDevice);
+        if (device != nullptr) vtable = *reinterpret_cast<void* const*>(device);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+    if (device == nullptr || vtable == nullptr) return false;
+    long hr = 0;
+    __try {
+        const auto* methods = static_cast<std::uintptr_t const*>(vtable);
+        const auto test = reinterpret_cast<long (*)(void*)>(methods[3]);
+        if (test == nullptr) return false;
+        hr = test(device);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+    if (hrOut != nullptr) *hrOut = hr;
+    return true;
+}
+
+bool SafeGraphicsOp(GraphicsOpFn operation, void* graphics) {
+    if (operation == nullptr || graphics == nullptr) return false;
+    bool ok = false;
+    __try {
+        operation(graphics);
+        ok = true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        ok = false;
+    }
+    return ok;
+}
+
+bool SafeResetDevice(ResetDeviceFn operation, void* renderer, bool* resetOk) {
+    if (resetOk != nullptr) *resetOk = false;
+    if (operation == nullptr || renderer == nullptr) return false;
+    bool result = false;
+    bool called = true;
+    __try {
+        result = operation(renderer, nullptr, nullptr, nullptr);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        called = false;
+    }
+    if (resetOk != nullptr) *resetOk = result;
+    return called;
+}
+
+// Walks one managed-resource hash bucket array the way the engine's device
+// reset path does: count at countOffset, bucket heads at arrayOffset, nodes are
+// {resource, next}.
+bool WalkGraphicsList(void* graphics, std::size_t countOffset, std::size_t arrayOffset,
+                      EntryOpFn operation) {
+    if (graphics == nullptr || operation == nullptr) return false;
+    std::uint32_t count = 0;
+    void* array = nullptr;
+    __try {
+        const auto* bytes = static_cast<const unsigned char*>(graphics);
+        count = *reinterpret_cast<const std::uint32_t*>(bytes + countOffset);
+        array = *reinterpret_cast<void* const*>(bytes + arrayOffset);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+    if (count == 0 || array == nullptr) return true;
+    if (count > kMaxResizeResources) return false;
+    std::size_t visited = 0;
+    for (std::uint32_t bucket = 0; bucket < count; ++bucket) {
+        void* node = nullptr;
+        __try {
+            node = *reinterpret_cast<void* const*>(
+                static_cast<unsigned char*>(array) + static_cast<std::size_t>(bucket) * 8);
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+            return false;
+        }
+        while (node != nullptr) {
+            void* resource = nullptr;
+            void* next = nullptr;
+            __try {
+                const auto* nodeBytes = static_cast<const unsigned char*>(node);
+                resource = *reinterpret_cast<void* const*>(nodeBytes);
+                next = *reinterpret_cast<void* const*>(nodeBytes + 8);
+            } __except (EXCEPTION_EXECUTE_HANDLER) {
+                return false;
+            }
+            if (resource != nullptr) {
+                __try {
+                    operation(resource);
+                } __except (EXCEPTION_EXECUTE_HANDLER) {
+                    return false;
+                }
+            }
+            if (++visited > kMaxResizeResources) return false;
+            node = next;
+        }
+    }
+    return true;
+}
+
+// Walks the std::vector at Graphics+0x620 (begin/end pointers at +0x620/+0x628).
+bool WalkGraphicsVector(void* graphics, EntryOpFn operation) {
+    if (graphics == nullptr || operation == nullptr) return false;
+    void* begin = nullptr;
+    void* end = nullptr;
+    __try {
+        const auto* bytes = static_cast<const unsigned char*>(graphics);
+        begin = *reinterpret_cast<void* const*>(bytes + kGraphicsVectorBegin);
+        end = *reinterpret_cast<void* const*>(bytes + kGraphicsVectorEnd);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+    if (begin == nullptr || end == nullptr) return true;
+    const std::uintptr_t beginAddress = reinterpret_cast<std::uintptr_t>(begin);
+    const std::uintptr_t endAddress = reinterpret_cast<std::uintptr_t>(end);
+    if (endAddress < beginAddress) return false;
+    const std::uintptr_t span = endAddress - beginAddress;
+    if ((span % 8) != 0) return false;
+    const std::size_t count = static_cast<std::size_t>(span / 8);
+    if (count > kMaxResizeResources) return false;
+    for (std::size_t index = 0; index < count; ++index) {
+        void* entry = nullptr;
+        __try {
+            entry = *reinterpret_cast<void* const*>(
+                static_cast<unsigned char*>(begin) + index * 8);
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+            return false;
+        }
+        if (entry != nullptr) {
+            __try {
+                operation(entry);
+            } __except (EXCEPTION_EXECUTE_HANDLER) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+bool ReleaseGraphicsResources(void* graphics) {
+    if (!WalkGraphicsList(graphics, kGraphicsListACount, kGraphicsListAArray,
+                          g_resizeEngine.releaseListEntry)) {
+        return false;
+    }
+    if (!WalkGraphicsList(graphics, kGraphicsListBCount, kGraphicsListBArray,
+                          g_resizeEngine.releaseListEntry)) {
+        return false;
+    }
+    return WalkGraphicsVector(graphics, g_resizeEngine.releaseVectorEntry);
+}
+
+bool RecreateGraphicsResources(void* graphics) {
+    if (!WalkGraphicsList(graphics, kGraphicsListACount, kGraphicsListAArray,
+                          g_resizeEngine.recreateListEntry)) {
+        return false;
+    }
+    if (!WalkGraphicsList(graphics, kGraphicsListBCount, kGraphicsListBArray,
+                          g_resizeEngine.recreateListEntry)) {
+        return false;
+    }
+    return WalkGraphicsVector(graphics, g_resizeEngine.recreateVectorEntry);
+}
+
+bool ReadBytes(void* base, std::size_t offset, void* destination, std::size_t bytes) {
+    if (base == nullptr || destination == nullptr) return false;
+    __try {
+        std::memcpy(destination, static_cast<const unsigned char*>(base) + offset, bytes);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+    return true;
+}
+
+bool ReadGraphicsInt(void* graphics, std::size_t offset, int* value) {
+    if (value == nullptr) return false;
+    return ReadBytes(graphics, offset, value, sizeof(*value));
+}
+
+struct ResizeFailure {
+    const char* step = "ok";
+    long hr = 0;
+    bool deviceReady = false;
+};
+
+// Rebuilds the Graphics+0x270 projection matrix exactly as Graphics::Init does
+// through CK2AL id 7558 with width, height, 0.0f and 1.0f.
+bool WriteProjectionMatrix(void* graphics, int width, int height) {
+    if (graphics == nullptr || g_resizeEngine.projectionMatrix == nullptr) return false;
+    __try {
+        g_resizeEngine.projectionMatrix(
+            reinterpret_cast<float*>(static_cast<unsigned char*>(graphics) + kGraphicsProjection),
+            static_cast<float>(width), static_cast<float>(height), 0.0f, 1.0f);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+    return true;
+}
+
+struct SavedLayout {
+    int renderWidth = 0;
+    int renderHeight = 0;
+    int logicalWidth = 0;
+    int logicalHeight = 0;
+    int presentWidth = 0;
+    int presentHeight = 0;
+    bool haveTransform = false;
+    float transform[32] = {};
+    bool haveViewportObject = false;
+    std::uint32_t viewportObject[6] = {};
+    bool haveRendererViewport = false;
+    std::uint32_t rendererViewport[6] = {};
+};
+
+void RestoreGraphicsLayout(void* graphics, const GraphicsResizeState& state,
+                           const SavedLayout& saved) {
+    WriteGraphicsInt(graphics, kGraphicsRenderWidth, saved.renderWidth);
+    WriteGraphicsInt(graphics, kGraphicsRenderHeight, saved.renderHeight);
+    WriteGraphicsInt(graphics, kGraphicsLogicalWidth, saved.logicalWidth);
+    WriteGraphicsInt(graphics, kGraphicsLogicalHeight, saved.logicalHeight);
+    if (saved.haveTransform) {
+        WriteBytes(graphics, kGraphicsTransform, saved.transform, sizeof(saved.transform));
+    }
+    if (saved.haveViewportObject && state.viewportObject != nullptr) {
+        WriteBytes(state.viewportObject, 0, saved.viewportObject, sizeof(saved.viewportObject));
+    }
+    if (saved.haveRendererViewport) {
+        WriteBytes(state.renderer, kRendererViewport, saved.rendererViewport,
+                   sizeof(saved.rendererViewport));
+    }
+    WriteProjectionMatrix(graphics, saved.renderWidth, saved.renderHeight);
+    WritePresentSize(state.renderer, saved.presentWidth, saved.presentHeight);
+}
+
+// Applies the new render size with the engine's reset sequence: publish the
+// render/logical/transform/viewport fields and present size, release managed
+// resources and backbuffer/depth, Reset,
+// re-query backbuffer/depth, re-create resources (so they pick up the new
+// size), push the viewport and set the device flags to 0x101. Any failure
+// restores the old present size and Graphics fields; if the device is still
+// usable the old resources are rebuilt, otherwise the ready flag is cleared so
+// the engine's own device-lost path recovers.
+bool ApplyResize(void* graphics, const GraphicsResizeState& state,
+                 const enginefixes::ResizeLayout& layout, ResizeFailure* failure) {
+    SavedLayout saved;
+    saved.renderWidth = state.renderWidth;
+    saved.renderHeight = state.renderHeight;
+    saved.logicalWidth = state.renderWidth;
+    saved.logicalHeight = state.renderHeight;
+    ReadGraphicsInt(graphics, kGraphicsLogicalWidth, &saved.logicalWidth);
+    ReadGraphicsInt(graphics, kGraphicsLogicalHeight, &saved.logicalHeight);
+    saved.presentWidth = state.renderWidth;
+    saved.presentHeight = state.renderHeight;
+    ReadPresentSize(state.renderer, &saved.presentWidth, &saved.presentHeight);
+    saved.haveTransform =
+        ReadBytes(graphics, kGraphicsTransform, saved.transform, sizeof(saved.transform));
+    if (state.viewportObject != nullptr) {
+        saved.haveViewportObject = ReadBytes(state.viewportObject, 0, saved.viewportObject,
+                                             sizeof(saved.viewportObject));
+    }
+    saved.haveRendererViewport =
+        ReadBytes(state.renderer, kRendererViewport, saved.rendererViewport,
+                  sizeof(saved.rendererViewport));
+
+    const bool wroteSizes =
+        WriteGraphicsInt(graphics, kGraphicsRenderWidth, layout.renderWidth) &&
+        WriteGraphicsInt(graphics, kGraphicsRenderHeight, layout.renderHeight) &&
+        WriteGraphicsInt(graphics, kGraphicsLogicalWidth, layout.logicalWidth) &&
+        WriteGraphicsInt(graphics, kGraphicsLogicalHeight, layout.logicalHeight);
+    const enginefixes::TransformBlock transform =
+        enginefixes::BuildTransformBlock(layout, state.scale);
+    const bool wroteTransform =
+        WriteBytes(graphics, kGraphicsTransform, transform.values, sizeof(transform.values));
+    const enginefixes::ViewportFields viewport =
+        enginefixes::BuildViewportFields(layout.renderWidth, layout.renderHeight);
+    bool wroteViewport = true;
+    if (state.viewportObject != nullptr) {
+        wroteViewport =
+            WriteBytes(state.viewportObject, 0, viewport.object, sizeof(viewport.object));
+    }
+    wroteViewport =
+        wroteViewport && WriteBytes(state.renderer, kRendererViewport, viewport.renderer,
+                                    sizeof(viewport.renderer));
+    const bool wroteProjection = WriteProjectionMatrix(graphics, layout.renderWidth, layout.renderHeight);
+    const bool wrotePresent =
+        WritePresentSize(state.renderer, layout.renderWidth, layout.renderHeight);
+    if (!wroteSizes || !wroteTransform || !wroteViewport || !wroteProjection || !wrotePresent) {
+        failure->step = !wroteSizes       ? "write render sizes"
+                        : !wroteTransform ? "write transforms"
+                        : !wroteViewport  ? "write viewport"
+                        : !wroteProjection ? "write projection"
+                                           : "write present parameters";
+        failure->deviceReady = true;
+        RestoreGraphicsLayout(graphics, state, saved);
+        return false;
+    }
+
+    if (!ReleaseGraphicsResources(graphics) ||
+        !SafeGraphicsOp(g_resizeEngine.releaseBackbuffer, graphics)) {
+        failure->step = "release resources";
+        long hr = 0;
+        QueryDeviceCooperativeLevel(state.renderer, &hr);
+        failure->hr = hr;
+        failure->deviceReady = hr == 0;
+        RestoreGraphicsLayout(graphics, state, saved);
+        if (failure->deviceReady) {
+            SafeGraphicsOp(g_resizeEngine.requeryBackbuffer, graphics);
+            RecreateGraphicsResources(graphics);
+        } else {
+            WriteGraphicsByte(graphics, kGraphicsDeviceFlags, 0);
+        }
+        return false;
+    }
+
+    bool resetOk = false;
+    const bool called = SafeResetDevice(g_resizeEngine.resetDevice, state.renderer, &resetOk);
+    if (!called || !resetOk) {
+        failure->step = called ? "device reset" : "device reset call";
+        long hr = 0;
+        QueryDeviceCooperativeLevel(state.renderer, &hr);
+        failure->hr = hr;
+        failure->deviceReady = hr == 0;
+        RestoreGraphicsLayout(graphics, state, saved);
+        if (failure->deviceReady) {
+            SafeGraphicsOp(g_resizeEngine.requeryBackbuffer, graphics);
+            RecreateGraphicsResources(graphics);
+        } else {
+            WriteGraphicsByte(graphics, kGraphicsDeviceFlags, 0);
+        }
+        return false;
+    }
+
+    // The device now has a backbuffer at the new size. The Graphics fields were
+    // published first so the re-created managed resources see the new size.
+    SafeGraphicsOp(g_resizeEngine.requeryBackbuffer, graphics);
+    const bool recreated = RecreateGraphicsResources(graphics);
+    const bool appliedViewport = SafeGraphicsOp(g_resizeEngine.applyViewport, graphics);
+    const bool wroteFlags = WriteGraphicsWord(graphics, kGraphicsDeviceFlags, 0x0101);
+    if (!recreated || !appliedViewport || !wroteFlags) {
+        failure->step = !recreated        ? "recreate resources"
+                        : !appliedViewport ? "apply viewport"
+                                           : "write device flags";
+        failure->deviceReady = true;
+        return false;
+    }
+    return true;
 }
 
 void ResolveSdlGetWindowSize() {
@@ -483,12 +971,42 @@ void ResolveSdlGetWindowSize() {
     }
 }
 
+// Keeps the OS window at or above the render floor so the backbuffer never has
+// to be larger than the client area. Called only once a windowed game frame is
+// observed, so the launcher window is untouched.
+void EnsureMinimumWindowSize() {
+    void* window = ReadSlotPointer(g_sdlWindowSlot);
+    if (window == nullptr || window == g_minSizeWindow) return;
+    if (g_setWindowMinimumSize == nullptr && !g_sdlSetMinResolved) {
+        g_sdlSetMinResolved = true;
+        HMODULE sdl = GetModuleHandleA("SDL2.dll");
+        if (sdl == nullptr) sdl = LoadLibraryA("SDL2.dll");
+        if (sdl != nullptr) {
+            g_setWindowMinimumSize = reinterpret_cast<SdlSetWindowMinimumSizeFn>(
+                GetProcAddress(sdl, "SDL_SetWindowMinimumSize"));
+        }
+    }
+    g_minSizeWindow = window;
+    if (g_setWindowMinimumSize == nullptr) return;
+    __try {
+        g_setWindowMinimumSize(window, enginefixes::kMinRenderWidth,
+                               enginefixes::kMinRenderHeight);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    }
+}
+
 void SampleClientSize() {
     if (g_getWindowSize == nullptr && !g_sdlResolveFailed) ResolveSdlGetWindowSize();
     if (g_getWindowSize == nullptr) return;
 
     void* window = ReadSlotPointer(g_sdlWindowSlot);
     if (window == nullptr) return;
+    if (window != g_sampledWindow) {
+        // A different SDL window (launcher to game): never apply the previous
+        // window's size to the new one.
+        g_sampledWindow = window;
+        g_resizeCoordinator.Reset();
+    }
 
     int width = 0;
     int height = 0;
@@ -498,19 +1016,77 @@ void SampleClientSize() {
         return;
     }
     if (width <= 0 || height <= 0) return;
+    g_resizeCoordinator.Observe(width, height, enginefixes::kMinRenderWidth,
+                                enginefixes::kMinRenderHeight);
+}
 
-    g_clientWidth.store(width, std::memory_order_relaxed);
-    g_clientHeight.store(height, std::memory_order_relaxed);
-    if (!g_resizeTracker.Update(width, height)) return;
+void MaybeApplyPendingResize(void* graphics) {
+    if (!g_resizeCoordinator.Ready(enginefixes::kResizeStableSamples)) return;
+    if (graphics == nullptr) return;
 
-    int renderWidth = 0;
-    int renderHeight = 0;
-    if (ReadGraphicsRenderSize(&renderWidth, &renderHeight)) {
+    GraphicsResizeState state;
+    if (!ReadGraphicsResizeState(graphics, &state)) return;
+    if (state.renderWidth <= 0 || state.renderHeight <= 0) return;
+
+    const int targetWidth = g_resizeCoordinator.targetWidth;
+    const int targetHeight = g_resizeCoordinator.targetHeight;
+
+    if (!state.windowed || !state.dpWindowed) {
+        // Fullscreen and borderless (and any foreign Graphics object) stay
+        // untouched; remember the target so it does not fire later.
+        g_resizeCoordinator.MarkApplied(targetWidth, targetHeight);
+        return;
+    }
+
+    EnsureMinimumWindowSize();
+
+    if (targetWidth == state.renderWidth && targetHeight == state.renderHeight) {
+        g_resizeCoordinator.MarkApplied(targetWidth, targetHeight);
+        return;
+    }
+
+    long hr = 0;
+    if (!QueryDeviceCooperativeLevel(state.renderer, &hr) || hr != 0) {
+        if (!g_loggedDeviceBusy) {
+            g_loggedDeviceBusy = true;
+            enginefixes::Log(kLogLevel_Warn,
+                             "window: resize to %dx%d waits for the device "
+                             "(TestCooperativeLevel hr=0x%08lX)",
+                             targetWidth, targetHeight, static_cast<unsigned long>(hr));
+        }
+        return;
+    }
+    g_loggedDeviceBusy = false;
+
+    const enginefixes::ResizeLayout layout =
+        enginefixes::ComputeResizeLayout(targetWidth, targetHeight, state.scale);
+    if (!layout.valid) {
+        enginefixes::Log(kLogLevel_Error,
+                         "window: resize to %dx%d skipped - Graphics gui_scale %.3f is unusable",
+                         targetWidth, targetHeight, static_cast<double>(state.scale));
+        g_resizeCoordinator.MarkFailed(targetWidth, targetHeight);
+        return;
+    }
+
+    ResizeFailure failure;
+    if (ApplyResize(graphics, state, layout, &failure)) {
+        g_resizeCoordinator.MarkApplied(targetWidth, targetHeight);
         enginefixes::Log(kLogLevel_Info,
-                         "window: client %dx%d, render %dx%d (stretched to the window)", width,
-                         height, renderWidth, renderHeight);
+                         "window: resized to %dx%d (logical %dx%d, scale %.3f, client %dx%d)",
+                         layout.renderWidth, layout.renderHeight, layout.logicalWidth,
+                         layout.logicalHeight, static_cast<double>(state.scale),
+                         g_resizeCoordinator.observedClientWidth,
+                         g_resizeCoordinator.observedClientHeight);
     } else {
-        enginefixes::Log(kLogLevel_Info, "window: client %dx%d", width, height);
+        g_resizeCoordinator.MarkFailed(targetWidth, targetHeight);
+        enginefixes::Log(kLogLevel_Warn,
+                         "window: resize to %dx%d failed at %s (TestCooperativeLevel hr=0x%08lX, "
+                         "client %dx%d) - keeping %dx%d",
+                         targetWidth, targetHeight, failure.step,
+                         static_cast<unsigned long>(failure.hr),
+                         g_resizeCoordinator.observedClientWidth,
+                         g_resizeCoordinator.observedClientHeight, state.renderWidth,
+                         state.renderHeight);
     }
 }
 
@@ -522,64 +1098,83 @@ unsigned long long PumpDetour(void* view, void* mouseState, void* other) {
     return result;
 }
 
-int* MouseGetterDetour(int* out) {
-    const MouseGetterFn original = g_mouseOriginal;
-    int* result = original != nullptr ? original(out) : out;
-    if (result == nullptr) return result;
-
-    const int clientWidth = g_clientWidth.load(std::memory_order_relaxed);
-    const int clientHeight = g_clientHeight.load(std::memory_order_relaxed);
-    if (clientWidth <= 0 || clientHeight <= 0) return result;
-
-    int renderWidth = 0;
-    int renderHeight = 0;
-    if (!ReadGraphicsRenderSize(&renderWidth, &renderHeight)) return result;
-
-    __try {
-        enginefixes::RemapMouseToRender(&result[0], &result[1], clientWidth, clientHeight,
-                                        renderWidth, renderHeight);
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
+unsigned long long FrameReadyDetour(void* graphics) {
+    const FrameReadyFn original = g_frameOriginal;
+    if (original == nullptr) return 0ull;
+    if (!g_inResize) {
+        g_inResize = true;
+        MaybeApplyPendingResize(graphics);
+        g_inResize = false;
     }
-    return result;
+    return original(graphics);
 }
 
 void ResetWindowState() {
     g_sdlWindowSlot = 0;
-    g_graphicsSlot = 0;
     g_getWindowSize = nullptr;
+    g_setWindowMinimumSize = nullptr;
     g_sdlResolveFailed = false;
+    g_sdlSetMinResolved = false;
+    g_minSizeWindow = nullptr;
+    g_sampledWindow = nullptr;
     g_pumpHook = ck2se::HookHandle{};
-    g_mouseHook = ck2se::HookHandle{};
+    g_frameHook = ck2se::HookHandle{};
     g_pumpOriginal = nullptr;
-    g_mouseOriginal = nullptr;
-    g_resizeTracker.Reset();
-    g_clientWidth.store(0, std::memory_order_relaxed);
-    g_clientHeight.store(0, std::memory_order_relaxed);
+    g_frameOriginal = nullptr;
+    g_resizeCoordinator.Reset();
+    g_inResize = false;
+    g_loggedDeviceBusy = false;
+    g_resizeEngine = ResizeEngine{};
+}
+
+template <typename T>
+bool ResolveTypedFunction(const Ck2seAddressLibraryInterface* addressLibrary, std::uint64_t id,
+                          const char* role, T* out) {
+    void* address = reinterpret_cast<void*>(addressLibrary->LookupByID(id));
+    if (address == nullptr) {
+        enginefixes::Log(kLogLevel_Error,
+                         "window: CK2AL id %llu (%s) is missing - resizable window stays inert",
+                         static_cast<unsigned long long>(id), role);
+        return false;
+    }
+    *out = reinterpret_cast<T>(address);
+    return true;
 }
 
 void InstallResizableWindow(const Ck2seTrampolineInterface* trampoline,
-                            const Ck2seAddressLibraryInterface* addressLibrary,
-                            bool mouseRemap) {
+                            const Ck2seAddressLibraryInterface* addressLibrary) {
     ResetWindowState();
     const PluginHandle handle = g_handle.load(std::memory_order_relaxed);
 
     g_sdlWindowSlot = addressLibrary->LookupByID(kIdSdlWindow);
     if (g_sdlWindowSlot == 0) {
         enginefixes::Log(kLogLevel_Error,
-                         "window: CK2AL data id %llu (sdl_window) is missing - resizable "
-                         "window stays inert",
+                         "window: CK2AL data id %llu (sdl_window) is missing - resizable window "
+                         "stays inert",
                          static_cast<unsigned long long>(kIdSdlWindow));
+        ResetWindowState();
         return;
     }
-    if (mouseRemap) {
-        g_graphicsSlot = addressLibrary->LookupByID(kIdGraphics);
-        if (g_graphicsSlot == 0) {
-            enginefixes::Log(kLogLevel_Error,
-                             "window: CK2AL data id %llu (graphics) is missing - resizable "
-                             "window stays inert",
-                             static_cast<unsigned long long>(kIdGraphics));
-            return;
-        }
+    if (!ResolveTypedFunction(addressLibrary, kIdReleaseListEntry, "release_list_entry",
+                              &g_resizeEngine.releaseListEntry) ||
+        !ResolveTypedFunction(addressLibrary, kIdRecreateListEntry, "recreate_list_entry",
+                              &g_resizeEngine.recreateListEntry) ||
+        !ResolveTypedFunction(addressLibrary, kIdReleaseVectorEntry, "release_vector_entry",
+                              &g_resizeEngine.releaseVectorEntry) ||
+        !ResolveTypedFunction(addressLibrary, kIdRecreateVectorEntry, "recreate_vector_entry",
+                              &g_resizeEngine.recreateVectorEntry) ||
+        !ResolveTypedFunction(addressLibrary, kIdReleaseBackbuffer, "release_backbuffer",
+                              &g_resizeEngine.releaseBackbuffer) ||
+        !ResolveTypedFunction(addressLibrary, kIdResetDevice, "reset_device",
+                              &g_resizeEngine.resetDevice) ||
+        !ResolveTypedFunction(addressLibrary, kIdRequeryBackbuffer, "requery_backbuffer",
+                              &g_resizeEngine.requeryBackbuffer) ||
+        !ResolveTypedFunction(addressLibrary, kIdApplyViewport, "apply_viewport",
+                              &g_resizeEngine.applyViewport) ||
+        !ResolveTypedFunction(addressLibrary, kIdProjectionMatrix, "projection_matrix",
+                              &g_resizeEngine.projectionMatrix)) {
+        ResetWindowState();
+        return;
     }
 
     if (!trampoline->InstallByID(handle, kIdEventPump, reinterpret_cast<void*>(&PumpDetour),
@@ -588,6 +1183,7 @@ void InstallResizableWindow(const Ck2seTrampolineInterface* trampoline,
                          "window: event pump hook (id %llu) was refused - resizable window "
                          "stays inert",
                          static_cast<unsigned long long>(kIdEventPump));
+        ResetWindowState();
         return;
     }
     g_pumpOriginal = ck2se::hook_original<PumpFn>(g_pumpHook);
@@ -598,55 +1194,49 @@ void InstallResizableWindow(const Ck2seTrampolineInterface* trampoline,
                          "window: event pump hook (id %llu) has no trampoline - resizable "
                          "window stays inert",
                          static_cast<unsigned long long>(kIdEventPump));
+        ResetWindowState();
         return;
     }
 
-    if (mouseRemap) {
-        if (!trampoline->InstallByID(handle, kIdMouseGetter,
-                                     reinterpret_cast<void*>(&MouseGetterDetour), &g_mouseHook)) {
-            if (trampoline->Uninstall != nullptr) {
-                trampoline->Uninstall(handle, &g_pumpHook);
-                g_pumpHook = ck2se::HookHandle{};
-                g_pumpOriginal = nullptr;
-            }
-            enginefixes::Log(kLogLevel_Error,
-                             "window: mouse getter hook (id %llu) was refused - resizable "
-                             "window stays inert",
-                             static_cast<unsigned long long>(kIdMouseGetter));
-            return;
+    if (!trampoline->InstallByID(handle, kIdFrameReady,
+                                 reinterpret_cast<void*>(&FrameReadyDetour), &g_frameHook)) {
+        if (trampoline->Uninstall != nullptr) trampoline->Uninstall(handle, &g_pumpHook);
+        enginefixes::Log(kLogLevel_Error,
+                         "window: frame-ready hook (id %llu) was refused - resizable window "
+                         "stays inert",
+                         static_cast<unsigned long long>(kIdFrameReady));
+        ResetWindowState();
+        return;
+    }
+    g_frameOriginal = ck2se::hook_original<FrameReadyFn>(g_frameHook);
+    if (g_frameOriginal == nullptr) {
+        if (trampoline->Uninstall != nullptr) {
+            trampoline->Uninstall(handle, &g_frameHook);
+            trampoline->Uninstall(handle, &g_pumpHook);
         }
-        g_mouseOriginal = ck2se::hook_original<MouseGetterFn>(g_mouseHook);
-        if (g_mouseOriginal == nullptr) {
-            if (trampoline->Uninstall != nullptr) {
-                trampoline->Uninstall(handle, &g_mouseHook);
-                trampoline->Uninstall(handle, &g_pumpHook);
-            }
-            g_mouseHook = ck2se::HookHandle{};
-            g_pumpHook = ck2se::HookHandle{};
-            g_pumpOriginal = nullptr;
-            enginefixes::Log(kLogLevel_Error,
-                             "window: mouse getter hook (id %llu) has no trampoline - "
-                             "resizable window stays inert",
-                             static_cast<unsigned long long>(kIdMouseGetter));
-            return;
-        }
+        g_frameHook = ck2se::HookHandle{};
+        g_pumpHook = ck2se::HookHandle{};
+        g_pumpOriginal = nullptr;
+        enginefixes::Log(kLogLevel_Error,
+                         "window: frame-ready hook (id %llu) has no trampoline - resizable "
+                         "window stays inert",
+                         static_cast<unsigned long long>(kIdFrameReady));
+        ResetWindowState();
+        return;
     }
 
     enginefixes::Log(kLogLevel_Info, "hooked: event pump (id %llu) at %p, trampoline %p",
                      static_cast<unsigned long long>(kIdEventPump), g_pumpHook.target,
                      g_pumpHook.trampoline);
-    if (mouseRemap) {
-        enginefixes::Log(kLogLevel_Info, "hooked: mouse getter (id %llu) at %p, trampoline %p",
-                         static_cast<unsigned long long>(kIdMouseGetter), g_mouseHook.target,
-                         g_mouseHook.trampoline);
-        enginefixes::Log(kLogLevel_Info,
-                         "window: armed - the backbuffer keeps the startup size, the window "
-                         "stretches it and the cursor is remapped to render pixels");
-    } else {
-        enginefixes::Log(kLogLevel_Info,
-                         "window: armed - the backbuffer keeps the startup size and the window "
-                         "stretches it (mouse remap off)");
-    }
+    enginefixes::Log(kLogLevel_Info, "hooked: frame ready (id %llu) at %p, trampoline %p",
+                     static_cast<unsigned long long>(kIdFrameReady), g_frameHook.target,
+                     g_frameHook.trampoline);
+    enginefixes::Log(kLogLevel_Info,
+                     "window: armed - windowed client resizes re-render at the new size "
+                     "(minimum %dx%d, settled over %d pump samples; fullscreen and borderless "
+                     "untouched)",
+                     enginefixes::kMinRenderWidth, enginefixes::kMinRenderHeight,
+                     enginefixes::kResizeStableSamples);
 }
 
 Ck2sePluginVersionData BuildVersionData() {
@@ -740,11 +1330,10 @@ CK2SE_PLUGIN_EXPORT bool Ck2sePlugin_Load(const Ck2seInterface* ck2se) {
         const enginefixes::Config config = enginefixes::LoadConfig(configPath);
         enginefixes::Log(kLogLevel_Info,
                          "load: enginefixes config '%s' (high_dpi=%s, dpi_scale_percent=%d, "
-                         "resizable_window=%s, window_mouse_remap=%s)",
+                         "resizable_window=%s)",
                          enginefixes::store::Utf8FromWide(configPath).c_str(),
                          config.highDpi ? "on" : "off", config.dpiScalePercent,
-                         config.resizableWindow ? "on" : "off",
-                         config.windowMouseRemap ? "on" : "off");
+                         config.resizableWindow ? "on" : "off");
         if (config.highDpi) {
             ApplyProcessDpiAwareness();
             InstallHighDpiScaleHook(trampoline, addressLibrary, config.dpiScalePercent);
@@ -754,7 +1343,7 @@ CK2SE_PLUGIN_EXPORT bool Ck2sePlugin_Load(const Ck2seInterface* ck2se) {
                              "hook");
         }
         if (config.resizableWindow) {
-            InstallResizableWindow(trampoline, addressLibrary, config.windowMouseRemap);
+            InstallResizableWindow(trampoline, addressLibrary);
         } else {
             enginefixes::Log(kLogLevel_Info,
                              "window: resizable_window is off - no resize hooks installed");

@@ -92,7 +92,6 @@ Config ParseConfigText(const std::string& text, bool exists, bool oversize) {
     readPercent("dpi_scale_percent", &config.dpiScalePercent, kDpiScalePercentMin,
                 kDpiScalePercentMax);
     readBool("resizable_window", &config.resizableWindow);
-    readBool("window_mouse_remap", &config.windowMouseRemap);
     return config;
 }
 

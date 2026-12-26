@@ -130,11 +130,26 @@ void* FakeGraphicsCtorTrampoline(void* self, std::uintptr_t hwndLike, void* sett
 }
 
 constexpr std::uint64_t kIdEventPump = 24172ull;
-constexpr std::uint64_t kIdMouseGetter = 23031ull;
+constexpr std::uint64_t kIdFrameReady = 22327ull;
 constexpr std::uint64_t kIdGraphicsCtor = 22291ull;
 constexpr std::uint64_t kIdSdlWindow = 202273ull;
-constexpr std::uint64_t kIdGraphics = 202272ull;
 constexpr std::uint64_t kIdSystemSettings = 202274ull;
+constexpr std::uint64_t kIdResetEngineId = 25029ull;
+constexpr std::uint64_t kResizeEngineIds[] = {5576ull,  22351ull, 22350ull, 22352ull,
+                                              22319ull, 25029ull, 22320ull, 22310ull,
+                                              7558ull};
+constexpr int kResizeEngineIdCount =
+    static_cast<int>(sizeof(kResizeEngineIds) / sizeof(kResizeEngineIds[0]));
+
+void* g_capturedFrameDetour = nullptr;
+int g_frameTrampolineCalls = 0;
+void* g_frameTrampolineGraphics = nullptr;
+
+unsigned long long FakeFrameReadyTrampoline(void* graphics) {
+    ++g_frameTrampolineCalls;
+    g_frameTrampolineGraphics = graphics;
+    return 0x77ull;
+}
 
 void ResetFeatureFakes() {
     g_installByIdCalls = 0;
@@ -156,6 +171,9 @@ void ResetFeatureFakes() {
     g_gfxTrampolineHwnd = 0;
     g_gfxTrampolineSettings = nullptr;
     g_gfxTrampolineScale = 0.0f;
+    g_capturedFrameDetour = nullptr;
+    g_frameTrampolineCalls = 0;
+    g_frameTrampolineGraphics = nullptr;
 }
 
 bool FakeInstallById(PluginHandle, std::uint64_t id, void* detour, ck2se::HookHandle* out) {
@@ -170,13 +188,16 @@ bool FakeInstallById(PluginHandle, std::uint64_t id, void* detour, ck2se::HookHa
                 ? nullptr
                 : (id == kIdGraphicsCtor
                        ? reinterpret_cast<void*>(&FakeGraphicsCtorTrampoline)
-                       : reinterpret_cast<void*>(
-                             static_cast<std::uintptr_t>(0x20000ull + id)));
+                       : (id == kIdFrameReady
+                              ? reinterpret_cast<void*>(&FakeFrameReadyTrampoline)
+                              : reinterpret_cast<void*>(
+                                    static_cast<std::uintptr_t>(0x20000ull + id))));
         out->id = id;
         out->token = ++g_hookToken;
         out->reserved = 0;
     }
     if (id == kIdGraphicsCtor) g_capturedGraphicsCtorDetour = detour;
+    if (id == kIdFrameReady) g_capturedFrameDetour = detour;
     return true;
 }
 bool FakeUninstall(PluginHandle, const ck2se::HookHandle*) {
@@ -190,15 +211,17 @@ bool FakeInstallByAddress(PluginHandle, void*, void*, ck2se::HookHandle*) {
 std::uintptr_t FakeLookupById(std::uint64_t id) {
     ++g_lookupByIdCalls;
     g_lookupIds.push_back(id);
-    if (id == kIdSdlWindow || id == kIdGraphics) {
-        if (id == g_deniedDataId) return 0;
-        return reinterpret_cast<std::uintptr_t>(&g_fakeDataSlot);
-    }
+    if (id == g_deniedDataId) return 0;
+    if (id == kIdSdlWindow) return reinterpret_cast<std::uintptr_t>(&g_fakeDataSlot);
     if (id == kIdSystemSettings) {
-        if (id == g_deniedDataId) return 0;
         return g_useFakeSettingsSlot
                    ? reinterpret_cast<std::uintptr_t>(&g_fakeSettingsSlotWords[0])
                    : reinterpret_cast<std::uintptr_t>(&g_fakeDataSlot);
+    }
+    for (int i = 0; i < kResizeEngineIdCount; ++i) {
+        if (id == kResizeEngineIds[i]) {
+            return static_cast<std::uintptr_t>(0x30000ull + id);
+        }
     }
     return 0;
 }
@@ -522,19 +545,29 @@ int main(int argc, char** argv) {
         Check(loadedOk, "Load succeeds with Logging, Trampoline v2 and AddressLibrary");
         Check(g_installByIdCalls == 2 &&
                   g_installedIds.size() == 2 && g_installedIds[0] == kIdEventPump &&
-                  g_installedIds[1] == kIdMouseGetter,
-              "resizable_window=on installs the event pump and mouse getter hooks by CK2AL id");
+                  g_installedIds[1] == kIdFrameReady,
+              "resizable_window=on installs the event pump and frame-ready hooks by CK2AL id");
         Check(g_installByAddressCalls == 0, "the resize feature installs no by-address hooks");
-        Check(g_lookupByIdCalls == 2 && g_lookupIds.size() == 2 &&
-                  g_lookupIds[0] == kIdSdlWindow && g_lookupIds[1] == kIdGraphics,
-              "resizable_window=on resolves the sdl_window and graphics data ids");
+        Check(g_lookupByIdCalls == 1 + kResizeEngineIdCount &&
+                  g_lookupIds.size() == static_cast<std::size_t>(1 + kResizeEngineIdCount) &&
+                  g_lookupIds[0] == kIdSdlWindow,
+              "resizable_window=on resolves the sdl_window data id and the engine helper ids");
+        bool allEngineIds = true;
+        for (int i = 0; i < kResizeEngineIdCount; ++i) {
+            bool found = false;
+            for (std::uint64_t id : g_lookupIds) {
+                if (id == kResizeEngineIds[i]) found = true;
+            }
+            if (!found) allEngineIds = false;
+        }
+        Check(allEngineIds, "resizable_window=on resolves every reset-sequence helper id");
         Check(HasLog("load: enginefixes config") &&
                   HasLog(ToUtf8(activeDir.wstring()) + "\\ck2options\\enginefixes.json"),
               "Load logs the active user directory config path");
         Check(HasLog("high_dpi=off") && HasLog("resizable_window=on") &&
-                  HasLog("window_mouse_remap=on") && HasLog("dpi_scale_percent=100"),
-              "Load logs each feature's effective state from the config");
-        Check(HasLog("hooked: event pump") && HasLog("hooked: mouse getter") &&
+                  !HasLog("window_mouse_remap") && HasLog("dpi_scale_percent=100"),
+              "Load logs each feature's effective state without the removed mouse knob");
+        Check(HasLog("hooked: event pump") && HasLog("hooked: frame ready") &&
                   HasLog("window: armed"),
               "Load logs both hooks and the armed line for the resizable window");
         Check(TestProcessIsUnaware() && HasLog("dpi: high_dpi is off") &&
@@ -545,6 +578,19 @@ int main(int argc, char** argv) {
         Check(HasLog("load: enginefixes ready") &&
                   g_lastLog == "load: enginefixes ready",
               "Load logs readiness as its last line");
+        Check(g_capturedFrameDetour != nullptr,
+              "resizable_window=on captures the frame-ready detour");
+        if (g_capturedFrameDetour != nullptr) {
+            using FrameDetourFn = unsigned long long (*)(void*);
+            const auto detour = reinterpret_cast<FrameDetourFn>(g_capturedFrameDetour);
+            alignas(8) unsigned char fakeGraphics[0x700] = {};
+            g_frameTrampolineCalls = 0;
+            g_frameTrampolineGraphics = nullptr;
+            const unsigned long long result = detour(fakeGraphics);
+            Check(result == 0x77ull && g_frameTrampolineCalls == 1 &&
+                      g_frameTrampolineGraphics == fakeGraphics,
+                  "the frame-ready detour calls its trampoline when no resize is pending");
+        }
     }
 
     {
@@ -554,18 +600,15 @@ int main(int argc, char** argv) {
         ResetFeatureFakes();
         ClearLogs();
         Ck2seInterface apiIn = MakeInterface();
-        Check(load(&apiIn), "Load succeeds with window_mouse_remap=false");
-        Check(g_installByIdCalls == 1 && g_installedIds.size() == 1 &&
-                  g_installedIds[0] == kIdEventPump,
-              "window_mouse_remap=false installs only the event pump hook");
-        Check(g_lookupByIdCalls == 1 && g_lookupIds.size() == 1 &&
-                  g_lookupIds[0] == kIdSdlWindow,
-              "window_mouse_remap=false does not resolve the graphics data id");
-        Check(HasLog("window_mouse_remap=off") && HasLog("hooked: event pump") &&
-                  !HasLog("hooked: mouse getter") && HasLog("window: armed"),
-              "window_mouse_remap=false logs the pump hook and skips the mouse getter");
+        Check(load(&apiIn), "Load succeeds with the removed window_mouse_remap key present");
+        Check(g_installByIdCalls == 2 && g_installedIds.size() == 2 &&
+                  g_installedIds[0] == kIdEventPump && g_installedIds[1] == kIdFrameReady,
+              "the removed window_mouse_remap key does not change the installed hooks");
+        Check(HasLog("hooked: event pump") && HasLog("hooked: frame ready") &&
+                  !HasLog("window_mouse_remap") && HasLog("window: armed"),
+              "the removed window_mouse_remap key is ignored without a log line");
         Check(CountLevelLogs(kLogLevel_Warn) == 0 && CountLevelLogs(kLogLevel_Error) == 0,
-              "window_mouse_remap=false logs no warnings or errors");
+              "the removed window_mouse_remap key logs no warnings or errors");
     }
 
     {
@@ -592,7 +635,7 @@ int main(int argc, char** argv) {
         Check(load(&apiIn), "Load still succeeds when the event pump hook is refused");
         Check(g_installByIdCalls == 1 && g_installedIds.size() == 1 &&
                   g_installedIds[0] == kIdEventPump,
-              "a refused pump hook stops the feature without requesting the mouse hook");
+              "a refused pump hook stops the feature without requesting the frame-ready hook");
         Check(g_uninstallCalls == 0, "nothing is uninstalled when the first hook is refused");
         Check(CountLevelLogs(kLogLevel_Error) == 1 && HasLog("event pump") &&
                   HasLog("refused"),
@@ -620,34 +663,35 @@ int main(int argc, char** argv) {
 
     {
         ResetFeatureFakes();
-        g_deniedDataId = kIdGraphics;
+        g_deniedDataId = kIdResetEngineId;
         ClearLogs();
         Ck2seInterface apiIn = MakeInterface();
-        Check(load(&apiIn), "Load still succeeds when the graphics data id is missing");
-        Check(g_lookupByIdCalls == 2 && g_installByIdCalls == 0,
-              "a missing graphics id stops the mouse remap before any hook request");
-        Check(CountLevelLogs(kLogLevel_Error) == 1 && HasLog("graphics") && HasLog("inert"),
-              "a missing graphics id logs one refusal line naming the id");
+        Check(load(&apiIn), "Load still succeeds when a reset-sequence helper id is missing");
+        Check(g_installByIdCalls == 0 && g_lookupIds.back() == kIdResetEngineId &&
+                  g_lookupByIdCalls > 1,
+              "a missing helper id stops the resize feature before any hook request");
+        Check(CountLevelLogs(kLogLevel_Error) == 1 && HasLog("reset_device") && HasLog("inert"),
+              "a missing reset_device id logs one refusal line naming the role and id");
         Check(!HasLog("hooked:") && !HasLog("window: armed"),
-              "a missing graphics id leaves the resizable window inert");
+              "a missing reset_device id leaves the resizable window inert");
     }
 
     {
         ResetFeatureFakes();
-        g_refusedInstallId = kIdMouseGetter;
+        g_refusedInstallId = kIdFrameReady;
         ClearLogs();
         Ck2seInterface apiIn = MakeInterface();
-        Check(load(&apiIn), "Load still succeeds when the mouse getter hook is refused");
+        Check(load(&apiIn), "Load still succeeds when the frame-ready hook is refused");
         Check(g_installByIdCalls == 2 && g_installedIds.size() == 2 &&
-                  g_installedIds[1] == kIdMouseGetter && g_uninstallCalls == 1,
-              "a refused mouse hook rolls back the pump hook");
-        Check(CountLevelLogs(kLogLevel_Error) == 1 && HasLog("mouse getter") &&
+                  g_installedIds[1] == kIdFrameReady && g_uninstallCalls == 1,
+              "a refused frame-ready hook rolls back the pump hook");
+        Check(CountLevelLogs(kLogLevel_Error) == 1 && HasLog("frame-ready") &&
                   HasLog("refused"),
-              "a refused mouse hook logs one refusal line naming the hook");
+              "a refused frame-ready hook logs one refusal line naming the hook");
         Check(!HasLog("hooked:") && !HasLog("window: armed"),
-              "a refused mouse hook leaves the resizable window inert");
+              "a refused frame-ready hook leaves the resizable window inert");
         Check(g_lastLog == "load: enginefixes ready",
-              "the readiness line is last after a refused mouse hook");
+              "the readiness line is last after a refused frame-ready hook");
     }
 
     {
@@ -657,7 +701,8 @@ int main(int argc, char** argv) {
         Ck2seInterface apiIn = MakeInterface();
         Check(load(&apiIn), "Load still succeeds when the event pump hook has no trampoline");
         Check(g_installByIdCalls == 1 && g_uninstallCalls == 1,
-              "a pump hook without a trampoline is uninstalled before the mouse hook is requested");
+              "a pump hook without a trampoline is uninstalled before the frame-ready hook is "
+              "requested");
         Check(CountLevelLogs(kLogLevel_Error) == 1 && HasLog("event pump") &&
                   HasLog("no trampoline"),
               "a pump hook without a trampoline logs one refusal line naming the hook");
@@ -669,19 +714,19 @@ int main(int argc, char** argv) {
 
     {
         ResetFeatureFakes();
-        g_nullTrampolineId = kIdMouseGetter;
+        g_nullTrampolineId = kIdFrameReady;
         ClearLogs();
         Ck2seInterface apiIn = MakeInterface();
-        Check(load(&apiIn), "Load still succeeds when the mouse getter hook has no trampoline");
+        Check(load(&apiIn), "Load still succeeds when the frame-ready hook has no trampoline");
         Check(g_installByIdCalls == 2 && g_uninstallCalls == 2,
-              "a mouse hook without a trampoline rolls back both hooks");
-        Check(CountLevelLogs(kLogLevel_Error) == 1 && HasLog("mouse getter") &&
+              "a frame-ready hook without a trampoline rolls back both hooks");
+        Check(CountLevelLogs(kLogLevel_Error) == 1 && HasLog("frame-ready") &&
                   HasLog("no trampoline"),
-              "a mouse hook without a trampoline logs one refusal line naming the hook");
+              "a frame-ready hook without a trampoline logs one refusal line naming the hook");
         Check(!HasLog("hooked:") && !HasLog("window: armed"),
-              "a mouse hook without a trampoline leaves the resizable window inert");
+              "a frame-ready hook without a trampoline leaves the resizable window inert");
         Check(g_lastLog == "load: enginefixes ready",
-              "the readiness line is last after a mouse hook without a trampoline");
+              "the readiness line is last after a frame-ready hook without a trampoline");
     }
 
     {
@@ -837,12 +882,12 @@ int main(int argc, char** argv) {
         Check(load(&apiIn), "Load still succeeds when the Graphics constructor hook is refused");
         Check(g_installByIdCalls == 3 && g_installedIds.size() == 3 &&
                   g_installedIds[0] == kIdGraphicsCtor && g_installedIds[1] == kIdEventPump &&
-                  g_installedIds[2] == kIdMouseGetter && g_uninstallCalls == 0,
+                  g_installedIds[2] == kIdFrameReady && g_uninstallCalls == 0,
               "a refused Graphics constructor hook leaves the resizable window hooks installed");
         Check(CountLevelLogs(kLogLevel_Error) == 1 && HasLog("graphics constructor") &&
                   HasLog("refused") && HasLog("inert"),
               "a refused Graphics constructor hook logs one refusal line naming the hook");
-        Check(HasLog("hooked: event pump") && HasLog("hooked: mouse getter") &&
+        Check(HasLog("hooked: event pump") && HasLog("hooked: frame ready") &&
                   HasLog("window: armed") && !HasLog("hooked: graphics constructor") &&
                   !HasLog("dpi: armed"),
               "a refused Graphics constructor hook leaves only the scale injection inert");
@@ -925,12 +970,13 @@ int main(int argc, char** argv) {
         Check(load(&apiIn), "Load succeeds when the config file is missing");
         Check(HasLog("load: enginefixes config") && HasLog("high_dpi=on") &&
                   HasLog("dpi_scale_percent=100") && HasLog("resizable_window=on") &&
-                  HasLog("window_mouse_remap=on") && CountLevelLogs(kLogLevel_Warn) == 0 &&
+                  !HasLog("window_mouse_remap") && CountLevelLogs(kLogLevel_Warn) == 0 &&
                   CountLevelLogs(kLogLevel_Error) == 0,
               "a missing config uses defaults silently");
         Check(g_installByIdCalls == 3 && g_installedIds.size() == 3 &&
                   g_installedIds[0] == kIdGraphicsCtor && g_installedIds[1] == kIdEventPump &&
-                  g_installedIds[2] == kIdMouseGetter && g_lookupByIdCalls == 3,
+                  g_installedIds[2] == kIdFrameReady &&
+                  g_lookupByIdCalls == 2 + kResizeEngineIdCount,
               "the default config enables the high-DPI and resizable window hooks");
         Check(g_lastLog == "load: enginefixes ready",
               "the readiness line is last after a missing config");
@@ -946,7 +992,7 @@ int main(int argc, char** argv) {
                   CountLevelLogs(kLogLevel_Error) == 0,
               "a malformed config logs one warning naming the reason");
         Check(HasLog("high_dpi=on") && HasLog("resizable_window=on") &&
-                  HasLog("window_mouse_remap=on") && g_installByIdCalls == 3,
+                  !HasLog("window_mouse_remap") && g_installByIdCalls == 3,
               "a malformed config falls back to all defaults");
         Check(g_lastLog == "load: enginefixes ready",
               "the readiness line is last after a malformed config");

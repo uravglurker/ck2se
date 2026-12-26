@@ -4,6 +4,7 @@
 #include "enginefixes_dpi.h"
 #include "enginefixes_window.h"
 
+#include <cmath>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -76,24 +77,21 @@ void TestParse() {
         const Config config =
             ParseConfigText("{\"version\":1,\"high_dpi\":false,\"resizable_window\":false}", true,
                             false);
-        Check(!config.highDpi && !config.resizableWindow && config.windowMouseRemap &&
-                  g_logs.empty(),
+        Check(!config.highDpi && !config.resizableWindow && g_logs.empty(),
               "parse: version 1 booleans override both defaults");
     }
     {
         ClearLogs();
-        const Config config = ParseConfigText(
-            "{\"version\":1,\"resizable_window\":true,\"window_mouse_remap\":false}", true,
-            false);
-        Check(config.resizableWindow && !config.windowMouseRemap && g_logs.empty(),
-              "parse: window_mouse_remap=false is read independently");
+        const Config config = ParseConfigText("{\"window_mouse_remap\":false}", true, false);
+        Check(config.highDpi && config.resizableWindow && g_logs.empty(),
+              "parse: the removed window_mouse_remap key is ignored without a warning");
     }
     {
         ClearLogs();
-        const Config config = ParseConfigText("{\"window_mouse_remap\":1}", true, false);
-        Check(config.windowMouseRemap && CountLevelLogs(kLogWarn) == 1 &&
-                  HasLog("window_mouse_remap"),
-              "parse: non-boolean window_mouse_remap falls back to true with one warning");
+        const Config config = ParseConfigText("{\"resizable_window\":1}", true, false);
+        Check(config.resizableWindow && CountLevelLogs(kLogWarn) == 1 &&
+                  HasLog("resizable_window"),
+              "parse: non-boolean resizable_window falls back to true with one warning");
     }
     {
         ClearLogs();
@@ -143,8 +141,8 @@ void TestParse() {
         ClearLogs();
         const Config config = ParseConfigText(
             "{\"version\":1,\"high_dpi\":\"off\",\"resizable_window\":false}", true, false);
-        Check(config.highDpi && !config.resizableWindow && config.windowMouseRemap &&
-                  CountLevelLogs(kLogWarn) == 1 && HasLog("high_dpi"),
+        Check(config.highDpi && !config.resizableWindow && CountLevelLogs(kLogWarn) == 1 &&
+                  HasLog("high_dpi"),
               "parse: a non-boolean value falls back to that key's default with one warning");
     }
     {
@@ -487,122 +485,217 @@ void TestDpiAwareness() {
     }
 }
 
-void TestMouseRemap() {
+void TestResizeClamp() {
     {
-        int x = 123;
-        int y = 456;
-        RemapMouseToRender(&x, &y, 1920, 1080, 1920, 1080);
-        Check(x == 123 && y == 456, "remap: equal client and render sizes are identity");
+        const Size size = ClampRenderSize(1280, 720);
+        Check(size.width == 1280 && size.height == 720,
+              "clamp: a size above the floor passes through");
     }
     {
-        int x = 960;
-        int y = 540;
-        RemapMouseToRender(&x, &y, 1920, 1080, 1024, 720);
-        Check(x == 512 && y == 360,
-              "remap: a larger client window maps down into the render size");
+        const Size size = ClampRenderSize(800, 600);
+        Check(size.width == 1024 && size.height == 720,
+              "clamp: a size below 1024x720 clamps up to the floor");
     }
     {
-        int x = 256;
-        int y = 180;
-        RemapMouseToRender(&x, &y, 512, 360, 1024, 720);
-        Check(x == 512 && y == 360,
-              "remap: a smaller client window maps up into the render size");
+        const Size size = ClampRenderSize(1920, 500);
+        Check(size.width == 1920 && size.height == 720,
+              "clamp: width and height clamp independently");
     }
     {
-        int x = 1;
-        int y = 1;
-        RemapMouseToRender(&x, &y, 2, 2, 3, 3);
-        Check(x == 2 && y == 2, "remap: half pixels round away from zero");
+        const Size size = ClampRenderSize(0, 720);
+        Check(size.width == 0 && size.height == 0,
+              "clamp: a zero client extent (minimized) has no target");
     }
     {
-        int x = 1;
-        int y = 2;
-        RemapMouseToRender(&x, &y, 3, 3, 4, 4);
-        Check(x == 1 && y == 3, "remap: fractions round to the nearest pixel");
+        const Size size = ClampRenderSize(-10, -20);
+        Check(size.width == 0 && size.height == 0,
+              "clamp: negative client extents have no target");
     }
     {
-        int x = 1919;
-        int y = 1079;
-        RemapMouseToRender(&x, &y, 1920, 1080, 1024, 720);
-        Check(x == 1023 && y == 719, "remap: the far edge clamps to render extent minus one");
-    }
-    {
-        int x = 5000;
-        int y = 5000;
-        RemapMouseToRender(&x, &y, 1000, 1000, 1024, 720);
-        Check(x == 1023 && y == 719, "remap: coordinates beyond the render size clamp");
-    }
-    {
-        int x = -40;
-        int y = -1;
-        RemapMouseToRender(&x, &y, 1920, 1080, 1024, 720);
-        Check(x == 0 && y == 0, "remap: negative coordinates clamp to zero");
-    }
-    {
-        int x = 300;
-        int y = 200;
-        RemapMouseToRender(&x, &y, 0, 0, 1024, 720);
-        Check(x == 300 && y == 200, "remap: a minimized window (0x0 client) leaves input alone");
-    }
-    {
-        int x = 300;
-        int y = 200;
-        RemapMouseToRender(&x, &y, 800, 0, 1024, 720);
-        Check(x == 300 && y == 200, "remap: a zero client extent leaves both axes alone");
-    }
-    {
-        int x = 300;
-        int y = 200;
-        RemapMouseToRender(&x, &y, 800, 600, 0, 720);
-        Check(x == 300 && y == 200, "remap: a zero render extent leaves input alone");
-    }
-    {
-        int x = 800;
-        int y = 600;
-        RemapMouseToRender(&x, &y, 800, 600, 800, 720);
-        Check(x == 800 - 1 && y == 720 - 1,
-              "remap: one differing axis clamps both axes to the render bounds");
-    }
-    {
-        int x = 234;
-        int y = 0;
-        RemapMouseToRender(&x, &y, 1920, 1080, 1024, 720);
-        Check(x == 125,
-              "remap: client to render composes with a 1.25 gui_scale element at pixel 125");
-    }
-    {
-        RemapMouseToRender(nullptr, nullptr, 1920, 1080, 1024, 720);
-        Check(true, "remap: null coordinate pointers are ignored");
+        const Size size = ClampRenderSize(640, 480, 0, 0);
+        Check(size.width == 640 && size.height == 480,
+              "clamp: a zero floor leaves the size unchanged");
     }
 }
 
-void TestResizeTracker() {
+void TestResizeCoordinator() {
     {
-        ResizeTracker tracker;
-        Check(!tracker.Update(1280, 720),
-              "tracker: the first non-zero sample only seeds the tracker");
-        Check(tracker.seeded && tracker.width == 1280 && tracker.height == 720,
-              "tracker: the seeded size is stored");
+        ResizeCoordinator coordinator;
+        Check(!coordinator.Ready(), "coordinator: an empty coordinator has no ready target");
+        Check(!coordinator.Observe(0, 0),
+              "coordinator: a zero sample before seeding is ignored");
+        Check(!coordinator.seeded && !coordinator.Ready(),
+              "coordinator: a zero sample does not seed the coordinator");
+        Check(coordinator.Observe(1280, 720),
+              "coordinator: the first non-zero sample seeds the coordinator");
+        Check(coordinator.seeded && coordinator.targetWidth == 1280 &&
+                  coordinator.targetHeight == 720 && !coordinator.Ready(),
+              "coordinator: the seed sample needs a second stable sample");
+        Check(coordinator.Observe(1280, 720) && coordinator.Ready(),
+              "coordinator: a repeated sample makes the target ready");
+        coordinator.MarkApplied(1280, 720);
+        Check(!coordinator.Ready(),
+              "coordinator: the applied target is not offered again");
     }
     {
-        ResizeTracker tracker;
-        Check(!tracker.Update(0, 0), "tracker: a zero sample before seeding is ignored");
-        Check(!tracker.seeded, "tracker: a zero sample does not seed the tracker");
-        Check(!tracker.Update(1280, 720), "tracker: the first real sample still only seeds");
-        Check(!tracker.Update(1280, 720),
-              "tracker: repeated samples of the same size are coalesced");
-        Check(tracker.Update(1600, 900), "tracker: a new size is reported once");
-        Check(!tracker.Update(1600, 900), "tracker: the new size is not reported twice");
-        Check(!tracker.Update(0, 900),
-              "tracker: a zero width (minimized) is ignored and keeps the last size");
-        Check(tracker.width == 1600 && tracker.height == 900,
-              "tracker: ignored zero samples leave the stored size untouched");
-        Check(tracker.Update(1280, 720),
-              "tracker: returning to an earlier size counts as a change");
-        tracker.Reset();
-        Check(!tracker.seeded && tracker.width == 0 && tracker.height == 0,
-              "tracker: reset clears the stored size");
-        Check(!tracker.Update(1024, 720), "tracker: the first sample after reset seeds again");
+        ResizeCoordinator coordinator;
+        coordinator.Observe(1280, 720);
+        coordinator.Observe(1280, 720);
+        Check(coordinator.Ready(), "coordinator: a stable target is ready");
+        coordinator.Observe(1600, 900);
+        Check(!coordinator.Ready() && coordinator.stableSamples == 1 &&
+                  coordinator.targetWidth == 1600 && coordinator.targetHeight == 900,
+              "coordinator: a new size restarts the stability count");
+        Check(coordinator.Observe(1600, 900) && coordinator.Ready(),
+              "coordinator: the new size is ready after the second sample");
+        Check(!coordinator.Observe(0, 900) && coordinator.targetWidth == 1600 &&
+                  coordinator.targetHeight == 900,
+              "coordinator: a zero width sample is ignored and keeps the target");
+        Check(coordinator.targetWidth == 1600 && coordinator.targetHeight == 900,
+              "coordinator: an ignored sample leaves the target unchanged");
+    }
+    {
+        ResizeCoordinator coordinator;
+        coordinator.Observe(800, 600);
+        coordinator.Observe(800, 600);
+        Check(coordinator.targetWidth == 1024 && coordinator.targetHeight == 720 &&
+                  coordinator.Ready(),
+              "coordinator: a below-floor target clamps to 1024x720");
+        coordinator.Observe(900, 650);
+        Check(coordinator.Ready() && coordinator.targetWidth == 1024 &&
+                  coordinator.targetHeight == 720,
+              "coordinator: client changes inside the clamped floor keep the same target");
+        coordinator.MarkApplied(1024, 720);
+        Check(!coordinator.Ready(),
+              "coordinator: the clamped target is not offered again");
+        coordinator.Observe(1280, 720);
+        coordinator.Observe(1280, 720);
+        Check(coordinator.Ready(),
+              "coordinator: leaving the clamped floor produces a new ready target");
+    }
+    {
+        ResizeCoordinator coordinator;
+        coordinator.Observe(1280, 720);
+        coordinator.Observe(1280, 720);
+        coordinator.MarkFailed(1280, 720);
+        Check(!coordinator.Ready(), "coordinator: a failed target is not retried");
+        coordinator.Observe(1280, 720);
+        Check(!coordinator.Ready(), "coordinator: stable samples do not retry a failed target");
+        coordinator.Observe(1600, 900);
+        coordinator.Observe(1600, 900);
+        Check(coordinator.Ready() && !coordinator.hasFailed,
+              "coordinator: a different size clears the failure mark and is ready");
+        coordinator.MarkApplied(1600, 900);
+        coordinator.Observe(1280, 720);
+        coordinator.Observe(1280, 720);
+        Check(coordinator.Ready() && coordinator.targetWidth == 1280,
+              "coordinator: a size change back to an old size is a new target");
+    }
+    {
+        ResizeCoordinator coordinator;
+        coordinator.Observe(1280, 720);
+        coordinator.Observe(1280, 720);
+        coordinator.MarkApplied(1280, 720);
+        coordinator.MarkFailed(1920, 1080);
+        coordinator.Reset();
+        Check(!coordinator.seeded && !coordinator.hasApplied && !coordinator.hasFailed &&
+                  coordinator.targetWidth == 0 && coordinator.stableSamples == 0,
+              "coordinator: reset clears the observed, applied and failed state");
+        coordinator.Observe(1280, 720);
+        Check(!coordinator.Ready(),
+              "coordinator: the first sample after reset only seeds again");
+    }
+}
+
+void TestResizeLayout() {
+    {
+        const ResizeLayout layout = ComputeResizeLayout(1920, 1080, 1.0f);
+        Check(layout.valid && layout.renderWidth == 1920 && layout.renderHeight == 1080 &&
+                  layout.logicalWidth == 1920 && layout.logicalHeight == 1080 &&
+                  layout.offsetX == 0.0f && layout.offsetY == 0.0f,
+              "layout: scale 1 keeps logical equal to render with zero offsets");
+    }
+    {
+        const ResizeLayout layout = ComputeResizeLayout(1920, 1080, 1.25f);
+        Check(layout.valid && layout.logicalWidth == 1536 && layout.logicalHeight == 864 &&
+                  layout.offsetX == 192.0f && layout.offsetY == -108.0f,
+              "layout: scale 1.25 derives the logical size and both translation offsets");
+    }
+    {
+        const ResizeLayout layout = ComputeResizeLayout(3840, 2160, 2.0f);
+        Check(layout.valid && layout.logicalWidth == 1920 && layout.logicalHeight == 1080 &&
+                  layout.offsetX == 960.0f && layout.offsetY == -540.0f,
+              "layout: scale 2 on a 4K render size halves the logical size");
+    }
+    {
+        const ResizeLayout layout = ComputeResizeLayout(1366, 768, 1.25f);
+        Check(layout.valid && layout.logicalWidth == 1092 && layout.logicalHeight == 614 &&
+                  layout.offsetX == 137.0f && layout.offsetY == -77.0f,
+              "layout: truncation matches the engine's (int)(render/scale) division");
+    }
+    {
+        const ResizeLayout layout = ComputeResizeLayout(1024, 720, 1.0f);
+        Check(layout.valid && layout.logicalWidth == 1024 && layout.logicalHeight == 720 &&
+                  layout.offsetX == 0.0f && layout.offsetY == 0.0f,
+              "layout: the 1024x720 floor is a valid layout");
+    }
+    {
+        const ResizeLayout zeroScale = ComputeResizeLayout(1920, 1080, 0.0f);
+        const ResizeLayout negativeScale = ComputeResizeLayout(1920, 1080, -1.0f);
+        const ResizeLayout nanScale = ComputeResizeLayout(1920, 1080, NAN);
+        Check(!zeroScale.valid && !negativeScale.valid && !nanScale.valid,
+              "layout: a zero, negative or non-finite scale is invalid");
+    }
+    {
+        const ResizeLayout zeroWidth = ComputeResizeLayout(0, 1080, 1.0f);
+        const ResizeLayout zeroHeight = ComputeResizeLayout(1920, 0, 1.0f);
+        const ResizeLayout hugeScale = ComputeResizeLayout(1024, 720, 2000.0f);
+        Check(!zeroWidth.valid && !zeroHeight.valid && !hugeScale.valid,
+              "layout: a non-positive render size or a zero logical size is invalid");
+    }
+}
+
+void TestTransformAndViewport() {
+    {
+        const ResizeLayout layout = ComputeResizeLayout(1920, 1080, 1.25f);
+        const TransformBlock block = BuildTransformBlock(layout, 1.25f);
+        bool constantsOk = true;
+        for (int i = 0; i < 32; ++i) {
+            float expected = 0.0f;
+            if (i == 0 || i == 5 || i == 10 || i == 15 || i == 26 || i == 31) expected = 1.0f;
+            if (i == 16 || i == 21) expected = 1.25f;
+            if (i == 3) expected = layout.offsetX;
+            if (i == 7) expected = layout.offsetY;
+            if (block.values[i] != expected) constantsOk = false;
+        }
+        Check(constantsOk && block.values[3] == 192.0f && block.values[7] == -108.0f,
+              "transform: the 32 floats are the translation matrix plus diag(scale, scale, 1, 1)");
+    }
+    {
+        const ResizeLayout layout = ComputeResizeLayout(1024, 720, 1.0f);
+        const TransformBlock block = BuildTransformBlock(layout, 1.0f);
+        Check(block.values[0] == 1.0f && block.values[5] == 1.0f && block.values[10] == 1.0f &&
+                  block.values[15] == 1.0f && block.values[16] == 1.0f &&
+                  block.values[21] == 1.0f && block.values[26] == 1.0f &&
+                  block.values[31] == 1.0f && block.values[3] == 0.0f && block.values[7] == 0.0f,
+              "transform: scale 1 and zero offsets produce the identity matrices");
+    }
+    {
+        const ViewportFields fields = BuildViewportFields(1600, 900);
+        Check(fields.object[0] == 900u && fields.object[1] == 1600u &&
+                  fields.object[2] == 0x3f800000u && fields.object[3] == 0u &&
+                  fields.object[4] == 0u && fields.object[5] == 0u,
+              "viewport: the Graphics+0x608 object stores height, width, 1.0f and zeroes");
+        Check(fields.renderer[0] == 0u && fields.renderer[1] == 0u &&
+                  fields.renderer[2] == 1600u && fields.renderer[3] == 900u &&
+                  fields.renderer[4] == 0u && fields.renderer[5] == 0x3f800000u,
+              "viewport: the renderer rect is X=0, Y=0, W, H, MinZ=0, MaxZ=1.0f");
+    }
+    {
+        const ViewportFields invalid = BuildViewportFields(0, 720);
+        Check(invalid.renderer[2] == 0u && invalid.renderer[3] == 0u &&
+                  invalid.object[0] == 0u && invalid.object[1] == 0u,
+              "viewport: a non-positive size produces an empty viewport");
     }
 }
 
@@ -710,8 +803,10 @@ int main() {
     TestParse();
     TestGuiScale();
     TestDpiAwareness();
-    TestMouseRemap();
-    TestResizeTracker();
+    TestResizeClamp();
+    TestResizeCoordinator();
+    TestResizeLayout();
+    TestTransformAndViewport();
     TestStore();
     SetLogSink(nullptr);
     std::printf("%d check(s), %d failure(s)\n", g_checks, g_failures);

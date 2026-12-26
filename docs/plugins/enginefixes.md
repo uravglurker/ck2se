@@ -15,8 +15,10 @@ with optional BOM, LF or CRLF, at most 64 KiB, read-only for now.
 | `version` | number | `1` | Config format version. |
 | `high_dpi` | boolean | `true` | Enable the high-DPI display mode (process DPI awareness and automatic UI scale). |
 | `dpi_scale_percent` | integer | `100` | Multiplier in percent on top of the display DPI factor for the automatic UI scale (`25..400`). |
-| `resizable_window` | boolean | `true` | Enable the resizable windowed window. |
-| `window_mouse_remap` | boolean | `true` | Remap mouse coordinates from the stretched window to the render size. Ignored when `resizable_window` is false. |
+| `resizable_window` | boolean | `true` | Enable true render resize for the plain windowed window (windowed, not fullscreen or borderless). |
+
+The stretch-mode `window_mouse_remap` key is removed; a file that still has it
+is accepted and the key is ignored like any other unknown key.
 
 A missing file uses the defaults. Malformed, oversize or unreadable content uses
 the defaults with one warning log line naming the reason. Unknown keys are
@@ -99,38 +101,95 @@ so the OS border drag and title-bar maximize/restore work at the window-manager
 level. The engine does not react to the resulting client size: it keeps the
 startup backbuffer, layout and mouse space (the D3D9 present parameters are
 never rewritten and the pump's `RESIZED` handler is a no-op guard on the game
-views).
+views). A D3D9 windowed `Present` with a fixed backbuffer just stretches it.
 
-The plugin implements "stretch" mode: the window is treated as a viewer for the
-fixed startup backbuffer.
+With `resizable_window=true` the plugin implements true render resize: on a
+settled client size change it updates the engine size/transform/viewport state,
+resets the D3D9 device with the new backbuffer size and lets the frame draw at
+the new size, so the picture stays at native pixels.
 
-- **Resize sampling.** With `resizable_window` on, the plugin detours the
-  per-frame event pump (CK2AL id 24172) and samples the SDL window client size
-  through `SDL_GetWindowSize`, resolved from the loaded `SDL2.dll` at the first
-  sample. The `SDL_Window*` comes from the CK2AL data id 202273 (`sdl_window`).
-  The first non-zero sample only seeds the tracker; a zero size (minimized) is
-  ignored; repeated samples of the same size are coalesced; a changed size logs
-  one `window: client WxH, render WxH` line. No engine state is modified.
-- **Mouse remap.** With `window_mouse_remap` on as well, the plugin detours the
-  mouse getter (CK2AL id 23031). After the trampoline fills client-pixel
-  coordinates, when the client size differs from the render size (CK2AL data id
-  202272 `graphics`, render size at `Graphics+0x1d8/+0x1dc`) each coordinate is
-  scaled by `render/client`, rounded and clamped to `[0, render-1]`. The engine's
-  own `gui_scale` placement scaling stays untouched, so the cursor follows the
-  stretched image and composes with the high-DPI `gui_scale` feature.
-- **Failures.** The data ids are resolved at load and the hooks are installed
-  through `InstallByID`; a missing id, a refused install or a missing trampoline
-  logs one refusal line and leaves the feature inert without failing `Load`.
-  If the mouse hook is refused after the pump hook was installed, the pump hook
-  is uninstalled.
-- **Limits.** The image stretches to the window (non-uniform if the aspect ratio
-  differs; there is no letterboxing) and text blurs when scaled. The existing
-  window-decoration offset arithmetic in the mouse getter is approximate on
-  resizable frames; the remap runs after it.
-- **Modes.** Exclusive fullscreen and borderless desktop-fullscreen window flags
-  are never modified; their client and render sizes match, so sampling observes
-  them and the remap is an identity. With `resizable_window=false` no resize
-  hooks are installed and the window behaviour is vanilla.
+- **Resize sampling and coalescing.** With `resizable_window` on, the plugin
+  detours the per-frame event pump (CK2AL id 24172) and samples the SDL window
+  client size through `SDL_GetWindowSize`, resolved from the loaded `SDL2.dll`
+  at the first sample. The `SDL_Window*` comes from the CK2AL data id 202273
+  (`sdl_window`). Zero or negative sizes (minimized) are ignored and a sample
+  never touches engine state. The new client size is clamped up to the
+  `1024x720` floor (the engine's settings clamp) and must stay unchanged for two
+  pump samples before it becomes a target, so a drag that changes size every
+  frame resets the count and only one reset runs per settled size. A target
+  equal to the applied or last-failed size is not retried.
+- **Frame seam.** The plugin detours the shared frame-ready entry (CK2AL id
+  22327), which every game render path calls before drawing and before its own
+  device check, including the in-game frame render (CK2AL id 12080) and the
+  main-menu render path. The launcher does not call it. Before the trampoline
+  runs, when a settled target
+  differs from the current `Graphics` render size, the plugin checks
+  `IDirect3DDevice9::TestCooperativeLevel`; if the device is not ready the
+  resize is skipped and the engine's own device-lost handling in the trampoline
+  recovers first.
+- **Apply sequence.** Fullscreen and borderless are skipped (they are only
+  handled when the settings bytes `+0x58/+0x59` are both clear and the present
+  parameters' `Windowed` flag is set). For plain windowed the plugin reads the
+  scale at `Graphics+0x1e8` and derives render/logical sizes and the two
+  transform offsets exactly as `Graphics::Init` does:
+  `logical = (int)(render / scale)`,
+  `offsetX = (renderW - logicalW) * 0.5`,
+  `offsetY = (logicalH - renderH) * 0.5`. It publishes the new
+  `Graphics+0x1d8/+0x1dc` render size, `+0x1e0/+0x1e4` logical size, the 32
+  transform/projection floats at `+0x1ec..+0x268`, the `+0x270` projection
+  matrix rebuilt by the same helper `Graphics::Init` calls (CK2AL id 7558), the
+  viewport object fields at `Graphics+0x608` and the renderer viewport rect at
+  `+0x70..+0x84`, and writes the new width/height into the D3D9 present
+  parameters at renderer `+0x30/+0x34`. It then runs the engine's reset
+  sequence: release the managed
+  resource lists (`Graphics+0x108`/`+0x660` through CK2AL id 5576), the managed
+  vector (`+0x620` through id 22350) and the cached backbuffer/depth-stencil
+  (id 22319); call the reset wrapper (id 25029, `IDirect3DDevice9::Reset` with
+  the updated present parameters); re-query the backbuffer/depth-stencil
+  (id 22320); re-create the managed resources (ids 22351/22352, after the
+  sizes were published so they pick up the new size); apply the viewport and
+  render state (id 22310); and set `Graphics+0x638` to `0x101` so the views
+  rebuild their cached device resources. One `window: resized to WxH (logical
+  LWxLH, scale S, client CWxCH)` line is logged per applied size.
+- **Minimum window size.** On the first plain-windowed game frame the plugin
+  asks SDL for a `1024x720` minimum window size (`SDL_SetWindowMinimumSize`,
+  resolved from `SDL2.dll`; skipped if unavailable) so the OS drag stops at the
+  floor. If the window is already below the floor, the clamp keeps the render
+  at `1024x720`.
+- **Failures.** The data id and the reset-sequence function ids are resolved at
+  load; a missing id, a refused hook or a missing trampoline logs one refusal
+  line and leaves the feature inert without failing `Load`, and a refused or
+  trampolineless second hook rolls back the pump hook. Every engine read, walk
+  and call is SEH-guarded and resource walks are bounded. If `Reset` fails (or
+  its call faults), the plugin logs one `window: resize to WxH failed at
+  <step> (TestCooperativeLevel hr=...)` line, restores the old present size and
+  `Graphics` fields, and marks that size failed so it is not retried until the
+  client size changes. If the device is still usable the old backbuffer objects
+  and resources are rebuilt; if it is lost, the ready flag is cleared so the
+  engine's own device-lost path runs on its next check without a spin or sleep
+  loop (the window falls back to vanilla stretch for that size).
+- **Mouse.** There is no mouse hook any more: the render target now matches the
+  client pixel grid, so the engine's mouse getter pixel coordinates already
+  match element coordinates (which the engine scales by `Graphics+0x1e8`). The
+  getter keeps its vanilla decoration arithmetic (including the hard-coded
+  4 px left border), which is unchanged from unmodded windowed mode; live click
+  accuracy should still be confirmed at resized and scaled sizes.
+- **UI reflow.** `Graphics+0x1e0/+0x1e4` is updated, so tooltips and windows
+  opened after the resize anchor against the new logical size. Already-open
+  windows do not reflow: a window computes its anchor offset (centre/right/
+  bottom orientations add half the logical size) once in its constructor and
+  stores the resulting coordinates in its elements, so anchored elements of
+  open windows keep their old coordinates until the window is closed and
+  reopened. The engine exposes no separate relayout entry point, so this is a
+  documented limitation rather than a patched one.
+- **Limits.** The minimum render size is `1024x720`; with `gui_scale > 1` the
+  logical size follows `render/scale` and can drop below `1024x720` near the
+  render floor. Each applied resize is a device reset plus resource rebuild, so
+  rapid drags are coalesced until the size settles. Text is not resampled.
+- **Modes.** Fullscreen and borderless are never modified: their settings bytes
+  or present `Windowed` flag make the plugin skip the target, and the window
+  flags stay vanilla. With `resizable_window=false` no resize hooks are
+  installed and the window behaviour is vanilla.
 
 ## Build target
 
