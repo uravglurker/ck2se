@@ -994,6 +994,8 @@ public sealed class MyMod : Ck2NetMod
 
 All keybind calls run on the game thread: HTTP route handlers reach them through `request.OnGameThread(...)`. Native callbacks and custom action handlers are queued to the next game-thread pump tick, never run inline from the native callback or on an HTTP thread. A handler exception is logged once and contained; the action stays registered. While the menu is open or a capture is armed, custom actions do not fire. Without the native plugin the game keeps running, `Available` is false and the surface answers empty or `Unavailable`.
 
+Module details (action table, chord grammar, input engine, flat C ABI, persistence): [ck2keybind/README.md](../ck2keybind/README.md).
+
 ## Reading a memory image
 
 `Ck2Net.Surface` can also answer the same member questions from a **memory image**: one minidump of the process, read offline, with no game running. This is a maintainer and reverse-engineering tool, not part of using the API.

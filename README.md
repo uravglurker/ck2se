@@ -5,6 +5,7 @@ CK2SE is a script extender for Crusader Kings 2. If you've ever used the Skyrim 
 - **CK2SE**: The core of the framework. Just like SKSE, it loads DLL plugins into the game.
 - **CK2AL**: Address library allowing for various entry points for DLL plugins to hook into.
 - **CK2NET**: A modern C#, .NET runtime integrated into the game. Allows you to code mods using native C# instead of the game's scripting language.
+- **CK2KEYBIND**: Native keybind engine. Maps game actions to chords, stores per-user overrides in `keybinds.json`, captures and applies chords live, and gives C# mods `net.Keybinds` ([ck2keybind/README.md](ck2keybind/README.md)).
 - **Port1066**: Allows interoperability between mods and other apps in your computer, including agents. Examples include pausing the game, firing events, loading saves, or custom mod functions. It also allows mods to talk to one another without complicated assembly shenanigans.
 
 ## Disclaimers
