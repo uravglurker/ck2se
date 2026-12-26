@@ -500,6 +500,12 @@ inline DpiAwarenessLog BuildDpiAwarenessLog(const DpiAwarenessLogInput& input) {
                               "SetProcessDpiAwareness(PER_MONITOR_DPI_AWARE) %s - system "
                               "awareness ok via SetProcessDPIAware - verified (actual: %s)",
                               contextDetail, monitorDetail, actualText.c_str());
+            } else if (attempt.outcome == DpiAwarenessOutcome::PerMonitorV2) {
+                std::snprintf(buffer, sizeof(buffer),
+                              "dpi: SetProcessDpiAwarenessContext(PER_MONITOR_AWARE_V2) reported "
+                              "success but the thread context is not confirmed as per-monitor v2 "
+                              "- the process is DPI aware anyway (actual: %s)",
+                              actualText.c_str());
             } else {
                 std::snprintf(buffer, sizeof(buffer),
                               "dpi: no awareness call succeeded (SetProcessDpiAwarenessContext "

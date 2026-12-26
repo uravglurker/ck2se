@@ -777,6 +777,34 @@ void TestDpiVerification() {
     }
     {
         DpiAwarenessLogInput input;
+        input.attempt = MakeAttempt(DpiAwarenessOutcome::PerMonitorV2);
+        input.actual = MakeActual(true, 2, true, 2, false);
+        const DpiAwarenessLog log = BuildDpiAwarenessLog(input);
+        Check(log.level == kDpiLogInfo &&
+                  log.decision == DpiAwarenessDecision::VerifiedAware &&
+                  log.text.find("SetProcessDpiAwarenessContext(PER_MONITOR_AWARE_V2) reported "
+                                "success") != std::string::npos &&
+                  log.text.find("not confirmed as per-monitor v2") != std::string::npos &&
+                  log.text.find("no awareness call succeeded") == std::string::npos &&
+                  log.text.find("failed win32") == std::string::npos &&
+                  log.text.find("GetProcessDpiAwareness=2") != std::string::npos,
+              "log: a successful PMv2 call without v2 context confirmation is reported "
+              "truthfully as verified awareness");
+    }
+    {
+        DpiAwarenessLogInput input;
+        input.attempt = MakeAttempt(DpiAwarenessOutcome::System);
+        input.actual = MakeActual(true, 1, true, 1, false);
+        const DpiAwarenessLog log = BuildDpiAwarenessLog(input);
+        Check(log.level == kDpiLogInfo &&
+                  log.decision == DpiAwarenessDecision::VerifiedAware &&
+                  log.text.find("system awareness ok via SetProcessDPIAware - verified") !=
+                      std::string::npos &&
+                  log.text.find("(actual: GetProcessDpiAwareness=1") != std::string::npos,
+              "log: the system fallback verified line reports the verified actual awareness");
+    }
+    {
+        DpiAwarenessLogInput input;
         input.attempt = MakeAttempt(DpiAwarenessOutcome::Failed);
         input.actual = MakeActual(true, 0, true, 0, false);
         const DpiAwarenessLog log = BuildDpiAwarenessLog(input);

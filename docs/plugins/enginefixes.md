@@ -125,8 +125,11 @@ With `high_dpi=true` (default):
   SetProcessDpiAwarenessContext(PER_MONITOR_AWARE_V2) - verified (actual:
   GetProcessDpiAwareness=2, thread_context=2 (per-monitor v2),
   IsProcessDPIAware=1)` (the per-monitor and system fallback lines carry the
-  same `- verified (actual: ...)` suffix, and an already-aware process logs
-  `dpi: process is already DPI aware - no awareness call made (actual: ...)`).
+  same `- verified (actual: ...)` suffix, an already-aware process logs
+  `dpi: process is already DPI aware - no awareness call made (actual: ...)`,
+  and a successful v2 call whose thread context is not confirmed per-monitor
+  v2 logs `... reported success but the thread context is not confirmed as
+  per-monitor v2 - the process is DPI aware anyway (actual: ...)`).
   When a call reports success but the actual query is unavailable the plugin
   warns `dpi: <call> reported success but the actual process awareness could
   not be queried (actual: ...) - treating awareness as applied but
