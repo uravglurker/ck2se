@@ -73,6 +73,18 @@ std::int32_t EventType(const int* event) {
     return type;
 }
 
+std::int32_t EventCode(const int* event) {
+    std::int32_t code = 0;
+    if (event == nullptr) return code;
+    std::memcpy(&code, reinterpret_cast<const std::uint8_t*>(event), sizeof(code));
+    return code;
+}
+
+std::uint8_t EventIsCharacter(const int* event) {
+    if (event == nullptr) return 0;
+    return reinterpret_cast<const std::uint8_t*>(event)[4];
+}
+
 }  // namespace
 
 void SetGuiButtonOriginal(GuiButtonMatcherFn original) {
@@ -175,8 +187,30 @@ void WindowDispatchDetour(void* app, int* event, void* param3) {
         Log(kLogError, "keybind: GUI key dispatch trampoline is missing");
         return;
     }
-    if (event != nullptr && hooks::MenuIsOpen() && EventType(event) == 1) return;
+    if (event == nullptr) {
+        original(app, event, param3);
+        return;
+    }
+    // The pump (24172) enqueues key events into the active root's queue; the
+    // view tick drain (22700) later calls 22702 to dispatch each queued event.
+    // The injected F12 KEYDOWN and KEYUP are polled in the same pump call, so
+    // the pending chord cannot key off SDL_PollEvent at all: bind it to the
+    // carrier event here for the duration of this 22702 call only.
+    const std::int32_t type = EventType(event);
+    const bool looksLikeCarrier =
+        type == 1 && EventCode(event) == 0x45 && EventIsCharacter(event) == 0;
+    InputFrontEnd& front = hooks::FrontEnd();
+    const CarrierDispatch dispatch = front.BeginDispatch(looksLikeCarrier);
+    if (dispatch == CarrierDispatch::kCarrierStale) {
+        front.EndDispatch();
+        return;
+    }
+    if (hooks::MenuIsOpen() && type == 1) {
+        front.EndDispatch();
+        return;
+    }
     original(app, event, param3);
+    front.EndDispatch();
 }
 
 }  // namespace dispatch

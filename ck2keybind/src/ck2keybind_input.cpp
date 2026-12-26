@@ -279,6 +279,8 @@ void InputFrontEnd::Reset(Core* core) {
     screenshotTap_ = false;
     mapTap_ = false;
     pendingCarriers_.clear();
+    queuedCarrierKeyDowns_ = 0;
+    staleCarrierDrops_ = 0;
     activeCarrier_ = false;
     activeCarrierChord_ = KeyChord{};
     for (int d = 0; d < kPanDirections; ++d) {
@@ -489,22 +491,59 @@ void InputFrontEnd::OnMenuOpenChanged(bool open) {
         if (core_->Capturing()) core_->CancelCapture();
         return;
     }
+    // Chords whose carrier events were already queued must not fire after the
+    // menu opens; keep queuedCarrierKeyDowns_ so 22702 still drops those events
+    // as stale carrier F12 presses instead of leaking them to non-table controls.
     pendingCarriers_.clear();
     activeCarrier_ = false;
+    activeCarrierChord_ = KeyChord{};
 }
 
 void InputFrontEnd::QueueCarrier(const KeyChord& chord) { pendingCarriers_.push_back(chord); }
 
-bool InputFrontEnd::ActivateNextCarrier() {
-    activeCarrier_ = false;
-    if (pendingCarriers_.empty()) return false;
-    activeCarrierChord_ = pendingCarriers_.front();
-    pendingCarriers_.pop_front();
-    activeCarrier_ = true;
-    return true;
+void InputFrontEnd::OnInjectedCarrierPolled() {
+    if (queuedCarrierKeyDowns_ < 64) ++queuedCarrierKeyDowns_;
 }
 
-void InputFrontEnd::ClearActiveCarrier() { activeCarrier_ = false; }
+CarrierDispatch InputFrontEnd::BeginDispatch(bool looksLikeCarrier) {
+    activeCarrier_ = false;
+    activeCarrierChord_ = KeyChord{};
+    if (!looksLikeCarrier) return CarrierDispatch::kNormal;
+    if (queuedCarrierKeyDowns_ > 0) {
+        --queuedCarrierKeyDowns_;
+        if (pendingCarriers_.empty()) {
+            ++counters_.carrierStaleDrops;
+            return CarrierDispatch::kCarrierStale;
+        }
+        activeCarrierChord_ = pendingCarriers_.front();
+        pendingCarriers_.pop_front();
+        activeCarrier_ = true;
+        ++counters_.carrierDispatches;
+        return CarrierDispatch::kCarrierWithChord;
+    }
+    if (staleCarrierDrops_ > 0) {
+        --staleCarrierDrops_;
+        ++counters_.carrierStaleDrops;
+        return CarrierDispatch::kCarrierStale;
+    }
+    return CarrierDispatch::kNormal;
+}
+
+void InputFrontEnd::EndDispatch() {
+    activeCarrier_ = false;
+    activeCarrierChord_ = KeyChord{};
+}
+
+void InputFrontEnd::ExpireStaleCarriers() {
+    if (queuedCarrierKeyDowns_ > 0) {
+        staleCarrierDrops_ += queuedCarrierKeyDowns_;
+        if (staleCarrierDrops_ > 64) staleCarrierDrops_ = 64;
+        queuedCarrierKeyDowns_ = 0;
+    }
+    pendingCarriers_.clear();
+    activeCarrier_ = false;
+    activeCarrierChord_ = KeyChord{};
+}
 
 void InputFrontEnd::DropQueuedCarrierBack() {
     if (!pendingCarriers_.empty()) pendingCarriers_.pop_back();

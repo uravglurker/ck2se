@@ -1770,30 +1770,124 @@ void TestCarrierPending() {
     ClearLogs();
     Core core;
     InputFrontEnd front(&core);
-    Check(front.PendingCarrierCount() == 0 && !front.HasActiveCarrier() &&
-              !front.ActivateNextCarrier(),
-          "carrier: empty pending state activates nothing");
+    Check(front.PendingCarrierCount() == 0 && front.QueuedCarrierCount() == 0 &&
+              !front.HasActiveCarrier() &&
+              front.BeginDispatch(true) == CarrierDispatch::kNormal &&
+              !front.HasActiveCarrier(),
+          "carrier: empty state has no active chord and a lone F12 is a normal event");
     front.QueueCarrier(ChordOf("CTRL+1"));
     front.QueueCarrier(ChordOf("CTRL+2"));
-    Check(front.PendingCarrierCount() == 2 && !front.HasActiveCarrier(),
-          "carrier: queued chords stay pending until the injected event is polled");
-    Check(front.ActivateNextCarrier() && front.HasActiveCarrier() &&
-              front.ActiveCarrierChord() == ChordOf("CTRL+1") &&
-              front.PendingCarrierCount() == 1,
-          "carrier: activation pops the oldest pending chord");
-    Check(front.ActivateNextCarrier() && front.ActiveCarrierChord() == ChordOf("CTRL+2") &&
+    Check(front.PendingCarrierCount() == 2 && !front.HasActiveCarrier() &&
+              front.BeginDispatch(true) == CarrierDispatch::kNormal &&
+              front.PendingCarrierCount() == 2,
+          "carrier: unpolled injections do not consume pending chords on a real F12");
+    front.EndDispatch();
+    front.OnInjectedCarrierPolled();
+    Check(front.QueuedCarrierCount() == 1 &&
+              front.BeginDispatch(true) == CarrierDispatch::kCarrierWithChord &&
+              front.HasActiveCarrier() && front.ActiveCarrierChord() == ChordOf("CTRL+1") &&
+              front.PendingCarrierCount() == 1 && front.QueuedCarrierCount() == 0,
+          "carrier: 22702 binds the oldest pending chord to the queued carrier event");
+    front.EndDispatch();
+    Check(!front.HasActiveCarrier(), "carrier: EndDispatch ends the dispatch window");
+    front.OnInjectedCarrierPolled();
+    Check(front.BeginDispatch(true) == CarrierDispatch::kCarrierWithChord &&
+              front.ActiveCarrierChord() == ChordOf("CTRL+2") &&
               front.PendingCarrierCount() == 0,
-          "carrier: activation is FIFO");
-    Check(!front.ActivateNextCarrier() && !front.HasActiveCarrier(),
-          "carrier: an empty queue clears the active chord");
+          "carrier: dispatch binding is FIFO");
+    front.EndDispatch();
+    Check(front.BeginDispatch(true) == CarrierDispatch::kNormal,
+          "carrier: a later real F12 is normal again");
+    front.OnInjectedCarrierPolled();
+    Check(front.BeginDispatch(true) == CarrierDispatch::kCarrierStale &&
+              !front.HasActiveCarrier(),
+          "carrier: a queued injection with no pending chord is dropped as stale");
     front.QueueCarrier(ChordOf("CTRL+3"));
-    front.ActivateNextCarrier();
-    front.ClearActiveCarrier();
-    Check(!front.HasActiveCarrier(), "carrier: ClearActiveCarrier ends the dispatch window");
+    front.OnInjectedCarrierPolled();
+    front.OnMenuOpenChanged(true);
+    Check(front.PendingCarrierCount() == 0 && front.QueuedCarrierCount() == 1,
+          "carrier: opening the menu clears pending chords but remembers queued carriers");
+    Check(front.BeginDispatch(true) == CarrierDispatch::kCarrierStale &&
+              front.QueuedCarrierCount() == 0,
+          "carrier: a carrier queued before the menu opened is dropped as stale");
     front.QueueCarrier(ChordOf("CTRL+4"));
+    front.OnInjectedCarrierPolled();
+    front.ExpireStaleCarriers();
+    Check(front.PendingCarrierCount() == 0 && front.QueuedCarrierCount() == 0 &&
+              front.BeginDispatch(true) == CarrierDispatch::kCarrierStale &&
+              front.BeginDispatch(true) == CarrierDispatch::kNormal,
+          "carrier: undrained carriers expire safely on the next pump tick");
+    front.QueueCarrier(ChordOf("CTRL+5"));
     front.DropQueuedCarrierBack();
     Check(front.PendingCarrierCount() == 0,
           "carrier: a failed push can drop the last queued chord");
+}
+
+void TestCarrierDispatchOrder() {
+    ClearLogs();
+    Core core;
+    GuiNameMap names;
+    names.Build(core);
+    InputFrontEnd front(&core);
+
+    // Real pump order: a GUI chord is consumed and its F12 carrier KEYDOWN and
+    // KEYUP are polled in the same pump call; the view tick drains the queued
+    // GUI event through 22702 later, where the pending chord is bound.
+    const EventOutcome chord = front.ProcessEvent(KeyDown(26, 0));  // W
+    Check(chord.pushCarrier && chord.carrierChord == ChordOf("W"),
+          "carrier-order: W is consumed and requests a carrier");
+    front.QueueCarrier(chord.carrierChord);
+    front.OnInjectedCarrierPolled();  // poll F12 KEYDOWN
+    // F12 KEYUP is polled in the same pump call and does not touch the state.
+    Check(!front.HasActiveCarrier() && front.PendingCarrierCount() == 1 &&
+              front.QueuedCarrierCount() == 1,
+          "carrier-order: both polls finish with the chord still pending, not active");
+    const CarrierDispatch dispatch = front.BeginDispatch(true);
+    Check(dispatch == CarrierDispatch::kCarrierWithChord && front.HasActiveCarrier() &&
+              front.ActiveCarrierChord() == ChordOf("W") &&
+              front.PendingCarrierCount() == 0 && front.QueuedCarrierCount() == 0,
+          "carrier-order: 22702 drain binds the pending chord after the polls");
+    const MatcherMode mode = DecideMatcherMode(front.HasActiveCarrier(), true,
+                                               names.Contains("mapmode_realms"), false);
+    Check(mode == MatcherMode::kCarrier,
+          "carrier-order: the matcher detour routes the carrier to the table control");
+    const MatcherDecision decision = DecideCarrierMatch(
+        core, names, "mapmode_realms", Desc('w', 1), Desc(0, 0), front.ActiveCarrierChord(),
+        false, false, &UsCharScancode);
+    Check(decision.match && decision.synthetic.code == 'w' && decision.synthetic.isCharacter == 1 &&
+              decision.actionIndex == core.FindAction("mapmode_realms.shortcut"),
+          "carrier-order: the guiButton matcher fires mapmode_realms.shortcut");
+    Check(DecideMatcherMode(front.HasActiveCarrier(), true, false, false) ==
+              MatcherMode::kSuppress,
+          "carrier-order: the carrier stays invisible to non-table controls");
+    front.EndDispatch();
+    Check(!front.HasActiveCarrier(), "carrier-order: the chord clears after the 22702 call");
+    front.ProcessEvent(KeyUp(26));
+
+    std::string error;
+    Check(core.SetChord("AgreeButton.shortcut", "CTRL+ALT+A", &error) == kCk2KeybindResult_Ok,
+          "carrier-order: AgreeButton override set");
+    const EventOutcome over =
+        front.ProcessEvent(KeyDown(4, 0x0040 | 0x0100));  // CTRL+ALT+A
+    Check(over.pushCarrier && over.carrierChord == ChordOf("CTRL+ALT+A"),
+          "carrier-order: the override chord is consumed for a carrier");
+    front.QueueCarrier(over.carrierChord);
+    front.OnInjectedCarrierPolled();
+    Check(front.BeginDispatch(true) == CarrierDispatch::kCarrierWithChord,
+          "carrier-order: second carrier bound at 22702");
+    const MatcherDecision overrideMatch = DecideCarrierMatch(
+        core, names, "AgreeButton", Desc(0x1b, 0), Desc(0, 0), front.ActiveCarrierChord(), false,
+        false, &UsCharScancode);
+    Check(overrideMatch.match && overrideMatch.synthetic.code == 0x1b &&
+              overrideMatch.synthetic.isCharacter == 0 &&
+              overrideMatch.actionIndex == core.FindAction("AgreeButton.shortcut"),
+          "carrier-order: an ESCAPE descriptor fires on the CTRL+ALT+A override");
+    const MatcherDecision oldMatch = DecideCarrierMatch(
+        core, names, "AgreeButton", Desc(0x1b, 0), Desc(0, 0), ChordOf("ESCAPE"), false, false,
+        &UsCharScancode);
+    Check(!oldMatch.match, "carrier-order: the overridden vanilla ESCAPE no longer matches");
+    front.EndDispatch();
+    front.ProcessEvent(KeyUp(4));
 }
 
 void TestAbiLayout() {
@@ -1830,6 +1924,7 @@ int main() {
     TestFrontEndCapture();
     TestPanPlanner();
     TestCarrierPending();
+    TestCarrierDispatchOrder();
     TestAbiLayout();
     std::printf("%d check(s), %d failure(s)\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;

@@ -20,6 +20,7 @@ void OnMenuOpenChanged(bool open);
 // Shared read-only view for the matcher detours (game thread).
 Core* CorePtr();
 const GuiNameMap& GuiNames();
+InputFrontEnd& FrontEnd();
 bool MenuIsOpen();
 bool ActiveCarrier(KeyChord* chord);
 std::uint32_t CharToScancode(std::uint32_t keycode);

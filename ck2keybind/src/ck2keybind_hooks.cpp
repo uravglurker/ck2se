@@ -80,6 +80,7 @@ std::wstring g_userDirChosen;
 int g_userDirTicks = 0;
 bool g_userDirDone = false;
 bool g_menuWasOpen = false;
+bool g_dispatchGateInstalled = false;
 
 bool LogOnceKey(const std::string& key, std::uint32_t level, const char* text) {
     static std::mutex mutex;
@@ -132,13 +133,11 @@ bool ConsumeInjectedEvent(std::uint32_t type, std::int32_t scancode) {
     const InjectedTag tag = g_injected.front();
     if (tag.type != type || tag.scancode != scancode) return false;
     g_injected.pop_front();
-    if (tag.carrier) {
-        if (type == kSdlKeyDown) {
-            g_frontEnd.ActivateNextCarrier();
-        } else {
-            g_frontEnd.ClearActiveCarrier();
-        }
-    }
+    // The pump loops SDL_PollEvent until 0, so the injected F12 KEYDOWN and
+    // KEYUP are polled in the same pump call; the GUI event is queued and
+    // dispatched later by the view tick (22700 -> 22702). Only count the
+    // polled KEYDOWN; the pending chord is matched to the event at 22702.
+    if (tag.carrier && type == kSdlKeyDown) g_frontEnd.OnInjectedCarrierPolled();
     return true;
 }
 
@@ -160,7 +159,11 @@ void ProcessSdlEvent(void* rawEvent) {
         event.repeat = repeat;
         const EventOutcome outcome = g_frontEnd.ProcessEvent(event);
         if (outcome.pushCarrier) {
-            if (PushCarrierPair(outcome.carrierChord)) {
+            if (!g_dispatchGateInstalled) {
+                LogOnceKey("carrier-gate-missing", kLogWarn,
+                           "keybind: GUI key dispatch gate (22702) is not installed; the F12 "
+                           "carrier is not pushed");
+            } else if (PushCarrierPair(outcome.carrierChord)) {
                 g_frontEnd.QueueCarrier(outcome.carrierChord);
             } else {
                 LogOnceKey("carrier-push-failed", kLogWarn,
@@ -189,7 +192,6 @@ int SdlPollEventDetour(void* rawEvent) {
                    "keybind: SDL_PollEvent trampoline is missing; passing no events");
         return 0;
     }
-    g_frontEnd.ClearActiveCarrier();
     const int result = original(rawEvent);
     if (result == 0 || rawEvent == nullptr) return result;
     ProcessSdlEventSafe(rawEvent);
@@ -269,6 +271,9 @@ void OnPumpTick() {
 
     Core* core = runtime::Current();
     if (core == nullptr) return;
+    // Any carrier still queued when the next frame's pump starts never reached
+    // the view tick drain; drop it so the FIFO cannot desync later carriers.
+    g_frontEnd.ExpireStaleCarriers();
     SdlGetKeyboardStateFn stateFn = g_sdlKeyboardOriginal.load(std::memory_order_acquire);
     const std::uint8_t* real = stateFn != nullptr ? stateFn(nullptr) : nullptr;
     const PanPlan plan = g_frontEnd.PlanPan(real, core->MenuOpen() != 0);
@@ -340,6 +345,8 @@ Core* CorePtr() { return runtime::Current(); }
 
 const GuiNameMap& GuiNames() { return g_guiNames; }
 
+InputFrontEnd& FrontEnd() { return g_frontEnd; }
+
 bool MenuIsOpen() {
     Core* core = runtime::Current();
     return core != nullptr && core->MenuOpen() != 0;
@@ -401,11 +408,13 @@ bool Install(PluginHandle plugin, const Ck2seTrampolineInterface* trampoline) {
         ++installed;
     }
     ck2se::HookHandle windowDispatch{};
+    g_dispatchGateInstalled = false;
     if (InstallHookById(plugin, trampoline, kIdWindowDispatch,
                         reinterpret_cast<void*>(&dispatch::WindowDispatchDetour),
                         "GUI key dispatch gate", &windowDispatch)) {
         dispatch::SetWindowDispatchOriginal(
             ck2se::hook_original<dispatch::WindowDispatchFn>(windowDispatch));
+        g_dispatchGateInstalled = true;
         ++installed;
     }
 

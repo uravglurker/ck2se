@@ -137,6 +137,12 @@ struct PanPlan {
     std::size_t count = 0;
 };
 
+enum class CarrierDispatch {
+    kNormal = 0,
+    kCarrierWithChord = 1,
+    kCarrierStale = 2,
+};
+
 struct FrontEndCounters {
     std::uint64_t keyDown = 0;
     std::uint64_t keyUp = 0;
@@ -154,6 +160,8 @@ struct FrontEndCounters {
     std::uint64_t engineTaps = 0;
     std::uint64_t panDown = 0;
     std::uint64_t panUp = 0;
+    std::uint64_t carrierDispatches = 0;
+    std::uint64_t carrierStaleDrops = 0;
 };
 
 class InputFrontEnd {
@@ -176,12 +184,23 @@ class InputFrontEnd {
     void OnMenuOpenChanged(bool open);
 
     void QueueCarrier(const KeyChord& chord);
-    bool ActivateNextCarrier();
-    void ClearActiveCarrier();
+    // Called from SDL_PollEvent when an injected carrier KEYDOWN is polled: the
+    // pump enqueues that GUI key event into the root queue, drained by 22700 -> 22702.
+    void OnInjectedCarrierPolled();
+    // Called at 22702 entry. A carrier-looking key event (type 1, code 0x45,
+    // is_character 0) with a polled injection consumes one queued carrier and
+    // pops the matching pending chord; the chord stays active only until
+    // EndDispatch. A real F12 press (no injected carrier pending) is kNormal.
+    CarrierDispatch BeginDispatch(bool looksLikeCarrier);
+    void EndDispatch();
+    // Drops carriers that never reached 22702 (for example a queue cleared
+    // between the pump poll and the view tick).
+    void ExpireStaleCarriers();
     void DropQueuedCarrierBack();
     bool HasActiveCarrier() const { return activeCarrier_; }
     KeyChord ActiveCarrierChord() const { return activeCarrierChord_; }
     std::size_t PendingCarrierCount() const { return pendingCarriers_.size(); }
+    std::size_t QueuedCarrierCount() const { return queuedCarrierKeyDowns_; }
 
     bool IsKeyHidden(std::uint32_t scancode) const;
     bool PanActive(int direction) const;
@@ -203,6 +222,8 @@ class InputFrontEnd {
     bool screenshotTap_ = false;
     bool mapTap_ = false;
     std::deque<KeyChord> pendingCarriers_;
+    std::size_t queuedCarrierKeyDowns_ = 0;
+    std::size_t staleCarrierDrops_ = 0;
     bool activeCarrier_ = false;
     KeyChord activeCarrierChord_{};
     bool panActive_[kPanDirections] = {};
