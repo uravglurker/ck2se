@@ -2270,3 +2270,7 @@ id,address,rva,name,kind,source,role,owner,keyword,type,params,signature,summary
 202268,0x14166601C,0x166601C,courtiers_mtth_events,global,ck2al-globals,global,,,,,,,0x14048740A,
 202269,0x140B26090,0xB26090,record_is_player_flag,code,ck2net-native|ck2net-vtable|ck2al-globals,code,,ai,bool,(),bool record_is_player_flag(),,0x140B26090#L11-L15,1.0
 202270,0x141666C08,0x1666C08,game_session_idler,global,ck2al-globals,global,,,,,,,0x14063F2C0#L2560,
+202271,0x1413D5F73,0x13D5F73,window_active_flag,global,ck2al-globals,global,,,,,,,0x140CF99A0#L78-L100,
+202272,0x1417675C8,0x17675C8,graphics,global,ck2al-globals,global,,,,,,,0x140C497E0#L103,
+202273,0x141768808,0x1768808,sdl_window,global,ck2al-globals,global,,,,,,,0x140C2EF40#L30-L43,
+202274,0x141774B18,0x1774B18,system_settings,global,ck2al-globals,global,,,,,,,0x140C48230#L42-L44,

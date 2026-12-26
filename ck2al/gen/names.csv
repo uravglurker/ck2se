@@ -12804,3 +12804,7 @@ id,address,name,role,owner,keyword,type,params,signature,summary,source,confiden
 202268,0x14166601C,courtiers_mtth_events,global,,,,,,,ck2al-globals,,0x14048740A
 202269,0x140B26090,record_is_player_flag,code,,ai,bool,(),bool record_is_player_flag(),,ck2net-native|ck2net-vtable|ck2al-globals,1.0,0x140B26090#L11-L15
 202270,0x141666C08,game_session_idler,global,,,,,,,ck2al-globals,,0x14063F2C0#L2560
+202271,0x1413D5F73,window_active_flag,global,,,,,,,ck2al-globals,,0x140CF99A0#L78-L100
+202272,0x1417675C8,graphics,global,,,,,,,ck2al-globals,,0x140C497E0#L103
+202273,0x141768808,sdl_window,global,,,,,,,ck2al-globals,,0x140C2EF40#L30-L43
+202274,0x141774B18,system_settings,global,,,,,,,ck2al-globals,,0x140C48230#L42-L44
