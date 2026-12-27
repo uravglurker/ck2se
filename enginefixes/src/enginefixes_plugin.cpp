@@ -587,7 +587,8 @@ DpiQueryResult QueryDpiForHwnd(HWND hwnd, bool hwndTruncated) {
             HMONITOR monitor = nullptr;
             if (hwnd != nullptr && g_monitorFromWindow != nullptr) {
                 monitor = g_monitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
-            } else if (g_monitorFromPoint != nullptr) {
+            }
+            if (monitor == nullptr && g_monitorFromPoint != nullptr) {
                 const POINT origin{0, 0};
                 monitor = g_monitorFromPoint(origin, MONITOR_DEFAULTTOPRIMARY);
             }
