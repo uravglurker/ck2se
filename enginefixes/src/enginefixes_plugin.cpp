@@ -107,6 +107,8 @@ constexpr std::uint64_t kIdSpriteDraw = 23207ull;           // spriteType sprite
 constexpr std::uint64_t kIdFrontendBuild = 13092ull;        // frontend enter/build (vtable +0x20, pinned check)
 constexpr std::uint64_t kIdFrontendTeardown = 13094ull;     // frontend leave/teardown (vtable +0x28, pinned check)
 constexpr std::uint64_t kIdTooltipOverlayFree = 22858ull;   // frees the tooltip overlay singleton
+constexpr std::uint64_t kIdIdlerEnter = 12088ull;           // in-game idler enter/build (vtable +0x20)
+constexpr std::uint64_t kIdIdlerLeave = 12092ull;           // in-game idler leave/release (vtable +0x28)
 
 // Frontend rebuild: pinned vtable RVAs in the main module and the frontend
 // object fields the engine reads/writes on teardown and build.
@@ -145,6 +147,44 @@ constexpr std::size_t kDefinitionFullscreen = 0x370;
 constexpr int kMaxFrontendDefinitionNodes = 512;
 constexpr int kMaxFrontendDefinitionDepth = 16;
 constexpr std::size_t kMaxFrontendSubwindows = 256;
+
+// In-game idler (vtable base+0x105AA20): the HUD builder subobject at
+// idler+0x3e0 (vtable base+0x105B468, slot 0 = builder base+0x68A440) creates
+// the HUD root and its controllers; leave is a partial release that expects the
+// idler to be destroyed next, so an in-place leave/enter must preserve or
+// repair the fields listed here.
+constexpr std::uintptr_t kIdlerEnterRva = 0x661910;
+constexpr std::uintptr_t kIdlerLeaveRva = 0x667DD0;
+constexpr std::uintptr_t kIdlerGuiSubobjectVtableRva = 0x105B468;
+constexpr std::uintptr_t kIdlerHudBuilderRva = 0x68A440;
+constexpr std::size_t kIdlerEnterSlot = 0x20;
+constexpr std::size_t kIdlerLeaveSlot = 0x28;
+constexpr std::size_t kIdlerGuiSubobject = 0x3e0;
+constexpr std::size_t kIdlerView = 0x57d0;
+constexpr std::size_t kIdlerRoot = 0x5388;
+constexpr std::size_t kIdlerController430 = 0x430;
+constexpr std::size_t kIdlerController438 = 0x438;
+constexpr std::size_t kIdlerStale6608 = 0x6608;
+constexpr std::size_t kIdlerStale6680 = 0x6680;
+constexpr std::size_t kIdlerFarObject = 0x2600;
+constexpr std::size_t kIdlerControllerVectorBegin = 0x3338;
+constexpr std::size_t kIdlerControllerVectorEnd = 0x3340;
+constexpr std::size_t kIdlerMenuBanner = 0x6620;
+constexpr std::size_t kIdlerSuccessionView = 0x6728;
+constexpr std::size_t kIdlerEventWaitCount = 0x16c8;
+constexpr std::size_t kIdlerSinglePlayer = 0x328;
+constexpr std::size_t kIdlerWindowContext = 0x57e8;  // idler+0xafd: store window context
+constexpr std::size_t kIdlerLastDateCache = 0x57c8;  // idler+0xaf9: date text cache
+constexpr std::size_t kIdlerOutliner = 0x6748;        // outliner controller (idler+0xce9)
+constexpr std::size_t kOutlinerWindow = 0x0;
+constexpr std::size_t kOutlinerConfigWindow = 0x28;
+constexpr std::size_t kIdlerMultiUnitPanel = 0xa80;   // multi_unitpanel window
+constexpr std::size_t kIdlerDraggedWindow = 0xb3f;    // dragged_window
+constexpr std::size_t kIdlerDiplomacyIcons = 0xce7;   // diplomacy message icons window
+constexpr std::uintptr_t kIdlerSuccessionViewVtableRva = 0x108D470;
+constexpr std::size_t kSuccessionViewGuiWindow = 0x138;
+constexpr std::size_t kGuiWindowElementVisible = 0x28 + 0x5d;
+constexpr unsigned char kElementVisibleBit = 0x04;
 
 constexpr std::size_t kGraphicsRenderer = 0x88;
 constexpr std::size_t kGraphicsRenderWidth = 0x1d8;
@@ -246,6 +286,8 @@ bool g_loggedMenuNotReady = false;
 void* g_frontendBuild = nullptr;
 void* g_frontendTeardown = nullptr;
 void* g_tooltipOverlayFree = nullptr;
+void* g_idlerEnter = nullptr;
+void* g_idlerLeave = nullptr;
 bool g_rebuildDisabled = false;
 bool g_loggedInGameDeferred = false;
 bool g_loggedBrowserDeferred = false;
@@ -256,6 +298,7 @@ enum class RebuildStatus {
     Off,
     Disabled,
     Rebuilt,
+    InGameRebuilt,
     InGameDeferred,
     BrowserDeferred,
     Deferred,
@@ -270,6 +313,7 @@ const char* RebuildStatusName(RebuildStatus status) {
         case RebuildStatus::Off: return "off";
         case RebuildStatus::Disabled: return "disabled";
         case RebuildStatus::Rebuilt: return "frontend";
+        case RebuildStatus::InGameRebuilt: return "in-game";
         case RebuildStatus::InGameDeferred: return "in-game-deferred";
         case RebuildStatus::BrowserDeferred: return "browser-deferred";
         case RebuildStatus::Deferred: return "deferred";
@@ -1207,6 +1251,17 @@ bool SafeReadPointer(const void* base, std::size_t offset, void** out) {
     return true;
 }
 
+bool SafeReadInt32(const void* base, std::size_t offset, int* out) {
+    if (out != nullptr) *out = 0;
+    if (base == nullptr || out == nullptr) return false;
+    __try {
+        *out = *reinterpret_cast<const int*>(static_cast<const unsigned char*>(base) + offset);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+    return true;
+}
+
 bool SafeWritePointer(void* base, std::size_t offset, void* value) {
     if (base == nullptr) return false;
     __try {
@@ -1265,6 +1320,50 @@ bool SafeCallVtable(void* object, std::size_t slotOffset, void* argument) {
     return ok;
 }
 
+struct CallFault {
+    bool faulted = false;
+    unsigned long code = 0;
+    void* instruction = nullptr;
+    unsigned long long accessAddress = 0;
+};
+
+CallFault g_lastCallFault;
+
+LONG CaptureCallFault(EXCEPTION_POINTERS* info) {
+    g_lastCallFault = CallFault{};
+    g_lastCallFault.faulted = true;
+    if (info != nullptr && info->ExceptionRecord != nullptr) {
+        g_lastCallFault.code = info->ExceptionRecord->ExceptionCode;
+        g_lastCallFault.instruction = info->ExceptionRecord->ExceptionAddress;
+        if (info->ExceptionRecord->NumberParameters >= 2) {
+            g_lastCallFault.accessAddress = info->ExceptionRecord->ExceptionInformation[1];
+        }
+    }
+    return EXCEPTION_EXECUTE_HANDLER;
+}
+
+// Calls one vtable slot through a pinned object and records the faulting
+// instruction/address when the call raises. Used by the in-game HUD rebuild so
+// a fault inside the engine routine is reported with the exact location.
+bool SafeCallVtableFault(void* object, std::size_t slotOffset, void* argument,
+                         CallFault* fault) {
+    if (fault != nullptr) *fault = CallFault{};
+    void* vtable = nullptr;
+    void* slot = nullptr;
+    if (!SafeReadPointer(object, 0, &vtable) || vtable == nullptr) return false;
+    if (!SafeReadPointer(vtable, slotOffset, &slot) || slot == nullptr) return false;
+    if (fault != nullptr) fault->faulted = false;
+    bool ok = false;
+    __try {
+        reinterpret_cast<void (*)(void*)>(slot)(argument);
+        ok = true;
+    } __except (CaptureCallFault(GetExceptionInformation())) {
+        if (fault != nullptr) *fault = g_lastCallFault;
+        ok = false;
+    }
+    return ok;
+}
+
 bool SafeCallNoArg(void* function) {
     if (function == nullptr) return false;
     bool ok = false;
@@ -1296,7 +1395,7 @@ struct DefinitionWalk {
     int visitedCount = 0;
 };
 
-void UpdateFrontendDefinitionTree(void* window, int depth, int logicalWidth, int logicalHeight,
+void UpdateDefinitionTree(void* window, int depth, int logicalWidth, int logicalHeight,
                                   DefinitionWalk* walk) {
     if (window == nullptr || depth > kMaxFrontendDefinitionDepth ||
         walk->visitedCount >= kMaxFrontendDefinitionNodes) {
@@ -1335,7 +1434,7 @@ void UpdateFrontendDefinitionTree(void* window, int depth, int logicalWidth, int
         const unsigned char* entry =
             static_cast<const unsigned char*>(begin) + i * kWindowSubwindowEntrySize;
         if (SafeReadPointer(entry, kWindowSubwindowChild, &child) && child != nullptr) {
-            UpdateFrontendDefinitionTree(child, depth + 1, logicalWidth, logicalHeight, walk);
+            UpdateDefinitionTree(child, depth + 1, logicalWidth, logicalHeight, walk);
         }
     }
 }
@@ -1407,6 +1506,287 @@ bool CleanupFrontendTopLevelWindows(void* view) {
     return true;
 }
 
+// Verifies the pinned in-game idler vtable slots (+0x20 enter, +0x28 leave)
+// and the HUD builder subobject vtable before any live HUD rebuild call.
+bool VerifyPinnedIdlerVtable(std::uintptr_t imageBase) {
+    if (imageBase == 0 || g_idlerEnter == nullptr || g_idlerLeave == nullptr) return false;
+    if (g_idlerEnter != reinterpret_cast<void*>(imageBase + kIdlerEnterRva) ||
+        g_idlerLeave != reinterpret_cast<void*>(imageBase + kIdlerLeaveRva)) {
+        return false;
+    }
+    void* enterSlot = nullptr;
+    void* leaveSlot = nullptr;
+    __try {
+        const auto* vtable = reinterpret_cast<const unsigned char*>(imageBase + kIdlerVtableRva);
+        enterSlot = *reinterpret_cast<void* const*>(vtable + kIdlerEnterSlot);
+        leaveSlot = *reinterpret_cast<void* const*>(vtable + kIdlerLeaveSlot);
+        const auto* subobjectVtable =
+            reinterpret_cast<const unsigned char*>(imageBase + kIdlerGuiSubobjectVtableRva);
+        void* builder = *reinterpret_cast<void* const*>(subobjectVtable);
+        if (builder != reinterpret_cast<void*>(imageBase + kIdlerHudBuilderRva)) return false;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+    return enterSlot == g_idlerEnter && leaveSlot == g_idlerLeave;
+}
+
+// The succession dialog view at idler+0x6728 is allocated for the session but
+// only listed when drawn; read its guiWindow visible bit (window element +0x5d
+// bit 0x04). Returns false when the view's shape is unreadable (fail closed).
+bool SuccessionDialogVisible(void* view, std::uintptr_t imageBase, bool* visible) {
+    if (visible != nullptr) *visible = false;
+    if (view == nullptr) return true;
+    void* vtable = nullptr;
+    if (!SafeReadPointer(view, 0, &vtable) || vtable == nullptr) return false;
+    if (vtable != reinterpret_cast<void*>(imageBase + kIdlerSuccessionViewVtableRva)) {
+        return true;
+    }
+    void* guiWindow = nullptr;
+    if (!SafeReadPointer(view, kSuccessionViewGuiWindow, &guiWindow) || guiWindow == nullptr) {
+        return true;
+    }
+    unsigned char flags = 0;
+    if (!SafeReadByte(guiWindow, kGuiWindowElementVisible, &flags)) return false;
+    if (visible != nullptr) *visible = (flags & kElementVisibleBit) != 0;
+    return true;
+}
+
+// In-game HUD rebuild while the world/session stays alive: the game's HUD
+// builder (FUN_14068a440, idler HUD subobject slot 0) is created with the
+// idler constructor, and leave frees constructor-owned objects (the menu banner
+// handle at idler+0x6620 and the far object at idler+0x2600) that enter reads
+// again. Those two fields are temporarily hidden from leave and restored
+// afterwards; the controller vector is emptied after leave (its entries were
+// freed) so enter's builder does not free them twice; the killed root pointer
+// and freed controller slots are zeroed before enter. Event windows and the
+// succession dialog gate the rebuild (fail closed).
+RebuildOutcome RebuildInGame(void* view, const enginefixes::ResizeLayout& layout) {
+    RebuildOutcome outcome;
+    if (!g_windowRebuild) {
+        outcome.status = RebuildStatus::Off;
+        return outcome;
+    }
+    if (!g_rebuildIdsResolved || g_idlerEnter == nullptr || g_idlerLeave == nullptr ||
+        g_rebuildDisabled) {
+        outcome.status = RebuildStatus::Disabled;
+        return outcome;
+    }
+    const std::uintptr_t imageBase =
+        reinterpret_cast<std::uintptr_t>(GetModuleHandleA(nullptr));
+    if (!VerifyPinnedIdlerVtable(imageBase)) {
+        enginefixes::Log(kLogLevel_Error,
+                         "window: in-game HUD rebuild refused - idler vtable mismatch");
+        g_rebuildDisabled = true;
+        outcome.status = RebuildStatus::Refused;
+        return outcome;
+    }
+    void* store = nullptr;
+    void* app = nullptr;
+    void* mapView = nullptr;
+    void* root = nullptr;
+    if (!SafeReadPointer(view, kFrontendStore, &store) || store == nullptr ||
+        !SafeReadPointer(view, kFrontendApp, &app) || app == nullptr ||
+        !SafeReadPointer(view, kIdlerView, &mapView) || mapView == nullptr ||
+        !SafeReadPointer(view, kIdlerRoot, &root) || root == nullptr) {
+        enginefixes::Log(kLogLevel_Error,
+                         "window: in-game HUD rebuild refused - precondition mismatch "
+                         "(store/app/map view/root is null)");
+        g_rebuildDisabled = true;
+        outcome.status = RebuildStatus::Refused;
+        return outcome;
+    }
+    unsigned char singlePlayer = 1;
+    int eventWaitCount = 0;
+    void* successionView = nullptr;
+    if (!SafeReadByte(view, kIdlerSinglePlayer, &singlePlayer) ||
+        !SafeReadInt32(view, kIdlerEventWaitCount, &eventWaitCount) ||
+        !SafeReadPointer(view, kIdlerSuccessionView, &successionView)) {
+        enginefixes::Log(kLogLevel_Error,
+                         "window: in-game HUD rebuild refused - HUD state is unreadable");
+        g_rebuildDisabled = true;
+        outcome.status = RebuildStatus::Refused;
+        return outcome;
+    }
+    if (singlePlayer != 0) {
+        enginefixes::Log(kLogLevel_Info,
+                         "window: in-game HUD rebuild deferred - multiplayer session");
+        outcome.status = RebuildStatus::InGameDeferred;
+        return outcome;
+    }
+    bool successionVisible = false;
+    if (!SuccessionDialogVisible(successionView, imageBase, &successionVisible)) {
+        enginefixes::Log(kLogLevel_Error,
+                         "window: in-game HUD rebuild refused - succession dialog state is "
+                         "unreadable");
+        g_rebuildDisabled = true;
+        outcome.status = RebuildStatus::Refused;
+        return outcome;
+    }
+    if (eventWaitCount != 0 || successionVisible) {
+        enginefixes::Log(kLogLevel_Info,
+                         "window: in-game HUD rebuild deferred - event window or dialog is open");
+        outcome.status = RebuildStatus::Deferred;
+        return outcome;
+    }
+
+    // The per-view window context and the fullscreen window definitions cache
+    // the logical screen size; refresh both before the HUD builder reopens the
+    // windows so their anchored elements lay out against the new logical size.
+    const int logicalPair[2] = {layout.logicalWidth, layout.logicalHeight};
+    if (!WriteBytes(view, kIdlerWindowContext + kWindowContextLogical, logicalPair,
+                    sizeof(logicalPair))) {
+        enginefixes::Log(kLogLevel_Error,
+                         "window: in-game HUD rebuild failed at teardown - logical layout "
+                         "cache is unwritable");
+        g_rebuildDisabled = true;
+        outcome.status = RebuildStatus::FailedTeardown;
+        return outcome;
+    }
+    DefinitionWalk definitionWalk;
+    UpdateDefinitionTree(root, 0, layout.logicalWidth, layout.logicalHeight, &definitionWalk);
+
+    // Leave frees the outliner controller without killing its top-level
+    // windows, and enter replaces the multi-unit panel, dragged window and
+    // diplomacy-icon window pointers without killing the old windows. Kill
+    // those old copies before leave recreates them so a resize does not leave
+    // duplicate or stale-layout windows behind. The controller windows are
+    // read while their owner is still alive.
+    void* outliner = nullptr;
+    if (!SafeReadPointer(view, kIdlerOutliner, &outliner)) {
+        enginefixes::Log(kLogLevel_Error,
+                         "window: in-game HUD rebuild refused - outliner state is unreadable");
+        g_rebuildDisabled = true;
+        outcome.status = RebuildStatus::Refused;
+        return outcome;
+    }
+    if (outliner != nullptr) {
+        void* outlinerWindow = nullptr;
+        void* outlinerConfig = nullptr;
+        if (!SafeReadPointer(outliner, kOutlinerWindow, &outlinerWindow) ||
+            !SafeReadPointer(outliner, kOutlinerConfigWindow, &outlinerConfig)) {
+            enginefixes::Log(kLogLevel_Error,
+                             "window: in-game HUD rebuild refused - outliner windows are "
+                             "unreadable");
+            g_rebuildDisabled = true;
+            outcome.status = RebuildStatus::Refused;
+            return outcome;
+        }
+        if (!HideAndKillWindow(outlinerWindow) || !HideAndKillWindow(outlinerConfig)) {
+            enginefixes::Log(kLogLevel_Error,
+                             "window: in-game HUD rebuild failed at teardown - outliner "
+                             "window could not be closed");
+            g_rebuildDisabled = true;
+            outcome.status = RebuildStatus::FailedTeardown;
+            return outcome;
+        }
+    }
+    const std::size_t ownedWindowOffsets[] = {kIdlerMultiUnitPanel, kIdlerDraggedWindow,
+                                               kIdlerDiplomacyIcons};
+    for (const std::size_t offset : ownedWindowOffsets) {
+        void* window = nullptr;
+        if (!SafeReadPointer(view, offset, &window)) {
+            enginefixes::Log(kLogLevel_Error,
+                             "window: in-game HUD rebuild refused - owned window state is "
+                             "unreadable");
+            g_rebuildDisabled = true;
+            outcome.status = RebuildStatus::Refused;
+            return outcome;
+        }
+        if (window != nullptr && !HideAndKillWindow(window)) {
+            enginefixes::Log(kLogLevel_Error,
+                             "window: in-game HUD rebuild failed at teardown - HUD window "
+                             "could not be closed");
+            g_rebuildDisabled = true;
+            outcome.status = RebuildStatus::FailedTeardown;
+            return outcome;
+        }
+    }
+
+    void* menuBanner = nullptr;
+    void* farObject = nullptr;
+    void* controllersBegin = nullptr;
+    if (!SafeReadPointer(view, kIdlerMenuBanner, &menuBanner) ||
+        !SafeReadPointer(view, kIdlerFarObject, &farObject) ||
+        !SafeReadPointer(view, kIdlerControllerVectorBegin, &controllersBegin)) {
+        enginefixes::Log(kLogLevel_Error,
+                         "window: in-game HUD rebuild refused - idler fields unreadable");
+        g_rebuildDisabled = true;
+        outcome.status = RebuildStatus::Refused;
+        return outcome;
+    }
+    if (!SafeWritePointer(view, kIdlerMenuBanner, nullptr) ||
+        !SafeWritePointer(view, kIdlerFarObject, nullptr)) {
+        enginefixes::Log(kLogLevel_Error,
+                         "window: in-game HUD rebuild refused - could not prepare leave state");
+        g_rebuildDisabled = true;
+        outcome.status = RebuildStatus::Refused;
+        return outcome;
+    }
+    CallFault leaveFault;
+    const bool left = SafeCallVtableFault(view, kIdlerLeaveSlot, view, &leaveFault);
+    if (menuBanner != nullptr) SafeWritePointer(view, kIdlerMenuBanner, menuBanner);
+    if (farObject != nullptr) SafeWritePointer(view, kIdlerFarObject, farObject);
+    if (!left) {
+        enginefixes::Log(kLogLevel_Error,
+                         "window: in-game HUD rebuild failed at leave (fault 0x%08lX at "
+                         "+0x%llX, access 0x%llX)",
+                         leaveFault.code,
+                         static_cast<unsigned long long>(
+                             reinterpret_cast<std::uintptr_t>(leaveFault.instruction) -
+                             imageBase),
+                         leaveFault.accessAddress);
+        g_rebuildDisabled = true;
+        outcome.status = RebuildStatus::FailedTeardown;
+        return outcome;
+    }
+
+    // Leave freed the controller-vector entries but not the vector pointers;
+    // empty it so the enter builder does not free them a second time. Leave
+    // killed the root window and freed two controller slots but left their
+    // pointers; zero them so the enter builder opens a fresh root instead of
+    // killing a dead window.
+    SafeWritePointer(view, kIdlerControllerVectorEnd, controllersBegin);
+    SafeWritePointer(view, kIdlerRoot, nullptr);
+    SafeWritePointer(view, kIdlerController430, nullptr);
+    SafeWritePointer(view, kIdlerController438, nullptr);
+    SafeWritePointer(view, kIdlerStale6608, nullptr);
+    SafeWritePointer(view, kIdlerStale6680, nullptr);
+
+    CallFault enterFault;
+    const bool entered = SafeCallVtableFault(view, kIdlerEnterSlot, view, &enterFault);
+    if (!entered) {
+        enginefixes::Log(kLogLevel_Error,
+                         "window: in-game HUD rebuild failed at enter (fault 0x%08lX at "
+                         "+0x%llX, access 0x%llX)",
+                         enterFault.code,
+                         static_cast<unsigned long long>(
+                             reinterpret_cast<std::uintptr_t>(enterFault.instruction) -
+                             imageBase),
+                         enterFault.accessAddress);
+        g_rebuildDisabled = true;
+        outcome.status = RebuildStatus::FailedBuild;
+        return outcome;
+    }
+    void* rebuiltMapView = nullptr;
+    void* rebuiltRoot = nullptr;
+    if (!SafeReadPointer(view, kIdlerView, &rebuiltMapView) || rebuiltMapView == nullptr ||
+        !SafeReadPointer(view, kIdlerRoot, &rebuiltRoot) || rebuiltRoot == nullptr) {
+        enginefixes::Log(kLogLevel_Error,
+                         "window: in-game HUD rebuild failed at build - map view or HUD root "
+                         "is null");
+        g_rebuildDisabled = true;
+        outcome.status = RebuildStatus::FailedBuild;
+        return outcome;
+    }
+    // The top-bar date text only refreshes when its cached day changes; reset
+    // the cache so the rebuilt element gets the current date on the next tick.
+    const int noCachedDate = 0;
+    WriteBytes(view, kIdlerLastDateCache, &noCachedDate, sizeof(noCachedDate));
+    outcome.status = RebuildStatus::InGameRebuilt;
+    outcome.rebuiltView = rebuiltMapView;
+    return outcome;
+}
+
 // Rebuilds the main-menu frontend in place at the new logical size
 // (teardown -> clear controller vector -> build) when the main-menu Steam
 // promo browser is not open. The menu browser guard keeps the committed
@@ -1455,8 +1835,7 @@ RebuildOutcome RebuildFrontend(const enginefixes::ResizeLayout& layout) {
         return outcome;
     }
     if (vtable == reinterpret_cast<void*>(imageBase + kIdlerVtableRva)) {
-        outcome.status = RebuildStatus::InGameDeferred;
-        return outcome;
+        return RebuildInGame(view, layout);
     }
     if (vtable != reinterpret_cast<void*>(imageBase + kFrontendVtableRva)) {
         if (!g_loggedUnknownView) {
@@ -1538,7 +1917,7 @@ RebuildOutcome RebuildFrontend(const enginefixes::ResizeLayout& layout) {
         return outcome;
     }
     DefinitionWalk walk;
-    UpdateFrontendDefinitionTree(root, 0, layout.logicalWidth, layout.logicalHeight, &walk);
+    UpdateDefinitionTree(root, 0, layout.logicalWidth, layout.logicalHeight, &walk);
 
     if (!CleanupFrontendTopLevelWindows(view)) {
         enginefixes::Log(kLogLevel_Error, "window: ui rebuild failed at teardown");
@@ -1850,6 +2229,10 @@ bool ValidatePendingSample() {
 
 void LogRebuildOutcome(const RebuildOutcome& outcome, const enginefixes::ResizeLayout& layout,
                        float scale, int dpi) {
+    if (outcome.status == RebuildStatus::InGameRebuilt) {
+        enginefixes::Log(kLogLevel_Info,
+                         "window: in-game HUD rebuilt at the new logical size");
+    }
     if (outcome.status == RebuildStatus::InGameDeferred && !g_loggedInGameDeferred) {
         g_loggedInGameDeferred = true;
         enginefixes::Log(kLogLevel_Info,
@@ -2152,6 +2535,8 @@ void ResetWindowState() {
     g_frontendBuild = nullptr;
     g_frontendTeardown = nullptr;
     g_tooltipOverlayFree = nullptr;
+    g_idlerEnter = nullptr;
+    g_idlerLeave = nullptr;
     g_rebuildDisabled = false;
     g_loggedInGameDeferred = false;
     g_loggedBrowserDeferred = false;
@@ -2259,6 +2644,15 @@ void InstallResizableWindow(const Ck2seTrampolineInterface* trampoline,
             enginefixes::Log(kLogLevel_Error,
                              "window: CK2AL id %llu (%s) is missing - ui rebuild disabled",
                              static_cast<unsigned long long>(missing->id), missing->role);
+        }
+        g_idlerEnter = reinterpret_cast<void*>(addressLibrary->LookupByID(kIdIdlerEnter));
+        g_idlerLeave = reinterpret_cast<void*>(addressLibrary->LookupByID(kIdIdlerLeave));
+        if (g_idlerEnter == nullptr || g_idlerLeave == nullptr) {
+            enginefixes::Log(kLogLevel_Error,
+                             "window: CK2AL id %llu/%llu (idler enter/leave) is missing - "
+                             "in-game HUD rebuild disabled",
+                             static_cast<unsigned long long>(kIdIdlerEnter),
+                             static_cast<unsigned long long>(kIdIdlerLeave));
         }
     } else {
         enginefixes::Log(kLogLevel_Info,
