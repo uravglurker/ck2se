@@ -3273,6 +3273,20 @@ RebuildOutcome RebuildFrontend(const enginefixes::ResizeLayout& layout) {
     }
     DefinitionWalk walk;
     UpdateDefinitionTree(root, 0, layout.logicalWidth, layout.logicalHeight, &walk);
+    // The store's named definition tree holds the definitions of every screen,
+    // including the in-game HUD windows that are opened later when a save loads.
+    // Child windows inherit the parent definition's cached logical size (def+0xd8),
+    // so refresh the shared tree here too or a load after a menu resize builds the
+    // HUD at the startup logical size.
+    const std::uintptr_t windowDefinitionVtable = imageBase + enginefixes::kWindowDefinitionVtableRva;
+    if (!UpdateDefinitionMap(store, windowDefinitionVtable, layout.logicalWidth,
+                             layout.logicalHeight)) {
+        enginefixes::Log(kLogLevel_Error,
+                         "window: ui rebuild refused - window definition map is unreadable");
+        g_rebuildDisabled = true;
+        outcome.status = RebuildStatus::Refused;
+        return outcome;
+    }
 
     if (!CleanupFrontendTopLevelWindows(view)) {
         enginefixes::Log(kLogLevel_Error, "window: ui rebuild failed at teardown");

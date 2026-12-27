@@ -681,6 +681,12 @@ void SetupFakeWindow(void* window, std::size_t bytes) {
     PutPtr(window, 0x28, g_fakeElementVtable);
 }
 
+// Store-side definition map entries owned outside the harness stack (the test
+// main frame is close to the stack limit): a fullscreen in-game HUD definition
+// that is not in the old frontend window tree and its ternary-search-tree node.
+alignas(8) unsigned char g_fakeHudDefinition[0x380] = {};
+alignas(8) unsigned char g_fakeDefinitionMapNodes[2 * 0x28] = {};
+
 struct FakeResizeHarness {
     alignas(8) unsigned char graphics[0x700] = {};
     alignas(8) unsigned char renderer[0x100] = {};
@@ -844,6 +850,23 @@ void SetupFakeResizeHarness(FakeResizeHarness* h, int renderWidth, int renderHei
     PutByte(h->definition, 0x370, 1);
     PutInt(h->definition, 0xd8, renderWidth);
     PutInt(h->definition, 0xdc, renderHeight);
+    // The store's named definition map holds definitions that are not in the
+    // old frontend window tree, notably the in-game HUD root definition. Its
+    // cached size is stale (a startup-sized logical pair) and must be refreshed
+    // by the frontend rebuild so a later load builds the HUD at the new size.
+    std::memset(g_fakeHudDefinition, 0, sizeof(g_fakeHudDefinition));
+    std::memset(g_fakeDefinitionMapNodes, 0, sizeof(g_fakeDefinitionMapNodes));
+    PutPtr(g_fakeHudDefinition, 0,
+           reinterpret_cast<void*>(g_mainModuleBase + kWindowDefinitionVtableRva));
+    PutByte(g_fakeHudDefinition, 0x370, 1);
+    PutInt(g_fakeHudDefinition, 0xd8, 1024);
+    PutInt(g_fakeHudDefinition, 0xdc, 768);
+    PutPtr(g_fakeDefinitionMapNodes, 0, h->definition);
+    PutByte(g_fakeDefinitionMapNodes, 8, 'm');
+    PutPtr(g_fakeDefinitionMapNodes, 0x20, g_fakeDefinitionMapNodes + 0x28);
+    PutPtr(g_fakeDefinitionMapNodes + 0x28, 0, g_fakeHudDefinition);
+    PutByte(g_fakeDefinitionMapNodes + 0x28, 8, 'h');
+    PutPtr(h->store, 0x58, g_fakeDefinitionMapNodes);
     PutByte(h->frontendView, 0x1425, 0);
     PutFloat(h->frontendView, 0x1428, 12.0f);
     PutFloat(h->frontendView, 0x1430, 34.0f);
@@ -2695,10 +2718,15 @@ int main(int argc, char** argv) {
                       GetInt(h.frontendView, 0x5c0 + 0xdc) == 1080 &&
                       GetInt(h.definition, 0xd8) == 3440 &&
                       GetInt(h.definition, 0xdc) == 1080 &&
+                      GetInt(g_fakeHudDefinition, 0xd8) == 3440 &&
+                      GetInt(g_fakeHudDefinition, 0xdc) == 1080 &&
                       GetFloat(h.frontendView, 0x1428) == 0.0f &&
                       GetFloat(h.frontendView, 0x1430) == 0.0f,
                   "resize path: the controller vector and stale window pointers are cleared, "
                   "the window context logical size is updated and the build fields are restored");
+            Check(GetInt(g_fakeHudDefinition, 0xd8) == 3440 && GetInt(g_fakeHudDefinition, 0xdc) == 1080,
+                  "resize path: the store definition map refreshes fullscreen definitions "
+                  "outside the old frontend window tree for a later save load");
             Check(GetInt(h.fontObject, 0x48) == 3440 && GetInt(h.fontObject, 0x4c) == 1080 &&
                       GetInt(h.baseFontObject, 0x48) == 3440 &&
                       GetInt(h.baseFontObject, 0x4c) == 1080 &&
@@ -2724,6 +2752,8 @@ int main(int argc, char** argv) {
                       GetInt(h.frontendView, 0x5c0 + 0xdc) == 900 &&
                       GetInt(h.definition, 0xd8) == 1600 &&
                       GetInt(h.definition, 0xdc) == 900 &&
+                      GetInt(g_fakeHudDefinition, 0xd8) == 1600 &&
+                      GetInt(g_fakeHudDefinition, 0xdc) == 900 &&
                       g_killedWindowCount == 3 &&
                       g_killedWindows[2] == h.newMenuSettingsOrphanWindow &&
                       HasLog("window: ui rebuild closed 1 stale menu_settings window(s)") &&
@@ -2977,6 +3007,41 @@ int main(int argc, char** argv) {
                       HasLog("window: ui rebuild refused render 3440x1080") &&
                       CountLevelLogs(kLogLevel_Error) == 1,
                   "precondition refusal: the mismatch is logged once and refused");
+        }
+
+        {
+            ResetFeatureFakes();
+            ClearLogs();
+            SetFakeFrontendVtable(reinterpret_cast<void*>(&FakeFrontendBuildOp),
+                                  reinterpret_cast<void*>(&FakeFrontendTeardownOp));
+            Ck2seInterface apiIn = MakeInterface();
+            Check(load(&apiIn), "definition map refusal: Load succeeds for the map refusal test");
+            FakeResizeHarness& h = *new FakeResizeHarness;
+            SetupFakeResizeHarness(&h, 2560, 1080);
+            ResizeTo(h, 2560, 1080);
+            PutPtr(h.store, 0x58, nullptr);
+            ClearLogs();
+            ResizeTo(h, 3440, 1080);
+            Check(GetInt(h.graphics, 0x1d8) == 3440 && g_teardownCalls == 0 &&
+                      g_buildCalls == 0 && g_hideCalls == 0 && g_killCalls == 0 &&
+                      GetInt(g_fakeHudDefinition, 0xd8) == 1024 &&
+                      GetInt(g_fakeHudDefinition, 0xdc) == 768,
+                  "definition map refusal: an unreadable store definition map refuses the "
+                  "rebuild and keeps the resize");
+            Check(HasLog("window: ui rebuild refused - window definition map is unreadable") &&
+                      HasLog("window: ui rebuild refused render 3440x1080") &&
+                      CountLevelLogs(kLogLevel_Error) == 1,
+                  "definition map refusal: the unreadable map is logged once and refused");
+            ClearLogs();
+            ResizeTo(h, 1600, 900);
+            Check(GetInt(h.graphics, 0x1d8) == 1600 && g_teardownCalls == 0 &&
+                      g_buildCalls == 0 &&
+                      HasLog("window: ui rebuild disabled render 1600x900") &&
+                      !HasLog("window definition map is unreadable") &&
+                      CountLevelLogs(kLogLevel_Error) == 0,
+                  "definition map refusal: the rebuild is disabled for the session without "
+                  "retrying");
+            delete &h;
         }
 
         {

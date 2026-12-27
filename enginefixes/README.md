@@ -142,9 +142,12 @@ focus gate hooks. The module is game-free to build and test.
   leaves the vanilla promo browser, where the browser guard still defers a
   rebuild. The committed change rebuilds the main-menu frontend in place when
   no main-menu Steam promo browser window (`rtt_view`) is open: refreshes the
-  per-view window context, fullscreen window-definition and bitmap-font layout
+  per-view window context, fullscreen window-definition (old window tree and
+  the store's named definition tree, so HUD windows opened by a save load
+  after a menu resize inherit the new logical size) and bitmap-font layout
   caches (the `Graphics+0x620` resource-node vector, pinning the font node and
-  object vtables and logging `window: font layout caches refreshed (N)`),
+  object vtables and logging `window: font layout caches refreshed (N)`; an
+  unreadable store definition map refuses the rebuild),
   hides+kills the stale right-click menu, calls teardown/build through the
   verified frontend vtable, clears the controller vector, frees the tooltip
   overlay, closes the stale `menu_settings`/Options windows in the store
@@ -250,7 +253,8 @@ and an engine-resolved keep value, edge-pan and resize
 hook install/refusal/off/rollback paths, the edge-pan detour clearing and
 restoring the engine flag, `window_rebuild` off (install and resize paths), promo browser suppression hook
 install/refusal/trampoline paths, fake SDL2/Graphics harness
-for frontend rebuild success, vtable/precondition refusal, deferral,
+for frontend rebuild success (including the store definition-map refresh of
+in-game HUD definitions), vtable/precondition/definition-map refusal, deferral,
 Steam-browser deferral, the menu settle wait, the rebuild-unavailable and
 fullscreen/borderless resize paths and fault containment, the stale
 `menu_settings` window cleanup (stale/dying/other-definition/non-window entries,

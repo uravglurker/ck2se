@@ -482,7 +482,15 @@ the new size, so the picture stays at native pixels.
   suppressed the rebuild runs: it refreshes the engine layout caches (the per-view window
   context logical size at `frontend+0x5c0+0xd8`, every fullscreen window
   definition `def+0xd8` in the old window tree using the `fullscreen` byte
-  `def+0x370`, and the bitmap-font layout caches: every `bitmapfont` object
+  `def+0x370`, every fullscreen window definition in the store's named GUI
+  definition tree (`store+0x58`, the same bounded ternary-search-tree walk as the
+  in-game rebuild: pinned window-definition vtable `base+0x10E0750`, `fullscreen`
+  byte `def+0x370`, child windows inherit the parent definition's cached size
+  through `FUN_140C7FFF0`, so the in-game HUD definitions that were never
+  instantiated at the menu and the dialogs opened later inherit the new logical
+  size too; an unreadable store definition map logs `window: ui rebuild refused -
+  window definition map is unreadable`, disables rebuilding for the session and
+  leaves the UI untouched), and the bitmap-font layout caches: every `bitmapfont` object
   registered in the `Graphics+0x620` resource-node vector caches the logical
   screen size at `object+0x48`, copied from `Graphics+0x1e0` when the font is
   loaded and used by the text draw `FUN_140CCDE10` for its 2D ortho scale and
@@ -791,8 +799,10 @@ the trampoline, other windows forwarded, the extend handler skipped while
 rtt_view is null and forwarded when present), the edge-pan gate
 install/off/refusal/fallback paths and its detour clearing/restoring the
 engine flag between focused and unfocused states, a fake
-SDL2/Graphics/device harness for frontend rebuild success, vtable and
-precondition refusal, deferral, Steam-browser deferral, the menu settle wait,
+SDL2/Graphics/device harness for frontend rebuild success (including the
+store definition-map refresh of fullscreen definitions outside the old window
+tree), vtable, precondition and unreadable-definition-map refusal, deferral,
+Steam-browser deferral, the menu settle wait,
 the `window_rebuild` off and rebuild-unavailable resize paths, the
 fullscreen/borderless skip, teardown/build fault containment and log lines, the
 stale menu_settings window cleanup (stale/dying/other-definition/non-window
