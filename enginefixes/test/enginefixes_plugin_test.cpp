@@ -124,6 +124,8 @@ void* g_gfxTrampolineSelf = nullptr;
 std::uintptr_t g_gfxTrampolineHwnd = 0;
 void* g_gfxTrampolineSettings = nullptr;
 float g_gfxTrampolineScale = 0.0f;
+int g_gfxTrampolineRefreshBefore = 0;
+int g_gfxTrampolinePostInitRefresh = -1;
 
 void* FakeGraphicsCtorTrampoline(void* self, std::uintptr_t hwndLike, void* settings,
                                  void* param4) {
@@ -133,11 +135,22 @@ void* FakeGraphicsCtorTrampoline(void* self, std::uintptr_t hwndLike, void* sett
     g_gfxTrampolineHwnd = hwndLike;
     g_gfxTrampolineSettings = settings;
     g_gfxTrampolineScale = 0.0f;
+    g_gfxTrampolineRefreshBefore = 0;
     if (settings != nullptr) {
         std::memcpy(&g_gfxTrampolineScale,
                     static_cast<const unsigned char*>(settings) + 0x70, sizeof(float));
+        std::memcpy(&g_gfxTrampolineRefreshBefore,
+                    static_cast<const unsigned char*>(settings) + 0x54, sizeof(int));
+        if (g_gfxTrampolinePostInitRefresh >= 0) {
+            std::memcpy(static_cast<unsigned char*>(settings) + 0x54,
+                        &g_gfxTrampolinePostInitRefresh, sizeof(int));
+        }
     }
     return self;
+}
+
+void SetRefreshEnv(const char* value) {
+    _putenv_s("CK2SE_ENGINEFIXES_REFRESH_HZ", value != nullptr ? value : "");
 }
 
 constexpr std::uint64_t kIdEventPump = 24172ull;
@@ -362,6 +375,8 @@ void ResetFeatureFakes() {
     g_gfxTrampolineHwnd = 0;
     g_gfxTrampolineSettings = nullptr;
     g_gfxTrampolineScale = 0.0f;
+    g_gfxTrampolineRefreshBefore = 0;
+    g_gfxTrampolinePostInitRefresh = -1;
     g_capturedFrameDetour = nullptr;
     g_capturedPumpDetour = nullptr;
     g_frameTrampolineCalls = 0;
@@ -1207,6 +1222,7 @@ using PluginLoadFn = bool (*)(const Ck2seInterface*);
 
 int main(int argc, char** argv) {
     _putenv_s("CK2SE_ENGINEFIXES_MENU_SETTLE_MS", "0");
+    _putenv_s("CK2SE_ENGINEFIXES_REFRESH_HZ", "");
     if (argc < 2) {
         std::printf("usage: enginefixes_plugin_test.exe <enginefixes.dll>\n");
         return 2;
@@ -1907,9 +1923,29 @@ int main(int argc, char** argv) {
               "high_dpi=false skips awareness and the hook and logs the off state");
         Check(HasLog("auto_scale=on is inactive without high_dpi"),
               "high_dpi=false logs that auto_scale stays inactive without high_dpi");
+        Check(HasLog("refresh: high_dpi is off") &&
+                  HasLog("auto_refresh_rate=on is inactive without high_dpi") &&
+                  !HasLog("refresh: armed"),
+              "high_dpi=false logs that auto_refresh_rate stays inactive without high_dpi");
         Check(CountLevelLogs(kLogLevel_Warn) == 1 && HasLog("dpi_scale_percent") &&
                   HasLog("25..400") && CountLevelLogs(kLogLevel_Error) == 0,
               "an out-of-range dpi_scale_percent falls back to 100 with one warning");
+    }
+
+    {
+        WriteFileText(activeConfig,
+                      "{\"version\": 1, \"high_dpi\": false, \"auto_refresh_rate\": false, "
+                      "\"resizable_window\": false, \"edge_pan_focus\": false}\n");
+        ResetFeatureFakes();
+        ClearLogs();
+        Ck2seInterface apiIn = MakeInterface();
+        Check(load(&apiIn), "Load succeeds with high_dpi=false and auto_refresh_rate=false");
+        Check(HasLog("auto_refresh_rate=off") &&
+                  HasLog("refresh: auto_refresh_rate is off - the game refreshRate is left "
+                         "untouched") &&
+                  !HasLog("refresh: armed") && g_installByIdCalls == 0 && g_lookupByIdCalls == 0,
+              "high_dpi=false with auto_refresh_rate=false logs the off state and installs "
+              "nothing");
     }
 
     {
@@ -1933,12 +1969,12 @@ int main(int argc, char** argv) {
         Ck2seInterface apiIn = MakeInterface();
         Check(load(&apiIn), "Load succeeds when the config file is missing");
         Check(HasLog("load: enginefixes config") && HasLog("high_dpi=on") &&
-                  HasLog("auto_scale=on") && HasLog("dpi_scale_percent=100") &&
-                  HasLog("resizable_window=on") &&
+                  HasLog("auto_scale=on") && HasLog("auto_refresh_rate=on") &&
+                  HasLog("dpi_scale_percent=100") && HasLog("resizable_window=on") &&
                   HasLog("window_rebuild=on") && HasLog("edge_pan_focus=on") &&
                   !HasLog("window_mouse_remap") && HasLog("hooked: camera update") &&
-                  HasLog("edge_pan: armed") && CountLevelLogs(kLogLevel_Warn) == 0 &&
-                  CountLevelLogs(kLogLevel_Error) == 0,
+                  HasLog("edge_pan: armed") && HasLog("refresh: armed") &&
+                  CountLevelLogs(kLogLevel_Warn) == 0 && CountLevelLogs(kLogLevel_Error) == 0,
               "a missing config uses defaults silently");
         Check(g_installByIdCalls == 8 && g_installedIds.size() == 8 &&
                   g_installedIds[0] == kIdGraphicsCtor && g_installedIds[1] == kIdEventPump &&
@@ -2191,6 +2227,279 @@ int main(int argc, char** argv) {
         Check(g_lastLog == "load: enginefixes ready",
               "the readiness line is last after the fallback");
         g_missing = Missing::None;
+    }
+
+    {
+        // auto_refresh_rate: windowed boot reads the monitor rate (test
+        // override 144 Hz), sets settings+0x54 before the Graphics constructor
+        // and re-applies it after the engine's windowed init zeroes the field.
+        WriteFileText(activeConfig,
+                      "{\"version\": 1, \"high_dpi\": true, \"auto_scale\": false, "
+                      "\"auto_refresh_rate\": true, \"resizable_window\": false, "
+                      "\"edge_pan_focus\": false}\n");
+        SetRefreshEnv("144");
+        ResetFeatureFakes();
+        ClearLogs();
+        alignas(8) unsigned char systemSettings[0x20] = {};
+        alignas(8) unsigned char gameSettings[0x80] = {};
+        alignas(8) unsigned char launcherSettings[0x80] = {};
+        PutInt(gameSettings, 0x48, 1920);
+        PutInt(gameSettings, 0x4c, 1080);
+        PutFloat(gameSettings, 0x70, 1.0f);
+        PutFloat(gameSettings, 0x74, 1.0f);
+        PutFloat(gameSettings, 0x78, 3.0f);
+        PutFloat(gameSettings, 0x7c, 1.01f);
+        PutInt(gameSettings, 0x54, 75);
+        PutInt(launcherSettings, 0x54, 60);
+        PutPtr(systemSettings, 0x10, gameSettings);
+        g_fakeSettingsSlotWords[0] = reinterpret_cast<std::uintptr_t>(systemSettings);
+        g_useFakeSettingsSlot = true;
+        Ck2seInterface apiIn = MakeInterface();
+        Check(load(&apiIn), "refresh: Load succeeds with auto_refresh_rate=true");
+        Check(HasLog("auto_refresh_rate=on") && HasLog("refresh: armed") &&
+                  HasLog("QueryDisplayConfig=") && HasLog("EnumDisplaySettings=") &&
+                  HasLog("hooked: graphics constructor") &&
+                  CountLevelLogs(kLogLevel_Warn) == 0 && CountLevelLogs(kLogLevel_Error) == 0,
+              "refresh: load logs auto_refresh_rate=on and the armed line");
+        using DetourFn = void* (*)(void*, std::uintptr_t, void*, void*);
+        const auto detour = reinterpret_cast<DetourFn>(g_capturedGraphicsCtorDetour);
+        if (detour != nullptr) {
+            int dummySelf = 0;
+            const HWND desktop = GetDesktopWindow();
+            g_gfxTrampolineCalls = 0;
+            g_gfxTrampolineRefreshBefore = 0;
+            g_gfxTrampolinePostInitRefresh = 0;  // windowed Graphics::Init zeroes refreshRate
+            void* returned = detour(&dummySelf, reinterpret_cast<std::uintptr_t>(desktop),
+                                    gameSettings, nullptr);
+            Check(returned == &dummySelf && g_gfxTrampolineCalls == 1 &&
+                      g_gfxTrampolineRefreshBefore == 144 && GetInt(gameSettings, 0x54) == 144,
+                  "refresh: boot passes the monitor rate to the constructor and re-applies it "
+                  "after the windowed init zeroes the field");
+            Check(GetFloat(gameSettings, 0x70) == 1.0f && g_gfxTrampolineScale == 1.0f &&
+                      !HasLog("dpi: gui_scale"),
+                  "refresh: auto_scale=false leaves the user gui_scale untouched");
+            Check(HasLog("refresh: monitor") &&
+                      HasLog("detected 144 Hz (144/1, override)") &&
+                      HasLog("settings refreshRate 75 -> 144 (windowed, boot)"),
+                  "refresh: the boot line names the detected rate and the applied value");
+
+            ClearLogs();
+            g_gfxTrampolineCalls = 0;
+            g_gfxTrampolineRefreshBefore = 0;
+            g_gfxTrampolinePostInitRefresh = -1;
+            returned = detour(&dummySelf, reinterpret_cast<std::uintptr_t>(desktop),
+                              launcherSettings, nullptr);
+            Check(returned == &dummySelf && g_gfxTrampolineCalls == 1 &&
+                      g_gfxTrampolineRefreshBefore == 60 &&
+                      GetInt(launcherSettings, 0x54) == 60 && !HasLog("refresh: monitor"),
+                  "refresh: the launcher settings are skipped without a write or a log");
+        }
+        g_useFakeSettingsSlot = false;
+        SetRefreshEnv("");
+    }
+
+    {
+        // auto_refresh_rate=false: the plugin never touches settings+0x54 (the
+        // game's own windowed init behaviour stays vanilla) and logs the off
+        // state.
+        WriteFileText(activeConfig,
+                      "{\"version\": 1, \"high_dpi\": true, \"auto_scale\": false, "
+                      "\"auto_refresh_rate\": false, \"resizable_window\": false, "
+                      "\"edge_pan_focus\": false}\n");
+        SetRefreshEnv("144");
+        ResetFeatureFakes();
+        ClearLogs();
+        alignas(8) unsigned char systemSettings[0x20] = {};
+        alignas(8) unsigned char gameSettings[0x80] = {};
+        PutInt(gameSettings, 0x54, 75);
+        PutPtr(systemSettings, 0x10, gameSettings);
+        g_fakeSettingsSlotWords[0] = reinterpret_cast<std::uintptr_t>(systemSettings);
+        g_useFakeSettingsSlot = true;
+        Ck2seInterface apiIn = MakeInterface();
+        Check(load(&apiIn), "refresh: Load succeeds with auto_refresh_rate=false");
+        Check(HasLog("auto_refresh_rate=off") &&
+                  HasLog("refresh: auto_refresh_rate is off - the game refreshRate is left "
+                         "untouched") &&
+                  !HasLog("refresh: armed"),
+              "refresh: auto_refresh_rate=false logs the off state and does not arm");
+        using DetourFn = void* (*)(void*, std::uintptr_t, void*, void*);
+        const auto detour = reinterpret_cast<DetourFn>(g_capturedGraphicsCtorDetour);
+        if (detour != nullptr) {
+            int dummySelf = 0;
+            const HWND desktop = GetDesktopWindow();
+            g_gfxTrampolineCalls = 0;
+            g_gfxTrampolineRefreshBefore = 0;
+            g_gfxTrampolinePostInitRefresh = 0;
+            detour(&dummySelf, reinterpret_cast<std::uintptr_t>(desktop), gameSettings,
+                   nullptr);
+            Check(g_gfxTrampolineCalls == 1 && g_gfxTrampolineRefreshBefore == 75 &&
+                      GetInt(gameSettings, 0x54) == 0 && !HasLog("refresh: monitor"),
+                  "refresh: auto_refresh_rate=false leaves the user rate to the engine's own "
+                  "vanilla handling");
+        }
+        g_useFakeSettingsSlot = false;
+        SetRefreshEnv("");
+    }
+
+    {
+        // Refusals: an unavailable or out-of-range reading leaves the user
+        // refreshRate untouched and logs one warning naming the reason.
+        WriteFileText(activeConfig,
+                      "{\"version\": 1, \"high_dpi\": true, \"auto_scale\": false, "
+                      "\"auto_refresh_rate\": true, \"resizable_window\": false, "
+                      "\"edge_pan_focus\": false}\n");
+        SetRefreshEnv("-1");
+        ResetFeatureFakes();
+        ClearLogs();
+        alignas(8) unsigned char systemSettings[0x20] = {};
+        alignas(8) unsigned char gameSettings[0x80] = {};
+        PutInt(gameSettings, 0x54, 75);
+        PutPtr(systemSettings, 0x10, gameSettings);
+        g_fakeSettingsSlotWords[0] = reinterpret_cast<std::uintptr_t>(systemSettings);
+        g_useFakeSettingsSlot = true;
+        Ck2seInterface apiIn = MakeInterface();
+        Check(load(&apiIn), "refresh refusal: Load succeeds");
+        using DetourFn = void* (*)(void*, std::uintptr_t, void*, void*);
+        const auto detour = reinterpret_cast<DetourFn>(g_capturedGraphicsCtorDetour);
+        if (detour != nullptr) {
+            int dummySelf = 0;
+            const HWND desktop = GetDesktopWindow();
+            ClearLogs();
+            g_gfxTrampolineCalls = 0;
+            g_gfxTrampolineRefreshBefore = 0;
+            g_gfxTrampolinePostInitRefresh = -1;
+            detour(&dummySelf, reinterpret_cast<std::uintptr_t>(desktop), gameSettings,
+                   nullptr);
+            Check(g_gfxTrampolineCalls == 1 && g_gfxTrampolineRefreshBefore == 75 &&
+                      GetInt(gameSettings, 0x54) == 75 &&
+                      HasLog("refresh: could not read the refresh rate of monitor") &&
+                      HasLog("override refused") && HasLog("settings refreshRate stays 75") &&
+                      CountLevelLogs(kLogLevel_Warn) == 1,
+                  "refresh refusal: an unavailable reading keeps the user refreshRate and logs "
+                  "the reason");
+
+            ClearLogs();
+            SetRefreshEnv("1001");
+            g_gfxTrampolineCalls = 0;
+            g_gfxTrampolineRefreshBefore = 0;
+            detour(&dummySelf, reinterpret_cast<std::uintptr_t>(desktop), gameSettings,
+                   nullptr);
+            Check(g_gfxTrampolineCalls == 1 && g_gfxTrampolineRefreshBefore == 75 &&
+                      GetInt(gameSettings, 0x54) == 75 &&
+                      HasLog("override 1001 Hz is outside 1..1000") &&
+                      HasLog("refresh: could not read the refresh rate of monitor") &&
+                      CountLevelLogs(kLogLevel_Warn) == 1,
+                  "refresh refusal: an out-of-range rate is refused with the range in the log");
+        }
+        g_useFakeSettingsSlot = false;
+        SetRefreshEnv("");
+    }
+
+    {
+        // Fullscreen boot: the rate is only handed to device creation when the
+        // monitor lists the configured resolution at that rate; a non-zero
+        // fullscreen rate the engine resolved is kept.
+        WriteFileText(activeConfig,
+                      "{\"version\": 1, \"high_dpi\": true, \"auto_scale\": false, "
+                      "\"auto_refresh_rate\": true, \"resizable_window\": false, "
+                      "\"edge_pan_focus\": false}\n");
+        DEVMODEW currentMode{};
+        currentMode.dmSize = sizeof(currentMode);
+        const bool haveCurrentMode =
+            EnumDisplaySettingsW(nullptr, ENUM_CURRENT_SETTINGS, &currentMode) != FALSE &&
+            currentMode.dmPelsWidth >= 1024 && currentMode.dmPelsHeight >= 720 &&
+            currentMode.dmDisplayFrequency >= 1 && currentMode.dmDisplayFrequency <= 1000;
+        if (haveCurrentMode) {
+            char hzText[32] = {};
+            std::snprintf(hzText, sizeof(hzText), "%lu",
+                          static_cast<unsigned long>(currentMode.dmDisplayFrequency));
+            SetRefreshEnv(hzText);
+            ResetFeatureFakes();
+            ClearLogs();
+            alignas(8) unsigned char systemSettings[0x20] = {};
+            alignas(8) unsigned char gameSettings[0x80] = {};
+            PutInt(gameSettings, 0x48, static_cast<int>(currentMode.dmPelsWidth));
+            PutInt(gameSettings, 0x4c, static_cast<int>(currentMode.dmPelsHeight));
+            PutInt(gameSettings, 0x54, 75);
+            PutByte(gameSettings, 0x58, 1);
+            PutPtr(systemSettings, 0x10, gameSettings);
+            g_fakeSettingsSlotWords[0] = reinterpret_cast<std::uintptr_t>(systemSettings);
+            g_useFakeSettingsSlot = true;
+            Ck2seInterface apiIn = MakeInterface();
+            Check(load(&apiIn), "refresh fullscreen: Load succeeds");
+            using DetourFn = void* (*)(void*, std::uintptr_t, void*, void*);
+            const auto detour = reinterpret_cast<DetourFn>(g_capturedGraphicsCtorDetour);
+            if (detour != nullptr) {
+                int dummySelf = 0;
+                const HWND desktop = GetDesktopWindow();
+                ClearLogs();
+                g_gfxTrampolineCalls = 0;
+                g_gfxTrampolineRefreshBefore = 0;
+                g_gfxTrampolinePostInitRefresh = -1;
+                detour(&dummySelf, reinterpret_cast<std::uintptr_t>(desktop), gameSettings,
+                       nullptr);
+                const int modeHz =
+                    static_cast<int>(currentMode.dmDisplayFrequency);
+                Check(g_gfxTrampolineCalls == 1 && g_gfxTrampolineRefreshBefore == modeHz &&
+                          GetInt(gameSettings, 0x54) == modeHz &&
+                          HasLog("refresh: monitor") && HasLog("(fullscreen, boot)") &&
+                          HasLog("settings refreshRate 75 -> "),
+                      "refresh fullscreen: boot passes the monitor rate to device creation when "
+                      "the resolution lists it");
+
+                // A different non-zero rate the engine resolved is kept.
+                const int resolved = modeHz == 120 ? 100 : 120;
+                ClearLogs();
+                g_gfxTrampolineCalls = 0;
+                g_gfxTrampolineRefreshBefore = 0;
+                g_gfxTrampolinePostInitRefresh = resolved;
+                detour(&dummySelf, reinterpret_cast<std::uintptr_t>(desktop), gameSettings,
+                       nullptr);
+                Check(g_gfxTrampolineCalls == 1 && g_gfxTrampolineRefreshBefore == modeHz &&
+                          GetInt(gameSettings, 0x54) == resolved &&
+                          HasLog("Graphics init resolved settings refreshRate") &&
+                          CountLevelLogs(kLogLevel_Warn) == 1,
+                      "refresh fullscreen: a different non-zero rate the engine resolved is "
+                      "kept and reported");
+            }
+            g_useFakeSettingsSlot = false;
+        }
+        // An unsupported fullscreen mode keeps the user value.
+        SetRefreshEnv("144");
+        ResetFeatureFakes();
+        ClearLogs();
+        alignas(8) unsigned char systemSettings[0x20] = {};
+        alignas(8) unsigned char gameSettings[0x80] = {};
+        PutInt(gameSettings, 0x48, 1111);
+        PutInt(gameSettings, 0x4c, 222);
+        PutInt(gameSettings, 0x54, 75);
+        PutByte(gameSettings, 0x58, 1);
+        PutPtr(systemSettings, 0x10, gameSettings);
+        g_fakeSettingsSlotWords[0] = reinterpret_cast<std::uintptr_t>(systemSettings);
+        g_useFakeSettingsSlot = true;
+        Ck2seInterface apiIn = MakeInterface();
+        Check(load(&apiIn), "refresh fullscreen refusal: Load succeeds");
+        using DetourFn = void* (*)(void*, std::uintptr_t, void*, void*);
+        const auto detour = reinterpret_cast<DetourFn>(g_capturedGraphicsCtorDetour);
+        if (detour != nullptr) {
+            int dummySelf = 0;
+            const HWND desktop = GetDesktopWindow();
+            ClearLogs();
+            g_gfxTrampolineCalls = 0;
+            g_gfxTrampolineRefreshBefore = 0;
+            g_gfxTrampolinePostInitRefresh = -1;
+            detour(&dummySelf, reinterpret_cast<std::uintptr_t>(desktop), gameSettings,
+                   nullptr);
+            Check(g_gfxTrampolineCalls == 1 && g_gfxTrampolineRefreshBefore == 75 &&
+                      GetInt(gameSettings, 0x54) == 75 &&
+                      HasLog("has no 1111x222@144 Hz display mode") &&
+                      HasLog("settings refreshRate stays 75 for fullscreen device creation") &&
+                      CountLevelLogs(kLogLevel_Warn) == 1,
+                  "refresh fullscreen refusal: a rate the resolution does not list leaves the "
+                  "user refreshRate untouched");
+        }
+        g_useFakeSettingsSlot = false;
+        SetRefreshEnv("");
     }
 
     if (g_fakeVtableMapping != nullptr && g_fakeSdlSetSize != nullptr) {
@@ -3309,6 +3618,82 @@ int main(int argc, char** argv) {
                       CountLevelLogs(kLogLevel_Error) == 0,
                   "in-game fault: the rebuild is disabled after an enter fault without "
                   "retrying");
+        }
+
+        {
+            // auto_refresh_rate runtime: every settled resize/monitor change
+            // re-reads the window monitor rate (test override) and updates
+            // settings+0x54; the same rate is a no-op and a refusal keeps it.
+            WriteFileText(activeConfig,
+                          "{\"version\": 1, \"high_dpi\": true, \"auto_scale\": true, "
+                          "\"auto_refresh_rate\": true, \"dpi_scale_percent\": 100, "
+                          "\"resizable_window\": true, \"window_rebuild\": true, "
+                          "\"edge_pan_focus\": false}\n");
+            ResetFeatureFakes();
+            ClearLogs();
+            SetFakeFrontendVtable(reinterpret_cast<void*>(&FakeFrontendBuildOp),
+                                  reinterpret_cast<void*>(&FakeFrontendTeardownOp));
+            g_useFakeSettingsSlot = true;
+            Ck2seInterface apiIn = MakeInterface();
+            Check(load(&apiIn), "refresh runtime: Load succeeds");
+            FakeResizeHarness h;
+            SetupFakeResizeHarness(&h, 2560, 1080);
+            PutInt(h.settings, 0x54, 0);
+            alignas(8) unsigned char systemSettings[0x20] = {};
+            PutPtr(systemSettings, 0x10, h.settings);
+            g_fakeSettingsSlotWords[0] = reinterpret_cast<std::uintptr_t>(systemSettings);
+            SetRefreshEnv("165");
+            const HWND desktop = GetDesktopWindow();
+            using DetourFn = void* (*)(void*, std::uintptr_t, void*, void*);
+            const auto detour = reinterpret_cast<DetourFn>(g_capturedGraphicsCtorDetour);
+            if (detour != nullptr) {
+                int dummySelf = 0;
+                g_gfxTrampolineCalls = 0;
+                g_gfxTrampolineRefreshBefore = 0;
+                g_gfxTrampolinePostInitRefresh = 0;
+                detour(&dummySelf, reinterpret_cast<std::uintptr_t>(desktop), h.settings,
+                       nullptr);
+                g_gfxTrampolinePostInitRefresh = -1;
+                Check(GetInt(h.settings, 0x54) == 165 &&
+                          HasLog("settings refreshRate 0 -> 165 (windowed, boot)"),
+                      "refresh runtime: boot applies the override rate");
+                ResizeTo(h, 2560, 1080);
+
+                SetRefreshEnv("60");
+                ClearLogs();
+                ResizeTo(h, 3440, 1385);
+                Check(GetInt(h.settings, 0x54) == 60 && HasLog("refresh: monitor") &&
+                          HasLog("detected 60 Hz (60/1, override)") &&
+                          HasLog("settings refreshRate 165 -> 60 (windowed, display mode "
+                                 "change)"),
+                      "refresh runtime: a settled resize/display-mode change updates settings "
+                      "refreshRate to the new monitor rate");
+
+                SetRefreshEnv("75");
+                ClearLogs();
+                ResizeTo(h, 3200, 1080);
+                Check(GetInt(h.settings, 0x54) == 75 &&
+                          HasLog("settings refreshRate 60 -> 75 (windowed, display mode "
+                                 "change)"),
+                      "refresh runtime: a later rate change is applied again");
+
+                ClearLogs();
+                ResizeTo(h, 3000, 1080);
+                Check(GetInt(h.settings, 0x54) == 75 && !HasLog("refresh: monitor"),
+                      "refresh runtime: the same monitor rate is a no-op without a log");
+
+                SetRefreshEnv("-1");
+                ClearLogs();
+                ResizeTo(h, 2800, 1080);
+                Check(GetInt(h.settings, 0x54) == 75 &&
+                          HasLog("refresh: could not read the refresh rate of monitor") &&
+                          HasLog("settings refreshRate stays 75") &&
+                          CountLevelLogs(kLogLevel_Warn) == 1,
+                      "refresh runtime: an unreadable rate is refused and keeps the previous "
+                      "value");
+            }
+            g_useFakeSettingsSlot = false;
+            SetRefreshEnv("");
         }
     }
 

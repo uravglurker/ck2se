@@ -3,6 +3,7 @@
 #include "enginefixes_config.h"
 #include "enginefixes_dpi.h"
 #include "enginefixes_edgepan.h"
+#include "enginefixes_refresh.h"
 #include "enginefixes_window.h"
 
 #include <cmath>
@@ -355,6 +356,160 @@ void TestParse() {
                   HasLog("not an integer") && HasLog("25..400"),
               "parse: non-numeric and oversize dpi_scale_percent fall back with warnings");
     }
+    {
+        ClearLogs();
+        const Config def = ParseConfigText("", false, false);
+        const Config off = ParseConfigText("{\"auto_refresh_rate\":false}", true, false);
+        Check(def.autoRefreshRate && !off.autoRefreshRate && off.highDpi && off.autoScale &&
+                  off.resizableWindow && off.windowRebuild && off.edgePanFocus && g_logs.empty(),
+              "parse: auto_refresh_rate defaults true and false disables only itself");
+    }
+    {
+        ClearLogs();
+        const Config config = ParseConfigText(
+            "{\"high_dpi\":false,\"auto_scale\":false,\"auto_refresh_rate\":true,"
+            "\"resizable_window\":false}",
+            true, false);
+        Check(!config.highDpi && !config.autoScale && config.autoRefreshRate &&
+                  !config.resizableWindow && config.windowRebuild && g_logs.empty(),
+              "parse: auto_refresh_rate is independent of high_dpi, auto_scale and "
+              "resizable_window");
+    }
+    {
+        ClearLogs();
+        const Config config = ParseConfigText("{\"auto_refresh_rate\":\"off\"}", true, false);
+        Check(config.autoRefreshRate && CountLevelLogs(kLogWarn) == 1 &&
+                  HasLog("auto_refresh_rate") && HasLog("using default true"),
+              "parse: non-boolean auto_refresh_rate falls back to true with one warning");
+    }
+    {
+        ClearLogs();
+        const Config config = ParseConfigText("{\"auto_refresh_rate\":0}", true, false);
+        Check(config.autoRefreshRate && CountLevelLogs(kLogWarn) == 1 &&
+                  HasLog("auto_refresh_rate"),
+              "parse: numeric auto_refresh_rate is not a boolean and uses the default");
+    }
+}
+
+void TestRefreshRateHelpers() {
+    Check(!IsValidRefreshRate(0) && IsValidRefreshRate(1) && IsValidRefreshRate(60) &&
+              IsValidRefreshRate(1000) && !IsValidRefreshRate(1001) &&
+              !IsValidRefreshRate(-60),
+          "refresh: the valid rate range is 1..1000 Hz");
+    Check(RefreshRateFromRational(59973, 1000) == 60 &&
+              RefreshRateFromRational(164991, 1000) == 165 &&
+              RefreshRateFromRational(60, 1) == 60 &&
+              RefreshRateFromRational(59940, 1000) == 60 &&
+              RefreshRateFromRational(23976, 1001) == 24 &&
+              RefreshRateFromRational(144000, 1000) == 144 &&
+              RefreshRateFromRational(24000, 1001) == 24,
+          "refresh: rationals round to the nearest whole Hz");
+    Check(RefreshRateFromRational(0, 1000) == 0 && RefreshRateFromRational(60000, 0) == 0 &&
+              RefreshRateFromRational(1200, 1) == 0 && RefreshRateFromRational(1001, 1) == 0 &&
+              RefreshRateFromRational(1000000, 1) == 0 && RefreshRateFromRational(1, 3) == 0,
+          "refresh: empty, out-of-range and sub-half-Hz rationals are unusable");
+    {
+        const RefreshCandidate candidates[] = {
+            {164991, 1000, RefreshSource::QueryDisplayConfigPath},
+            {59973, 1000, RefreshSource::QueryDisplayConfigMode},
+        };
+        const RefreshSelection selected = SelectRefreshRate(candidates, 2);
+        Check(selected.valid() && selected.hz == 165 && selected.numerator == 164991 &&
+                  selected.denominator == 1000 &&
+                  selected.source == RefreshSource::QueryDisplayConfigPath,
+              "refresh: selection takes the first valid candidate (path rational first)");
+    }
+    {
+        const RefreshCandidate candidates[] = {
+            {0, 0, RefreshSource::QueryDisplayConfigPath},
+            {59973, 1000, RefreshSource::QueryDisplayConfigMode},
+            {165, 1, RefreshSource::EnumDisplay},
+        };
+        const RefreshSelection selected = SelectRefreshRate(candidates, 3);
+        Check(selected.valid() && selected.hz == 60 &&
+                  selected.source == RefreshSource::QueryDisplayConfigMode,
+              "refresh: an unusable path rational falls through to the target mode vSync");
+    }
+    {
+        const RefreshCandidate candidates[] = {
+            {0, 0, RefreshSource::QueryDisplayConfigPath},
+            {0, 0, RefreshSource::QueryDisplayConfigMode},
+            RefreshCandidateFromHz(165, RefreshSource::EnumDisplay),
+        };
+        const RefreshSelection selected = SelectRefreshRate(candidates, 3);
+        Check(selected.valid() && selected.hz == 165 && selected.numerator == 165 &&
+                  selected.denominator == 1 &&
+                  selected.source == RefreshSource::EnumDisplay,
+              "refresh: the EnumDisplaySettings current-mode integer is the fallback");
+    }
+    {
+        const RefreshCandidate candidates[] = {
+            {0, 0, RefreshSource::QueryDisplayConfigPath},
+            {0, 0, RefreshSource::QueryDisplayConfigMode},
+        };
+        const RefreshSelection selected = SelectRefreshRate(candidates, 2);
+        Check(!selected.valid() && selected.hz == 0 && selected.source == RefreshSource::None,
+              "refresh: all-invalid candidates select nothing");
+        const RefreshSelection none = SelectRefreshRate(nullptr, 0);
+        Check(!none.valid(), "refresh: a null candidate list selects nothing");
+        const RefreshCandidate zero = RefreshCandidateFromHz(0, RefreshSource::Override);
+        Check(zero.numerator == 0 && zero.denominator == 0,
+              "refresh: a non-positive integer override has an empty rational");
+    }
+    Check(std::string(RefreshSourceName(RefreshSource::QueryDisplayConfigPath)) ==
+                  "QueryDisplayConfig(path)" &&
+              std::string(RefreshSourceName(RefreshSource::QueryDisplayConfigMode)) ==
+                  "QueryDisplayConfig(mode)" &&
+              std::string(RefreshSourceName(RefreshSource::EnumDisplay)) ==
+                  "EnumDisplaySettings" &&
+              std::string(RefreshSourceName(RefreshSource::Override)) == "override" &&
+              std::string(RefreshSourceName(RefreshSource::None)) == "none",
+          "refresh: source names identify the reading origin");
+    Check(DecideRefreshApply(false, true, false, true) == RefreshApplyDecision::Off &&
+              !RefreshApplyWritesSetting(RefreshApplyDecision::Off),
+          "refresh: auto_refresh_rate=false never applies");
+    Check(DecideRefreshApply(true, false, false, true) == RefreshApplyDecision::NoReading &&
+              DecideRefreshApply(true, false, true, false) == RefreshApplyDecision::NoReading &&
+              !RefreshApplyWritesSetting(RefreshApplyDecision::NoReading),
+          "refresh: an unusable reading is a refusal in every mode");
+    Check(DecideRefreshApply(true, true, false, false) == RefreshApplyDecision::ApplyWindowed &&
+              RefreshApplyWritesSetting(RefreshApplyDecision::ApplyWindowed),
+          "refresh: windowed applies a valid rate without a mode-list check");
+    Check(DecideRefreshApply(true, true, true, true) == RefreshApplyDecision::ApplyFullscreen &&
+              RefreshApplyWritesSetting(RefreshApplyDecision::ApplyFullscreen),
+          "refresh: fullscreen applies a valid rate when the resolution lists it");
+    Check(DecideRefreshApply(true, true, true, false) ==
+                  RefreshApplyDecision::UnsupportedFullscreenMode &&
+              !RefreshApplyWritesSetting(RefreshApplyDecision::UnsupportedFullscreenMode),
+          "refresh: fullscreen refuses a rate the resolution does not list");
+    {
+        const RefreshPostInitDecision windowed =
+            DecideRefreshAfterGraphicsInit(false, 0, 165);
+        Check(windowed.writeDesired && !windowed.keepEngineValue,
+              "refresh: windowed re-applies the rate the engine zeroed during init");
+        const RefreshPostInitDecision windowedStale =
+            DecideRefreshAfterGraphicsInit(false, 120, 165);
+        Check(windowedStale.writeDesired,
+              "refresh: windowed re-applies the rate over any post-init value");
+        const RefreshPostInitDecision fullscreenSame =
+            DecideRefreshAfterGraphicsInit(true, 165, 165);
+        Check(!fullscreenSame.writeDesired && fullscreenSame.keepEngineValue,
+              "refresh: fullscreen keeps the engine's resolved rate when it matches");
+        const RefreshPostInitDecision fullscreenOther =
+            DecideRefreshAfterGraphicsInit(true, 120, 165);
+        Check(!fullscreenOther.writeDesired && fullscreenOther.keepEngineValue,
+              "refresh: fullscreen keeps a different non-zero rate the engine resolved");
+        const RefreshPostInitDecision fullscreenZero =
+            DecideRefreshAfterGraphicsInit(true, 0, 165);
+        Check(fullscreenZero.writeDesired && !fullscreenZero.keepEngineValue,
+              "refresh: fullscreen re-applies the rate when the engine left zero");
+        const RefreshPostInitDecision invalid =
+            DecideRefreshAfterGraphicsInit(false, 0, 0);
+        Check(!invalid.writeDesired && !invalid.keepEngineValue,
+              "refresh: an invalid desired rate is never written back");
+    }
+    Check(kRefreshPollMs == 1000 && kMinValidRefreshRate == 1 && kMaxValidRefreshRate == 1000,
+          "refresh: poll interval and range constants are pinned");
 }
 
 void TestAutoScaleDecision() {
@@ -1664,6 +1819,7 @@ int main() {
     SetLogSink(&TestLogSink);
     TestParse();
     TestAutoScaleDecision();
+    TestRefreshRateHelpers();
     TestGuiScale();
     TestEdgePanGate();
     TestDpiAwareness();

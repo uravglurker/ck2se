@@ -2,6 +2,7 @@
 #include "enginefixes_config.h"
 #include "enginefixes_dpi.h"
 #include "enginefixes_edgepan.h"
+#include "enginefixes_refresh.h"
 #include "enginefixes_window.h"
 
 #include <windows.h>
@@ -78,17 +79,32 @@ constexpr std::uint64_t kIdWindowActiveFlag = 202271ull;  // window_active_flag 
 constexpr std::size_t kSystemSettingsGraphicsSettings = 0x10;
 constexpr std::size_t kSettingsWidth = 0x48;
 constexpr std::size_t kSettingsHeight = 0x4c;
+constexpr std::size_t kSettingsRefreshRate = 0x54;
+constexpr std::size_t kSettingsFullScreen = 0x58;
+constexpr std::size_t kSettingsBorderless = 0x59;
 constexpr std::size_t kSettingsGuiScale = 0x70;
 constexpr std::size_t kSettingsGuiScaleMin = 0x74;
 constexpr std::size_t kSettingsGuiScaleMax = 0x78;
 constexpr std::size_t kSettingsGuiScaleFontThreshold = 0x7c;
 
+// Refresh-rate tracking: GraphicsSettings+0x54 (refreshRate) is consumed by
+// Graphics::Init (CK2AL id 22293): fullscreen device creation puts it into
+// D3DPRESENT_PARAMETERS.FullScreen_RefreshRateInHz (renderer+0x68) and the
+// Options refresh list selects/saves it. Windowed/borderless present with
+// Refresh=0 (D3D9 ignores it for windowed swap chains). The DisplayConfig /
+// EnumDisplaySettings entry points are resolved dynamically from user32.dll.
 using GraphicsCtorFn = void* (*)(void*, std::uintptr_t, void*, void*);
 using GetDpiForWindowFn = UINT(WINAPI*)(HWND);
 using MonitorFromPointFn = HMONITOR(WINAPI*)(POINT, DWORD);
 using MonitorFromWindowFn = HMONITOR(WINAPI*)(HWND, DWORD);
 using GetMonitorInfoAFn = BOOL(WINAPI*)(HMONITOR, LPMONITORINFO);
 using GetDpiForMonitorFn = HRESULT(WINAPI*)(HMONITOR, int, UINT*, UINT*);
+using GetDisplayConfigBufferSizesFn = LONG(WINAPI*)(UINT32, UINT32*, UINT32*);
+using QueryDisplayConfigFn = LONG(WINAPI*)(UINT32, UINT32*, DISPLAYCONFIG_PATH_INFO*, UINT32*,
+                                           DISPLAYCONFIG_MODE_INFO*,
+                                           DISPLAYCONFIG_TOPOLOGY_ID*);
+using DisplayConfigGetDeviceInfoFn = LONG(WINAPI*)(DISPLAYCONFIG_DEVICE_INFO_HEADER*);
+using EnumDisplaySettingsExWFn = BOOL(WINAPI*)(LPCWSTR, DWORD, DEVMODEW*, DWORD);
 
 std::uintptr_t g_systemSettingsSlot = 0;
 ck2se::HookHandle g_gfxCtorHook{};
@@ -98,8 +114,17 @@ MonitorFromPointFn g_monitorFromPoint = nullptr;
 MonitorFromWindowFn g_monitorFromWindow = nullptr;
 GetMonitorInfoAFn g_getMonitorInfoA = nullptr;
 GetDpiForMonitorFn g_getDpiForMonitor = nullptr;
+GetDisplayConfigBufferSizesFn g_getDisplayConfigBufferSizes = nullptr;
+QueryDisplayConfigFn g_queryDisplayConfig = nullptr;
+DisplayConfigGetDeviceInfoFn g_displayConfigGetDeviceInfo = nullptr;
+EnumDisplaySettingsExWFn g_enumDisplaySettingsExW = nullptr;
 std::atomic<int> g_dpiScalePercent{enginefixes::kDpiScalePercentDefault};
 bool g_autoScaleArmed = false;
+bool g_autoRefreshArmed = false;
+int g_appliedRefreshHz = 0;
+char g_appliedRefreshDevice[32] = {};
+int g_lastKnownRefreshHz = 0;
+unsigned long long g_lastRefreshPollMs = 0;
 
 // Resizable windowed window (true render resize): the pump samples the SDL
 // client size and the shared frame-ready entry (CK2AL id 22327, called by every
@@ -266,8 +291,6 @@ constexpr std::size_t kGraphicsListBCount = 0x65c;
 constexpr std::size_t kGraphicsListBArray = 0x660;
 constexpr std::size_t kGraphicsVectorBegin = 0x620;
 constexpr std::size_t kGraphicsVectorEnd = 0x628;
-constexpr std::size_t kSettingsFullScreen = 0x58;
-constexpr std::size_t kSettingsBorderless = 0x59;
 constexpr std::size_t kRendererDevice = 0x08;
 constexpr std::size_t kRendererPresentWidth = 0x30;
 constexpr std::size_t kRendererPresentHeight = 0x34;
@@ -495,6 +518,9 @@ struct GraphicsSettingsSnapshot {
     float fontThreshold = 1.01f;
     int renderWidth = 0;
     int renderHeight = 0;
+    int refreshRate = 0;
+    bool fullscreen = false;
+    bool borderless = false;
 };
 
 bool ReadGraphicsSettings(void* settings, GraphicsSettingsSnapshot* out) {
@@ -509,6 +535,9 @@ bool ReadGraphicsSettings(void* settings, GraphicsSettingsSnapshot* out) {
             *reinterpret_cast<const float*>(bytes + kSettingsGuiScaleFontThreshold);
         out->renderWidth = *reinterpret_cast<const int*>(bytes + kSettingsWidth);
         out->renderHeight = *reinterpret_cast<const int*>(bytes + kSettingsHeight);
+        out->refreshRate = *reinterpret_cast<const int*>(bytes + kSettingsRefreshRate);
+        out->fullscreen = bytes[kSettingsFullScreen] != 0;
+        out->borderless = bytes[kSettingsBorderless] != 0;
         ok = true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         ok = false;
@@ -527,6 +556,40 @@ bool WriteGuiScale(void* settings, float value) {
         ok = false;
     }
     return ok;
+}
+
+bool ReadSettingsInt(void* settings, std::size_t offset, int* out) {
+    if (settings == nullptr || out == nullptr) return false;
+    const void* address = static_cast<const unsigned char*>(settings) + offset;
+    if (!IsMemoryAccessible(address, sizeof(int), false)) return false;
+    int value = 0;
+    __try {
+        std::memcpy(&value, address, sizeof(value));
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+    *out = value;
+    return true;
+}
+
+bool WriteSettingsInt(void* settings, std::size_t offset, int value) {
+    if (settings == nullptr) return false;
+    void* address = static_cast<unsigned char*>(settings) + offset;
+    if (!IsMemoryAccessible(address, sizeof(int), true)) return false;
+    __try {
+        std::memcpy(address, &value, sizeof(value));
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+    return true;
+}
+
+bool ReadSettingsRefreshRate(void* settings, int* out) {
+    return ReadSettingsInt(settings, kSettingsRefreshRate, out);
+}
+
+bool WriteSettingsRefreshRate(void* settings, int hz) {
+    return WriteSettingsInt(settings, kSettingsRefreshRate, hz);
 }
 
 void ResolveDpiQueryApis() {
@@ -632,21 +695,20 @@ DpiQueryResult SampleGameDpi() {
     return QueryDpiForHwnd(nullptr, false);
 }
 
-// Device name of the monitor the game window currently occupies (for example
+// Device name of the monitor a window currently occupies (for example
 // "\\.\DISPLAY1"), used to detect a window move between monitors even when the
-// client size and DPI stay the same. An unknown monitor leaves the buffer
-// empty; the SEH block stays in a plain POD helper so the callers can hold
-// std::string locals.
-void QueryGameMonitorDevice(char (&device)[32]) {
+// client size and DPI stay the same and to pick the monitor whose refresh rate
+// is read. An unknown monitor leaves the buffer empty; the SEH block stays in a
+// plain POD helper so the callers can hold std::string locals.
+void QueryMonitorDeviceForHwnd(HWND hwnd, char (&device)[32]) {
     device[0] = '\0';
-    if (g_gameHwnd == nullptr || g_monitorFromWindow == nullptr ||
-        g_getMonitorInfoA == nullptr) {
+    if (hwnd == nullptr || g_monitorFromWindow == nullptr || g_getMonitorInfoA == nullptr) {
         return;
     }
     char name[32] = {};
     bool haveName = false;
     __try {
-        const HMONITOR monitor = g_monitorFromWindow(g_gameHwnd, MONITOR_DEFAULTTONEAREST);
+        const HMONITOR monitor = g_monitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
         if (monitor != nullptr) {
             MONITORINFOEXA info{};
             info.cbSize = sizeof(info);
@@ -660,6 +722,526 @@ void QueryGameMonitorDevice(char (&device)[32]) {
         haveName = false;
     }
     if (haveName) std::memcpy(device, name, sizeof(name));
+}
+
+void QueryGameMonitorDevice(char (&device)[32]) { QueryMonitorDeviceForHwnd(g_gameHwnd, device); }
+
+// Resolves the refresh-rate query entry points dynamically from user32.dll so
+// a missing API is a clean refusal instead of a load-time dependency.
+void ResolveRefreshQueryApis() {
+    HMODULE user32 = GetModuleHandleA("user32.dll");
+    if (user32 == nullptr) user32 = LoadLibraryA("user32.dll");
+    if (user32 == nullptr) return;
+    g_getDisplayConfigBufferSizes = reinterpret_cast<GetDisplayConfigBufferSizesFn>(
+        GetProcAddress(user32, "GetDisplayConfigBufferSizes"));
+    g_queryDisplayConfig =
+        reinterpret_cast<QueryDisplayConfigFn>(GetProcAddress(user32, "QueryDisplayConfig"));
+    g_displayConfigGetDeviceInfo = reinterpret_cast<DisplayConfigGetDeviceInfoFn>(
+        GetProcAddress(user32, "DisplayConfigGetDeviceInfo"));
+    g_enumDisplaySettingsExW = reinterpret_cast<EnumDisplaySettingsExWFn>(
+        GetProcAddress(user32, "EnumDisplaySettingsExW"));
+}
+
+constexpr UINT32 kMaxDisplayConfigPaths = 64;
+constexpr UINT32 kMaxDisplayConfigModes = 128;
+
+// Plain POD call helpers: __try cannot live in a function that owns C++
+// objects with destructors, so the guarded user32 calls are isolated here.
+bool CallGetDisplayConfigBufferSizes(UINT32* pathCount, UINT32* modeCount, long* errorOut) {
+    bool ok = false;
+    long error = 0;
+    __try {
+        error = g_getDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS, pathCount, modeCount);
+        ok = error == 0;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        ok = false;
+        error = -1;
+    }
+    if (errorOut != nullptr) *errorOut = error;
+    return ok;
+}
+
+bool CallQueryDisplayConfig(UINT32* pathCount, DISPLAYCONFIG_PATH_INFO* paths,
+                            UINT32* modeCount, DISPLAYCONFIG_MODE_INFO* modes,
+                            long* errorOut) {
+    bool ok = false;
+    long error = 0;
+    __try {
+        error = g_queryDisplayConfig(QDC_ONLY_ACTIVE_PATHS, pathCount, paths, modeCount, modes,
+                                     nullptr);
+        ok = error == 0;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        ok = false;
+        error = -1;
+    }
+    if (errorOut != nullptr) *errorOut = error;
+    return ok;
+}
+
+bool CallGetSourceDeviceName(const LUID& adapterId, UINT32 id, wchar_t (&name)[32],
+                             long* errorOut) {
+    wchar_t local[32] = {};
+    bool ok = false;
+    long error = 0;
+    __try {
+        DISPLAYCONFIG_SOURCE_DEVICE_NAME source{};
+        source.header.type = DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME;
+        source.header.size = sizeof(source);
+        source.header.adapterId = adapterId;
+        source.header.id = id;
+        error = g_displayConfigGetDeviceInfo(&source.header);
+        ok = error == 0;
+        if (ok) {
+            for (int i = 0; i < 32; ++i) local[i] = source.viewGdiDeviceName[i];
+            local[31] = L'\0';
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        ok = false;
+        error = -1;
+    }
+    if (errorOut != nullptr) *errorOut = error;
+    if (ok) {
+        for (int i = 0; i < 32; ++i) name[i] = local[i];
+    }
+    return ok;
+}
+
+bool CallEnumDisplaySettingsExW(const wchar_t* deviceName, DWORD modeNum, DEVMODEW* dm,
+                                long* errorOut) {
+    bool ok = false;
+    long error = 0;
+    __try {
+        SetLastError(0);
+        ok = g_enumDisplaySettingsExW(deviceName, modeNum, dm, 0) != FALSE;
+        if (!ok) error = static_cast<long>(GetLastError());
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        ok = false;
+        error = -1;
+    }
+    if (errorOut != nullptr) *errorOut = error;
+    return ok;
+}
+
+struct RefreshReading {
+    enginefixes::RefreshSelection selection;
+    char refusal[192] = {};
+};
+
+// Test hook: CK2SE_ENGINEFIXES_REFRESH_HZ overrides the detected rate so the
+// game-free harness can drive apply, refusal and monitor-change paths without
+// depending on the host display. A positive number is used as the detected
+// rate, a negative number simulates an unavailable query; unset or non-numeric
+// runs the real query.
+struct RefreshOverride {
+    bool present = false;
+    bool refused = false;
+    int hz = 0;
+};
+
+RefreshOverride ReadRefreshOverride() {
+    RefreshOverride out;
+    char text[32] = {};
+    const DWORD length =
+        GetEnvironmentVariableA("CK2SE_ENGINEFIXES_REFRESH_HZ", text,
+                                static_cast<DWORD>(sizeof(text)));
+    if (length == 0 || length >= sizeof(text)) return out;
+    std::size_t i = 0;
+    bool negative = false;
+    if (text[i] == '-') {
+        negative = true;
+        ++i;
+    }
+    if (i >= length) return out;
+    long long value = 0;
+    for (; i < length; ++i) {
+        if (text[i] < '0' || text[i] > '9') return out;
+        value = value * 10 + (text[i] - '0');
+        if (value > 1000000) return out;
+    }
+    out.present = true;
+    if (negative) {
+        out.refused = true;
+        return out;
+    }
+    out.hz = static_cast<int>(value);
+    return out;
+}
+
+// Reads the current refresh rate of the monitor with the given GDI device
+// name. QueryDisplayConfig's active path rational for the monitor wins (the
+// path target refresh, then the target mode's vSync frequency); the integer
+// EnumDisplaySettingsEx current mode is the fallback. An empty device name
+// reads the primary display through EnumDisplaySettingsEx(nullptr).
+RefreshReading QueryMonitorRefreshRate(const char* deviceName) {
+    RefreshReading out;
+    const RefreshOverride override = ReadRefreshOverride();
+    if (override.present) {
+        if (override.refused) {
+            std::snprintf(out.refusal, sizeof(out.refusal), "refresh rate override refused");
+            return out;
+        }
+        if (!enginefixes::IsValidRefreshRate(override.hz)) {
+            std::snprintf(out.refusal, sizeof(out.refusal), "override %d Hz is outside %d..%d",
+                          override.hz, enginefixes::kMinValidRefreshRate,
+                          enginefixes::kMaxValidRefreshRate);
+            return out;
+        }
+        out.selection.hz = override.hz;
+        out.selection.numerator = static_cast<std::uint32_t>(override.hz);
+        out.selection.denominator = 1;
+        out.selection.source = enginefixes::RefreshSource::Override;
+        return out;
+    }
+
+    const bool haveDevice = deviceName != nullptr && deviceName[0] != '\0';
+    const std::wstring wideDevice =
+        haveDevice ? enginefixes::store::WideFromUtf8(deviceName) : std::wstring();
+    char pathRefusal[128] = {};
+    bool havePathRefusal = false;
+
+    if (haveDevice && !wideDevice.empty() && g_getDisplayConfigBufferSizes != nullptr &&
+        g_queryDisplayConfig != nullptr && g_displayConfigGetDeviceInfo != nullptr) {
+        UINT32 pathCount = 0;
+        UINT32 modeCount = 0;
+        long error = 0;
+        if (!CallGetDisplayConfigBufferSizes(&pathCount, &modeCount, &error)) {
+            std::snprintf(pathRefusal, sizeof(pathRefusal),
+                          "GetDisplayConfigBufferSizes failed (win32 %ld)", error);
+            havePathRefusal = true;
+        } else if (pathCount == 0 || pathCount > kMaxDisplayConfigPaths ||
+                   modeCount > kMaxDisplayConfigModes) {
+            std::snprintf(pathRefusal, sizeof(pathRefusal),
+                          "unexpected display configuration size (%u paths, %u modes)", pathCount,
+                          modeCount);
+            havePathRefusal = true;
+        } else {
+            std::vector<DISPLAYCONFIG_PATH_INFO> paths(pathCount);
+            std::vector<DISPLAYCONFIG_MODE_INFO> modes(modeCount > 0 ? modeCount : 1);
+            UINT32 queryPaths = pathCount;
+            UINT32 queryModes = modeCount;
+            if (!CallQueryDisplayConfig(&queryPaths, paths.data(), &queryModes, modes.data(),
+                                        &error)) {
+                std::snprintf(pathRefusal, sizeof(pathRefusal),
+                              "QueryDisplayConfig failed (win32 %ld)", error);
+                havePathRefusal = true;
+            } else {
+                bool matched = false;
+                for (UINT32 i = 0; i < queryPaths; ++i) {
+                    wchar_t sourceName[32] = {};
+                    if (!CallGetSourceDeviceName(paths[i].sourceInfo.adapterId,
+                                                 paths[i].sourceInfo.id, sourceName, nullptr)) {
+                        continue;
+                    }
+                    if (_wcsicmp(sourceName, wideDevice.c_str()) != 0) continue;
+                    matched = true;
+                    enginefixes::RefreshCandidate candidates[2];
+                    candidates[0].numerator = paths[i].targetInfo.refreshRate.Numerator;
+                    candidates[0].denominator = paths[i].targetInfo.refreshRate.Denominator;
+                    candidates[0].source = enginefixes::RefreshSource::QueryDisplayConfigPath;
+                    candidates[1].source = enginefixes::RefreshSource::QueryDisplayConfigMode;
+                    const UINT32 modeIndex = paths[i].targetInfo.modeInfoIdx;
+                    if (modeIndex != 0xFFFFFFFFu && modeIndex < queryModes &&
+                        modes[modeIndex].infoType == DISPLAYCONFIG_MODE_INFO_TYPE_TARGET) {
+                        const DISPLAYCONFIG_VIDEO_SIGNAL_INFO& signal =
+                            modes[modeIndex].targetMode.targetVideoSignalInfo;
+                        candidates[1].numerator = signal.vSyncFreq.Numerator;
+                        candidates[1].denominator = signal.vSyncFreq.Denominator;
+                    }
+                    const enginefixes::RefreshSelection selection =
+                        enginefixes::SelectRefreshRate(candidates, 2);
+                    if (selection.valid()) {
+                        out.selection = selection;
+                        return out;
+                    }
+                    std::snprintf(pathRefusal, sizeof(pathRefusal),
+                                  "active display path has no usable refresh rate");
+                    havePathRefusal = true;
+                }
+                if (!matched) {
+                    std::snprintf(pathRefusal, sizeof(pathRefusal),
+                                  "no active display path for %s", deviceName);
+                    havePathRefusal = true;
+                }
+            }
+        }
+    } else if (haveDevice) {
+        std::snprintf(pathRefusal, sizeof(pathRefusal), "QueryDisplayConfig unavailable");
+        havePathRefusal = true;
+    }
+
+    char enumRefusal[128] = {};
+    if (g_enumDisplaySettingsExW != nullptr) {
+        DEVMODEW dm{};
+        dm.dmSize = sizeof(DEVMODEW);
+        long error = 0;
+        const wchar_t* name = haveDevice && !wideDevice.empty() ? wideDevice.c_str() : nullptr;
+        if (CallEnumDisplaySettingsExW(name, ENUM_CURRENT_SETTINGS, &dm, &error)) {
+            const int hz = static_cast<int>(dm.dmDisplayFrequency);
+            if (enginefixes::IsValidRefreshRate(hz)) {
+                out.selection.hz = hz;
+                out.selection.numerator = static_cast<std::uint32_t>(hz);
+                out.selection.denominator = 1;
+                out.selection.source = enginefixes::RefreshSource::EnumDisplay;
+                return out;
+            }
+            std::snprintf(enumRefusal, sizeof(enumRefusal), "EnumDisplaySettingsExW reported %d Hz",
+                          hz);
+        } else {
+            std::snprintf(enumRefusal, sizeof(enumRefusal),
+                          "EnumDisplaySettingsExW failed (win32 %ld)", error);
+        }
+    } else {
+        std::snprintf(enumRefusal, sizeof(enumRefusal), "EnumDisplaySettingsExW unavailable");
+    }
+
+    if (havePathRefusal) {
+        std::snprintf(out.refusal, sizeof(out.refusal), "%s; %s", pathRefusal, enumRefusal);
+    } else {
+        std::snprintf(out.refusal, sizeof(out.refusal), "%s", enumRefusal);
+    }
+    return out;
+}
+
+// Fullscreen device creation hands settings+0x54 to IDirect3D9::CreateDevice as
+// the display mode refresh. The rate is only applied when the monitor lists the
+// configured resolution at that rate, so an unsupported combination keeps the
+// user value instead of triggering the engine's desktop fallback.
+bool IsDisplayModeListed(const char* deviceName, int width, int height, int hz) {
+    if (g_enumDisplaySettingsExW == nullptr || width <= 0 || height <= 0 ||
+        !enginefixes::IsValidRefreshRate(hz)) {
+        return false;
+    }
+    const std::wstring wide =
+        (deviceName != nullptr && deviceName[0] != '\0')
+            ? enginefixes::store::WideFromUtf8(deviceName)
+            : std::wstring();
+    const wchar_t* name = wide.empty() ? nullptr : wide.c_str();
+    for (DWORD index = 0; index < 4096; ++index) {
+        DEVMODEW dm{};
+        dm.dmSize = sizeof(DEVMODEW);
+        long error = 0;
+        if (!CallEnumDisplaySettingsExW(name, index, &dm, &error)) break;
+        if (static_cast<int>(dm.dmPelsWidth) == width &&
+            static_cast<int>(dm.dmPelsHeight) == height &&
+            static_cast<int>(dm.dmDisplayFrequency) == hz) {
+            return true;
+        }
+    }
+    return false;
+}
+
+const char* RefreshModeName(bool fullscreen, bool borderless) {
+    if (fullscreen) return "fullscreen";
+    if (borderless) return "borderless";
+    return "windowed";
+}
+
+bool SameMonitorDevice(const char* a, const char* b) {
+    if (a == nullptr || b == nullptr || a[0] == '\0' || b[0] == '\0') return false;
+    return _stricmp(a, b) == 0;
+}
+
+void LogRefreshApplied(const char* device, const enginefixes::RefreshSelection& selection,
+                       int oldHz, int newHz, const char* mode, const char* trigger) {
+    enginefixes::Log(kLogLevel_Info,
+                     "refresh: monitor %s detected %d Hz (%u/%u, %s) - settings refreshRate %d -> "
+                     "%d (%s, %s)",
+                     device != nullptr && device[0] != '\0' ? device : "primary",
+                     selection.hz, selection.numerator, selection.denominator,
+                     enginefixes::RefreshSourceName(selection.source), oldHz, newHz, mode,
+                     trigger);
+}
+
+void LogRefreshUnreadable(const char* device, const RefreshReading& reading, int currentHz) {
+    const char* label = device != nullptr && device[0] != '\0' ? device : "primary";
+    const char* reason = reading.refusal[0] != '\0' ? reading.refusal : "no reading";
+    if (g_lastKnownRefreshHz > 0) {
+        enginefixes::Log(kLogLevel_Warn,
+                         "refresh: could not read the refresh rate of monitor %s (%s) - "
+                         "settings refreshRate stays %d (last known %d Hz)",
+                         label, reason, currentHz, g_lastKnownRefreshHz);
+    } else {
+        enginefixes::Log(kLogLevel_Warn,
+                         "refresh: could not read the refresh rate of monitor %s (%s) - "
+                         "settings refreshRate stays %d",
+                         label, reason, currentHz);
+    }
+}
+
+struct BootRefreshPlan {
+    bool active = false;
+    bool fullscreen = false;
+    bool borderless = false;
+    int desiredHz = 0;
+    int userHz = 0;
+    char device[32] = {};
+    enginefixes::RefreshSelection selection;
+};
+
+// Boot: Graphics::Init reads settings+0x54 inside the constructor, so the
+// monitor's rate is written before the trampoline runs (fullscreen device
+// creation consumes it). The user value is snapshotted for the log and a
+// refusal leaves it untouched.
+void PrepareBootRefresh(void* settings, HWND hwnd, const GraphicsSettingsSnapshot& snapshot,
+                        BootRefreshPlan* plan) {
+    if (plan == nullptr || settings == nullptr || !g_autoRefreshArmed) return;
+    plan->fullscreen = snapshot.fullscreen;
+    plan->borderless = snapshot.borderless;
+    plan->userHz = snapshot.refreshRate;
+    QueryMonitorDeviceForHwnd(hwnd, plan->device);
+    const RefreshReading reading = QueryMonitorRefreshRate(plan->device);
+    const char* deviceLabel = plan->device[0] != '\0' ? plan->device : "primary";
+    bool modeSupported = true;
+    if (snapshot.fullscreen && reading.selection.valid()) {
+        modeSupported = IsDisplayModeListed(plan->device, snapshot.renderWidth,
+                                           snapshot.renderHeight, reading.selection.hz);
+    }
+    const enginefixes::RefreshApplyDecision decision = enginefixes::DecideRefreshApply(
+        g_autoRefreshArmed, reading.selection.valid(), snapshot.fullscreen, modeSupported);
+    switch (decision) {
+        case enginefixes::RefreshApplyDecision::NoReading:
+            LogRefreshUnreadable(plan->device, reading, snapshot.refreshRate);
+            return;
+        case enginefixes::RefreshApplyDecision::UnsupportedFullscreenMode:
+            enginefixes::Log(kLogLevel_Warn,
+                             "refresh: monitor %s has no %dx%d@%d Hz display mode - settings "
+                             "refreshRate stays %d for fullscreen device creation",
+                             deviceLabel, snapshot.renderWidth, snapshot.renderHeight,
+                             reading.selection.hz, snapshot.refreshRate);
+            return;
+        case enginefixes::RefreshApplyDecision::ApplyWindowed:
+        case enginefixes::RefreshApplyDecision::ApplyFullscreen:
+            break;
+        case enginefixes::RefreshApplyDecision::Off:
+        default:
+            return;
+    }
+    if (!WriteSettingsRefreshRate(settings, reading.selection.hz)) {
+        enginefixes::Log(kLogLevel_Warn,
+                         "refresh: settings refreshRate is not writable - staying at %d",
+                         snapshot.refreshRate);
+        return;
+    }
+    plan->active = true;
+    plan->desiredHz = reading.selection.hz;
+    plan->selection = reading.selection;
+}
+
+// After the constructor Graphics::Init has written the effective refresh into
+// settings+0x54: 0 in windowed/borderless (the present leaves Refresh at 0) and
+// the resolved fullscreen rate. Windowed/borderless re-apply the monitor rate
+// so the game setting keeps it for the Options refresh list and settings.txt;
+// fullscreen keeps a valid rate the engine resolved.
+void FinishBootRefresh(void* settings, const BootRefreshPlan& plan) {
+    if (!plan.active || settings == nullptr) return;
+    int engineValue = 0;
+    const bool readOk = ReadSettingsRefreshRate(settings, &engineValue);
+    const enginefixes::RefreshPostInitDecision post =
+        enginefixes::DecideRefreshAfterGraphicsInit(plan.fullscreen, readOk ? engineValue : 0,
+                                                    plan.desiredHz);
+    int kept = plan.desiredHz;
+    bool ok = true;
+    if (post.writeDesired) {
+        if (!WriteSettingsRefreshRate(settings, plan.desiredHz)) {
+            enginefixes::Log(kLogLevel_Warn,
+                             "refresh: could not write settings refreshRate %d after Graphics "
+                             "construction (engine value %d)",
+                             plan.desiredHz, readOk ? engineValue : 0);
+            ok = false;
+        }
+    } else if (post.keepEngineValue) {
+        kept = engineValue;
+        if (engineValue != plan.desiredHz) {
+            enginefixes::Log(kLogLevel_Warn,
+                             "refresh: Graphics init resolved settings refreshRate %d Hz instead "
+                             "of the monitor's %d Hz - keeping %d",
+                             engineValue, plan.desiredHz, engineValue);
+        }
+    }
+    if (!ok) return;
+    g_appliedRefreshHz = kept;
+    std::memcpy(g_appliedRefreshDevice, plan.device, sizeof(g_appliedRefreshDevice));
+    g_appliedRefreshDevice[sizeof(g_appliedRefreshDevice) - 1] = '\0';
+    g_lastKnownRefreshHz = plan.selection.hz;
+    LogRefreshApplied(plan.device, plan.selection, plan.userHz, kept,
+                      RefreshModeName(plan.fullscreen, plan.borderless), "boot");
+}
+
+// Runtime: re-reads the window monitor's rate. Called on every settled resize/
+// monitor move (logRefusal true) and from the throttled pump poll (silent).
+// Writes only when the rate or the monitor changed; the setting (Options
+// refresh list and settings.txt) follows the monitor.
+void ApplyAutoRefreshFromWindowMonitor(bool logRefusal) {
+    if (!g_autoRefreshArmed || g_gameHwnd == nullptr) return;
+    void* settings = ReadGameGraphicsSettings();
+    if (settings == nullptr) {
+        if (logRefusal) {
+            enginefixes::Log(kLogLevel_Warn,
+                             "refresh: GraphicsSettings is unavailable - refresh rate not updated");
+        }
+        return;
+    }
+    GraphicsSettingsSnapshot snapshot{};
+    if (!ReadGraphicsSettings(settings, &snapshot)) {
+        if (logRefusal) {
+            enginefixes::Log(kLogLevel_Warn,
+                             "refresh: settings refreshRate is unreadable - refresh rate not "
+                             "updated");
+        }
+        return;
+    }
+    char device[32] = {};
+    QueryGameMonitorDevice(device);
+    if (device[0] == '\0') {
+        if (logRefusal) {
+            enginefixes::Log(kLogLevel_Warn,
+                             "refresh: window monitor device is unknown - refresh rate not updated");
+        }
+        return;
+    }
+    const RefreshReading reading = QueryMonitorRefreshRate(device);
+    if (!reading.selection.valid()) {
+        if (logRefusal) LogRefreshUnreadable(device, reading, snapshot.refreshRate);
+        return;
+    }
+    const bool deviceChanged = !SameMonitorDevice(g_appliedRefreshDevice, device);
+    const bool rateChanged = reading.selection.hz != g_appliedRefreshHz ||
+                             reading.selection.hz != snapshot.refreshRate;
+    if (!deviceChanged && !rateChanged) return;
+    if (reading.selection.hz == snapshot.refreshRate &&
+        reading.selection.hz == g_appliedRefreshHz) {
+        std::memcpy(g_appliedRefreshDevice, device, sizeof(g_appliedRefreshDevice));
+        g_appliedRefreshDevice[sizeof(g_appliedRefreshDevice) - 1] = '\0';
+        return;
+    }
+    if (!WriteSettingsRefreshRate(settings, reading.selection.hz)) {
+        if (logRefusal) {
+            enginefixes::Log(kLogLevel_Warn,
+                             "refresh: settings refreshRate is not writable - staying at %d",
+                             snapshot.refreshRate);
+        }
+        return;
+    }
+    const int oldHz = snapshot.refreshRate;
+    g_appliedRefreshHz = reading.selection.hz;
+    std::memcpy(g_appliedRefreshDevice, device, sizeof(g_appliedRefreshDevice));
+    g_appliedRefreshDevice[sizeof(g_appliedRefreshDevice) - 1] = '\0';
+    g_lastKnownRefreshHz = reading.selection.hz;
+    LogRefreshApplied(device, reading.selection, oldHz, reading.selection.hz,
+                      RefreshModeName(snapshot.fullscreen, snapshot.borderless),
+                      deviceChanged ? "monitor move" : "display mode change");
+}
+
+void SampleAutoRefreshRate() {
+    if (!g_autoRefreshArmed || g_gameHwnd == nullptr) return;
+    const unsigned long long now = GetTickCount64();
+    if (g_lastRefreshPollMs != 0 && now >= g_lastRefreshPollMs &&
+        now - g_lastRefreshPollMs <
+            static_cast<unsigned long long>(enginefixes::kRefreshPollMs)) {
+        return;
+    }
+    g_lastRefreshPollMs = now;
+    ApplyAutoRefreshFromWindowMonitor(false);
 }
 
 void LogGuiScaleApplied(const enginefixes::GuiScaleResult& result,
@@ -691,7 +1273,7 @@ void* GraphicsCtorDetour(void* self, std::uintptr_t hwndLike, void* settings, vo
     if (original == nullptr) return nullptr;
 
     // The constructor also runs for the launcher's stack-local settings; only the
-    // game's global GraphicsSettings gets the DPI-derived scale.
+    // game's global GraphicsSettings gets the DPI-derived scale and refresh rate.
     void* gameSettings = ReadGameGraphicsSettings();
     if (settings == nullptr || gameSettings == nullptr || settings != gameSettings) {
         return original(self, hwndLike, settings, param4);
@@ -702,7 +1284,10 @@ void* GraphicsCtorDetour(void* self, std::uintptr_t hwndLike, void* settings, vo
         g_gameHwnd = reinterpret_cast<HWND>(static_cast<std::uintptr_t>(hwndLow));
     }
 
-    if (!g_autoScaleArmed) {
+    const bool applyScale = g_highDpiArmed && g_autoScaleArmed;
+    const bool applyRefresh = g_highDpiArmed && g_autoRefreshArmed;
+
+    if (g_highDpiArmed && !g_autoScaleArmed) {
         // high_dpi is on but auto_scale is off: the hook still captures the
         // game window for resize/monitor sampling, but the user gui_scale is
         // left untouched.
@@ -710,33 +1295,56 @@ void* GraphicsCtorDetour(void* self, std::uintptr_t hwndLike, void* settings, vo
         enginefixes::Log(kLogLevel_Info,
                          "dpi: auto_scale is off - user gui_scale is left untouched; the "
                          "Graphics constructor hook only captures the game window");
-        return original(self, hwndLike, settings, param4);
     }
 
     GraphicsSettingsSnapshot snapshot{};
-    if (!ReadGraphicsSettings(settings, &snapshot)) {
+    const bool haveSnapshot = ReadGraphicsSettings(settings, &snapshot);
+    if (applyScale && !haveSnapshot) {
         return original(self, hwndLike, settings, param4);
+    }
+    if (applyRefresh && !haveSnapshot) {
+        enginefixes::Log(kLogLevel_Warn,
+                         "refresh: GraphicsSettings is unreadable - refresh rate not applied");
     }
 
-    const DpiQueryResult query = QueryWindowDpi(hwndLike);
-    const int percent = g_dpiScalePercent.load(std::memory_order_relaxed);
-    const enginefixes::GuiScaleResult result = enginefixes::ComputeGuiScale(
-        snapshot.user, query.dpi, percent, snapshot.minScale, snapshot.maxScale,
-        enginefixes::kMinLogicalWidth, enginefixes::kMinLogicalHeight, snapshot.renderWidth,
-        snapshot.renderHeight);
-    if (!WriteGuiScale(settings, result.scale)) {
-        return original(self, hwndLike, settings, param4);
+    DpiQueryResult scaleQuery{};
+    enginefixes::GuiScaleResult scaleResult{};
+    bool wroteScale = false;
+    if (applyScale) {
+        scaleQuery = QueryWindowDpi(hwndLike);
+        const int percent = g_dpiScalePercent.load(std::memory_order_relaxed);
+        scaleResult = enginefixes::ComputeGuiScale(
+            snapshot.user, scaleQuery.dpi, percent, snapshot.minScale, snapshot.maxScale,
+            enginefixes::kMinLogicalWidth, enginefixes::kMinLogicalHeight, snapshot.renderWidth,
+            snapshot.renderHeight);
+        wroteScale = WriteGuiScale(settings, scaleResult.scale);
+        if (!wroteScale) {
+            return original(self, hwndLike, settings, param4);
+        }
+        g_appliedDpi = scaleResult.dpi;
     }
-    g_appliedDpi = result.dpi;
+
+    BootRefreshPlan refreshPlan;
+    if (applyRefresh && haveSnapshot) {
+        PrepareBootRefresh(settings, reinterpret_cast<HWND>(static_cast<std::uintptr_t>(hwndLow)),
+                           snapshot, &refreshPlan);
+    }
 
     void* created = original(self, hwndLike, settings, param4);
-    // Restore the user value so the in-game slider and settings.txt keep it and
-    // the DPI scale does not compound on the next start.
-    if (!WriteGuiScale(settings, snapshot.user)) {
-        enginefixes::Log(kLogLevel_Warn,
-                         "dpi: could not restore the user gui_scale after Graphics construction");
+
+    // Restore the user gui_scale so the in-game slider and settings.txt keep it
+    // and the DPI scale does not compound on the next start.
+    if (wroteScale) {
+        if (!WriteGuiScale(settings, snapshot.user)) {
+            enginefixes::Log(kLogLevel_Warn,
+                             "dpi: could not restore the user gui_scale after Graphics "
+                             "construction");
+        }
+        LogGuiScaleApplied(scaleResult, snapshot, hwndLike, scaleQuery);
     }
-    LogGuiScaleApplied(result, snapshot, hwndLike, query);
+    if (applyRefresh && haveSnapshot) {
+        FinishBootRefresh(settings, refreshPlan);
+    }
     return created;
 }
 
@@ -749,8 +1357,17 @@ void ResetHighDpiState() {
     g_monitorFromWindow = nullptr;
     g_getMonitorInfoA = nullptr;
     g_getDpiForMonitor = nullptr;
+    g_getDisplayConfigBufferSizes = nullptr;
+    g_queryDisplayConfig = nullptr;
+    g_displayConfigGetDeviceInfo = nullptr;
+    g_enumDisplaySettingsExW = nullptr;
     g_dpiScalePercent.store(enginefixes::kDpiScalePercentDefault, std::memory_order_relaxed);
     g_autoScaleArmed = false;
+    g_autoRefreshArmed = false;
+    g_appliedRefreshHz = 0;
+    g_appliedRefreshDevice[0] = '\0';
+    g_lastKnownRefreshHz = 0;
+    g_lastRefreshPollMs = 0;
     g_gameHwnd = nullptr;
     g_highDpiArmed = false;
     g_appliedDpi = 0;
@@ -892,7 +1509,7 @@ void ApplyProcessDpiAwareness() {
 
 void InstallHighDpiScaleHook(const Ck2seTrampolineInterface* trampoline,
                              const Ck2seAddressLibraryInterface* addressLibrary,
-                             int dpiScalePercent, bool autoScale) {
+                             int dpiScalePercent, bool autoScale, bool autoRefreshRate) {
     ResetHighDpiState();
     const PluginHandle handle = g_handle.load(std::memory_order_relaxed);
 
@@ -900,8 +1517,9 @@ void InstallHighDpiScaleHook(const Ck2seTrampolineInterface* trampoline,
     if (g_systemSettingsSlot == 0) {
         enginefixes::Log(kLogLevel_Error,
                          "dpi: CK2AL data id %llu (system_settings) is missing - high-DPI "
-                         "gui_scale stays inert",
-                         static_cast<unsigned long long>(kIdSystemSettings));
+                         "gui_scale%s stays inert",
+                         static_cast<unsigned long long>(kIdSystemSettings),
+                         autoRefreshRate ? " and auto_refresh_rate" : "");
         return;
     }
     ResolveDpiQueryApis();
@@ -911,8 +1529,9 @@ void InstallHighDpiScaleHook(const Ck2seTrampolineInterface* trampoline,
                                  &g_gfxCtorHook)) {
         enginefixes::Log(kLogLevel_Error,
                          "dpi: graphics constructor hook (id %llu) was refused - high-DPI "
-                         "gui_scale stays inert",
-                         static_cast<unsigned long long>(kIdGraphicsCtor));
+                         "gui_scale%s stays inert",
+                         static_cast<unsigned long long>(kIdGraphicsCtor),
+                         autoRefreshRate ? " and auto_refresh_rate" : "");
         return;
     }
     g_gfxCtorOriginal = ck2se::hook_original<GraphicsCtorFn>(g_gfxCtorHook);
@@ -921,12 +1540,14 @@ void InstallHighDpiScaleHook(const Ck2seTrampolineInterface* trampoline,
         g_gfxCtorHook = ck2se::HookHandle{};
         enginefixes::Log(kLogLevel_Error,
                          "dpi: graphics constructor hook (id %llu) has no trampoline - "
-                         "high-DPI gui_scale stays inert",
-                         static_cast<unsigned long long>(kIdGraphicsCtor));
+                         "high-DPI gui_scale%s stays inert",
+                         static_cast<unsigned long long>(kIdGraphicsCtor),
+                         autoRefreshRate ? " and auto_refresh_rate" : "");
         return;
     }
     g_dpiScalePercent.store(dpiScalePercent, std::memory_order_relaxed);
     g_autoScaleArmed = autoScale;
+    g_autoRefreshArmed = autoRefreshRate;
     enginefixes::Log(kLogLevel_Info,
                      "hooked: graphics constructor (id %llu) at %p, trampoline %p",
                      static_cast<unsigned long long>(kIdGraphicsCtor), g_gfxCtorHook.target,
@@ -953,6 +1574,23 @@ void InstallHighDpiScaleHook(const Ck2seTrampolineInterface* trampoline,
                          g_monitorFromWindow != nullptr && g_getMonitorInfoA != nullptr
                              ? "yes"
                              : "no");
+    }
+    if (autoRefreshRate) {
+        ResolveRefreshQueryApis();
+        enginefixes::Log(kLogLevel_Info,
+                         "refresh: armed - the game refreshRate follows the window monitor's "
+                         "current refresh rate on boot and on monitor or display-mode changes "
+                         "(auto_refresh_rate=on, QueryDisplayConfig=%s, EnumDisplaySettings=%s)",
+                         g_getDisplayConfigBufferSizes != nullptr &&
+                                 g_queryDisplayConfig != nullptr &&
+                                 g_displayConfigGetDeviceInfo != nullptr
+                             ? "yes"
+                             : "no",
+                         g_enumDisplaySettingsExW != nullptr ? "yes" : "no");
+    } else {
+        enginefixes::Log(kLogLevel_Info,
+                         "refresh: auto_refresh_rate is off - the game refreshRate is left "
+                         "untouched");
     }
     g_highDpiArmed = true;
 }
@@ -2951,6 +3589,11 @@ void MaybeApplyPendingResize(void* graphics) {
                            : (g_lastDpiQuery.dpi > 0 ? g_lastDpiQuery.dpi
                                                      : enginefixes::kDefaultDpi);
 
+    // auto_refresh_rate follows the window monitor on every settled resize or
+    // monitor move, before the mode check so borderless moves update the
+    // setting too; ApplyAutoRefresh only writes and logs on an actual change.
+    if (g_highDpiArmed && g_autoRefreshArmed) ApplyAutoRefreshFromWindowMonitor(true);
+
     if (!state.windowed || !state.dpWindowed) {
         // Fullscreen and borderless (and any foreign Graphics object) stay
         // untouched; remember the target so it does not fire later.
@@ -3195,6 +3838,7 @@ unsigned long long PumpDetour(void* view, void* mouseState, void* other) {
     const unsigned long long result =
         original != nullptr ? original(view, mouseState, other) : 0ull;
     SampleClientSize();
+    SampleAutoRefreshRate();
     return result;
 }
 
@@ -3761,17 +4405,18 @@ CK2SE_PLUGIN_EXPORT bool Ck2sePlugin_Load(const Ck2seInterface* ck2se) {
         const enginefixes::Config config = enginefixes::LoadConfig(configPath);
         enginefixes::Log(kLogLevel_Info,
                          "load: enginefixes config '%s' (high_dpi=%s, auto_scale=%s, "
-                         "dpi_scale_percent=%d, resizable_window=%s, window_rebuild=%s, "
-                         "edge_pan_focus=%s)",
+                         "auto_refresh_rate=%s, dpi_scale_percent=%d, resizable_window=%s, "
+                         "window_rebuild=%s, edge_pan_focus=%s)",
                          enginefixes::store::Utf8FromWide(configPath).c_str(),
                          config.highDpi ? "on" : "off", config.autoScale ? "on" : "off",
-                         config.dpiScalePercent, config.resizableWindow ? "on" : "off",
+                         config.autoRefreshRate ? "on" : "off", config.dpiScalePercent,
+                         config.resizableWindow ? "on" : "off",
                          config.windowRebuild ? "on" : "off",
                          config.edgePanFocus ? "on" : "off");
         if (config.highDpi) {
             ApplyProcessDpiAwareness();
             InstallHighDpiScaleHook(trampoline, addressLibrary, config.dpiScalePercent,
-                                    config.autoScale);
+                                    config.autoScale, config.autoRefreshRate);
         } else {
             ResetHighDpiState();
             if (config.autoScale) {
@@ -3782,6 +4427,15 @@ CK2SE_PLUGIN_EXPORT bool Ck2sePlugin_Load(const Ck2seInterface* ck2se) {
                 enginefixes::Log(kLogLevel_Info,
                                  "dpi: high_dpi is off - no DPI awareness call and no gui_scale "
                                  "hook (auto_scale=off)");
+            }
+            if (config.autoRefreshRate) {
+                enginefixes::Log(kLogLevel_Info,
+                                 "refresh: high_dpi is off - no Graphics constructor hook, "
+                                 "auto_refresh_rate=on is inactive without high_dpi");
+            } else {
+                enginefixes::Log(kLogLevel_Info,
+                                 "refresh: auto_refresh_rate is off - the game refreshRate is "
+                                 "left untouched");
             }
         }
         if (config.resizableWindow) {

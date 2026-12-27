@@ -2,8 +2,9 @@
 
 `enginefixes.dll` is the native CK2SE plugin for engine display fixes. It loads
 beside `CK2NET.dll` and `CK2UI.dll`, resolves its interfaces and reads a per-user
-JSON config. This page documents the high-DPI display mode, the resizable
-windowed window feature and the edge-pan focus gate.
+JSON config. This page documents the high-DPI display mode (automatic UI scale
+and automatic refresh rate), the resizable windowed window feature and the
+edge-pan focus gate.
 
 ## Load and interfaces
 
@@ -20,8 +21,8 @@ silent interface logs one warning and falls back to `%LOCALAPPDATA%\CK2SE`.
 
 Load reads the config, logs one line naming the path and each effective feature
 state (`load: enginefixes config '<path>' (high_dpi=on, auto_scale=on,
-dpi_scale_percent=100, resizable_window=on, window_rebuild=on,
-edge_pan_focus=on)`), then applies each enabled feature. A missing CK2AL id,
+auto_refresh_rate=on, dpi_scale_percent=100, resizable_window=on,
+window_rebuild=on, edge_pan_focus=on)`), then applies each enabled feature. A missing CK2AL id,
 refused hook or missing trampoline inside a feature logs one refusal line and
 leaves that feature inert; it never fails `Load`, which ends with
 `load: enginefixes ready`. With every feature off `Load` installs nothing
@@ -38,6 +39,7 @@ writes it).
 | `version` | number | `1` | Config format version marker; the parser accepts it and does not reject other values. |
 | `high_dpi` | boolean | `true` | Enable the high-DPI display mode: process per-monitor DPI awareness and the `Graphics` constructor hook (automatic UI scale when `auto_scale` is on, plus game-window capture for resize/monitor sampling). |
 | `auto_scale` | boolean | `true` | Automatically set the effective UI scale from the OS display scaling of the monitor the game window is on, on boot, on every committed resize and on a monitor move (requires `high_dpi=true`; `false` leaves the user `gui_scale` untouched). |
+| `auto_refresh_rate` | boolean | `true` | Automatically set the game `refreshRate` (`GraphicsSettings+0x54`) to the current refresh rate of the monitor the game window is on, on boot, on every committed resize/monitor move and when the display mode changes (requires `high_dpi=true`; `false` leaves the game refresh rate untouched). |
 | `dpi_scale_percent` | integer | `100` | Multiplier in percent on top of the display DPI factor for the automatic UI scale (`25..400`). |
 | `resizable_window` | boolean | `true` | Enable true render resize for the plain windowed window (windowed, not fullscreen or borderless). |
 | `window_rebuild` | boolean | `true` | Rebuild the main-menu frontend and the in-game HUD in place at the new logical size after a committed resize/DPI/monitor change, and suppress the main-menu Steam promo browser (`rtt_view`) so the menu stays static and the rebuild is safe; when off the resize keeps the current UI and the vanilla promo browser stays. |
@@ -237,6 +239,111 @@ With `high_dpi=true` (default):
   multiplies logical coordinates by `Graphics+0x1e8` and the mouse reader
   returns client pixels, so the scale stays in pixel space and mouse or
   placement offsets are unchanged. The launcher window keeps the default scale.
+  With `high_dpi=false` `auto_refresh_rate` is inactive as well (the Graphics
+  constructor hook is the only place both automatic settings apply).
+
+## Automatic refresh rate
+
+CK2 3.3.3 reads `refreshRate` from `settings.txt` into
+`GraphicsSettings+0x54`. Where the engine consumes it:
+
+- **Fullscreen device creation.** `Graphics::Init` (CK2AL id 22293) puts
+  `settings+0x54` into the create arguments (`+0x10`) only when the fullscreen
+  byte is set; the device builder (CK2AL id 25024) copies it to
+  `D3DPRESENT_PARAMETERS.FullScreen_RefreshRateInHz` (`renderer+0x68`). A zero
+  rate makes the builder enumerate the adapter modes for the configured
+  resolution and pick the highest refresh. After device creation the effective
+  rate is written back to `settings+0x54`.
+- **Windowed and borderless.** The create arguments leave the refresh at 0 and
+  the present parameters carry `Refresh=0`; D3D9 ignores `Refresh` for a
+  windowed swap chain. Vsync (`settings+0x41`) only selects
+  `D3DPRESENT_INTERVAL_ONE` (sync to the monitor the window is on through the
+  desktop compositor) or `IMMEDIATE`. The engine's device reset reuses the same
+  present parameters and no frame limiter reads the refresh rate. `Graphics::Init`
+  also writes the effective windowed refresh (0) into `settings+0x54`.
+- **Options and settings.txt.** After device creation the engine builds the
+  adapter mode/refresh table (CK2AL id 23737, logged as `Usable res: W H R`) and
+  the Options video page selects the refresh list entry by comparing
+  `settings+0x54`; Apply writes the selected entry back to `settings+0x54` and
+  saves `settings.txt` (serialiser CK2AL id 23735, property `refreshRate` token
+  `0x60`).
+
+With `auto_refresh_rate=true` (default, requires `high_dpi=true`):
+
+- **Reading the monitor rate.** The current display refresh rate of the monitor
+  the game window is on is read from `QueryDisplayConfig`
+  (`QDC_ONLY_ACTIVE_PATHS`): the active path whose source GDI device name
+  matches the window monitor's `MONITORINFOEXA.szDevice`; the path target
+  `refreshRate` rational is preferred, then the target mode's `vSyncFreq`
+  rational, then `EnumDisplaySettingsExW` `ENUM_CURRENT_SETTINGS`
+  `dmDisplayFrequency` (an empty device name reads the primary display). A
+  rational is rounded to the nearest whole Hz (`164991/1000` -> 165,
+  `59973/1000` -> 60) and must be `1..1000` Hz. Every call is SEH-guarded and
+  the entry points are resolved dynamically from `user32.dll`; an unavailable
+  API, missing display path or out-of-range value is a refusal that leaves the
+  setting untouched and logs one warning naming the reason.
+- **Boot.** In the `Graphics` constructor detour, before the trampoline runs,
+  the rate is written to `settings+0x54` so fullscreen device creation requests
+  the monitor's rate. For fullscreen the configured resolution must be listed
+  by the monitor at that rate (`EnumDisplaySettingsExW` mode enumeration);
+  otherwise the apply is refused and the user value is kept rather than risking
+  the engine's desktop-resolution fallback. After the constructor returns,
+  `Graphics::Init` has rewritten `settings+0x54`; in windowed and borderless
+  the plugin re-applies the monitor rate (the engine's own value was 0), while
+  in fullscreen a non-zero rate the engine resolved is kept and a mismatch is
+  logged. The launcher's stack-local settings are skipped.
+- **Monitor moves and display-mode changes.** With `resizable_window=true` the
+  existing pump sampler's monitor-change trigger re-reads the window monitor's
+  rate at every committed resize/monitor move, before the fullscreen/borderless
+  skip, and the pump also re-reads it at most once per second so a display-mode
+  change on the same monitor is picked up. The setting is written only when the
+  rate or the monitor changed; moving to a monitor with a different refresh
+  rate updates it, and moving back restores the first monitor's rate. An
+  unchanged rate is a silent no-op.
+- **User value.** Unlike `gui_scale`, the loaded `settings.txt` value is not
+  restored after the constructor: the engine itself overwrites
+  `settings+0x54` during `Graphics::Init` (0 in windowed mode, the resolved
+  rate in fullscreen), so there is no persistent user value to keep. With
+  `auto_refresh_rate=true` the setting holds the monitor's rate for the
+  session, which is what the Options refresh list shows and what a later
+  `settings.txt` save writes; a manual refresh selection in Options is
+  re-applied to the monitor's rate on the next sample. With
+  `auto_refresh_rate=false` the plugin never touches `settings+0x54` and the
+  game's own handling stays vanilla.
+- **Modes and limits.** In windowed and borderless the setting drives the
+  Options refresh selection and saved value only; the present refresh is
+  already the monitor's rate through vsync/DWM and D3D9 ignores `Refresh`, so
+  there is no live present-rate change to make. The observable device-creation
+  effect is fullscreen boot (`RefreshRate=<rate>` in the engine device log and
+  `D3DPRESENT_PARAMETERS.FullScreen_RefreshRateInHz`). `high_dpi=false` leaves
+  the feature inactive (no constructor hook). Monitor-move tracking needs
+  `resizable_window=true` (the pump sampler); the 1 s display-mode poll runs
+  there too. A running fullscreen device is not recreated when the monitor mode
+  changes; the setting and the next start use it.
+- **Test override.** `CK2SE_ENGINEFIXES_REFRESH_HZ` overrides the detected
+  rate for the game-free harness: a positive integer is the detected rate, a
+  negative one simulates an unavailable query, an out-of-range number is
+  refused by the range check, and unset or non-numeric runs the real query.
+- **Logging.** Load includes `auto_refresh_rate=on|off`. A successful arm logs
+  `refresh: armed - the game refreshRate follows the window monitor's current
+  refresh rate on boot and on monitor or display-mode changes
+  (auto_refresh_rate=on, QueryDisplayConfig=yes|no, EnumDisplaySettings=yes|no)`;
+  with the key off it logs `refresh: auto_refresh_rate is off - the game
+  refreshRate is left untouched`; with `high_dpi=false` it logs `refresh:
+  high_dpi is off - no Graphics constructor hook, auto_refresh_rate=on is
+  inactive without high_dpi` (or the off line). Each apply logs `refresh:
+  monitor <device> detected <Hz> Hz (<num>/<den>, <source>) - settings
+  refreshRate <old> -> <new> (<mode>, boot|monitor move|display mode change)`
+  (source `QueryDisplayConfig(path)`, `QueryDisplayConfig(mode)`,
+  `EnumDisplaySettings` or `override`; mode `windowed`, `borderless` or
+  `fullscreen`). Refusals log one warning: `refresh: could not read the refresh
+  rate of monitor <device> (<reason>) - settings refreshRate stays <value>`,
+  `refresh: monitor <device> has no <W>x<H>@<Hz> Hz display mode - settings
+  refreshRate stays <value> for fullscreen device creation`, `refresh: settings
+  refreshRate is not writable - staying at <value>`, or `refresh: Graphics init
+  resolved settings refreshRate <Hz> Hz instead of the monitor's <Hz> Hz -
+  keeping <Hz>`. A missing constructor hook logs the refusal naming both
+  `high-DPI gui_scale and auto_refresh_rate`.
 
 ## Resizable windowed window
 
@@ -637,9 +744,12 @@ ctest --preset release -R enginefixes   # just the two enginefixes suites
 ```
 
 `enginefixes_core_test` covers the config parser and tolerance rules
-(including `auto_scale`, `window_rebuild` and `edge_pan_focus`), the auto_scale
-decision helper (`high_dpi`/`auto_scale` combinations) and monitor display
-factor, the monitor-change helper and the resize coordinator's monitor target
+(including `auto_scale`, `auto_refresh_rate`, `window_rebuild` and
+`edge_pan_focus`), the auto_scale decision helper (`high_dpi`/`auto_scale`
+combinations) and monitor display factor, the refresh-rate helpers (rate range,
+rational rounding, candidate priority, fullscreen mode-list decision, post-init
+keep/re-apply decision), the monitor-change helper and the resize coordinator's
+monitor target
 (settle, apply, no-op, failure, apply-time revalidation), the promo window name
 matcher (`rtt_view` exact 8-byte match), the bitmap-font layout cache helpers
 (logical size packing and the pinned node/object vtable checks), the
@@ -654,7 +764,11 @@ non-16:9/scale layouts, view reflow, transform block and viewport fields;
 config log lines, the real process DPI awareness transition, hook
 install/refusal/off/rollback paths, `auto_scale` off at boot (hook kept, user
 scale untouched) and active (boot scale from the window monitor DPI plus
-re-derivation on every settled resize), `window_rebuild` off, the promo browser
+re-derivation on every settled resize), `auto_refresh_rate` on (windowed boot
+apply/restore, fullscreen mode-list check and resolved-rate keep, runtime rate
+change on a settled resize), off (vanilla setting untouched), refusals
+(unavailable, out-of-range and unsupported-fullscreen readings) and the
+`high_dpi=false` inactive log, `window_rebuild` off, the promo browser
 suppression hooks and their refusals (the rtt_view definition refused without
 the trampoline, other windows forwarded, the extend handler skipped while
 rtt_view is null and forwarded when present), the edge-pan gate

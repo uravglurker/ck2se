@@ -26,6 +26,7 @@ void Log(std::uint32_t level, const char* format, ...);
 struct Config {
     bool highDpi = true;
     bool autoScale = true;
+    bool autoRefreshRate = true;
     int dpiScalePercent = kDpiScalePercentDefault;
     bool resizableWindow = true;
     bool windowRebuild = true;
