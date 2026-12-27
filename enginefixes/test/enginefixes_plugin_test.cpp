@@ -2450,6 +2450,67 @@ int main(int argc, char** argv) {
                       CountLevelLogs(kLogLevel_Error) == 0,
                   "build failure: the rebuild is disabled for the session without retrying");
         }
+
+        {
+            // window_rebuild=false: the resize applies on a just-opened frontend
+            // without the menu settle wait and without rebuilding.
+            WriteFileText(activeConfig,
+                          "{\"version\": 1, \"high_dpi\": false, \"resizable_window\": true, "
+                          "\"window_rebuild\": false, \"edge_pan_focus\": false}\n");
+            _putenv_s("CK2SE_ENGINEFIXES_MENU_SETTLE_MS", "");
+            ResetFeatureFakes();
+            ClearLogs();
+            Ck2seInterface apiIn = MakeInterface();
+            Check(load(&apiIn), "rebuild off resize: Load succeeds with window_rebuild=false");
+            FakeResizeHarness h;
+            SetupFakeResizeHarness(&h, 2560, 1080);
+            ResizeTo(h, 2560, 1080);
+            ClearLogs();
+            ResizeTo(h, 3440, 1080);
+            Check(GetInt(h.graphics, 0x1d8) == 3440 && GetInt(h.graphics, 0x1dc) == 1080 &&
+                      GetInt(h.graphics, 0x1e0) == 3440 && g_teardownCalls == 0 &&
+                      g_buildCalls == 0 && g_hideCalls == 0 && g_killCalls == 0 &&
+                      g_tooltipFreeCalls == 0,
+                  "rebuild off resize: the resize applies at the new size without rebuilding "
+                  "the UI");
+            Check(HasLog("window: resized to 3440x1080") &&
+                      HasLog("window: ui rebuild off render 3440x1080 logical 3440x1080") &&
+                      !HasLog("waits for the main menu") &&
+                      CountLevelLogs(kLogLevel_Warn) == 0 && CountLevelLogs(kLogLevel_Error) == 0,
+                  "rebuild off resize: the off status is logged and no menu settle wait applies");
+            _putenv_s("CK2SE_ENGINEFIXES_MENU_SETTLE_MS", "0");
+            WriteFileText(activeConfig,
+                          "{\"version\": 1, \"high_dpi\": false, \"resizable_window\": true, "
+                          "\"window_rebuild\": true, \"edge_pan_focus\": false}\n");
+        }
+
+        {
+            // Rebuild ids unresolved (window_rebuild=true): the resize applies
+            // without the menu settle wait and reports the disabled rebuild.
+            _putenv_s("CK2SE_ENGINEFIXES_MENU_SETTLE_MS", "");
+            ResetFeatureFakes();
+            g_deniedDataId = kIdFrontendTeardown;
+            ClearLogs();
+            Ck2seInterface apiIn = MakeInterface();
+            Check(load(&apiIn),
+                  "rebuild unavailable resize: Load still succeeds with a missing rebuild id");
+            FakeResizeHarness h;
+            SetupFakeResizeHarness(&h, 2560, 1080);
+            ResizeTo(h, 2560, 1080);
+            ClearLogs();
+            ResizeTo(h, 3440, 1080);
+            Check(GetInt(h.graphics, 0x1d8) == 3440 && GetInt(h.graphics, 0x1dc) == 1080 &&
+                      g_teardownCalls == 0 && g_buildCalls == 0,
+                  "rebuild unavailable resize: the resize applies without rebuilding");
+            Check(HasLog("window: resized to 3440x1080") &&
+                      HasLog("window: ui rebuild disabled render 3440x1080 logical 3440x1080") &&
+                      !HasLog("waits for the main menu") &&
+                      CountLevelLogs(kLogLevel_Error) == 0,
+                  "rebuild unavailable resize: the disabled status is logged and no menu "
+                  "settle wait applies");
+            g_deniedDataId = 0;
+            _putenv_s("CK2SE_ENGINEFIXES_MENU_SETTLE_MS", "0");
+        }
     }
 
     if (g_fakeIdlerVtableMapping != nullptr && g_fakeSdlSetSize != nullptr) {

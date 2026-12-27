@@ -2681,8 +2681,8 @@ void MaybeApplyPendingResize(void* graphics) {
     }
     g_loggedDeviceBusy = false;
 
-    if (g_windowRebuild && !g_rebuildDisabled && ActiveViewIsFrontend() &&
-        !FrontendMenuSettled()) {
+    if (g_windowRebuild && g_rebuildIdsResolved && !g_rebuildDisabled &&
+        ActiveViewIsFrontend() && !FrontendMenuSettled()) {
         if (!g_loggedMenuNotReady) {
             g_loggedMenuNotReady = true;
             enginefixes::Log(kLogLevel_Info,

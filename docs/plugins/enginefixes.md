@@ -39,7 +39,7 @@ writes it).
 | `high_dpi` | boolean | `true` | Enable the high-DPI display mode (process DPI awareness and automatic UI scale). |
 | `dpi_scale_percent` | integer | `100` | Multiplier in percent on top of the display DPI factor for the automatic UI scale (`25..400`). |
 | `resizable_window` | boolean | `true` | Enable true render resize for the plain windowed window (windowed, not fullscreen or borderless). |
-| `window_rebuild` | boolean | `true` | Rebuild the main-menu frontend in place at the new logical size after a committed resize/DPI change, and suppress the main-menu Steam promo browser (`rtt_view`) so the menu stays static and the rebuild is safe; when off the resize keeps the current UI and the vanilla promo browser stays. |
+| `window_rebuild` | boolean | `true` | Rebuild the main-menu frontend and the in-game HUD in place at the new logical size after a committed resize/DPI change, and suppress the main-menu Steam promo browser (`rtt_view`) so the menu stays static and the rebuild is safe; when off the resize keeps the current UI and the vanilla promo browser stays. |
 | `edge_pan_focus` | boolean | `true` | Only allow map cursor edge pan while the game window is focused (the foreground window belongs to the game process). |
 
 The stretch-mode `window_mouse_remap` key is removed; a file that still has it
@@ -219,12 +219,13 @@ the new size, so the picture stays at native pixels.
   the applied or last-failed size/DPI is not retried. The apply-time check
   re-reads the live window, client size and DPI so a launcher-window sample is
   never applied to the game Graphics.
-  When the active view is the main-menu frontend, a settled resize also waits
-  until that frontend view has been active for 5 s (and at least 30 pump
-  frames), so a resize during the menu's first opening frames is held without
-  committing layout; one `window: resize to WxH waits for the main menu to
-  finish opening` line is logged while it waits (`CK2SE_ENGINEFIXES_MENU_SETTLE_MS`
-  overrides the wait for game-free tests, `0` disables it).
+  When the active view is the main-menu frontend and the frontend rebuild is
+  enabled and available, a settled resize also waits until that frontend view
+  has been active for 5 s (and at least 30 pump frames), so a resize during the
+  menu's first opening frames is held without committing layout; one `window:
+  resize to WxH waits for the main menu to finish opening` line is logged while
+  it waits (`CK2SE_ENGINEFIXES_MENU_SETTLE_MS` overrides the wait for game-free
+  tests, `0` disables it).
 - **DPI scale recompute.** When `high_dpi=true` and the settled DPI changed, the
   plugin recomputes the effective `gui_scale` from the user value, the sampled
   DPI, `dpi_scale_percent`, `gui_scale_min/max` and the 1024x720 logical floor
@@ -306,9 +307,8 @@ the new size, so the picture stays at native pixels.
   context logical size at `frontend+0x5c0+0xd8`, and every fullscreen window
   definition `def+0xd8` in the old window tree, using the `fullscreen` byte
   `def+0x370`); hides + kills the open `rightClickMenu` (`frontend[0x7d]`) and
-  zeroes the pointer; calls the frontend leave slot `+0x28` (CK2AL id 13094;
-  the teardown's controller destructors destroy the Options and multiplayer
-  windows themselves); zeroes the 8 controller-vector qwords at
+  zeroes the pointer; calls the frontend leave slot `+0x28` (CK2AL id 13094);
+  zeroes the 8 controller-vector qwords at
   `frontend+0x1408`; calls the enter/build slot `+0x20` (CK2AL id 13092); frees
   the tooltip overlay singleton (CK2AL id 22858); zeroes the frontend tick time
   fields `+0x1428/+0x1430` (the build replaces the timer singleton and a stale
@@ -319,10 +319,10 @@ the new size, so the picture stays at native pixels.
   there is no retry loop. Pending launch/view swap defers (`window: ui rebuild
   deferred ...`) without disabling. `app+0x990` (`frontend[0x6d]` is the
   Application object) is unrelated Application data, not the Options window;
-  the Options window belongs to the menu_settings controller and is destroyed
-  by its destructor during teardown. With
-  `window_rebuild=false` the plugin logs `window: frontend rebuild is off -
-  resize keeps the current UI` and emits status `off`.
+  the previous build's `menu_settings`/Options window is not freed by the
+  rebuild and stays registered in the store (one per rebuild, see Limits).
+  With `window_rebuild=false` the plugin logs `window: frontend rebuild is off
+  - resize keeps the current UI` and emits status `off`.
 - **In-game HUD rebuild (`window_rebuild`).** When the last pump sample's active
   view is the in-game idler (pinned vtable `base+0x105AA20`), the committed
   resize rebuilds the HUD while the world/session stays alive. The idler enter
@@ -465,7 +465,10 @@ the new size, so the picture stays at native pixels.
   vanilla. If suppression cannot be installed the vanilla promo browser stays
   and a frontend rebuild while it is open is deferred: the Graphics size/scale
   still applies and the menu layout stays at its old logical size until the
-  next reload. Dialog text labels opened after a frontend or in-game rebuild at
+  next reload. Each frontend rebuild leaves the previous build's
+  `menu_settings`/Options window registered in the store (one per rebuild); the
+  old window is not freed by the rebuild. Dialog text labels opened after a
+  frontend or in-game rebuild at
   a logical size different from the startup size can be shifted inside their
   otherwise correct frames (observed with the Options window and with the
   in-game Laws panel/event windows). On a frontend rebuilt at a logical height
@@ -563,7 +566,8 @@ install/off/refusal/fallback paths and its detour clearing/restoring the
 engine flag between focused and unfocused states, a fake
 SDL2/Graphics/device harness for frontend rebuild success, vtable and
 precondition refusal, deferral, Steam-browser deferral, the menu settle wait,
-teardown/build fault containment and log lines, and an in-game idler harness
+the `window_rebuild` off and rebuild-unavailable resize paths, teardown/build
+fault containment and log lines, and an in-game idler harness
 for the HUD rebuild: pinned idler/definition vtable checks, hide+kill of the
 old outliner/config/owned windows at their byte offsets, menu banner/far
 object preservation, root/controller clearing, fullscreen definition map
