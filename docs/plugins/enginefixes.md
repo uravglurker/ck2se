@@ -566,8 +566,9 @@ install/off/refusal/fallback paths and its detour clearing/restoring the
 engine flag between focused and unfocused states, a fake
 SDL2/Graphics/device harness for frontend rebuild success, vtable and
 precondition refusal, deferral, Steam-browser deferral, the menu settle wait,
-the `window_rebuild` off and rebuild-unavailable resize paths, teardown/build
-fault containment and log lines, and an in-game idler harness
+the `window_rebuild` off and rebuild-unavailable resize paths, the
+fullscreen/borderless skip, teardown/build fault containment and log lines, and
+an in-game idler harness
 for the HUD rebuild: pinned idler/definition vtable checks, hide+kill of the
 old outliner/config/owned windows at their byte offsets, menu banner/far
 object preservation, root/controller clearing, fullscreen definition map

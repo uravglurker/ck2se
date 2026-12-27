@@ -2511,6 +2511,40 @@ int main(int argc, char** argv) {
             g_deniedDataId = 0;
             _putenv_s("CK2SE_ENGINEFIXES_MENU_SETTLE_MS", "0");
         }
+
+        {
+            // Fullscreen and borderless settings bytes make the resize path skip
+            // the windowed render resize and rebuild entirely.
+            WriteFileText(activeConfig,
+                          "{\"version\": 1, \"high_dpi\": false, \"resizable_window\": true, "
+                          "\"window_rebuild\": true, \"edge_pan_focus\": false}\n");
+            ResetFeatureFakes();
+            ClearLogs();
+            SetFakeFrontendVtable(reinterpret_cast<void*>(&FakeFrontendBuildOp),
+                                  reinterpret_cast<void*>(&FakeFrontendTeardownOp));
+            Ck2seInterface apiIn = MakeInterface();
+            Check(load(&apiIn), "fullscreen/borderless: Load succeeds");
+            FakeResizeHarness h;
+            SetupFakeResizeHarness(&h, 2560, 1080);
+            ResizeTo(h, 2560, 1080);
+            PutByte(h.settings, 0x58, 1);
+            ClearLogs();
+            ResizeTo(h, 3440, 1080);
+            Check(GetInt(h.graphics, 0x1d8) == 2560 && g_teardownCalls == 0 &&
+                      g_buildCalls == 0 && !HasLog("window: resized to 3440x1080") &&
+                      CountLevelLogs(kLogLevel_Warn) == 0 && CountLevelLogs(kLogLevel_Error) == 0,
+                  "fullscreen/borderless: a fullscreen setting leaves the resize and rebuild "
+                  "untouched");
+            PutByte(h.settings, 0x58, 0);
+            PutByte(h.settings, 0x59, 1);
+            ClearLogs();
+            ResizeTo(h, 3000, 1000);
+            Check(GetInt(h.graphics, 0x1d8) == 2560 && g_teardownCalls == 0 &&
+                      g_buildCalls == 0 && !HasLog("window: resized to 3000x1000") &&
+                      CountLevelLogs(kLogLevel_Warn) == 0 && CountLevelLogs(kLogLevel_Error) == 0,
+                  "fullscreen/borderless: a borderless setting leaves the resize and rebuild "
+                  "untouched");
+        }
     }
 
     if (g_fakeIdlerVtableMapping != nullptr && g_fakeSdlSetSize != nullptr) {
