@@ -114,7 +114,7 @@ It writes only under `build\`, `dist\`, project `bin\`/`obj\` and `%TEMP%\hearth
 
 ## Routes
 
-Base URL `http://127.0.0.1:1066`. Errors are JSON `{"status":code,"error":"..."}`: 400 validation, 404 unknown route/event/character/save/title/rule/DLC, 409 wrong phase or refused state, 503 engine unavailable / game-thread timeout (default 5 s) / renderer not ready, 500 unexpected handler. The core registers 29 `/game/*` action/data templates in `ck2net\Host\Managed\CoreRoutes.cs`, plus the `/game/assets` and `/ui` static routes. The full contract, per-route request and response shapes and thread rules are in [ck2net-http.md](ck2net-http.md); this is the map by job:
+Base URL `http://127.0.0.1:1066`. Errors are JSON `{"status":code,"error":"..."}`: 400 validation, 404 unknown route/event/character/save/title/rule/DLC, 409 wrong phase or refused state, 503 engine unavailable / game-thread timeout (default 5 s) / renderer not ready, 500 unexpected handler. The core registers 31 `/game/*` action/data templates in `ck2net\Host\Managed\CoreRoutes.cs`, plus the `/game/assets` and `/ui` static routes. The full contract, per-route request and response shapes and thread rules are in [ck2net-http.md](ck2net-http.md); this is the map by job:
 
 | Job | Routes |
 | --- | --- |
@@ -124,6 +124,7 @@ Base URL `http://127.0.0.1:1066`. Errors are JSON `{"status":code,"error":"..."}
 | Characters | `GET /game/character/{id}`, `/game/character/{id}/opinion/{otherId}`, `/game/character/{id}/minor-titles`; `POST /game/character/{id}/play`, `/game/character/{id}/minor-title` |
 | Titles and rulers | `GET /game/title/{id}`, `/game/minor-titles`, `/game/rulers`; `POST /game/title/{id}/building` |
 | Console | `POST /game/console` |
+| Input | `POST /game/input/key`, `/game/input/text` (synthetic SDL key/text injection over CK2KEYBIND; works unfocused and in any phase) |
 | Content, rules, DLC | `GET /game/content`, `/game/content/{kind}`, `/game/gamerules`, `/game/gamerules/{name}`, `/game/dlc`, `/game/dlc/{name}` |
 | Mod routes | a mod registers its own prefix in `Configure` through `net.HttpApi` (`MapGet`, `MapPost`, the async variants, `Group(prefix)`); core `/game/*` routes stay generic |
 
@@ -136,11 +137,13 @@ curl.exe -s "http://127.0.0.1:1066/game/decisions?character=42&tooltips=1"
 curl.exe -s -X POST http://127.0.0.1:1066/game/decisions/hearthlight_tend_the_hearth -H "Content-Type: application/json" -d "{}"
 curl.exe -s -X POST http://127.0.0.1:1066/game/event/hearthlight/2
 curl.exe -s -X POST http://127.0.0.1:1066/game/console -H "Content-Type: application/json" -d "{\"command\":\"help\"}"
+curl.exe -s -X POST http://127.0.0.1:1066/game/input/key -H "Content-Type: application/json" -d "{\"key\":\"SPACE\",\"modifiers\":[\"shift\"]}"
+curl.exe -s -X POST http://127.0.0.1:1066/game/input/text -H "Content-Type: application/json" -d "{\"text\":\"hello\"}"
 curl.exe -s "http://127.0.0.1:1066/game/character/42?fields=flags,modifiers,gold"
 curl.exe -s http://127.0.0.1:1066/game/content
 ```
 
-`GET /game/content` works in any phase; event, decision, character, title, console and time routes need `inGame`. `/game/events/active?tooltips=1` adds each scripted option's tooltip; `/game/decisions?tooltips=1` adds the four rendered hover strings per character-scoped decision. The Hearthlight sample registers no extra routes; the host fixture mod `ck2net\Host\test-mods\Http` shows a mod registering routes (it runs under `ck2se host --run`).
+`GET /game/content` and the `/game/input/*` routes work in any phase (input only needs CK2KEYBIND and drives the game without window focus); event, decision, character, title, console and time routes need `inGame`. `/game/events/active?tooltips=1` adds each scripted option's tooltip; `/game/decisions?tooltips=1` adds the four rendered hover strings per character-scoped decision. The Hearthlight sample registers no extra routes; the host fixture mod `ck2net\Host\test-mods\Http` shows a mod registering routes (it runs under `ck2se host --run`).
 
 ## Verification recipes
 
