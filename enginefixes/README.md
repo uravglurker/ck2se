@@ -91,7 +91,9 @@ focus gate hooks. The module is game-free to build and test.
   active and refreshes the UI even when size and DPI are unchanged (frontend
   rebuild at the main menu, HUD rebuild in-game). Fonts switch to
   `fontname_gui_scaled` at the threshold rather than resampling, and the in-game
-  slider shows the user value; details and log lines are in
+  slider shows the user value; a monitor move across mixed DPI can settle twice
+  (the move, then the client-size change from the different border metrics).
+  Details and log lines are in
   [docs/plugins/enginefixes.md](../docs/plugins/enginefixes.md).
 - With `resizable_window=true` the plugin hooks the event pump (CK2AL id 24172)
   to sample and coalesce the SDL client size, DPI and monitor identity

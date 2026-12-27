@@ -219,6 +219,10 @@ With `high_dpi=true` (default):
   `auto_scale=false` the monitor move still refreshes the UI at the user's
   scale (the scale is never recomputed); with `high_dpi=false` no game HWND is
   captured, so monitor identity is unknown and only client-size resizes apply.
+  When the window crosses a mixed-DPI boundary the window manager usually
+  changes the client size too (non-client border metrics differ per monitor);
+  the monitor move settles first at the pre-move client size and the following
+  client-size change settles again, so one move can cause two rebuilds.
 - **Limits.** A DPI compatibility override on `CK2game.exe`
   ("Disable display scaling on high DPI settings", `~ DPIUNAWARE` in
   `AppCompatFlags\Layers`) blocks process awareness; clear it or high-DPI
