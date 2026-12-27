@@ -383,10 +383,11 @@ the new size, so the picture stays at native pixels.
   Pointer fields and writes in this path are validated with `VirtualQuery`
   before access (`Safe*` helpers, `WriteBytes` and the vtable calls), so an
   invalid pointer is a clean refusal (invalid pointers,
-  unreadable gate state, mismatched vtable or definition class and a missing
-  definition map log one refusal line and disable the rebuild for the session
-  without retry; the resize itself still applies). A fault raised inside an
-  engine call is contained by the core hook guard's first-chance VEH, which
+  unreadable gate state or font layout cache, mismatched vtable or definition
+  class and a missing definition map log one refusal line and disable the
+  rebuild for the session without retry; the resize itself still applies). A
+  fault raised inside an engine call is contained by the core hook guard's
+  first-chance VEH, which
   logs `detour at <target> faulted ...; call skipped, chain continued` and
   abandons the whole detour (the plugin's own `__try/__except` does not run
   inside detoured calls in a live process). The plugin sets an in-progress
@@ -479,7 +480,12 @@ the new size, so the picture stays at native pixels.
   the bitmap-font layout caches too, so dialog labels, the top-bar
   number/date text and the bottom-left version label lay out against the new
   logical size at any logical height above the 1024x720 floor. A reload or
-  restart at the new size remains exact.
+  restart at the new size remains exact. One per-element cache is not
+  refreshed: base text display objects snapshot the logical size at
+  `object+0x148` when they are constructed (`FUN_140D204F0`), so a text element
+  created before a rebuild and surviving it (for example a constructor-owned
+  idler window or alert icon) can keep the old logical layout; dialogs and the
+  rebuilt HUD/menu elements are created after the rebuild and are exact.
 - **Modes.** Fullscreen and borderless are never modified: their settings bytes
   or present `Windowed` flag make the plugin skip the target, and the window
   flags stay vanilla. With `resizable_window=false` the plugin logs `window:

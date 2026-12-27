@@ -137,7 +137,11 @@ focus gate hooks. The module is game-free to build and test.
   controller objects/windows (measured about 7 MB working set per resize cycle
   over 10 cycles; old top-level HUD windows listed above are killed); the
   font cache refresh keeps dialog labels, the top-bar text and the version
-  label laid out at the new logical size, and a reload stays exact. Live
+  label laid out at the new logical size, and a reload stays exact. Base text
+  display objects also snapshot the logical size at creation (`object+0x148`,
+  `FUN_140D204F0`) and are not refreshed, so only text elements created before
+  a rebuild and surviving it (for example constructor-owned idler windows or
+  alert icons) can keep the old layout. Live
   checks ran at 192 DPI (scale 1.5) only; the
   scale 1.0 path, a unit-panel-open resize and the succession-dialog gate are
   harness-covered only. Registered render
