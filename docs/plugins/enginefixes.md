@@ -167,9 +167,12 @@ With `high_dpi=true` (default):
   leave the launcher vanilla and call the trampoline unchanged. `auto_scale=false`
   and `high_dpi=false` also leave the launcher vanilla. Limits: the launcher
   window is sized and centered once at construction (no resize handling after
-  that) and is still not user-resizable; the launcher's font substitution
-  follows the same `gui_scale_font_replacement` threshold as the game; a
-  non-binary scale such as 1.21 can round the logical size by one pixel.
+  that) and is still not user-resizable; the fit cap and centering apply to the
+  client area, so when the fit cap binds (a work area below `1000x600 * scale`)
+  the native title bar and borders can extend past the work area; the
+  launcher's font substitution follows the same `gui_scale_font_replacement`
+  threshold as the game; a non-binary scale such as 1.21 can round the logical
+  size by one pixel.
 - **DPI detection.** `GetDpiForWindow` on the window handle passed to the
   constructor, else `GetDpiForMonitor(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), MDT_EFFECTIVE_DPI)`,
   else the primary monitor via `MonitorFromPoint({0,0}, MONITOR_DEFAULTTOPRIMARY)`,
@@ -907,15 +910,16 @@ matcher (`rtt_view` exact 8-byte match), the bitmap-font layout cache helpers
 windowElement/window-definition vtable matchers, the dying-flag threshold and
 the menu_settings controller-entry adjustment, the edge-pan focus gate and
 foreground-process predicates, DPI scale math (including DPI-change recompute
-and the logical floor), launcher scale and work-area fit math, awareness fallback policy, verified-awareness outcome
-classification, compat-layer flag/path matching and the awareness log lines,
+and the logical floor), launcher scale and work-area fit math, awareness
+fallback policy, verified-awareness outcome classification, compat-layer
+flag/path matching and the awareness log lines,
 bounded config read, resize clamp, resize coordinator with DPI targets,
 non-16:9/scale layouts, view reflow, transform block and viewport fields;
 `enginefixes_plugin_test` covers the shipped DLL's exports, load refusals,
 config log lines, the real process DPI awareness transition, launcher window
 scaling (window resized and centered in the work area, scaled render size and
-scale seen by the trampoline, stack settings restored, launcher log line) and
-its `auto_scale=false` vanilla path, hook
+scale seen by the trampoline, stack settings restored, launcher log line, the
+forced 1.0 work-area fallback) and its `auto_scale=false` vanilla path, hook
 install/refusal/off/rollback paths, `auto_scale` off at boot (hook kept, user
 scale untouched) and active (boot scale from the window monitor DPI plus
 re-derivation on every settled resize), `auto_refresh_rate` on (windowed boot

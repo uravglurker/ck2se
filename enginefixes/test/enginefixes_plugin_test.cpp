@@ -2255,6 +2255,32 @@ int main(int argc, char** argv) {
                       "dpi: a 1.0 launcher scale leaves the window and settings vanilla");
             }
 
+            // A launcher size that cannot fit the work area at any scale above
+            // 1.0 takes the 1.0 fallback: no resize, vanilla values, one line.
+            alignas(8) unsigned char hugeLauncherSettings[0x80] = {};
+            initSettings(hugeLauncherSettings, 8000, 5000, 1.0f);
+            if (g_fakeSdlResetCounters != nullptr) g_fakeSdlResetCounters();
+            if (g_fakeSdlSetSize != nullptr) g_fakeSdlSetSize(8000, 5000);
+            ClearLogs();
+            g_gfxTrampolineCalls = 0;
+            g_gfxTrampolineScale = 0.0f;
+            g_gfxTrampolineWidth = 0;
+            g_gfxTrampolineHeight = 0;
+            returned = detour(&dummySelf, reinterpret_cast<std::uintptr_t>(desktop),
+                              hugeLauncherSettings, nullptr);
+            int hugeResizeCalls = 0;
+            int hugePositionCalls = 0;
+            if (g_fakeSdlGetCounters != nullptr) {
+                g_fakeSdlGetCounters(&hugeResizeCalls, &hugePositionCalls);
+            }
+            Check(returned == &dummySelf && g_gfxTrampolineCalls == 1 &&
+                      g_gfxTrampolineSettings == hugeLauncherSettings &&
+                      g_gfxTrampolineScale == 1.0f && g_gfxTrampolineWidth == 8000 &&
+                      g_gfxTrampolineHeight == 5000 && hugeResizeCalls == 0 &&
+                      hugePositionCalls == 0 && HasLog("dpi: launcher scale is") &&
+                      !HasLog("dpi: launcher gui_scale"),
+                  "dpi: a launcher size that cannot fit the work area takes the 1.0 fallback");
+
             g_fakeSettingsSlotWords[0] = 0;
             ClearLogs();
             g_gfxTrampolineCalls = 0;

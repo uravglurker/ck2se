@@ -100,7 +100,9 @@ focus gate hooks. The module is game-free to build and test.
   (render/scale), so at 200% the window is 2000x1200 at scale 2.0. A scale of
   1.0, `auto_scale=false`, `high_dpi=false`, a missing `sdl_window` data id
   (202273), unavailable SDL entry points, unreadable settings or work area or
-  a failed resize leaves the launcher vanilla. With `resizable_window=true`
+  a failed resize leaves the launcher vanilla. The fit cap and centering use
+  the client area, so when the cap binds the native window decorations can
+  extend past the work area. With `resizable_window=true`
   the pump also samples the window's
   monitor (`MonitorFromWindow` + `GetMonitorInfoA` device name) and DPI; every
   settled resize and monitor move re-derives `gui_scale` when `auto_scale` is
@@ -274,8 +276,9 @@ rational rounding, candidate priority, fullscreen mode-list, runtime
 fullscreen gate/keep and post-init decisions), the promo window name matcher
 (`rtt_view` exact 8-byte),
 BOM/CRLF, edge-pan focus predicates and decision, DPI
-scale math and DPI-change recompute, launcher scale and work-area fit math, awareness fallback policy,
-verified-awareness classification, compat-layer matching, awareness log text,
+scale math and DPI-change recompute, launcher scale and work-area fit math,
+awareness fallback policy, verified-awareness classification, compat-layer
+matching, awareness log text,
 bounded store read, resize clamp, coordinator coalescing/failure/DPI/monitor
 state, the monitor-change predicate, non-16:9 resize layout, view reflow,
 transform block and viewport fields, the
@@ -284,9 +287,9 @@ vtable matchers, dying-flag threshold and controller-entry adjustment) and
 `enginefixes_plugin_test` (exports, `Ck2sePlugin_Version` is data, load
 refusals, config path and state log lines, real process DPI awareness
 transition and verified log, user-dir fallbacks, high-DPI, launcher window
-scaling (recenter in the work area, stack settings restored, logs) and its
-`auto_scale=false` vanilla path, `auto_scale` off at
-boot and active resize re-derivation, `auto_refresh_rate` on/off/refusals,
+scaling (recenter in the work area, stack settings restored, logs, forced
+1.0 work-area fallback) and its `auto_scale=false` vanilla path, `auto_scale`
+off at boot and active resize re-derivation, `auto_refresh_rate` on/off/refusals,
 the runtime rate change on a settled resize and the fullscreen +
 `resizable_window=true` pump-poll cases keeping a refused-mode engine value
 and an engine-resolved keep value, edge-pan and resize
