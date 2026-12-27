@@ -235,6 +235,16 @@ constexpr std::size_t kOutlinerConfigWindow = 0x28;
 constexpr std::size_t kIdlerMultiUnitPanel = 0x5400;  // <0xa80> multi_unitpanel window
 constexpr std::size_t kIdlerDraggedWindow = 0x59f8;   // <0xb3f> dragged_window
 constexpr std::size_t kIdlerDiplomacyIcons = 0x6738;  // <0xce7> diplomacy message icons window
+constexpr std::size_t kIdlerWarIcons = 0x53c8;        // <0xa79> war icon box controller
+// The war icon box controller (base+0x10D84A0) opens the waricon_box window
+// at +0x88; per-tick FUN_140bf4bf0 embeds one waricon window per war in it
+// and keeps per-war entries (stride 0x50, vector at +0x98/+0xa0) whose +0x10
+// holds the open war overview controller (base+0x10D84B0, window at +0x48).
+constexpr std::size_t kWarIconEntryBegin = 0x98;
+constexpr std::size_t kWarIconEntryEnd = 0xa0;
+constexpr std::size_t kWarIconEntryOverview = 0x10;
+constexpr std::size_t kWarIconEntrySize = 0x50;
+constexpr std::size_t kMaxWarIconEntries = 64;
 constexpr std::uintptr_t kIdlerSuccessionViewVtableRva = 0x108D470;
 constexpr std::size_t kSuccessionViewGuiWindow = 0x138;
 constexpr std::size_t kGuiWindowElementVisible = 0x28 + 0x5d;
@@ -3033,6 +3043,154 @@ RebuildOutcome RebuildInGame(void* view, const enginefixes::ResizeLayout& layout
             enginefixes::Log(kLogLevel_Error,
                              "window: in-game HUD rebuild failed at teardown - HUD window "
                              "could not be closed");
+            g_rebuildDisabled = true;
+            outcome.status = RebuildStatus::FailedTeardown;
+            return outcome;
+        }
+    }
+
+    // The war icon box controller opens the waricon_box window in its
+    // constructor and the per-tick refresh embeds one waricon window per war
+    // (the green warscore text) in that box, plus an open war overview window
+    // per entry when the player opened it. Leave does not destroy the
+    // controller or kill its windows and enter overwrites the controller
+    // pointer, so without this cleanup every rebuild leaves the old war score
+    // label behind at the old logical layout and an open war overview window
+    // at the old layout. Kill the open war overview windows first, then the
+    // box window (which owns the embedded waricon handles; the engine's own
+    // controller destructor frees the overviews and kills the same box
+    // window), and clear the idler field so the per-tick refresh stays off the
+    // stale controller.
+    void* warIcons = nullptr;
+    if (!SafeReadPointer(view, kIdlerWarIcons, &warIcons)) {
+        enginefixes::Log(kLogLevel_Error,
+                         "window: in-game HUD rebuild refused - war icon state is unreadable");
+        g_rebuildDisabled = true;
+        outcome.status = RebuildStatus::Refused;
+        return outcome;
+    }
+    if (warIcons != nullptr) {
+        void* warVtable = nullptr;
+        if (!SafeReadPointer(warIcons, 0, &warVtable)) {
+            enginefixes::Log(kLogLevel_Error,
+                             "window: in-game HUD rebuild refused - war icon state is unreadable");
+            g_rebuildDisabled = true;
+            outcome.status = RebuildStatus::Refused;
+            return outcome;
+        }
+        if (!enginefixes::IsWarIconBoxVtable(imageBase,
+                                             reinterpret_cast<std::uintptr_t>(warVtable))) {
+            enginefixes::Log(kLogLevel_Error,
+                             "window: in-game HUD rebuild refused - war icon controller layout "
+                             "mismatch");
+            g_rebuildDisabled = true;
+            outcome.status = RebuildStatus::Refused;
+            return outcome;
+        }
+        void* entriesBegin = nullptr;
+        void* entriesEnd = nullptr;
+        if (!SafeReadPointer(warIcons, kWarIconEntryBegin, &entriesBegin) ||
+            !SafeReadPointer(warIcons, kWarIconEntryEnd, &entriesEnd) ||
+            (entriesBegin == nullptr && entriesEnd != nullptr)) {
+            enginefixes::Log(kLogLevel_Error,
+                             "window: in-game HUD rebuild refused - war icon entries are "
+                             "unreadable");
+            g_rebuildDisabled = true;
+            outcome.status = RebuildStatus::Refused;
+            return outcome;
+        }
+        if (entriesBegin != nullptr) {
+            if (entriesEnd == nullptr) {
+                enginefixes::Log(kLogLevel_Error,
+                                 "window: in-game HUD rebuild refused - war icon entries are "
+                                 "unreadable");
+                g_rebuildDisabled = true;
+                outcome.status = RebuildStatus::Refused;
+                return outcome;
+            }
+            const auto beginAddress = reinterpret_cast<std::uintptr_t>(entriesBegin);
+            const auto endAddress = reinterpret_cast<std::uintptr_t>(entriesEnd);
+            const std::uintptr_t span = endAddress >= beginAddress ? endAddress - beginAddress : 0;
+            if (endAddress < beginAddress || (span % kWarIconEntrySize) != 0 ||
+                span / kWarIconEntrySize > kMaxWarIconEntries) {
+                enginefixes::Log(kLogLevel_Error,
+                                 "window: in-game HUD rebuild refused - war icon entries are "
+                                 "unreadable");
+                g_rebuildDisabled = true;
+                outcome.status = RebuildStatus::Refused;
+                return outcome;
+            }
+            const std::size_t entryCount = static_cast<std::size_t>(span / kWarIconEntrySize);
+            for (std::size_t i = 0; i < entryCount; ++i) {
+                void* overview = nullptr;
+                if (!SafeReadPointer(entriesBegin, i * kWarIconEntrySize + kWarIconEntryOverview,
+                                     &overview)) {
+                    enginefixes::Log(kLogLevel_Error,
+                                     "window: in-game HUD rebuild refused - war icon entries are "
+                                     "unreadable");
+                    g_rebuildDisabled = true;
+                    outcome.status = RebuildStatus::Refused;
+                    return outcome;
+                }
+                if (overview == nullptr) continue;
+                void* overviewVtable = nullptr;
+                if (!SafeReadPointer(overview, 0, &overviewVtable)) {
+                    enginefixes::Log(kLogLevel_Error,
+                                     "window: in-game HUD rebuild refused - war overview "
+                                     "controller state is unreadable");
+                    g_rebuildDisabled = true;
+                    outcome.status = RebuildStatus::Refused;
+                    return outcome;
+                }
+                if (!enginefixes::IsWarOverviewVtable(
+                        imageBase, reinterpret_cast<std::uintptr_t>(overviewVtable))) {
+                    enginefixes::Log(kLogLevel_Error,
+                                     "window: in-game HUD rebuild refused - war overview "
+                                     "controller layout mismatch");
+                    g_rebuildDisabled = true;
+                    outcome.status = RebuildStatus::Refused;
+                    return outcome;
+                }
+                void* overviewWindow = nullptr;
+                if (!SafeReadPointer(overview, enginefixes::kWarOverviewWindowOffset,
+                                     &overviewWindow)) {
+                    enginefixes::Log(kLogLevel_Error,
+                                     "window: in-game HUD rebuild refused - war overview "
+                                     "controller state is unreadable");
+                    g_rebuildDisabled = true;
+                    outcome.status = RebuildStatus::Refused;
+                    return outcome;
+                }
+                if (overviewWindow != nullptr && !HideAndKillWindow(overviewWindow)) {
+                    enginefixes::Log(kLogLevel_Error,
+                                     "window: in-game HUD rebuild failed at teardown - war "
+                                     "overview window could not be closed");
+                    g_rebuildDisabled = true;
+                    outcome.status = RebuildStatus::FailedTeardown;
+                    return outcome;
+                }
+            }
+        }
+        void* warBoxWindow = nullptr;
+        if (!SafeReadPointer(warIcons, enginefixes::kWarIconBoxWindowOffset, &warBoxWindow)) {
+            enginefixes::Log(kLogLevel_Error,
+                             "window: in-game HUD rebuild refused - war icon state is unreadable");
+            g_rebuildDisabled = true;
+            outcome.status = RebuildStatus::Refused;
+            return outcome;
+        }
+        if (warBoxWindow != nullptr && !HideAndKillWindow(warBoxWindow)) {
+            enginefixes::Log(kLogLevel_Error,
+                             "window: in-game HUD rebuild failed at teardown - war icon window "
+                             "could not be closed");
+            g_rebuildDisabled = true;
+            outcome.status = RebuildStatus::FailedTeardown;
+            return outcome;
+        }
+        if (!SafeWritePointer(view, kIdlerWarIcons, nullptr)) {
+            enginefixes::Log(kLogLevel_Error,
+                             "window: in-game HUD rebuild failed at teardown - war icon state "
+                             "could not be cleared");
             g_rebuildDisabled = true;
             outcome.status = RebuildStatus::FailedTeardown;
             return outcome;

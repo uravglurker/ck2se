@@ -183,6 +183,13 @@ constexpr int kIdlerIdCount = static_cast<int>(sizeof(kIdlerIds) / sizeof(kIdler
 constexpr std::uintptr_t kFrontendVtableRva = 0x1064B80;
 constexpr std::uintptr_t kWindowDefinitionVtableRva = 0x10E0750;
 constexpr std::uintptr_t kWindowElementVtableRva = 0x10E7D80;
+constexpr std::uintptr_t kWarIconBoxVtableRva = 0x10D84A0;
+constexpr std::size_t kWarIconBoxWindowOffset = 0x88;
+constexpr std::uintptr_t kWarOverviewVtableRva = 0x10D84B0;
+constexpr std::size_t kWarOverviewWindowOffset = 0x48;
+constexpr std::size_t kWarIconEntryBegin = 0x98;
+constexpr std::size_t kWarIconEntryEnd = 0xa0;
+constexpr std::size_t kWarIconEntryOverview = 0x10;
 
 struct FakeResizeHarness;
 FakeResizeHarness* g_activeResizeHarness = nullptr;
@@ -686,6 +693,13 @@ void SetupFakeWindow(void* window, std::size_t bytes) {
 // that is not in the old frontend window tree and its ternary-search-tree node.
 alignas(8) unsigned char g_fakeHudDefinition[0x380] = {};
 alignas(8) unsigned char g_fakeDefinitionMapNodes[2 * 0x28] = {};
+// War icon box controller and its waricon_box window (kept off the test main
+// stack, which is close to its limit).
+alignas(8) unsigned char g_fakeWarIconController[0x100] = {};
+alignas(8) unsigned char g_fakeWarIconBox[0x100] = {};
+alignas(8) unsigned char g_fakeWarIconEntries[0x50] = {};
+alignas(8) unsigned char g_fakeWarOverviewController[0x80] = {};
+alignas(8) unsigned char g_fakeWarOverviewWindow[0x100] = {};
 
 struct FakeResizeHarness {
     alignas(8) unsigned char graphics[0x700] = {};
@@ -1026,9 +1040,28 @@ void SetupFakeInGameHarness(FakeInGameHarness* h, int renderWidth, int renderHei
     SetupFakeWindow(h->multiUnit, sizeof(h->multiUnit));
     SetupFakeWindow(h->dragged, sizeof(h->dragged));
     SetupFakeWindow(h->diploIcons, sizeof(h->diploIcons));
+    std::memset(g_fakeWarIconController, 0, sizeof(g_fakeWarIconController));
+    std::memset(g_fakeWarIconBox, 0, sizeof(g_fakeWarIconBox));
+    std::memset(g_fakeWarIconEntries, 0, sizeof(g_fakeWarIconEntries));
+    std::memset(g_fakeWarOverviewController, 0, sizeof(g_fakeWarOverviewController));
+    std::memset(g_fakeWarOverviewWindow, 0, sizeof(g_fakeWarOverviewWindow));
+    SetupFakeWindow(g_fakeWarIconBox, sizeof(g_fakeWarIconBox));
+    SetupFakeWindow(g_fakeWarOverviewWindow, sizeof(g_fakeWarOverviewWindow));
+    PutPtr(g_fakeWarIconController, 0,
+           reinterpret_cast<void*>(g_mainModuleBase + kWarIconBoxVtableRva));
+    PutPtr(g_fakeWarIconController, kWarIconBoxWindowOffset, g_fakeWarIconBox);
+    PutPtr(g_fakeWarIconController, kWarIconEntryBegin, nullptr);
+    PutPtr(g_fakeWarIconController, kWarIconEntryEnd, nullptr);
+    PutPtr(g_fakeWarOverviewController, 0,
+           reinterpret_cast<void*>(g_mainModuleBase + kWarOverviewVtableRva));
+    PutPtr(g_fakeWarOverviewController, kWarOverviewWindowOffset, g_fakeWarOverviewWindow);
     PutPtr(h->idler, 0x5400, h->multiUnit);
     PutPtr(h->idler, 0x59f8, h->dragged);
     PutPtr(h->idler, 0x6738, h->diploIcons);
+    PutPtr(h->idler, 0x53c8, g_fakeWarIconController);
+    // Trap at the old wrong longlong index (byte offset 0xa79 must never be
+    // read as the war icon controller pointer).
+    PutPtr(h->idler, 0xa79, reinterpret_cast<void*>(0x10));
     // Traps at the old wrong longlong indices (byte offsets 0xa80 / 0xb3f /
     // 0xce7 must never be read as window pointers).
     PutPtr(h->idler, 0xa80, reinterpret_cast<void*>(0x10));
@@ -1374,6 +1407,189 @@ void RefreshFullscreenPollTests(PluginLoadFn load, const std::filesystem::path& 
         }
         g_useFakeSettingsSlot = false;
         SetRefreshEnv("");
+    }
+}
+
+// War icon box cleanup scenarios, run out of the test main's stack frame (the
+// main harness is close to the stack limit).
+void RunWarIconCleanupTests(PluginLoadFn load) {
+    static FakeInGameHarness h;
+    {
+        // A null war icon controller skips the war icon cleanup.
+        ResetFeatureFakes();
+        ClearLogs();
+        Ck2seInterface apiIn = MakeInterface();
+        Check(load(&apiIn), "in-game war icons: Load succeeds for the null controller test");
+        SetupFakeInGameHarness(&h, 2560, 1080, 2560, 1080);
+        ResizeInGameTo(h, 2560, 1080);
+        PutPtr(h.idler, 0x53c8, nullptr);
+        ClearLogs();
+        ResizeInGameTo(h, 3440, 1080);
+        Check(GetInt(h.graphics, 0x1d8) == 3440 && g_idlerLeaveCalls == 1 &&
+                  g_idlerEnterCalls == 1 && g_hideCalls == 5 && g_killCalls == 5 &&
+                  HasLog("window: in-game HUD rebuilt at the new logical size") &&
+                  CountLevelLogs(kLogLevel_Error) == 0,
+              "in-game war icons: a null war icon controller skips the waricon_box kill and "
+              "rebuilds normally");
+    }
+    {
+        ResetFeatureFakes();
+        ClearLogs();
+        Ck2seInterface apiIn = MakeInterface();
+        Check(load(&apiIn), "in-game war icons: Load succeeds for the unreadable state test");
+        SetupFakeInGameHarness(&h, 2560, 1080, 2560, 1080);
+        ResizeInGameTo(h, 2560, 1080);
+        PutPtr(h.idler, 0x53c8, reinterpret_cast<void*>(0x10));
+        ClearLogs();
+        ResizeInGameTo(h, 3440, 1080);
+        Check(GetInt(h.graphics, 0x1d8) == 3440 && g_idlerLeaveCalls == 0 &&
+                  g_idlerEnterCalls == 0 && g_hideCalls == 5 && g_killCalls == 5 &&
+                  HasLog("window: in-game HUD rebuild refused - war icon state is unreadable") &&
+                  HasLog("window: ui rebuild refused render 3440x1080") &&
+                  CountLevelLogs(kLogLevel_Error) == 1,
+              "in-game war icons: an unreadable war icon state refuses the HUD rebuild before "
+              "leave");
+        ClearLogs();
+        ResizeInGameTo(h, 3200, 1080);
+        Check(GetInt(h.graphics, 0x1d8) == 3200 &&
+                  HasLog("window: ui rebuild disabled render 3200x1080") &&
+                  CountLevelLogs(kLogLevel_Error) == 0,
+              "in-game war icons: the rebuild stays disabled without retrying");
+    }
+    {
+        ResetFeatureFakes();
+        ClearLogs();
+        Ck2seInterface apiIn = MakeInterface();
+        Check(load(&apiIn), "in-game war icons: Load succeeds for the vtable test");
+        SetupFakeInGameHarness(&h, 2560, 1080, 2560, 1080);
+        ResizeInGameTo(h, 2560, 1080);
+        PutPtr(g_fakeWarIconController, 0, reinterpret_cast<void*>(0x10));
+        ClearLogs();
+        ResizeInGameTo(h, 3440, 1080);
+        Check(GetInt(h.graphics, 0x1d8) == 3440 && g_idlerLeaveCalls == 0 &&
+                  g_idlerEnterCalls == 0 && g_hideCalls == 5 && g_killCalls == 5 &&
+                  HasLog("window: in-game HUD rebuild refused - war icon controller layout "
+                         "mismatch") &&
+                  HasLog("window: ui rebuild refused render 3440x1080") &&
+                  CountLevelLogs(kLogLevel_Error) == 1,
+              "in-game war icons: a war icon controller vtable mismatch refuses the HUD rebuild "
+              "before leave");
+    }
+    {
+        ResetFeatureFakes();
+        ClearLogs();
+        Ck2seInterface apiIn = MakeInterface();
+        Check(load(&apiIn), "in-game war icons: Load succeeds for the kill failure test");
+        SetupFakeInGameHarness(&h, 2560, 1080, 2560, 1080);
+        ResizeInGameTo(h, 2560, 1080);
+        PutPtr(g_fakeWarIconBox, 0x28, reinterpret_cast<void*>(0x10));
+        ClearLogs();
+        ResizeInGameTo(h, 3440, 1080);
+        Check(GetInt(h.graphics, 0x1d8) == 3440 && g_idlerLeaveCalls == 0 &&
+                  g_idlerEnterCalls == 0 && g_hideCalls == 5 && g_killCalls == 5 &&
+                  GetPtr(h.idler, 0x53c8) == g_fakeWarIconController &&
+                  HasLog("window: in-game HUD rebuild failed at teardown - war icon window "
+                         "could not be closed") &&
+                  HasLog("window: ui rebuild failed-teardown render 3440x1080") &&
+                  CountLevelLogs(kLogLevel_Error) == 1,
+              "in-game war icons: a waricon_box window that cannot be closed fails the teardown "
+              "before leave and keeps the controller pointer");
+        ClearLogs();
+        ResizeInGameTo(h, 3200, 1080);
+        Check(GetInt(h.graphics, 0x1d8) == 3200 && g_idlerLeaveCalls == 0 &&
+                  HasLog("window: ui rebuild disabled render 3200x1080") &&
+                  CountLevelLogs(kLogLevel_Error) == 0,
+              "in-game war icons: the rebuild stays disabled after a war icon kill failure "
+              "without retrying");
+    }
+    {
+        // An open war overview window (entry+0x10 controller, window at +0x48)
+        // is killed before the box window and before leave.
+        ResetFeatureFakes();
+        ClearLogs();
+        Ck2seInterface apiIn = MakeInterface();
+        Check(load(&apiIn), "in-game war overview: Load succeeds for the open overview test");
+        SetupFakeInGameHarness(&h, 2560, 1080, 2560, 1080);
+        ResizeInGameTo(h, 2560, 1080);
+        PutPtr(g_fakeWarIconEntries, kWarIconEntryOverview, g_fakeWarOverviewController);
+        PutPtr(g_fakeWarIconController, kWarIconEntryBegin, g_fakeWarIconEntries);
+        PutPtr(g_fakeWarIconController, kWarIconEntryEnd, g_fakeWarIconEntries + 0x50);
+        ClearLogs();
+        ResizeInGameTo(h, 3440, 1080);
+        Check(GetInt(h.graphics, 0x1d8) == 3440 && g_idlerLeaveCalls == 1 &&
+                  g_idlerEnterCalls == 1 && g_hideCalls == 7 && g_killCalls == 7 &&
+                  g_killedWindows[5] == g_fakeWarOverviewWindow &&
+                  g_hiddenElements[5] == g_fakeWarOverviewWindow + 0x28 &&
+                  g_killedWindows[6] == g_fakeWarIconBox &&
+                  GetPtr(h.idler, 0x53c8) == nullptr &&
+                  HasLog("window: in-game HUD rebuilt at the new logical size") &&
+                  CountLevelLogs(kLogLevel_Error) == 0,
+              "in-game war overview: the open waroverview window is hidden and killed before "
+              "the waricon_box window and leave");
+    }
+    {
+        ResetFeatureFakes();
+        ClearLogs();
+        Ck2seInterface apiIn = MakeInterface();
+        Check(load(&apiIn), "in-game war overview: Load succeeds for the entries refusal test");
+        SetupFakeInGameHarness(&h, 2560, 1080, 2560, 1080);
+        ResizeInGameTo(h, 2560, 1080);
+        PutPtr(g_fakeWarIconController, kWarIconEntryBegin, reinterpret_cast<void*>(0x10));
+        ClearLogs();
+        ResizeInGameTo(h, 3440, 1080);
+        Check(GetInt(h.graphics, 0x1d8) == 3440 && g_idlerLeaveCalls == 0 &&
+                  g_idlerEnterCalls == 0 && g_hideCalls == 5 && g_killCalls == 5 &&
+                  HasLog("window: in-game HUD rebuild refused - war icon entries are "
+                         "unreadable") &&
+                  HasLog("window: ui rebuild refused render 3440x1080") &&
+                  CountLevelLogs(kLogLevel_Error) == 1,
+              "in-game war overview: an unreadable war icon entry vector refuses the HUD "
+              "rebuild before leave");
+    }
+    {
+        ResetFeatureFakes();
+        ClearLogs();
+        Ck2seInterface apiIn = MakeInterface();
+        Check(load(&apiIn), "in-game war overview: Load succeeds for the vtable refusal test");
+        SetupFakeInGameHarness(&h, 2560, 1080, 2560, 1080);
+        ResizeInGameTo(h, 2560, 1080);
+        PutPtr(g_fakeWarIconEntries, kWarIconEntryOverview, g_fakeWarOverviewController);
+        PutPtr(g_fakeWarIconController, kWarIconEntryBegin, g_fakeWarIconEntries);
+        PutPtr(g_fakeWarIconController, kWarIconEntryEnd, g_fakeWarIconEntries + 0x50);
+        PutPtr(g_fakeWarOverviewController, 0, reinterpret_cast<void*>(0x10));
+        ClearLogs();
+        ResizeInGameTo(h, 3440, 1080);
+        Check(GetInt(h.graphics, 0x1d8) == 3440 && g_idlerLeaveCalls == 0 &&
+                  g_idlerEnterCalls == 0 && g_hideCalls == 5 && g_killCalls == 5 &&
+                  HasLog("window: in-game HUD rebuild refused - war overview controller layout "
+                         "mismatch") &&
+                  HasLog("window: ui rebuild refused render 3440x1080") &&
+                  CountLevelLogs(kLogLevel_Error) == 1,
+              "in-game war overview: a war overview controller vtable mismatch refuses the HUD "
+              "rebuild before leave");
+    }
+    {
+        ResetFeatureFakes();
+        ClearLogs();
+        Ck2seInterface apiIn = MakeInterface();
+        Check(load(&apiIn), "in-game war overview: Load succeeds for the kill failure test");
+        SetupFakeInGameHarness(&h, 2560, 1080, 2560, 1080);
+        ResizeInGameTo(h, 2560, 1080);
+        PutPtr(g_fakeWarIconEntries, kWarIconEntryOverview, g_fakeWarOverviewController);
+        PutPtr(g_fakeWarIconController, kWarIconEntryBegin, g_fakeWarIconEntries);
+        PutPtr(g_fakeWarIconController, kWarIconEntryEnd, g_fakeWarIconEntries + 0x50);
+        PutPtr(g_fakeWarOverviewWindow, 0x28, reinterpret_cast<void*>(0x10));
+        ClearLogs();
+        ResizeInGameTo(h, 3440, 1080);
+        Check(GetInt(h.graphics, 0x1d8) == 3440 && g_idlerLeaveCalls == 0 &&
+                  g_idlerEnterCalls == 0 && g_hideCalls == 5 && g_killCalls == 5 &&
+                  GetPtr(h.idler, 0x53c8) == g_fakeWarIconController &&
+                  HasLog("window: in-game HUD rebuild failed at teardown - war overview window "
+                         "could not be closed") &&
+                  HasLog("window: ui rebuild failed-teardown render 3440x1080") &&
+                  CountLevelLogs(kLogLevel_Error) == 1,
+              "in-game war overview: a waroverview window that cannot be closed fails the "
+              "teardown before leave and keeps the controller pointer");
     }
 }
 
@@ -3552,19 +3768,25 @@ int main(int argc, char** argv) {
                       (GetInt(h.graphics, 0x638) & 0xffff) == 0x0101,
                   "in-game: the committed layout writes the render/logical/device fields");
             Check(g_idlerLeaveCalls == 1 && g_idlerEnterCalls == 1 &&
-                      g_callSequenceCount == 12 && g_callSequence[0] == 0 &&
+                      g_callSequenceCount == 14 && g_callSequence[0] == 0 &&
                       g_callSequence[1] == 1 && g_callSequence[2] == 0 &&
                       g_callSequence[3] == 1 && g_callSequence[4] == 0 &&
                       g_callSequence[5] == 1 && g_callSequence[6] == 0 &&
                       g_callSequence[7] == 1 && g_callSequence[8] == 0 &&
-                      g_callSequence[9] == 1 && g_callSequence[10] == 6 &&
-                      g_callSequence[11] == 7,
-                  "in-game: outliner/config/multi-unit/dragged/diplomacy windows hide+kill, "
-                  "then idler leave, then idler enter");
-            Check(g_hideCalls == 5 && g_killCalls == 5 &&
-                      g_lastKilledWindow == h.diploIcons,
-                  "in-game: the owned windows at idler+0x5400/0x59f8/0x6738 and the outliner "
-                  "windows are the ones hidden and killed");
+                      g_callSequence[9] == 1 && g_callSequence[10] == 0 &&
+                      g_callSequence[11] == 1 && g_callSequence[12] == 6 &&
+                      g_callSequence[13] == 7,
+                  "in-game: outliner/config/multi-unit/dragged/diplomacy/war-icon windows "
+                  "hide+kill, then idler leave, then idler enter");
+            Check(g_hideCalls == 6 && g_killCalls == 6 &&
+                      g_killedWindows[4] == h.diploIcons &&
+                      g_killedWindows[5] == g_fakeWarIconBox &&
+                      g_hiddenElements[5] == g_fakeWarIconBox + 0x28 &&
+                      g_lastKilledWindow == g_fakeWarIconBox &&
+                      GetPtr(h.idler, 0x53c8) == nullptr,
+                  "in-game: the owned windows at idler+0x5400/0x59f8/0x6738, the outliner "
+                  "windows and the waricon_box window (idler+0x53c8 controller+0x88) are "
+                  "hidden and killed, and the war icon controller field is cleared");
             Check(g_leaveSawMenuBanner == nullptr && g_leaveSawFarObject == nullptr &&
                       GetPtr(h.idler, 0x6620) == h.menuBanner &&
                       GetPtr(h.idler, 0x2600) == h.farObject,
@@ -3765,6 +3987,8 @@ int main(int argc, char** argv) {
                       CountLevelLogs(kLogLevel_Error) == 1,
                   "in-game refusal: a missing definition map refuses the rebuild");
         }
+
+        RunWarIconCleanupTests(load);
 
         {
             ResetFeatureFakes();

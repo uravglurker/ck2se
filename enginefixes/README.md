@@ -189,8 +189,11 @@ focus gate hooks. The module is game-free to build and test.
   and a later resize retries), refreshes every fullscreen window
   definition's cached logical size in the store's named definition tree,
   hides+kills the old outliner/outliner-configuration/multi_unitpanel/
-  dragged_window/diplomacy-icons windows, preserves the menu banner and far
-  object across leave, empties the controller vector and zeroes the dead root
+  dragged_window/diplomacy-icons windows, the waricon_box window of the war
+  icon box controller (idler+0x53c8, controller+0x88, which owns the per-war
+  warscore labels) and any open waroverview windows of its validated per-war
+  entries, clears the controller field afterwards, preserves the menu banner
+  and far object across leave, empties the controller vector and zeroes the dead root
   and controller slots, calls enter, verifies the rebuilt map view/root,
   resets the date text cache and the top-bar layout state so the per-tick
   resource-row layout re-applies, refreshes the embedded window context
@@ -282,5 +285,8 @@ live window kept, unreadable-registry and missing-live-controller refusals),
 the bitmap-font
 layout cache refresh (both font vtables, non-font nodes skipped, unreadable
 vector refusal on both rebuild paths), and an
-in-game idler harness for the HUD rebuild success/gate/refusal/fault paths),
+in-game idler harness for the HUD rebuild success/gate/refusal/fault paths
+(including the waricon_box window cleanup, open waroverview window cleanup,
+their unreadable-state/entry-vector/controller-vtable refusals and kill
+failures)),
 plus `plugin_abi_test`'s version-shape check.

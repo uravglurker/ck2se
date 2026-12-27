@@ -212,6 +212,18 @@ void TestParse() {
                   !enginefixes::IsWindowDefinitionVtable(base, 0) &&
                   !enginefixes::IsWindowDefinitionVtable(0, base + 0x10E0750),
               "menu_settings: only the pinned window definition vtable matches");
+        Check(enginefixes::IsWarIconBoxVtable(base, base + 0x10D84A0) &&
+                  !enginefixes::IsWarIconBoxVtable(base, base + 0x10D84A8) &&
+                  !enginefixes::IsWarIconBoxVtable(base, base + 0x10E0750) &&
+                  !enginefixes::IsWarIconBoxVtable(base, 0) &&
+                  !enginefixes::IsWarIconBoxVtable(0, base + 0x10D84A0),
+              "war icons: only the pinned war icon box controller vtable matches");
+        Check(enginefixes::IsWarOverviewVtable(base, base + 0x10D84B0) &&
+                  !enginefixes::IsWarOverviewVtable(base, base + 0x10D84B8) &&
+                  !enginefixes::IsWarOverviewVtable(base, base + 0x10D84A0) &&
+                  !enginefixes::IsWarOverviewVtable(base, 0) &&
+                  !enginefixes::IsWarOverviewVtable(0, base + 0x10D84B0),
+              "war icons: only the pinned war overview controller vtable matches");
         Check(!enginefixes::IsDyingElementFlag(0x00) &&
                   !enginefixes::IsDyingElementFlag(0x7f) &&
                   enginefixes::IsDyingElementFlag(0x80) &&

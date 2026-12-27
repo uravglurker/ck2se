@@ -67,6 +67,33 @@ inline bool IsDyingElementFlag(unsigned char flags) {
     return flags >= kElementDyingThreshold;
 }
 
+// In-game war icon box controller (idler+0xa79, FUN_140bf4270, vtable
+// base+0x10D84A0). Its constructor opens the top-level waricon_box window via
+// store+0x58 and stores it at controller+0x88; the per-tick refresh
+// (FUN_140bf4bf0) opens one waricon window per war (the green warscore text)
+// embedded in that box. Leave neither destroys the controller nor kills its
+// windows, so the HUD rebuild kills the box window (the engine's own
+// controller destructor FUN_140bf4490 kills the same window, which owns the
+// embedded waricon entries) and clears the idler field.
+inline constexpr std::uintptr_t kWarIconBoxVtableRva = 0x10D84A0;
+inline constexpr std::size_t kWarIconBoxWindowOffset = 0x88;
+
+inline bool IsWarIconBoxVtable(std::uintptr_t moduleBase, std::uintptr_t vtable) {
+    return moduleBase != 0 && vtable != 0 && vtable == moduleBase + kWarIconBoxVtableRva;
+}
+
+// War overview window controller (FUN_140beea80, vtable base+0x10D84B0):
+// each war icon entry in the box controller (entry stride 0x50) holds one at
+// entry+0x10 while the war overview is open, and it stores its top-level
+// waroverview window at controller+0x48. The box controller destructor frees
+// the open overview controllers; the HUD rebuild kills the window instead.
+inline constexpr std::uintptr_t kWarOverviewVtableRva = 0x10D84B0;
+inline constexpr std::size_t kWarOverviewWindowOffset = 0x48;
+
+inline bool IsWarOverviewVtable(std::uintptr_t moduleBase, std::uintptr_t vtable) {
+    return moduleBase != 0 && vtable != 0 && vtable == moduleBase + kWarOverviewVtableRva;
+}
+
 inline const void* MenuSettingsControllerBase(const void* vectorEntry) {
     if (vectorEntry == nullptr) return nullptr;
     const auto address = reinterpret_cast<std::uintptr_t>(vectorEntry);

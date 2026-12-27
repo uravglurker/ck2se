@@ -629,6 +629,27 @@ the new size, so the picture stays at native pixels.
   `outliner_configuration` windows (`idler+0x6748` controller, window pointers
   at `+0x0/+0x28`) and the `multi_unitpanel` (`idler+0x5400`), `dragged_window`
   (`idler+0x59f8`) and diplomacy message icons (`idler+0x6738`) windows.
+  It also kills the war icon box window: the idler enter creates the war icon
+  box controller at `idler+0xa79` (byte `0x53c8`, vtable `base+0x10D84A0`),
+  whose constructor opens the top-level `waricon_box` window
+  (`controller+0x88`) through the store window opener and whose per-tick
+  refresh (`FUN_140bf4bf0`) embeds one `waricon` window per war (the green
+  warscore percentage beside the minimap) in that box and keeps per-war
+  entries (vector at `controller+0x98/+0xa0`, stride `0x50`, bounded to 64)
+  whose `+0x10` holds the open war overview controller (`FUN_140beea80`,
+  vtable `base+0x10D84B0`, top-level `waroverview` window at `+0x48`). Leave
+  neither destroys the controller nor kills its windows and enter overwrites
+  the controller pointer, so without this cleanup every in-game rebuild left
+  the old war score label drawn at the previous logical layout (duplicated
+  green percentages in the middle of the map, one per rebuild) and an open
+  war overview window stale. The rebuild reads `idler+0x53c8` before leave,
+  verifies the controller vtable, walks the entry vector bounded and validated
+  to hide + kill every open war overview window, then hides + kills
+  `controller+0x88` (the same window the engine's controller destructor
+  kills, which owns the embedded waricon entries) and clears
+  `idler+0x53c8`; an unreadable field/entry vector, a box or war overview
+  controller vtable mismatch or a failed kill refuses/fails the rebuild
+  before leave.
   Leave frees the constructor-owned menu banner handle (`idler+0x6620`) and
   far object (`idler+0x2600`) that enter reads again, so the rebuild hides
   those two pointers from leave and restores them right after. After leave it
@@ -648,8 +669,9 @@ the new size, so the picture stays at native pixels.
   Pointer fields and writes in this path are validated with `VirtualQuery`
   before access (`Safe*` helpers, `WriteBytes` and the vtable calls), so an
   invalid pointer is a clean refusal (invalid pointers,
-  unreadable gate state or font layout cache, mismatched vtable or definition
-  class and a missing definition map log one refusal line and disable the
+  unreadable gate state, font layout cache, war icon state or war icon entry
+  vector, mismatched vtable and war icon or war overview controller class and
+  a missing definition map log one refusal line and disable the
   rebuild for the session without retry; the resize itself still applies). A
   fault raised inside an engine call is contained by the core hook guard's
   first-chance VEH, which
@@ -872,11 +894,14 @@ registry entries, live-window preservation, unreadable-registry and missing
 live-controller refusals with disable-without-retry), and
 an in-game idler harness
 for the HUD rebuild: pinned idler/definition vtable checks, hide+kill of the
-old outliner/config/owned windows at their byte offsets, menu banner/far
-object preservation, root/controller clearing, fullscreen definition map
-refresh, the bitmap-font layout cache refresh (both font vtables, a non-font
-resource node skipped, unreadable vector refusal on both rebuild paths),
-topbar state and date cache reset, the single-player/event-wait/
+old outliner/config/owned windows, the waricon_box window and an open
+waroverview window at their byte offsets, the war icon controller field
+cleared, null war icon controller skip, war icon state/entry-vector/controller
+vtable and war overview controller refusals and kill failures,
+menu banner/far object preservation, root/controller clearing, fullscreen
+definition map refresh, the bitmap-font layout cache refresh (both font
+vtables, a non-font resource node skipped, unreadable vector refusal on both
+rebuild paths), topbar state and date cache reset, the single-player/event-wait/
 succession-dialog gates, unreadable-state and missing-map refusals, leave and
 enter faults and the disable-without-retry behaviour.
 Module details and the file table:
