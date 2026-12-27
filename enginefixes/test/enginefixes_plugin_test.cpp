@@ -124,6 +124,8 @@ void* g_gfxTrampolineSelf = nullptr;
 std::uintptr_t g_gfxTrampolineHwnd = 0;
 void* g_gfxTrampolineSettings = nullptr;
 float g_gfxTrampolineScale = 0.0f;
+int g_gfxTrampolineWidth = 0;
+int g_gfxTrampolineHeight = 0;
 int g_gfxTrampolineRefreshBefore = 0;
 int g_gfxTrampolinePostInitRefresh = -1;
 
@@ -135,10 +137,16 @@ void* FakeGraphicsCtorTrampoline(void* self, std::uintptr_t hwndLike, void* sett
     g_gfxTrampolineHwnd = hwndLike;
     g_gfxTrampolineSettings = settings;
     g_gfxTrampolineScale = 0.0f;
+    g_gfxTrampolineWidth = 0;
+    g_gfxTrampolineHeight = 0;
     g_gfxTrampolineRefreshBefore = 0;
     if (settings != nullptr) {
         std::memcpy(&g_gfxTrampolineScale,
                     static_cast<const unsigned char*>(settings) + 0x70, sizeof(float));
+        std::memcpy(&g_gfxTrampolineWidth,
+                    static_cast<const unsigned char*>(settings) + 0x48, sizeof(int));
+        std::memcpy(&g_gfxTrampolineHeight,
+                    static_cast<const unsigned char*>(settings) + 0x4c, sizeof(int));
         std::memcpy(&g_gfxTrampolineRefreshBefore,
                     static_cast<const unsigned char*>(settings) + 0x54, sizeof(int));
         if (g_gfxTrampolinePostInitRefresh >= 0) {
@@ -374,6 +382,7 @@ void ResetFeatureFakes() {
     g_deniedDataId = 0;
     g_hookToken = 0;
     g_useFakeSettingsSlot = false;
+    g_fakeDataSlot = 0;
     g_badActiveFlagAddress = false;
     std::memset(g_fakeSettingsSlotWords, 0, sizeof(g_fakeSettingsSlotWords));
     g_capturedGraphicsCtorDetour = nullptr;
@@ -382,6 +391,8 @@ void ResetFeatureFakes() {
     g_gfxTrampolineHwnd = 0;
     g_gfxTrampolineSettings = nullptr;
     g_gfxTrampolineScale = 0.0f;
+    g_gfxTrampolineWidth = 0;
+    g_gfxTrampolineHeight = 0;
     g_gfxTrampolineRefreshBefore = 0;
     g_gfxTrampolinePostInitRefresh = -1;
     g_capturedFrameDetour = nullptr;
@@ -535,8 +546,15 @@ PluginHandle FakeGetPluginHandle() { return 7; }
 
 using FakeSdlSetSizeFn = void (*)(int, int);
 using FakeSdlGetMinimumSizeFn = void (*)(int*, int*);
+using FakeSdlGetPositionFn = void (*)(int*, int*);
+using FakeSdlGetCountersFn = void (*)(int*, int*);
+using FakeSdlResetCountersFn = void (*)();
 FakeSdlSetSizeFn g_fakeSdlSetSize = nullptr;
 FakeSdlGetMinimumSizeFn g_fakeSdlGetMinimumSize = nullptr;
+FakeSdlGetMinimumSizeFn g_fakeSdlGetSize = nullptr;
+FakeSdlGetPositionFn g_fakeSdlGetPosition = nullptr;
+FakeSdlGetCountersFn g_fakeSdlGetCounters = nullptr;
+FakeSdlResetCountersFn g_fakeSdlResetCounters = nullptr;
 
 void PutPtr(void* base, std::size_t offset, void* value) {
     std::memcpy(static_cast<unsigned char*>(base) + offset, &value, sizeof(value));
@@ -1171,6 +1189,23 @@ int QueryTestDpi(HWND hwnd) {
     return 96;
 }
 
+void QueryTestWorkArea(HWND hwnd, int* left, int* top, int* width, int* height) {
+    if (left != nullptr) *left = 0;
+    if (top != nullptr) *top = 0;
+    if (width != nullptr) *width = 0;
+    if (height != nullptr) *height = 0;
+    HMONITOR monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+    if (monitor == nullptr) monitor = MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY);
+    if (monitor == nullptr) return;
+    MONITORINFO info{};
+    info.cbSize = sizeof(info);
+    if (!GetMonitorInfoA(monitor, &info)) return;
+    if (left != nullptr) *left = info.rcWork.left;
+    if (top != nullptr) *top = info.rcWork.top;
+    if (width != nullptr) *width = info.rcWork.right - info.rcWork.left;
+    if (height != nullptr) *height = info.rcWork.bottom - info.rcWork.top;
+}
+
 std::string g_baseUserDirUtf8;
 std::string g_activeUserDirUtf8;
 bool g_userDirectoryV1 = false;
@@ -1629,8 +1664,18 @@ int main(int argc, char** argv) {
             GetProcAddress(fakeSdl, "FakeSdlSetSize"));
         g_fakeSdlGetMinimumSize = reinterpret_cast<FakeSdlGetMinimumSizeFn>(
             GetProcAddress(fakeSdl, "FakeSdlGetMinimumSize"));
+        g_fakeSdlGetSize = reinterpret_cast<FakeSdlGetMinimumSizeFn>(
+            GetProcAddress(fakeSdl, "FakeSdlGetSize"));
+        g_fakeSdlGetPosition = reinterpret_cast<FakeSdlGetPositionFn>(
+            GetProcAddress(fakeSdl, "FakeSdlGetPosition"));
+        g_fakeSdlGetCounters = reinterpret_cast<FakeSdlGetCountersFn>(
+            GetProcAddress(fakeSdl, "FakeSdlGetCounters"));
+        g_fakeSdlResetCounters = reinterpret_cast<FakeSdlResetCountersFn>(
+            GetProcAddress(fakeSdl, "FakeSdlResetCounters"));
     }
-    Check(g_fakeSdlSetSize != nullptr && g_fakeSdlGetMinimumSize != nullptr,
+    Check(g_fakeSdlSetSize != nullptr && g_fakeSdlGetMinimumSize != nullptr &&
+              g_fakeSdlGetSize != nullptr && g_fakeSdlGetPosition != nullptr &&
+              g_fakeSdlGetCounters != nullptr && g_fakeSdlResetCounters != nullptr,
           "the fake SDL2.dll exports its test controls");
 
     Check(sizeof(Ck2sePluginVersionData) == 460 &&
@@ -2031,9 +2076,9 @@ int main(int argc, char** argv) {
         Check(g_installByIdCalls == 1 && g_installedIds.size() == 1 &&
                   g_installedIds[0] == kIdGraphicsCtor,
               "high_dpi=true installs the Graphics constructor hook by CK2AL id");
-        Check(g_lookupByIdCalls == 1 && g_lookupIds.size() == 1 &&
-                  g_lookupIds[0] == kIdSystemSettings,
-              "high_dpi=true resolves the system_settings data id");
+        Check(g_lookupByIdCalls == 2 && g_lookupIds.size() == 2 &&
+                  g_lookupIds[0] == kIdSystemSettings && g_lookupIds[1] == kIdSdlWindow,
+              "high_dpi=true resolves the system_settings and launcher sdl_window data ids");
         Check(HasLog("hooked: graphics constructor") && HasLog("dpi: armed") &&
                   HasLog("auto_scale=on") && HasLog("GetDpiForWindow=yes") &&
                   HasLog("dpi_scale_percent=150"),
@@ -2084,16 +2129,18 @@ int main(int argc, char** argv) {
             std::memcpy(&value, base + offset, sizeof(value));
             return value;
         };
-        const auto initSettings = [&](unsigned char* settings, float user) {
-            putInt(settings, 0x48, 3840);
-            putInt(settings, 0x4c, 2160);
+        const auto initSettings = [&](unsigned char* settings, int width, int height,
+                                      float user) {
+            putInt(settings, 0x48, width);
+            putInt(settings, 0x4c, height);
             putFloat(settings, 0x70, user);
             putFloat(settings, 0x74, 1.0f);
             putFloat(settings, 0x78, 3.0f);
             putFloat(settings, 0x7c, 1.01f);
         };
-        initSettings(gameSettings, 1.0f);
-        initSettings(launcherSettings, 1.25f);
+        initSettings(gameSettings, 3840, 2160, 1.0f);
+        // The launcher's stack-local defaults: 1000x600, gui_scale 1.0.
+        initSettings(launcherSettings, 1000, 600, 1.0f);
 
         // Data id slot -> system-settings object -> GraphicsSettings* at +0x10.
         putPointer(systemSettings, 0x10, gameSettings);
@@ -2134,17 +2181,79 @@ int main(int argc, char** argv) {
             Check(HasLog("dpi: gui_scale user=1.000") && HasLog("effective="),
                   "dpi: the detour logs the applied scale line");
 
+            // Launcher window scaling: the launcher's stack-local settings and
+            // non-resizable window are scaled by the display DPI within the work
+            // area, then the stack values are restored.
+            g_fakeDataSlot = reinterpret_cast<std::uintptr_t>(&dummySelf);
+            int workLeft = 0;
+            int workTop = 0;
+            int workWidth = 0;
+            int workHeight = 0;
+            QueryTestWorkArea(desktop, &workLeft, &workTop, &workWidth, &workHeight);
+            const enginefixes::LauncherScaleResult launcherExpected =
+                enginefixes::ComputeLauncherScale(dpi, 150, 3.0f, 1000, 600, workWidth,
+                                                  workHeight);
+            if (g_fakeSdlResetCounters != nullptr) g_fakeSdlResetCounters();
+            if (g_fakeSdlSetSize != nullptr) g_fakeSdlSetSize(1000, 600);
             ClearLogs();
             g_gfxTrampolineCalls = 0;
             g_gfxTrampolineScale = 0.0f;
+            g_gfxTrampolineWidth = 0;
+            g_gfxTrampolineHeight = 0;
             returned = detour(&dummySelf, reinterpret_cast<std::uintptr_t>(desktop),
                               launcherSettings, nullptr);
             Check(returned == &dummySelf && g_gfxTrampolineCalls == 1 &&
                       g_gfxTrampolineSettings == launcherSettings,
-                  "dpi: the detour calls the trampoline for the launcher settings");
-            Check(g_gfxTrampolineScale == 1.25f &&
-                      getFloat(launcherSettings, 0x70) == 1.25f && !HasLog("dpi: gui_scale"),
-                  "dpi: the launcher settings are skipped without a write or a log");
+                  "dpi: the launcher detour calls the trampoline once with its settings");
+            const auto getIntAt = [](const unsigned char* base, std::size_t offset) {
+                int value = 0;
+                std::memcpy(&value, base + offset, sizeof(value));
+                return value;
+            };
+            if (launcherExpected.apply) {
+                int setSizeCalls = 0;
+                int setPositionCalls = 0;
+                if (g_fakeSdlGetCounters != nullptr) {
+                    g_fakeSdlGetCounters(&setSizeCalls, &setPositionCalls);
+                }
+                const int expectedX =
+                    workLeft + (workWidth - launcherExpected.physicalWidth) / 2;
+                const int expectedY =
+                    workTop + (workHeight - launcherExpected.physicalHeight) / 2;
+                int fakeX = 0;
+                int fakeY = 0;
+                if (g_fakeSdlGetPosition != nullptr) g_fakeSdlGetPosition(&fakeX, &fakeY);
+                int fakeWidth = 0;
+                int fakeHeight = 0;
+                if (g_fakeSdlGetSize != nullptr) g_fakeSdlGetSize(&fakeWidth, &fakeHeight);
+                Check(g_gfxTrampolineScale == launcherExpected.scale &&
+                          g_gfxTrampolineWidth == launcherExpected.physicalWidth &&
+                          g_gfxTrampolineHeight == launcherExpected.physicalHeight,
+                      "dpi: the launcher trampoline sees the scaled gui_scale and render size");
+                Check(getIntAt(launcherSettings, 0x48) == 1000 &&
+                          getIntAt(launcherSettings, 0x4c) == 600 &&
+                          getFloat(launcherSettings, 0x70) == 1.0f,
+                      "dpi: the launcher stack settings are restored after the trampoline");
+                Check(setSizeCalls == 1 && setPositionCalls == 1 &&
+                          fakeWidth == launcherExpected.physicalWidth &&
+                          fakeHeight == launcherExpected.physicalHeight &&
+                          fakeX == expectedX && fakeY == expectedY,
+                      "dpi: the launcher SDL window is resized and centered in the work area");
+                Check(HasLog("dpi: launcher gui_scale") && HasLog("effective=") &&
+                          HasLog("logical=1000x600") && !HasLog("dpi: gui_scale user="),
+                      "dpi: the launcher apply logs one launcher line, not the game line");
+            } else {
+                int setSizeCalls = 0;
+                int setPositionCalls = 0;
+                if (g_fakeSdlGetCounters != nullptr) {
+                    g_fakeSdlGetCounters(&setSizeCalls, &setPositionCalls);
+                }
+                Check(g_gfxTrampolineScale == 1.0f && g_gfxTrampolineWidth == 1000 &&
+                          g_gfxTrampolineHeight == 600 && setSizeCalls == 0 &&
+                          setPositionCalls == 0 && !HasLog("dpi: launcher gui_scale") &&
+                          HasLog("dpi: launcher scale is"),
+                      "dpi: a 1.0 launcher scale leaves the window and settings vanilla");
+            }
 
             g_fakeSettingsSlotWords[0] = 0;
             ClearLogs();
@@ -2217,6 +2326,37 @@ int main(int argc, char** argv) {
             Check(!HasLog("dpi: gui_scale") && HasLog("dpi: auto_scale is off"),
                   "auto_scale=false logs that the user scale is left untouched without a "
                   "scale apply line");
+
+            // auto_scale=false: the launcher settings and window stay vanilla.
+            alignas(8) unsigned char launcherSettings[0x80] = {};
+            putInt2(launcherSettings, 0x48, 1000);
+            putInt2(launcherSettings, 0x4c, 600);
+            putFlt(launcherSettings, 0x70, 1.0f);
+            putFlt(launcherSettings, 0x74, 1.0f);
+            putFlt(launcherSettings, 0x78, 3.0f);
+            putFlt(launcherSettings, 0x7c, 1.01f);
+            g_fakeDataSlot = reinterpret_cast<std::uintptr_t>(&dummySelf);
+            if (g_fakeSdlResetCounters != nullptr) g_fakeSdlResetCounters();
+            if (g_fakeSdlSetSize != nullptr) g_fakeSdlSetSize(1000, 600);
+            ClearLogs();
+            g_gfxTrampolineCalls = 0;
+            g_gfxTrampolineScale = 0.0f;
+            g_gfxTrampolineWidth = 0;
+            g_gfxTrampolineHeight = 0;
+            returned = detour(&dummySelf, reinterpret_cast<std::uintptr_t>(desktop),
+                              launcherSettings, nullptr);
+            int autoOffResizeCalls = 0;
+            int autoOffPositionCalls = 0;
+            if (g_fakeSdlGetCounters != nullptr) {
+                g_fakeSdlGetCounters(&autoOffResizeCalls, &autoOffPositionCalls);
+            }
+            Check(returned == &dummySelf && g_gfxTrampolineCalls == 1 &&
+                      g_gfxTrampolineSettings == launcherSettings &&
+                      g_gfxTrampolineScale == 1.0f && g_gfxTrampolineWidth == 1000 &&
+                      g_gfxTrampolineHeight == 600 && autoOffResizeCalls == 0 &&
+                      autoOffPositionCalls == 0 && getFlt(launcherSettings, 0x70) == 1.0f &&
+                      !HasLog("dpi: launcher"),
+                  "auto_scale=false: the launcher settings and window stay vanilla");
         }
         g_useFakeSettingsSlot = false;
     }
@@ -2358,7 +2498,7 @@ int main(int argc, char** argv) {
                   g_installedIds[5] == kIdStoreWindowOpener &&
                   g_installedIds[6] == kIdExtendBrowserWindow &&
                   g_installedIds[7] == kIdCameraUpdate &&
-                  g_lookupByIdCalls == 3 + kResizeEngineIdCount + kRebuildIdCount +
+                  g_lookupByIdCalls == 4 + kResizeEngineIdCount + kRebuildIdCount +
                                              kIdlerIdCount,
               "the default config enables the high-DPI, resizable window, promo suppression "
               "and edge-pan hooks");
@@ -2564,8 +2704,8 @@ int main(int argc, char** argv) {
         Check(HasLog(ToUtf8(baseDir.wstring())) && HasLog("resizable_window=off") &&
                   HasLog("hooked: graphics constructor") && CountLevelLogs(kLogLevel_Warn) == 0 &&
                   CountLevelLogs(kLogLevel_Error) == 0 && g_installByIdCalls == 1 &&
-                  g_installedIds[0] == kIdGraphicsCtor && g_lookupByIdCalls == 1 &&
-                  g_lookupIds[0] == kIdSystemSettings,
+                  g_installedIds[0] == kIdGraphicsCtor && g_lookupByIdCalls == 2 &&
+                  g_lookupIds[0] == kIdSystemSettings && g_lookupIds[1] == kIdSdlWindow,
               "a v1 UserDirectory uses the base user directory config path");
         g_userDirectoryV1 = false;
     }

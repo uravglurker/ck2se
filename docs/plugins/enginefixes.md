@@ -37,7 +37,7 @@ writes it).
 | Key | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `version` | number | `1` | Config format version marker; the parser accepts it and does not reject other values. |
-| `high_dpi` | boolean | `true` | Enable the high-DPI display mode: process per-monitor DPI awareness and the `Graphics` constructor hook (automatic UI scale when `auto_scale` is on, plus game-window capture for resize/monitor sampling). |
+| `high_dpi` | boolean | `true` | Enable the high-DPI display mode: process per-monitor DPI awareness and the `Graphics` constructor hook (automatic UI scale when `auto_scale` is on, launcher window scaling when `auto_scale` is on, plus game-window capture for resize/monitor sampling). |
 | `auto_scale` | boolean | `true` | Automatically set the effective UI scale from the OS display scaling of the monitor the game window is on, on boot, on every committed resize and on a monitor move (requires `high_dpi=true`; `false` leaves the user `gui_scale` untouched). |
 | `auto_refresh_rate` | boolean | `true` | Automatically set the game `refreshRate` (`GraphicsSettings+0x54`) to the current refresh rate of the monitor the game window is on, on boot, on every committed resize/monitor move and when the display mode changes (requires `high_dpi=true`; `false` leaves the game refresh rate untouched). |
 | `dpi_scale_percent` | integer | `100` | Multiplier in percent on top of the display DPI factor for the automatic UI scale (`25..400`). |
@@ -127,8 +127,9 @@ With `high_dpi=true` (default):
   global `GraphicsSettings`: CK2AL data id 202274 `system_settings` resolves to
   a pointer slot whose value is the system-settings object, and the
   `GraphicsSettings*` is at `+0x10` of that object. The launcher's stack-local
-  settings are skipped. It reads the user scale, `gui_scale_min` and
-  `gui_scale_max` (`+0x70/+0x74/+0x78`) and the render size (`+0x48/+0x4c`), then
+  settings and 1000x600 window take the launcher path instead (next). It reads
+  the user scale, `gui_scale_min` and `gui_scale_max` (`+0x70/+0x74/+0x78`) and
+  the render size (`+0x48/+0x4c`), then
   computes the composed scale (the user slider and `dpi_scale_percent` still
   multiply the monitor's OS scaling factor `dpi/96`, so `user=1.0` and
   `dpi_scale_percent=100` give the pure OS factor):
@@ -142,6 +143,33 @@ With `high_dpi=true` (default):
   restores the user value so the in-game slider and `settings.txt` keep it and
   the DPI scale does not compound across restarts. A failed read or write leaves
   the constructor untouched and calls the trampoline directly.
+- **Launcher window scaling.** CK2 3.3.3 creates the launcher window before the
+  game window: 1000x600, `SDL_WINDOW_SHOWN` only (not resizable, centered on the
+  display), with a stack-local `GraphicsSettings` whose size is 1000x600 and
+  `gui_scale` 1.0; the launcher's `Graphics` is constructed from that stack
+  object, same constructor hook. With `high_dpi=true` and `auto_scale=true` the
+  hook recognises the non-game settings object and applies the launcher scale:
+  `scale = clamp(dpi/96 * dpi_scale_percent/100, 1.0, gui_scale_max)` rounded
+  down to 0.001 (never below 1.0, so a 100% display is vanilla), further capped
+  so `1000x600 * scale` fits inside the launcher monitor's work area
+  (`GetMonitorInfoA` work rect of `MonitorFromWindow`; primary-screen
+  `GetSystemMetrics` fallback). The render size is
+  `round(1000 * scale) x round(600 * scale)` (2000x1200 at 200%), so the
+  launcher logical layout stays 1000x600 (`render / scale`), exactly as the
+  vanilla window; the hook writes the scaled size `+0x48/+0x4c` and scale
+  `+0x70` into the stack settings, calls `SDL_SetWindowSize` and centers the
+  window in the work area with `SDL_SetWindowPosition`, verifies the client
+  size through `SDL_GetWindowSize` (all three resolved from `SDL2.dll`), calls
+  the trampoline, then restores the stack settings (the launcher has no user
+  value to persist). A work area smaller than `1000x600`, a scale of 1.0, a
+  failed resize verification, unreadable settings, a missing CK2AL data id
+  202273 (`sdl_window`), unavailable SDL entry points or a missing work area
+  leave the launcher vanilla and call the trampoline unchanged. `auto_scale=false`
+  and `high_dpi=false` also leave the launcher vanilla. Limits: the launcher
+  window is sized and centered once at construction (no resize handling after
+  that) and is still not user-resizable; the launcher's font substitution
+  follows the same `gui_scale_font_replacement` threshold as the game; a
+  non-binary scale such as 1.21 can round the logical size by one pixel.
 - **DPI detection.** `GetDpiForWindow` on the window handle passed to the
   constructor, else `GetDpiForMonitor(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), MDT_EFFECTIVE_DPI)`,
   else the primary monitor via `MonitorFromPoint({0,0}, MONITOR_DEFAULTTOPRIMARY)`,
@@ -187,6 +215,18 @@ With `high_dpi=true` (default):
   substitutes the `fontname_gui_scaled` bitmap font), and `upper-bits-dropped`
   when the 32-bit window handle lost bits. A failed restore of the user value
   warns `dpi: could not restore the user gui_scale after Graphics construction`.
+  The launcher apply logs `dpi: launcher gui_scale dpi=... percent=...
+  effective=... logical=1000x600 render=...x... work=...x...
+  centered=(X,Y)` with optional `max_clamp`/`fit_clamp` flags; a 1.0 scale logs
+  `dpi: launcher scale is 1.000 (dpi=... percent=...) - the launcher window
+  stays 1000x600`; an unavailable launcher resize logs one warning
+  `dpi: launcher scaling skipped (<reason>) - the launcher window stays
+  vanilla`, and a failed resize or unwritable settings logs
+  `dpi: launcher window resize to WxH failed ...` or `dpi: launcher
+  GraphicsSettings is not writable - the launcher stays vanilla`. A missing
+  `sdl_window` data id 202273 logs `dpi: CK2AL data id 202273 (sdl_window) is
+  missing - the launcher window stays vanilla` at load and does not affect the
+  game scaling.
   Refusals log one line and leave the feature inert: `dpi: CK2AL data id 202274
   (system_settings) is missing - high-DPI gui_scale stays inert`,
   `dpi: graphics constructor hook (id 22291) was refused - high-DPI gui_scale
@@ -238,9 +278,13 @@ With `high_dpi=true` (default):
   `GraphicsSettings`; window creation flags are untouched. UI placement
   multiplies logical coordinates by `Graphics+0x1e8` and the mouse reader
   returns client pixels, so the scale stays in pixel space and mouse or
-  placement offsets are unchanged. The launcher window keeps the default scale.
-  With `high_dpi=false` `auto_refresh_rate` is inactive as well (the Graphics
-  constructor hook is the only place both automatic settings apply).
+  placement offsets are unchanged. With `high_dpi=true` and `auto_scale=true`
+  the launcher window and its stack-local `Graphics` are scaled by the same
+  display DPI (see Launcher window scaling above) and sized/centered within the
+  work area; with `high_dpi=false` or `auto_scale=false` the launcher keeps the
+  vanilla 1000x600 scale. With `high_dpi=false` `auto_refresh_rate` is inactive
+  as well (the Graphics constructor hook is the only place both automatic
+  settings apply).
 
 ## Automatic refresh rate
 
@@ -863,12 +907,15 @@ matcher (`rtt_view` exact 8-byte match), the bitmap-font layout cache helpers
 windowElement/window-definition vtable matchers, the dying-flag threshold and
 the menu_settings controller-entry adjustment, the edge-pan focus gate and
 foreground-process predicates, DPI scale math (including DPI-change recompute
-and the logical floor), awareness fallback policy, verified-awareness outcome
+and the logical floor), launcher scale and work-area fit math, awareness fallback policy, verified-awareness outcome
 classification, compat-layer flag/path matching and the awareness log lines,
 bounded config read, resize clamp, resize coordinator with DPI targets,
 non-16:9/scale layouts, view reflow, transform block and viewport fields;
 `enginefixes_plugin_test` covers the shipped DLL's exports, load refusals,
-config log lines, the real process DPI awareness transition, hook
+config log lines, the real process DPI awareness transition, launcher window
+scaling (window resized and centered in the work area, scaled render size and
+scale seen by the trampoline, stack settings restored, launcher log line) and
+its `auto_scale=false` vanilla path, hook
 install/refusal/off/rollback paths, `auto_scale` off at boot (hook kept, user
 scale untouched) and active (boot scale from the window monitor DPI plus
 re-derivation on every settled resize), `auto_refresh_rate` on (windowed boot

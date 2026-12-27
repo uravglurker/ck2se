@@ -142,6 +142,91 @@ inline GuiScaleResult ComputeGuiScale(float user, int dpi, int percent, float mi
     return out;
 }
 
+// The launcher window is created at a fixed logical 1000x600 (not resizable)
+// with a stack-local GraphicsSettings and no user gui_scale. Launcher scaling
+// keeps that logical size and raises the render size and gui_scale by the OS
+// display factor, clamped to the monitor work area, so the same layout is drawn
+// at native pixels. A scale of 1.0 leaves the vanilla launcher untouched.
+inline constexpr int kLauncherLogicalWidth = 1000;
+inline constexpr int kLauncherLogicalHeight = 600;
+inline constexpr float kLauncherMaxScaleDefault = 3.0f;
+
+struct LauncherScaleResult {
+    float scale = 1.0f;
+    float raw = 1.0f;
+    int dpi = kDefaultDpi;
+    int percent = kDpiScalePercentDefault;
+    int logicalWidth = kLauncherLogicalWidth;
+    int logicalHeight = kLauncherLogicalHeight;
+    int physicalWidth = kLauncherLogicalWidth;
+    int physicalHeight = kLauncherLogicalHeight;
+    int workWidth = 0;
+    int workHeight = 0;
+    bool maxClamped = false;
+    bool fitClamped = false;
+    bool apply = false;
+};
+
+// Launcher effective scale = clamp(dpi/96 * percent/100, 1.0, maxScale),
+// rounded down to 0.001 and further capped so the physical window fits the
+// work area (a fit cap below 1.0 leaves the launcher vanilla). The physical
+// size is round(logical * scale). A work area of zero or less skips the fit.
+inline LauncherScaleResult ComputeLauncherScale(int dpi, int percent, float maxScale,
+                                                 int logicalWidth, int logicalHeight,
+                                                 int workWidth, int workHeight) {
+    LauncherScaleResult out;
+    if (logicalWidth <= 0 || logicalHeight <= 0) {
+        logicalWidth = kLauncherLogicalWidth;
+        logicalHeight = kLauncherLogicalHeight;
+    }
+    if (percent <= 0) percent = kDpiScalePercentDefault;
+    if (!std::isfinite(maxScale) || maxScale < 1.0f) maxScale = 1.0f;
+    out.dpi = NormalizeDpi(dpi);
+    out.percent = percent;
+    out.logicalWidth = logicalWidth;
+    out.logicalHeight = logicalHeight;
+    out.physicalWidth = logicalWidth;
+    out.physicalHeight = logicalHeight;
+    out.workWidth = workWidth;
+    out.workHeight = workHeight;
+
+    const double combined = (static_cast<double>(out.dpi) / kDefaultDpi) *
+                            (static_cast<double>(percent) / 100.0);
+    out.raw = static_cast<float>(combined);
+    double value = combined;
+    if (value < 1.0) value = 1.0;
+    if (value > maxScale) {
+        value = maxScale;
+        out.maxClamped = true;
+    }
+    if (workWidth > 0 && workHeight > 0) {
+        const double fitWidth = static_cast<double>(workWidth) / logicalWidth;
+        const double fitHeight = static_cast<double>(workHeight) / logicalHeight;
+        const double fit = fitWidth < fitHeight ? fitWidth : fitHeight;
+        if (value > fit) {
+            value = fit;
+            out.fitClamped = true;
+        }
+    }
+    value = std::floor(value * kDpiScaleRounding) / kDpiScaleRounding;
+    if (value < 1.0) value = 1.0;
+    out.scale = static_cast<float>(value);
+    if (out.scale <= 1.0f) return out;
+
+    int width = static_cast<int>(std::lround(static_cast<double>(logicalWidth) * value));
+    int height = static_cast<int>(std::lround(static_cast<double>(logicalHeight) * value));
+    if (width < 1) width = 1;
+    if (height < 1) height = 1;
+    if (workWidth > 0 && workHeight > 0) {
+        if (width > workWidth) width = workWidth;
+        if (height > workHeight) height = workHeight;
+    }
+    out.physicalWidth = width;
+    out.physicalHeight = height;
+    out.apply = width != logicalWidth || height != logicalHeight;
+    return out;
+}
+
 // DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 is the pseudo-handle -4 and
 // PROCESS_PER_MONITOR_DPI_AWARE is 2 in the Win32 headers.
 inline constexpr std::intptr_t kDpiAwarenessContextPerMonitorV2 = -4;

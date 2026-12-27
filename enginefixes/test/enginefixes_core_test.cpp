@@ -551,6 +551,107 @@ void TestRefreshRateHelpers() {
           "refresh: poll interval and range constants are pinned");
 }
 
+void TestLauncherScale() {
+    {
+        const LauncherScaleResult r =
+            ComputeLauncherScale(96, 100, kLauncherMaxScaleDefault, 1000, 600, 3840, 2096);
+        Check(r.scale == 1.0f && r.physicalWidth == 1000 && r.physicalHeight == 600 &&
+                  !r.apply && !r.maxClamped && !r.fitClamped,
+              "launcher scale: 96 dpi percent 100 leaves the 1000x600 launcher vanilla");
+    }
+    {
+        const LauncherScaleResult r =
+            ComputeLauncherScale(192, 100, kLauncherMaxScaleDefault, 1000, 600, 3840, 2096);
+        Check(r.scale == 2.0f && r.raw == 2.0f && r.physicalWidth == 2000 &&
+                  r.physicalHeight == 1200 && r.apply && !r.maxClamped && !r.fitClamped,
+              "launcher scale: 192 dpi scales the launcher to 2000x1200 at 2.0");
+    }
+    {
+        const LauncherScaleResult r =
+            ComputeLauncherScale(120, 100, kLauncherMaxScaleDefault, 1000, 600, 3840, 2096);
+        Check(r.scale == 1.25f && r.physicalWidth == 1250 && r.physicalHeight == 750 && r.apply,
+              "launcher scale: 120 dpi gives 1250x750 at 1.25");
+    }
+    {
+        const LauncherScaleResult r =
+            ComputeLauncherScale(144, 100, kLauncherMaxScaleDefault, 1000, 600, 3840, 2096);
+        Check(r.scale == 1.5f && r.physicalWidth == 1500 && r.physicalHeight == 900 && r.apply,
+              "launcher scale: 144 dpi gives 1500x900 at 1.5");
+    }
+    {
+        const LauncherScaleResult r =
+            ComputeLauncherScale(192, 150, kLauncherMaxScaleDefault, 1000, 600, 3840, 2096);
+        Check(r.scale == 3.0f && r.physicalWidth == 3000 && r.physicalHeight == 1800 &&
+                  r.apply && !r.maxClamped,
+              "launcher scale: 192 dpi with percent 150 reaches the 3.0 maximum");
+    }
+    {
+        const LauncherScaleResult r =
+            ComputeLauncherScale(240, 200, kLauncherMaxScaleDefault, 1000, 600, 3840, 2096);
+        Check(r.scale == 3.0f && r.maxClamped && r.physicalWidth == 3000 &&
+                  r.physicalHeight == 1800 && r.apply,
+              "launcher scale: a raw factor above the maximum clamps to 3.0");
+    }
+    {
+        const LauncherScaleResult r =
+            ComputeLauncherScale(192, 100, 2.0f, 1000, 600, 3840, 2096);
+        Check(r.scale == 2.0f && !r.maxClamped && r.physicalWidth == 2000,
+              "launcher scale: the GraphicsSettings gui_scale_max bounds the scale");
+    }
+    {
+        const LauncherScaleResult r =
+            ComputeLauncherScale(192, 100, kLauncherMaxScaleDefault, 1000, 600, 1920, 1040);
+        Check(r.fitClamped && r.scale == 1.733f && r.physicalWidth == 1733 &&
+                  r.physicalHeight == 1040 && r.apply,
+              "launcher scale: a work area smaller than 2000x1200 caps the scale to fit");
+    }
+    {
+        const LauncherScaleResult r =
+            ComputeLauncherScale(192, 100, kLauncherMaxScaleDefault, 1000, 600, 1366, 728);
+        Check(r.fitClamped && r.scale == 1.213f && r.physicalWidth == 1213 &&
+                  r.physicalHeight == 728 && r.apply,
+              "launcher scale: a 1366x728 work area caps the launcher to 1213x728");
+    }
+    {
+        const LauncherScaleResult r =
+            ComputeLauncherScale(192, 100, kLauncherMaxScaleDefault, 1000, 600, 800, 500);
+        Check(r.scale == 1.0f && r.physicalWidth == 1000 && r.physicalHeight == 600 &&
+                  !r.apply && r.fitClamped,
+              "launcher scale: a work area below 1000x600 leaves the launcher vanilla");
+    }
+    {
+        const LauncherScaleResult r =
+            ComputeLauncherScale(192, 25, kLauncherMaxScaleDefault, 1000, 600, 3840, 2096);
+        Check(r.scale == 1.0f && !r.apply && r.physicalWidth == 1000 && r.physicalHeight == 600,
+              "launcher scale: a low percent never shrinks the launcher below 1.0");
+    }
+    {
+        const LauncherScaleResult r =
+            ComputeLauncherScale(0, 100, kLauncherMaxScaleDefault, 1000, 600, 3840, 2096);
+        Check(r.dpi == 96 && r.scale == 1.0f && !r.apply,
+              "launcher scale: an invalid DPI normalizes to 96 and stays vanilla");
+    }
+    {
+        const LauncherScaleResult r =
+            ComputeLauncherScale(192, 0, kLauncherMaxScaleDefault, 1000, 600, 3840, 2096);
+        Check(r.percent == 100 && r.scale == 2.0f && r.apply,
+              "launcher scale: a non-positive percent falls back to 100");
+    }
+    {
+        const LauncherScaleResult r =
+            ComputeLauncherScale(192, 100, 0.5f, 1000, 600, 3840, 2096);
+        Check(r.scale == 1.0f && !r.apply,
+              "launcher scale: an invalid max scale is treated as 1.0 (vanilla)");
+    }
+    {
+        const LauncherScaleResult r =
+            ComputeLauncherScale(192, 100, kLauncherMaxScaleDefault, 0, 0, 0, 0);
+        Check(r.logicalWidth == 1000 && r.logicalHeight == 600 && r.scale == 2.0f &&
+                  r.physicalWidth == 2000 && r.physicalHeight == 1200 && r.apply,
+              "launcher scale: missing logical/work sizes use 1000x600 and skip the fit cap");
+    }
+}
+
 void TestAutoScaleDecision() {
     Check(IsAutoScaleActive(true, true),
           "auto_scale: high_dpi=on and auto_scale=on is the active combination");
@@ -1860,6 +1961,7 @@ int main() {
     TestAutoScaleDecision();
     TestRefreshRateHelpers();
     TestGuiScale();
+    TestLauncherScale();
     TestEdgePanGate();
     TestDpiAwareness();
     TestDpiVerification();

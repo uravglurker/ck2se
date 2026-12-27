@@ -347,6 +347,20 @@ bool g_sdlSetMinResolved = false;
 void* g_minSizeWindow = nullptr;
 void* g_sampledWindow = nullptr;
 
+// Launcher phase scaling: the launcher window is created 1000x600 (not
+// resizable) before the game window; the Graphics constructor hook resizes it
+// to the DPI-scaled logical size and injects the matching scale into the
+// launcher's stack-local GraphicsSettings. The SDL resize entry points are
+// resolved from SDL2.dll and a missing one leaves the launcher vanilla.
+using SdlSetWindowSizeFn = void (*)(void*, int, int);
+using SdlSetWindowPositionFn = void (*)(void*, int, int);
+std::uintptr_t g_launcherSdlWindowSlot = 0;
+SdlSetWindowSizeFn g_launcherSetWindowSize = nullptr;
+SdlSetWindowPositionFn g_launcherSetWindowPosition = nullptr;
+SdlGetWindowSizeFn g_launcherGetWindowSize = nullptr;
+bool g_launcherSdlResolved = false;
+bool g_loggedLauncherUnavailable = false;
+
 ck2se::HookHandle g_pumpHook{};
 ck2se::HookHandle g_frameHook{};
 ck2se::HookHandle g_gfxSpriteDrawHook{};
@@ -1356,15 +1370,215 @@ void LogGuiScaleApplied(const enginefixes::GuiScaleResult& result,
         result.scale >= snapshot.fontThreshold ? "scaled" : "normal", hwnd);
 }
 
+bool ResolveLauncherSdlApis() {
+    if (g_launcherSdlResolved) {
+        return g_launcherSetWindowSize != nullptr && g_launcherSetWindowPosition != nullptr &&
+               g_launcherGetWindowSize != nullptr;
+    }
+    g_launcherSdlResolved = true;
+    HMODULE sdl = GetModuleHandleA("SDL2.dll");
+    if (sdl == nullptr) sdl = LoadLibraryA("SDL2.dll");
+    if (sdl == nullptr) return false;
+    g_launcherSetWindowSize = reinterpret_cast<SdlSetWindowSizeFn>(
+        GetProcAddress(sdl, "SDL_SetWindowSize"));
+    g_launcherSetWindowPosition = reinterpret_cast<SdlSetWindowPositionFn>(
+        GetProcAddress(sdl, "SDL_SetWindowPosition"));
+    g_launcherGetWindowSize = reinterpret_cast<SdlGetWindowSizeFn>(
+        GetProcAddress(sdl, "SDL_GetWindowSize"));
+    return g_launcherSetWindowSize != nullptr && g_launcherSetWindowPosition != nullptr &&
+           g_launcherGetWindowSize != nullptr;
+}
+
+struct LauncherWorkArea {
+    int left = 0;
+    int top = 0;
+    int width = 0;
+    int height = 0;
+};
+
+// Work area of the launcher window's monitor (PMv2-aware process, so the rect
+// is in physical pixels). Falls back to the primary screen size when the
+// monitor APIs are unavailable; a zero size is a refusal.
+bool QueryLauncherWorkArea(std::uintptr_t hwndLike, LauncherWorkArea* out) {
+    if (out == nullptr) return false;
+    *out = LauncherWorkArea{};
+    bool ok = false;
+    if (g_monitorFromWindow != nullptr && g_getMonitorInfoA != nullptr) {
+        __try {
+            const HWND hwnd = reinterpret_cast<HWND>(static_cast<std::uintptr_t>(
+                static_cast<std::uint32_t>(hwndLike)));
+            HMONITOR monitor = hwnd != nullptr
+                                   ? g_monitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST)
+                                   : nullptr;
+            if (monitor == nullptr && g_monitorFromPoint != nullptr) {
+                const POINT origin{0, 0};
+                monitor = g_monitorFromPoint(origin, MONITOR_DEFAULTTOPRIMARY);
+            }
+            if (monitor != nullptr) {
+                MONITORINFO info{};
+                info.cbSize = sizeof(info);
+                if (g_getMonitorInfoA(monitor, &info)) {
+                    const int width = info.rcWork.right - info.rcWork.left;
+                    const int height = info.rcWork.bottom - info.rcWork.top;
+                    if (width > 0 && height > 0) {
+                        out->left = info.rcWork.left;
+                        out->top = info.rcWork.top;
+                        out->width = width;
+                        out->height = height;
+                        ok = true;
+                    }
+                }
+            }
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+            ok = false;
+        }
+    }
+    if (!ok) {
+        const int width = GetSystemMetrics(SM_CXSCREEN);
+        const int height = GetSystemMetrics(SM_CYSCREEN);
+        if (width > 0 && height > 0) {
+            out->left = 0;
+            out->top = 0;
+            out->width = width;
+            out->height = height;
+            ok = true;
+        }
+    }
+    return ok;
+}
+
+void LogLauncherUnavailable(const char* reason) {
+    if (g_loggedLauncherUnavailable) return;
+    g_loggedLauncherUnavailable = true;
+    enginefixes::Log(kLogLevel_Warn,
+                     "dpi: launcher scaling skipped (%s) - the launcher window stays vanilla",
+                     reason);
+}
+
+// The Graphics constructor also runs for the launcher's stack-local settings.
+// With high_dpi and auto_scale on, keep the launcher's logical 1000x600 layout
+// and raise the render size and gui_scale by the OS display factor, sizing and
+// centering the (non-resizable) launcher window to match within the work area.
+// Off, invalid or unavailable inputs call the trampoline with the vanilla
+// settings.
+void* LauncherGraphicsCtorDetour(const GraphicsCtorFn original, void* self,
+                                 std::uintptr_t hwndLike, void* settings, void* param4) {
+    if (!g_highDpiArmed || !g_autoScaleArmed) return original(self, hwndLike, settings, param4);
+
+    GraphicsSettingsSnapshot snapshot{};
+    if (!ReadGraphicsSettings(settings, &snapshot)) {
+        LogLauncherUnavailable("GraphicsSettings is unreadable");
+        return original(self, hwndLike, settings, param4);
+    }
+    const int logicalWidth = snapshot.renderWidth;
+    const int logicalHeight = snapshot.renderHeight;
+    if (logicalWidth < 64 || logicalHeight < 64 || logicalWidth > 8192 ||
+        logicalHeight > 8192) {
+        LogLauncherUnavailable("launcher size is out of range");
+        return original(self, hwndLike, settings, param4);
+    }
+
+    void* sdlWindow =
+        g_launcherSdlWindowSlot != 0 ? ReadSlotPointer(g_launcherSdlWindowSlot) : nullptr;
+    if (sdlWindow == nullptr) {
+        LogLauncherUnavailable("the launcher SDL window is unavailable");
+        return original(self, hwndLike, settings, param4);
+    }
+    if (!ResolveLauncherSdlApis()) {
+        LogLauncherUnavailable("SDL_SetWindowSize/SDL_SetWindowPosition/SDL_GetWindowSize "
+                               "is unavailable");
+        return original(self, hwndLike, settings, param4);
+    }
+    LauncherWorkArea work{};
+    if (!QueryLauncherWorkArea(hwndLike, &work)) {
+        LogLauncherUnavailable("the launcher monitor work area is unavailable");
+        return original(self, hwndLike, settings, param4);
+    }
+
+    const DpiQueryResult dpiQuery = QueryWindowDpi(hwndLike);
+    const int percent = g_dpiScalePercent.load(std::memory_order_relaxed);
+    const enginefixes::LauncherScaleResult plan = enginefixes::ComputeLauncherScale(
+        dpiQuery.dpi, percent, snapshot.maxScale, logicalWidth, logicalHeight, work.width,
+        work.height);
+    if (!plan.apply) {
+        enginefixes::Log(kLogLevel_Info,
+                         "dpi: launcher scale is %.3f (dpi=%d percent=%d) - the launcher "
+                         "window stays %dx%d",
+                         plan.scale, plan.dpi, plan.percent, logicalWidth, logicalHeight);
+        return original(self, hwndLike, settings, param4);
+    }
+
+    const int posX = work.left + (work.width - plan.physicalWidth) / 2;
+    const int posY = work.top + (work.height - plan.physicalHeight) / 2;
+    bool resized = false;
+    int gotWidth = 0;
+    int gotHeight = 0;
+    __try {
+        g_launcherSetWindowSize(sdlWindow, plan.physicalWidth, plan.physicalHeight);
+        g_launcherSetWindowPosition(sdlWindow, posX, posY);
+        g_launcherGetWindowSize(sdlWindow, &gotWidth, &gotHeight);
+        resized = gotWidth == plan.physicalWidth && gotHeight == plan.physicalHeight;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        resized = false;
+    }
+    if (!resized) {
+        __try {
+            g_launcherSetWindowSize(sdlWindow, logicalWidth, logicalHeight);
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+        }
+        enginefixes::Log(kLogLevel_Warn,
+                         "dpi: launcher window resize to %dx%d failed (client %dx%d) - the "
+                         "launcher stays vanilla",
+                         plan.physicalWidth, plan.physicalHeight, gotWidth, gotHeight);
+        return original(self, hwndLike, settings, param4);
+    }
+
+    bool wrote = WriteSettingsInt(settings, kSettingsWidth, plan.physicalWidth) &&
+                 WriteSettingsInt(settings, kSettingsHeight, plan.physicalHeight) &&
+                 WriteGuiScale(settings, plan.scale);
+    if (!wrote) {
+        WriteSettingsInt(settings, kSettingsWidth, logicalWidth);
+        WriteSettingsInt(settings, kSettingsHeight, logicalHeight);
+        WriteGuiScale(settings, snapshot.user);
+        __try {
+            g_launcherSetWindowSize(sdlWindow, logicalWidth, logicalHeight);
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+        }
+        enginefixes::Log(kLogLevel_Warn,
+                         "dpi: launcher GraphicsSettings is not writable - the launcher "
+                         "stays vanilla");
+        return original(self, hwndLike, settings, param4);
+    }
+
+    void* created = original(self, hwndLike, settings, param4);
+    // The launcher settings are a stack-local default with no user value to
+    // persist, but restore them so nothing reads the scaled fields afterwards.
+    WriteSettingsInt(settings, kSettingsWidth, logicalWidth);
+    WriteSettingsInt(settings, kSettingsHeight, logicalHeight);
+    WriteGuiScale(settings, snapshot.user);
+    enginefixes::Log(kLogLevel_Info,
+                     "dpi: launcher gui_scale dpi=%d percent=%d effective=%.3f logical=%dx%d "
+                     "render=%dx%d work=%dx%d centered=(%d,%d)%s%s",
+                     plan.dpi, plan.percent, plan.scale, logicalWidth, logicalHeight,
+                     plan.physicalWidth, plan.physicalHeight, work.width, work.height, posX,
+                     posY, plan.maxClamped ? " max_clamp" : "",
+                     plan.fitClamped ? " fit_clamp" : "");
+    return created;
+}
+
 void* GraphicsCtorDetour(void* self, std::uintptr_t hwndLike, void* settings, void* param4) {
     const GraphicsCtorFn original = g_gfxCtorOriginal;
     if (original == nullptr) return nullptr;
 
     // The constructor also runs for the launcher's stack-local settings; only the
     // game's global GraphicsSettings gets the DPI-derived scale and refresh rate.
+    // The launcher gets its own scaled window/Graphics path when armed.
     void* gameSettings = ReadGameGraphicsSettings();
-    if (settings == nullptr || gameSettings == nullptr || settings != gameSettings) {
+    if (settings == nullptr || gameSettings == nullptr) {
         return original(self, hwndLike, settings, param4);
+    }
+    if (settings != gameSettings) {
+        return LauncherGraphicsCtorDetour(original, self, hwndLike, settings, param4);
     }
 
     const std::uint32_t hwndLow = static_cast<std::uint32_t>(hwndLike);
@@ -1460,6 +1674,12 @@ void ResetHighDpiState() {
     g_highDpiArmed = false;
     g_appliedDpi = 0;
     g_lastDpiQuery = DpiQueryResult{};
+    g_launcherSdlWindowSlot = 0;
+    g_launcherSetWindowSize = nullptr;
+    g_launcherSetWindowPosition = nullptr;
+    g_launcherGetWindowSize = nullptr;
+    g_launcherSdlResolved = false;
+    g_loggedLauncherUnavailable = false;
 }
 
 constexpr wchar_t kCompatLayersSubKey[] =
@@ -1609,6 +1829,13 @@ void InstallHighDpiScaleHook(const Ck2seTrampolineInterface* trampoline,
                          static_cast<unsigned long long>(kIdSystemSettings),
                          autoRefreshRate ? " and auto_refresh_rate" : "");
         return;
+    }
+    g_launcherSdlWindowSlot = addressLibrary->LookupByID(kIdSdlWindow);
+    if (g_launcherSdlWindowSlot == 0) {
+        enginefixes::Log(kLogLevel_Warn,
+                         "dpi: CK2AL data id %llu (sdl_window) is missing - the launcher "
+                         "window stays vanilla",
+                         static_cast<unsigned long long>(kIdSdlWindow));
     }
     ResolveDpiQueryApis();
 
