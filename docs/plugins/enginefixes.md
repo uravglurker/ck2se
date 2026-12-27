@@ -274,9 +274,9 @@ the new size, so the picture stays at native pixels.
   the last pump sample's active view is the main-menu frontend (pinned vtable
   `base+0x1064B80`; slots `+0x20`/`+0x28` verified against CK2AL ids 13092 /
   13094 before any call), the plugin checks the frontend preconditions (store
-  `[0x62]` and app `[0x6d]` non-null, pending launch `+0x1425 == 0`, pending
-  view swap `app+0xe0 == 0`, derived ToolTip `[0xb5]` and root window `[0x271]`
-  non-null). **Steam promo browser suppression:** the vanilla main-menu
+  `[0x62]`, app `[0x6d]` and Graphics `[0xb7]` non-null, pending launch
+  `+0x1425 == 0`, pending view swap `app+0xe0 == 0`, derived ToolTip `[0xb5]`
+  and root window `[0x271]` non-null). **Steam promo browser suppression:** the vanilla main-menu
   controller opens the Steam HTML promo browser in a top-level `rtt_view`
   window (controller vector entry 0, `+0x18`) through the store window opener
   (CK2AL id 22693, `FUN_140C662A0`) and its `extend_browser_window` button
@@ -304,9 +304,18 @@ the new size, so the picture stays at native pixels.
   the committed Graphics resize; the current menu layout stays at its old
   logical size until the next reload/restart. With the promo browser
   suppressed the rebuild runs: it refreshes the engine layout caches (the per-view window
-  context logical size at `frontend+0x5c0+0xd8`, and every fullscreen window
-  definition `def+0xd8` in the old window tree, using the `fullscreen` byte
-  `def+0x370`); hides + kills the open `rightClickMenu` (`frontend[0x7d]`) and
+  context logical size at `frontend+0x5c0+0xd8`, every fullscreen window
+  definition `def+0xd8` in the old window tree using the `fullscreen` byte
+  `def+0x370`, and the bitmap-font layout caches: every `bitmapfont` object
+  registered in the `Graphics+0x620` resource-node vector caches the logical
+  screen size at `object+0x48`, copied from `Graphics+0x1e0` when the font is
+  loaded and used by the text draw `FUN_140CCDE10` for its 2D ortho scale and
+  for screen-anchored centering; the plugin walks the vector, recognises the
+  font by the pinned node (`base+0x1059880`) and object (`base+0x10597A8` or
+  `base+0x10E6288`) vtables, writes the new logical size and logs `window:
+  font layout caches refreshed (N) logical LWxLH`, skipping other resource
+  nodes, and refuses the rebuild if the vector or cache is unreadable); hides
+  + kills the open `rightClickMenu` (`frontend[0x7d]`) and
   zeroes the pointer; calls the frontend leave slot `+0x28` (CK2AL id 13094);
   zeroes the 8 controller-vector qwords at
   `frontend+0x1408`; calls the enter/build slot `+0x20` (CK2AL id 13092); frees
@@ -386,13 +395,12 @@ the new size, so the picture stays at native pixels.
   resize attempt did not complete (a fault aborted its detour inside the core
   hook guard) - resizing and UI rebuild are disabled for this session` and
   stops further resizes and rebuilds (no retry loop).
-  Limits: dialog windows first opened after a rebuild at a logical size that
-  differs from the process startup size can show shifted text labels inside
-  their otherwise correct frames (observed with the Laws panel tabs and event
-  window text); the top-bar number/date text columns can sit about one column
-  off the icon columns at a non-unit `gui_scale` (observed at scale 1.5; the
-  icons, values and date themselves are correct); the outliner, minimap, map
-  mode bar and hit testing are correct; a reload at the new size is exact.
+  The bitmap-font layout caches (the `Graphics+0x620` resource-node vector,
+  as in the frontend rebuild) are refreshed alongside the definition map, so
+  dialogs opened after the rebuild and the top-bar number/date text are laid
+  out against the new logical size.
+  Limits: each rebuild leaves the leaked objects below; a reload at the new
+  size stays exact.
   Leave does not free the enter-created controller objects, the succession
   view and other enter-opened windows, so each rebuild leaks a bounded set of
   objects (measured about 7 MB working set per resize cycle over 10 cycles;
@@ -467,14 +475,11 @@ the new size, so the picture stays at native pixels.
   still applies and the menu layout stays at its old logical size until the
   next reload. Each frontend rebuild leaves the previous build's
   `menu_settings`/Options window registered in the store (one per rebuild); the
-  old window is not freed by the rebuild. Dialog text labels opened after a
-  frontend or in-game rebuild at
-  a logical size different from the startup size can be shifted inside their
-  otherwise correct frames (observed with the Options window and with the
-  in-game Laws panel/event windows). On a frontend rebuilt at a logical height
-  above the 1024x720 floor the bottom-left version label can be missing
-  (observed at logical 923 and 960; it shows at logical 720). A reload or
-  restart at the new size is exact.
+  old window is not freed by the rebuild. The rebuilt frontend and HUD refresh
+  the bitmap-font layout caches too, so dialog labels, the top-bar
+  number/date text and the bottom-left version label lay out against the new
+  logical size at any logical height above the 1024x720 floor. A reload or
+  restart at the new size remains exact.
 - **Modes.** Fullscreen and borderless are never modified: their settings bytes
   or present `Windowed` flag make the plugin skip the target, and the window
   flags stay vanilla. With `resizable_window=false` the plugin logs `window:
@@ -550,7 +555,8 @@ ctest --preset release -R enginefixes   # just the two enginefixes suites
 
 `enginefixes_core_test` covers the config parser and tolerance rules
 (including `window_rebuild` and `edge_pan_focus`), the promo window name
-matcher (`rtt_view` exact 8-byte match), the edge-pan focus gate and
+matcher (`rtt_view` exact 8-byte match), the bitmap-font layout cache helpers
+(logical size packing and the pinned node/object vtable checks), the edge-pan focus gate and
 foreground-process predicates, DPI scale math (including DPI-change recompute
 and the logical floor), awareness fallback policy, verified-awareness outcome
 classification, compat-layer flag/path matching and the awareness log lines,
@@ -572,7 +578,9 @@ an in-game idler harness
 for the HUD rebuild: pinned idler/definition vtable checks, hide+kill of the
 old outliner/config/owned windows at their byte offsets, menu banner/far
 object preservation, root/controller clearing, fullscreen definition map
-refresh, topbar state and date cache reset, the single-player/event-wait/
+refresh, the bitmap-font layout cache refresh (both font vtables, a non-font
+resource node skipped, unreadable vector refusal on both rebuild paths),
+topbar state and date cache reset, the single-player/event-wait/
 succession-dialog gates, unreadable-state and missing-map refusals, leave and
 enter faults and the disable-without-retry behaviour.
 Module details and the file table:

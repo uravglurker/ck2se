@@ -29,6 +29,39 @@ inline bool IsPromoWindowName(const char* text, std::size_t length) {
 // A size must be seen unchanged this many pump samples before it is applied.
 inline constexpr int kResizeStableSamples = 2;
 
+// Bitmap-font layout cache. Each loaded bitmapfont object (vtable
+// base+0x10597A8, or the base class base+0x10E6288) stores the logical screen
+// size as two ints at object+0x48, copied from Graphics+0x1e0 when the font is
+// constructed, and registers a resource node at object+0x38 (node vtable
+// base+0x1059880) in the Graphics+0x620 vector. The text draw
+// (FUN_140CCDE10) uses that cached size for its 2D ortho scale and for
+// screen-anchored centering, so a UI rebuild at a new logical size must
+// refresh it or every text element stays laid out against the startup logical
+// screen.
+inline constexpr std::uintptr_t kFontRendererVtableRva = 0x10597A8;
+inline constexpr std::uintptr_t kFontRendererBaseVtableRva = 0x10E6288;
+inline constexpr std::uintptr_t kFontResourceNodeVtableRva = 0x1059880;
+inline constexpr std::size_t kFontResourceNodeOffset = 0x38;
+inline constexpr std::size_t kFontLogicalCacheOffset = 0x48;
+
+// Packs the logical size the way Graphics+0x1e0 stores it: width in the low
+// dword, height in the high dword.
+inline std::uint64_t PackFontLogicalCache(int width, int height) {
+    const std::uint32_t w = width > 0 ? static_cast<std::uint32_t>(width) : 0u;
+    const std::uint32_t h = height > 0 ? static_cast<std::uint32_t>(height) : 0u;
+    return (static_cast<std::uint64_t>(h) << 32) | static_cast<std::uint64_t>(w);
+}
+
+inline bool IsFontRendererVtable(std::uintptr_t moduleBase, std::uintptr_t vtable) {
+    if (moduleBase == 0 || vtable == 0) return false;
+    return vtable == moduleBase + kFontRendererVtableRva ||
+           vtable == moduleBase + kFontRendererBaseVtableRva;
+}
+
+inline bool IsFontResourceNodeVtable(std::uintptr_t moduleBase, std::uintptr_t vtable) {
+    return moduleBase != 0 && vtable != 0 && vtable == moduleBase + kFontResourceNodeVtableRva;
+}
+
 struct Size {
     int width = 0;
     int height = 0;

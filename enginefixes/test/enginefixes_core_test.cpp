@@ -145,6 +145,29 @@ void TestParse() {
               "parse: the removed window_mouse_remap key is ignored without a warning");
     }
     {
+        // Bitmap-font layout cache packing and vtable recognition.
+        const std::uint64_t packed = enginefixes::PackFontLogicalCache(1706, 923);
+        Check(packed == 0x0000039B000006AAull &&
+                  (packed & 0xffffffffull) == 1706ull && (packed >> 32) == 923ull,
+              "font cache: logical size packs width in the low dword and height in the high "
+              "dword like Graphics+0x1e0");
+        Check(enginefixes::PackFontLogicalCache(0, -5) == 0 &&
+                  enginefixes::PackFontLogicalCache(-1, 720) == 0x000002D000000000ull,
+              "font cache: non-positive dimensions are clamped to zero");
+        const std::uintptr_t base = 0x140000000ull;
+        Check(enginefixes::IsFontRendererVtable(base, base + 0x10597A8) &&
+                  enginefixes::IsFontRendererVtable(base, base + 0x10E6288) &&
+                  !enginefixes::IsFontRendererVtable(base, base + 0x10597A9) &&
+                  !enginefixes::IsFontRendererVtable(base, 0) &&
+                  !enginefixes::IsFontRendererVtable(0, base + 0x10597A8),
+              "font cache: only the pinned bitmapfont renderer vtables match");
+        Check(enginefixes::IsFontResourceNodeVtable(base, base + 0x1059880) &&
+                  !enginefixes::IsFontResourceNodeVtable(base, base + 0x1059881) &&
+                  !enginefixes::IsFontResourceNodeVtable(base, 0) &&
+                  !enginefixes::IsFontResourceNodeVtable(0, base + 0x1059880),
+              "font cache: only the pinned bitmapfont resource-node vtable matches");
+    }
+    {
         ClearLogs();
         const Config config = ParseConfigText("{\"resizable_window\":1}", true, false);
         Check(config.resizableWindow && CountLevelLogs(kLogWarn) == 1 &&

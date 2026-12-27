@@ -646,9 +646,36 @@ struct FakeResizeHarness {
     alignas(8) unsigned char rttView[0x100] = {};
     alignas(8) unsigned char mainMenuController[0x40] = {};
     alignas(8) unsigned char definition[0x400] = {};
+    alignas(8) unsigned char fontObject[0x80] = {};
+    alignas(8) unsigned char baseFontObject[0x80] = {};
+    alignas(8) unsigned char otherResourceNode[8] = {};
+    alignas(8) void* graphicsVector[3] = {};
     alignas(8) void* controllers[8] = {};
     alignas(8) unsigned char fakeSdlWindow[8] = {};
 };
+
+void SetupFakeFonts(void* graphics, unsigned char* fontObject,
+                    unsigned char* baseFontObject, unsigned char* otherResourceNode,
+                    void** vector, int initialLogicalWidth, int initialLogicalHeight) {
+    PutPtr(fontObject, 0,
+           reinterpret_cast<void*>(g_mainModuleBase + 0x10597A8));
+    PutPtr(fontObject, 0x38,
+           reinterpret_cast<void*>(g_mainModuleBase + 0x1059880));
+    PutInt(fontObject, 0x48, initialLogicalWidth);
+    PutInt(fontObject, 0x4c, initialLogicalHeight);
+    PutPtr(baseFontObject, 0,
+           reinterpret_cast<void*>(g_mainModuleBase + 0x10E6288));
+    PutPtr(baseFontObject, 0x38,
+           reinterpret_cast<void*>(g_mainModuleBase + 0x1059880));
+    PutInt(baseFontObject, 0x48, initialLogicalWidth);
+    PutInt(baseFontObject, 0x4c, initialLogicalHeight);
+    PutPtr(otherResourceNode, 0, reinterpret_cast<void*>(g_mainModuleBase + 0x105AA20));
+    vector[0] = fontObject + 0x38;
+    vector[1] = baseFontObject + 0x38;
+    vector[2] = otherResourceNode;
+    PutPtr(graphics, 0x620, vector);
+    PutPtr(graphics, 0x628, &vector[3]);
+}
 
 void SetupFakeResizeHarness(FakeResizeHarness* h, int renderWidth, int renderHeight) {
     std::memset(h, 0, sizeof(*h));
@@ -680,6 +707,9 @@ void SetupFakeResizeHarness(FakeResizeHarness* h, int renderWidth, int renderHei
            reinterpret_cast<void*>(g_mainModuleBase + kFrontendVtableRva));
     PutPtr(h->frontendView, 0x310, h->store);
     PutPtr(h->frontendView, 0x368, h->app);
+    PutPtr(h->frontendView, 0x5b8, h->graphics);
+    SetupFakeFonts(h->graphics, h->fontObject, h->baseFontObject, h->otherResourceNode,
+                   h->graphicsVector, renderWidth, renderHeight);
     PutInt(h->frontendView, 0x5c0 + 0xd8, renderWidth);
     PutInt(h->frontendView, 0x5c0 + 0xdc, renderHeight);
     PutPtr(h->frontendView, 0x5a8, h->tooltip);
@@ -754,6 +784,10 @@ struct FakeInGameHarness {
     alignas(8) unsigned char farObject[0x20] = {};
     alignas(8) unsigned char successionView[0x40] = {};
     alignas(8) unsigned char successionWindow[0x100] = {};
+    alignas(8) unsigned char fontObject[0x80] = {};
+    alignas(8) unsigned char baseFontObject[0x80] = {};
+    alignas(8) unsigned char otherResourceNode[8] = {};
+    alignas(8) void* graphicsVector[3] = {};
     alignas(8) void* controllers[8] = {};
     alignas(8) void* extensions[4] = {};
     alignas(8) unsigned char fakeSdlWindow[8] = {};
@@ -816,6 +850,9 @@ void SetupFakeInGameHarness(FakeInGameHarness* h, int renderWidth, int renderHei
     PutPtr(h->idler, 0, reinterpret_cast<void*>(g_mainModuleBase + 0x105AA20));
     PutPtr(h->idler, 0x310, h->store);
     PutPtr(h->idler, 0x368, h->app);
+    SetupFakeFonts(h->graphics, h->fontObject, h->baseFontObject, h->otherResourceNode,
+                   h->graphicsVector, logicalWidth, logicalHeight);
+    PutPtr(h->idler, 0x57e0, h->graphics);
     PutPtr(h->idler, 0x57d0, h->mapView);
     PutPtr(h->idler, 0x5388, h->rootWindow);
     PutPtr(h->rootWindow, 0xc8, h->definition);
@@ -2022,6 +2059,14 @@ int main(int argc, char** argv) {
                       GetFloat(h.frontendView, 0x1430) == 0.0f,
                   "resize path: the controller vector and stale window pointers are cleared, "
                   "the window context logical size is updated and the build fields are restored");
+            Check(GetInt(h.fontObject, 0x48) == 3440 && GetInt(h.fontObject, 0x4c) == 1080 &&
+                      GetInt(h.baseFontObject, 0x48) == 3440 &&
+                      GetInt(h.baseFontObject, 0x4c) == 1080 &&
+                      GetPtr(h.otherResourceNode, 0) ==
+                          reinterpret_cast<void*>(g_mainModuleBase + 0x105AA20) &&
+                      HasLog("window: font layout caches refreshed (2) logical 3440x1080"),
+                  "resize path: both bitmapfont layout caches take the new logical size and a "
+                  "non-font resource node is untouched");
             Check(HasLog("window: resized to 3440x1080 (logical 3440x1080, scale 1.000, dpi 96, "
                          "client 3440x1080)") &&
                       HasLog("window: ui rebuild frontend render 3440x1080 logical 3440x1080 "
@@ -2513,6 +2558,41 @@ int main(int argc, char** argv) {
         }
 
         {
+            // A malformed Graphics resource-node vector refuses the frontend
+            // rebuild before the teardown instead of writing through it.
+            _putenv_s("CK2SE_ENGINEFIXES_MENU_SETTLE_MS", "0");
+            WriteFileText(activeConfig,
+                          "{\"version\": 1, \"high_dpi\": false, \"resizable_window\": true, "
+                          "\"window_rebuild\": true, \"edge_pan_focus\": false}\n");
+            ResetFeatureFakes();
+            ClearLogs();
+            SetFakeFrontendVtable(reinterpret_cast<void*>(&FakeFrontendBuildOp),
+                                  reinterpret_cast<void*>(&FakeFrontendTeardownOp));
+            Ck2seInterface apiIn = MakeInterface();
+            Check(load(&apiIn), "font cache refusal: Load succeeds for the frontend harness");
+            FakeResizeHarness h;
+            SetupFakeResizeHarness(&h, 2560, 1080);
+            ResizeTo(h, 2560, 1080);
+            PutPtr(h.graphics, 0x628, nullptr);
+            ClearLogs();
+            ResizeTo(h, 3440, 1080);
+            Check(GetInt(h.graphics, 0x1d8) == 3440 && g_teardownCalls == 0 &&
+                      g_buildCalls == 0 && GetInt(h.fontObject, 0x48) == 2560 &&
+                      HasLog("window: ui rebuild refused - font layout cache is unreadable") &&
+                      HasLog("window: ui rebuild refused render 3440x1080") &&
+                      CountLevelLogs(kLogLevel_Error) == 1,
+                  "font cache refusal: an unreadable font layout cache refuses the frontend "
+                  "rebuild before teardown and keeps the resize");
+            ClearLogs();
+            ResizeTo(h, 3200, 1080);
+            Check(GetInt(h.graphics, 0x1d8) == 3200 &&
+                      HasLog("window: ui rebuild disabled render 3200x1080") &&
+                      CountLevelLogs(kLogLevel_Error) == 0,
+                  "font cache refusal: the rebuild stays disabled without retrying");
+            _putenv_s("CK2SE_ENGINEFIXES_MENU_SETTLE_MS", "");
+        }
+
+        {
             // Fullscreen and borderless settings bytes make the resize path skip
             // the windowed render resize and rebuild entirely.
             WriteFileText(activeConfig,
@@ -2606,6 +2686,11 @@ int main(int argc, char** argv) {
                       GetInt(h.idler, 0x57c8) == 0,
                   "in-game: the topbar layout state and extension vector reset to the "
                   "constructor state and the date cache is cleared");
+            Check(GetInt(h.fontObject, 0x48) == 3440 && GetInt(h.fontObject, 0x4c) == 1080 &&
+                      GetInt(h.baseFontObject, 0x48) == 3440 &&
+                      GetInt(h.baseFontObject, 0x4c) == 1080 &&
+                      HasLog("window: font layout caches refreshed (2) logical 3440x1080"),
+                  "in-game: both bitmapfont layout caches take the new logical size");
             Check(HasLog("window: resized to 3440x1080 (logical 3440x1080, scale 1.000, dpi 96, "
                          "client 3440x1080)") &&
                       HasLog("window: in-game HUD rebuilt at the new logical size") &&
@@ -2694,6 +2779,34 @@ int main(int argc, char** argv) {
                       HasLog("window: ui rebuild disabled render 3200x1080") &&
                       CountLevelLogs(kLogLevel_Error) == 0,
                   "in-game refusal: the rebuild stays disabled without retrying");
+        }
+
+        {
+            // Unreadable font cache vector refuses the HUD rebuild before leave.
+            ResetFeatureFakes();
+            ClearLogs();
+            Ck2seInterface apiIn = MakeInterface();
+            Check(load(&apiIn), "in-game font refusal: Load succeeds");
+            FakeInGameHarness h;
+            SetupFakeInGameHarness(&h, 2560, 1080, 2560, 1080);
+            ResizeInGameTo(h, 2560, 1080);
+            h.graphicsVector[0] = reinterpret_cast<void*>(0x10);
+            ClearLogs();
+            ResizeInGameTo(h, 3440, 1080);
+            Check(GetInt(h.graphics, 0x1d8) == 3440 && g_idlerLeaveCalls == 0 &&
+                      g_idlerEnterCalls == 0 && GetInt(h.fontObject, 0x48) == 2560 &&
+                      HasLog("window: in-game HUD rebuild refused - font layout cache is "
+                             "unreadable") &&
+                      HasLog("window: ui rebuild refused render 3440x1080") &&
+                      CountLevelLogs(kLogLevel_Error) == 1,
+                  "in-game font refusal: an unreadable font layout cache refuses the HUD "
+                  "rebuild before leave and keeps the resize");
+            ClearLogs();
+            ResizeInGameTo(h, 3200, 1080);
+            Check(GetInt(h.graphics, 0x1d8) == 3200 &&
+                      HasLog("window: ui rebuild disabled render 3200x1080") &&
+                      CountLevelLogs(kLogLevel_Error) == 0,
+                  "in-game font refusal: the rebuild stays disabled without retrying");
         }
 
         {

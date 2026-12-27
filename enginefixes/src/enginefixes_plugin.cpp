@@ -148,6 +148,7 @@ constexpr std::size_t kElementHideSlot = 0x78;
 constexpr std::size_t kWindowKillSlot = 0xb0;
 constexpr std::size_t kMaxFrontendControllers = 64;
 constexpr std::size_t kFrontendWindowContext = 0x5c0;
+constexpr std::size_t kFrontendGraphics = 0x5b8;
 constexpr std::size_t kWindowContextLogical = 0xd8;
 constexpr std::size_t kFrontendLastTickTime = 0x1428;
 constexpr std::size_t kFrontendElapsedTime = 0x1430;
@@ -189,6 +190,8 @@ constexpr std::size_t kIdlerSuccessionView = 0x6728;
 constexpr std::size_t kIdlerEventWaitCount = 0x16c8;
 constexpr std::size_t kIdlerSinglePlayer = 0x328;
 constexpr std::size_t kIdlerWindowContext = 0x57e8;  // idler+0xafd: store window context
+constexpr std::size_t kIdlerGraphics = 0x57e0;       // idler+0xafc: Graphics pointer
+constexpr std::size_t kMaxFontResourceNodes = 4096;
 constexpr std::size_t kIdlerLastDateCache = 0x57c8;  // idler+0xaf9: date text cache
 constexpr std::size_t kIdlerOutliner = 0x6748;        // outliner controller (idler+0xce9)
 constexpr std::size_t kOutlinerWindow = 0x0;
@@ -1618,6 +1621,70 @@ bool UpdateDefinitionMap(void* store, std::uintptr_t windowDefinitionVtable, int
     return true;
 }
 
+// Refreshes the cached logical screen size of every loaded bitmapfont object
+// (see enginefixes_window.h). The font objects are shared by every text
+// element and live in the Graphics+0x620 resource-node vector; their node sits
+// at object+0x38 and carries the pinned node vtable. Entries whose node or
+// object vtable is not a bitmapfont are skipped (the same vector holds other
+// resources such as render views). Returns false when the vector is unreadable,
+// exceeds the bound or a matching font cache cannot be written (fail closed).
+bool RefreshFontLogicalCaches(void* graphics, std::uintptr_t imageBase, int logicalWidth,
+                              int logicalHeight) {
+    if (graphics == nullptr || imageBase == 0) return false;
+    void* begin = nullptr;
+    void* end = nullptr;
+    if (!SafeReadPointer(graphics, kGraphicsVectorBegin, &begin) ||
+        !SafeReadPointer(graphics, kGraphicsVectorEnd, &end)) {
+        return false;
+    }
+    if (begin == nullptr) return end == nullptr;
+    if (end == nullptr) return false;
+    const std::uintptr_t beginAddress = reinterpret_cast<std::uintptr_t>(begin);
+    const std::uintptr_t endAddress = reinterpret_cast<std::uintptr_t>(end);
+    if (endAddress < beginAddress) return false;
+    const std::uintptr_t span = endAddress - beginAddress;
+    if ((span % sizeof(void*)) != 0) return false;
+    const std::size_t count = static_cast<std::size_t>(span / sizeof(void*));
+    if (count > kMaxFontResourceNodes) return false;
+    const std::uint64_t packed =
+        enginefixes::PackFontLogicalCache(logicalWidth, logicalHeight);
+    int refreshed = 0;
+    for (std::size_t index = 0; index < count; ++index) {
+        void* entry = nullptr;
+        if (!SafeReadPointer(begin, index * sizeof(void*), &entry)) return false;
+        if (entry == nullptr) continue;
+        void* nodeVtable = nullptr;
+        if (!SafeReadPointer(entry, 0, &nodeVtable)) return false;
+        if (!enginefixes::IsFontResourceNodeVtable(
+                imageBase, reinterpret_cast<std::uintptr_t>(nodeVtable))) {
+            continue;
+        }
+        if (reinterpret_cast<std::uintptr_t>(entry) <=
+            enginefixes::kFontResourceNodeOffset) {
+            return false;
+        }
+        void* object = static_cast<unsigned char*>(entry) -
+                       enginefixes::kFontResourceNodeOffset;
+        void* objectVtable = nullptr;
+        if (!SafeReadPointer(object, 0, &objectVtable)) return false;
+        if (!enginefixes::IsFontRendererVtable(imageBase,
+                                               reinterpret_cast<std::uintptr_t>(objectVtable))) {
+            continue;
+        }
+        if (!WriteBytes(object, enginefixes::kFontLogicalCacheOffset, &packed,
+                        sizeof(packed))) {
+            return false;
+        }
+        ++refreshed;
+    }
+    if (refreshed > 0) {
+        enginefixes::Log(kLogLevel_Info,
+                         "window: font layout caches refreshed (%d) logical %dx%d", refreshed,
+                         logicalWidth, logicalHeight);
+    }
+    return true;
+}
+
 bool VerifyPinnedFrontendVtable(std::uintptr_t imageBase, void* expectedBuild,
                                 void* expectedTeardown) {
     if (imageBase == 0 || expectedBuild == nullptr || expectedTeardown == nullptr) return false;
@@ -1971,6 +2038,14 @@ RebuildOutcome RebuildInGame(void* view, const enginefixes::ResizeLayout& layout
         outcome.status = RebuildStatus::Refused;
         return outcome;
     }
+    void* graphics = nullptr;
+    if (!SafeReadPointer(view, kIdlerGraphics, &graphics) || graphics == nullptr) {
+        enginefixes::Log(kLogLevel_Error,
+                         "window: in-game HUD rebuild refused - Graphics pointer is null");
+        g_rebuildDisabled = true;
+        outcome.status = RebuildStatus::Refused;
+        return outcome;
+    }
     const int logicalPair[2] = {layout.logicalWidth, layout.logicalHeight};
     if (!WriteBytes(view, kIdlerWindowContext + kWindowContextLogical, logicalPair,
                     sizeof(logicalPair))) {
@@ -1979,6 +2054,15 @@ RebuildOutcome RebuildInGame(void* view, const enginefixes::ResizeLayout& layout
                          "cache is unwritable");
         g_rebuildDisabled = true;
         outcome.status = RebuildStatus::FailedTeardown;
+        return outcome;
+    }
+    if (!RefreshFontLogicalCaches(graphics, imageBase, layout.logicalWidth,
+                                  layout.logicalHeight)) {
+        enginefixes::Log(kLogLevel_Error,
+                         "window: in-game HUD rebuild refused - font layout cache is "
+                         "unreadable");
+        g_rebuildDisabled = true;
+        outcome.status = RebuildStatus::Refused;
         return outcome;
     }
     DefinitionWalk definitionWalk;
@@ -2212,11 +2296,13 @@ RebuildOutcome RebuildFrontend(const enginefixes::ResizeLayout& layout) {
 
     void* store = nullptr;
     void* app = nullptr;
+    void* graphics = nullptr;
     if (!SafeReadPointer(view, kFrontendStore, &store) || store == nullptr ||
-        !SafeReadPointer(view, kFrontendApp, &app) || app == nullptr) {
+        !SafeReadPointer(view, kFrontendApp, &app) || app == nullptr ||
+        !SafeReadPointer(view, kFrontendGraphics, &graphics) || graphics == nullptr) {
         enginefixes::Log(kLogLevel_Error,
                          "window: ui rebuild refused - frontend precondition mismatch "
-                         "(store or app is null)");
+                         "(store, app or graphics is null)");
         g_rebuildDisabled = true;
         outcome.status = RebuildStatus::Refused;
         return outcome;
@@ -2264,6 +2350,14 @@ RebuildOutcome RebuildFrontend(const enginefixes::ResizeLayout& layout) {
     // The per-view window context caches the logical size subwindows are laid
     // out with; fullscreen window definitions cache it at +0xd8 in the store's
     // definition objects, which outlive the frontend.
+    if (!RefreshFontLogicalCaches(graphics, imageBase, layout.logicalWidth,
+                                  layout.logicalHeight)) {
+        enginefixes::Log(kLogLevel_Error,
+                         "window: ui rebuild refused - font layout cache is unreadable");
+        g_rebuildDisabled = true;
+        outcome.status = RebuildStatus::Refused;
+        return outcome;
+    }
     void* windowContext = static_cast<unsigned char*>(view) + kFrontendWindowContext;
     const int logicalPair[2] = {layout.logicalWidth, layout.logicalHeight};
     if (!WriteBytes(windowContext, kWindowContextLogical, logicalPair, sizeof(logicalPair))) {
