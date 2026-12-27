@@ -134,7 +134,9 @@ focus gate hooks. The module is game-free to build and test.
   number/date text columns can sit about one column off the icons at a
   non-unit gui scale until a reload, and dialogs first opened after a rebuild
   at a logical size different from the startup size can show shifted text
-  labels until a reload. Live checks ran at 192 DPI (scale 1.5) only; the
+  labels until a reload. On a frontend rebuilt at a logical height above the
+  1024x720 floor the bottom-left version label can be missing until a reload or
+  restart. Live checks ran at 192 DPI (scale 1.5) only; the
   scale 1.0 path, a unit-panel-open resize and the succession-dialog gate are
   harness-covered only. Registered render
   views are rescaled to the new render size and both sprite draw paths (CK2AL
@@ -170,7 +172,8 @@ out-of-range `dpi_scale_percent` uses `100` with one warning.
 `ck2se build` builds `enginefixes.dll` and copies it to
 `build/bin/<Config>/tests/abi/enginefixes.dll`. `ck2se test` runs
 `enginefixes_core_test` (defaults, parse tolerance including `window_rebuild`
-and `edge_pan_focus`, BOM/CRLF, edge-pan focus predicates and decision, DPI
+and `edge_pan_focus`, the promo window name matcher (`rtt_view` exact 8-byte),
+BOM/CRLF, edge-pan focus predicates and decision, DPI
 scale math and DPI-change recompute, awareness fallback policy,
 verified-awareness classification, compat-layer matching, awareness log text,
 bounded store read, resize clamp, coordinator coalescing/failure/DPI state,
@@ -179,7 +182,8 @@ non-16:9 resize layout, view reflow, transform block and viewport fields) and
 refusals, config path and state log lines, real process DPI awareness
 transition and verified log, user-dir fallbacks, high-DPI, edge-pan and resize
 hook install/refusal/off/rollback paths, the edge-pan detour clearing and
-restoring the engine flag, `window_rebuild` off, fake SDL2/Graphics harness
+restoring the engine flag, `window_rebuild` off, promo browser suppression hook
+install/refusal/trampoline paths, fake SDL2/Graphics harness
 for frontend rebuild success, vtable/precondition refusal, deferral,
 Steam-browser deferral, the menu settle wait and fault containment, and an
 in-game idler harness for the HUD rebuild success/gate/refusal/fault paths),

@@ -2322,8 +2322,15 @@ int main(int argc, char** argv) {
                 result = openDetour(&storeToken, nullptr, &contextToken);
                 Check(result == g_storeOpenTrampolineResult &&
                           g_storeOpenTrampolineCalls == 1,
-                      "promo suppression: a null or unreadable window name calls the "
-                      "trampoline");
+                      "promo suppression: a null window name calls the trampoline");
+
+                g_storeOpenTrampolineCalls = 0;
+                result = openDetour(&storeToken,
+                                    reinterpret_cast<void*>(static_cast<std::uintptr_t>(0x10)),
+                                    &contextToken);
+                Check(result == g_storeOpenTrampolineResult &&
+                          g_storeOpenTrampolineCalls == 1,
+                      "promo suppression: an unreadable window name calls the trampoline");
 
                 using ExtendDetourFn = void (*)(void*, void*, void*, void*);
                 const auto extendDetour =

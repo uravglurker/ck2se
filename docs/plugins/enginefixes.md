@@ -468,8 +468,10 @@ the new size, so the picture stays at native pixels.
   next reload. Dialog text labels opened after a frontend or in-game rebuild at
   a logical size different from the startup size can be shifted inside their
   otherwise correct frames (observed with the Options window and with the
-  in-game Laws panel/event windows); a reload or restart at the new size is
-  exact.
+  in-game Laws panel/event windows). On a frontend rebuilt at a logical height
+  above the 1024x720 floor the bottom-left version label can be missing
+  (observed at logical 923 and 960; it shows at logical 720). A reload or
+  restart at the new size is exact.
 - **Modes.** Fullscreen and borderless are never modified: their settings bytes
   or present `Windowed` flag make the plugin skip the target, and the window
   flags stay vanilla. With `resizable_window=false` the plugin logs `window:
