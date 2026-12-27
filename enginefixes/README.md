@@ -111,7 +111,8 @@ focus gate hooks. The module is game-free to build and test.
   refusal or fault disables the rebuild for the session without retry. A
   resize while a Steam browser window is open is deferred (Graphics resized
   only, logged), and a frontend resize waits until the active menu view has
-  been up for 5 s. Each frontend rebuild leaves the previous build's
+  been up for 5 s when the frontend rebuild is enabled and available. Each
+  frontend rebuild leaves the previous build's
   `menu_settings`/Options window registered in the store (one per rebuild; not
   freed by the rebuild). The session stays alive. With `window_rebuild=true` an in-game resize also
   rebuilds the HUD in place: it verifies the pinned idler vtable/enter/leave
