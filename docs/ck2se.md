@@ -38,6 +38,8 @@ A different size or hash is refused: the reason is logged to `CK2SE.log` and the
 | `ck2al/gen/test/` | native resolver test and runner |
 | `ck2net/` | CK2NET scripting layer and its native plugin |
 | `ck2ui/` | Native web UI plugin (`CK2UI.dll`): flat host ABI, view engine, WebView2 capture and D3D9 render, module notes |
+| `enginefixes/` | Native engine fixes plugin (`enginefixes.dll`): high-DPI mode, resizable windowed window, edge-pan focus gate, module notes |
+| `ck2keybind/` | Native keybind plugin (`CK2KEYBIND.dll`): action table, chord grammar, overrides and persistence, flat host ABI, module notes |
 | `tools/Ck2se/Tools/` | generator tools: `ck2al-generate`, `ck2al-ledger-test` and the CK2NET generators |
 | `tools/publication-gate/` | tracked-file and artifact content scan |
 
@@ -266,8 +268,10 @@ CK2NET mods are not CK2SE core plugins: they live under `<mod>\ck2se\net` and ar
 | `wasd_pan` | Example plugin and plugin-author tutorial (not shipped). Turns held W/A/S/D into arrow-key pan events and clears the four borrowed map-mode shortcuts at the property applier (CK2AL id 24217). | none |
 | `CK2NET` | Native host of the CK2NET scripting layer; loads the managed host and mod plugins. | none |
 | `CK2UI` | Native web UI host (WebView2 composition capture, D3D9 draw, JS bridge, pointer/keyboard input, active/keyboard ownership, tooltip suppression, view table/anchors/client area): flat C ABI for CK2NET, lazy runtime startup, reports `Unavailable` with one logged reason when Windows or the WebView2 Runtime is unsuitable. | none |
+| `enginefixes` | Native engine fixes: high-DPI mode with automatic gui_scale, resizable windowed window in stretch mode with mouse remap and frontend rebuild, cursor edge-pan focus gate ([plugins/enginefixes.md](plugins/enginefixes.md)). | `ck2options\enginefixes.json` |
+| `CK2KEYBIND` | Native keybind engine: action table (101 GUI + 6 engine actions), chord grammar and validation, conflicts, `keybinds.json` overrides under the active user dir, mod-defined custom action registry and flat C ABI for CK2NET; SDL input front end, toggle/menu/capture gates, camera pan, engine taps and live matcher dispatch (guiButton/checkbox detours, carrier F12). | none |
 
-The native build puts `wasd_pan` in `build\bin\<Config>\plugins` for local development only; its source and tutorial are in `examples/wasd_pan/` and [plugins/wasd-pan.md](plugins/wasd-pan.md), and it is not staged into `dist\` or shipped. `CK2NET.dll` and `CK2UI.dll` are built to the same directory and ship.
+The native build puts `wasd_pan` in `build\bin\<Config>\plugins` for local development only; its source and tutorial are in `examples/wasd_pan/` and [plugins/wasd-pan.md](plugins/wasd-pan.md), and it is not staged into `dist\` or shipped. `CK2NET.dll`, `CK2UI.dll`, `enginefixes.dll` and `CK2KEYBIND.dll` are built to the same directory and ship.
 
 Every plugin logs through the core's Logging interface into `CK2SE.log` next to `CK2SE.dll` (`%TEMP%\CK2SE.log` fallback), which also names every load and rejection. The core also exports `CK2SE_Initialize()` and `CK2SE_IsEnabled()`.
 

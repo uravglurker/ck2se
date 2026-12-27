@@ -28,6 +28,7 @@ public static class DistLayout
             new DistEntry("plugins/CK2NET.dll", Path.Combine(bin, "plugins", "CK2NET.dll")),
             new DistEntry("plugins/CK2UI.dll", Path.Combine(bin, "plugins", "CK2UI.dll")),
             new DistEntry("plugins/enginefixes.dll", Path.Combine(bin, "plugins", "enginefixes.dll")),
+            new DistEntry("plugins/CK2KEYBIND.dll", Path.Combine(bin, "plugins", "CK2KEYBIND.dll")),
             new DistEntry("plugins/managed/Ck2Net.Api.dll", Path.Combine(managed, "Ck2Net.Api.dll")),
             new DistEntry("plugins/managed/CK2NET.Host.dll", Path.Combine(managed, "CK2NET.Host.dll")),
             new DistEntry("plugins/managed/CK2NET.Host.deps.json", Path.Combine(managed, "CK2NET.Host.deps.json")),

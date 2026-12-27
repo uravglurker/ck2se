@@ -13,6 +13,7 @@ internal static class Program
         Ck2alNamesTests.Register(runner);
         GenAbiTests.Register(runner);
         GenContentTests.Register(runner);
+        GenKeybindActionsTests.Register(runner);
         return runner.Run();
     }
 }

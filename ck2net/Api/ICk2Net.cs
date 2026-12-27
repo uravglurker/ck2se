@@ -14,6 +14,9 @@ namespace Ck2Net.Api
         /// <summary>The web UI surface for this mod: per-mod views, audio and client-area layout.</summary>
         UiApi Ui { get; }
 
+        /// <summary>The keybind surface: actions, chord overrides, capture and custom actions.</summary>
+        KeybindApi Keybinds { get; }
+
         /// <summary>Registers a trigger body: a predicate on the character scope - it runs wherever the engine reads it, so no side effects (use Effect).</summary>
         string Trigger(string name, Func<Character, bool> body);
         string Trigger(string name, Func<Character, int, bool> body);
@@ -99,6 +102,8 @@ namespace Ck2Net.Api
         public HttpApi HttpApi => _httpApi;
 
         public UiApi Ui => UiRuntime.ForCurrentMod();
+
+        public KeybindApi Keybinds => KeybindRuntime.ForCurrentMod();
 
         public string Trigger(string name, Func<Character, bool> body) =>
             AddTrigger(name, body, Ck2NetRuntime.ValueKind.None);

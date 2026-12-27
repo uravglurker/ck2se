@@ -39,6 +39,9 @@ namespace Ck2Net.Host
             api.MapGetAsync("/game/dlc", GameDlcEndpoint.HandleAsync);
             api.MapGetAsync("/game/dlc/{name}", GameDlcEndpoint.HandleAsync);
             api.MapPostAsync("/game/console", GameConsoleEndpoint.HandleAsync);
+            api.MapPostAsync("/game/input/key", GameInputEndpoint.HandleKeyAsync);
+            api.MapPostAsync("/game/input/text", GameInputEndpoint.HandleTextAsync);
+            api.MapPostAsync("/game/input/mouse", GameInputEndpoint.HandleMouseAsync);
             api.MapGet("/ui/{mod}", UiStaticEndpoint.Handle);
             api.MapGet("/ui/{mod}/{path...}", UiStaticEndpoint.Handle);
             api.MapGetAsync("/game/assets", GameAssetsEndpoint.HandleAsync);

@@ -743,6 +743,7 @@ int main(int argc, char** argv) {
     CheckPluginVersionShape(directory + L"\\abi\\CK2UI.dll", "CK2UI.dll", "CK2UI");
     CheckPluginVersionShape(directory + L"\\abi\\enginefixes.dll", "enginefixes.dll",
                             "EngineFixes");
+    CheckPluginVersionShape(directory + L"\\abi\\CK2KEYBIND.dll", "CK2KEYBIND.dll", "CK2Keybind");
     CheckFunctionExportIsCaught(directory + L"\\abi\\BrokenFunctionVersion.dll",
                                 "BrokenFunctionVersion.dll");
 

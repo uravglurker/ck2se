@@ -7,6 +7,10 @@ row is appended to `abi.csv` and `gen-abi` regenerates the mirrors (see `docs/re
 The process holds exactly one `Ck2Net.Api`: it comes with `CK2NET.Host.dll` as a dependency, never as a
 component of its own, because the Api holds process state (the bound table, one registry).
 
+The CK2KEYBIND bridge is managed-side and not part of this table: the managed host loads
+`CK2KEYBIND.dll` directly and binds the plugin's own flat C ABI
+(`ck2keybind/include/ck2keybind_abi.h`), so it adds no row to `ck2net/gen/abi.csv`.
+
 ## Source and generated mirrors
 
 `ck2net/gen/abi.csv` is the single contract table: one row per table word, with its ABI entry index, word

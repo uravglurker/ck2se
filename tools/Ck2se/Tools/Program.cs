@@ -12,6 +12,8 @@ internal static class Program
         "  gen-scope-links [--check]\n" +
         "  gen-override-table [--check]\n" +
         "  gen-key-precedence [--check]\n" +
+        "  gen-keybind-actions [--check]\n" +
+        "  gen-keybind-actions --refresh --game <CK2 install folder> [--out <csv>] [--check]\n" +
         "  gen-native-keys [--check] [--coverage]\n" +
         "  import-base-members [--check]\n" +
         "  import-ck2al-names [--check]\n" +
@@ -54,6 +56,8 @@ internal static class Program
                     return GenOverrideTable.Run(root, flags);
                 case "gen-key-precedence":
                     return GenKeyPrecedence.Run(root, flags);
+                case "gen-keybind-actions":
+                    return GenKeybindActions.Run(root, flags);
                 case "check-base-coverage":
                     return CheckBaseCoverage.Run(root, flags);
                 case "ck2al-generate":

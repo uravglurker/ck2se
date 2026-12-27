@@ -191,6 +191,12 @@ Build and deploy notes:
   the game runs; the same routes and `/game/*` calls work. Include the host-shim script
   `<script src="/game/ui-dev-shim.js"></script>` before the app (or guard calls with
   `if (window.ck2ui)`) for a stub bridge. Section 3 covers the shim and assets in detail.
+- Native HTML popup controls do not render in the in-engine frame. WebView2 shows a native `<select>`
+  dropdown or a native context menu in a separate popup window outside the view's captured
+  composition visual, so CK2UI does not composite it and a native `<select>` appears dead in game.
+  Build in-page dropdowns, listboxes and menus from ordinary page elements instead. The host
+  disables WebView2's default context menu (`AreDefaultContextMenusEnabled(FALSE)`), so pages that
+  want a right-click menu handle the `contextmenu` event themselves.
 
 ## 3. Content, assets and serving
 

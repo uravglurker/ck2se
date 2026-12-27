@@ -55,6 +55,7 @@ public sealed partial class BuildContext
             ("gen-scope-links", new[] { "--check" }),
             ("gen-override-table", new[] { "--check" }),
             ("gen-key-precedence", new[] { "--check" }),
+            ("gen-keybind-actions", new[] { "--check" }),
             ("gen-content", new[] { "--check" }),
             ("import-base-members", new[] { "--check" }),
             ("gen-base-types", new[] { "--check", "--coverage" }),

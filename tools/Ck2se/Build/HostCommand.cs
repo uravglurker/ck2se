@@ -23,6 +23,7 @@ public sealed partial class BuildContext
             new HostFixture("http", PathOf("ck2net", "Host", "test-mods", "Http", "Http.csproj"), "Http", Array.Empty<string>(), false),
             new HostFixture("httpdup", PathOf("ck2net", "Host", "test-mods", "HttpDup", "HttpDup.csproj"), "HttpDup", Array.Empty<string>(), false),
             new HostFixture("ui", PathOf("ck2net", "Host", "test-mods", "Ui", "Ui.csproj"), "Ui", Array.Empty<string>(), false),
+            new HostFixture("keybind", PathOf("ck2net", "Host", "test-mods", "Keybind", "Keybind.csproj"), "Keybind", Array.Empty<string>(), false),
             new HostFixture("hearthlight", PathOf("samples", "Hearthlight", "Hearthlight.csproj"), "Hearthlight", Array.Empty<string>(), false),
         };
     }
@@ -264,9 +265,9 @@ public sealed partial class BuildContext
         }
 
         InvokeTool(
-            $"native build: cmake --build --preset {Preset} --target ck2net_standin --target ck2ui_standin --target ck2ui_standin_nogetapi --target test-host",
+            $"native build: cmake --build --preset {Preset} --target ck2net_standin --target ck2ui_standin --target ck2ui_standin_nogetapi --target ck2keybind_standin --target ck2keybind_standin_nogetapi --target test-host",
             Toolchain.CMakeExe,
-            new[] { "--build", "--preset", Preset, "--target", "ck2net_standin", "--target", "ck2ui_standin", "--target", "ck2ui_standin_nogetapi", "--target", "test-host" });
+            new[] { "--build", "--preset", Preset, "--target", "ck2net_standin", "--target", "ck2ui_standin", "--target", "ck2ui_standin_nogetapi", "--target", "ck2keybind_standin", "--target", "ck2keybind_standin_nogetapi", "--target", "test-host" });
         if (!DryRun && !File.Exists(Path.Combine(managedDir, "ck2net_standin.dll")))
         {
             throw new BuildException($"native stand-in build failed: ck2net_standin.dll is missing from '{managedDir}'.");
@@ -278,6 +279,14 @@ public sealed partial class BuildContext
         if (!DryRun && !File.Exists(Path.Combine(managedDir, "ck2ui_standin_nogetapi.dll")))
         {
             throw new BuildException($"native UI no-getapi stand-in build failed: ck2ui_standin_nogetapi.dll is missing from '{managedDir}'.");
+        }
+        if (!DryRun && !File.Exists(Path.Combine(managedDir, "ck2keybind_standin.dll")))
+        {
+            throw new BuildException($"native keybind stand-in build failed: ck2keybind_standin.dll is missing from '{managedDir}'.");
+        }
+        if (!DryRun && !File.Exists(Path.Combine(managedDir, "ck2keybind_standin_nogetapi.dll")))
+        {
+            throw new BuildException($"native keybind no-getapi stand-in build failed: ck2keybind_standin_nogetapi.dll is missing from '{managedDir}'.");
         }
 
         HostFixture[] fixtures = HostFixtures();
@@ -455,6 +464,106 @@ public sealed partial class BuildContext
         return runs;
     }
 
+    private int RunKeybindFixtures(string harness, string fixturesDir, string managedDir)
+    {
+        string pluginPath = Path.Combine(managedDir, "CK2KEYBIND.dll");
+        string keybindStandin = Path.Combine(managedDir, "ck2keybind_standin.dll");
+        string keybindNoGetApi = Path.Combine(managedDir, "ck2keybind_standin_nogetapi.dll");
+        string standin = Path.Combine(managedDir, "ck2net_standin.dll");
+        string[] envNames =
+        {
+            "CK2NET_KEYBIND_PLUGIN", "CK2KEYBIND_STANDIN_VERSION", "CK2KEYBIND_STANDIN_TABLE_SIZE",
+            "CK2KEYBIND_STANDIN_NULL_ENTRY", "CK2KEYBIND_STANDIN_NULL_TABLE",
+            "CK2KEYBIND_STANDIN_REFUSE_CALLBACKS", "CK2KEYBIND_STANDIN_UNAVAILABLE",
+            "CK2KEYBIND_STANDIN_CALLBACKS_VERSION",
+        };
+        var savedEnv = new Dictionary<string, string?>(StringComparer.Ordinal);
+        foreach (string name in envNames)
+        {
+            savedEnv[name] = Environment.GetEnvironmentVariable(name);
+            Environment.SetEnvironmentVariable(name, null);
+        }
+
+        void ClearEnv()
+        {
+            foreach (string name in envNames)
+                Environment.SetEnvironmentVariable(name, null);
+        }
+
+        int runs = 0;
+        try
+        {
+            if (File.Exists(pluginPath))
+                File.Delete(pluginPath);
+
+            RunHostFixture(harness, fixturesDir, new[] { "--keybind-missing", "mods\\keybind" });
+            runs += 1;
+
+            File.Copy(standin, pluginPath, true);
+            RunHostFixture(harness, fixturesDir, new[] { "--keybind-bad-export", "mods\\keybind" });
+            runs += 1;
+
+            File.Copy(keybindStandin, pluginPath, true);
+            Environment.SetEnvironmentVariable("CK2KEYBIND_STANDIN_VERSION", "2");
+            RunHostFixture(harness, fixturesDir, new[] { "--keybind-bad-version", "mods\\keybind" });
+            ClearEnv();
+            runs += 1;
+
+            Environment.SetEnvironmentVariable("CK2KEYBIND_STANDIN_TABLE_SIZE", "112");
+            RunHostFixture(harness, fixturesDir, new[] { "--keybind-bad-table", "mods\\keybind" });
+            ClearEnv();
+            runs += 1;
+
+            Environment.SetEnvironmentVariable("CK2KEYBIND_STANDIN_NULL_ENTRY", "1");
+            RunHostFixture(harness, fixturesDir, new[] { "--keybind-null-entry", "mods\\keybind" });
+            ClearEnv();
+            runs += 1;
+
+            Environment.SetEnvironmentVariable("CK2KEYBIND_STANDIN_NULL_TABLE", "1");
+            RunHostFixture(harness, fixturesDir, new[] { "--keybind-null-table", "mods\\keybind" });
+            ClearEnv();
+            runs += 1;
+
+            Environment.SetEnvironmentVariable("CK2KEYBIND_STANDIN_REFUSE_CALLBACKS", "1");
+            RunHostFixture(harness, fixturesDir, new[] { "--keybind-refuse-callbacks", "mods\\keybind" });
+            ClearEnv();
+            runs += 1;
+
+            Environment.SetEnvironmentVariable("CK2KEYBIND_STANDIN_CALLBACKS_VERSION", "1");
+            RunHostFixture(harness, fixturesDir, new[] { "--keybind-callbacks-v1", "mods\\keybind" });
+            ClearEnv();
+            runs += 1;
+
+            Environment.SetEnvironmentVariable("CK2KEYBIND_STANDIN_UNAVAILABLE", "1");
+            RunHostFixture(harness, fixturesDir, new[] { "--keybind-unavailable", "mods\\keybind" });
+            ClearEnv();
+            runs += 1;
+
+            File.Copy(keybindNoGetApi, pluginPath, true);
+            RunHostFixture(harness, fixturesDir, new[] { "--keybind-missing-getapi", "mods\\keybind" });
+            runs += 1;
+
+            File.Copy(keybindStandin, pluginPath, true);
+            Environment.SetEnvironmentVariable("CK2NET_KEYBIND_PLUGIN", null);
+            RunHostFixture(harness, fixturesDir, new[] { "--keybind", "mods\\keybind" });
+            runs += 1;
+
+            File.Delete(pluginPath);
+            Environment.SetEnvironmentVariable("CK2NET_KEYBIND_PLUGIN", keybindStandin);
+            RunHostFixture(harness, fixturesDir, new[] { "--keybind-env", "mods\\keybind" });
+            ClearEnv();
+            runs += 1;
+        }
+        finally
+        {
+            foreach (var pair in savedEnv)
+                Environment.SetEnvironmentVariable(pair.Key, pair.Value);
+            if (File.Exists(pluginPath))
+                File.Delete(pluginPath);
+        }
+        return runs;
+    }
+
     private void RunHostFixtures(string buildDir, string fixturesDir, string managedDir)
     {
         AssertManagedPayload(managedDir);
@@ -527,6 +636,9 @@ public sealed partial class BuildContext
 
             WriteLine("[ck2net] run: UI bridge (fallbacks, busy listener, starting, available)");
             fixtureRuns += RunUiFixtures(harness, fixturesDir, managedDir);
+
+            WriteLine("[ck2net] run: keybind bridge (fallbacks, actions, capture, toggle, custom action)");
+            fixtureRuns += RunKeybindFixtures(harness, fixturesDir, managedDir);
 
             WriteLine($"[ck2net] test-host fixtures: {fixtureRuns} run(s) passed");
         }

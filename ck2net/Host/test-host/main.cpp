@@ -42,6 +42,7 @@
 #include "ck2net_content.h"
 #include "ck2net_modifier_fixture.h"
 #include "ck2ui_abi.h"
+#include "ck2keybind_abi.h"
 
 namespace ck2net { struct CreateCharacterSpec; }
 
@@ -9019,6 +9020,809 @@ namespace
         Say("[test-host] UI CHECKS PASSED\n");
         return 0;
     }
+
+    struct KeybindStandinControl
+    {
+        HMODULE module = nullptr;
+        void (__cdecl* reset)(uint32_t) = nullptr;
+        uint32_t (__cdecl* availability)(void) = nullptr;
+        void (__cdecl* setAvailability)(uint32_t) = nullptr;
+        int (__cdecl* commandCount)(void) = nullptr;
+        int (__cdecl* command)(int, char*, int) = nullptr;
+        int (__cdecl* actionCount)(void) = nullptr;
+        int (__cdecl* findAction)(const char*) = nullptr;
+        int (__cdecl* actionChord)(int, char*, int) = nullptr;
+        int (__cdecl* actionOverride)(int) = nullptr;
+        uint32_t (__cdecl* callbacksVersion)(void) = nullptr;
+        int (__cdecl* menuOpen)(void) = nullptr;
+        void (__cdecl* fireToggle)(void) = nullptr;
+        void (__cdecl* fireCaptureCompleted)(const char*, const char*, uint32_t) = nullptr;
+        void (__cdecl* fireActionTriggered)(const char*) = nullptr;
+        void (__cdecl* addDormantOverride)(const char*, const char*) = nullptr;
+        void (__cdecl* reloadOverride)(const char*, const char*) = nullptr;
+        void (__cdecl* setInjectStatus)(uint32_t, uint32_t) = nullptr;
+        void (__cdecl* setInjectMouseStatus)(uint32_t) = nullptr;
+
+        bool Load(const std::wstring& path)
+        {
+            module = LoadLibraryW(path.c_str());
+            if (module == nullptr) return false;
+            reset = UiExport<void (__cdecl*)(uint32_t)>(module, "ck2keybind_standin_reset");
+            availability = UiExport<uint32_t (__cdecl*)()>(module,
+                "ck2keybind_standin_availability");
+            setAvailability = UiExport<void (__cdecl*)(uint32_t)>(module,
+                "ck2keybind_standin_set_availability");
+            commandCount = UiExport<int (__cdecl*)()>(module, "ck2keybind_standin_command_count");
+            command = UiExport<int (__cdecl*)(int, char*, int)>(module,
+                "ck2keybind_standin_command");
+            actionCount = UiExport<int (__cdecl*)()>(module, "ck2keybind_standin_action_count");
+            findAction = UiExport<int (__cdecl*)(const char*)>(module,
+                "ck2keybind_standin_find_action");
+            actionChord = UiExport<int (__cdecl*)(int, char*, int)>(module,
+                "ck2keybind_standin_action_chord");
+            actionOverride = UiExport<int (__cdecl*)(int)>(module,
+                "ck2keybind_standin_action_override");
+            callbacksVersion = UiExport<uint32_t (__cdecl*)()>(module,
+                "ck2keybind_standin_callbacks_version");
+            menuOpen = UiExport<int (__cdecl*)()>(module, "ck2keybind_standin_menu_open");
+            fireToggle = UiExport<void (__cdecl*)()>(module, "ck2keybind_standin_fire_toggle");
+            fireCaptureCompleted = UiExport<void (__cdecl*)(const char*, const char*, uint32_t)>(
+                module, "ck2keybind_standin_fire_capture_completed");
+            fireActionTriggered = UiExport<void (__cdecl*)(const char*)>(module,
+                "ck2keybind_standin_fire_action_triggered");
+            addDormantOverride = UiExport<void (__cdecl*)(const char*, const char*)>(module,
+                "ck2keybind_standin_add_dormant_override");
+            reloadOverride = UiExport<void (__cdecl*)(const char*, const char*)>(module,
+                "ck2keybind_standin_reload_override");
+            setInjectStatus = UiExport<void (__cdecl*)(uint32_t, uint32_t)>(module,
+                "ck2keybind_standin_set_inject_status");
+            setInjectMouseStatus = UiExport<void (__cdecl*)(uint32_t)>(module,
+                "ck2keybind_standin_set_inject_mouse_status");
+            return reset != nullptr && availability != nullptr && setAvailability != nullptr &&
+                   commandCount != nullptr && command != nullptr && actionCount != nullptr &&
+                   findAction != nullptr && actionChord != nullptr &&
+                   actionOverride != nullptr && callbacksVersion != nullptr &&
+                   menuOpen != nullptr && fireToggle != nullptr &&
+                   fireCaptureCompleted != nullptr && fireActionTriggered != nullptr &&
+                   addDormantOverride != nullptr && reloadOverride != nullptr &&
+                   setInjectStatus != nullptr && setInjectMouseStatus != nullptr;
+        }
+    };
+
+    std::string KeybindStandinCommandAt(KeybindStandinControl& control, int index)
+    {
+        char buffer[2048] = {};
+        const int length = control.command(index, buffer, static_cast<int>(sizeof(buffer)));
+        if (length < 0 || length >= static_cast<int>(sizeof(buffer))) return std::string();
+        return std::string(buffer, static_cast<size_t>(length));
+    }
+
+    bool KeybindHasCommand(KeybindStandinControl& control, const std::string& needle)
+    {
+        const int count = control.commandCount();
+        for (int index = 0; index < count; ++index)
+            if (KeybindStandinCommandAt(control, index).find(needle) != std::string::npos)
+                return true;
+        return false;
+    }
+
+    std::string KeybindActionChord(KeybindStandinControl& control, const char* id)
+    {
+        const int index = control.findAction(id);
+        if (index < 0) return std::string();
+        char buffer[128] = {};
+        const int length = control.actionChord(index, buffer, static_cast<int>(sizeof(buffer)));
+        if (length < 0 || length >= static_cast<int>(sizeof(buffer))) return std::string();
+        return std::string(buffer, static_cast<size_t>(length));
+    }
+
+    int RunKeybindTest(int argc, wchar_t** argv, const char* mode)
+    {
+        if (argc < 3)
+            return Fail("usage: test-host.exe --keybind[-...] <mod folder>");
+        const bool active = std::strcmp(mode, "good") == 0 || std::strcmp(mode, "env") == 0;
+        const bool unavailable = std::strcmp(mode, "unavailable") == 0;
+
+        if (!StartWinsock())
+            return Fail("WSAStartup failed");
+
+        std::wstring exeDir;
+        HttpHostRuntime runtime;
+        int opened = OpenHttpHostRuntime(exeDir, runtime);
+        if (opened != 0)
+            return opened;
+
+        int port = FindFreeLoopbackPort();
+        if (port <= 0)
+            return Fail("could not reserve a loopback port for the keybind fixture");
+        wchar_t portText[16] = {};
+        swprintf_s(portText, L"%d", port);
+        SetEnvironmentVariableW(L"CK2NET_HTTP_PORT", portText);
+        Say("[test-host] keybind mode %s: port %d\n", mode, port);
+
+        KeybindStandinControl control;
+        const std::wstring pluginPath = exeDir + L"\\managed\\" +
+            (std::strcmp(mode, "env") == 0 ? L"ck2keybind_standin.dll" : L"CK2KEYBIND.dll");
+        if (active)
+        {
+            if (!control.Load(pluginPath))
+                return Fail("the keybind stand-in did not load from %ls", pluginPath.c_str());
+            control.reset(kCk2KeybindAvailability_Available);
+        }
+
+        auto* table = static_cast<Table*>(std::calloc(1, static_cast<size_t>(runtime.tableSize)));
+        if (table == nullptr)
+            return Fail("out of memory for the keybind test host table");
+        table->Version = runtime.abiVersion;
+        FillTable(table);
+        auto initializeHost = reinterpret_cast<int(__cdecl*)(void*)>(runtime.initializeHost);
+        auto loadMod = reinterpret_cast<int(__cdecl*)(const char*)>(runtime.loadMod);
+        auto shutdown = reinterpret_cast<int(__cdecl*)()>(runtime.shutdown);
+
+        const int hostResult = initializeHost(table);
+        Say("[test-host] keybind: Ck2NetHost_Initialize -> %d\n", hostResult);
+        if (hostResult != 0)
+            return Fail("Ck2NetHost_Initialize answered %d", hostResult);
+
+        if (active)
+        {
+            if (!LogHasLineContaining("CK2KEYBIND bridge attached"))
+                return Fail("the good CK2KEYBIND stand-in did not attach");
+            if (control.callbacksVersion() != CK2KEYBIND_CALLBACKS_VERSION)
+                return Fail("the host installed callbacks version %u, expected %u",
+                            control.callbacksVersion(),
+                            static_cast<unsigned>(CK2KEYBIND_CALLBACKS_VERSION));
+            if (!KeybindHasCommand(control, "setcallbacks:3:48"))
+                return Fail("the host passed an unexpected callbacks struct to CK2KEYBIND");
+        }
+        else if (unavailable)
+        {
+            if (!LogHasLineContaining("CK2KEYBIND bridge attached"))
+                return Fail("the unavailable CK2KEYBIND stand-in did not attach as a plugin");
+            if (CountLogLinesContaining("keybinds are unavailable") != 0)
+                return Fail("an attached contract was reported as an absent plugin");
+        }
+        else
+        {
+            if (LogHasLineContaining("CK2KEYBIND bridge attached"))
+                return Fail("a missing or bad CK2KEYBIND plugin attached as available");
+            if (CountLogLinesContaining("keybinds are unavailable") != 1)
+                return Fail("plugin fallback wrote %d keybind log line(s), expected one",
+                            CountLogLinesContaining("keybinds are unavailable"));
+            const char* expectedError = "";
+            if (std::strcmp(mode, "missing") == 0)
+                expectedError = "not found in the host plugin directory";
+            else if (std::strcmp(mode, "bad-export") == 0)
+                expectedError = "missing export Ck2keybind_AbiVersion";
+            else if (std::strcmp(mode, "bad-version") == 0)
+                expectedError = "speaks ABI 2";
+            else if (std::strcmp(mode, "bad-table") == 0)
+                expectedError = "table size 112";
+            else if (std::strcmp(mode, "null-entry") == 0)
+                expectedError = "ABI table has null entries";
+            else if (std::strcmp(mode, "null-table") == 0)
+                expectedError = "returned no ABI table";
+            else if (std::strcmp(mode, "refuse-callbacks") == 0 ||
+                     std::strcmp(mode, "callbacks-v1") == 0)
+                expectedError = "refused the host callbacks";
+            else if (std::strcmp(mode, "missing-getapi") == 0)
+                expectedError = "missing export Ck2keybind_GetApi";
+            if (expectedError[0] == '\0' || !LogHasLineContaining(expectedError))
+                return Fail("mode %s did not log the expected fallback reason '%s'", mode,
+                            expectedError);
+        }
+
+        std::wstring modPath = argv[2];
+        char modUtf8[MAX_PATH * 4];
+        if (WideCharToMultiByte(CP_UTF8, 0, modPath.c_str(), -1, modUtf8,
+                                static_cast<int>(sizeof(modUtf8)), nullptr, nullptr) == 0)
+            return Fail("could not encode mod path %ls", modPath.c_str());
+        const int loaded = loadMod(modUtf8);
+        Say("[test-host] keybind: load mod %ls -> %d\n", modPath.c_str(), loaded);
+        if (loaded != 0)
+            return Fail("the keybind fixture mod was rejected (result %d)", loaded);
+
+        if (active)
+        {
+            if (!LogHasLineContaining(
+                    "keybindtest: configure available=True error= toggle='F10' actions=4"))
+                return Fail("the keybind fixture did not report its configured state");
+            if (!LogHasLineContaining("keybindtest: register keybindtest_fire ok id=keybindtest_fire"))
+                return Fail("the custom action keybindtest_fire was not accepted");
+            if (!LogHasLineContaining(
+                    "keybindtest: duplicate refused=True error=duplicate action 'keybindtest_fire' (first owner 'keybindtest')"))
+                return Fail("the duplicate custom action was not refused with the first owner");
+            if (!LogHasLineContaining(
+                    "keybindtest: badprefix refused=True error=action id must start with 'keybindtest_'"))
+                return Fail("a foreign id prefix was not refused");
+            if (!LogHasLineContaining(
+                    "keybindtest: badchord refused=True error=invalid chord: expected order CTRL+ALT+SHIFT+KEY"))
+                return Fail("an invalid custom default chord was not refused");
+            if (!LogHasLineContaining("keybindtest: register keybindtest_throw ok id=keybindtest_throw"))
+                return Fail("the throwing fixture action was not accepted");
+            if (!LogHasLineContaining("keybindtest: empty id threw=True") ||
+                !LogHasLineContaining("keybindtest: null handler threw=True"))
+                return Fail("null or empty custom action arguments did not throw ArgumentNullException");
+            if (control.actionCount() != 6)
+                return Fail("the stand-in has %d actions, expected 6", control.actionCount());
+            if (!KeybindHasCommand(control,
+                    "register:0:keybindtest_fire:keybindtest:Fire test action:CTRL+ALT+K") ||
+                !KeybindHasCommand(control,
+                    "register:0:keybindtest_throw:keybindtest:Throwing action:CTRL+ALT+T"))
+                return Fail("accepted custom actions did not reach RegisterCustomAction");
+            if (!KeybindHasCommand(control,
+                    "register:7:other_action:keybindtest:Bad prefix:CTRL+ALT+P"))
+                return Fail("a refused prefix did not reach RegisterCustomAction");
+            if (KeybindHasCommand(control, "keybindtest_null") ||
+                KeybindHasCommand(control, "Empty id"))
+                return Fail("a managed ArgumentNullException path reached the native API");
+            if (CountLogLinesContaining("keybindtest: bindings changed") < 2)
+                return Fail("BindingsChanged did not fire for accepted custom actions");
+
+            if (!InvokeUiEffect("keybind_report"))
+                return Fail("the keybind fixture has no keybind_report effect");
+            if (!LogHasLineContaining(
+                    "keybindtest: report count=6 available=True menuOpen=False toggle='F10'"))
+                return Fail("the managed action snapshot did not report the expected count");
+            if (!LogHasLineContaining(
+                    "keybindtest: action mapmode_realms.shortcut kind=Gui source=vanilla "
+                    "group=main > minimap > mapmodes label=Mapmode realms property=shortcut "
+                    "default='W' current='W' override=False divergent=False declarations=2"))
+                return Fail("the built-in GUI action row did not copy through the ABI");
+            if (!LogHasLineContaining(
+                    "keybindtest: action close_button.shortcut kind=Gui source=vanilla "
+                    "group=multiple label=Close button property=shortcut default='ESCAPE' "
+                    "current='ESCAPE' override=False divergent=True declarations=4"))
+                return Fail("the divergent GUI action row did not copy through the ABI");
+            if (!LogHasLineContaining(
+                    "keybindtest: action engine.camera.up kind=EngineHold source=ck2keybind "
+                    "group=Engine label=Camera up property= default='' current='' override=False "
+                    "divergent=False declarations=0"))
+                return Fail("the engine action row did not copy through the ABI");
+            if (!LogHasLineContaining(
+                    "keybindtest: action keybindtest_fire kind=Mod source=keybindtest "
+                    "group=keybindtest label=Fire test action property=custom "
+                    "default='CTRL+ALT+K' current='CTRL+ALT+K' override=False divergent=False "
+                    "declarations=0"))
+                return Fail("the custom action row did not copy through the ABI");
+
+            const int reloadChangesBefore =
+                CountLogLinesContaining("keybindtest: bindings changed thread=game");
+            control.reloadOverride("mapmode_realms.shortcut", "Y");
+            if (CountLogLinesContaining("keybindtest: bindings changed thread=game") !=
+                reloadChangesBefore)
+                return Fail("the reload bindingsChanged callback was delivered inline");
+            if (!KeybindHasCommand(control, "reload:mapmode_realms.shortcut:Y"))
+                return Fail("the reload did not reach the stand-in");
+            if (KeybindActionChord(control, "mapmode_realms.shortcut") != "Y" ||
+                control.actionOverride(control.findAction("mapmode_realms.shortcut")) != 1)
+                return Fail("the stand-in reload did not apply the override");
+            DrainUiWork();
+            if (CountLogLinesContaining("keybindtest: bindings changed thread=game") !=
+                reloadChangesBefore + 1)
+                return Fail("BindingsChanged did not fire on the game thread for the native reload");
+            if (!InvokeUiEffect("keybind_report"))
+                return Fail("the keybind fixture has no keybind_report effect");
+            if (!LogHasLineContaining(
+                    "keybindtest: action mapmode_realms.shortcut kind=Gui source=vanilla "
+                    "group=main > minimap > mapmodes label=Mapmode realms property=shortcut "
+                    "default='W' current='Y' override=True divergent=False declarations=2"))
+                return Fail("the managed action snapshot did not refresh after the native config reload");
+            if (KeybindHasCommand(control, "setchord:"))
+                return Fail("the reload refresh called SetChord instead of reading the reloaded state");
+            const int clearChangesBefore =
+                CountLogLinesContaining("keybindtest: bindings changed thread=game");
+            control.reloadOverride("mapmode_realms.shortcut", "");
+            DrainUiWork();
+            if (CountLogLinesContaining("keybindtest: bindings changed thread=game") !=
+                clearChangesBefore + 1)
+                return Fail("BindingsChanged did not fire for the clearing reload");
+            if (!InvokeUiEffect("keybind_report"))
+                return Fail("the keybind fixture has no keybind_report effect");
+            if (CountLogLinesContaining(
+                    "keybindtest: action mapmode_realms.shortcut kind=Gui source=vanilla "
+                    "group=main > minimap > mapmodes label=Mapmode realms property=shortcut "
+                    "default='W' current='W' override=False divergent=False declarations=2") != 2)
+                return Fail("the managed action snapshot did not clear the reloaded override");
+
+            if (!InvokeUiEffect("keybind_chords"))
+                return Fail("the keybind fixture has no keybind_chords effect");
+            if (!LogHasLineContaining(
+                    "keybindtest: setchord Ok current='CTRL+SHIFT+W' override=True error="))
+                return Fail("SetChord did not update the action snapshot");
+            if (!LogHasLineContaining(
+                    "keybindtest: setchord invalid=InvalidChord error=invalid chord: expected order CTRL+ALT+SHIFT+KEY"))
+                return Fail("an invalid chord was not refused with the grammar error");
+            if (!LogHasLineContaining(
+                    "keybindtest: setchord unknown=NotFound error=unknown action 'no_such_action'"))
+                return Fail("an unknown action id was not refused NotFound");
+            if (!LogHasLineContaining(
+                    "keybindtest: setchord reserved=Reserved error=reserved: 'F10' is the menu toggle"))
+                return Fail("the toggle chord was not refused Reserved");
+            if (!LogHasLineContaining(
+                    "keybindtest: setchord unbound=Ok current='' override=True"))
+                return Fail("an empty chord did not bind the action unbound");
+            if (!LogHasLineContaining(
+                    "keybindtest: reset Ok current='W' override=False"))
+                return Fail("ResetChord did not restore the default");
+            if (!LogHasLineContaining("keybindtest: setchord again=Ok current='Y'"))
+                return Fail("the second SetChord did not apply");
+            if (!LogHasLineContaining(
+                    "keybindtest: resetall Ok current='W' override=False error="))
+                return Fail("ResetAll did not clear the override");
+            if (!KeybindHasCommand(control, "setchord:mapmode_realms.shortcut:CTRL+SHIFT+W") ||
+                !KeybindHasCommand(control, "setchord-invalid:mapmode_realms.shortcut") ||
+                !KeybindHasCommand(control, "setchord-notfound:no_such_action") ||
+                !KeybindHasCommand(control, "setchord-reserved:mapmode_realms.shortcut") ||
+                !KeybindHasCommand(control, "setchord:mapmode_realms.shortcut:") ||
+                !KeybindHasCommand(control, "resetchord:mapmode_realms.shortcut") ||
+                !KeybindHasCommand(control, "setchord:mapmode_realms.shortcut:Y") ||
+                !KeybindHasCommand(control, "resetall"))
+                return Fail("the chord calls did not reach CK2KEYBIND as expected");
+
+            if (!InvokeUiEffect("keybind_menu"))
+                return Fail("the keybind fixture has no keybind_menu effect");
+            if (!LogHasLineContaining("keybindtest: menu open=True") ||
+                !LogHasLineContaining("keybindtest: menu closed=False"))
+                return Fail("MenuOpen did not round-trip through the ABI");
+            if (!KeybindHasCommand(control, "menuopen:1") ||
+                !KeybindHasCommand(control, "menuopen:0") || control.menuOpen() != 0)
+                return Fail("MenuOpen did not reach SetMenuOpen");
+
+            if (!InvokeUiEffect("keybind_capture"))
+                return Fail("the keybind fixture has no keybind_capture effect");
+            if (!LogHasLineContaining(
+                    "keybindtest: capture closed=NotAllowed error=chord capture requires the menu to be open"))
+                return Fail("BeginCapture was not refused while the menu was closed");
+            if (!LogHasLineContaining("keybindtest: capture armed=Ok error="))
+                return Fail("BeginCapture was not accepted with the menu open");
+            if (!LogHasLineContaining(
+                    "keybindtest: capture busy=CaptureBusy error=a chord capture is already active"))
+                return Fail("a second BeginCapture was not refused CaptureBusy");
+            if (control.menuOpen() != 1)
+                return Fail("the stand-in menu-open flag was not set");
+            if (!KeybindHasCommand(control, "begincapture:mapmode_realms.shortcut") ||
+                !KeybindHasCommand(control, "begincapture-busy:mapmode_realms.shortcut"))
+                return Fail("BeginCapture did not reach CK2KEYBIND");
+
+            const int captureBefore =
+                CountLogLinesContaining("keybindtest: capture mapmode_realms.shortcut");
+            control.fireCaptureCompleted("mapmode_realms.shortcut", "CTRL+ALT+Q",
+                                         kCk2KeybindCapture_Chosen);
+            if (CountLogLinesContaining("keybindtest: capture mapmode_realms.shortcut") !=
+                captureBefore)
+                return Fail("a capture callback was delivered inline instead of on the pump tick");
+            DrainUiWork();
+            if (CountLogLinesContaining(
+                    "keybindtest: capture mapmode_realms.shortcut chord='CTRL+ALT+Q' Chosen thread=game") != 1)
+                return Fail("the capture completed event was not delivered on the game thread");
+
+            if (!InvokeUiEffect("keybind_capture_rearm"))
+                return Fail("the keybind fixture has no keybind_capture_rearm effect");
+            if (!LogHasLineContaining("keybindtest: capture rearm=Ok error="))
+                return Fail("BeginCapture could not be re-armed");
+            if (!InvokeUiEffect("keybind_cancel"))
+                return Fail("the keybind fixture has no keybind_cancel effect");
+            if (!LogHasLineContaining("keybindtest: cancel called"))
+                return Fail("CancelCapture did not run");
+            if (CountLogLinesContaining(
+                    "keybindtest: capture mapmode_realms.shortcut chord='' Cancelled") != 0)
+                return Fail("a cancel capture callback was delivered inline");
+            DrainUiWork();
+            if (CountLogLinesContaining(
+                    "keybindtest: capture mapmode_realms.shortcut chord='' Cancelled thread=game") != 1)
+                return Fail("CancelCapture did not deliver a Cancelled capture event");
+            if (!KeybindHasCommand(control, "cancelcapture:mapmode_realms.shortcut") ||
+                control.menuOpen() != 0)
+                return Fail("CancelCapture did not reach CK2KEYBIND or close the menu");
+            if (KeybindActionChord(control, "mapmode_realms.shortcut") != "W" ||
+                control.actionOverride(control.findAction("mapmode_realms.shortcut")) != 0)
+                return Fail("a completed capture auto-applied its chord");
+
+            const int toggleBefore = CountLogLinesContaining("keybindtest: toggle requested");
+            control.fireToggle();
+            if (CountLogLinesContaining("keybindtest: toggle requested") != toggleBefore)
+                return Fail("the toggle callback was delivered inline");
+            DrainUiWork();
+            if (CountLogLinesContaining("keybindtest: toggle requested thread=game") != 1)
+                return Fail("the toggle event was not delivered on the game thread");
+
+            const int fireBefore =
+                CountLogLinesContaining("keybindtest: custom handler keybindtest_fire fired");
+            control.fireActionTriggered("keybindtest_fire");
+            if (CountLogLinesContaining("keybindtest: custom handler keybindtest_fire fired") !=
+                fireBefore)
+                return Fail("a custom action handler ran inline from the native callback");
+            DrainUiWork();
+            if (CountLogLinesContaining(
+                    "keybindtest: custom handler keybindtest_fire fired thread=game") != 1)
+                return Fail("the custom action handler did not run on the game thread pump");
+            if (CountLogLinesContaining("keybindtest: duplicate handler fired") != 0)
+                return Fail("the refused duplicate registration replaced the first handler");
+
+            if (!InvokeUiEffect("keybind_custom"))
+                return Fail("the keybind fixture has no keybind_custom effect");
+            if (!LogHasLineContaining(
+                    "keybindtest: custom setchord Ok current='CTRL+ALT+J' override=True"))
+                return Fail("a custom action could not be rebound");
+            if (!LogHasLineContaining(
+                    "keybindtest: custom reset Ok current='CTRL+ALT+K' override=False"))
+                return Fail("ResetChord did not return the custom action to its registered default");
+            if (KeybindActionChord(control, "keybindtest_fire") != "CTRL+ALT+K" ||
+                control.actionOverride(control.findAction("keybindtest_fire")) != 0)
+                return Fail("the custom action reset did not reach CK2KEYBIND");
+            if (!KeybindHasCommand(control, "setchord:keybindtest_fire:CTRL+ALT+J") ||
+                !KeybindHasCommand(control, "resetchord:keybindtest_fire"))
+                return Fail("custom action chord calls did not reach CK2KEYBIND");
+
+            control.fireActionTriggered("keybindtest_throw");
+            DrainUiWork();
+            if (CountLogLinesContaining("keybindtest: throw handler entered thread=game") != 1)
+                return Fail("the throwing custom handler was not invoked");
+            if (CountLogLinesContaining(
+                    "ck2net: keybind: handler for 'keybindtest_throw' threw InvalidOperationException: keybindtest handler exploded") != 1)
+                return Fail("a throwing custom handler did not log its failure once");
+            control.fireActionTriggered("keybindtest_throw");
+            DrainUiWork();
+            if (CountLogLinesContaining("keybindtest: throw handler entered thread=game") != 2)
+                return Fail("a throwing custom handler was not invoked on the next trigger");
+            if (CountLogLinesContaining(
+                    "ck2net: keybind: handler for 'keybindtest_throw' threw InvalidOperationException: keybindtest handler exploded") != 1)
+                return Fail("a throwing custom handler logged more than once");
+            control.fireActionTriggered("keybindtest_fire");
+            DrainUiWork();
+            if (CountLogLinesContaining(
+                    "keybindtest: custom handler keybindtest_fire fired thread=game") != 2)
+                return Fail("the pump did not keep dispatching custom actions after a handler threw");
+
+            if (!InvokeUiEffect("keybind_late"))
+                return Fail("the keybind fixture has no keybind_late effect");
+            if (!LogHasLineContaining(
+                    "keybindtest: late refused=True error=keybind actions can be registered only inside a mod's Configure"))
+                return Fail("RegisterAction outside Configure was not refused NotAllowed");
+            if (!LogHasLineContaining(
+                    "ck2net: keybind: mod 'keybindtest': action 'keybindtest_late' refused: keybind actions can be registered only inside a mod's Configure"))
+                return Fail("a refused late registration did not log one refusal line");
+            if (KeybindHasCommand(control, "keybindtest_late"))
+                return Fail("a late registration reached the native API");
+        }
+        else if (unavailable)
+        {
+            if (!LogHasLineContaining(
+                    "keybindtest: configure available=False error=CK2KEYBIND is not available toggle='' actions=0"))
+                return Fail("the unavailable keybind API did not report an empty state");
+            if (!LogHasLineContaining(
+                    "keybindtest: register keybindtest_fire refused error=CK2KEYBIND is not available"))
+                return Fail("RegisterAction was not refused while CK2KEYBIND was unavailable");
+            if (!InvokeUiEffect("keybind_unavailable_ops"))
+                return Fail("the keybind fixture has no keybind_unavailable_ops effect");
+            if (!LogHasLineContaining(
+                    "keybindtest: unavailable setchord=Unavailable error=CK2KEYBIND is not available"))
+                return Fail("SetChord did not answer Unavailable with the plugin error");
+            if (!LogHasLineContaining(
+                    "keybindtest: unavailable reset=Unavailable resetall=Unavailable begin=Unavailable menuOpen=False actions=0 toggle=''"))
+                return Fail("the unavailable API did not answer empty and refuse");
+            if (!LogHasLineContaining("keybindtest: unavailable menu=False"))
+                return Fail("MenuOpen changed while the plugin was unavailable");
+        }
+        else
+        {
+            if (!LogHasLineContaining("keybindtest: configure available=False error=") ||
+                !LogHasLineContaining("keybindtest: register keybindtest_fire refused error="))
+                return Fail("the keybind fixture did not report the unavailable backend");
+            if (!InvokeUiEffect("keybind_unavailable_ops"))
+                return Fail("the keybind fixture has no keybind_unavailable_ops effect");
+            if (!LogHasLineContaining("keybindtest: unavailable setchord=Unavailable") ||
+                !LogHasLineContaining("toggle=''"))
+                return Fail("the unavailable backend did not answer empty and refuse");
+        }
+
+        if (active)
+        {
+            HttpPump pump;
+            pump.Start();
+            const int commandsBefore = control.commandCount();
+            std::string problem = CheckHttp(port, "input key tap", "POST", "/game/input/key",
+                                            "{\"key\":\"F10\"}", 200,
+                                            {"{\"ok\":true", "\"key\":\"F10\"",
+                                             "\"action\":\"tap\"", "\"modifiers\":[]",
+                                             "\"scancode\":67",
+                                             "\"events\":{\"keydown\":1,\"keyup\":0,\"text\":0}",
+                                             "\"scheduledKeyups\":1", "\"character\":false"});
+            if (!problem.empty()) return Fail("%s", problem.c_str());
+            if (control.commandCount() != commandsBefore + 1 ||
+                !KeybindHasCommand(control, "injectkey:F10:0:0"))
+                return Fail("POST /game/input/key did not call InjectKey on the game thread");
+
+            problem = CheckHttp(port, "input key down mods", "POST", "/game/input/key",
+                                "{\"key\":\"w\",\"action\":\"down\",\"modifiers\":[\"ctrl\",\"shift\"]}",
+                                200,
+                                {"{\"ok\":true", "\"key\":\"w\"", "\"action\":\"down\"",
+                                 "\"modifiers\":[\"ctrl\",\"shift\"]", "\"scancode\":26",
+                                 "\"events\":{\"keydown\":1,\"keyup\":0,\"text\":0}",
+                                 "\"scheduledKeyups\":0"});
+            if (!problem.empty()) return Fail("%s", problem.c_str());
+            if (!KeybindHasCommand(control, "injectkey:w:1:5"))
+                return Fail("the down action/modifiers did not reach InjectKey as bits 5");
+
+            problem = CheckHttp(port, "input key up", "POST", "/game/input/key",
+                                "{\"key\":\"W\",\"action\":\"up\",\"modifiers\":[\"alt\"]}", 200,
+                                {"{\"ok\":true", "\"key\":\"W\"", "\"action\":\"up\"",
+                                 "\"modifiers\":[\"alt\"]", "\"scancode\":26",
+                                 "\"events\":{\"keydown\":0,\"keyup\":1,\"text\":0}",
+                                 "\"scheduledKeyups\":0"});
+            if (!problem.empty()) return Fail("%s", problem.c_str());
+            if (!KeybindHasCommand(control, "injectkey:W:2:2"))
+                return Fail("the up action/modifiers did not reach InjectKey");
+
+            const int invalidBefore = control.commandCount();
+            const std::string longKeyBody =
+                "{\"key\":\"" + std::string(33, 'a') + "\"}";
+            const char* badKeyBodies[] = {
+                "",
+                "{}",
+                "[]",
+                "{\"key\":}",
+                "{\"key\":null}",
+                "{\"key\":12}",
+                "{\"key\":true}",
+                "{\"key\":\"\"}",
+                "{\"key\":\"\\u00e9\"}",
+                "{\"key\":\"F10\",\"action\":\"press\"}",
+                "{\"key\":\"F10\",\"action\":\"\"}",
+                "{\"key\":\"F10\",\"action\":7}",
+                "{\"key\":\"F10\",\"modifiers\":\"ctrl\"}",
+                "{\"key\":\"F10\",\"modifiers\":[\"win\"]}",
+                "{\"key\":\"F10\",\"modifiers\":[1]}",
+            };
+            for (const char* body : badKeyBodies)
+            {
+                problem = CheckHttp(port, "input key invalid", "POST", "/game/input/key", body,
+                                    400, {"{\"status\":400", "\"error\""});
+                if (!problem.empty()) return Fail("input key body %s: %s", body, problem.c_str());
+            }
+            problem = CheckHttp(port, "input key long", "POST", "/game/input/key", longKeyBody,
+                                400, {"{\"status\":400", "\"error\""});
+            if (!problem.empty()) return Fail("%s", problem.c_str());
+            if (control.commandCount() != invalidBefore)
+                return Fail("a refused /game/input/key body reached the game thread");
+
+            problem = CheckHttp(port, "input key unknown", "POST", "/game/input/key",
+                                "{\"key\":\"BOGUS\"}", 400,
+                                {"{\"status\":400", "unknown key", "BOGUS"});
+            if (!problem.empty()) return Fail("%s", problem.c_str());
+            if (!KeybindHasCommand(control, "injectkey-invalid:BOGUS"))
+                return Fail("the unknown key did not reach InjectKey for validation");
+
+            problem = CheckHttp(port, "input key extra property", "POST", "/game/input/key",
+                                "{\"key\":\"F10\",\"extra\":1}", 200, {"{\"ok\":true"});
+            if (!problem.empty()) return Fail("%s", problem.c_str());
+
+            const int textBefore = control.commandCount();
+            problem = CheckHttp(port, "input text", "POST", "/game/input/text",
+                                "{\"text\":\"hello\"}", 200,
+                                {"{\"ok\":true", "\"text\":\"hello\"",
+                                 "\"events\":{\"keydown\":0,\"keyup\":0,\"text\":5}"});
+            if (!problem.empty()) return Fail("%s", problem.c_str());
+            if (control.commandCount() != textBefore + 1 ||
+                !KeybindHasCommand(control, "injecttext:hello"))
+                return Fail("POST /game/input/text did not call InjectText on the game thread");
+
+            const std::string unicodeInput = "{\"text\":\"a\\u00e9\"}";
+            const std::string unicodeNeedle = "\"text\":\"a\\u00E9\"";
+            problem = CheckHttp(port, "input text unicode", "POST", "/game/input/text",
+                                unicodeInput, 200,
+                                {"{\"ok\":true", unicodeNeedle.c_str(),
+                                 "\"events\":{\"keydown\":0,\"keyup\":0,\"text\":2}"});
+            if (!problem.empty()) return Fail("%s", problem.c_str());
+            if (!KeybindHasCommand(control, std::string("injecttext:a") + "\xc3" "\xa9"))
+                return Fail("the UTF-8 text did not reach InjectText");
+
+            const int textInvalidBefore = control.commandCount();
+            std::string longTextBody = "{\"text\":\"";
+            longTextBody.append(1025, 'a');
+            longTextBody += "\"}";
+            const char* badTextBodies[] = {
+                "",
+                "{}",
+                "[]",
+                "{\"text\":}",
+                "{\"text\":null}",
+                "{\"text\":12}",
+                "{\"text\":false}",
+                "{\"text\":\"\"}",
+                "{\"text\":\"a\\u0000b\"}",
+            };
+            for (const char* body : badTextBodies)
+            {
+                problem = CheckHttp(port, "input text invalid", "POST", "/game/input/text", body,
+                                    400, {"{\"status\":400", "\"error\""});
+                if (!problem.empty()) return Fail("input text body %s: %s", body, problem.c_str());
+            }
+            problem = CheckHttp(port, "input text long", "POST", "/game/input/text", longTextBody,
+                                400, {"{\"status\":400", "\"error\""});
+            if (!problem.empty()) return Fail("%s", problem.c_str());
+            if (control.commandCount() != textInvalidBefore)
+                return Fail("a refused /game/input/text body reached the game thread");
+
+            control.setInjectStatus(kCk2KeybindInject_Unavailable, kCk2KeybindInject_Unavailable);
+            problem = CheckHttp(port, "input key unavailable", "POST", "/game/input/key",
+                                "{\"key\":\"F10\"}", 503,
+                                {"{\"status\":503", "standin inject key code 3"});
+            if (!problem.empty()) return Fail("%s", problem.c_str());
+            problem = CheckHttp(port, "input text unavailable", "POST", "/game/input/text",
+                                "{\"text\":\"x\"}", 503,
+                                {"{\"status\":503", "standin inject text code 3"});
+            if (!problem.empty()) return Fail("%s", problem.c_str());
+
+            control.setInjectStatus(kCk2KeybindInject_InvalidKey, kCk2KeybindInject_InvalidText);
+            problem = CheckHttp(port, "input key invalid result", "POST", "/game/input/key",
+                                "{\"key\":\"F10\"}", 400,
+                                {"{\"status\":400", "standin inject key code 1"});
+            if (!problem.empty()) return Fail("%s", problem.c_str());
+            problem = CheckHttp(port, "input text invalid result", "POST", "/game/input/text",
+                                "{\"text\":\"x\"}", 400,
+                                {"{\"status\":400", "standin inject text code 2"});
+            if (!problem.empty()) return Fail("%s", problem.c_str());
+
+            control.setInjectStatus(kCk2KeybindInject_Faulted, kCk2KeybindInject_Faulted);
+            problem = CheckHttp(port, "input key faulted", "POST", "/game/input/key",
+                                "{\"key\":\"F10\"}", 503,
+                                {"{\"status\":503", "standin inject key code 4"});
+            if (!problem.empty()) return Fail("%s", problem.c_str());
+            problem = CheckHttp(port, "input text faulted", "POST", "/game/input/text",
+                                "{\"text\":\"x\"}", 503,
+                                {"{\"status\":503", "standin inject text code 4"});
+            if (!problem.empty()) return Fail("%s", problem.c_str());
+            control.setInjectStatus(kCk2KeybindInject_Ok, kCk2KeybindInject_Ok);
+
+            {
+                const int mouseBefore = control.commandCount();
+                problem = CheckHttp(port, "input mouse click", "POST", "/game/input/mouse",
+                                    "{\"x\":285,\"y\":40}", 200,
+                                    {"{\"ok\":true", "\"x\":285", "\"y\":40",
+                                     "\"action\":\"click\"", "\"button\":\"left\"",
+                                     "\"clicks\":1", "\"delta\":0", "\"events\":1",
+                                     "\"scheduled\":2", "\"renderWidth\":2560",
+                                     "\"renderHeight\":1080", "\"pointerActive\":true"});
+                if (!problem.empty()) return Fail("%s", problem.c_str());
+                if (control.commandCount() != mouseBefore + 1 ||
+                    !KeybindHasCommand(control, "injectmouse:285:40:1:0:1:0"))
+                    return Fail("POST /game/input/mouse did not call InjectMouse on the game thread");
+
+                problem = CheckHttp(port, "input mouse move", "POST", "/game/input/mouse",
+                                    "{\"x\":10,\"y\":20,\"action\":\"move\"}", 200,
+                                    {"{\"ok\":true", "\"action\":\"move\"", "\"events\":1",
+                                     "\"scheduled\":0"});
+                if (!problem.empty()) return Fail("%s", problem.c_str());
+                if (!KeybindHasCommand(control, "injectmouse:10:20:0:0:1:0"))
+                    return Fail("the move action did not reach InjectMouse");
+
+                problem = CheckHttp(port, "input mouse down right", "POST", "/game/input/mouse",
+                                    "{\"x\":100,\"y\":200,\"action\":\"down\",\"button\":\"right\",\"clicks\":2}",
+                                    200,
+                                    {"{\"ok\":true", "\"action\":\"down\"",
+                                     "\"button\":\"right\"", "\"clicks\":2", "\"events\":1",
+                                     "\"scheduled\":1"});
+                if (!problem.empty()) return Fail("%s", problem.c_str());
+                if (!KeybindHasCommand(control, "injectmouse:100:200:2:1:2:0"))
+                    return Fail("the down button/clicks did not reach InjectMouse");
+
+                problem = CheckHttp(port, "input mouse up middle", "POST", "/game/input/mouse",
+                                    "{\"x\":0,\"y\":1079,\"action\":\"up\",\"button\":\"middle\"}", 200,
+                                    {"{\"ok\":true", "\"action\":\"up\"", "\"button\":\"middle\"",
+                                     "\"events\":1", "\"scheduled\":1"});
+                if (!problem.empty()) return Fail("%s", problem.c_str());
+                if (!KeybindHasCommand(control, "injectmouse:0:1079:3:2:1:0"))
+                    return Fail("the up action did not reach InjectMouse");
+
+                problem = CheckHttp(port, "input mouse wheel", "POST", "/game/input/mouse",
+                                    "{\"x\":1280,\"y\":540,\"action\":\"wheel\",\"delta\":-3}",
+                                    200,
+                                    {"{\"ok\":true", "\"action\":\"wheel\"", "\"delta\":-3",
+                                     "\"events\":1", "\"scheduled\":1"});
+                if (!problem.empty()) return Fail("%s", problem.c_str());
+                if (!KeybindHasCommand(control, "injectmouse:1280:540:4:0:1:-3"))
+                    return Fail("the wheel delta did not reach InjectMouse");
+
+                problem = CheckHttp(port, "input mouse extra property", "POST", "/game/input/mouse",
+                                    "{\"x\":1,\"y\":2,\"extra\":1}", 200, {"{\"ok\":true"});
+                if (!problem.empty()) return Fail("%s", problem.c_str());
+
+                const int mouseInvalidBefore = control.commandCount();
+                const char* badMouseBodies[] = {
+                    "",
+                    "{}",
+                    "[]",
+                    "{\"x\":}",
+                    "{\"x\":1}",
+                    "{\"y\":2}",
+                    "{\"x\":null,\"y\":2}",
+                    "{\"x\":1,\"y\":null}",
+                    "{\"x\":\"1\",\"y\":2}",
+                    "{\"x\":1,\"y\":\"2\"}",
+                    "{\"x\":1.5,\"y\":2}",
+                    "{\"x\":-1,\"y\":2}",
+                    "{\"x\":1,\"y\":-1}",
+                    "{\"x\":1,\"y\":2,\"action\":\"press\"}",
+                    "{\"x\":1,\"y\":2,\"action\":\"\"}",
+                    "{\"x\":1,\"y\":2,\"action\":7}",
+                    "{\"x\":1,\"y\":2,\"button\":\"back\"}",
+                    "{\"x\":1,\"y\":2,\"button\":1}",
+                    "{\"x\":1,\"y\":2,\"clicks\":0}",
+                    "{\"x\":1,\"y\":2,\"clicks\":9}",
+                    "{\"x\":1,\"y\":2,\"clicks\":1.5}",
+                    "{\"x\":1,\"y\":2,\"clicks\":\"1\"}",
+                    "{\"x\":1,\"y\":2,\"action\":\"wheel\"}",
+                    "{\"x\":1,\"y\":2,\"action\":\"wheel\",\"delta\":0}",
+                    "{\"x\":1,\"y\":2,\"action\":\"wheel\",\"delta\":33}",
+                    "{\"x\":1,\"y\":2,\"action\":\"wheel\",\"delta\":-33}",
+                    "{\"x\":1,\"y\":2,\"delta\":1.5}",
+                };
+                for (const char* body : badMouseBodies)
+                {
+                    problem = CheckHttp(port, "input mouse invalid", "POST", "/game/input/mouse",
+                                        body, 400, {"{\"status\":400", "\"error\""});
+                    if (!problem.empty())
+                        return Fail("input mouse body %s: %s", body, problem.c_str());
+                }
+                if (control.commandCount() != mouseInvalidBefore)
+                    return Fail("a refused /game/input/mouse body reached the game thread");
+
+                control.setInjectMouseStatus(kCk2KeybindInject_InvalidPointer);
+                problem = CheckHttp(port, "input mouse invalid pointer", "POST",
+                                    "/game/input/mouse", "{\"x\":1,\"y\":2}", 400,
+                                    {"{\"status\":400", "standin inject mouse code 5"});
+                if (!problem.empty()) return Fail("%s", problem.c_str());
+                control.setInjectMouseStatus(kCk2KeybindInject_OutOfBounds);
+                problem = CheckHttp(port, "input mouse out of bounds", "POST",
+                                    "/game/input/mouse", "{\"x\":99999,\"y\":2}", 400,
+                                    {"{\"status\":400", "standin inject mouse code 6"});
+                if (!problem.empty()) return Fail("%s", problem.c_str());
+                control.setInjectMouseStatus(kCk2KeybindInject_Unavailable);
+                problem = CheckHttp(port, "input mouse unavailable", "POST", "/game/input/mouse",
+                                    "{\"x\":1,\"y\":2}", 503,
+                                    {"{\"status\":503", "standin inject mouse code 3"});
+                if (!problem.empty()) return Fail("%s", problem.c_str());
+                control.setInjectMouseStatus(kCk2KeybindInject_Faulted);
+                problem = CheckHttp(port, "input mouse faulted", "POST", "/game/input/mouse",
+                                    "{\"x\":1,\"y\":2}", 503,
+                                    {"{\"status\":503", "standin inject mouse code 4"});
+                if (!problem.empty()) return Fail("%s", problem.c_str());
+                control.setInjectMouseStatus(kCk2KeybindInject_Ok);
+            }
+            pump.Stop();
+        }
+        else if (unavailable)
+        {
+            HttpPump pump;
+            pump.Start();
+            std::string problem = CheckHttp(port, "input key unavailable plugin", "POST",
+                                            "/game/input/key", "{\"key\":\"F10\"}", 503,
+                                            {"{\"status\":503",
+                                             "CK2KEYBIND is not available"});
+            if (!problem.empty()) return Fail("%s", problem.c_str());
+            problem = CheckHttp(port, "input text unavailable plugin", "POST",
+                                "/game/input/text", "{\"text\":\"x\"}", 503,
+                                {"{\"status\":503", "CK2KEYBIND is not available"});
+            if (!problem.empty()) return Fail("%s", problem.c_str());
+            problem = CheckHttp(port, "input mouse unavailable plugin", "POST",
+                                "/game/input/mouse", "{\"x\":1,\"y\":2}", 503,
+                                {"{\"status\":503", "CK2KEYBIND is not available"});
+            if (!problem.empty()) return Fail("%s", problem.c_str());
+            pump.Stop();
+        }
+
+        const int stopResult = shutdown();
+        Say("[test-host] keybind: Ck2NetHost_Shutdown -> %d\n", stopResult);
+        if (stopResult != 0)
+            return Fail("Ck2NetHost_Shutdown answered %d", stopResult);
+        runtime.close(runtime.context);
+        FreeLibrary(runtime.hostfxrModule);
+        Say(active ? "[test-host] KEYBIND CHECKS PASSED\n"
+                   : "[test-host] KEYBIND FALLBACK CHECKS PASSED\n");
+        return 0;
+    }
 }
 
 int wmain(int argc, wchar_t** argv)
@@ -9051,6 +9855,31 @@ int wmain(int argc, wchar_t** argv)
         return RunUiTest(argc, argv, "missing-getapi");
     if (argc >= 2 && std::wcscmp(argv[1], L"--ui-busy") == 0)
         return RunUiTest(argc, argv, "busy");
+
+    if (argc >= 2 && std::wcscmp(argv[1], L"--keybind") == 0)
+        return RunKeybindTest(argc, argv, "good");
+    if (argc >= 2 && std::wcscmp(argv[1], L"--keybind-env") == 0)
+        return RunKeybindTest(argc, argv, "env");
+    if (argc >= 2 && std::wcscmp(argv[1], L"--keybind-missing") == 0)
+        return RunKeybindTest(argc, argv, "missing");
+    if (argc >= 2 && std::wcscmp(argv[1], L"--keybind-bad-export") == 0)
+        return RunKeybindTest(argc, argv, "bad-export");
+    if (argc >= 2 && std::wcscmp(argv[1], L"--keybind-bad-version") == 0)
+        return RunKeybindTest(argc, argv, "bad-version");
+    if (argc >= 2 && std::wcscmp(argv[1], L"--keybind-bad-table") == 0)
+        return RunKeybindTest(argc, argv, "bad-table");
+    if (argc >= 2 && std::wcscmp(argv[1], L"--keybind-null-entry") == 0)
+        return RunKeybindTest(argc, argv, "null-entry");
+    if (argc >= 2 && std::wcscmp(argv[1], L"--keybind-null-table") == 0)
+        return RunKeybindTest(argc, argv, "null-table");
+    if (argc >= 2 && std::wcscmp(argv[1], L"--keybind-refuse-callbacks") == 0)
+        return RunKeybindTest(argc, argv, "refuse-callbacks");
+    if (argc >= 2 && std::wcscmp(argv[1], L"--keybind-callbacks-v1") == 0)
+        return RunKeybindTest(argc, argv, "callbacks-v1");
+    if (argc >= 2 && std::wcscmp(argv[1], L"--keybind-unavailable") == 0)
+        return RunKeybindTest(argc, argv, "unavailable");
+    if (argc >= 2 && std::wcscmp(argv[1], L"--keybind-missing-getapi") == 0)
+        return RunKeybindTest(argc, argv, "missing-getapi");
 
     if (argc < 2)
     {

@@ -48,7 +48,7 @@ managed projects; it does not replace `ck2se` and is not a gate. Details are in
 
 ## Generated tables
 
-Change the tracked CSV under `ck2net/gen/` (or `ck2al/gen/`), run the owning
+Change the tracked CSV under `ck2net/gen/` (or `ck2al/gen/`, `ck2keybind/gen/`), run the owning
 generator, and commit the input with its regenerated outputs. The commands,
 inputs, outputs and regeneration order are in [docs/generators.md](docs/generators.md);
 every generator accepts `--check` and `ck2se build` runs the game-free gates

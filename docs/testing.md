@@ -87,7 +87,7 @@ ck2se test                 # build + every Tier A (game-free) suite
 ck2se release              # build + Tier A + zip/checksums + artifact checks
 ```
 
-`deploy` copies the staged tree (`CK2SE.exe`, `CK2SE.dll`, `ck2al-3-3-3-0.bin`, `plugins\CK2NET.dll`, `plugins\CK2UI.dll`, `plugins\enginefixes.dll`, `plugins\managed\*`, `README.md`, `LICENSE`, `NOTICE`) into `--install-dir` (default: saved `install.dir`, else `<Documents>\Paradox Interactive\Crusader Kings II\ck2se`). It refuses a target inside a game installation, the CK2 user folder (`settings.txt`), and a missing `dist\`. The Hearthlight sample and `wasd_pan` example are developer material, not in the archive and not placed by `deploy` ([samples/hearthlight.md](samples/hearthlight.md), [plugins/wasd-pan.md](plugins/wasd-pan.md)). `build`, `test`, `package` and `release` write nothing outside the repository apart from `%TEMP%\hearthlight-host-run.log`; only `deploy`, `new-mod --deploy` and `configure` write user folders or the user config.
+`deploy` copies the staged tree (`CK2SE.exe`, `CK2SE.dll`, `ck2al-3-3-3-0.bin`, `plugins\CK2NET.dll`, `plugins\CK2UI.dll`, `plugins\enginefixes.dll`, `plugins\CK2KEYBIND.dll`, `plugins\managed\*`, `README.md`, `LICENSE`, `NOTICE`) into `--install-dir` (default: saved `install.dir`, else `<Documents>\Paradox Interactive\Crusader Kings II\ck2se`). It refuses a target inside a game installation, the CK2 user folder (`settings.txt`), and a missing `dist\`. The Hearthlight sample and `wasd_pan` example are developer material, not in the archive and not placed by `deploy` ([samples/hearthlight.md](samples/hearthlight.md), [plugins/wasd-pan.md](plugins/wasd-pan.md)). `build`, `test`, `package` and `release` write nothing outside the repository apart from `%TEMP%\hearthlight-host-run.log`; only `deploy`, `new-mod --deploy` and `configure` write user folders or the user config.
 
 ## Test tiers
 
@@ -97,7 +97,7 @@ ck2se release              # build + Tier A + zip/checksums + artifact checks
 | B | a CK2 3.3.3 `CK2game.exe`, read-only; never launched | `ck2se test --game <path to CK2game.exe>`, or `ck2se test --game` (uses `CK2_GAME_EXE` or saved `game.exe`) | no |
 | C | a running game launched through `CK2SE.exe` (HTTP API on `127.0.0.1:1066`) | live diagnostic verbs below | never |
 
-**Tier A** (`ck2se test`) runs `build` then every game-free suite. The suites are: ctest (the registered native tests, including the `plugin_fixtures_setup` fixture, plugin ABI and mod-plugin harnesses, launcher discovery and launcher process checks), `ToolsTests` and `BuildTests`, `samples/HearthlightTests`, `Ck2Net.Surface --self-test` and `--validate`, the v1 `CompatHarness`, `ck2se host --run` (the `test-host.exe` fixtures, the Hearthlight sample run and witness, and the CK2UI bridge fixture over a test-only ABI stand-in; binds port 1066, so no game may be running), the `ck2net_plugin_test` harness in `--skip-image` mode, `registry_gate_test`, and the publication gate.
+**Tier A** (`ck2se test`) runs `build` then every game-free suite. The suites are: ctest (the registered native tests, including the `plugin_fixtures_setup` fixture, plugin ABI and mod-plugin harnesses, launcher discovery and launcher process checks, and the `ck2keybind_core_test` and `ck2keybind_plugin_test` keybind suites), `ToolsTests` and `BuildTests`, `samples/HearthlightTests`, `Ck2Net.Surface --self-test` and `--validate`, the v1 `CompatHarness`, `ck2se host --run` (the `test-host.exe` fixtures, the Hearthlight sample run and witness, the CK2UI bridge fixture over a test-only ABI stand-in, and the CK2KEYBIND bridge fixture over a test-only ABI stand-in; binds port 1066, so no game may be running), the `ck2net_plugin_test` harness in `--skip-image` mode, `registry_gate_test`, and the publication gate.
 
 It writes only under `build\`, `dist\`, project `bin\`/`obj\` and `%TEMP%\hearthlight-host-run.log`. Details are in [build.md](build.md).
 
@@ -114,7 +114,7 @@ It writes only under `build\`, `dist\`, project `bin\`/`obj\` and `%TEMP%\hearth
 
 ## Routes
 
-Base URL `http://127.0.0.1:1066`. Errors are JSON `{"status":code,"error":"..."}`: 400 validation, 404 unknown route/event/character/save/title/rule/DLC, 409 wrong phase or refused state, 503 engine unavailable / game-thread timeout (default 5 s) / renderer not ready, 500 unexpected handler. The core registers 29 `/game/*` action/data templates in `ck2net\Host\Managed\CoreRoutes.cs`, plus the `/game/assets` and `/ui` static routes. The full contract, per-route request and response shapes and thread rules are in [ck2net-http.md](ck2net-http.md); this is the map by job:
+Base URL `http://127.0.0.1:1066`. Errors are JSON `{"status":code,"error":"..."}`: 400 validation, 404 unknown route/event/character/save/title/rule/DLC, 409 wrong phase or refused state, 503 engine unavailable / game-thread timeout (default 5 s) / renderer not ready, 500 unexpected handler. The core registers 32 `/game/*` action/data templates in `ck2net\Host\Managed\CoreRoutes.cs`, plus the `/game/assets` and `/ui` static routes. The full contract, per-route request and response shapes and thread rules are in [ck2net-http.md](ck2net-http.md); this is the map by job:
 
 | Job | Routes |
 | --- | --- |
@@ -124,6 +124,7 @@ Base URL `http://127.0.0.1:1066`. Errors are JSON `{"status":code,"error":"..."}
 | Characters | `GET /game/character/{id}`, `/game/character/{id}/opinion/{otherId}`, `/game/character/{id}/minor-titles`; `POST /game/character/{id}/play`, `/game/character/{id}/minor-title` |
 | Titles and rulers | `GET /game/title/{id}`, `/game/minor-titles`, `/game/rulers`; `POST /game/title/{id}/building` |
 | Console | `POST /game/console` |
+| Input | `POST /game/input/key`, `/game/input/text`, `/game/input/mouse` (synthetic SDL key/text/mouse injection over CK2KEYBIND; works unfocused and in any phase; mouse `x`,`y` are client/render pixels matching `/game/screenshot` `native`) |
 | Content, rules, DLC | `GET /game/content`, `/game/content/{kind}`, `/game/gamerules`, `/game/gamerules/{name}`, `/game/dlc`, `/game/dlc/{name}` |
 | Mod routes | a mod registers its own prefix in `Configure` through `net.HttpApi` (`MapGet`, `MapPost`, the async variants, `Group(prefix)`); core `/game/*` routes stay generic |
 
@@ -136,11 +137,14 @@ curl.exe -s "http://127.0.0.1:1066/game/decisions?character=42&tooltips=1"
 curl.exe -s -X POST http://127.0.0.1:1066/game/decisions/hearthlight_tend_the_hearth -H "Content-Type: application/json" -d "{}"
 curl.exe -s -X POST http://127.0.0.1:1066/game/event/hearthlight/2
 curl.exe -s -X POST http://127.0.0.1:1066/game/console -H "Content-Type: application/json" -d "{\"command\":\"help\"}"
+curl.exe -s -X POST http://127.0.0.1:1066/game/input/key -H "Content-Type: application/json" -d "{\"key\":\"SPACE\",\"modifiers\":[\"shift\"]}"
+curl.exe -s -X POST http://127.0.0.1:1066/game/input/text -H "Content-Type: application/json" -d "{\"text\":\"hello\"}"
+curl.exe -s -X POST http://127.0.0.1:1066/game/input/mouse -H "Content-Type: application/json" -d "{\"x\":285,\"y\":40,\"action\":\"click\"}"
 curl.exe -s "http://127.0.0.1:1066/game/character/42?fields=flags,modifiers,gold"
 curl.exe -s http://127.0.0.1:1066/game/content
 ```
 
-`GET /game/content` works in any phase; event, decision, character, title, console and time routes need `inGame`. `/game/events/active?tooltips=1` adds each scripted option's tooltip; `/game/decisions?tooltips=1` adds the four rendered hover strings per character-scoped decision. The Hearthlight sample registers no extra routes; the host fixture mod `ck2net\Host\test-mods\Http` shows a mod registering routes (it runs under `ck2se host --run`).
+`GET /game/content` and the `/game/input/*` routes work in any phase (input only needs CK2KEYBIND and drives the game without window focus); event, decision, character, title, console and time routes need `inGame`. `/game/events/active?tooltips=1` adds each scripted option's tooltip; `/game/decisions?tooltips=1` adds the four rendered hover strings per character-scoped decision. The Hearthlight sample registers no extra routes; the host fixture mod `ck2net\Host\test-mods\Http` shows a mod registering routes (it runs under `ck2se host --run`).
 
 ## Verification recipes
 

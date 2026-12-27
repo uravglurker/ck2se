@@ -25,6 +25,8 @@
     <ItemGroup>
         <!-- The compatibility harness reads ModLoader and the log it writes. -->
         <InternalsVisibleTo Include="CompatHarness" />
+        <!-- The surface self-test pins the managed CK2KEYBIND ABI mirror. -->
+        <InternalsVisibleTo Include="Ck2Net.Surface" />
     </ItemGroup>
 
 </Project>
