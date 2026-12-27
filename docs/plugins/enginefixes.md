@@ -391,10 +391,11 @@ the new size, so the picture stays at native pixels.
 CK2 3.3.3's map camera scrolls when the cursor is near the map view's display
 edge. The camera update (CK2AL id 11749) gates that cursor edge pan on the
 engine's `window_active_flag` byte (CK2AL data id 202271), but the SDL event
-pump sets that byte on SHOWN, MOVED, MAXIMIZED, RESTORED and RESIZED window
-events and on mouse button down, and clears it only on FOCUS_LOST or
-MINIMIZED. A game window that starts in the background and never receives
-input focus never gets a FOCUS_LOST event, so the byte stays set. The camera
+pump sets that byte on SHOWN, MOVED, MAXIMIZED, RESTORED, RESIZED and
+FOCUS_GAINED window events and on mouse button down, and clears it only on
+FOCUS_LOST or MINIMIZED. A game window that starts in the background and
+never receives input focus never gets a FOCUS_LOST event, so the byte stays
+set. The camera
 update then reads the global hardware cursor (`GetCursorPos` minus
 `GetActiveWindow`) while the game is unfocused, and the map pans continuously
 whenever the desktop cursor sits at a screen edge or corner. Background and

@@ -68,9 +68,10 @@ constexpr std::uint64_t kIdSystemSettings = 202274ull;  // system settings point
 
 // Edge-pan focus gate: the camera update (CK2AL id 11749) gates the cursor
 // edge pan on window_active_flag (CK2AL data id 202271), a byte the pump sets
-// on SHOWN/MOVED/RESIZED/mouse-down and only clears on FOCUS_LOST/MINIMIZED. A
-// window created without input focus never gets FOCUS_LOST, so the byte stays
-// set and the camera reads the global cursor while the game is unfocused.
+// on SHOWN/MOVED/RESIZED/FOCUS_GAINED/mouse-down and only clears on
+// FOCUS_LOST/MINIMIZED. A window created without input focus never gets
+// FOCUS_LOST, so the byte stays set and the camera reads the global cursor
+// while the game is unfocused.
 constexpr std::uint64_t kIdCameraUpdate = 11749ull;       // map camera update + edge pan
 constexpr std::uint64_t kIdWindowActiveFlag = 202271ull;  // window_active_flag byte
 

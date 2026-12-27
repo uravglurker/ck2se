@@ -9,7 +9,7 @@ namespace enginefixes {
 
 // CK2 3.3.3 gates the camera's cursor edge pan on `window_active_flag` (CK2AL
 // data id 202271). The SDL event pump sets that byte on SHOWN/MOVED/MAXIMIZED/
-// RESTORED/RESIZED and on mouse button down, and clears it only on
+// RESTORED/RESIZED/FOCUS_GAINED and on mouse button down, and clears it only on
 // FOCUS_LOST/MINIMIZED. A game window that never receives input focus (started
 // in the background) gets no FOCUS_LOST, so the byte stays set and the camera
 // update (CK2AL id 11749) reads the global cursor through GetCursorPos and pans
