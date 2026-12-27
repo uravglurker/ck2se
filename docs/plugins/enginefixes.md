@@ -323,44 +323,77 @@ With `auto_refresh_rate=true` (default, requires `high_dpi=true`):
   `auto_refresh_rate=false` the plugin never touches `settings+0x54` and the
   game's own handling stays vanilla.
 - **Modes and limits.** In windowed and borderless the setting drives the
-  Options refresh selection and saved value only; the present refresh is
-  already the monitor's rate through vsync/DWM and D3D9 ignores `Refresh`, so
-  there is no live present-rate change to make. The observable device-creation
-  effect is fullscreen boot (`RefreshRate=<rate>` in the engine device log and
-  `D3DPRESENT_PARAMETERS.FullScreen_RefreshRateInHz`). `high_dpi=false` leaves
-  the feature inactive (no constructor hook). Monitor-move tracking needs
-  `resizable_window=true` (the pump sampler); the 1 s display-mode poll runs
-  there too. A running fullscreen device is not recreated when the monitor mode
-  changes; its engine-resolved `settings+0x54` value is kept at runtime, and a
-  windowed session or the next start re-evaluates the monitor rate.
+  Options refresh selection and saved value only; D3D9 ignores `Refresh` for a
+  windowed swap chain and the windowed present follows the engine's `vsync`
+  setting (`PresentationInterval` `ONE` or `IMMEDIATE`) through the OS
+  windowed present path, which can fall below the monitor rate (see the
+  measured limit below), so there is no live present-rate change to make. The
+  observable device-creation effect is fullscreen boot (`RefreshRate=<rate>`
+  in the engine device log and `D3DPRESENT_PARAMETERS.FullScreen_RefreshRateInHz`).
+  `high_dpi=false` leaves the feature inactive (no constructor hook).
+  Monitor-move tracking needs `resizable_window=true` (the pump sampler); the
+  1 s display-mode poll runs there too. A running fullscreen device is not
+  recreated when the monitor mode changes; its engine-resolved `settings+0x54`
+  value is kept at runtime, and a windowed session or the next start
+  re-evaluates the monitor rate.
 - **Frame rate in windowed mode (measured limit).** The engine has no frame
   limiter: the main loop sleeps only for a not-ready device and the render
   frame presents through `IDirect3DDevice9::Present` (wrapper `0x140C4D7A0`)
   with the present parameters built once (`PresentationInterval` `ONE` when
-  `vsync` is on in `settings.txt`, `IMMEDIATE` when off). With `vsync=on` the
-  windowed frame rate follows the desktop compositor's present sync, not
-  `settings+0x54`. Measured on the 3840x2160 165 Hz primary display, windowed
-  `borderless=no`, `vsync=yes`: the main menu, the paused game, a background
-  game and windowed clients up to `3840x2000` run at 165 fps (`Present` blocks
-  4-5 ms per 6 ms frame). When the game is un-paused and its window is the
-  foreground window at `3840x2040` and above (only `3840x2040`, `2050` and
-  `2051` tested), `Present` blocks 13-14 ms per 16-17 ms frame and the game
-  runs at ~60 fps although the display mode stays 165 Hz, GPU use is ~40% and
-  CPU use ~0.15 core; losing foreground or resizing to `3840x2000` restores
-  165 fps. With the same scene created at `PresentationInterval=IMMEDIATE`
-  (vsync off) the game renders 450-660 fps (`Present` 0-2 ms), so the engine
-  and renderer are not the bottleneck and the ~60 fps cadence comes from the
-  Windows/DWM windowed D3D9 present path for a large foreground window, not
-  from engine pacing or `auto_refresh_rate`. The plugin leaves `vsync` and the
-  present interval alone and cannot remove that cadence from code: the
-  workarounds are `vsync=no` in Options (uncapped, tearing possible), a
-  windowed client below about `3840x2030` (for example `3840x2000`), or
-  fullscreen. Fullscreen device creation uses the `RefreshRate=<rate>` mode
-  set by this feature with the same `vsync` present interval (not part of the
-  frame-rate measurement above); 60 Hz displays and smaller windows are
-  unaffected. `auto_refresh_rate` semantics are unchanged: the setting and
-  fullscreen device creation follow the monitor rate, while windowed frame
-  pacing is the engine's vsync and the desktop compositor.
+  `vsync` is on in `settings.txt`, `IMMEDIATE` when off); `settings+0x54`
+  (`refreshRate`) does not pace frames. Measured on the 3840x2160 165 Hz
+  primary display, windowed `borderless=no`, `vsync=yes`, loaded save:
+  - **165 fps observations** (`Present` avg 4-5 ms per 6 ms frame, frame
+    interval 6 ms): the main menu at 1024x768 and 3840x2051; a freshly loaded
+    (paused) save at 3840x2051; the save un-paused at 1024x768, 1024x720,
+    2560x1440, 3200x1800, 3840x1600 and 3840x2000 while focused with the
+    window fresh from a resize (or relaunch); and the save un-paused at
+    3840x2051 while the game window was not the foreground window.
+  - **~60 fps observation** (`Present` avg 13-14 ms, frame interval 16-17 ms,
+    58-61 fps): the save un-paused, the game window the foreground window and
+    the render surface `3840x2051` (and `3840x2040` / `3840x2050`). While the
+    game ran at 60 the display mode stayed 3840x2160@165 (`QueryDisplayConfig`
+    and `EnumDisplaySettingsExW`; `Win32_VideoController` 164), GPU use was
+    ~40% at low clocks and CPU use ~0.15 core. `3840x2040` at foreground ran
+    164-165 fps for about 3 s before dropping to 60, so 3840x2000..2040 is only
+    an approximate size bracket, not a hard edge.
+  - **Latched behaviour.** Once the 60 Hz cadence has engaged it can stay
+    latched across resizes: a foreground 3840x2051 window at 60 fps stayed at
+    59-60 fps after resizing to `3840x2000` and to `2560x1440` (`Present`
+    13-15 ms, interval 16-17 ms), and returned to 165 fps when the window lost
+    foreground (at 3840x2051, before a later resize). Losing foreground at
+    3840x2050 also returned 165 fps in the same second. A freshly sized
+    3840x2000 window ran 165 fps focused, so the size workaround holds for a
+    fresh window or a relaunch, not as an in-place recovery.
+  - **Event state.** With registered mod events firing in the loaded save
+    (CK2NET event queue active), 3840x2051 logged 144-159 fps for about 8 s with 30-52 ms
+    hitches and then 27-31 fps for 38 s with `Present` avg 30 ms and frame
+    interval 31-36 ms (foreground, then background). The engine event-window
+    pause state during that window was not captured in the saved log (a status
+    read afterwards showed `pausedByEvent=true`), so this slow state is
+    recorded as observed without an isolated cause; `auto_refresh_rate` does
+    not affect it.
+  - **Vsync-off measurement.** With the D3D9 device created at
+    `PresentationInterval=IMMEDIATE` (diagnostic-only device creation, vsync
+    byte restored afterwards; no shipped code), the same 3840x2051 un-paused
+    foreground scene rendered 446-661 fps (`Present` 0-2 ms, interval 1-2 ms,
+    MSAA 4x). The engine, CPU and GPU are therefore not the bottleneck and the
+    60 Hz cadence is in the OS windowed D3D9 present path for a large
+    foreground window; the measurement did not separate DWM composition from
+    the driver (DWM composition timing could not be read on the test host).
+    The plugin leaves `vsync` and the present interval alone and cannot remove
+    that cadence from code.
+  - **Workarounds and limits.** `vsync=no` in Options lets the same scene run
+    uncapped (tearing possible). A windowed client below the bracket (for
+    example `3840x2000`, freshly sized or after a restart) can run 165 fps
+    focused, but resizing an already-latched 60 fps window smaller does not
+    reliably restore 165 fps; losing foreground or restarting does (observed
+    at 3840x2050 and 3840x2051). Fullscreen device creation uses the
+    `RefreshRate=<rate>` mode set by this feature with the same `vsync`
+    present interval (frame rate not measured); 60 Hz displays and smaller
+    windows are unaffected. `auto_refresh_rate` semantics are unchanged: the
+    setting and fullscreen device creation follow the monitor rate, while
+    windowed frame pacing is the engine's vsync and the OS present path.
 - **Test override.** `CK2SE_ENGINEFIXES_REFRESH_HZ` overrides the detected
   rate for the game-free harness: a positive `1..1000` is the detected rate,
   another positive number in the override buffer is refused by the range

@@ -102,7 +102,9 @@ focus gate hooks. The module is game-free to build and test.
   monitor the game window is on. The engine reads `settings+0x54` for fullscreen
   device creation (`D3DPRESENT_PARAMETERS.FullScreen_RefreshRateInHz`, zero when
   windowed/borderless; D3D9 ignores `Refresh` for a windowed swap chain, where
-  vsync already follows the monitor) and for the Options refresh list/save. The
+  the present follows the engine `vsync` setting through the OS windowed
+  present path, which can fall below the monitor rate) and for the Options
+  refresh list/save. The
   rate is read with `QueryDisplayConfig` active-path rationals (path target
   refresh, then target mode vSync), falling back to `EnumDisplaySettingsExW`
   current mode, rounded to the nearest whole Hz and validated `1..1000` Hz
@@ -124,14 +126,21 @@ focus gate hooks. The module is game-free to build and test.
   setting vanilla and log the off/inactive state. The feature does not pace
   frames: the engine has no frame limiter and windowed rendering presents
   through D3D9 `Present` with `PresentationInterval=ONE` (`vsync=on`) or
-  `IMMEDIATE` (`vsync=off`). Measured on a 3840x2160 165 Hz display at
-  `3840x2051`: 165 fps in the menu, paused, or background; ~60 fps (Present
-  blocking 13-14 ms per 16-17 ms frame, display still 165 Hz) only while the
-  game is un-paused and its window is the foreground window at `3840x2040` and
-  above; `vsync=off` renders the same scene at 450-660 fps. That cadence is a
-  Windows/DWM windowed present-sync behaviour the plugin does not override;
-  the workarounds are `vsync=no` in Options, a windowed client below about
-  `3840x2030` (for example `3840x2000`), or fullscreen. Details in
+  `IMMEDIATE` (`vsync=off`). Measured on a 3840x2160 165 Hz display with a
+  loaded save: 165 fps in the main menu, in a freshly loaded paused save, in a
+  1024x768..3840x2000 window fresh from a resize/relaunch while focused, and at
+  3840x2051 while the game window is not foreground; ~60 fps (Present blocking
+  13-14 ms per 16-17 ms frame, display still 165 Hz) when the game is un-paused
+  at foreground `3840x2040`..`3840x2051` (2040 ran 165 fps for about 3 s before
+  dropping). Once latched the 60 fps cadence can persist across resizes down to
+  `3840x2000` and `2560x1440`; losing foreground or restarting returns 165 fps.
+  With the CK2NET test-mod events firing, `3840x2051` also logged 27-31 fps
+  (Present 30 ms, interval 31-36 ms; event-pause state not captured). With the
+  device created at `IMMEDIATE` (diagnostic only) the same scene renders
+  446-661 fps, so the limiter is the OS windowed present path (not separated
+  into DWM vs driver), which the plugin does not override. Workarounds:
+  `vsync=no` in Options (tearing possible), a freshly sized window below the
+  bracket (for example `3840x2000`) or a restart, or fullscreen. Details in
   [docs/plugins/enginefixes.md](../docs/plugins/enginefixes.md).
 - With `resizable_window=true` the plugin hooks the event pump (CK2AL id 24172)
   to sample and coalesce the SDL client size, DPI and monitor identity
