@@ -44,7 +44,7 @@ catch-all: it matches one or more remaining path segments and exposes them joine
 returns a prefix view of the same map.
 
 Handlers return an `HttpResult`; a handler exception becomes a 500 JSON response, not process death. Core CK2NET
-registers its 31 `/game/*` action/data templates through the same registry (as mod `ck2net`), plus the static
+registers its 32 `/game/*` action/data templates through the same registry (as mod `ck2net`), plus the static
 `/game/assets` templates (`/game/assets`, `/game/assets/{root}`, `/game/assets/{root}/{path...}`) and the two `/ui`
 templates (`/ui/{mod}` and `/ui/{mod}/{path...}`, see [ck2net-webui.md](ck2net-webui.md)). A duplicate method + template is
 refused with one log line naming the mod that registered it first and the mod refused; the first wins. Registration
@@ -291,7 +291,10 @@ overwriting any file at that path. Body (both required strings): `{ "res": "720p
 exactly `"720p"` (1280x720), `"1080p"` (1920x1080) or `"native"` (actual backbuffer size). `path` must end in `.png`
 (case-insensitive, at least one character before it; `.png` is never appended); unknown properties are ignored. `200`
 JSON `{ "ok": true, "res": "720p", "path": "D:\\Screenshots\\shot.png", "width": 1280, "height": 720 }`;
-`width`/`height` are the PNG dimensions (`native` = source frame size).
+`width`/`height` are the PNG dimensions (`native` = source frame size). The `native` image grid is also the
+coordinate grid for `POST /game/input/mouse`: take `(x, y)` straight from a `native` screenshot (origin top-left,
+client/render pixels; at 192 DPI with EngineFixes `gui_scale` 1.5 the grid is still the physical render/client
+pixels, so no logical/gui_scale scaling is applied).
 
 Path rules (checked on the HTTP thread and again natively): `path` is UTF-8, non-empty, at most 512 bytes. Refused
 `400`: NUL/control chars, wildcard chars (`* ? " < > |`), a colon outside a leading `X:` drive prefix, empty/`.`/`..`
@@ -667,7 +670,7 @@ Pushes a synthetic key through CK2KEYBIND into the engine's own SDL input path o
 - `key` is one case-insensitive chord-vocabulary key name: single letters `A`-`Z` (the physical letter key; use `modifiers` for Shift), digits `0`-`9`, `ESCAPE`, `ENTER`, `SPACE`, `TAB`, `BACKSPACE`, `DEL`, `INSERT`, `HOME`, `END`, `PAGE_UP`, `PAGE_DOWN`, `LEFT`, `RIGHT`, `UP`, `DOWN`, `F1`-`F12`, `KP_ENTER`, `MINUS`, `EQUALS`, `LEFT_BRACKET`, `RIGHT_BRACKET`, `BACKSLASH`, `SEMICOLON`, `APOSTROPHE`, `GRAVE`, `COMMA`, `PERIOD`, `SLASH`. It must be 1..32 printable ASCII characters; an unknown name is `400` (`unknown key '<name>'`). Unknown properties are ignored.
 - `action` is `"tap"` (default when omitted/null), `"down"` or `"up"`; anything else is `400`.
 - `modifiers` is an array of `"ctrl"`, `"shift"`, `"alt"` (omitted/null = none; duplicates OR); else `400`. Modifiers travel in the SDL event's `SDL_Keymod` and as the matching modifier scancodes in the `SDL_GetKeyboardState` view while the key is held; the engine's GUI event struct has no modifier field, so vanilla GUI matching stays modifier-blind (Shift controls the character text it emits) while CK2KEYBIND's exact-set chords see the full combination.
-- `tap` pushes `SDL_KEYDOWN` (plus `SDL_TEXTINPUT` for a character key) and holds the key in the keyboard-state view for two pump ticks, then pushes `SDL_KEYUP` and releases the hold; no sleeps. `down` pushes `SDL_KEYDOWN` (+ text) and holds until an `up` for the same key (the event's modifiers come from the hold when one exists); `up` pushes `SDL_KEYUP` and releases the hold. A character key is a letter, digit, printable punctuation key or `SPACE`: it delivers `SDL_TEXTINPUT` with the unshifted/shifted glyph (Shift picks the shifted glyph; Ctrl/Alt/Gui emit no text), so the engine pump builds a character event (`is_character=1`); named keys deliver code events (`is_character=0`). Pushed `SDL_KEYDOWN`/`KEYUP`/`TEXTINPUT` events flow through the normal `SDL_PollEvent` chain, so the CK2KEYBIND menu-open/capture gates and CK2UI keyboard capture treat them exactly like hardware keys. The engine pump drains SDL's queue regardless of window focus; SDL_PushEvent enqueues into that queue without needing foreground focus. Pointer/mouse injection is not part of this route.
+- `tap` pushes `SDL_KEYDOWN` (plus `SDL_TEXTINPUT` for a character key) and holds the key in the keyboard-state view for two pump ticks, then pushes `SDL_KEYUP` and releases the hold; no sleeps. `down` pushes `SDL_KEYDOWN` (+ text) and holds until an `up` for the same key (the event's modifiers come from the hold when one exists); `up` pushes `SDL_KEYUP` and releases the hold. A character key is a letter, digit, printable punctuation key or `SPACE`: it delivers `SDL_TEXTINPUT` with the unshifted/shifted glyph (Shift picks the shifted glyph; Ctrl/Alt/Gui emit no text), so the engine pump builds a character event (`is_character=1`); named keys deliver code events (`is_character=0`). Pushed `SDL_KEYDOWN`/`KEYUP`/`TEXTINPUT` events flow through the normal `SDL_PollEvent` chain, so the CK2KEYBIND menu-open/capture gates and CK2UI keyboard capture treat them exactly like hardware keys. The engine pump drains SDL's queue regardless of window focus; SDL_PushEvent enqueues into that queue without needing foreground focus. Pointer/mouse injection is `POST /game/input/mouse`.
 
 Validated on the HTTP thread before any game-thread job (bad body/key/action/modifiers are `400` and reach no game work; key-name resolution, UTF-8 and injection limits are checked natively). `200` JSON describes what was pushed:
 
@@ -690,6 +693,57 @@ Types committed text into the focused field through CK2KEYBIND's SDL path, one `
 ```
 
 Status codes: `400` malformed body or invalid text, or a native invalid-text refusal; `503` CK2KEYBIND unavailable, `SDL_PushEvent` unresolved/refused, engine fault, or dispatcher timeout. To focus a field or confirm/execute, use `POST /game/input/key` for named keys such as `ENTER`, `TAB`, `BACKSPACE` and `ESCAPE`.
+
+## POST /game/input/mouse
+
+Moves a virtual pointer and injects synthetic SDL mouse events through CK2KEYBIND on the game thread, so UI tests
+click, hover, drag and scroll without taking over the user's cursor or window focus. Body is a JSON object; `x` and
+`y` are required, the rest optional:
+
+```json
+{ "x": 285, "y": 40, "action": "click", "button": "left", "clicks": 1, "delta": 0 }
+```
+
+- `x`/`y` are client-area/render pixels, origin top-left, the exact pixel grid of `POST /game/screenshot` `native`
+  at the current render/client size (take coordinates straight off a native screenshot; identical to the old
+  `clientclick` helper's client coordinates). They are passed raw to the engine, whose hit testing works in scaled
+  pixel space (`gui_scale` is already multiplied into element placements), so no logical/gui_scale conversion is
+  applied. At 192 DPI with EngineFixes `gui_scale` 1.5 a 2560x1080 screenshot is still 2560x1080 coordinates. After
+  a window resize, coordinates are in the new render/client pixel grid that `native` returns. Required JSON
+  integers; negative, non-integer, missing/non-string body is `400`; a point outside `[0, width) x [0, height)` of
+  the sampled render grid is `400` (never clamped).
+- `action` is `"move"` (hover/tooltip), `"click"` (default), `"down"`, `"up"` or `"wheel"`; anything else is `400`.
+- `button` is `"left"` (default), `"right"` or `"middle"`; anything else is `400`.
+- `clicks` is an integer 1..8 (default 1). A `click` pushes one down/up pair per click without an intervening
+  motion, so a second press reaches the engine's double-click path; the SDL event's clicks byte reports the index.
+- `delta` is the wheel notch count, an integer -32..32; required and non-zero for `"wheel"`, ignored otherwise.
+  Positive is wheel-up/away from the user (SDL 2.0.5 convention).
+
+The native call sets a virtual pointer position in the engine mouse getter (`0x140C842F0`) and in the
+`SDL_GetMouseState` view, pushes a leading `SDL_MOUSEMOTION` (so hover routing, the pump's double-click latch and
+CK2UI's pointer routing/tooltip gate see it) and queues the button/wheel events for the pump tick after next, so the
+engine's view tick refreshes its hovered control from the new pointer position before the press arrives; they then
+enter SDL's queue through the normal `SDL_PollEvent` path. The real OS cursor is never moved (`SetCursorPos`/
+`mouse_event` are not called) and the window does not need focus (works unfocused, background and focused). Events
+carry a sentinel `which`; a real mouse event clears the virtual pointer and drops pending events so the user regains
+control. An unfocused edge click does not start a cursor edge pan because EngineFixes' `edge_pan_focus` gate clears
+the window-active flag around the camera update. `200` JSON:
+
+```json
+{ "ok": true, "x": 285, "y": 40, "action": "click", "button": "left", "clicks": 1, "delta": 0,
+  "events": 1, "scheduled": 2, "renderWidth": 2560, "renderHeight": 1080, "pointerActive": true }
+```
+
+`events` counts the SDL mouse events pushed immediately by this call (the leading motion); `scheduled` counts the
+button/wheel events queued for a later pump tick (`move`: 0; `click`: `2 * clicks`; `down`/`up`/`wheel`: 1);
+`renderWidth`/`renderHeight` are the render grid used for bounds; `pointerActive` is true while the virtual pointer
+is active. Same coordinate/action/button/clicks/delta
+validation happens on the HTTP thread (`400`, no game-thread work) and again natively. Status codes: `400` malformed
+body, missing/bad coordinates, unknown action/button, bad clicks/delta, a native `InvalidPointer` refusal, or an
+out-of-bounds point; `503` CK2KEYBIND unavailable (DLL missing, ABI mismatch, not loaded), the render grid not sampled
+yet (no Present frame), the mouse-getter/`SDL_GetMouseState`/`SDL_PushEvent` seam unresolved, `SDL_PushEvent` refused
+the event, an engine fault, or dispatcher timeout. Fail-closed: a partial push is not rolled back; the reply is
+`503`.
 
 ## GET /game/content
 

@@ -26,6 +26,13 @@ std::uint32_t SyntheticInjectKey(const std::string& key, std::uint32_t action,
                                  std::string* error);
 std::uint32_t SyntheticInjectText(const std::string& text, Ck2KeybindInjectInfo* info,
                                   std::string* error);
+// Synthetic pointer injection through the SDL queue: overrides the engine mouse position
+// getter and SDL_GetMouseState view at client pixels and pushes SDL mouse events.
+// Returns a Ck2KeybindInjectResult and sets error on failure.
+std::uint32_t SyntheticInjectMouse(std::int32_t x, std::int32_t y, std::uint32_t action,
+                                   std::uint32_t button, std::uint32_t clicks,
+                                   std::int32_t delta, Ck2KeybindMouseInfo* info,
+                                   std::string* error);
 
 // Shared read-only view for the matcher detours (game thread).
 Core* CorePtr();

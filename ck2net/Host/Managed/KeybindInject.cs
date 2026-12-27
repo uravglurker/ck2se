@@ -28,6 +28,26 @@ namespace Ck2Net.Host
         InvalidText = 2,
         Unavailable = 3,
         Faulted = 4,
+        InvalidPointer = 5,
+        OutOfBounds = 6,
+    }
+
+    /// <summary>Mouse action ordinals mirroring ck2keybind_abi.h (Ck2KeybindMouseAction).</summary>
+    internal enum KeybindMouseAction
+    {
+        Move = 0,
+        Click = 1,
+        Down = 2,
+        Up = 3,
+        Wheel = 4,
+    }
+
+    /// <summary>Mouse button ordinals mirroring ck2keybind_abi.h (Ck2KeybindMouseButton).</summary>
+    internal enum KeybindMouseButton
+    {
+        Left = 0,
+        Right = 1,
+        Middle = 2,
     }
 
     /// <summary>What one synthetic input call reported, copied off the game thread.</summary>
@@ -35,7 +55,9 @@ namespace Ck2Net.Host
     {
         internal KeybindInjectOutcome(KeybindInjectResult result, string error, uint scancode,
             uint keydownEvents, uint keyupEvents, uint textEvents, uint scheduledKeyups,
-            bool isCharacter)
+            bool isCharacter, int mouseX = 0, int mouseY = 0, int renderWidth = 0,
+            int renderHeight = 0, uint mouseEvents = 0, bool pointerActive = false,
+            uint mouseScheduled = 0)
         {
             Result = result;
             Error = error;
@@ -45,6 +67,13 @@ namespace Ck2Net.Host
             TextEvents = textEvents;
             ScheduledKeyups = scheduledKeyups;
             IsCharacter = isCharacter;
+            MouseX = mouseX;
+            MouseY = mouseY;
+            RenderWidth = renderWidth;
+            RenderHeight = renderHeight;
+            MouseEvents = mouseEvents;
+            PointerActive = pointerActive;
+            MouseScheduled = mouseScheduled;
         }
 
         internal KeybindInjectResult Result { get; }
@@ -63,6 +92,20 @@ namespace Ck2Net.Host
 
         internal bool IsCharacter { get; }
 
+        internal int MouseX { get; }
+
+        internal int MouseY { get; }
+
+        internal int RenderWidth { get; }
+
+        internal int RenderHeight { get; }
+
+        internal uint MouseEvents { get; }
+
+        internal bool PointerActive { get; }
+
+        internal uint MouseScheduled { get; }
+
         internal static KeybindInjectOutcome Refused(KeybindInjectResult result, string error) =>
             new(result, error, 0, 0, 0, 0, 0, false);
     }
@@ -74,5 +117,8 @@ namespace Ck2Net.Host
             KeybindInjectModifier modifiers);
 
         KeybindInjectOutcome InjectText(string text);
+
+        KeybindInjectOutcome InjectMouse(int x, int y, KeybindMouseAction action,
+            KeybindMouseButton button, uint clicks, int delta);
     }
 }

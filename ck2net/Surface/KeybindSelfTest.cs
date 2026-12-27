@@ -180,19 +180,27 @@ internal static unsafe class KeybindSelfTest
     private static void CheckAbiLayout()
     {
         Check(NativeKeybindAbi.AbiVersion == 1 && NativeKeybindAbi.CallbacksVersion == 3 &&
-              NativeKeybindAbi.ApiSize == 136 && NativeKeybindAbi.ActionInfoSize == 520 &&
+              NativeKeybindAbi.ApiSize == 144 && NativeKeybindAbi.ActionInfoSize == 520 &&
               NativeKeybindAbi.CustomActionSize == 40 && NativeKeybindAbi.CallbacksSize == 48 &&
-              NativeKeybindAbi.InjectInfoSize == 28,
+              NativeKeybindAbi.InjectInfoSize == 28 && NativeKeybindAbi.MouseInfoSize == 32,
             "the CK2KEYBIND ABI constants are pinned");
-        Check(sizeof(NativeKeybindAbi.NativeKeybindApi) == 136 &&
+        Check(sizeof(NativeKeybindAbi.NativeKeybindApi) == 144 &&
               (int)Marshal.OffsetOf<NativeKeybindAbi.NativeKeybindApi>("SetCallbacks") == 8 &&
               (int)Marshal.OffsetOf<NativeKeybindAbi.NativeKeybindApi>("RegisterCustomAction") == 112 &&
               (int)Marshal.OffsetOf<NativeKeybindAbi.NativeKeybindApi>("InjectKey") == 120 &&
-              (int)Marshal.OffsetOf<NativeKeybindAbi.NativeKeybindApi>("InjectText") == 128,
-            "the managed CK2KEYBIND API table is 136 bytes with InjectKey/InjectText appended");
+              (int)Marshal.OffsetOf<NativeKeybindAbi.NativeKeybindApi>("InjectText") == 128 &&
+              (int)Marshal.OffsetOf<NativeKeybindAbi.NativeKeybindApi>("InjectMouse") == 136,
+            "the managed CK2KEYBIND API table is 144 bytes with InjectMouse appended");
         Check(sizeof(NativeKeybindAbi.NativeKeybindInjectInfo) == 28 &&
               (int)Marshal.OffsetOf<NativeKeybindAbi.NativeKeybindInjectInfo>("IsCharacter") == 24,
             "the managed CK2KEYBIND inject info is 28 bytes");
+        Check(sizeof(NativeKeybindAbi.NativeKeybindMouseInfo) == 32 &&
+              (int)Marshal.OffsetOf<NativeKeybindAbi.NativeKeybindMouseInfo>("X") == 4 &&
+              (int)Marshal.OffsetOf<NativeKeybindAbi.NativeKeybindMouseInfo>("RenderWidth") == 12 &&
+              (int)Marshal.OffsetOf<NativeKeybindAbi.NativeKeybindMouseInfo>("Events") == 20 &&
+              (int)Marshal.OffsetOf<NativeKeybindAbi.NativeKeybindMouseInfo>("Scheduled") == 24 &&
+              (int)Marshal.OffsetOf<NativeKeybindAbi.NativeKeybindMouseInfo>("PointerActive") == 28,
+            "the managed CK2KEYBIND mouse info is 32 bytes");
         Check(sizeof(NativeKeybindAbi.NativeKeybindActionInfo) == 520 &&
               (int)Marshal.OffsetOf<NativeKeybindAbi.NativeKeybindActionInfo>("Id") == 8 &&
               (int)Marshal.OffsetOf<NativeKeybindAbi.NativeKeybindActionInfo>("Label") == 264 &&

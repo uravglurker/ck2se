@@ -101,13 +101,30 @@ enum Ck2KeybindInjectModifier {
     kCk2KeybindInjectMod_Shift = 1u << 2
 };
 
+// Synthetic mouse injection (InjectMouse). Actions and buttons are append-only ordinals.
+enum Ck2KeybindMouseAction {
+    kCk2KeybindMouseAction_Move = 0,   // move the virtual pointer and hover at x,y
+    kCk2KeybindMouseAction_Click = 1,  // down+up at x,y (clicks times)
+    kCk2KeybindMouseAction_Down = 2,   // button down at x,y, held until Up
+    kCk2KeybindMouseAction_Up = 3,     // button up at x,y
+    kCk2KeybindMouseAction_Wheel = 4   // wheel notch delta at x,y
+};
+
+enum Ck2KeybindMouseButton {
+    kCk2KeybindMouseButton_Left = 0,
+    kCk2KeybindMouseButton_Right = 1,
+    kCk2KeybindMouseButton_Middle = 2
+};
+
 // Result codes for InjectKey and InjectText (0 is success).
 enum Ck2KeybindInjectResult {
     kCk2KeybindInject_Ok = 0,
     kCk2KeybindInject_InvalidKey = 1,    // unknown key name, action or modifier bits
     kCk2KeybindInject_InvalidText = 2,   // empty, too long, NUL or invalid UTF-8
     kCk2KeybindInject_Unavailable = 3,   // plugin not loaded, SDL_PushEvent or pump hook missing
-    kCk2KeybindInject_Faulted = 4        // SDL_PushEvent refused the event, hold table full or fault
+    kCk2KeybindInject_Faulted = 4,       // SDL_PushEvent refused the event, hold table full or fault
+    kCk2KeybindInject_InvalidPointer = 5, // bad mouse action, button, clicks or delta
+    kCk2KeybindInject_OutOfBounds = 6    // x,y outside the render grid
 };
 
 // What an InjectKey/InjectText call pushed. info is optional; when non-null structSize
@@ -123,6 +140,24 @@ typedef struct Ck2KeybindInjectInfo {
     uint8_t isCharacter;       // 1 when the key also pushes SDL_TEXTINPUT
     uint8_t reserved[3];
 } Ck2KeybindInjectInfo;
+
+// What an InjectMouse call accepted. info is optional; when non-null structSize must equal
+// sizeof(Ck2KeybindMouseInfo). x,y and renderWidth/renderHeight are client/render pixels
+// (origin top-left, the native screenshot grid); events counts SDL mouse events pushed by
+// this call; scheduled counts button/wheel events queued for a later pump tick (after the
+// engine has refreshed its hovered control from the new pointer position); pointerActive
+// is 1 while a synthetic pointer position is active.
+typedef struct Ck2KeybindMouseInfo {
+    uint32_t structSize;       // sizeof(Ck2KeybindMouseInfo)
+    int32_t x;                 // virtual pointer client x
+    int32_t y;                 // virtual pointer client y
+    int32_t renderWidth;       // client/render grid width used for bounds
+    int32_t renderHeight;      // client/render grid height used for bounds
+    uint32_t events;           // SDL mouse events pushed by this call
+    uint32_t scheduled;        // SDL mouse events queued for a later pump tick
+    uint8_t pointerActive;     // 1 while a synthetic pointer position is active
+    uint8_t reserved[3];
+} Ck2KeybindMouseInfo;
 
 typedef struct Ck2KeybindActionInfo {
     uint32_t structSize;              // sizeof(Ck2KeybindActionInfo), append-only
@@ -184,9 +219,12 @@ typedef struct Ck2KeybindCallbacks {
 // held; key is a case-insensitive chord-vocabulary key name (F10, ESCAPE, SPACE, a-z, 0-9,
 // LEFT, ...), action is Ck2KeybindInjectAction, modifiers is a bitmask of
 // Ck2KeybindInjectModifier. InjectText pushes one SDL_TEXTINPUT per UTF-8 codepoint of a
-// non-empty string of at most 1024 bytes. Both return a Ck2KeybindInjectResult and set
-// LastError on failure; queued events then flow through the normal SDL_PollEvent path, so
-// the keybind menu/capture gates and ck2ui capture behave as for real keys.
+// non-empty string of at most 1024 bytes. InjectMouse moves a virtual client-pixel pointer
+// (origin top-left, same grid as the native screenshot) and pushes synthetic SDL mouse
+// events for move/click/down/up/wheel; x,y must be inside the current render grid. It never
+// moves the OS cursor. All three return a Ck2KeybindInjectResult and set LastError on
+// failure; queued events then flow through the normal SDL_PollEvent path, so the keybind
+// menu/capture gates and ck2ui capture/views behave as for real hardware.
 typedef struct Ck2KeybindApi {
     uint32_t abiVersion;              // CK2KEYBIND_ABI_VERSION
     uint32_t structSize;              // sizeof(Ck2KeybindApi) at DLL build time
@@ -207,6 +245,9 @@ typedef struct Ck2KeybindApi {
     uint32_t (CK2KEYBIND_CALL* InjectKey)(const char* key, uint32_t action, uint32_t modifiers,
                                           Ck2KeybindInjectInfo* info);
     uint32_t (CK2KEYBIND_CALL* InjectText)(const char* text, Ck2KeybindInjectInfo* info);
+    uint32_t (CK2KEYBIND_CALL* InjectMouse)(int32_t x, int32_t y, uint32_t action,
+                                            uint32_t button, uint32_t clicks, int32_t delta,
+                                            Ck2KeybindMouseInfo* info);
 } Ck2KeybindApi;
 
 // Exported by CK2KEYBIND.dll. Ck2keybind_GetApi returns the process-wide table; the
@@ -216,6 +257,7 @@ CK2KEYBIND_API const Ck2KeybindApi* CK2KEYBIND_CALL Ck2keybind_GetApi(void);
 
 CK2KEYBIND_ASSERT_POD(Ck2KeybindActionInfo, "Ck2KeybindActionInfo");
 CK2KEYBIND_ASSERT_POD(Ck2KeybindInjectInfo, "Ck2KeybindInjectInfo");
+CK2KEYBIND_ASSERT_POD(Ck2KeybindMouseInfo, "Ck2KeybindMouseInfo");
 CK2KEYBIND_ASSERT_POD(Ck2KeybindCustomAction, "Ck2KeybindCustomAction");
 CK2KEYBIND_ASSERT_POD(Ck2KeybindCallbacks, "Ck2KeybindCallbacks");
 CK2KEYBIND_ASSERT_POD(Ck2KeybindApi, "Ck2KeybindApi");
@@ -281,6 +323,25 @@ CK2KEYBIND_STATIC_ASSERT(offsetof(Ck2KeybindInjectInfo, scheduledKeyups) == 20,
 CK2KEYBIND_STATIC_ASSERT(offsetof(Ck2KeybindInjectInfo, isCharacter) == 24,
                          "Ck2KeybindInjectInfo::isCharacter offset");
 
+CK2KEYBIND_STATIC_ASSERT(sizeof(Ck2KeybindMouseInfo) == 32,
+                         "Ck2KeybindMouseInfo layout is part of the ABI");
+CK2KEYBIND_STATIC_ASSERT(offsetof(Ck2KeybindMouseInfo, structSize) == 0,
+                         "Ck2KeybindMouseInfo::structSize must be first");
+CK2KEYBIND_STATIC_ASSERT(offsetof(Ck2KeybindMouseInfo, x) == 4,
+                         "Ck2KeybindMouseInfo::x offset");
+CK2KEYBIND_STATIC_ASSERT(offsetof(Ck2KeybindMouseInfo, y) == 8,
+                         "Ck2KeybindMouseInfo::y offset");
+CK2KEYBIND_STATIC_ASSERT(offsetof(Ck2KeybindMouseInfo, renderWidth) == 12,
+                         "Ck2KeybindMouseInfo::renderWidth offset");
+CK2KEYBIND_STATIC_ASSERT(offsetof(Ck2KeybindMouseInfo, renderHeight) == 16,
+                         "Ck2KeybindMouseInfo::renderHeight offset");
+CK2KEYBIND_STATIC_ASSERT(offsetof(Ck2KeybindMouseInfo, events) == 20,
+                         "Ck2KeybindMouseInfo::events offset");
+CK2KEYBIND_STATIC_ASSERT(offsetof(Ck2KeybindMouseInfo, scheduled) == 24,
+                         "Ck2KeybindMouseInfo::scheduled offset");
+CK2KEYBIND_STATIC_ASSERT(offsetof(Ck2KeybindMouseInfo, pointerActive) == 28,
+                         "Ck2KeybindMouseInfo::pointerActive offset");
+
 CK2KEYBIND_STATIC_ASSERT(sizeof(Ck2KeybindCallbacks) == 48,
                          "Ck2KeybindCallbacks layout is part of the ABI");
 CK2KEYBIND_STATIC_ASSERT(offsetof(Ck2KeybindCallbacks, version) == 0,
@@ -298,7 +359,7 @@ CK2KEYBIND_STATIC_ASSERT(offsetof(Ck2KeybindCallbacks, actionTriggered) == 32,
 CK2KEYBIND_STATIC_ASSERT(offsetof(Ck2KeybindCallbacks, bindingsChanged) == 40,
                          "Ck2KeybindCallbacks::bindingsChanged is appended in callbacks version 3");
 
-CK2KEYBIND_STATIC_ASSERT(sizeof(Ck2KeybindApi) == 136,
+CK2KEYBIND_STATIC_ASSERT(sizeof(Ck2KeybindApi) == 144,
                          "Ck2KeybindApi layout is part of the ABI");
 CK2KEYBIND_STATIC_ASSERT(offsetof(Ck2KeybindApi, abiVersion) == 0,
                          "Ck2KeybindApi::abiVersion must be first");
@@ -335,7 +396,9 @@ CK2KEYBIND_STATIC_ASSERT(offsetof(Ck2KeybindApi, RegisterCustomAction) == 112,
 CK2KEYBIND_STATIC_ASSERT(offsetof(Ck2KeybindApi, InjectKey) == 120,
                          "Ck2KeybindApi::InjectKey is appended in ABI 1");
 CK2KEYBIND_STATIC_ASSERT(offsetof(Ck2KeybindApi, InjectText) == 128,
-                         "Ck2KeybindApi::InjectText is appended last in ABI 1");
+                         "Ck2KeybindApi::InjectText offset");
+CK2KEYBIND_STATIC_ASSERT(offsetof(Ck2KeybindApi, InjectMouse) == 136,
+                         "Ck2KeybindApi::InjectMouse is appended last in ABI 1");
 
 CK2KEYBIND_STATIC_ASSERT(kCk2KeybindKind_Gui == 0 && kCk2KeybindKind_EngineHold == 1 &&
                              kCk2KeybindKind_EngineTap == 2 && kCk2KeybindKind_Mod == 3,
@@ -367,5 +430,17 @@ CK2KEYBIND_STATIC_ASSERT(kCk2KeybindInject_Ok == 0 &&
                              kCk2KeybindInject_InvalidKey == 1 &&
                              kCk2KeybindInject_InvalidText == 2 &&
                              kCk2KeybindInject_Unavailable == 3 &&
-                             kCk2KeybindInject_Faulted == 4,
+                             kCk2KeybindInject_Faulted == 4 &&
+                             kCk2KeybindInject_InvalidPointer == 5 &&
+                             kCk2KeybindInject_OutOfBounds == 6,
                          "inject result ordinals follow the managed seam");
+CK2KEYBIND_STATIC_ASSERT(kCk2KeybindMouseAction_Move == 0 &&
+                             kCk2KeybindMouseAction_Click == 1 &&
+                             kCk2KeybindMouseAction_Down == 2 &&
+                             kCk2KeybindMouseAction_Up == 3 &&
+                             kCk2KeybindMouseAction_Wheel == 4,
+                         "mouse action ordinals follow the managed seam");
+CK2KEYBIND_STATIC_ASSERT(kCk2KeybindMouseButton_Left == 0 &&
+                             kCk2KeybindMouseButton_Right == 1 &&
+                             kCk2KeybindMouseButton_Middle == 2,
+                         "mouse button ordinals follow the managed seam");

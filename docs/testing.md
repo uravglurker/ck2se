@@ -114,7 +114,7 @@ It writes only under `build\`, `dist\`, project `bin\`/`obj\` and `%TEMP%\hearth
 
 ## Routes
 
-Base URL `http://127.0.0.1:1066`. Errors are JSON `{"status":code,"error":"..."}`: 400 validation, 404 unknown route/event/character/save/title/rule/DLC, 409 wrong phase or refused state, 503 engine unavailable / game-thread timeout (default 5 s) / renderer not ready, 500 unexpected handler. The core registers 31 `/game/*` action/data templates in `ck2net\Host\Managed\CoreRoutes.cs`, plus the `/game/assets` and `/ui` static routes. The full contract, per-route request and response shapes and thread rules are in [ck2net-http.md](ck2net-http.md); this is the map by job:
+Base URL `http://127.0.0.1:1066`. Errors are JSON `{"status":code,"error":"..."}`: 400 validation, 404 unknown route/event/character/save/title/rule/DLC, 409 wrong phase or refused state, 503 engine unavailable / game-thread timeout (default 5 s) / renderer not ready, 500 unexpected handler. The core registers 32 `/game/*` action/data templates in `ck2net\Host\Managed\CoreRoutes.cs`, plus the `/game/assets` and `/ui` static routes. The full contract, per-route request and response shapes and thread rules are in [ck2net-http.md](ck2net-http.md); this is the map by job:
 
 | Job | Routes |
 | --- | --- |
@@ -124,7 +124,7 @@ Base URL `http://127.0.0.1:1066`. Errors are JSON `{"status":code,"error":"..."}
 | Characters | `GET /game/character/{id}`, `/game/character/{id}/opinion/{otherId}`, `/game/character/{id}/minor-titles`; `POST /game/character/{id}/play`, `/game/character/{id}/minor-title` |
 | Titles and rulers | `GET /game/title/{id}`, `/game/minor-titles`, `/game/rulers`; `POST /game/title/{id}/building` |
 | Console | `POST /game/console` |
-| Input | `POST /game/input/key`, `/game/input/text` (synthetic SDL key/text injection over CK2KEYBIND; works unfocused and in any phase) |
+| Input | `POST /game/input/key`, `/game/input/text`, `/game/input/mouse` (synthetic SDL key/text/mouse injection over CK2KEYBIND; works unfocused and in any phase; mouse `x`,`y` are client/render pixels matching `/game/screenshot` `native`) |
 | Content, rules, DLC | `GET /game/content`, `/game/content/{kind}`, `/game/gamerules`, `/game/gamerules/{name}`, `/game/dlc`, `/game/dlc/{name}` |
 | Mod routes | a mod registers its own prefix in `Configure` through `net.HttpApi` (`MapGet`, `MapPost`, the async variants, `Group(prefix)`); core `/game/*` routes stay generic |
 
@@ -139,6 +139,7 @@ curl.exe -s -X POST http://127.0.0.1:1066/game/event/hearthlight/2
 curl.exe -s -X POST http://127.0.0.1:1066/game/console -H "Content-Type: application/json" -d "{\"command\":\"help\"}"
 curl.exe -s -X POST http://127.0.0.1:1066/game/input/key -H "Content-Type: application/json" -d "{\"key\":\"SPACE\",\"modifiers\":[\"shift\"]}"
 curl.exe -s -X POST http://127.0.0.1:1066/game/input/text -H "Content-Type: application/json" -d "{\"text\":\"hello\"}"
+curl.exe -s -X POST http://127.0.0.1:1066/game/input/mouse -H "Content-Type: application/json" -d "{\"x\":285,\"y\":40,\"action\":\"click\"}"
 curl.exe -s "http://127.0.0.1:1066/game/character/42?fields=flags,modifiers,gold"
 curl.exe -s http://127.0.0.1:1066/game/content
 ```

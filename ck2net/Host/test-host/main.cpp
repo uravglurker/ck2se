@@ -9041,6 +9041,7 @@ namespace
         void (__cdecl* addDormantOverride)(const char*, const char*) = nullptr;
         void (__cdecl* reloadOverride)(const char*, const char*) = nullptr;
         void (__cdecl* setInjectStatus)(uint32_t, uint32_t) = nullptr;
+        void (__cdecl* setInjectMouseStatus)(uint32_t) = nullptr;
 
         bool Load(const std::wstring& path)
         {
@@ -9075,6 +9076,8 @@ namespace
                 "ck2keybind_standin_reload_override");
             setInjectStatus = UiExport<void (__cdecl*)(uint32_t, uint32_t)>(module,
                 "ck2keybind_standin_set_inject_status");
+            setInjectMouseStatus = UiExport<void (__cdecl*)(uint32_t)>(module,
+                "ck2keybind_standin_set_inject_mouse_status");
             return reset != nullptr && availability != nullptr && setAvailability != nullptr &&
                    commandCount != nullptr && command != nullptr && actionCount != nullptr &&
                    findAction != nullptr && actionChord != nullptr &&
@@ -9082,7 +9085,7 @@ namespace
                    menuOpen != nullptr && fireToggle != nullptr &&
                    fireCaptureCompleted != nullptr && fireActionTriggered != nullptr &&
                    addDormantOverride != nullptr && reloadOverride != nullptr &&
-                   setInjectStatus != nullptr;
+                   setInjectStatus != nullptr && setInjectMouseStatus != nullptr;
         }
     };
 
@@ -9672,6 +9675,122 @@ namespace
                                 {"{\"status\":503", "standin inject text code 4"});
             if (!problem.empty()) return Fail("%s", problem.c_str());
             control.setInjectStatus(kCk2KeybindInject_Ok, kCk2KeybindInject_Ok);
+
+            {
+                const int mouseBefore = control.commandCount();
+                problem = CheckHttp(port, "input mouse click", "POST", "/game/input/mouse",
+                                    "{\"x\":285,\"y\":40}", 200,
+                                    {"{\"ok\":true", "\"x\":285", "\"y\":40",
+                                     "\"action\":\"click\"", "\"button\":\"left\"",
+                                     "\"clicks\":1", "\"delta\":0", "\"events\":1",
+                                     "\"scheduled\":2", "\"renderWidth\":2560",
+                                     "\"renderHeight\":1080", "\"pointerActive\":true"});
+                if (!problem.empty()) return Fail("%s", problem.c_str());
+                if (control.commandCount() != mouseBefore + 1 ||
+                    !KeybindHasCommand(control, "injectmouse:285:40:1:0:1:0"))
+                    return Fail("POST /game/input/mouse did not call InjectMouse on the game thread");
+
+                problem = CheckHttp(port, "input mouse move", "POST", "/game/input/mouse",
+                                    "{\"x\":10,\"y\":20,\"action\":\"move\"}", 200,
+                                    {"{\"ok\":true", "\"action\":\"move\"", "\"events\":1",
+                                     "\"scheduled\":0"});
+                if (!problem.empty()) return Fail("%s", problem.c_str());
+                if (!KeybindHasCommand(control, "injectmouse:10:20:0:0:1:0"))
+                    return Fail("the move action did not reach InjectMouse");
+
+                problem = CheckHttp(port, "input mouse down right", "POST", "/game/input/mouse",
+                                    "{\"x\":100,\"y\":200,\"action\":\"down\",\"button\":\"right\",\"clicks\":2}",
+                                    200,
+                                    {"{\"ok\":true", "\"action\":\"down\"",
+                                     "\"button\":\"right\"", "\"clicks\":2", "\"events\":1",
+                                     "\"scheduled\":1"});
+                if (!problem.empty()) return Fail("%s", problem.c_str());
+                if (!KeybindHasCommand(control, "injectmouse:100:200:2:1:2:0"))
+                    return Fail("the down button/clicks did not reach InjectMouse");
+
+                problem = CheckHttp(port, "input mouse up middle", "POST", "/game/input/mouse",
+                                    "{\"x\":0,\"y\":1079,\"action\":\"up\",\"button\":\"middle\"}", 200,
+                                    {"{\"ok\":true", "\"action\":\"up\"", "\"button\":\"middle\"",
+                                     "\"events\":1", "\"scheduled\":1"});
+                if (!problem.empty()) return Fail("%s", problem.c_str());
+                if (!KeybindHasCommand(control, "injectmouse:0:1079:3:2:1:0"))
+                    return Fail("the up action did not reach InjectMouse");
+
+                problem = CheckHttp(port, "input mouse wheel", "POST", "/game/input/mouse",
+                                    "{\"x\":1280,\"y\":540,\"action\":\"wheel\",\"delta\":-3}",
+                                    200,
+                                    {"{\"ok\":true", "\"action\":\"wheel\"", "\"delta\":-3",
+                                     "\"events\":1", "\"scheduled\":1"});
+                if (!problem.empty()) return Fail("%s", problem.c_str());
+                if (!KeybindHasCommand(control, "injectmouse:1280:540:4:0:1:-3"))
+                    return Fail("the wheel delta did not reach InjectMouse");
+
+                problem = CheckHttp(port, "input mouse extra property", "POST", "/game/input/mouse",
+                                    "{\"x\":1,\"y\":2,\"extra\":1}", 200, {"{\"ok\":true"});
+                if (!problem.empty()) return Fail("%s", problem.c_str());
+
+                const int mouseInvalidBefore = control.commandCount();
+                const char* badMouseBodies[] = {
+                    "",
+                    "{}",
+                    "[]",
+                    "{\"x\":}",
+                    "{\"x\":1}",
+                    "{\"y\":2}",
+                    "{\"x\":null,\"y\":2}",
+                    "{\"x\":1,\"y\":null}",
+                    "{\"x\":\"1\",\"y\":2}",
+                    "{\"x\":1,\"y\":\"2\"}",
+                    "{\"x\":1.5,\"y\":2}",
+                    "{\"x\":-1,\"y\":2}",
+                    "{\"x\":1,\"y\":-1}",
+                    "{\"x\":1,\"y\":2,\"action\":\"press\"}",
+                    "{\"x\":1,\"y\":2,\"action\":\"\"}",
+                    "{\"x\":1,\"y\":2,\"action\":7}",
+                    "{\"x\":1,\"y\":2,\"button\":\"back\"}",
+                    "{\"x\":1,\"y\":2,\"button\":1}",
+                    "{\"x\":1,\"y\":2,\"clicks\":0}",
+                    "{\"x\":1,\"y\":2,\"clicks\":9}",
+                    "{\"x\":1,\"y\":2,\"clicks\":1.5}",
+                    "{\"x\":1,\"y\":2,\"clicks\":\"1\"}",
+                    "{\"x\":1,\"y\":2,\"action\":\"wheel\"}",
+                    "{\"x\":1,\"y\":2,\"action\":\"wheel\",\"delta\":0}",
+                    "{\"x\":1,\"y\":2,\"action\":\"wheel\",\"delta\":33}",
+                    "{\"x\":1,\"y\":2,\"action\":\"wheel\",\"delta\":-33}",
+                    "{\"x\":1,\"y\":2,\"delta\":1.5}",
+                };
+                for (const char* body : badMouseBodies)
+                {
+                    problem = CheckHttp(port, "input mouse invalid", "POST", "/game/input/mouse",
+                                        body, 400, {"{\"status\":400", "\"error\""});
+                    if (!problem.empty())
+                        return Fail("input mouse body %s: %s", body, problem.c_str());
+                }
+                if (control.commandCount() != mouseInvalidBefore)
+                    return Fail("a refused /game/input/mouse body reached the game thread");
+
+                control.setInjectMouseStatus(kCk2KeybindInject_InvalidPointer);
+                problem = CheckHttp(port, "input mouse invalid pointer", "POST",
+                                    "/game/input/mouse", "{\"x\":1,\"y\":2}", 400,
+                                    {"{\"status\":400", "standin inject mouse code 5"});
+                if (!problem.empty()) return Fail("%s", problem.c_str());
+                control.setInjectMouseStatus(kCk2KeybindInject_OutOfBounds);
+                problem = CheckHttp(port, "input mouse out of bounds", "POST",
+                                    "/game/input/mouse", "{\"x\":99999,\"y\":2}", 400,
+                                    {"{\"status\":400", "standin inject mouse code 6"});
+                if (!problem.empty()) return Fail("%s", problem.c_str());
+                control.setInjectMouseStatus(kCk2KeybindInject_Unavailable);
+                problem = CheckHttp(port, "input mouse unavailable", "POST", "/game/input/mouse",
+                                    "{\"x\":1,\"y\":2}", 503,
+                                    {"{\"status\":503", "standin inject mouse code 3"});
+                if (!problem.empty()) return Fail("%s", problem.c_str());
+                control.setInjectMouseStatus(kCk2KeybindInject_Faulted);
+                problem = CheckHttp(port, "input mouse faulted", "POST", "/game/input/mouse",
+                                    "{\"x\":1,\"y\":2}", 503,
+                                    {"{\"status\":503", "standin inject mouse code 4"});
+                if (!problem.empty()) return Fail("%s", problem.c_str());
+                control.setInjectMouseStatus(kCk2KeybindInject_Ok);
+            }
             pump.Stop();
         }
         else if (unavailable)
@@ -9685,6 +9804,10 @@ namespace
             if (!problem.empty()) return Fail("%s", problem.c_str());
             problem = CheckHttp(port, "input text unavailable plugin", "POST",
                                 "/game/input/text", "{\"text\":\"x\"}", 503,
+                                {"{\"status\":503", "CK2KEYBIND is not available"});
+            if (!problem.empty()) return Fail("%s", problem.c_str());
+            problem = CheckHttp(port, "input mouse unavailable plugin", "POST",
+                                "/game/input/mouse", "{\"x\":1,\"y\":2}", 503,
                                 {"{\"status\":503", "CK2KEYBIND is not available"});
             if (!problem.empty()) return Fail("%s", problem.c_str());
             pump.Stop();

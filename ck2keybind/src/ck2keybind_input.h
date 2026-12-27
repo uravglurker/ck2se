@@ -22,6 +22,77 @@ inline constexpr std::size_t kSdlScancodeCount = 512;
 inline constexpr std::size_t kMaxInjectTextBytes = 1024;
 inline constexpr std::size_t kMaxSyntheticHolds = 32;
 inline constexpr std::uint32_t kSyntheticTapTicks = 2;
+inline constexpr std::size_t kMaxMouseClicks = 8;
+inline constexpr int kMaxMouseWheelDelta = 32;
+inline constexpr std::size_t kMaxMouseEvents = 20;
+
+inline constexpr std::uint32_t kSdlMouseMotionEvent = 0x400;
+inline constexpr std::uint32_t kSdlMouseButtonDownEvent = 0x401;
+inline constexpr std::uint32_t kSdlMouseButtonUpEvent = 0x402;
+inline constexpr std::uint32_t kSdlMouseWheelEvent = 0x403;
+
+// SDL button state bits (SDL_BUTTON_LMASK/MMASK/RMASK) and SDL button numbers.
+inline constexpr std::uint8_t kMouseMaskLeft = 1;
+inline constexpr std::uint8_t kMouseMaskMiddle = 2;
+inline constexpr std::uint8_t kMouseMaskRight = 4;
+inline constexpr std::uint8_t kSdlButtonLeft = 1;
+inline constexpr std::uint8_t kSdlButtonMiddle = 2;
+inline constexpr std::uint8_t kSdlButtonRight = 3;
+
+struct MouseInjectRequest {
+    std::int32_t x = 0;
+    std::int32_t y = 0;
+    std::uint32_t action = 0;  // Ck2KeybindMouseAction: Move 0, Click 1, Down 2, Up 3, Wheel 4
+    std::uint32_t button = 0;  // Ck2KeybindMouseButton: Left 0, Right 1, Middle 2
+    std::uint32_t clicks = 1;
+    std::int32_t delta = 0;
+};
+
+struct MouseEventSpec {
+    std::uint32_t type = 0;
+    std::int32_t x = 0;
+    std::int32_t y = 0;
+    std::int32_t xrel = 0;
+    std::int32_t yrel = 0;
+    std::int32_t delta = 0;    // SDL wheel y (notches)
+    std::uint8_t sdlButton = 0;
+    std::uint8_t state = 0;    // 1 pressed, 0 released
+    std::uint8_t clicks = 0;
+    std::uint8_t buttonsMask = 0;
+};
+
+struct MouseEventPlan {
+    MouseEventSpec events[kMaxMouseEvents];
+    std::size_t count = 0;
+    std::uint8_t heldAfter = 0;
+};
+
+// True/false and an error text for an invalid mouse action, button, clicks or delta.
+bool ValidateMouseInject(const MouseInjectRequest& request, std::string* error);
+
+std::uint8_t SdlButtonFromOrdinal(std::uint32_t button);
+std::uint8_t MouseMaskFromOrdinal(std::uint32_t button);
+
+// x,y are client/render pixels: [0,width) x [0,height).
+bool MouseInRenderBounds(std::int32_t x, std::int32_t y, std::int32_t width, std::int32_t height);
+
+// Builds the ordered SDL mouse events for one injection: a leading motion event at x,y
+// (hover routing and the pump's double-click reset), then the action events. heldBefore is
+// the simulated held-button mask; heldAfter is the resulting mask.
+void PlanMouseEvents(const MouseInjectRequest& request, bool pointerActive,
+                     std::int32_t previousX, std::int32_t previousY, std::uint8_t heldBefore,
+                     MouseEventPlan* out);
+
+struct SyntheticPointerState {
+    bool active = false;
+    std::int32_t x = 0;
+    std::int32_t y = 0;
+    std::uint8_t held = 0;
+    void Clear() {
+        active = false;
+        held = 0;
+    }
+};
 
 // Resolves a synthetic key name: case-insensitive chord-vocabulary names (F10, ESCAPE,
 // SPACE, LEFT, PAGE_UP, a-z, 0-9, MINUS, ...). A single letter names the physical key;

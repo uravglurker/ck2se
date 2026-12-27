@@ -2183,31 +2183,179 @@ void TestSyntheticInput() {
     }
 }
 
+void TestSyntheticMouse() {
+    {
+        std::string error;
+        MouseInjectRequest request;
+        request.x = 10;
+        request.y = 20;
+        request.action = 1;
+        Check(ValidateMouseInject(request, &error) && error.empty(),
+              "mouse: a default click request validates");
+        request.action = 5;
+        Check(!ValidateMouseInject(request, &error) && error == "invalid mouse action",
+              "mouse: unknown actions are refused");
+        request.action = 1;
+        request.button = 3;
+        Check(!ValidateMouseInject(request, &error) && error == "invalid mouse button",
+              "mouse: unknown buttons are refused");
+        request.button = 0;
+        request.clicks = 0;
+        Check(!ValidateMouseInject(request, &error) && error == "clicks must be between 1 and 8",
+              "mouse: zero clicks are refused");
+        request.clicks = 9;
+        Check(!ValidateMouseInject(request, &error) && error == "clicks must be between 1 and 8",
+              "mouse: more than eight clicks are refused");
+        request.clicks = 1;
+        request.action = 4;
+        request.delta = 0;
+        Check(!ValidateMouseInject(request, &error) && error == "wheel delta is required",
+              "mouse: a wheel action needs a non-zero delta");
+        request.delta = 33;
+        Check(!ValidateMouseInject(request, &error) &&
+                  error == "wheel delta is out of range (-32..32)",
+              "mouse: an out-of-range wheel delta is refused");
+        request.delta = -3;
+        Check(ValidateMouseInject(request, &error) && error.empty(),
+              "mouse: a wheel action with a delta validates");
+    }
+    {
+        Check(SdlButtonFromOrdinal(0) == 1 && SdlButtonFromOrdinal(1) == 3 &&
+                  SdlButtonFromOrdinal(2) == 2,
+              "mouse: button ordinals map to SDL button numbers");
+        Check(MouseMaskFromOrdinal(0) == kMouseMaskLeft &&
+                  MouseMaskFromOrdinal(1) == kMouseMaskRight &&
+                  MouseMaskFromOrdinal(2) == kMouseMaskMiddle,
+              "mouse: button ordinals map to SDL button state bits");
+        Check(MouseInRenderBounds(0, 0, 2560, 1080) &&
+                  MouseInRenderBounds(2559, 1079, 2560, 1080) &&
+                  !MouseInRenderBounds(2560, 0, 2560, 1080) &&
+                  !MouseInRenderBounds(0, 1080, 2560, 1080) &&
+                  !MouseInRenderBounds(-1, 0, 2560, 1080) &&
+                  !MouseInRenderBounds(0, 0, 0, 1080),
+              "mouse: bounds are the client/render grid, exclusive of the far edge");
+    }
+    {
+        MouseInjectRequest request;
+        request.x = 100;
+        request.y = 200;
+        request.action = 0;
+        MouseEventPlan plan;
+        PlanMouseEvents(request, false, 0, 0, 0, &plan);
+        Check(plan.count == 1 && plan.events[0].type == kSdlMouseMotionEvent &&
+                  plan.events[0].x == 100 && plan.events[0].y == 200 &&
+                  plan.events[0].xrel == 0 && plan.events[0].yrel == 0 &&
+                  plan.events[0].buttonsMask == 0 && plan.heldAfter == 0,
+              "mouse: move from inactive plans one absolute motion event");
+        PlanMouseEvents(request, true, 10, 20, kMouseMaskLeft, &plan);
+        Check(plan.count == 1 && plan.events[0].xrel == 90 && plan.events[0].yrel == 180 &&
+                  plan.events[0].buttonsMask == kMouseMaskLeft &&
+                  plan.heldAfter == kMouseMaskLeft,
+              "mouse: move from active carries relative deltas and held buttons");
+    }
+    {
+        MouseInjectRequest request;
+        request.x = 285;
+        request.y = 40;
+        request.action = 1;
+        MouseEventPlan plan;
+        PlanMouseEvents(request, false, 0, 0, 0, &plan);
+        Check(plan.count == 3 && plan.events[0].type == kSdlMouseMotionEvent &&
+                  plan.events[1].type == kSdlMouseButtonDownEvent &&
+                  plan.events[1].sdlButton == 1 && plan.events[1].state == 1 &&
+                  plan.events[1].clicks == 1 &&
+                  plan.events[2].type == kSdlMouseButtonUpEvent &&
+                  plan.events[2].sdlButton == 1 && plan.events[2].state == 0 &&
+                  plan.events[2].clicks == 1 && plan.heldAfter == 0,
+              "mouse: a left click plans motion, down and up");
+        request.button = 1;
+        request.clicks = 2;
+        PlanMouseEvents(request, true, 285, 40, 0, &plan);
+        Check(plan.count == 5 && plan.events[0].xrel == 0 && plan.events[1].clicks == 1 &&
+                  plan.events[2].clicks == 1 && plan.events[3].clicks == 2 &&
+                  plan.events[3].sdlButton == 3 && plan.events[3].state == 1 &&
+                  plan.events[4].clicks == 2 && plan.events[4].sdlButton == 3 &&
+                  plan.heldAfter == 0,
+              "mouse: a right double-click plans two down/up pairs with incrementing clicks");
+    }
+    {
+        MouseInjectRequest request;
+        request.x = 5;
+        request.y = 6;
+        request.action = 2;
+        request.button = 2;
+        MouseEventPlan plan;
+        PlanMouseEvents(request, false, 0, 0, 0, &plan);
+        Check(plan.count == 2 && plan.events[0].type == kSdlMouseMotionEvent &&
+                  plan.events[1].sdlButton == 2 && plan.events[1].state == 1 &&
+                  plan.heldAfter == kMouseMaskMiddle,
+              "mouse: middle down holds its button state");
+        request.action = 3;
+        request.button = 0;
+        PlanMouseEvents(request, false, 0, 0, kMouseMaskLeft | kMouseMaskRight, &plan);
+        Check(plan.count == 2 && plan.events[0].buttonsMask ==
+                  (kMouseMaskLeft | kMouseMaskRight) &&
+                  plan.events[1].type == kSdlMouseButtonUpEvent &&
+                  plan.events[1].sdlButton == 1 && plan.events[1].state == 0 &&
+                  plan.heldAfter == kMouseMaskRight,
+              "mouse: up releases only its button bit");
+        request.action = 4;
+        request.delta = -3;
+        PlanMouseEvents(request, false, 0, 0, 0, &plan);
+        Check(plan.count == 2 && plan.events[1].type == kSdlMouseWheelEvent &&
+                  plan.events[1].delta == -3 && plan.heldAfter == 0,
+              "mouse: wheel plans motion and the wheel notch delta");
+    }
+    {
+        SyntheticPointerState pointer;
+        pointer.active = true;
+        pointer.x = 10;
+        pointer.y = 20;
+        pointer.held = kMouseMaskLeft;
+        pointer.Clear();
+        Check(!pointer.active && pointer.held == 0,
+              "mouse: a real mouse event clears the synthetic pointer position and holds");
+    }
+}
+
 void TestAbiLayout() {
     static_assert(sizeof(Ck2KeybindActionInfo) == 520, "Ck2KeybindActionInfo size");
     static_assert(sizeof(Ck2KeybindCallbacks) == 48, "Ck2KeybindCallbacks size");
     static_assert(sizeof(Ck2KeybindCustomAction) == 40, "Ck2KeybindCustomAction size");
     static_assert(sizeof(Ck2KeybindInjectInfo) == 28, "Ck2KeybindInjectInfo size");
-    static_assert(sizeof(Ck2KeybindApi) == 136, "Ck2KeybindApi size");
+    static_assert(sizeof(Ck2KeybindMouseInfo) == 32, "Ck2KeybindMouseInfo size");
+    static_assert(sizeof(Ck2KeybindApi) == 144, "Ck2KeybindApi size");
     static_assert(offsetof(Ck2KeybindActionInfo, source) == 488, "source offset");
     static_assert(offsetof(Ck2KeybindCallbacks, actionTriggered) == 32,
                   "actionTriggered offset");
     static_assert(offsetof(Ck2KeybindCallbacks, bindingsChanged) == 40,
                   "bindingsChanged offset");
     static_assert(offsetof(Ck2KeybindInjectInfo, isCharacter) == 24, "isCharacter offset");
+    static_assert(offsetof(Ck2KeybindMouseInfo, x) == 4, "x offset");
+    static_assert(offsetof(Ck2KeybindMouseInfo, renderWidth) == 12, "renderWidth offset");
+    static_assert(offsetof(Ck2KeybindMouseInfo, events) == 20, "events offset");
+    static_assert(offsetof(Ck2KeybindMouseInfo, scheduled) == 24, "scheduled offset");
+    static_assert(offsetof(Ck2KeybindMouseInfo, pointerActive) == 28, "pointerActive offset");
     static_assert(offsetof(Ck2KeybindApi, InjectKey) == 120, "InjectKey offset");
     static_assert(offsetof(Ck2KeybindApi, InjectText) == 128, "InjectText offset");
+    static_assert(offsetof(Ck2KeybindApi, InjectMouse) == 136, "InjectMouse offset");
     static_assert(CK2KEYBIND_ABI_VERSION == 1u, "ABI version");
     static_assert(CK2KEYBIND_CALLBACKS_VERSION == 3u, "callbacks version");
     Check(sizeof(Ck2KeybindActionInfo) == 520 && sizeof(Ck2KeybindCustomAction) == 40 &&
               sizeof(Ck2KeybindCallbacks) == 48 && sizeof(Ck2KeybindInjectInfo) == 28 &&
-              sizeof(Ck2KeybindApi) == 136 &&
+              sizeof(Ck2KeybindMouseInfo) == 32 && sizeof(Ck2KeybindApi) == 144 &&
               offsetof(Ck2KeybindActionInfo, source) == 488 &&
               offsetof(Ck2KeybindCallbacks, actionTriggered) == 32 &&
               offsetof(Ck2KeybindCallbacks, bindingsChanged) == 40 &&
               offsetof(Ck2KeybindInjectInfo, isCharacter) == 24 &&
+              offsetof(Ck2KeybindMouseInfo, x) == 4 &&
+              offsetof(Ck2KeybindMouseInfo, renderWidth) == 12 &&
+              offsetof(Ck2KeybindMouseInfo, events) == 20 &&
+              offsetof(Ck2KeybindMouseInfo, scheduled) == 24 &&
+              offsetof(Ck2KeybindMouseInfo, pointerActive) == 28 &&
               offsetof(Ck2KeybindApi, InjectKey) == 120 &&
               offsetof(Ck2KeybindApi, InjectText) == 128 &&
+              offsetof(Ck2KeybindApi, InjectMouse) == 136 &&
               CK2KEYBIND_ABI_VERSION == 1u && CK2KEYBIND_CALLBACKS_VERSION == 3u,
           "abi: pinned struct sizes, offsets and versions match the header");
 }
@@ -2232,6 +2380,7 @@ int main() {
     TestCarrierPending();
     TestCarrierDispatchOrder();
     TestSyntheticInput();
+    TestSyntheticMouse();
     TestAbiLayout();
     std::printf("%d check(s), %d failure(s)\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;

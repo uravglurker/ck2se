@@ -88,9 +88,27 @@ bool g_hookInstallSucceeds = false;
 std::vector<std::uint64_t> g_hookIdsRequested;
 int g_addressHookInstalls = 0;
 void* g_pumpDetour = nullptr;
+void* g_presentDetour = nullptr;
+void* g_mouseGetterDetour = nullptr;
+int g_presentCalls = 0;
+int g_mouseGetterCalls = 0;
 
 unsigned long long FakePumpTrampoline(void*, void*, void*) { return 0; }
+void FakePresentTrampoline(void*) { ++g_presentCalls; }
+int* FakeMouseGetterTrampoline(int* out) {
+    ++g_mouseGetterCalls;
+    if (out != nullptr) {
+        out[0] = 11;
+        out[1] = 22;
+    }
+    return out;
+}
 int FakeSdlPoll(void*) { return 0; }
+std::uint32_t FakeSdlGetMouseState(int* x, int* y) {
+    if (x != nullptr) *x = 77;
+    if (y != nullptr) *y = 88;
+    return 4;
+}
 const std::uint8_t* FakeSdlKeyboardState(int* count) {
     if (count != nullptr) *count = 512;
     static const std::uint8_t zeros[512] = {};
@@ -119,23 +137,32 @@ bool FakeInstallById(PluginHandle, std::uint64_t id, void* detour, ck2se::HookHa
     out->detour = detour;
     out->trampoline = id == 24172
         ? reinterpret_cast<void*>(&FakePumpTrampoline)
-        : reinterpret_cast<void*>(static_cast<std::uintptr_t>(0x20000 + id));
+        : id == 22318
+            ? reinterpret_cast<void*>(&FakePresentTrampoline)
+            : id == 23031
+                ? reinterpret_cast<void*>(&FakeMouseGetterTrampoline)
+                : reinterpret_cast<void*>(static_cast<std::uintptr_t>(0x20000 + id));
     if (id == 24172) g_pumpDetour = detour;
+    if (id == 22318) g_presentDetour = detour;
+    if (id == 23031) g_mouseGetterDetour = detour;
     out->id = id;
     out->token = static_cast<std::uint32_t>(id);
     out->reserved = 0;
     return true;
 }
 bool FakeUninstall(PluginHandle, const ck2se::HookHandle*) { return true; }
-bool FakeInstallByAddress(PluginHandle, void* target, void*, ck2se::HookHandle* out) {
+bool FakeInstallByAddress(PluginHandle, void* target, void* detour, ck2se::HookHandle* out) {
     ++g_hookInstalls;
     ++g_addressHookInstalls;
     if (!g_hookInstallSucceeds || out == nullptr) return false;
     out->target = target;
-    out->detour = nullptr;
-    out->trampoline = g_addressHookInstalls == 1
+    out->detour = detour;
+    const int slot = (g_addressHookInstalls - 1) % 3;
+    out->trampoline = slot == 0
         ? reinterpret_cast<void*>(&FakeSdlPoll)
-        : reinterpret_cast<void*>(&FakeSdlKeyboardState);
+        : slot == 1
+            ? reinterpret_cast<void*>(&FakeSdlKeyboardState)
+            : reinterpret_cast<void*>(&FakeSdlGetMouseState);
     out->id = 0;
     out->token = static_cast<std::uint32_t>(0x8000 + g_addressHookInstalls);
     out->reserved = 0;
@@ -296,7 +323,8 @@ int main(int argc, char** argv) {
     static_assert(sizeof(Ck2KeybindCustomAction) == 40, "Ck2KeybindCustomAction layout");
     static_assert(sizeof(Ck2KeybindCallbacks) == 48, "Ck2KeybindCallbacks layout");
     static_assert(sizeof(Ck2KeybindInjectInfo) == 28, "Ck2KeybindInjectInfo layout");
-    static_assert(sizeof(Ck2KeybindApi) == 136, "Ck2KeybindApi layout");
+    static_assert(sizeof(Ck2KeybindMouseInfo) == 32, "Ck2KeybindMouseInfo layout");
+    static_assert(sizeof(Ck2KeybindApi) == 144, "Ck2KeybindApi layout");
     Check(sizeof(Ck2KeybindActionInfo) == 520 &&
               offsetof(Ck2KeybindActionInfo, source) == 488 &&
               offsetof(Ck2KeybindActionInfo, kind) == 4 &&
@@ -307,10 +335,17 @@ int main(int argc, char** argv) {
               offsetof(Ck2KeybindCallbacks, bindingsChanged) == 40 &&
               sizeof(Ck2KeybindInjectInfo) == 28 &&
               offsetof(Ck2KeybindInjectInfo, isCharacter) == 24 &&
-              sizeof(Ck2KeybindApi) == 136 &&
+              sizeof(Ck2KeybindMouseInfo) == 32 &&
+              offsetof(Ck2KeybindMouseInfo, x) == 4 &&
+              offsetof(Ck2KeybindMouseInfo, renderWidth) == 12 &&
+              offsetof(Ck2KeybindMouseInfo, events) == 20 &&
+              offsetof(Ck2KeybindMouseInfo, scheduled) == 24 &&
+              offsetof(Ck2KeybindMouseInfo, pointerActive) == 28 &&
+              sizeof(Ck2KeybindApi) == 144 &&
               offsetof(Ck2KeybindApi, RegisterCustomAction) == 112 &&
               offsetof(Ck2KeybindApi, InjectKey) == 120 &&
-              offsetof(Ck2KeybindApi, InjectText) == 128,
+              offsetof(Ck2KeybindApi, InjectText) == 128 &&
+              offsetof(Ck2KeybindApi, InjectMouse) == 136,
           "abi: pinned sizes and offsets match the header");
 
     namespace fs = std::filesystem;
@@ -380,7 +415,8 @@ int main(int argc, char** argv) {
               api->MenuOpen != nullptr && api->SetMenuOpen != nullptr &&
               api->BeginCapture != nullptr && api->CancelCapture != nullptr &&
               api->ToggleChord != nullptr && api->RegisterCustomAction != nullptr &&
-              api->InjectKey != nullptr && api->InjectText != nullptr,
+              api->InjectKey != nullptr && api->InjectText != nullptr &&
+              api->InjectMouse != nullptr,
           "every flat ABI entry is populated");
 
     Check(api->Availability() == kCk2KeybindAvailability_Unavailable,
@@ -433,6 +469,12 @@ int main(int argc, char** argv) {
               "before Load InjectText returns Unavailable with the exact error");
         Check(api->InjectText("", nullptr) == kCk2KeybindInject_Unavailable,
               "before Load InjectText refuses empty text as Unavailable");
+        Ck2KeybindMouseInfo mouseInfo{};
+        mouseInfo.structSize = sizeof(mouseInfo);
+        Check(api->InjectMouse(1, 2, kCk2KeybindMouseAction_Click, kCk2KeybindMouseButton_Left,
+                               1, 0, &mouseInfo) == kCk2KeybindInject_Unavailable &&
+                  std::strcmp(api->LastError(), "CK2KEYBIND is not available") == 0,
+              "before Load InjectMouse returns Unavailable with the exact error");
     }
 
     const auto load = reinterpret_cast<PluginLoadFn>(GetProcAddress(module, "Ck2sePlugin_Load"));
@@ -484,11 +526,12 @@ int main(int argc, char** argv) {
                    g_hookIdsRequested.end();
         };
         Check(requested(24172) && requested(12049) && requested(24152) && requested(22606) &&
-                  requested(22702),
-              "Load requests the five CK2AL hook ids");
+                  requested(22702) && requested(23031) && requested(22318),
+              "Load requests the seven CK2AL hook ids");
         Check(HasLog("refusal: hook id 24172") && HasLog("refusal: hook id 24152") &&
                   HasLog("refusal: hook id 22606") && HasLog("refusal: hook id 22702") &&
-                  HasLog("refusal: hook id 12049"),
+                  HasLog("refusal: hook id 12049") && HasLog("refusal: hook id 23031") &&
+                  HasLog("refusal: hook id 22318"),
               "refused CK2AL hooks log their refusal lines");
         Check(HasLog("armed:") && HasLog("inert"),
               "Load logs an armed summary when hooks are refused");
@@ -613,6 +656,43 @@ int main(int argc, char** argv) {
         Check(api->InjectText("a", &info) == kCk2KeybindInject_Faulted &&
                   std::strcmp(api->LastError(), "invalid inject info struct") == 0,
               "InjectText refuses a short info struct");
+
+        Ck2KeybindMouseInfo mouseInfo{};
+        mouseInfo.structSize = sizeof(mouseInfo);
+        Check(api->InjectMouse(1, 2, kCk2KeybindMouseAction_Click, kCk2KeybindMouseButton_Left,
+                               1, 0, nullptr) == kCk2KeybindInject_Unavailable &&
+                  std::strcmp(api->LastError(), "the render grid is not known yet") == 0,
+              "InjectMouse fails closed with Unavailable before a render frame is sampled");
+        Check(api->InjectMouse(1, 2, 9, kCk2KeybindMouseButton_Left, 1, 0, nullptr) ==
+                      kCk2KeybindInject_InvalidPointer &&
+                  std::strcmp(api->LastError(), "invalid mouse action") == 0,
+              "InjectMouse refuses an unknown mouse action");
+        Check(api->InjectMouse(1, 2, kCk2KeybindMouseAction_Click, 9, 1, 0, nullptr) ==
+                      kCk2KeybindInject_InvalidPointer &&
+                  std::strcmp(api->LastError(), "invalid mouse button") == 0,
+              "InjectMouse refuses an unknown mouse button");
+        Check(api->InjectMouse(1, 2, kCk2KeybindMouseAction_Click,
+                               kCk2KeybindMouseButton_Left, 0, 0, nullptr) ==
+                      kCk2KeybindInject_InvalidPointer &&
+                  std::strcmp(api->LastError(), "clicks must be between 1 and 8") == 0,
+              "InjectMouse refuses zero clicks");
+        Check(api->InjectMouse(1, 2, kCk2KeybindMouseAction_Click,
+                               kCk2KeybindMouseButton_Left, 1, 33, nullptr) ==
+                      kCk2KeybindInject_InvalidPointer &&
+                  std::strcmp(api->LastError(), "wheel delta is out of range (-32..32)") == 0,
+              "InjectMouse refuses an out-of-range wheel delta");
+        Check(api->InjectMouse(1, 2, kCk2KeybindMouseAction_Wheel,
+                               kCk2KeybindMouseButton_Left, 1, 0, nullptr) ==
+                      kCk2KeybindInject_InvalidPointer &&
+                  std::strcmp(api->LastError(), "wheel delta is required") == 0,
+              "InjectMouse refuses a wheel without a delta");
+        mouseInfo.structSize = sizeof(mouseInfo) - 1;
+        Check(api->InjectMouse(1, 2, kCk2KeybindMouseAction_Click,
+                               kCk2KeybindMouseButton_Left, 1, 0, &mouseInfo) ==
+                      kCk2KeybindInject_Faulted &&
+                  std::strcmp(api->LastError(), "invalid inject info struct") == 0,
+              "InjectMouse refuses a short info struct");
+        mouseInfo.structSize = sizeof(mouseInfo);
     }
 
     const std::wstring configPath = activeDir.wstring() + L"\\ck2options\\keybinds.json";
@@ -937,20 +1017,57 @@ int main(int argc, char** argv) {
         ClearLogs();
         Ck2seInterface apiIn = MakeInterface();
         Check(load(&apiIn), "Load succeeds when the trampoline installs hooks");
-        bool allFive = true;
-        for (const std::uint64_t id : {24172ull, 12049ull, 24152ull, 22606ull, 22702ull}) {
+        bool allSeven = true;
+        for (const std::uint64_t id : {24172ull, 12049ull, 24152ull, 22606ull, 22702ull,
+                                       23031ull, 22318ull}) {
             if (std::find(g_hookIdsRequested.begin(), g_hookIdsRequested.end(), id) ==
                 g_hookIdsRequested.end()) {
-                allFive = false;
+                allSeven = false;
             }
         }
-        Check(allFive && HasLog("hooked: event pump (id 24172") &&
+        Check(allSeven && HasLog("hooked: event pump (id 24172") &&
                   HasLog("hooked: guiButton shortcut matcher (id 24152") &&
                   HasLog("hooked: checkbox shortcut matcher (id 22606") &&
                   HasLog("hooked: F10/F11 key poll (id 12049") &&
                   HasLog("hooked: GUI key dispatch gate (id 22702") &&
+                  HasLog("hooked: mouse position getter (id 23031") &&
+                  HasLog("hooked: Present wrapper (id 22318") &&
                   HasLog("armed:") && !HasLog("refusal: hook id"),
               "installed hooks log their hooked lines and the armed summary");
+        {
+            Check(g_mouseGetterDetour != nullptr && g_presentDetour != nullptr,
+                  "the mouse getter and Present detours were captured");
+            int out[2] = {};
+            const auto getter =
+                reinterpret_cast<int* (*)(int*)>(g_mouseGetterDetour);
+            const int* result = g_mouseGetterDetour != nullptr ? getter(out) : nullptr;
+            Check(result == out && out[0] == 11 && out[1] == 22 && g_mouseGetterCalls == 1,
+                  "the mouse getter detour calls its trampoline when no pointer is active");
+            struct FakeGraphics {
+                unsigned char pad[0x1d8];
+                int width;
+                int height;
+            } graphics{};
+            graphics.width = 2560;
+            graphics.height = 1080;
+            const auto present = reinterpret_cast<void (*)(void*)>(g_presentDetour);
+            if (present != nullptr) present(&graphics);
+            Check(g_presentCalls == 1, "the Present detour calls its trampoline and samples size");
+            Ck2KeybindMouseInfo mouseInfo{};
+            mouseInfo.structSize = sizeof(mouseInfo);
+            Check(api->InjectMouse(2560, 0, kCk2KeybindMouseAction_Click,
+                                   kCk2KeybindMouseButton_Left, 1, 0, &mouseInfo) ==
+                          kCk2KeybindInject_OutOfBounds &&
+                      std::strcmp(api->LastError(),
+                                  "point (2560,0) is outside the render area 2560x1080") == 0,
+                  "InjectMouse refuses a coordinate outside the sampled render grid");
+            Check(api->InjectMouse(10, 20, kCk2KeybindMouseAction_Click,
+                                   kCk2KeybindMouseButton_Left, 1, 0, &mouseInfo) ==
+                          kCk2KeybindInject_Unavailable &&
+                      std::strcmp(api->LastError(),
+                                  "the SDL_GetMouseState hook is unavailable") == 0,
+                  "InjectMouse fails closed when the SDL_GetMouseState seam is unresolved");
+        }
         g_hookInstallSucceeds = false;
     }
     {

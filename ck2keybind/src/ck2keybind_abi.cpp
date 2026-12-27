@@ -341,6 +341,27 @@ std::uint32_t CK2KEYBIND_CALL ApiInjectText(const char* text, Ck2KeybindInjectIn
     }
 }
 
+std::uint32_t CK2KEYBIND_CALL ApiInjectMouse(std::int32_t x, std::int32_t y,
+                                             std::uint32_t action, std::uint32_t button,
+                                             std::uint32_t clicks, std::int32_t delta,
+                                             Ck2KeybindMouseInfo* info) {
+    try {
+        if (!RequireLoaded()) return static_cast<std::uint32_t>(kCk2KeybindInject_Unavailable);
+        std::string error;
+        const std::uint32_t result =
+            hooks::SyntheticInjectMouse(x, y, action, button, clicks, delta, info, &error);
+        if (result == kCk2KeybindInject_Ok) {
+            runtime::ClearLastError();
+        } else {
+            runtime::SetLastErrorText(error);
+        }
+        return result;
+    } catch (...) {
+        runtime::SetLastErrorText("synthetic input faulted");
+        return static_cast<std::uint32_t>(kCk2KeybindInject_Faulted);
+    }
+}
+
 const Ck2KeybindApi& BuildApi() {
     static const Ck2KeybindApi api = [] {
         Ck2KeybindApi table{};
@@ -362,6 +383,7 @@ const Ck2KeybindApi& BuildApi() {
         table.RegisterCustomAction = &ApiRegisterCustomAction;
         table.InjectKey = &ApiInjectKey;
         table.InjectText = &ApiInjectText;
+        table.InjectMouse = &ApiInjectMouse;
         return table;
     }();
     return api;

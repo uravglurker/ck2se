@@ -325,6 +325,29 @@ namespace Ck2Net.Host
             return BuildInjectOutcome(code, info, "the synthetic text was refused");
         }
 
+        public KeybindInjectOutcome InjectMouse(int x, int y, KeybindMouseAction action,
+            KeybindMouseButton button, uint clicks, int delta)
+        {
+            var info = new NativeKeybindAbi.NativeKeybindMouseInfo
+            {
+                StructSize = (uint)sizeof(NativeKeybindAbi.NativeKeybindMouseInfo),
+            };
+            uint code = _api.InjectMouse(x, y, (uint)action, (uint)button, clicks, delta, &info);
+            string? nativeError = Utf8(_api.LastError());
+            CaptureLastError();
+            KeybindInjectResult result = code <= (uint)KeybindInjectResult.OutOfBounds
+                ? (KeybindInjectResult)code
+                : KeybindInjectResult.Faulted;
+            string error = result == KeybindInjectResult.Ok
+                ? string.Empty
+                : string.IsNullOrEmpty(nativeError)
+                    ? "the synthetic mouse was refused (" + result + ")"
+                    : nativeError;
+            return new KeybindInjectOutcome(result, error, 0, 0, 0, 0, 0, false, info.X,
+                info.Y, info.RenderWidth, info.RenderHeight, info.Events, info.PointerActive != 0,
+                info.Scheduled);
+        }
+
         private KeybindInjectOutcome BuildInjectOutcome(uint code,
             NativeKeybindAbi.NativeKeybindInjectInfo info, string fallbackError)
         {

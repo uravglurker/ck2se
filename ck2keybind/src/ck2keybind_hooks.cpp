@@ -7,6 +7,7 @@
 #include <windows.h>
 
 #include <atomic>
+#include <cstdio>
 #include <cstring>
 #include <deque>
 #include <mutex>
@@ -23,6 +24,23 @@ constexpr std::uint64_t kIdPollKeys = 12049ull;
 constexpr std::uint64_t kIdGuiButtonMatcher = 24152ull;
 constexpr std::uint64_t kIdCheckboxMatcher = 22606ull;
 constexpr std::uint64_t kIdWindowDispatch = 22702ull;
+constexpr std::uint64_t kIdMouseGetter = 23031ull;
+constexpr std::uint64_t kIdPresent = 22318ull;
+
+// SDL_MouseButtonEvent/MotionEvent/WheelEvent `which` tag for events pushed by this plugin, so
+// real hardware mouse events can clear the virtual pointer; SDL device indices never use it.
+constexpr std::uint32_t kSyntheticMouseWhich = 0x434B3253u;
+constexpr std::size_t kSdlMouseWhichOffset = 12;
+constexpr std::size_t kSdlMouseStateOffset = 16;
+constexpr std::size_t kSdlMouseButtonOffset = 16;
+constexpr std::size_t kSdlMouseClicksOffset = 18;
+constexpr std::size_t kSdlMouseXOffset = 20;
+constexpr std::size_t kSdlMouseYOffset = 24;
+constexpr std::size_t kSdlMouseXrelOffset = 28;
+constexpr std::size_t kSdlMouseYrelOffset = 32;
+constexpr std::size_t kSdlWheelDirectionOffset = 24;
+constexpr std::size_t kGraphicsRenderWidth = 0x1d8;
+constexpr std::size_t kGraphicsRenderHeight = 0x1dc;
 
 constexpr std::uint32_t kSdlKeyDown = 0x300;
 constexpr std::uint32_t kSdlKeyUp = 0x301;
@@ -52,6 +70,9 @@ using SdlGetKeyboardStateFn = const std::uint8_t* (*)(int*);
 using SdlPushEventFn = int (*)(const void*);
 using SdlGetTicksFn = std::uint32_t (*)(void);
 using SdlGetScancodeFromKeyFn = int (*)(std::int32_t);
+using SdlGetMouseStateFn = std::uint32_t (*)(int*, int*);
+using PresentFn = void (*)(void*);
+using MouseGetterFn = int* (*)(int*);
 
 std::atomic<PumpFn> g_pumpOriginal{nullptr};
 std::atomic<PollKeysFn> g_pollKeysOriginal{nullptr};
@@ -60,11 +81,24 @@ std::atomic<SdlGetKeyboardStateFn> g_sdlKeyboardOriginal{nullptr};
 std::atomic<SdlPushEventFn> g_sdlPushEvent{nullptr};
 std::atomic<SdlGetTicksFn> g_sdlGetTicks{nullptr};
 std::atomic<SdlGetScancodeFromKeyFn> g_sdlGetScancodeFromKey{nullptr};
+std::atomic<SdlGetMouseStateFn> g_sdlGetMouseStateOriginal{nullptr};
+std::atomic<PresentFn> g_presentOriginal{nullptr};
+std::atomic<MouseGetterFn> g_mouseGetterOriginal{nullptr};
 
 ck2se::HookHandle g_pumpHook{};
 ck2se::HookHandle g_pollKeysHook{};
 ck2se::HookHandle g_sdlPollHook{};
 ck2se::HookHandle g_sdlKeyboardHook{};
+ck2se::HookHandle g_sdlMouseStateHook{};
+ck2se::HookHandle g_presentHook{};
+ck2se::HookHandle g_mouseGetterHook{};
+
+std::atomic<int> g_renderWidth{0};
+std::atomic<int> g_renderHeight{0};
+std::atomic<bool> g_pointerActive{false};
+std::atomic<int> g_pointerX{0};
+std::atomic<int> g_pointerY{0};
+std::atomic<std::uint8_t> g_pointerButtons{0};
 
 InputFrontEnd g_frontEnd;
 GuiNameMap g_guiNames;
@@ -81,6 +115,16 @@ struct InjectedTag {
     InjectedKind kind = InjectedKind::Carrier;
 };
 std::deque<InjectedTag> g_injected;
+
+// Pointer button/wheel events are queued for the pump tick after next so the engine's
+// view tick refreshes its hovered control from the new virtual pointer position first.
+struct PendingMouseBatch {
+    MouseEventSpec events[kMaxMouseEvents] = {};
+    std::size_t count = 0;
+    int ticksLeft = 0;
+};
+constexpr std::size_t kMaxPendingMouseBatches = 32;
+std::deque<PendingMouseBatch> g_pendingMouse;
 
 const Ck2seUserDirectoryInterface* g_userDirectory = nullptr;
 std::wstring g_userDirChosen;
@@ -201,6 +245,154 @@ bool PushTextEvent(const std::string& utf8, InjectedKind kind) {
     return true;
 }
 
+bool PushMouseEvent(const MouseEventSpec& spec) {
+    SdlPushEventFn push = g_sdlPushEvent.load(std::memory_order_acquire);
+    if (push == nullptr) {
+        LogOnceKey("sdl-push-missing", kLogWarn,
+                   "keybind: SDL_PushEvent is unavailable; synthetic input events are dropped");
+        return false;
+    }
+    alignas(8) std::uint8_t buffer[kSdlEventBytes] = {};
+    const std::uint32_t type = spec.type;
+    std::memcpy(buffer + 0x00, &type, sizeof(type));
+    SdlGetTicksFn ticks = g_sdlGetTicks.load(std::memory_order_acquire);
+    const std::uint32_t timestamp = ticks != nullptr ? ticks() : 0;
+    std::memcpy(buffer + 0x04, &timestamp, sizeof(timestamp));
+    const std::uint32_t which = kSyntheticMouseWhich;
+    std::memcpy(buffer + kSdlMouseWhichOffset, &which, sizeof(which));
+    if (type == kSdlMouseMotionEvent) {
+        const std::uint8_t state = spec.buttonsMask;
+        std::memcpy(buffer + kSdlMouseStateOffset, &state, sizeof(state));
+        std::memcpy(buffer + kSdlMouseXOffset, &spec.x, sizeof(spec.x));
+        std::memcpy(buffer + kSdlMouseYOffset, &spec.y, sizeof(spec.y));
+        std::memcpy(buffer + kSdlMouseXrelOffset, &spec.xrel, sizeof(spec.xrel));
+        std::memcpy(buffer + kSdlMouseYrelOffset, &spec.yrel, sizeof(spec.yrel));
+    } else if (type == kSdlMouseButtonDownEvent || type == kSdlMouseButtonUpEvent) {
+        buffer[kSdlMouseButtonOffset] = spec.sdlButton;
+        buffer[kSdlMouseButtonOffset + 1] = spec.state;
+        buffer[kSdlMouseClicksOffset] = spec.clicks;
+        std::memcpy(buffer + kSdlMouseXOffset, &spec.x, sizeof(spec.x));
+        std::memcpy(buffer + kSdlMouseYOffset, &spec.y, sizeof(spec.y));
+    } else if (type == kSdlMouseWheelEvent) {
+        const std::int32_t zero = 0;
+        const std::uint32_t direction = 0;  // SDL_MOUSEWHEEL_NORMAL
+        std::memcpy(buffer + kSdlMouseXOffset, &zero, sizeof(zero));
+        std::memcpy(buffer + kSdlMouseYOffset, &spec.delta, sizeof(spec.delta));
+        std::memcpy(buffer + kSdlWheelDirectionOffset, &direction, sizeof(direction));
+    } else {
+        return false;
+    }
+    return push(buffer) != 0;
+}
+
+bool WritePointerPair(int* out, int x, int y) {
+    __try {
+        out[0] = x;
+        out[1] = y;
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+bool ReadRenderGrid(const void* graphics, int* widthOut, int* heightOut) {
+    __try {
+        const auto* bytes = static_cast<const std::uint8_t*>(graphics);
+        int width = 0;
+        int height = 0;
+        std::memcpy(&width, bytes + kGraphicsRenderWidth, sizeof(width));
+        std::memcpy(&height, bytes + kGraphicsRenderHeight, sizeof(height));
+        *widthOut = width;
+        *heightOut = height;
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+int* MouseGetterDetour(int* out) {
+    MouseGetterFn original = g_mouseGetterOriginal.load(std::memory_order_acquire);
+    if (out == nullptr) return original != nullptr ? original(out) : out;
+    if (g_pointerActive.load(std::memory_order_acquire)) {
+        const int x = g_pointerX.load(std::memory_order_relaxed);
+        const int y = g_pointerY.load(std::memory_order_relaxed);
+        if (WritePointerPair(out, x, y)) return out;
+    }
+    if (original == nullptr) {
+        LogOnceKey("mouse-getter-missing", kLogError,
+                   "keybind: the mouse position getter trampoline is missing; reporting 0,0");
+        WritePointerPair(out, 0, 0);
+        return out;
+    }
+    return original(out);
+}
+
+std::uint32_t SdlGetMouseStateDetour(int* x, int* y) {
+    if (g_pointerActive.load(std::memory_order_acquire)) {
+        if (x != nullptr) *x = g_pointerX.load(std::memory_order_relaxed);
+        if (y != nullptr) *y = g_pointerY.load(std::memory_order_relaxed);
+        return static_cast<std::uint32_t>(g_pointerButtons.load(std::memory_order_relaxed));
+    }
+    SdlGetMouseStateFn original = g_sdlGetMouseStateOriginal.load(std::memory_order_acquire);
+    if (original != nullptr) return original(x, y);
+    if (x != nullptr) *x = 0;
+    if (y != nullptr) *y = 0;
+    return 0;
+}
+
+void PresentDetour(void* graphics) {
+    if (graphics != nullptr) {
+        int width = 0;
+        int height = 0;
+        if (ReadRenderGrid(graphics, &width, &height) && width > 0 && height > 0 &&
+            width <= 16384 && height <= 16384) {
+            g_renderWidth.store(width, std::memory_order_relaxed);
+            g_renderHeight.store(height, std::memory_order_relaxed);
+        }
+    }
+    PresentFn original = g_presentOriginal.load(std::memory_order_acquire);
+    if (original == nullptr) {
+        LogOnceKey("present-trampoline-missing", kLogError,
+                   "keybind: the Present trampoline is missing; the render grid cannot be "
+                   "sampled");
+        return;
+    }
+    original(graphics);
+}
+
+void ObservePointerEvent(std::uint32_t type, std::uint8_t* bytes) {
+    if (type < kSdlMouseMotionEvent || type > kSdlMouseWheelEvent) return;
+    std::uint32_t which = 0;
+    std::memcpy(&which, bytes + kSdlMouseWhichOffset, sizeof(which));
+    if (which == kSyntheticMouseWhich) return;
+    if (!g_pointerActive.load(std::memory_order_acquire)) return;
+    g_pointerActive.store(false, std::memory_order_release);
+    g_pointerButtons.store(0, std::memory_order_relaxed);
+    g_pendingMouse.clear();
+}
+
+void AdvancePendingMouse() {
+    for (auto it = g_pendingMouse.begin(); it != g_pendingMouse.end();) {
+        if (it->ticksLeft > 1) {
+            --it->ticksLeft;
+            ++it;
+            continue;
+        }
+        bool ok = true;
+        for (std::size_t i = 0; i < it->count; ++i) {
+            if (!PushMouseEvent(it->events[i])) {
+                ok = false;
+                break;
+            }
+        }
+        if (!ok)
+            LogOnceKey("mouse-scheduled-push-failed", kLogWarn,
+                       "keybind: SDL_PushEvent refused a scheduled mouse event; remaining "
+                       "events were dropped");
+        it = g_pendingMouse.erase(it);
+    }
+}
+
 bool PushCarrierPair(const KeyChord& chord) {
     (void)chord;
     const std::int32_t scancode = static_cast<std::int32_t>(kCarrierScancode);
@@ -229,6 +421,7 @@ void ProcessSdlEvent(void* rawEvent) {
     auto* bytes = static_cast<std::uint8_t*>(rawEvent);
     std::uint32_t type = 0;
     std::memcpy(&type, bytes, sizeof(type));
+    ObservePointerEvent(type, bytes);
     if (type == kSdlKeyDown || type == kSdlKeyUp) {
         std::int32_t scancode = 0;
         std::uint16_t mod = 0;
@@ -380,6 +573,7 @@ void OnPumpTick() {
         PushKeyEvent(kSdlKeyUp, scancode, SymForScancode(release.scancode),
                      SdlModFromBits(release.modifiers), InjectedKind::Synthetic);
     }
+    AdvancePendingMouse();
 }
 
 unsigned long long PumpDetour(void* one, void* two, void* three) {
@@ -438,6 +632,13 @@ void ClearInjectInfo(Ck2KeybindInjectInfo* info) {
     if (info == nullptr) return;
     const std::uint32_t structSize = info->structSize;
     std::memset(info, 0, sizeof(Ck2KeybindInjectInfo));
+    info->structSize = structSize;
+}
+
+void ClearMouseInfo(Ck2KeybindMouseInfo* info) {
+    if (info == nullptr) return;
+    const std::uint32_t structSize = info->structSize;
+    std::memset(info, 0, sizeof(Ck2KeybindMouseInfo));
     info->structSize = structSize;
 }
 
@@ -565,6 +766,78 @@ std::uint32_t SyntheticInjectText(const std::string& text, Ck2KeybindInjectInfo*
     return kCk2KeybindInject_Ok;
 }
 
+std::uint32_t SyntheticInjectMouse(std::int32_t x, std::int32_t y, std::uint32_t action,
+                                   std::uint32_t button, std::uint32_t clicks,
+                                   std::int32_t delta, Ck2KeybindMouseInfo* info,
+                                   std::string* error) {
+    if (info != nullptr && info->structSize != sizeof(Ck2KeybindMouseInfo))
+        return Reject(error, kCk2KeybindInject_Faulted, "invalid inject info struct");
+    const MouseInjectRequest request{x, y, action, button, clicks, delta};
+    std::string invalid;
+    if (!ValidateMouseInject(request, &invalid))
+        return Reject(error, kCk2KeybindInject_InvalidPointer, invalid);
+    const std::int32_t renderWidth = g_renderWidth.load(std::memory_order_acquire);
+    const std::int32_t renderHeight = g_renderHeight.load(std::memory_order_acquire);
+    if (renderWidth <= 0 || renderHeight <= 0)
+        return Reject(error, kCk2KeybindInject_Unavailable, "the render grid is not known yet");
+    if (!MouseInRenderBounds(x, y, renderWidth, renderHeight)) {
+        char message[160];
+        std::snprintf(message, sizeof(message),
+                      "point (%d,%d) is outside the render area %dx%d", static_cast<int>(x),
+                      static_cast<int>(y), static_cast<int>(renderWidth),
+                      static_cast<int>(renderHeight));
+        return Reject(error, kCk2KeybindInject_OutOfBounds, message);
+    }
+    if (g_mouseGetterOriginal.load(std::memory_order_acquire) == nullptr)
+        return Reject(error, kCk2KeybindInject_Unavailable, "the mouse position hook is unavailable");
+    if (g_sdlGetMouseStateOriginal.load(std::memory_order_acquire) == nullptr)
+        return Reject(error, kCk2KeybindInject_Unavailable, "the SDL_GetMouseState hook is unavailable");
+    if (g_sdlPushEvent.load(std::memory_order_acquire) == nullptr)
+        return Reject(error, kCk2KeybindInject_Unavailable, "SDL_PushEvent is unavailable");
+    ClearMouseInfo(info);
+    if (info != nullptr) {
+        info->x = x;
+        info->y = y;
+        info->renderWidth = renderWidth;
+        info->renderHeight = renderHeight;
+    }
+    const bool wasActive = g_pointerActive.load(std::memory_order_relaxed);
+    const std::int32_t previousX = g_pointerX.load(std::memory_order_relaxed);
+    const std::int32_t previousY = g_pointerY.load(std::memory_order_relaxed);
+    const std::uint8_t heldBefore = g_pointerButtons.load(std::memory_order_relaxed);
+    MouseEventPlan plan;
+    PlanMouseEvents(request, wasActive, previousX, previousY, heldBefore, &plan);
+    if (plan.count == 0) return Reject(error, kCk2KeybindInject_Faulted, "empty mouse plan");
+    if (plan.count > 1 && g_pendingMouse.size() >= kMaxPendingMouseBatches)
+        return Reject(error, kCk2KeybindInject_Faulted, "the synthetic mouse event queue is full");
+    g_pointerActive.store(true, std::memory_order_release);
+    g_pointerX.store(x, std::memory_order_relaxed);
+    g_pointerY.store(y, std::memory_order_relaxed);
+    g_pointerButtons.store(plan.heldAfter, std::memory_order_relaxed);
+    if (!PushMouseEvent(plan.events[0])) {
+        if (info != nullptr) {
+            info->events = 0;
+            info->scheduled = 0;
+            info->pointerActive = 1;
+        }
+        return Reject(error, kCk2KeybindInject_Faulted, "SDL_PushEvent refused the event");
+    }
+    if (plan.count > 1) {
+        PendingMouseBatch batch;
+        batch.count = plan.count - 1;
+        batch.ticksLeft = 2;
+        for (std::size_t i = 1; i < plan.count; ++i) batch.events[i - 1] = plan.events[i];
+        g_pendingMouse.push_back(batch);
+    }
+    if (info != nullptr) {
+        info->events = 1;
+        info->scheduled = static_cast<std::uint32_t>(plan.count - 1);
+        info->pointerActive = 1;
+    }
+    if (error != nullptr) error->clear();
+    return kCk2KeybindInject_Ok;
+}
+
 Core* CorePtr() { return runtime::Current(); }
 
 const GuiNameMap& GuiNames() { return g_guiNames; }
@@ -598,6 +871,16 @@ bool Install(PluginHandle plugin, const Ck2seTrampolineInterface* trampoline) {
     g_frontEnd.Reset(core);
     g_guiNames.Build(*core);
     g_menuWasOpen = false;
+    g_pointerActive.store(false, std::memory_order_release);
+    g_pointerButtons.store(0, std::memory_order_relaxed);
+    g_pointerX.store(0, std::memory_order_relaxed);
+    g_pointerY.store(0, std::memory_order_relaxed);
+    g_pendingMouse.clear();
+    g_renderWidth.store(0, std::memory_order_relaxed);
+    g_renderHeight.store(0, std::memory_order_relaxed);
+    g_mouseGetterOriginal.store(nullptr, std::memory_order_release);
+    g_presentOriginal.store(nullptr, std::memory_order_release);
+    g_sdlGetMouseStateOriginal.store(nullptr, std::memory_order_release);
 
     int installed = 0;
 
@@ -639,6 +922,21 @@ bool Install(PluginHandle plugin, const Ck2seTrampolineInterface* trampoline) {
         dispatch::SetWindowDispatchOriginal(
             ck2se::hook_original<dispatch::WindowDispatchFn>(windowDispatch));
         g_dispatchGateInstalled = true;
+        ++installed;
+    }
+
+    if (InstallHookById(plugin, trampoline, kIdMouseGetter,
+                        reinterpret_cast<void*>(&MouseGetterDetour), "mouse position getter",
+                        &g_mouseGetterHook)) {
+        g_mouseGetterOriginal.store(ck2se::hook_original<MouseGetterFn>(g_mouseGetterHook),
+                                    std::memory_order_release);
+        ++installed;
+    }
+    if (InstallHookById(plugin, trampoline, kIdPresent,
+                        reinterpret_cast<void*>(&PresentDetour), "Present wrapper",
+                        &g_presentHook)) {
+        g_presentOriginal.store(ck2se::hook_original<PresentFn>(g_presentHook),
+                                std::memory_order_release);
         ++installed;
     }
 
@@ -686,6 +984,29 @@ bool Install(PluginHandle plugin, const Ck2seTrampolineInterface* trampoline) {
                 ++installed;
             } else {
                 Log(kLogWarn, "refusal: SDL_GetKeyboardState hook was refused");
+            }
+        }
+        void* mouseStateTarget =
+            reinterpret_cast<void*>(GetProcAddress(sdl, "SDL_GetMouseState"));
+        if (mouseStateTarget == nullptr) {
+            Log(kLogWarn, "refusal: SDL_GetMouseState export was not found");
+        } else if (!haveByAddress) {
+            Log(kLogWarn,
+                "refusal: InstallByAddress is unavailable; SDL_GetMouseState is not hooked");
+        } else {
+            ck2se::HookHandle handle{};
+            if (trampoline->InstallByAddress(plugin, mouseStateTarget,
+                                             reinterpret_cast<void*>(&SdlGetMouseStateDetour),
+                                             &handle)) {
+                g_sdlMouseStateHook = handle;
+                g_sdlGetMouseStateOriginal.store(
+                    ck2se::hook_original<SdlGetMouseStateFn>(handle),
+                    std::memory_order_release);
+                Log(kLogInfo, "hooked: SDL_GetMouseState at %p, trampoline %p", handle.target,
+                    handle.trampoline);
+                ++installed;
+            } else {
+                Log(kLogWarn, "refusal: SDL_GetMouseState hook was refused");
             }
         }
     }

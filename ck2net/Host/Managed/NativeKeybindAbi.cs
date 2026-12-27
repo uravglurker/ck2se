@@ -8,11 +8,12 @@ namespace Ck2Net.Host
     {
         internal const uint AbiVersion = 1;
         internal const uint CallbacksVersion = 3;
-        internal const int ApiSize = 136;
+        internal const int ApiSize = 144;
         internal const int ActionInfoSize = 520;
         internal const int CustomActionSize = 40;
         internal const int CallbacksSize = 48;
         internal const int InjectInfoSize = 28;
+        internal const int MouseInfoSize = 32;
 
         [StructLayout(LayoutKind.Sequential)]
         internal struct NativeKeybindActionInfo
@@ -43,6 +44,22 @@ namespace Ck2Net.Host
             public uint TextEvents;
             public uint ScheduledKeyups;
             public byte IsCharacter;
+            public byte Reserved0;
+            public byte Reserved1;
+            public byte Reserved2;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        internal struct NativeKeybindMouseInfo
+        {
+            public uint StructSize;
+            public int X;
+            public int Y;
+            public int RenderWidth;
+            public int RenderHeight;
+            public uint Events;
+            public uint Scheduled;
+            public byte PointerActive;
             public byte Reserved0;
             public byte Reserved1;
             public byte Reserved2;
@@ -92,6 +109,7 @@ namespace Ck2Net.Host
             public delegate* unmanaged[Cdecl]<NativeKeybindCustomAction*, uint> RegisterCustomAction;
             public delegate* unmanaged[Cdecl]<nint, uint, uint, NativeKeybindInjectInfo*, uint> InjectKey;
             public delegate* unmanaged[Cdecl]<nint, NativeKeybindInjectInfo*, uint> InjectText;
+            public delegate* unmanaged[Cdecl]<int, int, uint, uint, uint, int, NativeKeybindMouseInfo*, uint> InjectMouse;
 
             internal bool HasAllEntries()
             {
@@ -100,7 +118,7 @@ namespace Ck2Net.Host
                     ResetChord != null && ResetAll != null && MenuOpen != null &&
                     SetMenuOpen != null && BeginCapture != null && CancelCapture != null &&
                     ToggleChord != null && RegisterCustomAction != null &&
-                    InjectKey != null && InjectText != null;
+                    InjectKey != null && InjectText != null && InjectMouse != null;
             }
         }
 
@@ -117,6 +135,8 @@ namespace Ck2Net.Host
                 return "managed CK2KEYBIND callbacks is " + sizeof(NativeKeybindCallbacks) + " bytes, expected " + CallbacksSize;
             if (sizeof(NativeKeybindInjectInfo) != InjectInfoSize)
                 return "managed CK2KEYBIND inject info is " + sizeof(NativeKeybindInjectInfo) + " bytes, expected " + InjectInfoSize;
+            if (sizeof(NativeKeybindMouseInfo) != MouseInfoSize)
+                return "managed CK2KEYBIND mouse info is " + sizeof(NativeKeybindMouseInfo) + " bytes, expected " + MouseInfoSize;
 
             string? error = null;
             CheckOffset<NativeKeybindApi>("AbiVersion", 0, ref error);
@@ -137,6 +157,7 @@ namespace Ck2Net.Host
             CheckOffset<NativeKeybindApi>("RegisterCustomAction", 112, ref error);
             CheckOffset<NativeKeybindApi>("InjectKey", 120, ref error);
             CheckOffset<NativeKeybindApi>("InjectText", 128, ref error);
+            CheckOffset<NativeKeybindApi>("InjectMouse", 136, ref error);
 
             CheckOffset<NativeKeybindInjectInfo>("StructSize", 0, ref error);
             CheckOffset<NativeKeybindInjectInfo>("Scancode", 4, ref error);
@@ -145,6 +166,15 @@ namespace Ck2Net.Host
             CheckOffset<NativeKeybindInjectInfo>("TextEvents", 16, ref error);
             CheckOffset<NativeKeybindInjectInfo>("ScheduledKeyups", 20, ref error);
             CheckOffset<NativeKeybindInjectInfo>("IsCharacter", 24, ref error);
+
+            CheckOffset<NativeKeybindMouseInfo>("StructSize", 0, ref error);
+            CheckOffset<NativeKeybindMouseInfo>("X", 4, ref error);
+            CheckOffset<NativeKeybindMouseInfo>("Y", 8, ref error);
+            CheckOffset<NativeKeybindMouseInfo>("RenderWidth", 12, ref error);
+            CheckOffset<NativeKeybindMouseInfo>("RenderHeight", 16, ref error);
+            CheckOffset<NativeKeybindMouseInfo>("Events", 20, ref error);
+            CheckOffset<NativeKeybindMouseInfo>("Scheduled", 24, ref error);
+            CheckOffset<NativeKeybindMouseInfo>("PointerActive", 28, ref error);
 
             CheckOffset<NativeKeybindActionInfo>("StructSize", 0, ref error);
             CheckOffset<NativeKeybindActionInfo>("Kind", 4, ref error);

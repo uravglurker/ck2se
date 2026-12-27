@@ -48,6 +48,7 @@ std::map<std::string, std::string> g_dormantOverrides;
 std::vector<std::string> g_commands;
 uint32_t g_injectKeyStatus = kCk2KeybindInject_Ok;
 uint32_t g_injectTextStatus = kCk2KeybindInject_Ok;
+uint32_t g_injectMouseStatus = kCk2KeybindInject_Ok;
 
 bool EnvFlag(const char* name) {
     const char* text = std::getenv(name);
@@ -652,6 +653,68 @@ uint32_t CK2KEYBIND_CALL ApiInjectText(const char* text, Ck2KeybindInjectInfo* i
     return kCk2KeybindInject_Ok;
 }
 
+uint32_t CK2KEYBIND_CALL ApiInjectMouse(int32_t x, int32_t y, uint32_t action, uint32_t button,
+                                        uint32_t clicks, int32_t delta,
+                                        Ck2KeybindMouseInfo* info) {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (!RequireAvailableLocked()) return kCk2KeybindInject_Unavailable;
+    if (info != nullptr && info->structSize != sizeof(Ck2KeybindMouseInfo)) {
+        g_lastError = "invalid inject info struct";
+        return kCk2KeybindInject_Faulted;
+    }
+    if (action > kCk2KeybindMouseAction_Wheel) {
+        g_lastError = "invalid mouse action";
+        RecordLocked("injectmouse-invalid:" + std::to_string(action));
+        return kCk2KeybindInject_InvalidPointer;
+    }
+    if (button > kCk2KeybindMouseButton_Middle) {
+        g_lastError = "invalid mouse button";
+        RecordLocked("injectmouse-invalid:" + std::to_string(button));
+        return kCk2KeybindInject_InvalidPointer;
+    }
+    if (clicks < 1 || clicks > 8) {
+        g_lastError = "clicks must be between 1 and 8";
+        RecordLocked("injectmouse-invalid:" + std::to_string(clicks));
+        return kCk2KeybindInject_InvalidPointer;
+    }
+    if (delta < -32 || delta > 32) {
+        g_lastError = "wheel delta is out of range (-32..32)";
+        RecordLocked("injectmouse-invalid:" + std::to_string(delta));
+        return kCk2KeybindInject_InvalidPointer;
+    }
+    if (action == kCk2KeybindMouseAction_Wheel && delta == 0) {
+        g_lastError = "wheel delta is required";
+        RecordLocked("injectmouse-invalid:delta0");
+        return kCk2KeybindInject_InvalidPointer;
+    }
+    char summary[160];
+    std::snprintf(summary, sizeof(summary), "injectmouse:%d:%d:%u:%u:%u:%d",
+                  static_cast<int>(x), static_cast<int>(y), static_cast<unsigned>(action),
+                  static_cast<unsigned>(button), static_cast<unsigned>(clicks),
+                  static_cast<int>(delta));
+    RecordLocked(summary);
+    if (g_injectMouseStatus != kCk2KeybindInject_Ok) {
+        g_lastError = "standin inject mouse code " + std::to_string(g_injectMouseStatus);
+        return g_injectMouseStatus;
+    }
+    if (info != nullptr) {
+        const uint32_t structSize = info->structSize;
+        std::memset(info, 0, sizeof(Ck2KeybindMouseInfo));
+        info->structSize = structSize;
+        info->x = x;
+        info->y = y;
+        info->renderWidth = 2560;
+        info->renderHeight = 1080;
+        info->events = 1;
+        info->scheduled = action == kCk2KeybindMouseAction_Move
+            ? 0u
+            : action == kCk2KeybindMouseAction_Click ? 2u * clicks : 1u;
+        info->pointerActive = 1;
+    }
+    g_lastError.clear();
+    return kCk2KeybindInject_Ok;
+}
+
 const Ck2KeybindApi& BuildApi() {
     static const Ck2KeybindApi api = [] {
         Ck2KeybindApi table{};
@@ -678,6 +741,7 @@ const Ck2KeybindApi& BuildApi() {
         table.RegisterCustomAction = &ApiRegisterCustomAction;
         table.InjectKey = &ApiInjectKey;
         table.InjectText = &ApiInjectText;
+        table.InjectMouse = &ApiInjectMouse;
         if (EnvFlag("CK2KEYBIND_STANDIN_NULL_ENTRY")) table.ActionAt = nullptr;
         return table;
     }();
@@ -722,7 +786,14 @@ extern "C" __declspec(dllexport) void __cdecl ck2keybind_standin_reset(uint32_t 
     g_dormantOverrides.clear();
     g_injectKeyStatus = kCk2KeybindInject_Ok;
     g_injectTextStatus = kCk2KeybindInject_Ok;
+    g_injectMouseStatus = kCk2KeybindInject_Ok;
     SeedBuiltinsLocked();
+}
+
+extern "C" __declspec(dllexport) void __cdecl ck2keybind_standin_set_inject_mouse_status(
+    uint32_t mouseStatus) {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    g_injectMouseStatus = mouseStatus;
 }
 
 extern "C" __declspec(dllexport) void __cdecl ck2keybind_standin_set_inject_status(

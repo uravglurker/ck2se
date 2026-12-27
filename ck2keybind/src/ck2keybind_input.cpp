@@ -205,6 +205,109 @@ bool InjectKeyText(std::uint32_t scancode, std::uint8_t modifiers, std::string* 
     return false;
 }
 
+std::uint8_t SdlButtonFromOrdinal(std::uint32_t button) {
+    switch (button) {
+        case 1: return kSdlButtonRight;
+        case 2: return kSdlButtonMiddle;
+        default: return kSdlButtonLeft;
+    }
+}
+
+std::uint8_t MouseMaskFromOrdinal(std::uint32_t button) {
+    switch (button) {
+        case 1: return kMouseMaskRight;
+        case 2: return kMouseMaskMiddle;
+        default: return kMouseMaskLeft;
+    }
+}
+
+bool ValidateMouseInject(const MouseInjectRequest& request, std::string* error) {
+    auto reject = [&](const char* message) {
+        if (error != nullptr) *error = message;
+        return false;
+    };
+    if (request.action > 4) return reject("invalid mouse action");
+    if (request.button > 2) return reject("invalid mouse button");
+    if (request.clicks < 1 || request.clicks > kMaxMouseClicks)
+        return reject("clicks must be between 1 and 8");
+    if (request.delta < -kMaxMouseWheelDelta || request.delta > kMaxMouseWheelDelta)
+        return reject("wheel delta is out of range (-32..32)");
+    if (request.action == 4 && request.delta == 0)
+        return reject("wheel delta is required");
+    if (error != nullptr) error->clear();
+    return true;
+}
+
+bool MouseInRenderBounds(std::int32_t x, std::int32_t y, std::int32_t width,
+                         std::int32_t height) {
+    return width > 0 && height > 0 && x >= 0 && y >= 0 && x < width && y < height;
+}
+
+void PlanMouseEvents(const MouseInjectRequest& request, bool pointerActive,
+                     std::int32_t previousX, std::int32_t previousY, std::uint8_t heldBefore,
+                     MouseEventPlan* out) {
+    if (out == nullptr) return;
+    out->count = 0;
+    out->heldAfter = heldBefore;
+    auto push = [&](const MouseEventSpec& spec) {
+        if (out->count < kMaxMouseEvents) out->events[out->count++] = spec;
+    };
+
+    MouseEventSpec motion;
+    motion.type = kSdlMouseMotionEvent;
+    motion.x = request.x;
+    motion.y = request.y;
+    motion.xrel = pointerActive ? request.x - previousX : 0;
+    motion.yrel = pointerActive ? request.y - previousY : 0;
+    motion.buttonsMask = heldBefore;
+    push(motion);
+
+    if (request.action == 0) return;  // Move
+    if (request.action == 4) {        // Wheel
+        MouseEventSpec wheel;
+        wheel.type = kSdlMouseWheelEvent;
+        wheel.x = request.x;
+        wheel.y = request.y;
+        wheel.delta = request.delta;
+        push(wheel);
+        return;
+    }
+
+    const std::uint8_t sdlButton = SdlButtonFromOrdinal(request.button);
+    const std::uint8_t mask = MouseMaskFromOrdinal(request.button);
+    auto buttonEvent = [&](std::uint32_t type, std::uint8_t state, std::uint8_t clicks) {
+        MouseEventSpec spec;
+        spec.type = type;
+        spec.x = request.x;
+        spec.y = request.y;
+        spec.sdlButton = sdlButton;
+        spec.state = state;
+        spec.clicks = clicks;
+        push(spec);
+    };
+    switch (request.action) {
+        case 2:  // Down
+            out->heldAfter = static_cast<std::uint8_t>(heldBefore | mask);
+            buttonEvent(kSdlMouseButtonDownEvent, 1, static_cast<std::uint8_t>(request.clicks));
+            break;
+        case 3:  // Up
+            out->heldAfter = static_cast<std::uint8_t>(heldBefore & ~mask);
+            buttonEvent(kSdlMouseButtonUpEvent, 0, static_cast<std::uint8_t>(request.clicks));
+            break;
+        case 1:  // Click: clicks down/up pairs without an intervening motion, so the pump's
+                 // double-click latch turns the second press into its double-click event.
+            for (std::uint32_t i = 1; i <= request.clicks; ++i) {
+                const auto count = static_cast<std::uint8_t>(i);
+                buttonEvent(kSdlMouseButtonDownEvent, 1, count);
+                buttonEvent(kSdlMouseButtonUpEvent, 0, count);
+            }
+            out->heldAfter = static_cast<std::uint8_t>(heldBefore & ~mask);
+            break;
+        default:
+            break;
+    }
+}
+
 bool SplitUtf8Codepoints(const std::string& text, std::vector<std::string>* out) {
     if (out == nullptr) return false;
     out->clear();
