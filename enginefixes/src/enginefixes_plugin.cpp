@@ -169,7 +169,6 @@ constexpr std::uintptr_t kIdlerGuiSubobjectVtableRva = 0x105B468;
 constexpr std::uintptr_t kIdlerHudBuilderRva = 0x68A440;
 constexpr std::size_t kIdlerEnterSlot = 0x20;
 constexpr std::size_t kIdlerLeaveSlot = 0x28;
-constexpr std::size_t kIdlerGuiSubobject = 0x3e0;
 constexpr std::size_t kIdlerView = 0x57d0;
 constexpr std::size_t kIdlerRoot = 0x5388;
 constexpr std::size_t kIdlerController430 = 0x430;
@@ -1405,11 +1404,14 @@ bool SafeZeroBytes(void* address, std::size_t bytes) {
 
 bool SafeCallVtable(void* object, std::size_t slotOffset, void* argument) {
     if (object == nullptr) return false;
+    if (!IsMemoryAccessible(object, sizeof(void*), false)) return false;
     void* vtable = nullptr;
     void* slot = nullptr;
     __try {
         vtable = *reinterpret_cast<void* const*>(object);
-        if (vtable != nullptr) {
+        if (vtable != nullptr &&
+            IsMemoryAccessible(static_cast<unsigned char*>(vtable) + slotOffset,
+                               sizeof(void*), false)) {
             slot = *reinterpret_cast<void* const*>(
                 static_cast<unsigned char*>(vtable) + slotOffset);
         }
@@ -1794,10 +1796,8 @@ RebuildOutcome RebuildInGame(void* view, const enginefixes::ResizeLayout& layout
     // The fullscreen window definitions cache the logical screen size at +0xd8;
     // the HUD builder reads it when it reopens the HUD windows and again
     // whenever a dialog (Laws, event window, ...) is opened after the rebuild.
-    // Refresh the instantiated tree, then every fullscreen window definition in
-    // the store's named definition tree. The embedded window context is left
-    // at its constructor state (zero), which is how the engine boots and lays
-    // out windows against the live Graphics logical size.
+    // Refresh the embedded window context, the instantiated tree and then
+    // every fullscreen window definition in the store's named definition tree.
     void* rootDefinition = nullptr;
     void* definitionVtable = nullptr;
     const std::uintptr_t windowDefinitionVtable = imageBase + kWindowDefinitionVtableRva;
@@ -2429,7 +2429,7 @@ void LogRebuildOutcome(const RebuildOutcome& outcome, const enginefixes::ResizeL
     if (outcome.status == RebuildStatus::InGameDeferred && !g_loggedInGameDeferred) {
         g_loggedInGameDeferred = true;
         enginefixes::Log(kLogLevel_Info,
-                         "window: in-game HUD rebuild needs a reload; Graphics resized only");
+                         "window: in-game HUD rebuild deferred; Graphics resized only");
     }
     if (outcome.status == RebuildStatus::BrowserDeferred && !g_loggedBrowserDeferred) {
         g_loggedBrowserDeferred = true;

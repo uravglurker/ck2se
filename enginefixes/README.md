@@ -82,7 +82,7 @@ focus gate hooks. The module is game-free to build and test.
   and leaves the feature inert; `Load` still succeeds. `high_dpi=false` makes no
   awareness call and installs no high-DPI hook. With `resizable_window=true` the
   pump also samples DPI and a monitor move recomputes `gui_scale` at the main
-  menu (frontend rebuild); the in-game HUD applies it on reload. Fonts switch to
+  menu (frontend rebuild) or in the in-game HUD (HUD rebuild). Fonts switch to
   `fontname_gui_scaled` at the threshold rather than resampling, and the in-game
   slider shows the user value; details and log lines are in
   [docs/plugins/enginefixes.md](../docs/plugins/enginefixes.md).
@@ -107,7 +107,8 @@ focus gate hooks. The module is game-free to build and test.
   The session stays alive. With `window_rebuild=true` an in-game resize also
   rebuilds the HUD in place: it verifies the pinned idler vtable/enter/leave
   slots and HUD builder subobject, gates on single-player, no waiting event
-  and a hidden succession dialog, refreshes every fullscreen window
+  and a hidden succession dialog (deferred, not disabled: the resize applies
+  and a later resize retries), refreshes every fullscreen window
   definition's cached logical size in the store's named definition tree,
   hides+kills the old outliner/outliner-configuration/multi_unitpanel/
   dragged_window/diplomacy-icons windows, preserves the menu banner and far
@@ -121,9 +122,14 @@ focus gate hooks. The module is game-free to build and test.
   in-progress marker detects an aborted attempt on the next pump tick and
   disables resizing/rebuild for the session without retry. Limits: the camera
   resets to its default position, each rebuild leaks enter-created controller
-  objects/windows (old top-level HUD windows listed above are killed), and
-  dialogs first opened after a rebuild at a logical size different from the
-  startup size can show shifted text labels until a reload. Registered render
+  objects/windows (measured about 7 MB working set per resize cycle over 10
+  cycles; old top-level HUD windows listed above are killed), the top-bar
+  number/date text columns can sit about one column off the icons at a
+  non-unit gui scale until a reload, and dialogs first opened after a rebuild
+  at a logical size different from the startup size can show shifted text
+  labels until a reload. Live checks ran at 192 DPI (scale 1.5) only; the
+  scale 1.0 path, a unit-panel-open resize and the succession-dialog gate are
+  harness-covered only. Registered render
   views are rescaled to the new render size and both sprite draw paths (CK2AL
   ids 24907 and 23207) refresh their cached 2D ortho scale from the live
   `Graphics` render size as a safety net. Missing data/function ids, refused hooks or

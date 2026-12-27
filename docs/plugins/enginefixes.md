@@ -318,7 +318,14 @@ the new size, so the picture stays at native pixels.
   `idler+0x16c8 == 0`; succession dialog hidden (view at `idler+0x6728` with
   vtable `base+0x108D470`, gui window visible bit at `view+0x138` element
   `+0x5d`); the HUD root's window definition (`root+0xc8`) has the pinned
-  window-definition class vtable (`base+0x10E0750`).
+  window-definition class vtable (`base+0x10E0750`). The single-player,
+  event-wait and visible-succession checks defer the rebuild (one `window:
+  in-game HUD rebuild deferred - multiplayer session` or `... - event window
+  or dialog is open` line, one `window: in-game HUD rebuild deferred; Graphics
+  resized only` line the first time per run, and status `in-game-deferred` in
+  the `window: ui rebuild` line); the resize still applies and a later resize
+  retries once the gate clears. The other precondition mismatches are
+  refusals and disable the rebuild for the session.
   Before the teardown it refreshes every fullscreen window definition's cached
   logical size (`def+0xd8/+0xdc`): the instantiated window tree and the store's
   named GUI definition tree (`store+0x58`, a ternary search tree of named
@@ -348,8 +355,9 @@ the new size, so the picture stays at native pixels.
   been laid out. Without that reset the new top bar keeps its raw definition
   positions and the resource icons/texts are shifted or overlap. The camera of the recreated map view
   returns to its default position.
-  Every plugin-side read/write in this path is validated with `VirtualQuery`
-  before access, so an invalid pointer is a clean refusal (invalid pointers,
+  Pointer fields and writes in this path are validated with `VirtualQuery`
+  before access (`Safe*` helpers, `WriteBytes` and the vtable calls), so an
+  invalid pointer is a clean refusal (invalid pointers,
   unreadable gate state, mismatched vtable or definition class and a missing
   definition map log one refusal line and disable the rebuild for the session
   without retry; the resize itself still applies). A fault raised inside an
@@ -365,12 +373,18 @@ the new size, so the picture stays at native pixels.
   Limits: dialog windows first opened after a rebuild at a logical size that
   differs from the process startup size can show shifted text labels inside
   their otherwise correct frames (observed with the Laws panel tabs and event
-  window text); the top bar, outliner, minimap, map mode bar and hit testing
-  are correct, and a reload at the new size lays dialogs out cleanly. Leave
-  does not free the enter-created controller objects, the succession view and
-  other enter-opened windows, so each rebuild leaks a bounded set of objects
-  (the old top-level HUD windows listed above are killed); avoid repeated
-  resizes in long sessions.
+  window text); the top-bar number/date text columns can sit about one column
+  off the icon columns at a non-unit `gui_scale` (observed at scale 1.5; the
+  icons, values and date themselves are correct); the outliner, minimap, map
+  mode bar and hit testing are correct; a reload at the new size is exact.
+  Leave does not free the enter-created controller objects, the succession
+  view and other enter-opened windows, so each rebuild leaks a bounded set of
+  objects (measured about 7 MB working set per resize cycle over 10 cycles;
+  the old top-level HUD windows listed above are killed); avoid repeated
+  resizes in long sessions. Live verification ran at 192 DPI (scale 1.5)
+  only: the scale 1.0 path, a resize with the unit panel open and the
+  succession-dialog gate (covered by the game-free harness only) were not
+  exercised live.
 - **Minimum window size.** On the first plain-windowed game frame the plugin
   asks SDL for a `1024x720` minimum window size (`SDL_SetWindowMinimumSize`,
   resolved from `SDL2.dll`; skipped if unavailable) so the OS drag stops at the
