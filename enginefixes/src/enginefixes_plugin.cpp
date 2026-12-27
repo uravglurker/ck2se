@@ -74,7 +74,10 @@ constexpr std::uint64_t kIdSystemSettings = 202274ull;  // system settings point
 // FOCUS_LOST, so the byte stays set and the camera reads the global cursor
 // while the game is unfocused.
 constexpr std::uint64_t kIdCameraUpdate = 11749ull;       // map camera update + edge pan
+constexpr std::uint64_t kIdMouseGetter = 23031ull;        // hardware mouse position getter
 constexpr std::uint64_t kIdWindowActiveFlag = 202271ull;  // window_active_flag byte
+constexpr std::size_t kCameraGraphics = 0x00;             // camera owns its Graphics*
+constexpr std::size_t kCameraEdgeBounds = 0xac4;          // 4 int32: left, top, right, bottom
 
 constexpr std::size_t kSystemSettingsGraphicsSettings = 0x10;
 constexpr std::size_t kSettingsWidth = 0x48;
@@ -370,11 +373,16 @@ FrameReadyFn g_frameOriginal = nullptr;
 GfxSpriteDrawFn g_gfxSpriteDrawOriginal = nullptr;
 SpriteDrawFn g_spriteDrawOriginal = nullptr;
 
+using MouseGetterFn = int* (*)(int*);
 ck2se::HookHandle g_cameraHook{};
 CameraUpdateFn g_cameraOriginal = nullptr;
+ck2se::HookHandle g_mouseGetterHook{};
+MouseGetterFn g_mouseGetterOriginal = nullptr;
 std::uintptr_t g_windowActiveFlag = 0;
 bool g_edgePanFocusArmed = false;
+bool g_edgePanPointerArmed = false;
 bool g_loggedEdgePanFault = false;
+bool g_resizableWindowArmed = false;
 
 enginefixes::ResizeCoordinator g_resizeCoordinator;
 std::string g_appliedMonitor;
@@ -4365,6 +4373,7 @@ void ResetWindowState() {
     g_frameOriginal = nullptr;
     g_gfxSpriteDrawOriginal = nullptr;
     g_spriteDrawOriginal = nullptr;
+    g_resizableWindowArmed = false;
     g_resizeCoordinator.Reset();
     g_appliedMonitor.clear();
     g_inResize = false;
@@ -4653,6 +4662,7 @@ void InstallResizableWindow(const Ck2seTrampolineInterface* trampoline,
     enginefixes::Log(kLogLevel_Info, "hooked: sprite draw (id %llu) at %p, trampoline %p",
                      static_cast<unsigned long long>(kIdSpriteDraw), g_spriteDrawHook.target,
                      g_spriteDrawHook.trampoline);
+    g_resizableWindowArmed = true;
     if (windowRebuild) InstallMenuPromoSuppression(trampoline);
     const char* rebuildState =
         !g_windowRebuild ? "off" : (g_rebuildIdsResolved ? "on" : "unavailable");
@@ -4708,13 +4718,84 @@ bool GameWindowFocused() {
         ForegroundProcessId(), static_cast<std::uint32_t>(GetCurrentProcessId()));
 }
 
+// The engine snapshots the camera's edge-pan rect once at view construction
+// (FUN_140620170 from Graphics+0x1d8/+0x1dc). Re-sync it from the live render
+// size before each camera update so resizes, UI rebuilds and new views all use
+// the current bounds. Every failure leaves the engine fields untouched.
+bool SyncCameraEdgeBounds(void* camera) {
+    if (camera == nullptr) return false;
+    const auto* cameraBytes = static_cast<const unsigned char*>(camera);
+    if (!IsMemoryAccessible(cameraBytes, kCameraGraphics + sizeof(void*), false)) return false;
+    void* graphics = nullptr;
+    __try {
+        graphics = *reinterpret_cast<void* const*>(cameraBytes + kCameraGraphics);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+    if (graphics == nullptr) return false;
+    const auto* graphicsBytes = static_cast<const unsigned char*>(graphics);
+    if (!IsMemoryAccessible(graphicsBytes + kGraphicsRenderWidth, 8, false)) return false;
+    int width = 0;
+    int height = 0;
+    __try {
+        width = *reinterpret_cast<const int*>(graphicsBytes + kGraphicsRenderWidth);
+        height = *reinterpret_cast<const int*>(graphicsBytes + kGraphicsRenderHeight);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+    enginefixes::EdgeBounds bounds;
+    if (!enginefixes::ComputeEdgeBounds(width, height, &bounds)) return false;
+    auto* boundsBytes = const_cast<unsigned char*>(cameraBytes) + kCameraEdgeBounds;
+    if (!IsMemoryAccessible(boundsBytes, sizeof(bounds), true)) return false;
+    bool written = false;
+    __try {
+        std::memcpy(boundsBytes, &bounds, sizeof(bounds));
+        written = true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        written = false;
+    }
+    return written;
+}
+
+// The engine's windowed mouse getter subtracts GetWindowRect(GetActiveWindow)
+// with hard-coded decoration offsets; a maximized window's rect starts off
+// screen, so the left screen edge never reaches the camera's left threshold.
+// Map the hardware cursor through ScreenToClient on the game window while the
+// engine's active-window cursor branch applies, falling back to the original
+// getter on any failure. The synthetic CK2KEYBIND pointer hook sits upstream
+// and bypasses this detour, so injected client coordinates stay untouched.
+int* MouseGetterDetour(int* out) {
+    const MouseGetterFn original = g_mouseGetterOriginal;
+    if (out == nullptr) return original != nullptr ? original(out) : out;
+    if (original == nullptr) return out;
+    if (!g_edgePanPointerArmed) return original(out);
+    unsigned char activeFlag = 0;
+    if (!ReadWindowActiveFlag(&activeFlag) || activeFlag == 0) return original(out);
+    HWND hwnd = g_gameHwnd != nullptr ? g_gameHwnd : GetActiveWindow();
+    if (hwnd == nullptr) return original(out);
+    POINT cursor{};
+    if (!GetCursorPos(&cursor)) return original(out);
+    const bool mapped = ScreenToClient(hwnd, &cursor) != FALSE;
+    if (!enginefixes::ShouldUseClientPointer(true, true, true, mapped)) return original(out);
+    if (!IsMemoryAccessible(out, 2 * sizeof(int), true)) return original(out);
+    __try {
+        out[0] = cursor.x;
+        out[1] = cursor.y;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return original(out);
+    }
+    return out;
+}
+
 // The camera update reads the hardware cursor when window_active_flag is set.
 // While the game is unfocused the flag is cleared only for the duration of the
 // engine call and restored afterwards, so the engine's own edge-pan branch and
-// mouse source stay exactly vanilla when focused.
+// mouse source stay exactly vanilla when focused. The edge bounds sync runs
+// on every camera update, focused or not.
 void CameraUpdateDetour(void* camera, void* keyboard, void* mouse, void* events, float delta) {
     const CameraUpdateFn original = g_cameraOriginal;
     if (original == nullptr) return;
+    SyncCameraEdgeBounds(camera);
     if (!g_edgePanFocusArmed) {
         original(camera, keyboard, mouse, events, delta);
         return;
@@ -4746,28 +4827,32 @@ void CameraUpdateDetour(void* camera, void* keyboard, void* mouse, void* events,
 void ResetEdgePanState() {
     g_cameraHook = ck2se::HookHandle{};
     g_cameraOriginal = nullptr;
+    g_mouseGetterHook = ck2se::HookHandle{};
+    g_mouseGetterOriginal = nullptr;
     g_windowActiveFlag = 0;
     g_edgePanFocusArmed = false;
+    g_edgePanPointerArmed = false;
     g_loggedEdgePanFault = false;
 }
 
-void InstallEdgePanFocusGate(const Ck2seTrampolineInterface* trampoline,
-                             const Ck2seAddressLibraryInterface* addressLibrary) {
+void InstallEdgePanSupport(const Ck2seTrampolineInterface* trampoline,
+                           const Ck2seAddressLibraryInterface* addressLibrary,
+                           bool edgePanFocus, bool windowResizeActive) {
     ResetEdgePanState();
     const PluginHandle handle = g_handle.load(std::memory_order_relaxed);
     g_windowActiveFlag = addressLibrary->LookupByID(kIdWindowActiveFlag);
     if (g_windowActiveFlag == 0) {
         enginefixes::Log(kLogLevel_Error,
                          "edge_pan: CK2AL data id %llu (window_active_flag) is missing - "
-                         "edge-pan focus gate stays inert",
+                         "edge-pan support stays inert",
                          static_cast<unsigned long long>(kIdWindowActiveFlag));
         return;
     }
     if (!trampoline->InstallByID(handle, kIdCameraUpdate,
                                  reinterpret_cast<void*>(&CameraUpdateDetour), &g_cameraHook)) {
         enginefixes::Log(kLogLevel_Error,
-                         "edge_pan: camera update hook (id %llu) was refused - edge-pan focus "
-                         "gate stays inert",
+                         "edge_pan: camera update hook (id %llu) was refused - edge-pan support "
+                         "stays inert",
                          static_cast<unsigned long long>(kIdCameraUpdate));
         ResetEdgePanState();
         return;
@@ -4777,18 +4862,52 @@ void InstallEdgePanFocusGate(const Ck2seTrampolineInterface* trampoline,
         if (trampoline->Uninstall != nullptr) trampoline->Uninstall(handle, &g_cameraHook);
         enginefixes::Log(kLogLevel_Error,
                          "edge_pan: camera update hook (id %llu) has no trampoline - edge-pan "
-                         "focus gate stays inert",
+                         "support stays inert",
                          static_cast<unsigned long long>(kIdCameraUpdate));
         ResetEdgePanState();
         return;
     }
-    g_edgePanFocusArmed = true;
+    g_edgePanFocusArmed = edgePanFocus;
     enginefixes::Log(kLogLevel_Info, "hooked: camera update (id %llu) at %p, trampoline %p",
                      static_cast<unsigned long long>(kIdCameraUpdate), g_cameraHook.target,
                      g_cameraHook.trampoline);
-    enginefixes::Log(kLogLevel_Info,
-                     "edge_pan: armed - cursor edge pan is gated while the game window is not "
-                     "the foreground window");
+    if (windowResizeActive) {
+        if (!trampoline->InstallByID(handle, kIdMouseGetter,
+                                     reinterpret_cast<void*>(&MouseGetterDetour),
+                                     &g_mouseGetterHook)) {
+            enginefixes::Log(kLogLevel_Warn,
+                             "edge_pan: mouse getter hook (id %llu) was refused - pointer mapping "
+                             "stays vanilla",
+                             static_cast<unsigned long long>(kIdMouseGetter));
+        } else {
+            g_mouseGetterOriginal = ck2se::hook_original<MouseGetterFn>(g_mouseGetterHook);
+            if (g_mouseGetterOriginal == nullptr) {
+                if (trampoline->Uninstall != nullptr) {
+                    trampoline->Uninstall(handle, &g_mouseGetterHook);
+                }
+                g_mouseGetterHook = ck2se::HookHandle{};
+                enginefixes::Log(kLogLevel_Warn,
+                                 "edge_pan: mouse getter hook (id %llu) has no trampoline - "
+                                 "pointer mapping stays vanilla",
+                                 static_cast<unsigned long long>(kIdMouseGetter));
+            } else {
+                g_edgePanPointerArmed = true;
+                enginefixes::Log(kLogLevel_Info,
+                                 "hooked: mouse getter (id %llu) at %p, trampoline %p",
+                                 static_cast<unsigned long long>(kIdMouseGetter),
+                                 g_mouseGetterHook.target, g_mouseGetterHook.trampoline);
+            }
+        }
+    }
+    if (g_edgePanFocusArmed) {
+        enginefixes::Log(kLogLevel_Info,
+                         "edge_pan: armed - cursor edge pan is gated while the game window is "
+                         "not the foreground window");
+    } else {
+        enginefixes::Log(kLogLevel_Info,
+                         "edge_pan: edge_pan_focus is off - focus gating disabled; edge-pan "
+                         "bounds and pointer mapping stay active with resizable_window");
+    }
 }
 
 Ck2sePluginVersionData BuildVersionData() {
@@ -4922,8 +5041,10 @@ CK2SE_PLUGIN_EXPORT bool Ck2sePlugin_Load(const Ck2seInterface* ck2se) {
             enginefixes::Log(kLogLevel_Info,
                              "window: resizable_window is off - no resize hooks installed");
         }
-        if (config.edgePanFocus) {
-            InstallEdgePanFocusGate(trampoline, addressLibrary);
+        const bool windowResizeActive = config.resizableWindow && g_resizableWindowArmed;
+        if (windowResizeActive || config.edgePanFocus) {
+            InstallEdgePanSupport(trampoline, addressLibrary, config.edgePanFocus,
+                                  windowResizeActive);
         } else {
             ResetEdgePanState();
             enginefixes::Log(kLogLevel_Info,

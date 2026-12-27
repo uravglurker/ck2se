@@ -169,6 +169,7 @@ constexpr std::uint64_t kIdGraphicsCtor = 22291ull;
 constexpr std::uint64_t kIdSdlWindow = 202273ull;
 constexpr std::uint64_t kIdSystemSettings = 202274ull;
 constexpr std::uint64_t kIdCameraUpdate = 11749ull;
+constexpr std::uint64_t kIdMouseGetter = 23031ull;
 constexpr std::uint64_t kIdWindowActiveFlag = 202271ull;
 constexpr std::uint64_t kIdResetEngineId = 25029ull;
 constexpr std::uint64_t kIdFrontendBuild = 13092ull;
@@ -262,6 +263,21 @@ void FakeCameraUpdateTrampoline(void* camera, void* keyboard, void* mouse, void*
     g_cameraTrampolineDelta = delta;
     g_cameraTrampolineFlag =
         g_cameraFlagAddress != nullptr ? *g_cameraFlagAddress : 0xFF;
+}
+
+void* g_capturedMouseGetterDetour = nullptr;
+int g_mouseGetterTrampolineCalls = 0;
+int g_mouseGetterTrampolineX = 0;
+int g_mouseGetterTrampolineY = 0;
+int* FakeMouseGetterTrampoline(int* out) {
+    ++g_mouseGetterTrampolineCalls;
+    if (out != nullptr) {
+        out[0] = 77;
+        out[1] = 88;
+        g_mouseGetterTrampolineX = out[0];
+        g_mouseGetterTrampolineY = out[1];
+    }
+    return out;
 }
 
 void FakeGraphicsOp(void*) {}
@@ -415,6 +431,10 @@ void ResetFeatureFakes() {
     g_cameraTrampolineFlag = 0xFF;
     g_cameraFlagAddress = &g_fakeActiveFlagStorage[0];
     std::memset(g_fakeActiveFlagStorage, 0, sizeof(g_fakeActiveFlagStorage));
+    g_capturedMouseGetterDetour = nullptr;
+    g_mouseGetterTrampolineCalls = 0;
+    g_mouseGetterTrampolineX = 0;
+    g_mouseGetterTrampolineY = 0;
     g_teardownCalls = 0;
     g_buildCalls = 0;
     g_tooltipFreeCalls = 0;
@@ -471,15 +491,18 @@ bool FakeInstallById(PluginHandle, std::uint64_t id, void* detour, ck2se::HookHa
                                      : (id == kIdCameraUpdate
                                             ? reinterpret_cast<void*>(
                                                   &FakeCameraUpdateTrampoline)
-                                            : (id == kIdStoreWindowOpener
+                                            : (id == kIdMouseGetter
                                                    ? reinterpret_cast<void*>(
-                                                         &FakeStoreOpenTrampoline)
-                                                   : (id == kIdExtendBrowserWindow
+                                                         &FakeMouseGetterTrampoline)
+                                                   : (id == kIdStoreWindowOpener
                                                           ? reinterpret_cast<void*>(
-                                                                &FakeExtendBrowserTrampoline)
-                                                          : reinterpret_cast<void*>(
-                                                                static_cast<std::uintptr_t>(
-                                                                    0x20000ull + id))))))));
+                                                                &FakeStoreOpenTrampoline)
+                                                          : (id == kIdExtendBrowserWindow
+                                                                 ? reinterpret_cast<void*>(
+                                                                       &FakeExtendBrowserTrampoline)
+                                                                 : reinterpret_cast<void*>(
+                                                                       static_cast<std::uintptr_t>(
+                                                                           0x20000ull + id)))))))));
         out->id = id;
         out->token = ++g_hookToken;
         out->reserved = 0;
@@ -488,6 +511,7 @@ bool FakeInstallById(PluginHandle, std::uint64_t id, void* detour, ck2se::HookHa
     if (id == kIdFrameReady) g_capturedFrameDetour = detour;
     if (id == kIdEventPump) g_capturedPumpDetour = detour;
     if (id == kIdCameraUpdate) g_capturedCameraDetour = detour;
+    if (id == kIdMouseGetter) g_capturedMouseGetterDetour = detour;
     if (id == kIdStoreWindowOpener) g_capturedStoreOpenDetour = detour;
     if (id == kIdExtendBrowserWindow) g_capturedExtendBrowserDetour = detour;
     return true;
@@ -1801,22 +1825,27 @@ int main(int argc, char** argv) {
         Ck2seInterface apiIn = MakeInterface();
         const bool loadedOk = load(&apiIn);
         Check(loadedOk, "Load succeeds with Logging, Trampoline v2 and AddressLibrary");
-        Check(g_installByIdCalls == 6 &&
-                  g_installedIds.size() == 6 && g_installedIds[0] == kIdEventPump &&
+        Check(g_installByIdCalls == 8 &&
+                  g_installedIds.size() == 8 && g_installedIds[0] == kIdEventPump &&
                   g_installedIds[1] == kIdFrameReady &&
                   g_installedIds[2] == kIdGfxSpriteDraw &&
                   g_installedIds[3] == kIdSpriteDraw &&
                   g_installedIds[4] == kIdStoreWindowOpener &&
-                  g_installedIds[5] == kIdExtendBrowserWindow,
-              "resizable_window=on installs the pump, frame-ready and two sprite draw hooks "
-              "plus the promo browser suppression hooks by CK2AL id");
+                  g_installedIds[5] == kIdExtendBrowserWindow &&
+                  g_installedIds[6] == kIdCameraUpdate &&
+                  g_installedIds[7] == kIdMouseGetter,
+              "resizable_window=on installs the pump, frame-ready and two sprite draw hooks, "
+              "the promo browser suppression hooks and the edge-pan bounds/pointer hooks by "
+              "CK2AL id");
         Check(g_installByAddressCalls == 0, "the resize feature installs no by-address hooks");
         const int expectedLookups =
-            1 + kResizeEngineIdCount + kRebuildIdCount + kIdlerIdCount;
+            2 + kResizeEngineIdCount + kRebuildIdCount + kIdlerIdCount;
         Check(g_lookupByIdCalls == expectedLookups &&
                   g_lookupIds.size() == static_cast<std::size_t>(expectedLookups) &&
-                  g_lookupIds[0] == kIdSdlWindow,
-              "resizable_window=on resolves the sdl_window data id, reset helper and rebuild ids");
+                  g_lookupIds[0] == kIdSdlWindow &&
+                  g_lookupIds.back() == kIdWindowActiveFlag,
+              "resizable_window=on resolves the sdl_window and window_active_flag data ids, "
+              "reset helpers and rebuild ids");
         bool allEngineIds = true;
         for (int i = 0; i < kResizeEngineIdCount; ++i) {
             bool found = false;
@@ -1842,10 +1871,15 @@ int main(int argc, char** argv) {
                   HasLog("window_rebuild=on") && HasLog("edge_pan_focus=off") &&
                   !HasLog("window_mouse_remap") && HasLog("dpi_scale_percent=100"),
               "Load logs each feature's effective state without the removed mouse knob");
-        Check(HasLog("edge_pan: edge_pan_focus is off - no edge-pan hook installed") &&
-                  !HasLog("hooked: camera update") && !HasLog("edge_pan: armed") &&
-                  g_capturedCameraDetour == nullptr,
-              "edge_pan_focus=off installs no camera hook and logs that it is off");
+        Check(HasLog("edge_pan: edge_pan_focus is off - focus gating disabled; edge-pan "
+                     "bounds and pointer mapping stay active with resizable_window") &&
+                  HasLog("hooked: camera update (id 11749)") &&
+                  HasLog("hooked: mouse getter (id 23031)") &&
+                  !HasLog("edge_pan: armed") && g_capturedCameraDetour != nullptr &&
+                  g_capturedMouseGetterDetour != nullptr &&
+                  !HasLog("edge_pan: edge_pan_focus is off - no edge-pan hook installed"),
+              "edge_pan_focus=off with resizable_window keeps bounds and pointer hooks "
+              "without focus gating");
         Check(HasLog("hooked: event pump") && HasLog("hooked: frame ready") &&
                   HasLog("window: armed") && HasLog("frontend rebuild on"),
               "Load logs both hooks and the armed line for the resizable window");
@@ -1880,11 +1914,13 @@ int main(int argc, char** argv) {
         ClearLogs();
         Ck2seInterface apiIn = MakeInterface();
         Check(load(&apiIn), "Load succeeds with the removed window_mouse_remap key present");
-        Check(g_installByIdCalls == 6 && g_installedIds.size() == 6 &&
+        Check(g_installByIdCalls == 8 && g_installedIds.size() == 8 &&
                   g_installedIds[0] == kIdEventPump && g_installedIds[1] == kIdFrameReady &&
                   g_installedIds[3] == kIdSpriteDraw &&
                   g_installedIds[4] == kIdStoreWindowOpener &&
-                  g_installedIds[5] == kIdExtendBrowserWindow,
+                  g_installedIds[5] == kIdExtendBrowserWindow &&
+                  g_installedIds[6] == kIdCameraUpdate &&
+                  g_installedIds[7] == kIdMouseGetter,
               "the removed window_mouse_remap key does not change the installed hooks");
         Check(HasLog("hooked: event pump") && HasLog("hooked: frame ready") &&
                   !HasLog("window_mouse_remap") && HasLog("window: armed"),
@@ -1916,13 +1952,17 @@ int main(int argc, char** argv) {
         ClearLogs();
         Ck2seInterface apiIn = MakeInterface();
         Check(load(&apiIn), "Load succeeds with window_rebuild=false");
-        Check(g_installByIdCalls == 4 && g_installedIds.size() == 4 &&
+        Check(g_installByIdCalls == 6 && g_installedIds.size() == 6 &&
                   g_installedIds[0] == kIdEventPump && g_installedIds[1] == kIdFrameReady &&
-                  g_installedIds[2] == kIdGfxSpriteDraw && g_installedIds[3] == kIdSpriteDraw,
-              "window_rebuild=false still installs the four resize hooks");
-        Check(g_lookupByIdCalls == 1 + kResizeEngineIdCount &&
-                  g_lookupIds.back() == 7558ull,
-              "window_rebuild=false skips the frontend rebuild id lookups");
+                  g_installedIds[2] == kIdGfxSpriteDraw && g_installedIds[3] == kIdSpriteDraw &&
+                  g_installedIds[4] == kIdCameraUpdate &&
+                  g_installedIds[5] == kIdMouseGetter,
+              "window_rebuild=false still installs the four resize hooks plus the edge-pan "
+              "bounds and pointer hooks");
+        Check(g_lookupByIdCalls == 2 + kResizeEngineIdCount &&
+                  g_lookupIds.back() == kIdWindowActiveFlag,
+              "window_rebuild=false skips the frontend rebuild id lookups and resolves the "
+              "edge-pan flag after the resize ids");
         Check(g_capturedStoreOpenDetour == nullptr &&
                   g_capturedExtendBrowserDetour == nullptr &&
                   !HasLog("suppression armed") && !HasLog("hooked: store window opener"),
@@ -1943,9 +1983,11 @@ int main(int argc, char** argv) {
         ClearLogs();
         Ck2seInterface apiIn = MakeInterface();
         Check(load(&apiIn), "Load still succeeds when a frontend rebuild id is missing");
-        Check(g_installByIdCalls == 6 && g_installedIds.size() == 6 &&
+        Check(g_installByIdCalls == 8 && g_installedIds.size() == 8 &&
                   g_installedIds[4] == kIdStoreWindowOpener &&
-                  g_installedIds[5] == kIdExtendBrowserWindow,
+                  g_installedIds[5] == kIdExtendBrowserWindow &&
+                  g_installedIds[6] == kIdCameraUpdate &&
+                  g_installedIds[7] == kIdMouseGetter,
               "a missing frontend rebuild id leaves the resize hooks installed");
         Check(CountLevelLogs(kLogLevel_Error) == 1 && HasLog("frontend_teardown") &&
                   HasLog("ui rebuild disabled"),
@@ -2396,12 +2438,14 @@ int main(int argc, char** argv) {
         ClearLogs();
         Ck2seInterface apiIn = MakeInterface();
         Check(load(&apiIn), "Load still succeeds when the Graphics constructor hook is refused");
-        Check(g_installByIdCalls == 7 && g_installedIds.size() == 7 &&
+        Check(g_installByIdCalls == 9 && g_installedIds.size() == 9 &&
                   g_installedIds[0] == kIdGraphicsCtor && g_installedIds[1] == kIdEventPump &&
                   g_installedIds[2] == kIdFrameReady && g_installedIds[3] == kIdGfxSpriteDraw &&
                   g_installedIds[4] == kIdSpriteDraw &&
                   g_installedIds[5] == kIdStoreWindowOpener &&
-                  g_installedIds[6] == kIdExtendBrowserWindow && g_uninstallCalls == 0,
+                  g_installedIds[6] == kIdExtendBrowserWindow &&
+                  g_installedIds[7] == kIdCameraUpdate &&
+                  g_installedIds[8] == kIdMouseGetter && g_uninstallCalls == 0,
               "a refused Graphics constructor hook leaves the resizable window hooks installed");
         Check(CountLevelLogs(kLogLevel_Error) == 1 && HasLog("graphics constructor") &&
                   HasLog("refused") && HasLog("inert"),
@@ -2517,13 +2561,14 @@ int main(int argc, char** argv) {
                   HasLog("edge_pan: armed") && HasLog("refresh: armed") &&
                   CountLevelLogs(kLogLevel_Warn) == 0 && CountLevelLogs(kLogLevel_Error) == 0,
               "a missing config uses defaults silently");
-        Check(g_installByIdCalls == 8 && g_installedIds.size() == 8 &&
+        Check(g_installByIdCalls == 9 && g_installedIds.size() == 9 &&
                   g_installedIds[0] == kIdGraphicsCtor && g_installedIds[1] == kIdEventPump &&
                   g_installedIds[2] == kIdFrameReady && g_installedIds[3] == kIdGfxSpriteDraw &&
                   g_installedIds[4] == kIdSpriteDraw &&
                   g_installedIds[5] == kIdStoreWindowOpener &&
                   g_installedIds[6] == kIdExtendBrowserWindow &&
                   g_installedIds[7] == kIdCameraUpdate &&
+                  g_installedIds[8] == kIdMouseGetter &&
                   g_lookupByIdCalls == 4 + kResizeEngineIdCount + kRebuildIdCount +
                                              kIdlerIdCount,
               "the default config enables the high-DPI, resizable window, promo suppression "
@@ -2544,7 +2589,8 @@ int main(int argc, char** argv) {
         Check(HasLog("high_dpi=on") && HasLog("resizable_window=on") &&
                   HasLog("window_rebuild=on") && HasLog("edge_pan_focus=on") &&
                   !HasLog("window_mouse_remap") && HasLog("hooked: camera update") &&
-                  HasLog("edge_pan: armed") && g_installByIdCalls == 8,
+                  HasLog("hooked: mouse getter") && HasLog("edge_pan: armed") &&
+                  g_installByIdCalls == 9,
               "a malformed config falls back to all defaults");
         Check(g_lastLog == "load: enginefixes ready",
               "the readiness line is last after a malformed config");
@@ -2717,6 +2763,126 @@ int main(int argc, char** argv) {
               "a camera update hook without a trampoline logs one refusal line");
         Check(g_lastLog == "load: enginefixes ready",
               "the readiness line is last after a camera hook without a trampoline");
+    }
+
+    {
+        WriteFileText(activeConfig,
+                      "{\"version\": 1, \"high_dpi\": false, \"resizable_window\": true, "
+                      "\"window_rebuild\": false, \"edge_pan_focus\": false}\n");
+        ResetFeatureFakes();
+        ClearLogs();
+        Ck2seInterface apiIn = MakeInterface();
+        Check(load(&apiIn), "edge bounds: Load succeeds with resizable_window=true and "
+                            "edge_pan_focus=false");
+        Check(g_capturedCameraDetour != nullptr && g_capturedMouseGetterDetour != nullptr,
+              "edge bounds: the camera update and mouse getter detours are captured");
+        if (g_capturedCameraDetour != nullptr && g_capturedMouseGetterDetour != nullptr) {
+            using CameraDetourFn = void (*)(void*, void*, void*, void*, float);
+            using MouseGetterDetourFn = int* (*)(int*);
+            const auto cameraDetour =
+                reinterpret_cast<CameraDetourFn>(g_capturedCameraDetour);
+            const auto mouseDetour =
+                reinterpret_cast<MouseGetterDetourFn>(g_capturedMouseGetterDetour);
+
+            alignas(8) unsigned char graphics[0x200] = {};
+            alignas(8) unsigned char camera[0xad8] = {};
+            PutPtr(camera, 0x00, graphics);
+            PutInt(camera, 0xac4, 0);
+            PutInt(camera, 0xac8, 0);
+            PutInt(camera, 0xacc, 1024);
+            PutInt(camera, 0xad0, 768);
+            PutInt(graphics, 0x1d8, 3840);
+            PutInt(graphics, 0x1dc, 2051);
+            g_cameraTrampolineCalls = 0;
+            cameraDetour(camera, nullptr, nullptr, nullptr, 0.5f);
+            Check(g_cameraTrampolineCalls == 1 && GetInt(camera, 0xac4) == 0 &&
+                      GetInt(camera, 0xac8) == 0 && GetInt(camera, 0xacc) == 3840 &&
+                      GetInt(camera, 0xad0) == 2051,
+                  "edge bounds: the camera update syncs left/top/right/bottom from the render "
+                  "size");
+            PutInt(graphics, 0x1d8, 2560);
+            PutInt(graphics, 0x1dc, 1440);
+            cameraDetour(camera, nullptr, nullptr, nullptr, 0.5f);
+            Check(GetInt(camera, 0xacc) == 2560 && GetInt(camera, 0xad0) == 1440,
+                  "edge bounds: a later resize syncs the camera on the next update");
+            PutInt(graphics, 0x1d8, 0);
+            cameraDetour(camera, nullptr, nullptr, nullptr, 0.5f);
+            Check(GetInt(camera, 0xacc) == 2560 && GetInt(camera, 0xad0) == 1440,
+                  "edge bounds: an invalid render size leaves the camera bounds untouched");
+            alignas(8) unsigned char noGraphicsCamera[0xad8] = {};
+            PutInt(noGraphicsCamera, 0xacc, 1234);
+            PutInt(noGraphicsCamera, 0xad0, 567);
+            cameraDetour(noGraphicsCamera, nullptr, nullptr, nullptr, 0.5f);
+            Check(GetInt(noGraphicsCamera, 0xacc) == 1234 &&
+                      GetInt(noGraphicsCamera, 0xad0) == 567,
+                  "edge bounds: a camera without a Graphics pointer is left untouched");
+            cameraDetour(nullptr, nullptr, nullptr, nullptr, 0.5f);
+            Check(g_cameraTrampolineCalls == 5,
+                  "edge bounds: the camera update still calls its trampoline on every path");
+
+            int out[2] = {-1, -1};
+            g_fakeActiveFlagStorage[0] = 0;
+            g_mouseGetterTrampolineCalls = 0;
+            int* result = mouseDetour(out);
+            Check(result == out && g_mouseGetterTrampolineCalls == 1 && out[0] == 77 &&
+                      out[1] == 88,
+                  "edge pointer: a clear active flag keeps the original mouse getter");
+            g_fakeActiveFlagStorage[0] = 1;
+            g_mouseGetterTrampolineCalls = 0;
+            out[0] = -1;
+            out[1] = -1;
+            result = mouseDetour(out);
+            if (GetActiveWindow() == nullptr) {
+                Check(result == out && g_mouseGetterTrampolineCalls == 1 && out[0] == 77 &&
+                          out[1] == 88,
+                      "edge pointer: a missing game window falls back to the original getter");
+            }
+            Check(mouseDetour(nullptr) == nullptr,
+                  "edge pointer: a null output pointer is tolerated");
+        }
+    }
+
+    {
+        WriteFileText(activeConfig,
+                      "{\"version\": 1, \"high_dpi\": false, \"resizable_window\": true, "
+                      "\"window_rebuild\": false, \"edge_pan_focus\": false}\n");
+        ResetFeatureFakes();
+        g_refusedInstallId = kIdMouseGetter;
+        ClearLogs();
+        Ck2seInterface apiIn = MakeInterface();
+        Check(load(&apiIn), "edge bounds: Load still succeeds when the mouse getter hook is "
+                            "refused");
+        Check(g_installByIdCalls == 6 && g_installedIds.size() == 6 &&
+                  g_installedIds[4] == kIdCameraUpdate &&
+                  g_installedIds[5] == kIdMouseGetter && g_uninstallCalls == 0 &&
+                  g_capturedCameraDetour != nullptr &&
+                  g_capturedMouseGetterDetour == nullptr,
+              "edge bounds: a refused mouse getter hook keeps the camera update hook");
+        Check(CountLevelLogs(kLogLevel_Warn) == 1 && CountLevelLogs(kLogLevel_Error) == 0 &&
+                  HasLog("mouse getter hook (id 23031) was refused") &&
+                  HasLog("pointer mapping stays vanilla"),
+              "edge bounds: a refused mouse getter hook logs one warning");
+    }
+
+    {
+        WriteFileText(activeConfig,
+                      "{\"version\": 1, \"high_dpi\": false, \"resizable_window\": true, "
+                      "\"window_rebuild\": false, \"edge_pan_focus\": false}\n");
+        ResetFeatureFakes();
+        g_nullTrampolineId = kIdMouseGetter;
+        ClearLogs();
+        Ck2seInterface apiIn = MakeInterface();
+        Check(load(&apiIn), "edge bounds: Load still succeeds when the mouse getter hook has "
+                            "no trampoline");
+        Check(g_installByIdCalls == 6 && g_installedIds.size() == 6 &&
+                  g_installedIds[4] == kIdCameraUpdate &&
+                  g_installedIds[5] == kIdMouseGetter && g_uninstallCalls == 1 &&
+                  HasLog("hooked: camera update (id 11749)"),
+              "edge bounds: a mouse getter hook without a trampoline is uninstalled while the "
+              "camera hook stays");
+        Check(CountLevelLogs(kLogLevel_Warn) == 1 && HasLog("id 23031") &&
+                  HasLog("no trampoline") && HasLog("pointer mapping stays vanilla"),
+              "edge bounds: a mouse getter hook without a trampoline logs one warning");
     }
 
     WriteFileText(activeConfig, "{\"version\": 1, \"high_dpi\": false, \"resizable_window\": true, \"edge_pan_focus\": false}\n");
@@ -3691,8 +3857,10 @@ int main(int argc, char** argv) {
             Ck2seInterface apiIn = MakeInterface();
             Check(load(&apiIn), "promo suppression: Load succeeds when the store opener hook "
                   "is refused");
-            Check(g_installByIdCalls == 5 && g_installedIds.back() == kIdStoreWindowOpener &&
-                      g_uninstallCalls == 0 && g_capturedExtendBrowserDetour == nullptr,
+            Check(g_installByIdCalls == 7 && g_installedIds.size() == 7 &&
+                      g_installedIds[4] == kIdStoreWindowOpener &&
+                      g_installedIds[6] == kIdMouseGetter && g_uninstallCalls == 0 &&
+                      g_capturedExtendBrowserDetour == nullptr,
                   "promo suppression: a refused store opener hook installs no extend hook");
             Check(CountLevelLogs(kLogLevel_Error) == 1 && HasLog("id 22693") &&
                       HasLog("store window opener") && HasLog("was refused") &&
@@ -3711,8 +3879,9 @@ int main(int argc, char** argv) {
             Ck2seInterface apiIn = MakeInterface();
             Check(load(&apiIn), "promo suppression: Load succeeds when the extend handler "
                   "hook is refused");
-            Check(g_installByIdCalls == 6 &&
-                      g_installedIds.back() == kIdExtendBrowserWindow &&
+            Check(g_installByIdCalls == 8 && g_installedIds.size() == 8 &&
+                      g_installedIds[5] == kIdExtendBrowserWindow &&
+                      g_installedIds[7] == kIdMouseGetter &&
                       g_uninstallCalls == 1 && !HasLog("suppression armed"),
                   "promo suppression: a refused extend handler uninstalls the store opener "
                   "hook");
@@ -3730,7 +3899,9 @@ int main(int argc, char** argv) {
             Ck2seInterface apiIn = MakeInterface();
             Check(load(&apiIn), "promo suppression: Load succeeds when the store opener hook "
                   "has no trampoline");
-            Check(g_installByIdCalls == 5 && g_uninstallCalls == 1 &&
+            Check(g_installByIdCalls == 7 && g_installedIds.size() == 7 &&
+                      g_installedIds[4] == kIdStoreWindowOpener &&
+                      g_installedIds[6] == kIdMouseGetter && g_uninstallCalls == 1 &&
                       CountLevelLogs(kLogLevel_Error) == 1 && HasLog("id 22693") &&
                       HasLog("no trampoline") && !HasLog("suppression armed"),
                   "promo suppression: a store opener hook without a trampoline is uninstalled "
@@ -3744,7 +3915,9 @@ int main(int argc, char** argv) {
             Ck2seInterface apiIn = MakeInterface();
             Check(load(&apiIn), "promo suppression: Load succeeds when the extend handler hook "
                   "has no trampoline");
-            Check(g_installByIdCalls == 6 && g_uninstallCalls == 2 &&
+            Check(g_installByIdCalls == 8 && g_installedIds.size() == 8 &&
+                      g_installedIds[5] == kIdExtendBrowserWindow &&
+                      g_installedIds[7] == kIdMouseGetter && g_uninstallCalls == 2 &&
                       CountLevelLogs(kLogLevel_Error) == 1 && HasLog("id 13329") &&
                       HasLog("no trampoline") && !HasLog("suppression armed"),
                   "promo suppression: an extend handler hook without a trampoline uninstalls "

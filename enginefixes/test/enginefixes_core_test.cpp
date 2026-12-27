@@ -1955,6 +1955,30 @@ void TestEdgePanGate() {
     }
 }
 
+void TestEdgePanBounds() {
+    EdgeBounds bounds;
+    Check(ComputeEdgeBounds(3840, 2051, &bounds) && bounds.left == 0 && bounds.top == 0 &&
+              bounds.right == 3840 && bounds.bottom == 2051,
+          "edge pan bounds: render size maps to a 0,0-anchored edge rect");
+    Check(!ComputeEdgeBounds(0, 720, &bounds) && !ComputeEdgeBounds(1024, -1, &bounds),
+          "edge pan bounds: non-positive extents are refused");
+    Check(!ComputeEdgeBounds(enginefixes::kMaxEdgeExtent + 1, 720, &bounds) &&
+              !ComputeEdgeBounds(1024, enginefixes::kMaxEdgeExtent + 1, &bounds),
+          "edge pan bounds: implausibly large extents are refused");
+    Check(!ComputeEdgeBounds(1024, 768, nullptr),
+          "edge pan bounds: a null output is refused");
+    Check(ComputeEdgeBounds(1, 1, &bounds) && bounds.right == 1 && bounds.bottom == 1,
+          "edge pan bounds: a one-pixel extent is accepted");
+    Check(ShouldUseClientPointer(true, true, true, true),
+          "edge pan pointer: an active window with mapped cursor uses client coordinates");
+    Check(!ShouldUseClientPointer(false, true, true, true),
+          "edge pan pointer: a clear active flag keeps the original getter path");
+    Check(!ShouldUseClientPointer(true, false, true, true) &&
+              !ShouldUseClientPointer(true, true, false, true) &&
+              !ShouldUseClientPointer(true, true, true, false),
+          "edge pan pointer: any missing window, cursor or mapping falls back");
+}
+
 int main() {
     SetLogSink(&TestLogSink);
     TestParse();
@@ -1963,6 +1987,7 @@ int main() {
     TestGuiScale();
     TestLauncherScale();
     TestEdgePanGate();
+    TestEdgePanBounds();
     TestDpiAwareness();
     TestDpiVerification();
     TestResizeClamp();

@@ -4,7 +4,7 @@
 beside `CK2NET.dll` and `CK2UI.dll`, resolves its interfaces and reads a per-user
 JSON config. This page documents the high-DPI display mode (automatic UI scale
 and automatic refresh rate), the resizable windowed window feature and the
-edge-pan focus gate.
+edge-pan bounds, pointer mapping and focus gate.
 
 ## Load and interfaces
 
@@ -43,7 +43,7 @@ writes it).
 | `dpi_scale_percent` | integer | `100` | Multiplier in percent on top of the display DPI factor for the automatic UI scale (`25..400`). |
 | `resizable_window` | boolean | `true` | Enable true render resize for the plain windowed window (windowed, not fullscreen or borderless). |
 | `window_rebuild` | boolean | `true` | Rebuild the main-menu frontend and the in-game HUD in place at the new logical size after a committed resize/DPI/monitor change, and suppress the main-menu Steam promo browser (`rtt_view`) so the menu stays static and the rebuild is safe; when off the resize keeps the current UI and the vanilla promo browser stays. |
-| `edge_pan_focus` | boolean | `true` | Only allow map cursor edge pan while the game window is focused (the foreground window belongs to the game process). |
+| `edge_pan_focus` | boolean | `true` | Only allow map cursor edge pan while the game window is focused (the foreground window belongs to the game process). With `resizable_window` on, the camera edge-bounds sync and client-pointer mapping stay active when this is off; only the focus gate is disabled. |
 
 The stretch-mode `window_mouse_remap` key is removed; a file that still has it
 is accepted and the key is ignored like any other unknown key, without a
@@ -832,11 +832,37 @@ the new size, so the picture stays at native pixels.
   renders at the new size but keeps the existing UI (`window: ui rebuild off
   ...`).
 
-## Edge-pan focus gate
+## Edge-pan bounds, pointer mapping and focus gate
 
 CK2 3.3.3's map camera scrolls when the cursor is near the map view's display
-edge. The camera update (CK2AL id 11749) gates that cursor edge pan on the
-engine's `window_active_flag` byte (CK2AL data id 202271), but the SDL event
+edge. The camera update (CK2AL id 11749) compares the pointer against four
+int32 fields at `camera+0xac4..0xad0` (left, top, right, bottom);
+`FUN_140620170` (CK2AL id 11748) fills them once at view construction from
+`Graphics+0x1d8/+0x1dc` (left/top = 0, right/bottom = render W/H) and nothing
+refreshes them after a resize. EngineFixes' camera update detour therefore
+re-syncs the four fields from the camera's own `Graphics*` (`camera+0x0`) on
+every call before the trampoline, so the edge hot zone always follows the
+current render size: after a resize or UI rebuild, on the in-game map and the
+frontend/new-game views, after maximize/restore/monitor moves, and for views
+created after the resize. An invalid render size, a missing `Graphics*` or an
+unreadable camera leaves the engine bounds untouched; all accesses are
+`VirtualQuery`-checked and SEH-guarded.
+
+The engine's mouse getter (CK2AL id 23031) maps `GetCursorPos` through
+`GetWindowRect(GetActiveWindow)` with hard-coded decoration offsets (left
+`+4`, top caption+frame). A maximized window's rect starts off screen (its
+resize border is outside the visible client), so the left screen edge mapped
+to a positive pointer x and never reached the camera's left threshold while
+the other three screen edges did. With an armed `resizable_window` the plugin
+also detours the getter: while the engine's active-window cursor branch
+applies (`window_active_flag` set) it maps the hardware cursor through
+`ScreenToClient` on the game window and returns client pixels; any failure
+(missing/unreadable flag, no game window, cursor or mapping failure) falls back
+to the original getter. The CK2KEYBIND synthetic pointer hook is upstream and
+bypasses this detour, so injected client coordinates are unchanged.
+
+The camera update also gates cursor edge pan on the engine's
+`window_active_flag` byte (CK2AL data id 202271), but the SDL event
 pump sets that byte on SHOWN, MOVED, MAXIMIZED, RESTORED, RESIZED and
 FOCUS_GAINED window events and on mouse button down, and clears it only on
 FOCUS_LOST or MINIMIZED. A game window that starts in the background and
@@ -848,37 +874,50 @@ whenever the desktop cursor sits at a screen edge or corner. Background and
 automated CK2 sessions can show this camera drift; during automated live
 tests keep the cursor away from screen edges, or rely on this gate.
 
-With `edge_pan_focus=true` (default) the plugin detours the camera update
-(CK2AL id 11749). On each call it decides focus from live state rather than
-the event-driven byte: the foreground window belongs to the game process
-(`GetForegroundWindow` plus `GetWindowThreadProcessId` against
-`GetCurrentProcessId`). SDL 2.0.5's `SDL_GetKeyboardFocus` was checked and
-rejected as a signal: in a live background session it reported the game
-window as keyboard focused while another process owned the foreground, the
-same stale event state that leaves `window_active_flag` set. When the game
-is unfocused and `window_active_flag` is set, the detour writes the byte to 0,
-calls the trampoline and restores the saved byte afterwards, so the engine's
-own edge-pan branch is skipped and its mouse getter falls back to the frozen
-SDL mouse state for that call. When the game is focused, or the byte is
-already clear, the trampoline runs untouched and edge pan stays vanilla in
-fullscreen, borderless and windowed modes. Keyboard pan is not gated.
+With `edge_pan_focus=true` (default) the camera detour decides focus on each
+call from live state rather than the event-driven byte: the foreground window
+belongs to the game process (`GetForegroundWindow` plus
+`GetWindowThreadProcessId` against `GetCurrentProcessId`). SDL 2.0.5's
+`SDL_GetKeyboardFocus` was checked and rejected as a signal: in a live
+background session it reported the game window as keyboard focused while
+another process owned the foreground, the same stale event state that leaves
+`window_active_flag` set. When the game is unfocused and `window_active_flag`
+is set, the detour writes the byte to 0, calls the trampoline and restores the
+saved byte afterwards, so the engine's own edge-pan branch is skipped and its
+mouse getter falls back to the frozen SDL mouse state for that call. When the
+game is focused, or the byte is already clear, the trampoline runs untouched
+and edge pan stays vanilla in fullscreen, borderless and windowed modes.
+Keyboard pan is not gated. The focus gate runs on the camera update detour
+regardless of whether the viewer is the in-game map or a menu view.
 
 - **Logging and refusals.** A successful install logs `hooked: camera update
-  (id 11749) at <target>, trampoline <trampoline>` and `edge_pan: armed -
-  cursor edge pan is gated while the game window is not the foreground
-  window`. `edge_pan_focus=false` logs `edge_pan: edge_pan_focus is off - no
-  edge-pan hook installed` and installs nothing. A missing CK2AL data id 202271
-  logs `edge_pan: CK2AL data id 202271 (window_active_flag) is missing -
-  edge-pan focus gate stays inert`; a refused hook or missing trampoline logs
-  `edge_pan: camera update hook (id 11749) was refused - edge-pan focus gate
-  stays inert` or `... has no trampoline - edge-pan focus gate stays inert`.
-  `Load` still succeeds. If the flag byte is unreadable or not writable at run
-  time the gate is skipped for that call and one warning `edge_pan:
-  window_active_flag is unreadable - skipping the focus gate` (or `is not
-  writable`) is logged.
-- **Limits.** Only the cursor edge pan is gated; with `edge_pan_focus=false`
-  the engine behavior is vanilla. The engine's `window_active_flag` is restored
-  after every gated call, so other readers see the unmodified byte.
+  (id 11749) at <target>, trampoline <trampoline>`, and with an armed
+  resizable window `hooked: mouse getter (id 23031) at <target>, trampoline
+  <trampoline>`. With `edge_pan_focus=true` it logs `edge_pan: armed - cursor
+  edge pan is gated while the game window is not the foreground window`; with
+  `edge_pan_focus=false` and an armed resizable window it logs `edge_pan:
+  edge_pan_focus is off - focus gating disabled; edge-pan bounds and pointer
+  mapping stay active with resizable_window`. Only when `edge_pan_focus` is
+  off and no resizable window is armed does it log `edge_pan: edge_pan_focus
+  is off - no edge-pan hook installed` and install nothing. A missing CK2AL
+  data id 202271 logs `edge_pan: CK2AL data id 202271 (window_active_flag) is
+  missing - edge-pan support stays inert`; a refused camera hook or missing
+  trampoline logs `edge_pan: camera update hook (id 11749) was refused -
+  edge-pan support stays inert` or `... has no trampoline - edge-pan support
+  stays inert`. A refused mouse getter hook or missing trampoline logs one
+  warning (`... mouse getter hook (id 23031) was refused - pointer mapping
+  stays vanilla` / `... has no trampoline - pointer mapping stays vanilla`)
+  and keeps the camera bounds hook installed. `Load` still succeeds. If the
+  flag byte is unreadable or not writable at run time the focus gate is
+  skipped for that call and one warning `edge_pan: window_active_flag is
+  unreadable - skipping the focus gate` (or `is not writable`) is logged.
+- **Limits.** The focus gate covers only cursor edge pan; with
+  `edge_pan_focus=false` the engine focus behavior is vanilla while the bounds
+  and client-pointer mapping hooks stay active with `resizable_window`. The
+  engine's `window_active_flag` is restored after every gated call, so other
+  readers see the unmodified byte. The mouse getter override maps the hardware
+  cursor only; synthetic CK2KEYBIND input and the unfocused SDL mouse path are
+  unchanged.
 
 ## Build and test
 
@@ -909,7 +948,8 @@ matcher (`rtt_view` exact 8-byte match), the bitmap-font layout cache helpers
 (logical size packing and the pinned node/object vtable checks), the
 windowElement/window-definition vtable matchers, the dying-flag threshold and
 the menu_settings controller-entry adjustment, the edge-pan focus gate and
-foreground-process predicates, DPI scale math (including DPI-change recompute
+foreground-process predicates, the camera edge bounds rect and client-pointer
+mapping decision, DPI scale math (including DPI-change recompute
 and the logical floor), launcher scale and work-area fit math, awareness
 fallback policy, verified-awareness outcome classification, compat-layer
 flag/path matching and the awareness log lines,
@@ -933,7 +973,10 @@ suppression hooks and their refusals (the rtt_view definition refused without
 the trampoline, other windows forwarded, the extend handler skipped while
 rtt_view is null and forwarded when present), the edge-pan gate
 install/off/refusal/fallback paths and its detour clearing/restoring the
-engine flag between focused and unfocused states, a fake
+engine flag between focused and unfocused states, the camera detour syncing
+the edge bounds from the live render size and leaving invalid cameras
+untouched, the mouse getter detour fallbacks and its refusal/no-trampoline
+paths, a fake
 SDL2/Graphics/device harness for frontend rebuild success (including the
 store definition-map refresh of fullscreen definitions outside the old window
 tree), vtable, precondition and unreadable-definition-map refusal, deferral,
