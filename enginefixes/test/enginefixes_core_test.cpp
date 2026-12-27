@@ -130,6 +130,16 @@ void TestParse() {
     }
     {
         ClearLogs();
+        // Main-menu promo window name matcher: exact 8-byte rtt_view only.
+        Check(enginefixes::IsPromoWindowName("rtt_view", 8),
+              "promo name: rtt_view of length 8 matches");
+        Check(!enginefixes::IsPromoWindowName("rtt_view", 7) &&
+                  !enginefixes::IsPromoWindowName("rtt_view2", 9) &&
+                  !enginefixes::IsPromoWindowName("mainmenu", 8) &&
+                  !enginefixes::IsPromoWindowName("RTT_VIEW", 8) &&
+                  !enginefixes::IsPromoWindowName(nullptr, 8),
+              "promo name: other names, lengths, case, null and other windows do not match");
+
         const Config config = ParseConfigText("{\"window_mouse_remap\":false}", true, false);
         Check(config.highDpi && config.resizableWindow && g_logs.empty(),
               "parse: the removed window_mouse_remap key is ignored without a warning");

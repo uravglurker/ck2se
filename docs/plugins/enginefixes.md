@@ -39,7 +39,7 @@ writes it).
 | `high_dpi` | boolean | `true` | Enable the high-DPI display mode (process DPI awareness and automatic UI scale). |
 | `dpi_scale_percent` | integer | `100` | Multiplier in percent on top of the display DPI factor for the automatic UI scale (`25..400`). |
 | `resizable_window` | boolean | `true` | Enable true render resize for the plain windowed window (windowed, not fullscreen or borderless). |
-| `window_rebuild` | boolean | `true` | Rebuild the main-menu frontend in place at the new logical size after a committed resize/DPI change; when off the resize keeps the current UI. |
+| `window_rebuild` | boolean | `true` | Rebuild the main-menu frontend in place at the new logical size after a committed resize/DPI change, and suppress the main-menu Steam promo browser (`rtt_view`) so the menu stays static and the rebuild is safe; when off the resize keeps the current UI and the vanilla promo browser stays. |
 | `edge_pan_focus` | boolean | `true` | Only allow map cursor edge pan while the game window is focused (the foreground window belongs to the game process). |
 
 The stretch-mode `window_mouse_remap` key is removed; a file that still has it
@@ -275,18 +275,34 @@ the new size, so the picture stays at native pixels.
   13094 before any call), the plugin checks the frontend preconditions (store
   `[0x62]` and app `[0x6d]` non-null, pending launch `+0x1425 == 0`, pending
   view swap `app+0xe0 == 0`, derived ToolTip `[0xb5]` and root window `[0x271]`
-  non-null). **Steam promo browser guard:** the vanilla main-menu controller
-  opens the Steam HTML promo browser in a top-level `rtt_view` window
-  (controller vector entry 0, `+0x18`). Rebuilding the frontend while that
-  browser is open recreates it and the engine's Steam HTML paint callback can
-  fire against an unbound destination (observed access violation at
-  `CK2game.exe+0xd53c49` inside `SteamAPI_RunCallbacks`), so the rebuild is
-  deferred while the window exists: the plugin logs one `window: main-menu UI
-  rebuild deferred - Steam browser window is open; Graphics resized only` line
-  and one `window: ui rebuild browser-deferred render ...` line and keeps the
-  committed Graphics resize; the current menu layout stays at its old logical
-  size until the next reload/restart. When the browser window is absent the
-  rebuild runs: it refreshes the engine layout caches (the per-view window
+  non-null). **Steam promo browser suppression:** the vanilla main-menu
+  controller opens the Steam HTML promo browser in a top-level `rtt_view`
+  window (controller vector entry 0, `+0x18`) through the store window opener
+  (CK2AL id 22693, `FUN_140C662A0`) and its `extend_browser_window` button
+  handler (CK2AL id 13329, `FUN_14072E4B0`) dereferences that field without a
+  null check. With `window_rebuild=true` the plugin hooks both: the opener
+  detour returns null for the `rtt_view` definition and calls the trampoline
+  for every other window, so the promo window, the browser element and its
+  Steam HTML surface/callbacks are never created (no promo video or promo
+  links; logged once as `window: main-menu Steam promo browser (rtt_view)
+  suppressed`); the handler detour skips the click while the controller's
+  `rtt_view` field is null and calls its trampoline when a browser exists.
+  Install logs `hooked: store window opener (id 22693) ...`, `hooked:
+  extend_browser_window handler (id 13329) ...` and `window: main-menu Steam
+  promo browser (rtt_view) suppression armed - the promo browser is never
+  created and resizes rebuild the menu`. A missing id, refused hook or missing
+  trampoline logs one error, uninstalls any partial hook and leaves the
+  vanilla promo browser in place. **Browser guard fallback:** rebuilding the
+  frontend while a Steam HTML promo browser is open was observed to leave its
+  Steam HTML paint callback firing against an unbound destination (access
+  violation at `CK2game.exe+0xd53c49` inside `SteamAPI_RunCallbacks`), so if a
+  `rtt_view` window exists anyway (suppression refused or the browser opened by
+  another path) the rebuild is deferred: the plugin logs one `window: main-menu
+  UI rebuild deferred - Steam browser window is open; Graphics resized only`
+  line and one `window: ui rebuild browser-deferred render ...` line and keeps
+  the committed Graphics resize; the current menu layout stays at its old
+  logical size until the next reload/restart. With the promo browser
+  suppressed the rebuild runs: it refreshes the engine layout caches (the per-view window
   context logical size at `frontend+0x5c0+0xd8`, and every fullscreen window
   definition `def+0xd8` in the old window tree, using the `fullscreen` byte
   `def+0x370`); hides + kills the open `rightClickMenu` (`frontend[0x7d]`) and
@@ -443,12 +459,17 @@ the new size, so the picture stays at native pixels.
   rebuild and rapid drags are coalesced until the size settles. Bitmap fonts
   are not resampled; the alternate `fontname_gui_scaled` font is chosen at
   load time, so crossing the font threshold at runtime is not applied to
-  already-loaded fonts. The main-menu frontend rebuild is deferred while the
-  vanilla Steam promo browser window (`rtt_view`) is open; the Graphics
-  size/scale still applies and the menu layout stays at its old logical size
-  until the next reload. Dialog text labels opened after an in-game rebuild at
-  a logical size different from the startup size can be shifted (see the
-  in-game HUD rebuild limits); a reload at the new size is exact.
+  already-loaded fonts. With `window_rebuild=true` the main-menu Steam promo
+  browser is never created, so the menu is static (no CK3 promo video or promo
+  links) on Steam installs; with `window_rebuild=false` the promo browser is
+  vanilla. If suppression cannot be installed the vanilla promo browser stays
+  and a frontend rebuild while it is open is deferred: the Graphics size/scale
+  still applies and the menu layout stays at its old logical size until the
+  next reload. Dialog text labels opened after a frontend or in-game rebuild at
+  a logical size different from the startup size can be shifted inside their
+  otherwise correct frames (observed with the Options window and with the
+  in-game Laws panel/event windows); a reload or restart at the new size is
+  exact.
 - **Modes.** Fullscreen and borderless are never modified: their settings bytes
   or present `Windowed` flag make the plugin skip the target, and the window
   flags stay vanilla. With `resizable_window=false` the plugin logs `window:
@@ -523,7 +544,8 @@ ctest --preset release -R enginefixes   # just the two enginefixes suites
 ```
 
 `enginefixes_core_test` covers the config parser and tolerance rules
-(including `window_rebuild` and `edge_pan_focus`), the edge-pan focus gate and
+(including `window_rebuild` and `edge_pan_focus`), the promo window name
+matcher (`rtt_view` exact 8-byte match), the edge-pan focus gate and
 foreground-process predicates, DPI scale math (including DPI-change recompute
 and the logical floor), awareness fallback policy, verified-awareness outcome
 classification, compat-layer flag/path matching and the awareness log lines,
@@ -531,7 +553,10 @@ bounded config read, resize clamp, resize coordinator with DPI targets,
 non-16:9/scale layouts, view reflow, transform block and viewport fields;
 `enginefixes_plugin_test` covers the shipped DLL's exports, load refusals,
 config log lines, the real process DPI awareness transition, hook
-install/refusal/off/rollback paths, `window_rebuild` off, the edge-pan gate
+install/refusal/off/rollback paths, `window_rebuild` off, the promo browser
+suppression hooks and their refusals (the rtt_view definition refused without
+the trampoline, other windows forwarded, the extend handler skipped while
+rtt_view is null and forwarded when present), the edge-pan gate
 install/off/refusal/fallback paths and its detour clearing/restoring the
 engine flag between focused and unfocused states, a fake
 SDL2/Graphics/device harness for frontend rebuild success, vtable and

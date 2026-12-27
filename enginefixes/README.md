@@ -13,9 +13,9 @@ focus gate hooks. The module is game-free to build and test.
 | `src/enginefixes_dpi.h` | Pure high-DPI helpers: `ComputeGuiScale` (DPI factor, percent, clamp, 1024x720 logical cap, rounding), `ChooseDpi` fallback selection, the DPI-awareness fallback policy, the verified-awareness query/classification and compat-layer matching/log-text builders with injectable function pointers. |
 | `src/enginefixes_window.h` | Pure true-resize helpers: client size clamp, coalesced resize coordinator with optional DPI target, render/logical size and transform offset derivation, the 32-float transform block, view reflow math and the viewport field builders. |
 | `src/enginefixes_edgepan.h` | Pure edge-pan focus gate helpers: foreground-process predicate and the decision to clear and restore `window_active_flag` around an unfocused camera update. |
-| `src/enginefixes_plugin.cpp` | CK2SE plugin exports (`Ck2sePlugin_Version` data, `Ck2sePlugin_Load`), interface checks, user-dir resolution, config load, DPI awareness in `Load`, the `Graphics` constructor hook (DPI scale + HWND capture), the resizable window hooks (pump size/DPI sampling plus the frame-ready resize/device-reset path with the menu settle wait), frontend rebuild on the committed change (teardown, engine layout-cache refreshes, controller clear, build) guarded off while the main-menu Steam promo browser window is open, the in-game HUD rebuild on the committed change (definition-map/topbar-cache refresh, old top-level window cleanup, leave/enter with the constructor-owned pointers preserved, gates and completion marker), and the camera update hook that gates cursor edge pan on the game window being focused. |
+| `src/enginefixes_plugin.cpp` | CK2SE plugin exports (`Ck2sePlugin_Version` data, `Ck2sePlugin_Load`), interface checks, user-dir resolution, config load, DPI awareness in `Load`, the `Graphics` constructor hook (DPI scale + HWND capture), the resizable window hooks (pump size/DPI sampling plus the frame-ready resize/device-reset path with the menu settle wait), main-menu Steam promo browser (`rtt_view`) suppression through the store window opener and its `extend_browser_window` handler with the browser guard kept as fallback, frontend rebuild on the committed change (teardown, engine layout-cache refreshes, controller clear, build), the in-game HUD rebuild on the committed change (definition-map/topbar-cache refresh, old top-level window cleanup, leave/enter with the constructor-owned pointers preserved, gates and completion marker), and the camera update hook that gates cursor edge pan on the game window being focused. |
 | `test/enginefixes_core_test.cpp` | Game-free CTest suite for config defaults, tolerance rules (`window_rebuild` and `edge_pan_focus` included), parse, the edge-pan focus gate predicates and decision, DPI scale math and DPI-change recompute, awareness policy with fake function pointers, verified-awareness outcomes, compat-layer matching, awareness log text, the bounded store read path, resize clamp, coordinator coalescing/failure/DPI state, non-16:9 resize layout, view reflow, transform block and viewport fields. |
-| `test/enginefixes_plugin_test.cpp`, `test/fake_sdl2.cpp` | Game-free CTest harness for the shipped DLL and a tiny fake `SDL2.dll`: exports, data-version shape, load refusals, load against a fake interface host, DPI/awareness, edge-pan gate and resize hook install/refusal/off/rollback paths, the edge-pan detour clearing and restoring the engine flag between unfocused and focused states, `window_rebuild` off, and a fake Graphics/device harness for frontend rebuild success, vtable/precondition refusal, pending-launch/swap deferral, Steam-browser deferral, menu settle wait/release, teardown/build fault containment and log lines, plus an in-game idler harness for the HUD rebuild success/gate/refusal/fault paths. |
+| `test/enginefixes_plugin_test.cpp`, `test/fake_sdl2.cpp` | Game-free CTest harness for the shipped DLL and a tiny fake `SDL2.dll`: exports, data-version shape, load refusals, load against a fake interface host, DPI/awareness, edge-pan gate and resize hook install/refusal/off/rollback paths, the edge-pan detour clearing and restoring the engine flag between unfocused and focused states, `window_rebuild` off, promo browser suppression hook install/refusal/trampoline paths (rtt_view refused, other windows forwarded, extend handler skipped while rtt_view is null), and a fake Graphics/device harness for frontend rebuild success, vtable/precondition refusal, pending-launch/swap deferral, Steam-browser deferral, menu settle wait/release, teardown/build fault containment and log lines, plus an in-game idler harness for the HUD rebuild success/gate/refusal/fault paths. |
 | `CMakeLists.txt` | `ENGINEFIXES` target, `tests/abi/enginefixes.dll` copy and both CTest executables. |
 
 ## Build and load
@@ -95,16 +95,23 @@ focus gate hooks. The module is game-free to build and test.
   are skipped, a failed reset restores the old state and falls back to the
   engine's device-lost recovery, and the `1024x720` minimum window size is
   requested once per plain-windowed window. With `window_rebuild=true` the
-  committed change rebuilds the main-menu frontend in place when no main-menu
-  Steam promo browser window (`rtt_view`) is open: refreshes the per-view window
-  context and fullscreen window-definition logical caches, hides+kills the
-  stale right-click menu, calls teardown/build through the verified frontend
-  vtable, clears the controller vector, frees the tooltip overlay, resets the
-  tick time fields and verifies the new view/root; any refusal or fault
-  disables the rebuild for the session without retry. A resize while that
-  Steam browser window is open is deferred (Graphics resized only, logged),
-  and a frontend resize waits until the active menu view has been up for 5 s.
-  The session stays alive. With `window_rebuild=true` an in-game resize also
+  plugin also suppresses the main-menu Steam promo browser: the store window
+  opener and the `extend_browser_window` handler are hooked by CK2AL id so the
+  opener returns null for the `rtt_view` definition (no Steam HTML promo
+  browser, video or promo links is created; the handler is skipped while the
+  controller's `rtt_view` field is null) and any other window or handler call
+  goes to its trampoline. A refused or unavailable hook logs one error and
+  leaves the vanilla promo browser, where the browser guard still defers a
+  rebuild. The committed change rebuilds the main-menu frontend in place when
+  no main-menu Steam promo browser window (`rtt_view`) is open: refreshes the
+  per-view window context and fullscreen window-definition logical caches,
+  hides+kills the stale right-click menu, calls teardown/build through the
+  verified frontend vtable, clears the controller vector, frees the tooltip
+  overlay, resets the tick time fields and verifies the new view/root; any
+  refusal or fault disables the rebuild for the session without retry. A
+  resize while a Steam browser window is open is deferred (Graphics resized
+  only, logged), and a frontend resize waits until the active menu view has
+  been up for 5 s. The session stays alive. With `window_rebuild=true` an in-game resize also
   rebuilds the HUD in place: it verifies the pinned idler vtable/enter/leave
   slots and HUD builder subobject, gates on single-player, no waiting event
   and a hidden succession dialog (deferred, not disabled: the resize applies
@@ -148,7 +155,7 @@ BOM, LF or CRLF, at most 64 KiB. It is read-only for now.
 | `high_dpi` | boolean | `true` | Enable the high-DPI display mode (process DPI awareness and automatic UI scale). |
 | `dpi_scale_percent` | integer | `100` | Multiplier in percent on top of the display DPI factor for the automatic UI scale (`25..400`). |
 | `resizable_window` | boolean | `true` | Enable true render resize for the plain windowed window. |
-| `window_rebuild` | boolean | `true` | Rebuild the main-menu frontend at the new logical size after a committed resize/DPI change. |
+| `window_rebuild` | boolean | `true` | Rebuild the main-menu frontend at the new logical size after a committed resize/DPI change and suppress the main-menu Steam promo browser (`rtt_view`); when off the resize keeps the current UI and the vanilla promo browser stays. |
 | `edge_pan_focus` | boolean | `true` | Only allow map cursor edge pan while the game window is focused (the foreground window belongs to the game process). |
 
 The old stretch-mode `window_mouse_remap` key is removed and ignored like any

@@ -119,6 +119,12 @@ constexpr std::uint64_t kIdFrontendTeardown = 13094ull;     // frontend leave/te
 constexpr std::uint64_t kIdTooltipOverlayFree = 22858ull;   // frees the tooltip overlay singleton
 constexpr std::uint64_t kIdIdlerEnter = 12088ull;           // in-game idler enter/build (vtable +0x20)
 constexpr std::uint64_t kIdIdlerLeave = 12092ull;           // in-game idler leave/release (vtable +0x28)
+// Main-menu Steam promo browser suppression: the store window opener
+// (FUN_140C662A0) opens the rtt_view window and the extend_browser_window
+// button handler (FUN_14072E4B0) dereferences the controller's rtt_view field
+// without a null check, so both are hooked together.
+constexpr std::uint64_t kIdStoreWindowOpener = 22693ull;    // store top-level window opener
+constexpr std::uint64_t kIdExtendBrowserWindow = 13329ull;  // main-menu extend_browser_window handler
 
 // Frontend rebuild: pinned vtable RVAs in the main module and the frontend
 // object fields the engine reads/writes on teardown and build.
@@ -338,6 +344,15 @@ bool g_loggedInGameDeferred = false;
 bool g_loggedBrowserDeferred = false;
 bool g_loggedFrontendRebuildSkipped = false;
 bool g_loggedUnknownView = false;
+bool g_loggedPromoSuppressed = false;
+
+using StoreWindowOpenFn = void* (*)(void*, void*, void*);
+using ExtendBrowserWindowFn = void (*)(void*, void*, void*, void*);
+ck2se::HookHandle g_promoStoreOpenHook{};
+StoreWindowOpenFn g_promoStoreOpenOriginal = nullptr;
+ck2se::HookHandle g_promoExtendHook{};
+ExtendBrowserWindowFn g_promoExtendOriginal = nullptr;
+std::atomic<bool> g_promoSuppressionArmed{false};
 
 enum class RebuildStatus {
     Off,
@@ -1655,6 +1670,151 @@ bool MainMenuBrowserState(void* view, bool* browserOpen) {
     return true;
 }
 
+// Reads an MSVC std::string (inline buffer under 16 bytes, heap pointer above)
+// holding a window definition name and compares it to the promo window name.
+// Unreadable or non-promo names answer false so the unmodified opener runs
+// (the existing browser guard still defers a rebuild while rtt_view exists).
+bool IsPromoWindowNameArgument(const void* name) {
+    if (name == nullptr || !IsMemoryAccessible(name, 32, false)) return false;
+    std::uint64_t size = 0;
+    std::uint64_t capacity = 0;
+    __try {
+        const auto* bytes = static_cast<const unsigned char*>(name);
+        std::memcpy(&size, bytes + 16, sizeof(size));
+        std::memcpy(&capacity, bytes + 24, sizeof(capacity));
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+    if (size != enginefixes::kPromoWindowNameLength) return false;
+    const char* text = static_cast<const char*>(name);
+    if (capacity >= 16) {
+        void* heap = nullptr;
+        if (!SafeReadPointer(name, 0, &heap) || heap == nullptr) return false;
+        text = static_cast<const char*>(heap);
+    }
+    if (!IsMemoryAccessible(text, enginefixes::kPromoWindowNameLength, false)) return false;
+    bool matches = false;
+    __try {
+        matches = enginefixes::IsPromoWindowName(text, enginefixes::kPromoWindowNameLength);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+    return matches;
+}
+
+// The store window opener hook: when the main-menu controller asks for the
+// rtt_view window the vanilla controller opens the Steam HTML promo browser
+// (an asynchronous Steam HTML surface through the menu browser element). The
+// plugin returns no window so neither the browser nor its Steam callbacks are
+// ever created; every other window definition goes straight to the trampoline.
+void* StoreWindowOpenDetour(void* store, void* name, void* context) {
+    const StoreWindowOpenFn original = g_promoStoreOpenOriginal;
+    if (g_promoSuppressionArmed.load(std::memory_order_acquire) &&
+        IsPromoWindowNameArgument(name)) {
+        if (!g_loggedPromoSuppressed) {
+            g_loggedPromoSuppressed = true;
+            enginefixes::Log(kLogLevel_Info,
+                             "window: main-menu Steam promo browser (rtt_view) suppressed");
+        }
+        return nullptr;
+    }
+    return original != nullptr ? original(store, name, context) : nullptr;
+}
+
+// The main-menu controller's extend_browser_window button handler dereferences
+// the controller's rtt_view field without a null check. With the promo window
+// suppressed that field is null, so the handler is skipped; when a browser is
+// present the trampoline runs untouched.
+void ExtendBrowserWindowDetour(void* controller, void* a, void* b, void* c) {
+    const ExtendBrowserWindowFn original = g_promoExtendOriginal;
+    if (original == nullptr || controller == nullptr) return;
+    void* rttView = nullptr;
+    if (!SafeReadPointer(controller, kMainMenuControllerRttView, &rttView) ||
+        rttView == nullptr) {
+        return;
+    }
+    original(controller, a, b, c);
+}
+
+void ResetPromoSuppressionState() {
+    g_promoStoreOpenHook = ck2se::HookHandle{};
+    g_promoExtendHook = ck2se::HookHandle{};
+    g_promoStoreOpenOriginal = nullptr;
+    g_promoExtendOriginal = nullptr;
+    g_promoSuppressionArmed.store(false, std::memory_order_release);
+    g_loggedPromoSuppressed = false;
+}
+
+// Installs the promo browser suppression on the store opener and the
+// extend_browser_window handler. Both hooks are required: a missing id, refused
+// hook or missing trampoline logs one refusal line and leaves the vanilla promo
+// browser in place, where the existing main-menu browser guard keeps deferring
+// a frontend rebuild (fail-safe).
+void InstallMenuPromoSuppression(const Ck2seTrampolineInterface* trampoline) {
+    ResetPromoSuppressionState();
+    if (trampoline == nullptr) return;
+    const PluginHandle handle = g_handle.load(std::memory_order_relaxed);
+    if (!trampoline->InstallByID(handle, kIdStoreWindowOpener,
+                                 reinterpret_cast<void*>(&StoreWindowOpenDetour),
+                                 &g_promoStoreOpenHook)) {
+        enginefixes::Log(kLogLevel_Error,
+                         "window: main-menu promo suppression hook (id %llu, store window "
+                         "opener) was refused - the Steam promo browser stays and the frontend "
+                         "rebuild defers while it is open",
+                         static_cast<unsigned long long>(kIdStoreWindowOpener));
+        ResetPromoSuppressionState();
+        return;
+    }
+    g_promoStoreOpenOriginal = ck2se::hook_original<StoreWindowOpenFn>(g_promoStoreOpenHook);
+    if (g_promoStoreOpenOriginal == nullptr) {
+        if (trampoline->Uninstall != nullptr) trampoline->Uninstall(handle, &g_promoStoreOpenHook);
+        enginefixes::Log(kLogLevel_Error,
+                         "window: main-menu promo suppression hook (id %llu, store window "
+                         "opener) has no trampoline - the Steam promo browser stays and the "
+                         "frontend rebuild defers while it is open",
+                         static_cast<unsigned long long>(kIdStoreWindowOpener));
+        ResetPromoSuppressionState();
+        return;
+    }
+    if (!trampoline->InstallByID(handle, kIdExtendBrowserWindow,
+                                 reinterpret_cast<void*>(&ExtendBrowserWindowDetour),
+                                 &g_promoExtendHook)) {
+        if (trampoline->Uninstall != nullptr) trampoline->Uninstall(handle, &g_promoStoreOpenHook);
+        enginefixes::Log(kLogLevel_Error,
+                         "window: main-menu promo suppression hook (id %llu, extend_browser_window "
+                         "handler) was refused - the Steam promo browser stays and the frontend "
+                         "rebuild defers while it is open",
+                         static_cast<unsigned long long>(kIdExtendBrowserWindow));
+        ResetPromoSuppressionState();
+        return;
+    }
+    g_promoExtendOriginal = ck2se::hook_original<ExtendBrowserWindowFn>(g_promoExtendHook);
+    if (g_promoExtendOriginal == nullptr) {
+        if (trampoline->Uninstall != nullptr) {
+            trampoline->Uninstall(handle, &g_promoStoreOpenHook);
+            trampoline->Uninstall(handle, &g_promoExtendHook);
+        }
+        enginefixes::Log(kLogLevel_Error,
+                         "window: main-menu promo suppression hook (id %llu, extend_browser_window "
+                         "handler) has no trampoline - the Steam promo browser stays and the "
+                         "frontend rebuild defers while it is open",
+                         static_cast<unsigned long long>(kIdExtendBrowserWindow));
+        ResetPromoSuppressionState();
+        return;
+    }
+    g_promoSuppressionArmed.store(true, std::memory_order_release);
+    enginefixes::Log(kLogLevel_Info, "hooked: store window opener (id %llu) at %p, trampoline %p",
+                     static_cast<unsigned long long>(kIdStoreWindowOpener),
+                     g_promoStoreOpenHook.target, g_promoStoreOpenHook.trampoline);
+    enginefixes::Log(kLogLevel_Info,
+                     "hooked: extend_browser_window handler (id %llu) at %p, trampoline %p",
+                     static_cast<unsigned long long>(kIdExtendBrowserWindow),
+                     g_promoExtendHook.target, g_promoExtendHook.trampoline);
+    enginefixes::Log(kLogLevel_Info,
+                     "window: main-menu Steam promo browser (rtt_view) suppression armed - the "
+                     "promo browser is never created and resizes rebuild the menu");
+}
+
 // Hides and kills rightClickMenu (frontend[0x7d]); the frontend teardown does
 // not destroy it. The Steam promo rtt_view and the controller windows are left
 // to their own owners.
@@ -1981,11 +2141,14 @@ RebuildOutcome RebuildInGame(void* view, const enginefixes::ResizeLayout& layout
 }
 
 // Rebuilds the main-menu frontend in place at the new logical size
-// (teardown -> clear controller vector -> build) when the main-menu Steam
-// promo browser is not open. The menu browser guard keeps the committed
-// Graphics resize only while rtt_view exists (recreating the Steam HTML
-// browser crashes its paint callback). Any failure or refused precondition
-// disables rebuilding for the session; no retry loop.
+// (teardown -> clear controller vector -> build). With the promo browser
+// suppression armed rtt_view is never created and this path runs on the
+// default Steam menu. The main-menu browser guard stays as the fail-safe for a
+// promo browser that exists anyway (suppression refused, or opened by another
+// path): the committed Graphics resize is kept without rebuilding, because an
+// in-place frontend rebuild while the Steam HTML browser exists was observed to
+// fault in its paint callback. Any failure or refused precondition disables
+// rebuilding for the session; no retry loop.
 RebuildOutcome RebuildFrontend(const enginefixes::ResizeLayout& layout) {
     RebuildOutcome outcome;
     if (!g_windowRebuild) {
@@ -2784,6 +2947,7 @@ void ResetWindowState() {
     g_tooltipOverlayFree = nullptr;
     g_idlerEnter = nullptr;
     g_idlerLeave = nullptr;
+    ResetPromoSuppressionState();
     g_rebuildDisabled = false;
     g_loggedInGameDeferred = false;
     g_loggedBrowserDeferred = false;
@@ -3047,6 +3211,7 @@ void InstallResizableWindow(const Ck2seTrampolineInterface* trampoline,
     enginefixes::Log(kLogLevel_Info, "hooked: sprite draw (id %llu) at %p, trampoline %p",
                      static_cast<unsigned long long>(kIdSpriteDraw), g_spriteDrawHook.target,
                      g_spriteDrawHook.trampoline);
+    if (windowRebuild) InstallMenuPromoSuppression(trampoline);
     const char* rebuildState =
         !g_windowRebuild ? "off" : (g_rebuildIdsResolved ? "on" : "unavailable");
     enginefixes::Log(kLogLevel_Info,

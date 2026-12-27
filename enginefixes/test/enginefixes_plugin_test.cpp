@@ -67,6 +67,14 @@ bool HasLog(const std::string& needle) {
     return false;
 }
 
+int CountLogContaining(const std::string& needle) {
+    int count = 0;
+    for (const LogEntry& entry : g_logs) {
+        if (entry.text.find(needle) != std::string::npos) ++count;
+    }
+    return count;
+}
+
 int CountLevelLogs(std::uint32_t level) {
     int count = 0;
     for (const LogEntry& entry : g_logs) {
@@ -146,6 +154,8 @@ constexpr std::uint64_t kIdFrontendBuild = 13092ull;
 constexpr std::uint64_t kIdFrontendTeardown = 13094ull;
 constexpr std::uint64_t kIdTooltipOverlayFree = 22858ull;
 constexpr std::uint64_t kIdStoreCloseAll = 22679ull;
+constexpr std::uint64_t kIdStoreWindowOpener = 22693ull;
+constexpr std::uint64_t kIdExtendBrowserWindow = 13329ull;
 constexpr std::uint64_t kResizeEngineIds[] = {5576ull,  22351ull, 22350ull, 22352ull,
                                               22319ull, 25029ull, 22320ull, 22310ull,
                                               7558ull};
@@ -175,6 +185,31 @@ unsigned long long FakePumpTrampoline(void* view, void* mouse, void* other) {
     (void)mouse;
     (void)other;
     return 0ull;
+}
+
+void* g_capturedStoreOpenDetour = nullptr;
+int g_storeOpenTrampolineCalls = 0;
+void* g_storeOpenTrampolineStore = nullptr;
+void* g_storeOpenTrampolineName = nullptr;
+void* g_storeOpenTrampolineContext = nullptr;
+void* g_storeOpenTrampolineResult = reinterpret_cast<void*>(0x5555);
+void* FakeStoreOpenTrampoline(void* store, void* name, void* context) {
+    ++g_storeOpenTrampolineCalls;
+    g_storeOpenTrampolineStore = store;
+    g_storeOpenTrampolineName = name;
+    g_storeOpenTrampolineContext = context;
+    return g_storeOpenTrampolineResult;
+}
+
+void* g_capturedExtendBrowserDetour = nullptr;
+int g_extendBrowserTrampolineCalls = 0;
+void* g_extendBrowserTrampolineController = nullptr;
+void FakeExtendBrowserTrampoline(void* controller, void* a, void* b, void* c) {
+    (void)a;
+    (void)b;
+    (void)c;
+    ++g_extendBrowserTrampolineCalls;
+    g_extendBrowserTrampolineController = controller;
 }
 
 void* g_capturedCameraDetour = nullptr;
@@ -312,6 +347,15 @@ void ResetFeatureFakes() {
     g_capturedPumpDetour = nullptr;
     g_frameTrampolineCalls = 0;
     g_frameTrampolineGraphics = nullptr;
+    g_capturedStoreOpenDetour = nullptr;
+    g_storeOpenTrampolineCalls = 0;
+    g_storeOpenTrampolineStore = nullptr;
+    g_storeOpenTrampolineName = nullptr;
+    g_storeOpenTrampolineContext = nullptr;
+    g_storeOpenTrampolineResult = reinterpret_cast<void*>(0x5555);
+    g_capturedExtendBrowserDetour = nullptr;
+    g_extendBrowserTrampolineCalls = 0;
+    g_extendBrowserTrampolineController = nullptr;
     g_capturedCameraDetour = nullptr;
     g_cameraTrampolineCalls = 0;
     g_cameraTrampolineCamera = nullptr;
@@ -369,9 +413,15 @@ bool FakeInstallById(PluginHandle, std::uint64_t id, void* detour, ck2se::HookHa
                                      : (id == kIdCameraUpdate
                                             ? reinterpret_cast<void*>(
                                                   &FakeCameraUpdateTrampoline)
-                                            : reinterpret_cast<void*>(
-                                                  static_cast<std::uintptr_t>(0x20000ull +
-                                                                              id))))));
+                                            : (id == kIdStoreWindowOpener
+                                                   ? reinterpret_cast<void*>(
+                                                         &FakeStoreOpenTrampoline)
+                                                   : (id == kIdExtendBrowserWindow
+                                                          ? reinterpret_cast<void*>(
+                                                                &FakeExtendBrowserTrampoline)
+                                                          : reinterpret_cast<void*>(
+                                                                static_cast<std::uintptr_t>(
+                                                                    0x20000ull + id))))))));
         out->id = id;
         out->token = ++g_hookToken;
         out->reserved = 0;
@@ -380,6 +430,8 @@ bool FakeInstallById(PluginHandle, std::uint64_t id, void* detour, ck2se::HookHa
     if (id == kIdFrameReady) g_capturedFrameDetour = detour;
     if (id == kIdEventPump) g_capturedPumpDetour = detour;
     if (id == kIdCameraUpdate) g_capturedCameraDetour = detour;
+    if (id == kIdStoreWindowOpener) g_capturedStoreOpenDetour = detour;
+    if (id == kIdExtendBrowserWindow) g_capturedExtendBrowserDetour = detour;
     return true;
 }
 bool FakeUninstall(PluginHandle, const ck2se::HookHandle*) {
@@ -1157,13 +1209,15 @@ int main(int argc, char** argv) {
         Ck2seInterface apiIn = MakeInterface();
         const bool loadedOk = load(&apiIn);
         Check(loadedOk, "Load succeeds with Logging, Trampoline v2 and AddressLibrary");
-        Check(g_installByIdCalls == 4 &&
-                  g_installedIds.size() == 4 && g_installedIds[0] == kIdEventPump &&
+        Check(g_installByIdCalls == 6 &&
+                  g_installedIds.size() == 6 && g_installedIds[0] == kIdEventPump &&
                   g_installedIds[1] == kIdFrameReady &&
                   g_installedIds[2] == kIdGfxSpriteDraw &&
-                  g_installedIds[3] == kIdSpriteDraw,
+                  g_installedIds[3] == kIdSpriteDraw &&
+                  g_installedIds[4] == kIdStoreWindowOpener &&
+                  g_installedIds[5] == kIdExtendBrowserWindow,
               "resizable_window=on installs the pump, frame-ready and two sprite draw hooks "
-              "by CK2AL id");
+              "plus the promo browser suppression hooks by CK2AL id");
         Check(g_installByAddressCalls == 0, "the resize feature installs no by-address hooks");
         const int expectedLookups =
             1 + kResizeEngineIdCount + kRebuildIdCount + kIdlerIdCount;
@@ -1234,9 +1288,11 @@ int main(int argc, char** argv) {
         ClearLogs();
         Ck2seInterface apiIn = MakeInterface();
         Check(load(&apiIn), "Load succeeds with the removed window_mouse_remap key present");
-        Check(g_installByIdCalls == 4 && g_installedIds.size() == 4 &&
+        Check(g_installByIdCalls == 6 && g_installedIds.size() == 6 &&
                   g_installedIds[0] == kIdEventPump && g_installedIds[1] == kIdFrameReady &&
-                  g_installedIds[3] == kIdSpriteDraw,
+                  g_installedIds[3] == kIdSpriteDraw &&
+                  g_installedIds[4] == kIdStoreWindowOpener &&
+                  g_installedIds[5] == kIdExtendBrowserWindow,
               "the removed window_mouse_remap key does not change the installed hooks");
         Check(HasLog("hooked: event pump") && HasLog("hooked: frame ready") &&
                   !HasLog("window_mouse_remap") && HasLog("window: armed"),
@@ -1275,6 +1331,10 @@ int main(int argc, char** argv) {
         Check(g_lookupByIdCalls == 1 + kResizeEngineIdCount &&
                   g_lookupIds.back() == 7558ull,
               "window_rebuild=false skips the frontend rebuild id lookups");
+        Check(g_capturedStoreOpenDetour == nullptr &&
+                  g_capturedExtendBrowserDetour == nullptr &&
+                  !HasLog("suppression armed") && !HasLog("hooked: store window opener"),
+              "window_rebuild=false leaves the main-menu Steam promo browser untouched");
         Check(HasLog("window_rebuild=off") && HasLog("window: frontend rebuild is off") &&
                   HasLog("frontend rebuild off") && !HasLog("frontend rebuild on"),
               "window_rebuild=false logs the off path and the armed state");
@@ -1291,7 +1351,9 @@ int main(int argc, char** argv) {
         ClearLogs();
         Ck2seInterface apiIn = MakeInterface();
         Check(load(&apiIn), "Load still succeeds when a frontend rebuild id is missing");
-        Check(g_installByIdCalls == 4 && g_installedIds.size() == 4,
+        Check(g_installByIdCalls == 6 && g_installedIds.size() == 6 &&
+                  g_installedIds[4] == kIdStoreWindowOpener &&
+                  g_installedIds[5] == kIdExtendBrowserWindow,
               "a missing frontend rebuild id leaves the resize hooks installed");
         Check(CountLevelLogs(kLogLevel_Error) == 1 && HasLog("frontend_teardown") &&
                   HasLog("ui rebuild disabled"),
@@ -1558,10 +1620,12 @@ int main(int argc, char** argv) {
         ClearLogs();
         Ck2seInterface apiIn = MakeInterface();
         Check(load(&apiIn), "Load still succeeds when the Graphics constructor hook is refused");
-        Check(g_installByIdCalls == 5 && g_installedIds.size() == 5 &&
+        Check(g_installByIdCalls == 7 && g_installedIds.size() == 7 &&
                   g_installedIds[0] == kIdGraphicsCtor && g_installedIds[1] == kIdEventPump &&
                   g_installedIds[2] == kIdFrameReady && g_installedIds[3] == kIdGfxSpriteDraw &&
-                  g_installedIds[4] == kIdSpriteDraw && g_uninstallCalls == 0,
+                  g_installedIds[4] == kIdSpriteDraw &&
+                  g_installedIds[5] == kIdStoreWindowOpener &&
+                  g_installedIds[6] == kIdExtendBrowserWindow && g_uninstallCalls == 0,
               "a refused Graphics constructor hook leaves the resizable window hooks installed");
         Check(CountLevelLogs(kLogLevel_Error) == 1 && HasLog("graphics constructor") &&
                   HasLog("refused") && HasLog("inert"),
@@ -1654,13 +1718,17 @@ int main(int argc, char** argv) {
                   HasLog("edge_pan: armed") && CountLevelLogs(kLogLevel_Warn) == 0 &&
                   CountLevelLogs(kLogLevel_Error) == 0,
               "a missing config uses defaults silently");
-        Check(g_installByIdCalls == 6 && g_installedIds.size() == 6 &&
+        Check(g_installByIdCalls == 8 && g_installedIds.size() == 8 &&
                   g_installedIds[0] == kIdGraphicsCtor && g_installedIds[1] == kIdEventPump &&
                   g_installedIds[2] == kIdFrameReady && g_installedIds[3] == kIdGfxSpriteDraw &&
-                  g_installedIds[4] == kIdSpriteDraw && g_installedIds[5] == kIdCameraUpdate &&
+                  g_installedIds[4] == kIdSpriteDraw &&
+                  g_installedIds[5] == kIdStoreWindowOpener &&
+                  g_installedIds[6] == kIdExtendBrowserWindow &&
+                  g_installedIds[7] == kIdCameraUpdate &&
                   g_lookupByIdCalls == 3 + kResizeEngineIdCount + kRebuildIdCount +
                                              kIdlerIdCount,
-              "the default config enables the high-DPI, resizable window and edge-pan hooks");
+              "the default config enables the high-DPI, resizable window, promo suppression "
+              "and edge-pan hooks");
         Check(g_lastLog == "load: enginefixes ready",
               "the readiness line is last after a missing config");
     }
@@ -1677,7 +1745,7 @@ int main(int argc, char** argv) {
         Check(HasLog("high_dpi=on") && HasLog("resizable_window=on") &&
                   HasLog("window_rebuild=on") && HasLog("edge_pan_focus=on") &&
                   !HasLog("window_mouse_remap") && HasLog("hooked: camera update") &&
-                  HasLog("edge_pan: armed") && g_installByIdCalls == 6,
+                  HasLog("edge_pan: armed") && g_installByIdCalls == 8,
               "a malformed config falls back to all defaults");
         Check(g_lastLog == "load: enginefixes ready",
               "the readiness line is last after a malformed config");
@@ -2184,6 +2252,169 @@ int main(int argc, char** argv) {
             Check(g_teardownCalls == 1 && g_buildCalls == 1 &&
                       HasLog("window: ui rebuild frontend render 2560x1080"),
                   "browser deferral: with the browser window closed the rebuild runs again");
+        }
+
+        {
+            WriteFileText(activeConfig,
+                          "{\"version\": 1, \"high_dpi\": false, \"resizable_window\": true, "
+                          "\"window_rebuild\": true, \"edge_pan_focus\": false}\n");
+            ResetFeatureFakes();
+            ClearLogs();
+            Ck2seInterface apiIn = MakeInterface();
+            Check(load(&apiIn), "promo suppression: Load succeeds");
+            Check(HasLog("hooked: store window opener (id 22693)") &&
+                      HasLog("hooked: extend_browser_window handler (id 13329)") &&
+                      HasLog("window: main-menu Steam promo browser (rtt_view) suppression "
+                             "armed") &&
+                      CountLevelLogs(kLogLevel_Warn) == 0 &&
+                      CountLevelLogs(kLogLevel_Error) == 0,
+                  "promo suppression: both hooks and the armed line are logged with no "
+                  "warnings");
+            Check(g_capturedStoreOpenDetour != nullptr &&
+                      g_capturedExtendBrowserDetour != nullptr,
+                  "promo suppression: the store opener and extend handler detours are captured");
+            if (g_capturedStoreOpenDetour != nullptr &&
+                g_capturedExtendBrowserDetour != nullptr) {
+                using StoreOpenDetourFn = void* (*)(void*, void*, void*);
+                const auto openDetour =
+                    reinterpret_cast<StoreOpenDetourFn>(g_capturedStoreOpenDetour);
+                alignas(8) int storeToken = 0;
+                alignas(8) int contextToken = 0;
+                std::string promoName("rtt_view");
+                ClearLogs();
+                g_storeOpenTrampolineCalls = 0;
+                void* result = openDetour(&storeToken, &promoName, &contextToken);
+                Check(result == nullptr && g_storeOpenTrampolineCalls == 0 &&
+                          HasLog("window: main-menu Steam promo browser (rtt_view) suppressed"),
+                      "promo suppression: the rtt_view window opener is refused without "
+                      "calling the trampoline");
+                result = openDetour(&storeToken, &promoName, &contextToken);
+                Check(result == nullptr && g_storeOpenTrampolineCalls == 0 &&
+                          CountLogContaining("Steam promo browser (rtt_view) suppressed") == 1,
+                      "promo suppression: the suppression log line is written once");
+
+                std::string otherName("mainmenu_panel");
+                result = openDetour(&storeToken, &otherName, &contextToken);
+                Check(result == g_storeOpenTrampolineResult &&
+                          g_storeOpenTrampolineCalls == 1 &&
+                          g_storeOpenTrampolineStore == &storeToken &&
+                          g_storeOpenTrampolineName == &otherName &&
+                          g_storeOpenTrampolineContext == &contextToken,
+                      "promo suppression: any other window definition calls the opener "
+                      "trampoline with the same arguments");
+
+                alignas(8) unsigned char heapName[32] = {};
+                char* heapText = new char[16];
+                std::memcpy(heapText, "rtt_view", 8);
+                heapText[8] = '\0';
+                std::memcpy(heapName, &heapText, sizeof(heapText));
+                const std::uint64_t nameSize = 8;
+                const std::uint64_t nameCapacity = 32;
+                std::memcpy(heapName + 16, &nameSize, sizeof(nameSize));
+                std::memcpy(heapName + 24, &nameCapacity, sizeof(nameCapacity));
+                g_storeOpenTrampolineCalls = 0;
+                result = openDetour(&storeToken, heapName, &contextToken);
+                Check(result == nullptr && g_storeOpenTrampolineCalls == 0,
+                      "promo suppression: a heap-backed rtt_view std::string is refused too");
+                delete[] heapText;
+
+                g_storeOpenTrampolineCalls = 0;
+                result = openDetour(&storeToken, nullptr, &contextToken);
+                Check(result == g_storeOpenTrampolineResult &&
+                          g_storeOpenTrampolineCalls == 1,
+                      "promo suppression: a null or unreadable window name calls the "
+                      "trampoline");
+
+                using ExtendDetourFn = void (*)(void*, void*, void*, void*);
+                const auto extendDetour =
+                    reinterpret_cast<ExtendDetourFn>(g_capturedExtendBrowserDetour);
+                alignas(8) unsigned char controller[0x20] = {};
+                g_extendBrowserTrampolineCalls = 0;
+                extendDetour(controller, nullptr, nullptr, nullptr);
+                Check(g_extendBrowserTrampolineCalls == 0,
+                      "promo suppression: the extend_browser_window handler is skipped while "
+                      "the controller's rtt_view field is null");
+                alignas(8) int rttToken = 0;
+                PutPtr(controller, 0x18, &rttToken);
+                extendDetour(controller, nullptr, nullptr, nullptr);
+                Check(g_extendBrowserTrampolineCalls == 1 &&
+                          g_extendBrowserTrampolineController == controller,
+                      "promo suppression: the extend_browser_window handler calls its "
+                      "trampoline when a browser window exists");
+                extendDetour(nullptr, nullptr, nullptr, nullptr);
+                Check(g_extendBrowserTrampolineCalls == 1,
+                      "promo suppression: the extend handler skips a null controller");
+            }
+        }
+
+        {
+            WriteFileText(activeConfig,
+                          "{\"version\": 1, \"high_dpi\": false, \"resizable_window\": true, "
+                          "\"window_rebuild\": true, \"edge_pan_focus\": false}\n");
+            ResetFeatureFakes();
+            g_refusedInstallId = kIdStoreWindowOpener;
+            ClearLogs();
+            Ck2seInterface apiIn = MakeInterface();
+            Check(load(&apiIn), "promo suppression: Load succeeds when the store opener hook "
+                  "is refused");
+            Check(g_installByIdCalls == 5 && g_installedIds.back() == kIdStoreWindowOpener &&
+                      g_uninstallCalls == 0 && g_capturedExtendBrowserDetour == nullptr,
+                  "promo suppression: a refused store opener hook installs no extend hook");
+            Check(CountLevelLogs(kLogLevel_Error) == 1 && HasLog("id 22693") &&
+                      HasLog("store window opener") && HasLog("was refused") &&
+                      HasLog("defer") && !HasLog("suppression armed"),
+                  "promo suppression: a refused store opener hook logs one refusal and "
+                  "leaves the vanilla promo browser with the deferral guard");
+            Check(HasLog("hooked: event pump") && HasLog("window: armed") &&
+                      !HasLog("hooked: store window opener"),
+                  "promo suppression: the resize hooks stay installed after a refusal");
+        }
+
+        {
+            ResetFeatureFakes();
+            g_refusedInstallId = kIdExtendBrowserWindow;
+            ClearLogs();
+            Ck2seInterface apiIn = MakeInterface();
+            Check(load(&apiIn), "promo suppression: Load succeeds when the extend handler "
+                  "hook is refused");
+            Check(g_installByIdCalls == 6 &&
+                      g_installedIds.back() == kIdExtendBrowserWindow &&
+                      g_uninstallCalls == 1 && !HasLog("suppression armed"),
+                  "promo suppression: a refused extend handler uninstalls the store opener "
+                  "hook");
+            Check(CountLevelLogs(kLogLevel_Error) == 1 && HasLog("id 13329") &&
+                      HasLog("extend_browser_window handler") && HasLog("was refused") &&
+                      HasLog("defer"),
+                  "promo suppression: a refused extend handler logs one refusal naming the "
+                  "id");
+        }
+
+        {
+            ResetFeatureFakes();
+            g_nullTrampolineId = kIdStoreWindowOpener;
+            ClearLogs();
+            Ck2seInterface apiIn = MakeInterface();
+            Check(load(&apiIn), "promo suppression: Load succeeds when the store opener hook "
+                  "has no trampoline");
+            Check(g_installByIdCalls == 5 && g_uninstallCalls == 1 &&
+                      CountLevelLogs(kLogLevel_Error) == 1 && HasLog("id 22693") &&
+                      HasLog("no trampoline") && !HasLog("suppression armed"),
+                  "promo suppression: a store opener hook without a trampoline is uninstalled "
+                  "and refused");
+        }
+
+        {
+            ResetFeatureFakes();
+            g_nullTrampolineId = kIdExtendBrowserWindow;
+            ClearLogs();
+            Ck2seInterface apiIn = MakeInterface();
+            Check(load(&apiIn), "promo suppression: Load succeeds when the extend handler hook "
+                  "has no trampoline");
+            Check(g_installByIdCalls == 6 && g_uninstallCalls == 2 &&
+                      CountLevelLogs(kLogLevel_Error) == 1 && HasLog("id 13329") &&
+                      HasLog("no trampoline") && !HasLog("suppression armed"),
+                  "promo suppression: an extend handler hook without a trampoline uninstalls "
+                  "both suppression hooks");
         }
 
         {

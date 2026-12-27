@@ -5,13 +5,27 @@
 #pragma once
 
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
+#include <cstring>
 
 namespace enginefixes {
 
 // Engine settings parse floor for a render size (1024x720).
 inline constexpr int kMinRenderWidth = 1024;
 inline constexpr int kMinRenderHeight = 720;
+
+// The store window opener name of the main-menu Steam HTML promo browser
+// window (interface/mainmenu_rtt.gui). The plugin suppresses that window so
+// the menu stays static and the in-place frontend rebuild never races the
+// browser's Steam callbacks.
+inline constexpr char kPromoWindowName[] = "rtt_view";
+inline constexpr std::size_t kPromoWindowNameLength = 8;
+
+inline bool IsPromoWindowName(const char* text, std::size_t length) {
+    return text != nullptr && length == kPromoWindowNameLength &&
+           std::memcmp(text, kPromoWindowName, kPromoWindowNameLength) == 0;
+}
 // A size must be seen unchanged this many pump samples before it is applied.
 inline constexpr int kResizeStableSamples = 2;
 
