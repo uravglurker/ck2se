@@ -143,10 +143,16 @@ constexpr std::size_t kFrontendControllers = 0x1408;
 constexpr std::size_t kFrontendControllersEnd = 0x1410;
 constexpr std::size_t kMainMenuControllerIndex = 0;
 constexpr std::size_t kMainMenuControllerRttView = 0x18;
+constexpr std::size_t kMenuSettingsControllerEntry = 0x18;  // controller-vector entry 3
+constexpr std::size_t kStoreRegistryBegin = 0x90;           // registered element pointers
+constexpr std::size_t kStoreRegistryEnd = 0x98;
 constexpr std::size_t kWindowElementOffset = 0x28;
+constexpr std::size_t kElementFlags = 0x5c;
 constexpr std::size_t kElementHideSlot = 0x78;
 constexpr std::size_t kWindowKillSlot = 0xb0;
 constexpr std::size_t kMaxFrontendControllers = 64;
+constexpr std::size_t kMaxStoreRegistryEntries = 32768;
+constexpr int kMaxStaleMenuSettingsWindows = 64;
 constexpr std::size_t kFrontendWindowContext = 0x5c0;
 constexpr std::size_t kFrontendGraphics = 0x5b8;
 constexpr std::size_t kWindowContextLogical = 0xd8;
@@ -214,7 +220,6 @@ constexpr unsigned char kElementVisibleBit = 0x04;
 // rebuild), so every fullscreen window definition must be refreshed, not only
 // the instantiated window tree.
 constexpr std::size_t kStoreDefinitionRoot = 0x58;
-constexpr std::uintptr_t kWindowDefinitionVtableRva = 0x10E0750;
 constexpr std::size_t kWindowDefinitionFullscreen = 0x370;
 constexpr std::size_t kWindowDefinitionLogical = 0xd8;
 constexpr std::size_t kDefinitionNodeValue = 0x00;
@@ -369,6 +374,7 @@ enum class RebuildStatus {
     Skipped,
     FailedTeardown,
     FailedBuild,
+    FailedCleanup,
 };
 
 const char* RebuildStatusName(RebuildStatus status) {
@@ -384,6 +390,7 @@ const char* RebuildStatusName(RebuildStatus status) {
         case RebuildStatus::Skipped: return "skipped";
         case RebuildStatus::FailedTeardown: return "failed-teardown";
         case RebuildStatus::FailedBuild: return "failed-build";
+        case RebuildStatus::FailedCleanup: return "failed-cleanup";
         default: return "unknown";
     }
 }
@@ -1883,8 +1890,8 @@ void InstallMenuPromoSuppression(const Ck2seTrampolineInterface* trampoline) {
 }
 
 // Hides and kills rightClickMenu (frontend[0x7d]); the frontend teardown does
-// not destroy it. The Steam promo rtt_view and the controller windows are left
-// to their own owners.
+// not destroy it. The Steam promo rtt_view is suppressed or guarded and the
+// stale menu_settings windows are cleaned after the build.
 bool CleanupFrontendTopLevelWindows(void* view) {
     void* rightClickMenu = nullptr;
     if (!SafeReadPointer(view, kFrontendRightClickMenu, &rightClickMenu)) return false;
@@ -1894,6 +1901,111 @@ bool CleanupFrontendTopLevelWindows(void* view) {
             return false;
         }
     }
+    return true;
+}
+
+// Kills the menu_settings (Options) top-level windows that the frontend build
+// leaves behind. Every build constructs the menu_settings controller twice and
+// overwrites controller-vector entry 3, so the first controller and the
+// hidden menu_settings window it opened in its constructor are orphaned in the
+// store registry while the teardown only destroys the controller still in the
+// vector (one stale window per build, including the startup build). The live
+// window comes from the rebuilt vector entry 3; the store registry vector is
+// walked bounded and validated, and every registered window element that
+// carries the same shared menu_settings definition, is not the live window and
+// is not already dying is hidden and killed (the manager walk frees it).
+// Returns false when the live controller/window, its definition or the
+// registry is unreadable or a kill fails (fail closed).
+bool CleanupStaleMenuSettingsWindows(void* view, void* store, std::uintptr_t imageBase,
+                                     int* closedOut) {
+    if (closedOut != nullptr) *closedOut = 0;
+    if (view == nullptr || store == nullptr || imageBase == 0) return false;
+    void* controllers = nullptr;
+    if (!SafeReadPointer(view, kFrontendControllers, &controllers) || controllers == nullptr) {
+        return false;
+    }
+    void* entry = nullptr;
+    if (!SafeReadPointer(controllers, kMenuSettingsControllerEntry, &entry) || entry == nullptr) {
+        return false;
+    }
+    const void* controller = enginefixes::MenuSettingsControllerBase(entry);
+    if (controller == nullptr) return false;
+    void* liveWindow = nullptr;
+    if (!SafeReadPointer(controller, enginefixes::kMenuSettingsWindowOffset, &liveWindow) ||
+        liveWindow == nullptr) {
+        return false;
+    }
+    void* liveElementVtable = nullptr;
+    if (!SafeReadPointer(static_cast<unsigned char*>(liveWindow) + kWindowElementOffset, 0,
+                         &liveElementVtable) ||
+        !enginefixes::IsWindowElementVtable(imageBase,
+                                            reinterpret_cast<std::uintptr_t>(liveElementVtable))) {
+        return false;
+    }
+    void* liveDefinition = nullptr;
+    if (!SafeReadPointer(liveWindow, kWindowDefinition, &liveDefinition) ||
+        liveDefinition == nullptr) {
+        return false;
+    }
+    void* definitionVtable = nullptr;
+    if (!SafeReadPointer(liveDefinition, 0, &definitionVtable) ||
+        !enginefixes::IsWindowDefinitionVtable(imageBase,
+                                               reinterpret_cast<std::uintptr_t>(definitionVtable))) {
+        return false;
+    }
+
+    void* begin = nullptr;
+    void* end = nullptr;
+    if (!SafeReadPointer(store, kStoreRegistryBegin, &begin) ||
+        !SafeReadPointer(store, kStoreRegistryEnd, &end)) {
+        return false;
+    }
+    if (begin == nullptr) return end == nullptr;
+    if (end == nullptr) return false;
+    const auto beginAddress = reinterpret_cast<std::uintptr_t>(begin);
+    const auto endAddress = reinterpret_cast<std::uintptr_t>(end);
+    if (endAddress < beginAddress) return false;
+    const std::uintptr_t span = endAddress - beginAddress;
+    if ((span % sizeof(void*)) != 0) return false;
+    const std::size_t count = static_cast<std::size_t>(span / sizeof(void*));
+    if (count > kMaxStoreRegistryEntries) return false;
+
+    void* stale[kMaxStaleMenuSettingsWindows] = {};
+    int staleCount = 0;
+    for (std::size_t i = 0; i < count; ++i) {
+        void* element = nullptr;
+        if (!SafeReadPointer(begin, i * sizeof(void*), &element)) return false;
+        if (element == nullptr) continue;
+        void* elementVtable = nullptr;
+        if (!SafeReadPointer(element, 0, &elementVtable)) return false;
+        if (!enginefixes::IsWindowElementVtable(imageBase,
+                                                reinterpret_cast<std::uintptr_t>(elementVtable))) {
+            continue;
+        }
+        const auto elementAddress = reinterpret_cast<std::uintptr_t>(element);
+        if (elementAddress <= kWindowElementOffset) return false;
+        void* window = reinterpret_cast<void*>(elementAddress - kWindowElementOffset);
+        if (window == liveWindow) continue;
+        unsigned char flags = 0;
+        if (!SafeReadByte(element, kElementFlags, &flags)) return false;
+        if (enginefixes::IsDyingElementFlag(flags)) continue;
+        void* definition = nullptr;
+        if (!SafeReadPointer(window, kWindowDefinition, &definition)) return false;
+        if (definition != liveDefinition) continue;
+        bool duplicate = false;
+        for (int j = 0; j < staleCount; ++j) {
+            if (stale[j] == window) duplicate = true;
+        }
+        if (duplicate) continue;
+        if (staleCount >= kMaxStaleMenuSettingsWindows) return false;
+        stale[staleCount++] = window;
+    }
+    int closed = 0;
+    for (int i = 0; i < staleCount; ++i) {
+        if (!HideAndKillWindow(stale[i])) return false;
+        ++closed;
+    }
+    if (closedOut != nullptr) *closedOut = closed;
     return true;
 }
 
@@ -2027,7 +2139,7 @@ RebuildOutcome RebuildInGame(void* view, const enginefixes::ResizeLayout& layout
     // every fullscreen window definition in the store's named definition tree.
     void* rootDefinition = nullptr;
     void* definitionVtable = nullptr;
-    const std::uintptr_t windowDefinitionVtable = imageBase + kWindowDefinitionVtableRva;
+    const std::uintptr_t windowDefinitionVtable = imageBase + enginefixes::kWindowDefinitionVtableRva;
     if (!SafeReadPointer(root, kWindowDefinition, &rootDefinition) || rootDefinition == nullptr ||
         !SafeReadPointer(rootDefinition, 0, &definitionVtable) ||
         definitionVtable != reinterpret_cast<void*>(windowDefinitionVtable)) {
@@ -2402,6 +2514,19 @@ RebuildOutcome RebuildFrontend(const enginefixes::ResizeLayout& layout) {
     if (g_tooltipOverlayFree != nullptr && !SafeCallNoArg(g_tooltipOverlayFree)) {
         enginefixes::Log(kLogLevel_Warn, "window: ui rebuild tooltip overlay cleanup failed");
     }
+
+    int staleMenuSettingsClosed = 0;
+    if (!CleanupStaleMenuSettingsWindows(view, store, imageBase, &staleMenuSettingsClosed)) {
+        enginefixes::Log(kLogLevel_Error,
+                         "window: ui rebuild failed at cleanup - stale menu_settings window "
+                         "state is unreadable or could not be closed");
+        g_rebuildDisabled = true;
+        outcome.status = RebuildStatus::FailedCleanup;
+        return outcome;
+    }
+    enginefixes::Log(kLogLevel_Info,
+                     "window: ui rebuild closed %d stale menu_settings window(s)",
+                     staleMenuSettingsClosed);
 
     void* rebuiltView = nullptr;
     void* rebuiltRoot = nullptr;

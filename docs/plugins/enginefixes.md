@@ -322,14 +322,31 @@ the new size, so the picture stays at native pixels.
   the tooltip overlay singleton (CK2AL id 22858); zeroes the frontend tick time
   fields `+0x1428/+0x1430` (the build replaces the timer singleton and a stale
   timestamp stalls the menu entrance animation); and verifies the rebuilt view
-  `[0xf4]` and root `[0x271]` are non-null. Any refused vtable/precondition
+  `[0xf4]` and root `[0x271]` are non-null. **Stale menu_settings cleanup:**
+  every frontend build constructs the `menu_settings` controller twice (two
+  `FUN_140725A30` 0xcd8 allocations in `FUN_14070EBB0`) and stores each as
+  controller-vector entry 3 (`frontend+0x1408` array +0x18, the controller's
+  `+0xcc8` subobject), so the second overwrites the first without destroying
+  it; each controller opens a hidden `menu_settings` window in its
+  constructor and keeps it at controller `+0x990`, while the teardown only
+  destroys the controller still in the vector. After the build the plugin
+  reads the live controller from entry 3, its window at `+0x990` and the
+  shared window definition at `window+0xc8` (pinned window definition vtable
+  `base+0x10E0750`, windowType element vtable `base+0x10E7D80`), then walks
+  the store's registered-element vector (`store+0x90/+0x98`, bounded to 32768
+  entries, every pointer VirtualQuery-validated) and hides + kills every other
+  registered window element with the same definition that is not the live
+  window and not already dying (element flags `+0x5c >= 0x80`), skipping
+  non-window elements and windows with other definitions; it logs `window: ui
+  rebuild closed N stale menu_settings window(s)`. An unreadable live
+  controller/window, definition or registry, or a failed kill logs `window: ui
+  rebuild failed at cleanup - stale menu_settings window state is unreadable
+  or could not be closed` (status `failed-cleanup`) and disables rebuilding
+  for the session. Any refused vtable/precondition
   mismatch, unreadable main-menu browser state or fault (`window: ui rebuild
   failed at teardown|build`) logs and disables rebuilding for the session;
   there is no retry loop. Pending launch/view swap defers (`window: ui rebuild
-  deferred ...`) without disabling. `app+0x990` (`frontend[0x6d]` is the
-  Application object) is unrelated Application data, not the Options window;
-  the previous build's `menu_settings`/Options window is not freed by the
-  rebuild and stays registered in the store (one per rebuild, see Limits).
+  deferred ...`) without disabling.
   With `window_rebuild=false` the plugin logs `window: frontend rebuild is off
   - resize keeps the current UI` and emits status `off`.
 - **In-game HUD rebuild (`window_rebuild`).** When the last pump sample's active
@@ -474,9 +491,13 @@ the new size, so the picture stays at native pixels.
   vanilla. If suppression cannot be installed the vanilla promo browser stays
   and a frontend rebuild while it is open is deferred: the Graphics size/scale
   still applies and the menu layout stays at its old logical size until the
-  next reload. Each frontend rebuild leaves the previous build's
-  `menu_settings`/Options window registered in the store (one per rebuild); the
-  old window is not freed by the rebuild. The rebuilt frontend and HUD refresh
+  next reload. The engine build constructs the `menu_settings` controller
+  twice and overwrites controller-vector entry 3, so each build still leaks
+  the first controller object (0xcd8 bytes, with the bindings it stores);
+  the stale `menu_settings`/Options windows it opened are hidden + killed by
+  the frontend rebuild cleanup, so they do not accumulate in the store
+  registry (the startup build's stale window is closed by the first rebuild).
+  The rebuilt frontend and HUD refresh
   the bitmap-font layout caches too, so dialog labels, the top-bar
   number/date text and the bottom-left version label lay out against the new
   logical size at any logical height above the 1024x720 floor. A reload or
@@ -562,7 +583,9 @@ ctest --preset release -R enginefixes   # just the two enginefixes suites
 `enginefixes_core_test` covers the config parser and tolerance rules
 (including `window_rebuild` and `edge_pan_focus`), the promo window name
 matcher (`rtt_view` exact 8-byte match), the bitmap-font layout cache helpers
-(logical size packing and the pinned node/object vtable checks), the edge-pan focus gate and
+(logical size packing and the pinned node/object vtable checks), the
+windowElement/window-definition vtable matchers, the dying-flag threshold and
+the menu_settings controller-entry adjustment, the edge-pan focus gate and
 foreground-process predicates, DPI scale math (including DPI-change recompute
 and the logical floor), awareness fallback policy, verified-awareness outcome
 classification, compat-layer flag/path matching and the awareness log lines,
@@ -579,7 +602,10 @@ engine flag between focused and unfocused states, a fake
 SDL2/Graphics/device harness for frontend rebuild success, vtable and
 precondition refusal, deferral, Steam-browser deferral, the menu settle wait,
 the `window_rebuild` off and rebuild-unavailable resize paths, the
-fullscreen/borderless skip, teardown/build fault containment and log lines, and
+fullscreen/borderless skip, teardown/build fault containment and log lines, the
+stale menu_settings window cleanup (stale/dying/other-definition/non-window
+registry entries, live-window preservation, unreadable-registry and missing
+live-controller refusals with disable-without-retry), and
 an in-game idler harness
 for the HUD rebuild: pinned idler/definition vtable checks, hide+kill of the
 old outliner/config/owned windows at their byte offsets, menu banner/far

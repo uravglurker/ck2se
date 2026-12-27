@@ -168,6 +168,37 @@ void TestParse() {
               "font cache: only the pinned bitmapfont resource-node vtable matches");
     }
     {
+        // Window element/definition vtable recognition and the menu_settings
+        // controller entry adjustment.
+        const std::uintptr_t base = 0x140000000ull;
+        Check(enginefixes::IsWindowElementVtable(base, base + 0x10E7D80) &&
+                  !enginefixes::IsWindowElementVtable(base, base + 0x10E0750) &&
+                  !enginefixes::IsWindowElementVtable(base, base + 0x10E7D81) &&
+                  !enginefixes::IsWindowElementVtable(base, 0) &&
+                  !enginefixes::IsWindowElementVtable(0, base + 0x10E7D80),
+              "menu_settings: only the pinned windowType element vtable matches");
+        Check(enginefixes::IsWindowDefinitionVtable(base, base + 0x10E0750) &&
+                  !enginefixes::IsWindowDefinitionVtable(base, base + 0x10E7D80) &&
+                  !enginefixes::IsWindowDefinitionVtable(base, 0) &&
+                  !enginefixes::IsWindowDefinitionVtable(0, base + 0x10E0750),
+              "menu_settings: only the pinned window definition vtable matches");
+        Check(!enginefixes::IsDyingElementFlag(0x00) &&
+                  !enginefixes::IsDyingElementFlag(0x7f) &&
+                  enginefixes::IsDyingElementFlag(0x80) &&
+                  enginefixes::IsDyingElementFlag(0x84) &&
+                  enginefixes::IsDyingElementFlag(0xff),
+              "menu_settings: element flags of 0x80 and above are dying");
+        const std::uintptr_t controller = 0x000001A000001000ull;
+        const void* entry =
+            reinterpret_cast<const void*>(controller + enginefixes::kMenuSettingsSubobjectOffset);
+        Check(enginefixes::MenuSettingsControllerBase(entry) ==
+                      reinterpret_cast<const void*>(controller) &&
+                  enginefixes::MenuSettingsControllerBase(nullptr) == nullptr &&
+                  enginefixes::MenuSettingsControllerBase(reinterpret_cast<const void*>(0x800)) ==
+                      nullptr,
+              "menu_settings: the vector entry points to the controller's +0xcc8 subobject");
+    }
+    {
         ClearLogs();
         const Config config = ParseConfigText("{\"resizable_window\":1}", true, false);
         Check(config.resizableWindow && CountLevelLogs(kLogWarn) == 1 &&

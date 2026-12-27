@@ -11,11 +11,11 @@ focus gate hooks. The module is game-free to build and test.
 | --- | --- |
 | `src/enginefixes_config.h`, `src/enginefixes_config.cpp` | Pure core: version-1 JSON config model (`high_dpi`, `dpi_scale_percent`, `resizable_window`, `window_rebuild`, `edge_pan_focus`), tolerant parser, logging sink, user-dir path helper and bounded `enginefixes.json` read. |
 | `src/enginefixes_dpi.h` | Pure high-DPI helpers: `ComputeGuiScale` (DPI factor, percent, clamp, 1024x720 logical cap, rounding), `ChooseDpi` fallback selection, the DPI-awareness fallback policy, the verified-awareness query/classification and compat-layer matching/log-text builders with injectable function pointers. |
-| `src/enginefixes_window.h` | Pure true-resize helpers: client size clamp, coalesced resize coordinator with optional DPI target, render/logical size and transform offset derivation, the 32-float transform block, view reflow math, the viewport field builders and the bitmap-font layout cache helpers (logical size packing, pinned font node/object vtable checks). |
+| `src/enginefixes_window.h` | Pure true-resize helpers: client size clamp, coalesced resize coordinator with optional DPI target, render/logical size and transform offset derivation, the 32-float transform block, view reflow math, the viewport field builders, the bitmap-font layout cache helpers (logical size packing, pinned font node/object vtable checks) and the window/menu_settings helpers (pinned windowType element and window definition vtables, dying-element flag, menu_settings controller entry adjustment). |
 | `src/enginefixes_edgepan.h` | Pure edge-pan focus gate helpers: foreground-process predicate and the decision to clear and restore `window_active_flag` around an unfocused camera update. |
-| `src/enginefixes_plugin.cpp` | CK2SE plugin exports (`Ck2sePlugin_Version` data, `Ck2sePlugin_Load`), interface checks, user-dir resolution, config load, DPI awareness in `Load`, the `Graphics` constructor hook (DPI scale + HWND capture), the resizable window hooks (pump size/DPI sampling plus the frame-ready resize/device-reset path with the menu settle wait), main-menu Steam promo browser (`rtt_view`) suppression through the store window opener and its `extend_browser_window` handler with the browser guard kept as fallback, frontend rebuild on the committed change (teardown, engine layout-cache and bitmap-font cache refreshes, controller clear, build), the in-game HUD rebuild on the committed change (definition-map/bitmap-font/topbar-cache refresh, old top-level window cleanup, leave/enter with the constructor-owned pointers preserved, gates and completion marker), and the camera update hook that gates cursor edge pan on the game window being focused. |
-| `test/enginefixes_core_test.cpp` | Game-free CTest suite for config defaults, tolerance rules (`window_rebuild` and `edge_pan_focus` included), parse, the edge-pan focus gate predicates and decision, DPI scale math and DPI-change recompute, awareness policy with fake function pointers, verified-awareness outcomes, compat-layer matching, awareness log text, the bounded store read path, resize clamp, coordinator coalescing/failure/DPI state, non-16:9 resize layout, view reflow, transform block and viewport fields. |
-| `test/enginefixes_plugin_test.cpp`, `test/fake_sdl2.cpp` | Game-free CTest harness for the shipped DLL and a tiny fake `SDL2.dll`: exports, data-version shape, load refusals, load against a fake interface host, DPI/awareness, edge-pan gate and resize hook install/refusal/off/rollback paths, the edge-pan detour clearing and restoring the engine flag between unfocused and focused states, `window_rebuild` off (install and resize paths), promo browser suppression hook install/refusal/trampoline paths (rtt_view refused, other windows forwarded, extend handler skipped while rtt_view is null), and a fake Graphics/device harness for frontend rebuild success, vtable/precondition refusal, pending-launch/swap deferral, Steam-browser deferral, menu settle wait/release, the rebuild-unavailable resize path, the fullscreen/borderless skip, teardown/build fault containment and log lines, plus an in-game idler harness for the HUD rebuild success/gate/refusal/fault paths. |
+| `src/enginefixes_plugin.cpp` | CK2SE plugin exports (`Ck2sePlugin_Version` data, `Ck2sePlugin_Load`), interface checks, user-dir resolution, config load, DPI awareness in `Load`, the `Graphics` constructor hook (DPI scale + HWND capture), the resizable window hooks (pump size/DPI sampling plus the frame-ready resize/device-reset path with the menu settle wait), main-menu Steam promo browser (`rtt_view`) suppression through the store window opener and its `extend_browser_window` handler with the browser guard kept as fallback, frontend rebuild on the committed change (teardown, engine layout-cache and bitmap-font cache refreshes, controller clear, build, stale menu_settings window cleanup in the store registry), the in-game HUD rebuild on the committed change (definition-map/bitmap-font/topbar-cache refresh, old top-level window cleanup, leave/enter with the constructor-owned pointers preserved, gates and completion marker), and the camera update hook that gates cursor edge pan on the game window being focused. |
+| `test/enginefixes_core_test.cpp` | Game-free CTest suite for config defaults, tolerance rules (`window_rebuild` and `edge_pan_focus` included), parse, the edge-pan focus gate predicates and decision, DPI scale math and DPI-change recompute, awareness policy with fake function pointers, verified-awareness outcomes, compat-layer matching, awareness log text, the bounded store read path, resize clamp, coordinator coalescing/failure/DPI state, non-16:9 resize layout, view reflow, transform block and viewport fields, the bitmap-font and window/menu_settings vtable matchers. |
+| `test/enginefixes_plugin_test.cpp`, `test/fake_sdl2.cpp` | Game-free CTest harness for the shipped DLL and a tiny fake `SDL2.dll`: exports, data-version shape, load refusals, load against a fake interface host, DPI/awareness, edge-pan gate and resize hook install/refusal/off/rollback paths, the edge-pan detour clearing and restoring the engine flag between unfocused and focused states, `window_rebuild` off (install and resize paths), promo browser suppression hook install/refusal/trampoline paths (rtt_view refused, other windows forwarded, extend handler skipped while rtt_view is null), and a fake Graphics/device harness for frontend rebuild success, vtable/precondition refusal, pending-launch/swap deferral, Steam-browser deferral, menu settle wait/release, the rebuild-unavailable resize path, the fullscreen/borderless skip, teardown/build fault containment and log lines, the stale menu_settings window cleanup and its refusals, plus an in-game idler harness for the HUD rebuild success/gate/refusal/fault paths. |
 | `CMakeLists.txt` | `ENGINEFIXES` target, `tests/abi/enginefixes.dll` copy and both CTest executables. |
 
 ## Build and load
@@ -109,14 +109,17 @@ focus gate hooks. The module is game-free to build and test.
   object vtables and logging `window: font layout caches refreshed (N)`),
   hides+kills the stale right-click menu, calls teardown/build through the
   verified frontend vtable, clears the controller vector, frees the tooltip
-  overlay, resets the tick time fields and verifies the new view/root; any
+  overlay, resets the tick time fields, verifies the new view/root, and closes
+  the stale `menu_settings`/Options windows in the store registry (bounded,
+  validated walk keyed by the shared `menu_settings` definition; the engine
+  build creates the controller twice and orphans the first controller and its
+  hidden window, so one stale window per build is hidden + killed and logged as
+  `window: ui rebuild closed N stale menu_settings window(s)`); any
   refusal or fault disables the rebuild for the session without retry. A
   resize while a Steam browser window is open is deferred (Graphics resized
   only, logged), and a frontend resize waits until the active menu view has
-  been up for 5 s when the frontend rebuild is enabled and available. Each
-  frontend rebuild leaves the previous build's
-  `menu_settings`/Options window registered in the store (one per rebuild; not
-  freed by the rebuild). The session stays alive. With `window_rebuild=true` an in-game resize also
+  been up for 5 s when the frontend rebuild is enabled and available. The
+  session stays alive. With `window_rebuild=true` an in-game resize also
   rebuilds the HUD in place: it verifies the pinned idler vtable/enter/leave
   slots and HUD builder subobject, gates on single-player, no waiting event
   and a hidden succession dialog (deferred, not disabled: the resize applies
@@ -137,7 +140,11 @@ focus gate hooks. The module is game-free to build and test.
   controller objects/windows (measured about 7 MB working set per resize cycle
   over 10 cycles; old top-level HUD windows listed above are killed); the
   font cache refresh keeps dialog labels, the top-bar text and the version
-  label laid out at the new logical size, and a reload stays exact. Base text
+  label laid out at the new logical size, and a reload stays exact. Each
+  frontend build still leaks the orphaned first `menu_settings` controller
+  object (0xcd8 bytes) because the engine build overwrites controller-vector
+  entry 3 without destroying it; the stale Options windows are closed by the
+  rebuild cleanup instead of accumulating. Base text
   display objects also snapshot the logical size at creation (`object+0x148`,
   `FUN_140D204F0`) and are not refreshed, so only text elements created before
   a rebuild and surviving it (for example constructor-owned idler windows or
@@ -184,7 +191,8 @@ scale math and DPI-change recompute, awareness fallback policy,
 verified-awareness classification, compat-layer matching, awareness log text,
 bounded store read, resize clamp, coordinator coalescing/failure/DPI state,
 non-16:9 resize layout, view reflow, transform block and viewport fields, the
-bitmap-font layout cache packing and vtable matchers) and
+bitmap-font layout cache packing and vtable matchers, the window/menu_settings
+vtable matchers, dying-flag threshold and controller-entry adjustment) and
 `enginefixes_plugin_test` (exports, `Ck2sePlugin_Version` is data, load
 refusals, config path and state log lines, real process DPI awareness
 transition and verified log, user-dir fallbacks, high-DPI, edge-pan and resize
@@ -193,7 +201,10 @@ restoring the engine flag, `window_rebuild` off (install and resize paths), prom
 install/refusal/trampoline paths, fake SDL2/Graphics harness
 for frontend rebuild success, vtable/precondition refusal, deferral,
 Steam-browser deferral, the menu settle wait, the rebuild-unavailable and
-fullscreen/borderless resize paths and fault containment, the bitmap-font
+fullscreen/borderless resize paths and fault containment, the stale
+`menu_settings` window cleanup (stale/dying/other-definition/non-window entries,
+live window kept, unreadable-registry and missing-live-controller refusals),
+the bitmap-font
 layout cache refresh (both font vtables, non-font nodes skipped, unreadable
 vector refusal on both rebuild paths), and an
 in-game idler harness for the HUD rebuild success/gate/refusal/fault paths),

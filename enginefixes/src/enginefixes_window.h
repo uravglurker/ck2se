@@ -29,6 +29,43 @@ inline bool IsPromoWindowName(const char* text, std::size_t length) {
 // A size must be seen unchanged this many pump samples before it is applied.
 inline constexpr int kResizeStableSamples = 2;
 
+// Top-level window objects and the menu_settings (Options) controller. A
+// window is a windowType object whose definition (class vtable
+// base+0x10E0750 at window+0xc8) is instantiated with its embedded element at
+// window+0x28, carrying the windowType element vtable base+0x10E7D80, and
+// registered by element pointer in the store registry. The frontend build
+// stores the menu_settings controller as controller-vector entry 3 (the entry
+// is the controller's +0xcc8 subobject) and the controller opens one
+// menu_settings window stored at controller+0x990; the build constructs the
+// controller twice and overwrites the entry, so the first controller and its
+// hidden window are orphaned in the store registry until that window is
+// killed. Elements with the dying flag (>= 0x80) are freed by the manager
+// walk.
+inline constexpr std::uintptr_t kWindowDefinitionVtableRva = 0x10E0750;
+inline constexpr std::uintptr_t kWindowElementVtableRva = 0x10E7D80;
+inline constexpr std::size_t kMenuSettingsSubobjectOffset = 0xcc8;
+inline constexpr std::size_t kMenuSettingsWindowOffset = 0x990;
+inline constexpr unsigned char kElementDyingThreshold = 0x80;
+
+inline bool IsWindowDefinitionVtable(std::uintptr_t moduleBase, std::uintptr_t vtable) {
+    return moduleBase != 0 && vtable != 0 && vtable == moduleBase + kWindowDefinitionVtableRva;
+}
+
+inline bool IsWindowElementVtable(std::uintptr_t moduleBase, std::uintptr_t vtable) {
+    return moduleBase != 0 && vtable != 0 && vtable == moduleBase + kWindowElementVtableRva;
+}
+
+inline bool IsDyingElementFlag(unsigned char flags) {
+    return flags >= kElementDyingThreshold;
+}
+
+inline const void* MenuSettingsControllerBase(const void* vectorEntry) {
+    if (vectorEntry == nullptr) return nullptr;
+    const auto address = reinterpret_cast<std::uintptr_t>(vectorEntry);
+    if (address <= kMenuSettingsSubobjectOffset) return nullptr;
+    return reinterpret_cast<const void*>(address - kMenuSettingsSubobjectOffset);
+}
+
 // Bitmap-font layout cache. Each loaded bitmapfont object (vtable
 // base+0x10597A8, or the base class base+0x10E6288) stores the logical screen
 // size as two ints at object+0x48, copied from Graphics+0x1e0 when the font is

@@ -168,6 +168,11 @@ constexpr std::uint64_t kIdlerIds[] = {12088ull, 12092ull};
 constexpr int kIdlerIdCount = static_cast<int>(sizeof(kIdlerIds) / sizeof(kIdlerIds[0]));
 
 constexpr std::uintptr_t kFrontendVtableRva = 0x1064B80;
+constexpr std::uintptr_t kWindowDefinitionVtableRva = 0x10E0750;
+constexpr std::uintptr_t kWindowElementVtableRva = 0x10E7D80;
+
+struct FakeResizeHarness;
+FakeResizeHarness* g_activeResizeHarness = nullptr;
 
 void* g_capturedFrameDetour = nullptr;
 void* g_capturedPumpDetour = nullptr;
@@ -248,11 +253,16 @@ int g_callSequence[32] = {};
 int g_callSequenceCount = 0;
 void* g_lastHiddenElement = nullptr;
 void* g_lastKilledWindow = nullptr;
+void* g_killedWindows[16] = {};
+int g_killedWindowCount = 0;
+void* g_hiddenElements[16] = {};
+int g_hiddenElementCount = 0;
 bool g_teardownRaises = false;
 bool g_buildRaises = false;
 bool g_closeAllRaises = false;
 bool g_hideRaises = false;
 bool g_killRaises = false;
+bool g_fakeBuildSkipsMenuSettings = false;
 alignas(8) unsigned char g_fakeNewView[8] = {};
 alignas(8) unsigned char g_fakeNewRoot[8] = {};
 alignas(8) unsigned char g_fakeNewTooltip[8] = {};
@@ -273,11 +283,15 @@ void FakeStoreCloseAllOp(void* store) {
     if (g_closeAllRaises) RaiseException(0xC0000005u, 0, 0, nullptr);
 }
 
+void OnFakeFrontendTeardown(void* view);
+void OnFakeFrontendBuild(void* view);
+
 void FakeFrontendTeardownOp(void* view) {
     ++g_teardownCalls;
     RecordCall(3);
     if (g_teardownRaises) RaiseException(0xC0000005u, 0, 0, nullptr);
     if (view != nullptr) {
+        OnFakeFrontendTeardown(view);
         *reinterpret_cast<void**>(static_cast<unsigned char*>(view) + 0x7a0) = nullptr;
         *reinterpret_cast<void**>(static_cast<unsigned char*>(view) + 0x1388) = nullptr;
         *reinterpret_cast<void**>(static_cast<unsigned char*>(view) + 0x5a8) = nullptr;
@@ -292,12 +306,14 @@ void FakeFrontendBuildOp(void* view) {
         *reinterpret_cast<void**>(static_cast<unsigned char*>(view) + 0x7a0) = g_fakeNewView;
         *reinterpret_cast<void**>(static_cast<unsigned char*>(view) + 0x1388) = g_fakeNewRoot;
         *reinterpret_cast<void**>(static_cast<unsigned char*>(view) + 0x5a8) = g_fakeNewTooltip;
+        OnFakeFrontendBuild(view);
     }
 }
 
 void FakeHideElementOp(void* element) {
     ++g_hideCalls;
     g_lastHiddenElement = element;
+    if (g_hiddenElementCount < 16) g_hiddenElements[g_hiddenElementCount++] = element;
     RecordCall(0);
     if (g_hideRaises) RaiseException(0xC0000005u, 0, 0, nullptr);
 }
@@ -305,7 +321,10 @@ void FakeHideElementOp(void* element) {
 void FakeKillWindowOp(void* window) {
     ++g_killCalls;
     g_lastKilledWindow = window;
+    if (g_killedWindowCount < 16) g_killedWindows[g_killedWindowCount++] = window;
     RecordCall(1);
+    // The engine window kill marks the embedded element dying (window+0x84).
+    if (window != nullptr) static_cast<unsigned char*>(window)[0x84] |= 0x80;
     if (g_killRaises) RaiseException(0xC0000005u, 0, 0, nullptr);
 }
 
@@ -373,11 +392,17 @@ void ResetFeatureFakes() {
     std::memset(g_callSequence, 0, sizeof(g_callSequence));
     g_lastHiddenElement = nullptr;
     g_lastKilledWindow = nullptr;
+    g_killedWindowCount = 0;
+    g_hiddenElementCount = 0;
+    std::memset(g_killedWindows, 0, sizeof(g_killedWindows));
+    std::memset(g_hiddenElements, 0, sizeof(g_hiddenElements));
     g_teardownRaises = false;
     g_buildRaises = false;
     g_closeAllRaises = false;
     g_hideRaises = false;
     g_killRaises = false;
+    g_fakeBuildSkipsMenuSettings = false;
+    g_activeResizeHarness = nullptr;
     g_idlerEnterCalls = 0;
     g_idlerLeaveCalls = 0;
     g_idlerLeaveRaises = false;
@@ -563,6 +588,7 @@ alignas(8) void* g_fakeElementVtable[32] = {};
 void* g_fakeVtableMapping = nullptr;
 void* g_fakeIdlerVtableMapping = nullptr;
 void* g_fakeIdlerCodeMapping = nullptr;
+void* g_fakeWindowElementVtableMapping = nullptr;
 
 bool WritePointerAt(std::uintptr_t address, void* value) {
     bool ok = false;
@@ -622,6 +648,15 @@ void InitFakeEngineVtables() {
             WritePointerAt(subobjectVtable,
                            reinterpret_cast<void*>(g_mainModuleBase + 0x68A440));
         }
+        const std::uintptr_t elementVtable = g_mainModuleBase + kWindowElementVtableRva;
+        const std::uintptr_t elementAllocationBase =
+            elementVtable & ~static_cast<std::uintptr_t>(0xFFFF);
+        g_fakeWindowElementVtableMapping =
+            VirtualAlloc(reinterpret_cast<void*>(elementAllocationBase), 0x10000,
+                         MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+        if (g_fakeWindowElementVtableMapping != nullptr) {
+            WritePointerAt(elementVtable + 0x78, reinterpret_cast<void*>(&FakeHideElementOp));
+        }
     }
 }
 
@@ -639,13 +674,20 @@ struct FakeResizeHarness {
     alignas(8) unsigned char device[0x10] = {};
     alignas(8) unsigned char frontendView[0x1500] = {};
     alignas(8) unsigned char app[0x1000] = {};
-    alignas(8) unsigned char store[0x40] = {};
+    alignas(8) unsigned char store[0x100] = {};
     alignas(8) unsigned char tooltip[8] = {};
     alignas(8) unsigned char rootWindow[0x800] = {};
     alignas(8) unsigned char rightClickMenu[0x100] = {};
     alignas(8) unsigned char rttView[0x100] = {};
     alignas(8) unsigned char mainMenuController[0x40] = {};
     alignas(8) unsigned char definition[0x400] = {};
+    alignas(8) unsigned char menuSettingsDefinition[0x100] = {};
+    alignas(8) unsigned char menuSettingsController[0xa00] = {};
+    alignas(8) unsigned char menuSettingsWindow[0x900] = {};
+    alignas(8) unsigned char newMenuSettingsController[0xa00] = {};
+    alignas(8) unsigned char newMenuSettingsLiveWindow[0x900] = {};
+    alignas(8) unsigned char newMenuSettingsOrphanWindow[0x900] = {};
+    alignas(8) void* registry[16] = {};
     alignas(8) unsigned char fontObject[0x80] = {};
     alignas(8) unsigned char baseFontObject[0x80] = {};
     alignas(8) unsigned char otherResourceNode[8] = {};
@@ -653,6 +695,73 @@ struct FakeResizeHarness {
     alignas(8) void* controllers[8] = {};
     alignas(8) unsigned char fakeSdlWindow[8] = {};
 };
+
+constexpr std::size_t kMenuSettingsControllerSubobject = 0xcc8;
+
+void SetupFakeMenuSettingsWindow(void* window, void* definition) {
+    SetupFakeWindow(window, 0x900);
+    PutPtr(window, 0x28,
+           reinterpret_cast<void*>(g_mainModuleBase + kWindowElementVtableRva));
+    PutPtr(window, 0xc8, definition);
+}
+
+void SetStoreRegistry(void* store, void** entries, int count) {
+    PutPtr(store, 0x90, entries);
+    PutPtr(store, 0x98, entries + count);
+}
+
+int CompactFakeRegistry(void** entries, int count) {
+    int out = 0;
+    for (int i = 0; i < count; ++i) {
+        void* element = entries[i];
+        if (element == nullptr) continue;
+        const unsigned char flags = static_cast<const unsigned char*>(element)[0x5c];
+        if (flags >= 0x80) continue;
+        entries[out++] = element;
+    }
+    return out;
+}
+
+void OnFakeFrontendTeardown(void* view) {
+    void* controllers = GetPtr(view, 0x1408);
+    if (controllers == nullptr) return;
+    void* entry = GetPtr(controllers, 0x18);
+    if (entry == nullptr) return;
+    const auto entryAddress = reinterpret_cast<std::uintptr_t>(entry);
+    if (entryAddress <= kMenuSettingsControllerSubobject) return;
+    const void* controller =
+        reinterpret_cast<const void*>(entryAddress - kMenuSettingsControllerSubobject);
+    void* window = GetPtr(controller, 0x990);
+    if (window != nullptr) {
+        // The controller destructor kills its menu_settings window.
+        static_cast<unsigned char*>(window)[0x84] |= 0x80;
+    }
+}
+
+void OnFakeFrontendBuild(void* view) {
+    FakeResizeHarness* h = g_activeResizeHarness;
+    if (h == nullptr) return;
+    void* store = GetPtr(view, 0x310);
+    if (store == nullptr) return;
+    auto* entries = static_cast<void**>(GetPtr(store, 0x90));
+    auto* end = static_cast<void**>(GetPtr(store, 0x98));
+    if (entries == nullptr || end == nullptr || end < entries) return;
+    int count = static_cast<int>(end - entries);
+    if (count > 16) count = 16;
+    count = CompactFakeRegistry(entries, count);
+    if (!g_fakeBuildSkipsMenuSettings) {
+        void* controllers = GetPtr(view, 0x1408);
+        if (controllers != nullptr && count + 2 <= 16) {
+            PutPtr(controllers, 0x18, h->newMenuSettingsController + kMenuSettingsControllerSubobject);
+            PutPtr(h->newMenuSettingsController, 0x990, h->newMenuSettingsLiveWindow);
+            SetupFakeMenuSettingsWindow(h->newMenuSettingsLiveWindow, h->menuSettingsDefinition);
+            SetupFakeMenuSettingsWindow(h->newMenuSettingsOrphanWindow, h->menuSettingsDefinition);
+            entries[count++] = h->newMenuSettingsOrphanWindow + 0x28;
+            entries[count++] = h->newMenuSettingsLiveWindow + 0x28;
+        }
+    }
+    SetStoreRegistry(store, entries, count);
+}
 
 void SetupFakeFonts(void* graphics, unsigned char* fontObject,
                     unsigned char* baseFontObject, unsigned char* otherResourceNode,
@@ -732,6 +841,16 @@ void SetupFakeResizeHarness(FakeResizeHarness* h, int renderWidth, int renderHei
         h->controllers[i] = reinterpret_cast<void*>(static_cast<std::uintptr_t>(0x1000 + i * 8));
     }
     h->controllers[0] = h->mainMenuController;
+    PutPtr(h->menuSettingsDefinition, 0,
+           reinterpret_cast<void*>(g_mainModuleBase + kWindowDefinitionVtableRva));
+    h->controllers[3] = h->menuSettingsController + kMenuSettingsControllerSubobject;
+    PutPtr(h->menuSettingsController, 0x990, h->menuSettingsWindow);
+    SetupFakeMenuSettingsWindow(h->menuSettingsWindow, h->menuSettingsDefinition);
+    SetupFakeMenuSettingsWindow(h->newMenuSettingsLiveWindow, h->menuSettingsDefinition);
+    SetupFakeMenuSettingsWindow(h->newMenuSettingsOrphanWindow, h->menuSettingsDefinition);
+    h->registry[0] = h->menuSettingsWindow + 0x28;
+    SetStoreRegistry(h->store, h->registry, 1);
+    g_activeResizeHarness = h;
     PutByte(h->app, 0xe0, 0);
     g_fakeDataSlot = reinterpret_cast<std::uintptr_t>(h->fakeSdlWindow);
     if (g_fakeSdlSetSize != nullptr) g_fakeSdlSetSize(renderWidth, renderHeight);
@@ -2033,19 +2152,29 @@ int main(int argc, char** argv) {
                       (GetInt(h.graphics, 0x638) & 0xffff) == 0x0101,
                   "resize path: the committed layout writes the render/logical/device fields");
             Check(g_teardownCalls == 1 && g_buildCalls == 1 &&
-                      g_tooltipFreeCalls == 1 && g_hideCalls == 1 && g_killCalls == 1 &&
-                      g_callSequenceCount == 5 && g_callSequence[0] == 0 &&
+                      g_tooltipFreeCalls == 1 && g_hideCalls == 2 && g_killCalls == 2 &&
+                      g_callSequenceCount == 7 && g_callSequence[0] == 0 &&
                       g_callSequence[1] == 1 && g_callSequence[2] == 3 &&
-                      g_callSequence[3] == 4 && g_callSequence[4] == 5,
-                  "resize path: rightClickMenu is hidden/killed, then teardown, build and "
-                  "tooltip overlay free run in order");
-            Check(g_lastHiddenElement == h.rightClickMenu + 0x28 &&
-                      g_lastKilledWindow == h.rightClickMenu &&
+                      g_callSequence[3] == 4 && g_callSequence[4] == 5 &&
+                      g_callSequence[5] == 0 && g_callSequence[6] == 1,
+                  "resize path: rightClickMenu is hidden/killed, then teardown, build, tooltip "
+                  "overlay free and stale menu_settings cleanup run in order");
+            Check(g_hiddenElements[0] == h.rightClickMenu + 0x28 &&
+                      g_killedWindows[0] == h.rightClickMenu &&
                       GetPtr(h.frontendView, 0x3e8) == nullptr,
                   "resize path: rightClickMenu is hidden/killed and cleared");
-            bool controllersZeroed = true;
+            Check(g_killedWindows[1] == h.newMenuSettingsOrphanWindow &&
+                      g_hiddenElements[1] == h.newMenuSettingsOrphanWindow + 0x28 &&
+                      GetByte(h.newMenuSettingsOrphanWindow, 0x84) == 0x80 &&
+                      GetByte(h.newMenuSettingsLiveWindow, 0x84) == 0x00 &&
+                      g_killedWindowCount == 2 &&
+                      HasLog("window: ui rebuild closed 1 stale menu_settings window(s)"),
+                  "resize path: the stale menu_settings window from the build is hidden/killed "
+                  "and the live menu_settings window is kept");
+            bool controllersZeroed = h.controllers[3] ==
+                                     h.newMenuSettingsController + kMenuSettingsControllerSubobject;
             for (int i = 0; i < 8; ++i) {
-                if (h.controllers[i] != nullptr) controllersZeroed = false;
+                if (i != 3 && h.controllers[i] != nullptr) controllersZeroed = false;
             }
             Check(controllersZeroed &&
                       GetPtr(h.frontendView, 0x7a0) == g_fakeNewView &&
@@ -2084,8 +2213,121 @@ int main(int argc, char** argv) {
                       GetInt(h.frontendView, 0x5c0 + 0xdc) == 900 &&
                       GetInt(h.definition, 0xd8) == 1600 &&
                       GetInt(h.definition, 0xdc) == 900 &&
+                      g_killedWindowCount == 3 &&
+                      g_killedWindows[2] == h.newMenuSettingsOrphanWindow &&
+                      HasLog("window: ui rebuild closed 1 stale menu_settings window(s)") &&
                       HasLog("window: ui rebuild frontend render 1600x900 logical 1600x900"),
-                  "resize path: a later resize rebuilds the frontend again at the new size");
+                  "resize path: a later resize rebuilds the frontend again at the new size and "
+                  "closes the new stale menu_settings window");
+        }
+
+        {
+            // Stale menu_settings cleanup: pre-existing stale windows from earlier
+            // builds are closed together with the fresh one; dying entries, other
+            // windows and non-window elements are skipped.
+            ResetFeatureFakes();
+            ClearLogs();
+            SetFakeFrontendVtable(reinterpret_cast<void*>(&FakeFrontendBuildOp),
+                                  reinterpret_cast<void*>(&FakeFrontendTeardownOp));
+            Ck2seInterface apiIn = MakeInterface();
+            Check(load(&apiIn), "menu_settings cleanup: Load succeeds");
+            FakeResizeHarness h;
+            SetupFakeResizeHarness(&h, 2560, 1080);
+            alignas(8) unsigned char staleMenuSettings[0x900] = {};
+            alignas(8) unsigned char dyingMenuSettings[0x900] = {};
+            alignas(8) unsigned char otherDefinitionWindow[0x900] = {};
+            alignas(8) unsigned char nonWindowElement[0x40] = {};
+            SetupFakeMenuSettingsWindow(staleMenuSettings, h.menuSettingsDefinition);
+            SetupFakeMenuSettingsWindow(dyingMenuSettings, h.menuSettingsDefinition);
+            static_cast<unsigned char*>(dyingMenuSettings)[0x84] = 0x80;
+            SetupFakeWindow(otherDefinitionWindow, sizeof(otherDefinitionWindow));
+            PutPtr(otherDefinitionWindow, 0x28,
+                   reinterpret_cast<void*>(g_mainModuleBase + kWindowElementVtableRva));
+            PutPtr(otherDefinitionWindow, 0xc8, h.definition);
+            alignas(8) void* registry[16] = {};
+            registry[0] = h.menuSettingsWindow + 0x28;
+            registry[1] = staleMenuSettings + 0x28;
+            registry[2] = dyingMenuSettings + 0x28;
+            registry[3] = otherDefinitionWindow + 0x28;
+            registry[4] = nonWindowElement;
+            registry[5] = nullptr;
+            SetStoreRegistry(h.store, registry, 6);
+            ResizeTo(h, 2560, 1080);
+            ClearLogs();
+            ResizeTo(h, 3440, 1080);
+            Check(g_teardownCalls == 1 && g_buildCalls == 1 &&
+                      HasLog("window: ui rebuild closed 2 stale menu_settings window(s)") &&
+                      g_killedWindowCount == 3 &&
+                      g_killedWindows[0] == h.rightClickMenu &&
+                      g_killedWindows[1] == staleMenuSettings &&
+                      g_killedWindows[2] == h.newMenuSettingsOrphanWindow &&
+                      GetByte(staleMenuSettings, 0x84) == 0x80 &&
+                      GetByte(h.newMenuSettingsOrphanWindow, 0x84) == 0x80 &&
+                      GetByte(h.newMenuSettingsLiveWindow, 0x84) == 0x00 &&
+                      GetByte(dyingMenuSettings, 0x84) == 0x80 &&
+                      GetByte(otherDefinitionWindow, 0x84) == 0x00 &&
+                      CountLevelLogs(kLogLevel_Warn) == 0 &&
+                      CountLevelLogs(kLogLevel_Error) == 0,
+                  "menu_settings cleanup: stale windows from earlier builds are closed, dying "
+                  "entries, other windows and non-window elements are skipped");
+        }
+
+        {
+            ResetFeatureFakes();
+            ClearLogs();
+            SetFakeFrontendVtable(reinterpret_cast<void*>(&FakeFrontendBuildOp),
+                                  reinterpret_cast<void*>(&FakeFrontendTeardownOp));
+            Ck2seInterface apiIn = MakeInterface();
+            Check(load(&apiIn), "menu_settings cleanup refusal: Load succeeds");
+            FakeResizeHarness h;
+            SetupFakeResizeHarness(&h, 2560, 1080);
+            ResizeTo(h, 2560, 1080);
+            PutPtr(h.store, 0x98, reinterpret_cast<void*>(0x10));
+            ClearLogs();
+            ResizeTo(h, 3440, 1080);
+            Check(GetInt(h.graphics, 0x1d8) == 3440 && g_teardownCalls == 1 &&
+                      g_buildCalls == 1 &&
+                      HasLog("window: ui rebuild failed at cleanup") &&
+                      HasLog("window: ui rebuild failed-cleanup render 3440x1080") &&
+                      CountLevelLogs(kLogLevel_Error) == 1,
+                  "menu_settings cleanup refusal: an unreadable registry logs the cleanup "
+                  "failure and disables further rebuilds");
+            ClearLogs();
+            ResizeTo(h, 1600, 900);
+            Check(GetInt(h.graphics, 0x1d8) == 1600 && g_teardownCalls == 1 &&
+                      g_buildCalls == 1 &&
+                      HasLog("window: ui rebuild disabled render 1600x900") &&
+                      CountLevelLogs(kLogLevel_Error) == 0,
+                  "menu_settings cleanup refusal: the disabled rebuild is not retried");
+        }
+
+        {
+            ResetFeatureFakes();
+            ClearLogs();
+            SetFakeFrontendVtable(reinterpret_cast<void*>(&FakeFrontendBuildOp),
+                                  reinterpret_cast<void*>(&FakeFrontendTeardownOp));
+            Ck2seInterface apiIn = MakeInterface();
+            Check(load(&apiIn), "menu_settings live refusal: Load succeeds");
+            FakeResizeHarness h;
+            SetupFakeResizeHarness(&h, 2560, 1080);
+            ResizeTo(h, 2560, 1080);
+            g_fakeBuildSkipsMenuSettings = true;
+            ClearLogs();
+            ResizeTo(h, 3440, 1080);
+            Check(GetInt(h.graphics, 0x1d8) == 3440 && g_teardownCalls == 1 &&
+                      g_buildCalls == 1 && g_killCalls == 1 &&
+                      HasLog("window: ui rebuild failed at cleanup") &&
+                      HasLog("window: ui rebuild failed-cleanup render 3440x1080") &&
+                      CountLevelLogs(kLogLevel_Error) == 1,
+                  "menu_settings live refusal: a missing live menu_settings controller refuses "
+                  "the cleanup after the build and disables further rebuilds");
+            ClearLogs();
+            ResizeTo(h, 1600, 900);
+            Check(GetInt(h.graphics, 0x1d8) == 1600 && g_teardownCalls == 1 &&
+                      g_buildCalls == 1 &&
+                      HasLog("window: ui rebuild disabled render 1600x900") &&
+                      CountLevelLogs(kLogLevel_Error) == 0,
+                  "menu_settings live refusal: the disabled rebuild is not retried");
         }
 
         {
