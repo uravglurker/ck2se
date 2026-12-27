@@ -87,6 +87,43 @@ enum Ck2KeybindAvailability {
     kCk2KeybindAvailability_Available = 1
 };
 
+// Synthetic input (InjectKey/InjectText). Key actions are append-only ordinals.
+enum Ck2KeybindInjectAction {
+    kCk2KeybindInjectAction_Tap = 0,   // KEYDOWN + key state hold, KEYUP on a later pump tick
+    kCk2KeybindInjectAction_Down = 1,  // KEYDOWN + held key state until Up
+    kCk2KeybindInjectAction_Up = 2     // KEYUP, releases the held key state
+};
+
+// Modifier bits for InjectKey (match ck2keybind::ModifierBits order).
+enum Ck2KeybindInjectModifier {
+    kCk2KeybindInjectMod_Ctrl = 1u << 0,
+    kCk2KeybindInjectMod_Alt = 1u << 1,
+    kCk2KeybindInjectMod_Shift = 1u << 2
+};
+
+// Result codes for InjectKey and InjectText (0 is success).
+enum Ck2KeybindInjectResult {
+    kCk2KeybindInject_Ok = 0,
+    kCk2KeybindInject_InvalidKey = 1,    // unknown key name, action or modifier bits
+    kCk2KeybindInject_InvalidText = 2,   // empty, too long, NUL or invalid UTF-8
+    kCk2KeybindInject_Unavailable = 3,   // plugin not loaded, SDL_PushEvent or pump hook missing
+    kCk2KeybindInject_Faulted = 4        // SDL_PushEvent refused the event, hold table full or fault
+};
+
+// What an InjectKey/InjectText call pushed. info is optional; when non-null structSize
+// must equal sizeof(Ck2KeybindInjectInfo). Pushed counts are SDL events queued by this call;
+// scheduledKeyups counts KEYUP events still pending on later pump ticks.
+typedef struct Ck2KeybindInjectInfo {
+    uint32_t structSize;       // sizeof(Ck2KeybindInjectInfo)
+    uint32_t scancode;         // resolved SDL2 scancode (0 for InjectText)
+    uint32_t keydownEvents;    // SDL_KEYDOWN events pushed by this call
+    uint32_t keyupEvents;      // SDL_KEYUP events pushed by this call
+    uint32_t textEvents;       // SDL_TEXTINPUT events pushed by this call
+    uint32_t scheduledKeyups;  // KEYUP events pending on later pump ticks
+    uint8_t isCharacter;       // 1 when the key also pushes SDL_TEXTINPUT
+    uint8_t reserved[3];
+} Ck2KeybindInjectInfo;
+
 typedef struct Ck2KeybindActionInfo {
     uint32_t structSize;              // sizeof(Ck2KeybindActionInfo), append-only
     uint32_t kind;                    // Ck2KeybindActionKind
@@ -141,6 +178,15 @@ typedef struct Ck2KeybindCallbacks {
 // copy (no pointers outlive the call). BeginCapture returns a Ck2KeybindResult ordinal
 // (0 = capture armed). ToggleChord copies the canonical toggle chord into buffer and
 // returns 1 on success, 0 when the buffer is too small or null.
+//
+// InjectKey pushes synthetic SDL_KEYDOWN/SDL_KEYUP/SDL_TEXTINPUT events into SDL's queue
+// and mirrors the held key (and modifier scancodes) in the SDL_GetKeyboardState view while
+// held; key is a case-insensitive chord-vocabulary key name (F10, ESCAPE, SPACE, a-z, 0-9,
+// LEFT, ...), action is Ck2KeybindInjectAction, modifiers is a bitmask of
+// Ck2KeybindInjectModifier. InjectText pushes one SDL_TEXTINPUT per UTF-8 codepoint of a
+// non-empty string of at most 1024 bytes. Both return a Ck2KeybindInjectResult and set
+// LastError on failure; queued events then flow through the normal SDL_PollEvent path, so
+// the keybind menu/capture gates and ck2ui capture behave as for real keys.
 typedef struct Ck2KeybindApi {
     uint32_t abiVersion;              // CK2KEYBIND_ABI_VERSION
     uint32_t structSize;              // sizeof(Ck2KeybindApi) at DLL build time
@@ -158,6 +204,9 @@ typedef struct Ck2KeybindApi {
     void (CK2KEYBIND_CALL* CancelCapture)(void);
     uint8_t (CK2KEYBIND_CALL* ToggleChord)(char* buffer, uint32_t capacity);
     uint32_t (CK2KEYBIND_CALL* RegisterCustomAction)(const Ck2KeybindCustomAction* action);
+    uint32_t (CK2KEYBIND_CALL* InjectKey)(const char* key, uint32_t action, uint32_t modifiers,
+                                          Ck2KeybindInjectInfo* info);
+    uint32_t (CK2KEYBIND_CALL* InjectText)(const char* text, Ck2KeybindInjectInfo* info);
 } Ck2KeybindApi;
 
 // Exported by CK2KEYBIND.dll. Ck2keybind_GetApi returns the process-wide table; the
@@ -166,6 +215,7 @@ CK2KEYBIND_API uint32_t CK2KEYBIND_CALL Ck2keybind_AbiVersion(void);
 CK2KEYBIND_API const Ck2KeybindApi* CK2KEYBIND_CALL Ck2keybind_GetApi(void);
 
 CK2KEYBIND_ASSERT_POD(Ck2KeybindActionInfo, "Ck2KeybindActionInfo");
+CK2KEYBIND_ASSERT_POD(Ck2KeybindInjectInfo, "Ck2KeybindInjectInfo");
 CK2KEYBIND_ASSERT_POD(Ck2KeybindCustomAction, "Ck2KeybindCustomAction");
 CK2KEYBIND_ASSERT_POD(Ck2KeybindCallbacks, "Ck2KeybindCallbacks");
 CK2KEYBIND_ASSERT_POD(Ck2KeybindApi, "Ck2KeybindApi");
@@ -214,6 +264,23 @@ CK2KEYBIND_STATIC_ASSERT(offsetof(Ck2KeybindCustomAction, label) == 24,
 CK2KEYBIND_STATIC_ASSERT(offsetof(Ck2KeybindCustomAction, defaultChord) == 32,
                          "Ck2KeybindCustomAction::defaultChord offset");
 
+CK2KEYBIND_STATIC_ASSERT(sizeof(Ck2KeybindInjectInfo) == 28,
+                         "Ck2KeybindInjectInfo layout is part of the ABI");
+CK2KEYBIND_STATIC_ASSERT(offsetof(Ck2KeybindInjectInfo, structSize) == 0,
+                         "Ck2KeybindInjectInfo::structSize must be first");
+CK2KEYBIND_STATIC_ASSERT(offsetof(Ck2KeybindInjectInfo, scancode) == 4,
+                         "Ck2KeybindInjectInfo::scancode offset");
+CK2KEYBIND_STATIC_ASSERT(offsetof(Ck2KeybindInjectInfo, keydownEvents) == 8,
+                         "Ck2KeybindInjectInfo::keydownEvents offset");
+CK2KEYBIND_STATIC_ASSERT(offsetof(Ck2KeybindInjectInfo, keyupEvents) == 12,
+                         "Ck2KeybindInjectInfo::keyupEvents offset");
+CK2KEYBIND_STATIC_ASSERT(offsetof(Ck2KeybindInjectInfo, textEvents) == 16,
+                         "Ck2KeybindInjectInfo::textEvents offset");
+CK2KEYBIND_STATIC_ASSERT(offsetof(Ck2KeybindInjectInfo, scheduledKeyups) == 20,
+                         "Ck2KeybindInjectInfo::scheduledKeyups offset");
+CK2KEYBIND_STATIC_ASSERT(offsetof(Ck2KeybindInjectInfo, isCharacter) == 24,
+                         "Ck2KeybindInjectInfo::isCharacter offset");
+
 CK2KEYBIND_STATIC_ASSERT(sizeof(Ck2KeybindCallbacks) == 48,
                          "Ck2KeybindCallbacks layout is part of the ABI");
 CK2KEYBIND_STATIC_ASSERT(offsetof(Ck2KeybindCallbacks, version) == 0,
@@ -231,7 +298,7 @@ CK2KEYBIND_STATIC_ASSERT(offsetof(Ck2KeybindCallbacks, actionTriggered) == 32,
 CK2KEYBIND_STATIC_ASSERT(offsetof(Ck2KeybindCallbacks, bindingsChanged) == 40,
                          "Ck2KeybindCallbacks::bindingsChanged is appended in callbacks version 3");
 
-CK2KEYBIND_STATIC_ASSERT(sizeof(Ck2KeybindApi) == 120,
+CK2KEYBIND_STATIC_ASSERT(sizeof(Ck2KeybindApi) == 136,
                          "Ck2KeybindApi layout is part of the ABI");
 CK2KEYBIND_STATIC_ASSERT(offsetof(Ck2KeybindApi, abiVersion) == 0,
                          "Ck2KeybindApi::abiVersion must be first");
@@ -264,7 +331,11 @@ CK2KEYBIND_STATIC_ASSERT(offsetof(Ck2KeybindApi, CancelCapture) == 96,
 CK2KEYBIND_STATIC_ASSERT(offsetof(Ck2KeybindApi, ToggleChord) == 104,
                          "Ck2KeybindApi::ToggleChord offset");
 CK2KEYBIND_STATIC_ASSERT(offsetof(Ck2KeybindApi, RegisterCustomAction) == 112,
-                         "Ck2KeybindApi::RegisterCustomAction is appended last in ABI 1");
+                         "Ck2KeybindApi::RegisterCustomAction offset");
+CK2KEYBIND_STATIC_ASSERT(offsetof(Ck2KeybindApi, InjectKey) == 120,
+                         "Ck2KeybindApi::InjectKey is appended in ABI 1");
+CK2KEYBIND_STATIC_ASSERT(offsetof(Ck2KeybindApi, InjectText) == 128,
+                         "Ck2KeybindApi::InjectText is appended last in ABI 1");
 
 CK2KEYBIND_STATIC_ASSERT(kCk2KeybindKind_Gui == 0 && kCk2KeybindKind_EngineHold == 1 &&
                              kCk2KeybindKind_EngineTap == 2 && kCk2KeybindKind_Mod == 3,
@@ -284,3 +355,17 @@ CK2KEYBIND_STATIC_ASSERT(kCk2KeybindCapture_Chosen == 0 &&
 CK2KEYBIND_STATIC_ASSERT(kCk2KeybindAvailability_Available == 1 &&
                              kCk2KeybindAvailability_Unavailable == 0,
                          "availability ordinals follow the managed seam");
+CK2KEYBIND_STATIC_ASSERT(kCk2KeybindInjectAction_Tap == 0 &&
+                             kCk2KeybindInjectAction_Down == 1 &&
+                             kCk2KeybindInjectAction_Up == 2,
+                         "inject action ordinals follow the managed seam");
+CK2KEYBIND_STATIC_ASSERT(kCk2KeybindInjectMod_Ctrl == 1u &&
+                             kCk2KeybindInjectMod_Alt == 2u &&
+                             kCk2KeybindInjectMod_Shift == 4u,
+                         "inject modifier bits follow ck2keybind::ModifierBits");
+CK2KEYBIND_STATIC_ASSERT(kCk2KeybindInject_Ok == 0 &&
+                             kCk2KeybindInject_InvalidKey == 1 &&
+                             kCk2KeybindInject_InvalidText == 2 &&
+                             kCk2KeybindInject_Unavailable == 3 &&
+                             kCk2KeybindInject_Faulted == 4,
+                         "inject result ordinals follow the managed seam");

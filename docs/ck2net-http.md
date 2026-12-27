@@ -44,7 +44,7 @@ catch-all: it matches one or more remaining path segments and exposes them joine
 returns a prefix view of the same map.
 
 Handlers return an `HttpResult`; a handler exception becomes a 500 JSON response, not process death. Core CK2NET
-registers its 29 `/game/*` action/data templates through the same registry (as mod `ck2net`), plus the static
+registers its 31 `/game/*` action/data templates through the same registry (as mod `ck2net`), plus the static
 `/game/assets` templates (`/game/assets`, `/game/assets/{root}`, `/game/assets/{root}/{path...}`) and the two `/ui`
 templates (`/ui/{mod}` and `/ui/{mod}/{path...}`, see [ck2net-webui.md](ck2net-webui.md)). A duplicate method + template is
 refused with one log line naming the mod that registered it first and the mod refused; the first wins. Registration
@@ -655,6 +655,41 @@ console command could not be run: the console engine is unavailable` (no console
 executor unresolved, or faulted), `the console output is too large to read` (64 KiB buffer; the line already ran once
 and is not run again), or dispatcher timeout. A command executes at most once per POST; concurrent POSTs queue FIFO
 and serialize.
+
+## POST /game/input/key
+
+Pushes a synthetic key through CK2KEYBIND into the engine's own SDL input path on the game thread, so UI tests drive hotkeys, menus and shortcuts without OS input or window focus. Body is a JSON object; `key` is required and `action`/`modifiers` are optional:
+
+```json
+{ "key": "F10", "action": "tap", "modifiers": ["ctrl", "shift"] }
+```
+
+- `key` is one case-insensitive chord-vocabulary key name: single letters `A`-`Z` (the physical letter key; use `modifiers` for Shift), digits `0`-`9`, `ESCAPE`, `ENTER`, `SPACE`, `TAB`, `BACKSPACE`, `DEL`, `INSERT`, `HOME`, `END`, `PAGE_UP`, `PAGE_DOWN`, `LEFT`, `RIGHT`, `UP`, `DOWN`, `F1`-`F12`, `KP_ENTER`, `MINUS`, `EQUALS`, `LEFT_BRACKET`, `RIGHT_BRACKET`, `BACKSLASH`, `SEMICOLON`, `APOSTROPHE`, `GRAVE`, `COMMA`, `PERIOD`, `SLASH`. It must be 1..32 printable ASCII characters; an unknown name is `400` (`unknown key '<name>'`). Unknown properties are ignored.
+- `action` is `"tap"` (default when omitted/null), `"down"` or `"up"`; anything else is `400`.
+- `modifiers` is an array of `"ctrl"`, `"shift"`, `"alt"` (omitted/null = none; duplicates OR); else `400`. Modifiers travel in the SDL event's `SDL_Keymod` and as the matching modifier scancodes in the `SDL_GetKeyboardState` view while the key is held; the engine's GUI event struct has no modifier field, so vanilla GUI matching stays modifier-blind (Shift controls the character text it emits) while CK2KEYBIND's exact-set chords see the full combination.
+- `tap` pushes `SDL_KEYDOWN` (plus `SDL_TEXTINPUT` for a character key) and holds the key in the keyboard-state view for two pump ticks, then pushes `SDL_KEYUP` and releases the hold; no sleeps. `down` pushes `SDL_KEYDOWN` (+ text) and holds until an `up` for the same key (the event's modifiers come from the hold when one exists); `up` pushes `SDL_KEYUP` and releases the hold. A character key is a letter, digit, printable punctuation key or `SPACE`: it delivers `SDL_TEXTINPUT` with the unshifted/shifted glyph (Shift picks the shifted glyph; Ctrl/Alt/Gui emit no text), so the engine pump builds a character event (`is_character=1`); named keys deliver code events (`is_character=0`). Pushed `SDL_KEYDOWN`/`KEYUP`/`TEXTINPUT` events flow through the normal `SDL_PollEvent` chain, so the CK2KEYBIND menu-open/capture gates and CK2UI keyboard capture treat them exactly like hardware keys. The engine pump drains SDL's queue regardless of window focus; SDL_PushEvent enqueues into that queue without needing foreground focus. Pointer/mouse injection is not part of this route.
+
+Validated on the HTTP thread before any game-thread job (bad body/key/action/modifiers are `400` and reach no game work; key-name resolution, UTF-8 and injection limits are checked natively). `200` JSON describes what was pushed:
+
+```json
+{ "ok": true, "key": "F10", "action": "tap", "modifiers": [],
+  "scancode": 67, "events": { "keydown": 1, "keyup": 0, "text": 0 },
+  "scheduledKeyups": 1, "character": false }
+```
+
+`scancode` is the resolved SDL2 scancode; `events` counts the SDL events queued by this call; `scheduledKeyups` counts key releases still pending on later pump ticks; `character` is true when the key also queues `SDL_TEXTINPUT`. `200` reports what was accepted into SDL's queue, not what the engine later consumes (an open menu or armed capture may swallow it exactly as for real keys). Status codes: `400` malformed body, missing/non-string/empty/over-long key, non-printable key, bad action or modifier, unknown key (native), or a native invalid-key refusal; `503` CK2KEYBIND unavailable (DLL missing, ABI mismatch, not loaded, plugin reports unavailable), `SDL_PushEvent` unresolved, the SDL_GetKeyboardState/event-pump hooks for a hold or tap unavailable, `SDL_PushEvent` refused the event, the synthetic hold table is full (32 keys), an engine fault, or dispatcher timeout. Fail-closed: nothing is rolled back after a partial push.
+
+## POST /game/input/text
+
+Types committed text into the focused field through CK2KEYBIND's SDL path, one `SDL_TEXTINPUT` per UTF-8 codepoint. Body `{ "text": "hello" }`.
+
+`text` is a required JSON string: empty/null/missing, a non-string, a NUL character, invalid UTF-8, or over 1024 UTF-8 bytes is `400`. Validated on the HTTP thread; the native call pushes the events on the game thread. Like real typing, the events pass through the normal `SDL_PollEvent` chain (menu/capture/CK2UI capture gates apply), and the engine pump reads the first codepoint of each event (ASCII and 2-byte UTF-8 codepoints on this build; an event carries one codepoint up to 4 UTF-8 bytes). `200` JSON:
+
+```json
+{ "ok": true, "text": "hello", "events": { "keydown": 0, "keyup": 0, "text": 5 } }
+```
+
+Status codes: `400` malformed body or invalid text, or a native invalid-text refusal; `503` CK2KEYBIND unavailable, `SDL_PushEvent` unresolved/refused, engine fault, or dispatcher timeout. To focus a field or confirm/execute, use `POST /game/input/key` for named keys such as `ENTER`, `TAB`, `BACKSPACE` and `ESCAPE`.
 
 ## GET /game/content
 

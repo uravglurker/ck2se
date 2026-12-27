@@ -10,12 +10,32 @@
 #include <map>
 #include <set>
 #include <string>
+#include <vector>
 
 #include "ck2keybind_core.h"
 
 namespace ck2keybind {
 
 inline constexpr std::size_t kSdlScancodeCount = 512;
+
+// Synthetic input limits and hold timing (pump ticks, never sleeps).
+inline constexpr std::size_t kMaxInjectTextBytes = 1024;
+inline constexpr std::size_t kMaxSyntheticHolds = 32;
+inline constexpr std::uint32_t kSyntheticTapTicks = 2;
+
+// Resolves a synthetic key name: case-insensitive chord-vocabulary names (F10, ESCAPE,
+// SPACE, LEFT, PAGE_UP, a-z, 0-9, MINUS, ...). A single letter names the physical key;
+// modifiers are separate. False for empty, non-ASCII, unknown or over-long names.
+bool InjectKeyNameToScancode(const std::string& name, std::uint32_t* out);
+
+// True when the key emits SDL_TEXTINPUT under the modifier bits (kMod*), with the UTF-8
+// text the event carries (US layout; Shift picks the shifted glyph; Ctrl/Alt/Gui emit no
+// text, matching SDL).
+bool InjectKeyText(std::uint32_t scancode, std::uint8_t modifiers, std::string* out);
+
+// Splits UTF-8 into one string per Unicode codepoint. False for empty text, NUL or
+// malformed UTF-8 (overlong, surrogate, truncated, out of range).
+bool SplitUtf8Codepoints(const std::string& text, std::vector<std::string>* out);
 
 // SDL2 SDL_Keymod bits (left/right folded) to chord modifier bits. Caps/Num lock
 // bits are deliberately not mapped: they never form part of a chord.
@@ -144,6 +164,11 @@ struct PanPlan {
     std::size_t count = 0;
 };
 
+struct SyntheticRelease {
+    std::uint32_t scancode = 0;
+    std::uint8_t modifiers = 0;
+};
+
 enum class CarrierDispatch {
     kNormal = 0,
     kCarrierWithChord = 1,
@@ -187,6 +212,10 @@ class InputFrontEnd {
     // Builds the 512-byte SDL_GetKeyboardState view: zeros while the menu is open,
     // hidden claimed/toggle scancodes cleared, active pan arrows presented held.
     void BuildView(const std::uint8_t* realKeys, bool menuOpen, std::uint8_t* outView) const;
+    // Real SDL state plus synthetic held keys and their modifier scancodes, without
+    // consumed hiding or pan arrows; fed to the pan planner so engine_hold chords
+    // (for example camera W/A/S/D) see synthetic holds too.
+    void MergeSyntheticState(const std::uint8_t* realKeys, std::uint8_t* outState) const;
 
     void OnMenuOpenChanged(bool open);
 
@@ -218,6 +247,18 @@ class InputFrontEnd {
     bool HasScreenshotTap() const { return screenshotTap_; }
     bool HasMapExportTap() const { return mapTap_; }
 
+    // Synthetic key holds injected through the ABI: presented held in the keyboard state
+    // view and, for a tap, released on a later pump tick. False when the hold table is full.
+    bool SyntheticKeyDown(std::uint32_t scancode, std::uint8_t modifiers, bool tap);
+    // Removes a synthetic hold; fills modifiersOut with the held modifiers when present.
+    bool SyntheticKeyUp(std::uint32_t scancode, std::uint8_t* modifiersOut);
+    // Advances the pump-tick clock and returns tap holds due for their KEYUP event.
+    void AdvanceSyntheticTick(std::vector<SyntheticRelease>* releases);
+    bool IsSyntheticHeld(std::uint32_t scancode) const;
+    bool SyntheticHoldModifiers(std::uint32_t scancode, std::uint8_t* modifiersOut) const;
+    std::uint8_t SyntheticModifiers() const;
+    std::size_t SyntheticHeldCount() const { return syntheticHolds_.size(); }
+
   private:
     void LogOnce(const std::string& line, std::uint32_t level = kLogInfo);
     void LogActionLine(const std::string& line, std::uint32_t level = kLogInfo);
@@ -235,6 +276,13 @@ class InputFrontEnd {
     KeyChord activeCarrierChord_{};
     bool panActive_[kPanDirections] = {};
     std::uint32_t panBase_[kPanDirections] = {};
+    struct SyntheticHold {
+        std::uint32_t scancode = 0;
+        std::uint8_t modifiers = 0;
+        bool tap = false;
+        std::uint32_t ticksLeft = 0;
+    };
+    std::vector<SyntheticHold> syntheticHolds_;
     FrontEndCounters counters_{};
     std::set<std::string> loggedLines_;
 };

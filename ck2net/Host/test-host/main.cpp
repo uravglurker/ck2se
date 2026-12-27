@@ -9040,6 +9040,7 @@ namespace
         void (__cdecl* fireActionTriggered)(const char*) = nullptr;
         void (__cdecl* addDormantOverride)(const char*, const char*) = nullptr;
         void (__cdecl* reloadOverride)(const char*, const char*) = nullptr;
+        void (__cdecl* setInjectStatus)(uint32_t, uint32_t) = nullptr;
 
         bool Load(const std::wstring& path)
         {
@@ -9072,13 +9073,16 @@ namespace
                 "ck2keybind_standin_add_dormant_override");
             reloadOverride = UiExport<void (__cdecl*)(const char*, const char*)>(module,
                 "ck2keybind_standin_reload_override");
+            setInjectStatus = UiExport<void (__cdecl*)(uint32_t, uint32_t)>(module,
+                "ck2keybind_standin_set_inject_status");
             return reset != nullptr && availability != nullptr && setAvailability != nullptr &&
                    commandCount != nullptr && command != nullptr && actionCount != nullptr &&
                    findAction != nullptr && actionChord != nullptr &&
                    actionOverride != nullptr && callbacksVersion != nullptr &&
                    menuOpen != nullptr && fireToggle != nullptr &&
                    fireCaptureCompleted != nullptr && fireActionTriggered != nullptr &&
-                   addDormantOverride != nullptr && reloadOverride != nullptr;
+                   addDormantOverride != nullptr && reloadOverride != nullptr &&
+                   setInjectStatus != nullptr;
         }
     };
 
@@ -9508,6 +9512,182 @@ namespace
             if (!LogHasLineContaining("keybindtest: unavailable setchord=Unavailable") ||
                 !LogHasLineContaining("toggle=''"))
                 return Fail("the unavailable backend did not answer empty and refuse");
+        }
+
+        if (active)
+        {
+            HttpPump pump;
+            pump.Start();
+            const int commandsBefore = control.commandCount();
+            std::string problem = CheckHttp(port, "input key tap", "POST", "/game/input/key",
+                                            "{\"key\":\"F10\"}", 200,
+                                            {"{\"ok\":true", "\"key\":\"F10\"",
+                                             "\"action\":\"tap\"", "\"modifiers\":[]",
+                                             "\"scancode\":67",
+                                             "\"events\":{\"keydown\":1,\"keyup\":0,\"text\":0}",
+                                             "\"scheduledKeyups\":1", "\"character\":false"});
+            if (!problem.empty()) return Fail("%s", problem.c_str());
+            if (control.commandCount() != commandsBefore + 1 ||
+                !KeybindHasCommand(control, "injectkey:F10:0:0"))
+                return Fail("POST /game/input/key did not call InjectKey on the game thread");
+
+            problem = CheckHttp(port, "input key down mods", "POST", "/game/input/key",
+                                "{\"key\":\"w\",\"action\":\"down\",\"modifiers\":[\"ctrl\",\"shift\"]}",
+                                200,
+                                {"{\"ok\":true", "\"key\":\"w\"", "\"action\":\"down\"",
+                                 "\"modifiers\":[\"ctrl\",\"shift\"]", "\"scancode\":26",
+                                 "\"events\":{\"keydown\":1,\"keyup\":0,\"text\":0}",
+                                 "\"scheduledKeyups\":0"});
+            if (!problem.empty()) return Fail("%s", problem.c_str());
+            if (!KeybindHasCommand(control, "injectkey:w:1:5"))
+                return Fail("the down action/modifiers did not reach InjectKey as bits 5");
+
+            problem = CheckHttp(port, "input key up", "POST", "/game/input/key",
+                                "{\"key\":\"W\",\"action\":\"up\",\"modifiers\":[\"alt\"]}", 200,
+                                {"{\"ok\":true", "\"key\":\"W\"", "\"action\":\"up\"",
+                                 "\"modifiers\":[\"alt\"]", "\"scancode\":26",
+                                 "\"events\":{\"keydown\":0,\"keyup\":1,\"text\":0}",
+                                 "\"scheduledKeyups\":0"});
+            if (!problem.empty()) return Fail("%s", problem.c_str());
+            if (!KeybindHasCommand(control, "injectkey:W:2:2"))
+                return Fail("the up action/modifiers did not reach InjectKey");
+
+            const int invalidBefore = control.commandCount();
+            const std::string longKeyBody =
+                "{\"key\":\"" + std::string(33, 'a') + "\"}";
+            const char* badKeyBodies[] = {
+                "",
+                "{}",
+                "[]",
+                "{\"key\":}",
+                "{\"key\":null}",
+                "{\"key\":12}",
+                "{\"key\":true}",
+                "{\"key\":\"\"}",
+                "{\"key\":\"\\u00e9\"}",
+                "{\"key\":\"F10\",\"action\":\"press\"}",
+                "{\"key\":\"F10\",\"action\":\"\"}",
+                "{\"key\":\"F10\",\"action\":7}",
+                "{\"key\":\"F10\",\"modifiers\":\"ctrl\"}",
+                "{\"key\":\"F10\",\"modifiers\":[\"win\"]}",
+                "{\"key\":\"F10\",\"modifiers\":[1]}",
+            };
+            for (const char* body : badKeyBodies)
+            {
+                problem = CheckHttp(port, "input key invalid", "POST", "/game/input/key", body,
+                                    400, {"{\"status\":400", "\"error\""});
+                if (!problem.empty()) return Fail("input key body %s: %s", body, problem.c_str());
+            }
+            problem = CheckHttp(port, "input key long", "POST", "/game/input/key", longKeyBody,
+                                400, {"{\"status\":400", "\"error\""});
+            if (!problem.empty()) return Fail("%s", problem.c_str());
+            if (control.commandCount() != invalidBefore)
+                return Fail("a refused /game/input/key body reached the game thread");
+
+            problem = CheckHttp(port, "input key unknown", "POST", "/game/input/key",
+                                "{\"key\":\"BOGUS\"}", 400,
+                                {"{\"status\":400", "unknown key", "BOGUS"});
+            if (!problem.empty()) return Fail("%s", problem.c_str());
+            if (!KeybindHasCommand(control, "injectkey-invalid:BOGUS"))
+                return Fail("the unknown key did not reach InjectKey for validation");
+
+            problem = CheckHttp(port, "input key extra property", "POST", "/game/input/key",
+                                "{\"key\":\"F10\",\"extra\":1}", 200, {"{\"ok\":true"});
+            if (!problem.empty()) return Fail("%s", problem.c_str());
+
+            const int textBefore = control.commandCount();
+            problem = CheckHttp(port, "input text", "POST", "/game/input/text",
+                                "{\"text\":\"hello\"}", 200,
+                                {"{\"ok\":true", "\"text\":\"hello\"",
+                                 "\"events\":{\"keydown\":0,\"keyup\":0,\"text\":5}"});
+            if (!problem.empty()) return Fail("%s", problem.c_str());
+            if (control.commandCount() != textBefore + 1 ||
+                !KeybindHasCommand(control, "injecttext:hello"))
+                return Fail("POST /game/input/text did not call InjectText on the game thread");
+
+            const std::string unicodeInput = "{\"text\":\"a\\u00e9\"}";
+            const std::string unicodeNeedle = "\"text\":\"a\\u00E9\"";
+            problem = CheckHttp(port, "input text unicode", "POST", "/game/input/text",
+                                unicodeInput, 200,
+                                {"{\"ok\":true", unicodeNeedle.c_str(),
+                                 "\"events\":{\"keydown\":0,\"keyup\":0,\"text\":2}"});
+            if (!problem.empty()) return Fail("%s", problem.c_str());
+            if (!KeybindHasCommand(control, std::string("injecttext:a") + "\xc3" "\xa9"))
+                return Fail("the UTF-8 text did not reach InjectText");
+
+            const int textInvalidBefore = control.commandCount();
+            std::string longTextBody = "{\"text\":\"";
+            longTextBody.append(1025, 'a');
+            longTextBody += "\"}";
+            const char* badTextBodies[] = {
+                "",
+                "{}",
+                "[]",
+                "{\"text\":}",
+                "{\"text\":null}",
+                "{\"text\":12}",
+                "{\"text\":false}",
+                "{\"text\":\"\"}",
+                "{\"text\":\"a\\u0000b\"}",
+            };
+            for (const char* body : badTextBodies)
+            {
+                problem = CheckHttp(port, "input text invalid", "POST", "/game/input/text", body,
+                                    400, {"{\"status\":400", "\"error\""});
+                if (!problem.empty()) return Fail("input text body %s: %s", body, problem.c_str());
+            }
+            problem = CheckHttp(port, "input text long", "POST", "/game/input/text", longTextBody,
+                                400, {"{\"status\":400", "\"error\""});
+            if (!problem.empty()) return Fail("%s", problem.c_str());
+            if (control.commandCount() != textInvalidBefore)
+                return Fail("a refused /game/input/text body reached the game thread");
+
+            control.setInjectStatus(kCk2KeybindInject_Unavailable, kCk2KeybindInject_Unavailable);
+            problem = CheckHttp(port, "input key unavailable", "POST", "/game/input/key",
+                                "{\"key\":\"F10\"}", 503,
+                                {"{\"status\":503", "standin inject key code 3"});
+            if (!problem.empty()) return Fail("%s", problem.c_str());
+            problem = CheckHttp(port, "input text unavailable", "POST", "/game/input/text",
+                                "{\"text\":\"x\"}", 503,
+                                {"{\"status\":503", "standin inject text code 3"});
+            if (!problem.empty()) return Fail("%s", problem.c_str());
+
+            control.setInjectStatus(kCk2KeybindInject_InvalidKey, kCk2KeybindInject_InvalidText);
+            problem = CheckHttp(port, "input key invalid result", "POST", "/game/input/key",
+                                "{\"key\":\"F10\"}", 400,
+                                {"{\"status\":400", "standin inject key code 1"});
+            if (!problem.empty()) return Fail("%s", problem.c_str());
+            problem = CheckHttp(port, "input text invalid result", "POST", "/game/input/text",
+                                "{\"text\":\"x\"}", 400,
+                                {"{\"status\":400", "standin inject text code 2"});
+            if (!problem.empty()) return Fail("%s", problem.c_str());
+
+            control.setInjectStatus(kCk2KeybindInject_Faulted, kCk2KeybindInject_Faulted);
+            problem = CheckHttp(port, "input key faulted", "POST", "/game/input/key",
+                                "{\"key\":\"F10\"}", 503,
+                                {"{\"status\":503", "standin inject key code 4"});
+            if (!problem.empty()) return Fail("%s", problem.c_str());
+            problem = CheckHttp(port, "input text faulted", "POST", "/game/input/text",
+                                "{\"text\":\"x\"}", 503,
+                                {"{\"status\":503", "standin inject text code 4"});
+            if (!problem.empty()) return Fail("%s", problem.c_str());
+            control.setInjectStatus(kCk2KeybindInject_Ok, kCk2KeybindInject_Ok);
+            pump.Stop();
+        }
+        else if (unavailable)
+        {
+            HttpPump pump;
+            pump.Start();
+            std::string problem = CheckHttp(port, "input key unavailable plugin", "POST",
+                                            "/game/input/key", "{\"key\":\"F10\"}", 503,
+                                            {"{\"status\":503",
+                                             "CK2KEYBIND is not available"});
+            if (!problem.empty()) return Fail("%s", problem.c_str());
+            problem = CheckHttp(port, "input text unavailable plugin", "POST",
+                                "/game/input/text", "{\"text\":\"x\"}", 503,
+                                {"{\"status\":503", "CK2KEYBIND is not available"});
+            if (!problem.empty()) return Fail("%s", problem.c_str());
+            pump.Stop();
         }
 
         const int stopResult = shutdown();

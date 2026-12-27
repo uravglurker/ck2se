@@ -295,7 +295,8 @@ int main(int argc, char** argv) {
     static_assert(sizeof(Ck2KeybindActionInfo) == 520, "Ck2KeybindActionInfo layout");
     static_assert(sizeof(Ck2KeybindCustomAction) == 40, "Ck2KeybindCustomAction layout");
     static_assert(sizeof(Ck2KeybindCallbacks) == 48, "Ck2KeybindCallbacks layout");
-    static_assert(sizeof(Ck2KeybindApi) == 120, "Ck2KeybindApi layout");
+    static_assert(sizeof(Ck2KeybindInjectInfo) == 28, "Ck2KeybindInjectInfo layout");
+    static_assert(sizeof(Ck2KeybindApi) == 136, "Ck2KeybindApi layout");
     Check(sizeof(Ck2KeybindActionInfo) == 520 &&
               offsetof(Ck2KeybindActionInfo, source) == 488 &&
               offsetof(Ck2KeybindActionInfo, kind) == 4 &&
@@ -304,8 +305,12 @@ int main(int argc, char** argv) {
               sizeof(Ck2KeybindCallbacks) == 48 &&
               offsetof(Ck2KeybindCallbacks, actionTriggered) == 32 &&
               offsetof(Ck2KeybindCallbacks, bindingsChanged) == 40 &&
-              sizeof(Ck2KeybindApi) == 120 &&
-              offsetof(Ck2KeybindApi, RegisterCustomAction) == 112,
+              sizeof(Ck2KeybindInjectInfo) == 28 &&
+              offsetof(Ck2KeybindInjectInfo, isCharacter) == 24 &&
+              sizeof(Ck2KeybindApi) == 136 &&
+              offsetof(Ck2KeybindApi, RegisterCustomAction) == 112 &&
+              offsetof(Ck2KeybindApi, InjectKey) == 120 &&
+              offsetof(Ck2KeybindApi, InjectText) == 128,
           "abi: pinned sizes and offsets match the header");
 
     namespace fs = std::filesystem;
@@ -374,7 +379,8 @@ int main(int argc, char** argv) {
               api->ResetChord != nullptr && api->ResetAll != nullptr &&
               api->MenuOpen != nullptr && api->SetMenuOpen != nullptr &&
               api->BeginCapture != nullptr && api->CancelCapture != nullptr &&
-              api->ToggleChord != nullptr && api->RegisterCustomAction != nullptr,
+              api->ToggleChord != nullptr && api->RegisterCustomAction != nullptr &&
+              api->InjectKey != nullptr && api->InjectText != nullptr,
           "every flat ABI entry is populated");
 
     Check(api->Availability() == kCk2KeybindAvailability_Unavailable,
@@ -413,6 +419,20 @@ int main(int argc, char** argv) {
         Check(api->RegisterCustomAction(&action) == kCk2KeybindResult_Unavailable,
               "before Load RegisterCustomAction returns Unavailable");
         Check(api->SetCallbacks(nullptr) == 0, "before Load SetCallbacks refuses");
+        Ck2KeybindInjectInfo injectInfo{};
+        injectInfo.structSize = sizeof(injectInfo);
+        Check(api->InjectKey("F10", kCk2KeybindInjectAction_Tap, 0, &injectInfo) ==
+                      kCk2KeybindInject_Unavailable &&
+                  std::strcmp(api->LastError(), "CK2KEYBIND is not available") == 0,
+              "before Load InjectKey returns Unavailable with the exact error");
+        Check(api->InjectKey(nullptr, kCk2KeybindInjectAction_Tap, 0, nullptr) ==
+                  kCk2KeybindInject_Unavailable,
+              "before Load InjectKey refuses a null key as Unavailable");
+        Check(api->InjectText("a", &injectInfo) == kCk2KeybindInject_Unavailable &&
+                  std::strcmp(api->LastError(), "CK2KEYBIND is not available") == 0,
+              "before Load InjectText returns Unavailable with the exact error");
+        Check(api->InjectText("", nullptr) == kCk2KeybindInject_Unavailable,
+              "before Load InjectText refuses empty text as Unavailable");
     }
 
     const auto load = reinterpret_cast<PluginLoadFn>(GetProcAddress(module, "Ck2sePlugin_Load"));
@@ -539,6 +559,60 @@ int main(int argc, char** argv) {
         Check(api->RegisterCustomAction(&action) == kCk2KeybindResult_NotAllowed &&
                   api->ActionCount() == 107 && HasLog("refused"),
               "RegisterCustomAction is NotAllowed before callbacks are installed");
+    }
+
+    {
+        Ck2KeybindInjectInfo info{};
+        info.structSize = sizeof(info);
+        Check(api->InjectKey("F10", kCk2KeybindInjectAction_Tap, 0, &info) ==
+                      kCk2KeybindInject_Unavailable &&
+                  std::strcmp(api->LastError(), "SDL_PushEvent is unavailable") == 0,
+              "InjectKey fails closed with Unavailable when SDL_PushEvent is unresolved");
+        Check(api->InjectKey("NOPE", kCk2KeybindInjectAction_Tap, 0, nullptr) ==
+                      kCk2KeybindInject_InvalidKey &&
+                  std::strcmp(api->LastError(), "unknown key 'NOPE'") == 0,
+              "InjectKey refuses an unknown key with the exact error");
+        Check(api->InjectKey("", kCk2KeybindInjectAction_Tap, 0, nullptr) ==
+                      kCk2KeybindInject_InvalidKey &&
+                  std::strcmp(api->LastError(), "unknown key ''") == 0,
+              "InjectKey refuses an empty key");
+        Check(api->InjectKey(nullptr, kCk2KeybindInjectAction_Tap, 0, nullptr) ==
+                      kCk2KeybindInject_InvalidKey &&
+                  std::strcmp(api->LastError(), "unknown key ''") == 0,
+              "InjectKey refuses a null key");
+        Check(api->InjectKey("F10", 9, 0, nullptr) == kCk2KeybindInject_InvalidKey &&
+                  std::strcmp(api->LastError(), "invalid inject action") == 0,
+              "InjectKey refuses an unknown action ordinal");
+        Check(api->InjectKey("F10", kCk2KeybindInjectAction_Tap, 0x80, nullptr) ==
+                      kCk2KeybindInject_InvalidKey &&
+                  std::strcmp(api->LastError(), "unsupported inject modifier bits") == 0,
+              "InjectKey refuses unknown modifier bits");
+        info.structSize = sizeof(info) - 1;
+        Check(api->InjectKey("F10", kCk2KeybindInjectAction_Tap, 0, &info) ==
+                      kCk2KeybindInject_Faulted &&
+                  std::strcmp(api->LastError(), "invalid inject info struct") == 0,
+              "InjectKey refuses a short info struct");
+        info.structSize = sizeof(info);
+        Check(api->InjectText("a", &info) == kCk2KeybindInject_Unavailable &&
+                  std::strcmp(api->LastError(), "SDL_PushEvent is unavailable") == 0,
+              "InjectText fails closed with Unavailable when SDL_PushEvent is unresolved");
+        Check(api->InjectText("", nullptr) == kCk2KeybindInject_InvalidText &&
+                  std::strcmp(api->LastError(), "text is required") == 0,
+              "InjectText refuses empty text");
+        Check(api->InjectText(nullptr, nullptr) == kCk2KeybindInject_InvalidText &&
+                  std::strcmp(api->LastError(), "text is required") == 0,
+              "InjectText refuses a null text");
+        const std::string longText(1025, 'a');
+        Check(api->InjectText(longText.c_str(), nullptr) == kCk2KeybindInject_InvalidText &&
+                  std::strcmp(api->LastError(), "text is too long (max 1024 bytes)") == 0,
+              "InjectText refuses text over 1024 bytes");
+        Check(api->InjectText("a\xc0\xaf", nullptr) == kCk2KeybindInject_InvalidText &&
+                  std::strcmp(api->LastError(), "text is not valid UTF-8") == 0,
+              "InjectText refuses malformed UTF-8");
+        info.structSize = sizeof(info) - 1;
+        Check(api->InjectText("a", &info) == kCk2KeybindInject_Faulted &&
+                  std::strcmp(api->LastError(), "invalid inject info struct") == 0,
+              "InjectText refuses a short info struct");
     }
 
     const std::wstring configPath = activeDir.wstring() + L"\\ck2options\\keybinds.json";

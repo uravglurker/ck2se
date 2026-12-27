@@ -2,6 +2,7 @@
 // in ck2keybind_input.*; the matcher detours are in ck2keybind_dispatch.cpp.
 #pragma once
 
+#include <cstdint>
 #include <string>
 
 #include "ck2keybind_abi.h"
@@ -16,6 +17,15 @@ bool Install(PluginHandle plugin, const Ck2seTrampolineInterface* trampoline);
 void ConfigureUserDirectory(const Ck2seUserDirectoryInterface* userDirectory,
                             const std::wstring& chosenDirectory);
 void OnMenuOpenChanged(bool open);
+
+// Synthetic input through the SDL queue (game thread): validates, pushes
+// SDL_KEYDOWN/KEYUP/TEXTINPUT events and mirrors held keys in the state view.
+// Returns a Ck2KeybindInjectResult and sets error on failure.
+std::uint32_t SyntheticInjectKey(const std::string& key, std::uint32_t action,
+                                 std::uint32_t modifiers, Ck2KeybindInjectInfo* info,
+                                 std::string* error);
+std::uint32_t SyntheticInjectText(const std::string& text, Ck2KeybindInjectInfo* info,
+                                  std::string* error);
 
 // Shared read-only view for the matcher detours (game thread).
 Core* CorePtr();

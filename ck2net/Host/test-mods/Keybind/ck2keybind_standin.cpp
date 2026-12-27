@@ -46,6 +46,8 @@ std::string g_capturingAction;
 std::vector<ActionRecord> g_actions;
 std::map<std::string, std::string> g_dormantOverrides;
 std::vector<std::string> g_commands;
+uint32_t g_injectKeyStatus = kCk2KeybindInject_Ok;
+uint32_t g_injectTextStatus = kCk2KeybindInject_Ok;
 
 bool EnvFlag(const char* name) {
     const char* text = std::getenv(name);
@@ -103,20 +105,46 @@ bool IsLowerAlnumUnderscore(const std::string& text) {
     return true;
 }
 
-bool IsKnownKey(const std::string& key) {
-    if (key.size() == 1) {
-        const char ch = key[0];
-        return (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9');
+struct KeyNameEntry {
+    const char* name;
+    uint32_t scancode;
+};
+
+const KeyNameEntry kKeyNames[] = {
+    {"A", 4},   {"B", 5},   {"C", 6},   {"D", 7},   {"E", 8},   {"F", 9},   {"G", 10},
+    {"H", 11},  {"I", 12},  {"J", 13},  {"K", 14},  {"L", 15},  {"M", 16},  {"N", 17},
+    {"O", 18},  {"P", 19},  {"Q", 20},  {"R", 21},  {"S", 22},  {"T", 23},  {"U", 24},
+    {"V", 25},  {"W", 26},  {"X", 27},  {"Y", 28},  {"Z", 29},  {"1", 30},  {"2", 31},
+    {"3", 32},  {"4", 33},  {"5", 34},  {"6", 35},  {"7", 36},  {"8", 37},  {"9", 38},
+    {"0", 39},  {"ENTER", 40}, {"ESCAPE", 41}, {"BACKSPACE", 42}, {"TAB", 43},
+    {"SPACE", 44}, {"MINUS", 45}, {"EQUALS", 46}, {"LEFT_BRACKET", 47},
+    {"RIGHT_BRACKET", 48}, {"BACKSLASH", 49}, {"SEMICOLON", 51}, {"APOSTROPHE", 52},
+    {"GRAVE", 53}, {"COMMA", 54}, {"PERIOD", 55}, {"SLASH", 56}, {"F1", 58}, {"F2", 59},
+    {"F3", 60}, {"F4", 61}, {"F5", 62}, {"F6", 63}, {"F7", 64}, {"F8", 65}, {"F9", 66},
+    {"F10", 67}, {"F11", 68}, {"F12", 69}, {"INSERT", 73}, {"HOME", 74}, {"PAGE_UP", 75},
+    {"DEL", 76}, {"END", 77}, {"PAGE_DOWN", 78}, {"RIGHT", 79}, {"LEFT", 80}, {"DOWN", 81},
+    {"UP", 82}, {"KP_ENTER", 88},
+};
+
+bool LookupKeyName(const std::string& key, uint32_t* scancode) {
+    if (key.empty() || key.size() > 32) return false;
+    std::string upper = key;
+    for (char& ch : upper) {
+        if (ch >= 'a' && ch <= 'z') ch = static_cast<char>(ch - 'a' + 'A');
+        else if (static_cast<unsigned char>(ch) >= 0x80 || ch < 0x20 || ch > 0x7e) return false;
     }
-    static const char* kNames[] = {
-        "ESCAPE", "ENTER", "SPACE", "TAB", "BACKSPACE", "DEL", "INSERT", "HOME", "END",
-        "PAGE_UP", "PAGE_DOWN", "LEFT", "RIGHT", "UP", "DOWN", "F1", "F2", "F3", "F4",
-        "F5", "F6", "F7", "F8", "F9", "F10", "F11", "F12", "KP_ENTER", "MINUS", "EQUALS",
-        "LEFT_BRACKET", "RIGHT_BRACKET", "BACKSLASH", "SEMICOLON", "APOSTROPHE", "GRAVE",
-        "COMMA", "PERIOD", "SLASH",
-    };
-    for (const char* name : kNames)
-        if (key == name) return true;
+    for (const KeyNameEntry& entry : kKeyNames) {
+        if (upper == entry.name) {
+            if (scancode != nullptr) *scancode = entry.scancode;
+            return true;
+        }
+    }
+    return false;
+}
+
+bool IsKnownKey(const std::string& key) {
+    for (const KeyNameEntry& entry : kKeyNames)
+        if (key == entry.name) return true;
     return false;
 }
 
@@ -537,6 +565,93 @@ uint32_t CK2KEYBIND_CALL ApiRegisterCustomAction(const Ck2KeybindCustomAction* a
     return kCk2KeybindResult_Ok;
 }
 
+uint32_t CK2KEYBIND_CALL ApiInjectKey(const char* key, uint32_t action, uint32_t modifiers,
+                                      Ck2KeybindInjectInfo* info) {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (!RequireAvailableLocked()) return kCk2KeybindInject_Unavailable;
+    if (info != nullptr && info->structSize != sizeof(Ck2KeybindInjectInfo)) {
+        g_lastError = "invalid inject info struct";
+        return kCk2KeybindInject_Faulted;
+    }
+    const std::string keyText = key != nullptr ? key : "";
+    uint32_t scancode = 0;
+    if (!LookupKeyName(keyText, &scancode)) {
+        g_lastError = "unknown key '" + keyText + "'";
+        RecordLocked("injectkey-invalid:" + keyText);
+        return kCk2KeybindInject_InvalidKey;
+    }
+    if (action > kCk2KeybindInjectAction_Up) {
+        g_lastError = "invalid inject action";
+        RecordLocked("injectkey-invalid:" + keyText);
+        return kCk2KeybindInject_InvalidKey;
+    }
+    if ((modifiers & ~(kCk2KeybindInjectMod_Ctrl | kCk2KeybindInjectMod_Alt |
+                       kCk2KeybindInjectMod_Shift)) != 0) {
+        g_lastError = "unsupported inject modifier bits";
+        RecordLocked("injectkey-invalid:" + keyText);
+        return kCk2KeybindInject_InvalidKey;
+    }
+    char summary[256];
+    std::snprintf(summary, sizeof(summary), "injectkey:%s:%u:%u", keyText.c_str(),
+                  static_cast<unsigned>(action), static_cast<unsigned>(modifiers));
+    RecordLocked(summary);
+    if (g_injectKeyStatus != kCk2KeybindInject_Ok) {
+        g_lastError = "standin inject key code " + std::to_string(g_injectKeyStatus);
+        return g_injectKeyStatus;
+    }
+    if (info != nullptr) {
+        const uint32_t structSize = info->structSize;
+        std::memset(info, 0, sizeof(Ck2KeybindInjectInfo));
+        info->structSize = structSize;
+        info->scancode = scancode;
+        if (action == kCk2KeybindInjectAction_Up) {
+            info->keyupEvents = 1;
+        } else {
+            info->keydownEvents = 1;
+            info->scheduledKeyups = action == kCk2KeybindInjectAction_Tap ? 1 : 0;
+        }
+    }
+    g_lastError.clear();
+    return kCk2KeybindInject_Ok;
+}
+
+uint32_t CK2KEYBIND_CALL ApiInjectText(const char* text, Ck2KeybindInjectInfo* info) {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (!RequireAvailableLocked()) return kCk2KeybindInject_Unavailable;
+    if (info != nullptr && info->structSize != sizeof(Ck2KeybindInjectInfo)) {
+        g_lastError = "invalid inject info struct";
+        return kCk2KeybindInject_Faulted;
+    }
+    const std::string textValue = text != nullptr ? text : "";
+    if (textValue.empty()) {
+        g_lastError = "text is required";
+        RecordLocked("injecttext-invalid:");
+        return kCk2KeybindInject_InvalidText;
+    }
+    if (textValue.size() > 1024) {
+        g_lastError = "text is too long (max 1024 bytes)";
+        RecordLocked("injecttext-invalid:");
+        return kCk2KeybindInject_InvalidText;
+    }
+    RecordLocked("injecttext:" + textValue);
+    if (g_injectTextStatus != kCk2KeybindInject_Ok) {
+        g_lastError = "standin inject text code " + std::to_string(g_injectTextStatus);
+        return g_injectTextStatus;
+    }
+    if (info != nullptr) {
+        const uint32_t structSize = info->structSize;
+        std::memset(info, 0, sizeof(Ck2KeybindInjectInfo));
+        info->structSize = structSize;
+        uint32_t codepoints = 0;
+        for (unsigned char ch : textValue) {
+            if ((ch & 0xc0) != 0x80) ++codepoints;
+        }
+        info->textEvents = codepoints;
+    }
+    g_lastError.clear();
+    return kCk2KeybindInject_Ok;
+}
+
 const Ck2KeybindApi& BuildApi() {
     static const Ck2KeybindApi api = [] {
         Ck2KeybindApi table{};
@@ -561,6 +676,8 @@ const Ck2KeybindApi& BuildApi() {
         table.CancelCapture = &ApiCancelCapture;
         table.ToggleChord = &ApiToggleChord;
         table.RegisterCustomAction = &ApiRegisterCustomAction;
+        table.InjectKey = &ApiInjectKey;
+        table.InjectText = &ApiInjectText;
         if (EnvFlag("CK2KEYBIND_STANDIN_NULL_ENTRY")) table.ActionAt = nullptr;
         return table;
     }();
@@ -603,7 +720,16 @@ extern "C" __declspec(dllexport) void __cdecl ck2keybind_standin_reset(uint32_t 
     g_callbacksSet = false;
     g_commands.clear();
     g_dormantOverrides.clear();
+    g_injectKeyStatus = kCk2KeybindInject_Ok;
+    g_injectTextStatus = kCk2KeybindInject_Ok;
     SeedBuiltinsLocked();
+}
+
+extern "C" __declspec(dllexport) void __cdecl ck2keybind_standin_set_inject_status(
+    uint32_t keyStatus, uint32_t textStatus) {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    g_injectKeyStatus = keyStatus;
+    g_injectTextStatus = textStatus;
 }
 
 extern "C" __declspec(dllexport) uint32_t __cdecl ck2keybind_standin_availability(void) {

@@ -293,6 +293,54 @@ std::uint32_t CK2KEYBIND_CALL ApiRegisterCustomAction(
         static_cast<std::uint32_t>(kCk2KeybindResult_Unavailable));
 }
 
+std::uint32_t CK2KEYBIND_CALL ApiInjectKey(const char* key, std::uint32_t action,
+                                           std::uint32_t modifiers,
+                                           Ck2KeybindInjectInfo* info) {
+    try {
+        if (!RequireLoaded()) return static_cast<std::uint32_t>(kCk2KeybindInject_Unavailable);
+        std::string error;
+        std::uint32_t result = kCk2KeybindInject_Unavailable;
+        if (key == nullptr) {
+            error = "unknown key ''";
+            result = kCk2KeybindInject_InvalidKey;
+        } else {
+            result = hooks::SyntheticInjectKey(key, action, modifiers, info, &error);
+        }
+        if (result == kCk2KeybindInject_Ok) {
+            runtime::ClearLastError();
+        } else {
+            runtime::SetLastErrorText(error);
+        }
+        return result;
+    } catch (...) {
+        runtime::SetLastErrorText("synthetic input faulted");
+        return static_cast<std::uint32_t>(kCk2KeybindInject_Faulted);
+    }
+}
+
+std::uint32_t CK2KEYBIND_CALL ApiInjectText(const char* text, Ck2KeybindInjectInfo* info) {
+    try {
+        if (!RequireLoaded()) return static_cast<std::uint32_t>(kCk2KeybindInject_Unavailable);
+        std::string error;
+        std::uint32_t result = kCk2KeybindInject_Unavailable;
+        if (text == nullptr) {
+            error = "text is required";
+            result = kCk2KeybindInject_InvalidText;
+        } else {
+            result = hooks::SyntheticInjectText(text, info, &error);
+        }
+        if (result == kCk2KeybindInject_Ok) {
+            runtime::ClearLastError();
+        } else {
+            runtime::SetLastErrorText(error);
+        }
+        return result;
+    } catch (...) {
+        runtime::SetLastErrorText("synthetic input faulted");
+        return static_cast<std::uint32_t>(kCk2KeybindInject_Faulted);
+    }
+}
+
 const Ck2KeybindApi& BuildApi() {
     static const Ck2KeybindApi api = [] {
         Ck2KeybindApi table{};
@@ -312,6 +360,8 @@ const Ck2KeybindApi& BuildApi() {
         table.CancelCapture = &ApiCancelCapture;
         table.ToggleChord = &ApiToggleChord;
         table.RegisterCustomAction = &ApiRegisterCustomAction;
+        table.InjectKey = &ApiInjectKey;
+        table.InjectText = &ApiInjectText;
         return table;
     }();
     return api;

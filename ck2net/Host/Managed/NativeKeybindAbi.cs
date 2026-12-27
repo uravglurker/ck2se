@@ -8,10 +8,11 @@ namespace Ck2Net.Host
     {
         internal const uint AbiVersion = 1;
         internal const uint CallbacksVersion = 3;
-        internal const int ApiSize = 120;
+        internal const int ApiSize = 136;
         internal const int ActionInfoSize = 520;
         internal const int CustomActionSize = 40;
         internal const int CallbacksSize = 48;
+        internal const int InjectInfoSize = 28;
 
         [StructLayout(LayoutKind.Sequential)]
         internal struct NativeKeybindActionInfo
@@ -30,6 +31,21 @@ namespace Ck2Net.Host
             public fixed byte Reserved[7];
             public byte Padding0;
             public fixed byte Source[32];
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        internal struct NativeKeybindInjectInfo
+        {
+            public uint StructSize;
+            public uint Scancode;
+            public uint KeydownEvents;
+            public uint KeyupEvents;
+            public uint TextEvents;
+            public uint ScheduledKeyups;
+            public byte IsCharacter;
+            public byte Reserved0;
+            public byte Reserved1;
+            public byte Reserved2;
         }
 
         [StructLayout(LayoutKind.Sequential)]
@@ -74,6 +90,8 @@ namespace Ck2Net.Host
             public delegate* unmanaged[Cdecl]<void> CancelCapture;
             public delegate* unmanaged[Cdecl]<nint, uint, byte> ToggleChord;
             public delegate* unmanaged[Cdecl]<NativeKeybindCustomAction*, uint> RegisterCustomAction;
+            public delegate* unmanaged[Cdecl]<nint, uint, uint, NativeKeybindInjectInfo*, uint> InjectKey;
+            public delegate* unmanaged[Cdecl]<nint, NativeKeybindInjectInfo*, uint> InjectText;
 
             internal bool HasAllEntries()
             {
@@ -81,7 +99,8 @@ namespace Ck2Net.Host
                     ActionCount != null && ActionAt != null && SetChord != null &&
                     ResetChord != null && ResetAll != null && MenuOpen != null &&
                     SetMenuOpen != null && BeginCapture != null && CancelCapture != null &&
-                    ToggleChord != null && RegisterCustomAction != null;
+                    ToggleChord != null && RegisterCustomAction != null &&
+                    InjectKey != null && InjectText != null;
             }
         }
 
@@ -96,6 +115,8 @@ namespace Ck2Net.Host
                 return "managed CK2KEYBIND custom action is " + sizeof(NativeKeybindCustomAction) + " bytes, expected " + CustomActionSize;
             if (sizeof(NativeKeybindCallbacks) != CallbacksSize)
                 return "managed CK2KEYBIND callbacks is " + sizeof(NativeKeybindCallbacks) + " bytes, expected " + CallbacksSize;
+            if (sizeof(NativeKeybindInjectInfo) != InjectInfoSize)
+                return "managed CK2KEYBIND inject info is " + sizeof(NativeKeybindInjectInfo) + " bytes, expected " + InjectInfoSize;
 
             string? error = null;
             CheckOffset<NativeKeybindApi>("AbiVersion", 0, ref error);
@@ -114,6 +135,16 @@ namespace Ck2Net.Host
             CheckOffset<NativeKeybindApi>("CancelCapture", 96, ref error);
             CheckOffset<NativeKeybindApi>("ToggleChord", 104, ref error);
             CheckOffset<NativeKeybindApi>("RegisterCustomAction", 112, ref error);
+            CheckOffset<NativeKeybindApi>("InjectKey", 120, ref error);
+            CheckOffset<NativeKeybindApi>("InjectText", 128, ref error);
+
+            CheckOffset<NativeKeybindInjectInfo>("StructSize", 0, ref error);
+            CheckOffset<NativeKeybindInjectInfo>("Scancode", 4, ref error);
+            CheckOffset<NativeKeybindInjectInfo>("KeydownEvents", 8, ref error);
+            CheckOffset<NativeKeybindInjectInfo>("KeyupEvents", 12, ref error);
+            CheckOffset<NativeKeybindInjectInfo>("TextEvents", 16, ref error);
+            CheckOffset<NativeKeybindInjectInfo>("ScheduledKeyups", 20, ref error);
+            CheckOffset<NativeKeybindInjectInfo>("IsCharacter", 24, ref error);
 
             CheckOffset<NativeKeybindActionInfo>("StructSize", 0, ref error);
             CheckOffset<NativeKeybindActionInfo>("Kind", 4, ref error);

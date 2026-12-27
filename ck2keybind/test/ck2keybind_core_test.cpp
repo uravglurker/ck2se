@@ -2049,23 +2049,165 @@ void TestCarrierDispatchOrder() {
     front.ProcessEvent(KeyUp(4));
 }
 
+void TestSyntheticInput() {
+    ClearLogs();
+    {
+        std::uint32_t scancode = 0;
+        const auto resolves = [&](const char* name, std::uint32_t expected) {
+            std::uint32_t got = 0;
+            return InjectKeyNameToScancode(name, &got) && got == expected;
+        };
+        Check(resolves("F10", 67) && resolves("f10", 67) && resolves("ESCAPE", 41) &&
+                  resolves("escape", 41) && resolves("a", 4) && resolves("A", 4) &&
+                  resolves("Z", 29) && resolves("0", 39) && resolves("9", 38) &&
+                  resolves("SPACE", 44) && resolves("PAGE_UP", 75) && resolves("LEFT", 80),
+              "synthetic: key names resolve case-insensitively and letters name the physical key");
+        Check(!InjectKeyNameToScancode("", &scancode) && !InjectKeyNameToScancode("FOO", &scancode) &&
+                  !InjectKeyNameToScancode("WIN", &scancode) &&
+                  !InjectKeyNameToScancode("PAGE", &scancode) &&
+                  !InjectKeyNameToScancode("\xc3\xa9", &scancode) &&
+                  !InjectKeyNameToScancode(std::string(33, 'a'), &scancode),
+              "synthetic: empty, unknown, non-ASCII and over-long key names are refused");
+    }
+    {
+        std::string text;
+        Check(InjectKeyText(26, 0, &text) && text == "w", "synthetic: w emits character text");
+        Check(InjectKeyText(4, kModShift, &text) && text == "A",
+              "synthetic: SHIFT+a emits shifted text");
+        Check(InjectKeyText(30, kModShift, &text) && text == "!",
+              "synthetic: SHIFT+1 emits the shifted digit glyph");
+        Check(InjectKeyText(56, kModShift, &text) && text == "?",
+              "synthetic: SHIFT+SLASH emits question mark");
+        Check(InjectKeyText(44, kModShift, &text) && text == " ",
+              "synthetic: SPACE emits a space");
+        Check(InjectKeyText(6, 0, &text) && text == "c",
+              "synthetic: c/v/x emit text and take the code path");
+        Check(!InjectKeyText(41, 0, &text) && !InjectKeyText(67, 0, &text) &&
+                  !InjectKeyText(40, 0, &text),
+              "synthetic: named keys do not emit text input");
+        Check(!InjectKeyText(26, kModCtrl, &text) && !InjectKeyText(26, kModAlt, &text) &&
+                  !InjectKeyText(26, kModCtrl | kModShift, &text),
+              "synthetic: Ctrl/Alt/Gui chords emit no text input");
+    }
+    {
+        std::vector<std::string> parts;
+        Check(SplitUtf8Codepoints("a\xc3\xa9\xe2\x82\xac\xf0\x9f\x98\x80", &parts) &&
+                  parts.size() == 4 && parts[0] == "a" && parts[1] == "\xc3\xa9" &&
+                  parts[2] == "\xe2\x82\xac" && parts[3] == "\xf0\x9f\x98\x80",
+              "synthetic: UTF-8 splits into one string per codepoint");
+        Check(!SplitUtf8Codepoints("", &parts) && !SplitUtf8Codepoints(std::string("a\0b", 3), &parts) &&
+                  !SplitUtf8Codepoints("\x80", &parts) && !SplitUtf8Codepoints("\xc0\xaf", &parts) &&
+                  !SplitUtf8Codepoints("\xed\xa0\x80", &parts) &&
+                  !SplitUtf8Codepoints("\xf4\x90\x80\x80", &parts) &&
+                  !SplitUtf8Codepoints("\xe2\x82", &parts),
+              "synthetic: empty, NUL, overlong, surrogate, out-of-range and truncated UTF-8 are refused");
+    }
+    {
+        Core core;
+        InputFrontEnd front(&core);
+        std::uint8_t real[kSdlScancodeCount] = {};
+        std::uint8_t view[kSdlScancodeCount] = {};
+        Check(front.SyntheticKeyDown(26, 0, false), "synthetic: down records a hold");
+        front.BuildView(real, false, view);
+        Check(view[26] == 1 && front.IsSyntheticHeld(26) && front.SyntheticHeldCount() == 1,
+              "synthetic: a held key is presented in the keyboard state view");
+        Check(front.SyntheticKeyDown(30, kModCtrl | kModShift, false), "synthetic: modifier hold");
+        front.BuildView(real, false, view);
+        Check(view[30] == 1 && view[224] == 1 && view[225] == 1 && view[226] == 0 &&
+                  front.SyntheticModifiers() == (kModCtrl | kModShift),
+              "synthetic: held modifiers appear as their scancodes in the view");
+        std::uint8_t heldMods = 0;
+        Check(front.SyntheticHoldModifiers(30, &heldMods) && heldMods == (kModCtrl | kModShift),
+              "synthetic: hold modifiers are reported for the release event");
+        // A claimed synthetic key is hidden until its key-up clears the claim.
+        front.ProcessEvent(KeyDown(26, 0));
+        front.BuildView(real, false, view);
+        Check(view[26] == 0, "synthetic: a claimed synthetic key is hidden from the state view");
+        front.ProcessEvent(KeyUp(26));
+        front.BuildView(real, false, view);
+        Check(view[26] == 1,
+              "synthetic: clearing the event claim shows the still-held synthetic key again");
+        std::uint8_t merged[kSdlScancodeCount] = {};
+        front.MergeSyntheticState(real, merged);
+        Check(merged[26] == 1 && merged[30] == 1 && merged[224] == 1 && merged[225] == 1,
+              "synthetic: merged state exposes synthetic holds to the pan planner");
+        Check(front.SyntheticKeyUp(30, &heldMods) && heldMods == (kModCtrl | kModShift),
+              "synthetic: up removes the hold and reports its modifiers");
+        front.BuildView(real, false, view);
+        Check(view[30] == 0 && view[224] == 0 && view[225] == 0 &&
+                  !front.IsSyntheticHeld(30),
+              "synthetic: release clears the key and its modifier scancodes");
+        front.BuildView(real, true, view);
+        Check(view[26] == 0, "synthetic: the open-menu view stays all zeros");
+        Check(front.SyntheticKeyUp(26, nullptr) && !front.SyntheticKeyUp(26, nullptr),
+              "synthetic: up reports whether the key was held");
+    }
+    {
+        Core core;
+        InputFrontEnd front(&core);
+        std::uint8_t real[kSdlScancodeCount] = {};
+        std::uint8_t view[kSdlScancodeCount] = {};
+        Check(front.SyntheticKeyDown(44, kModAlt, true), "synthetic: tap starts held");
+        front.BuildView(real, false, view);
+        Check(view[44] == 1 && view[226] == 1, "synthetic: tap is held in the state view");
+        std::vector<SyntheticRelease> releases;
+        front.AdvanceSyntheticTick(&releases);
+        Check(releases.empty() && view[44] == 1 && front.IsSyntheticHeld(44),
+              "synthetic: tap is still held after the first pump tick");
+        front.AdvanceSyntheticTick(&releases);
+        Check(releases.size() == 1 && releases[0].scancode == 44 &&
+                  releases[0].modifiers == kModAlt && !front.IsSyntheticHeld(44),
+              "synthetic: tap releases on the second pump tick with its modifiers");
+        front.BuildView(real, false, view);
+        Check(view[44] == 0 && view[226] == 0, "synthetic: the released tap leaves the view");
+    }
+    {
+        Core core;
+        InputFrontEnd front(&core);
+        bool full = true;
+        for (std::size_t i = 0; i < kMaxSyntheticHolds; ++i) {
+            full = front.SyntheticKeyDown(static_cast<std::uint32_t>(30 + (i % 30)), 0, false) &&
+                   full;
+        }
+        Check(full && front.SyntheticHeldCount() >= kMaxSyntheticHolds - 30,
+              "synthetic: holds up to the capacity and dedupes repeated scancodes");
+        bool sawCapRefusal = false;
+        for (std::uint32_t sc = 100; sc < 512; ++sc) {
+            if (!front.SyntheticKeyDown(sc, 0, false)) {
+                sawCapRefusal = true;
+                break;
+            }
+        }
+        Check(sawCapRefusal && front.SyntheticHeldCount() == kMaxSyntheticHolds,
+              "synthetic: the hold table refuses past its cap");
+    }
+}
+
 void TestAbiLayout() {
     static_assert(sizeof(Ck2KeybindActionInfo) == 520, "Ck2KeybindActionInfo size");
     static_assert(sizeof(Ck2KeybindCallbacks) == 48, "Ck2KeybindCallbacks size");
     static_assert(sizeof(Ck2KeybindCustomAction) == 40, "Ck2KeybindCustomAction size");
-    static_assert(sizeof(Ck2KeybindApi) == 120, "Ck2KeybindApi size");
+    static_assert(sizeof(Ck2KeybindInjectInfo) == 28, "Ck2KeybindInjectInfo size");
+    static_assert(sizeof(Ck2KeybindApi) == 136, "Ck2KeybindApi size");
     static_assert(offsetof(Ck2KeybindActionInfo, source) == 488, "source offset");
     static_assert(offsetof(Ck2KeybindCallbacks, actionTriggered) == 32,
                   "actionTriggered offset");
     static_assert(offsetof(Ck2KeybindCallbacks, bindingsChanged) == 40,
                   "bindingsChanged offset");
+    static_assert(offsetof(Ck2KeybindInjectInfo, isCharacter) == 24, "isCharacter offset");
+    static_assert(offsetof(Ck2KeybindApi, InjectKey) == 120, "InjectKey offset");
+    static_assert(offsetof(Ck2KeybindApi, InjectText) == 128, "InjectText offset");
     static_assert(CK2KEYBIND_ABI_VERSION == 1u, "ABI version");
     static_assert(CK2KEYBIND_CALLBACKS_VERSION == 3u, "callbacks version");
     Check(sizeof(Ck2KeybindActionInfo) == 520 && sizeof(Ck2KeybindCustomAction) == 40 &&
-              sizeof(Ck2KeybindCallbacks) == 48 && sizeof(Ck2KeybindApi) == 120 &&
+              sizeof(Ck2KeybindCallbacks) == 48 && sizeof(Ck2KeybindInjectInfo) == 28 &&
+              sizeof(Ck2KeybindApi) == 136 &&
               offsetof(Ck2KeybindActionInfo, source) == 488 &&
               offsetof(Ck2KeybindCallbacks, actionTriggered) == 32 &&
               offsetof(Ck2KeybindCallbacks, bindingsChanged) == 40 &&
+              offsetof(Ck2KeybindInjectInfo, isCharacter) == 24 &&
+              offsetof(Ck2KeybindApi, InjectKey) == 120 &&
+              offsetof(Ck2KeybindApi, InjectText) == 128 &&
               CK2KEYBIND_ABI_VERSION == 1u && CK2KEYBIND_CALLBACKS_VERSION == 3u,
           "abi: pinned struct sizes, offsets and versions match the header");
 }
@@ -2089,6 +2231,7 @@ int main() {
     TestElementNameResolution();
     TestCarrierPending();
     TestCarrierDispatchOrder();
+    TestSyntheticInput();
     TestAbiLayout();
     std::printf("%d check(s), %d failure(s)\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;

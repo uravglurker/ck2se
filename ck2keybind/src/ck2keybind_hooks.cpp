@@ -12,6 +12,7 @@
 #include <mutex>
 #include <set>
 #include <string>
+#include <vector>
 
 namespace ck2keybind {
 namespace hooks {
@@ -68,10 +69,16 @@ ck2se::HookHandle g_sdlKeyboardHook{};
 InputFrontEnd g_frontEnd;
 GuiNameMap g_guiNames;
 
+enum class InjectedKind : std::uint8_t {
+    Carrier = 0,    // F12 GUI chord carrier: swallowed from the front end
+    Pan = 1,        // camera pan arrow: swallowed from the front end
+    Synthetic = 2,  // ABI InjectKey/InjectText event: processed like a real key
+};
+
 struct InjectedTag {
     std::uint32_t type = 0;
     std::int32_t scancode = 0;
-    bool carrier = false;
+    InjectedKind kind = InjectedKind::Carrier;
 };
 std::deque<InjectedTag> g_injected;
 
@@ -98,12 +105,63 @@ void WriteSwallow(void* rawEvent) {
     std::memcpy(rawEvent, &empty, sizeof(empty));
 }
 
-bool PushKeyEvent(std::uint32_t type, std::int32_t scancode, std::int32_t sym, bool carrier) {
+std::int32_t SymForScancode(std::uint32_t scancode) {
+    if (scancode >= 4 && scancode <= 29) return static_cast<std::int32_t>('a' + (scancode - 4));
+    if (scancode >= 30 && scancode <= 39) {
+        static const char kDigits[10] = {'1', '2', '3', '4', '5', '6', '7', '8', '9', '0'};
+        return static_cast<std::int32_t>(kDigits[scancode - 30]);
+    }
+    switch (scancode) {
+        case 40: return 0x0D;
+        case 41: return 0x1B;
+        case 42: return 0x08;
+        case 43: return 0x09;
+        case 44: return 0x20;
+        case 45: return 0x2D;
+        case 46: return 0x3D;
+        case 47: return 0x5B;
+        case 48: return 0x5D;
+        case 49: return 0x5C;
+        case 51: return 0x3B;
+        case 52: return 0x27;
+        case 53: return 0x60;
+        case 54: return 0x2C;
+        case 55: return 0x2E;
+        case 56: return 0x2F;
+        case 73: return 0x40000049;
+        case 74: return 0x4000004A;
+        case 75: return 0x4000004B;
+        case 76: return 0x7F;
+        case 77: return 0x4000004D;
+        case 78: return 0x4000004E;
+        case 79: return 0x4000004F;
+        case 80: return 0x40000050;
+        case 81: return 0x40000051;
+        case 82: return 0x40000052;
+        case 88: return 0x40000058;
+        default: break;
+    }
+    if (scancode >= 58 && scancode <= 69) {
+        return static_cast<std::int32_t>(0x4000003A + (scancode - 58));
+    }
+    return 0;
+}
+
+std::uint16_t SdlModFromBits(std::uint8_t modifiers) {
+    std::uint16_t mod = 0;
+    if ((modifiers & kModShift) != 0) mod |= 0x0001;  // KMOD_LSHIFT
+    if ((modifiers & kModCtrl) != 0) mod |= 0x0040;   // KMOD_LCTRL
+    if ((modifiers & kModAlt) != 0) mod |= 0x0100;    // KMOD_LALT
+    if ((modifiers & kModGui) != 0) mod |= 0x0400;    // KMOD_LGUI
+    return mod;
+}
+
+bool PushKeyEvent(std::uint32_t type, std::int32_t scancode, std::int32_t sym,
+                  std::uint16_t mod, InjectedKind kind) {
     SdlPushEventFn push = g_sdlPushEvent.load(std::memory_order_acquire);
     if (push == nullptr) {
         LogOnceKey("sdl-push-missing", kLogWarn,
-                   "keybind: SDL_PushEvent is unavailable; synthetic carrier/pan events are "
-                   "dropped");
+                   "keybind: SDL_PushEvent is unavailable; synthetic input events are dropped");
         return false;
     }
     alignas(8) std::uint8_t buffer[kSdlEventBytes] = {};
@@ -115,29 +173,55 @@ bool PushKeyEvent(std::uint32_t type, std::int32_t scancode, std::int32_t sym, b
     buffer[0x0D] = 0;
     std::memcpy(buffer + 0x10, &scancode, sizeof(scancode));
     std::memcpy(buffer + 0x14, &sym, sizeof(sym));
+    std::memcpy(buffer + kSdlKeyModOffset, &mod, sizeof(mod));
     if (push(buffer) == 0) return false;
-    g_injected.push_back(InjectedTag{type, scancode, carrier});
+    g_injected.push_back(InjectedTag{type, scancode, kind});
+    return true;
+}
+
+bool PushTextEvent(const std::string& utf8, InjectedKind kind) {
+    SdlPushEventFn push = g_sdlPushEvent.load(std::memory_order_acquire);
+    if (push == nullptr) {
+        LogOnceKey("sdl-push-missing", kLogWarn,
+                   "keybind: SDL_PushEvent is unavailable; synthetic input events are dropped");
+        return false;
+    }
+    if (utf8.empty() || utf8.size() >= 32) return false;
+    alignas(8) std::uint8_t buffer[kSdlEventBytes] = {};
+    const std::uint32_t type = kSdlTextInput;
+    std::memcpy(buffer + 0x00, &type, sizeof(type));
+    SdlGetTicksFn ticks = g_sdlGetTicks.load(std::memory_order_acquire);
+    const std::uint32_t timestamp = ticks != nullptr ? ticks() : 0;
+    std::memcpy(buffer + 0x04, &timestamp, sizeof(timestamp));
+    std::memcpy(buffer + 0x0C, utf8.data(), utf8.size());
+    buffer[0x0C + utf8.size()] = 0;
+    if (push(buffer) == 0) return false;
+    // Text events are always processed like real typing; no skip tag is needed.
+    (void)kind;
     return true;
 }
 
 bool PushCarrierPair(const KeyChord& chord) {
     (void)chord;
     const std::int32_t scancode = static_cast<std::int32_t>(kCarrierScancode);
-    if (!PushKeyEvent(kSdlKeyDown, scancode, kCarrierSym, true)) return false;
-    PushKeyEvent(kSdlKeyUp, scancode, kCarrierSym, true);
+    if (!PushKeyEvent(kSdlKeyDown, scancode, kCarrierSym, 0, InjectedKind::Carrier)) return false;
+    PushKeyEvent(kSdlKeyUp, scancode, kCarrierSym, 0, InjectedKind::Carrier);
     return true;
 }
 
-bool ConsumeInjectedEvent(std::uint32_t type, std::int32_t scancode) {
+bool ConsumeInjectedEvent(std::uint32_t type, std::int32_t scancode, InjectedKind* kindOut) {
     if (g_injected.empty()) return false;
     const InjectedTag tag = g_injected.front();
     if (tag.type != type || tag.scancode != scancode) return false;
     g_injected.pop_front();
+    if (kindOut != nullptr) *kindOut = tag.kind;
     // The pump loops SDL_PollEvent until 0, so the injected F12 KEYDOWN and
     // KEYUP are polled in the same pump call; the GUI event is queued and
     // dispatched later by the view tick (22700 -> 22702). Only count the
     // polled KEYDOWN; the pending chord is matched to the event at 22702.
-    if (tag.carrier && type == kSdlKeyDown) g_frontEnd.OnInjectedCarrierPolled();
+    if (tag.kind == InjectedKind::Carrier && type == kSdlKeyDown) {
+        g_frontEnd.OnInjectedCarrierPolled();
+    }
     return true;
 }
 
@@ -151,7 +235,8 @@ void ProcessSdlEvent(void* rawEvent) {
         std::memcpy(&scancode, bytes + kSdlKeyScancodeOffset, sizeof(scancode));
         std::memcpy(&mod, bytes + kSdlKeyModOffset, sizeof(mod));
         const bool repeat = bytes[kSdlKeyRepeatOffset] != 0;
-        if (ConsumeInjectedEvent(type, scancode)) return;
+        InjectedKind kind = InjectedKind::Synthetic;
+        if (ConsumeInjectedEvent(type, scancode, &kind) && kind != InjectedKind::Synthetic) return;
         RawKeyEvent event;
         event.kind = type == kSdlKeyDown ? RawEventKind::KeyDown : RawEventKind::KeyUp;
         event.scancode = scancode < 0 ? 0xFFFFFFFFu : static_cast<std::uint32_t>(scancode);
@@ -276,14 +361,24 @@ void OnPumpTick() {
     g_frontEnd.ExpireStaleCarriers();
     SdlGetKeyboardStateFn stateFn = g_sdlKeyboardOriginal.load(std::memory_order_acquire);
     const std::uint8_t* real = stateFn != nullptr ? stateFn(nullptr) : nullptr;
-    const PanPlan plan = g_frontEnd.PlanPan(real, core->MenuOpen() != 0);
+    std::uint8_t mergedState[kSdlScancodeCount] = {};
+    g_frontEnd.MergeSyntheticState(real, mergedState);
+    const PanPlan plan = g_frontEnd.PlanPan(mergedState, core->MenuOpen() != 0);
     for (std::size_t i = 0; i < plan.count; ++i) {
         const PanEvent& event = plan.events[i];
         if (event.direction < 0 || event.direction >= kPanDirections) continue;
         const std::int32_t scancode =
             static_cast<std::int32_t>(kArrowScancode[event.direction]);
         const std::int32_t sym = kArrowSym[event.direction];
-        PushKeyEvent(event.down ? kSdlKeyDown : kSdlKeyUp, scancode, sym, false);
+        PushKeyEvent(event.down ? kSdlKeyDown : kSdlKeyUp, scancode, sym, 0, InjectedKind::Pan);
+    }
+
+    std::vector<SyntheticRelease> releases;
+    g_frontEnd.AdvanceSyntheticTick(&releases);
+    for (const SyntheticRelease& release : releases) {
+        const std::int32_t scancode = static_cast<std::int32_t>(release.scancode);
+        PushKeyEvent(kSdlKeyUp, scancode, SymForScancode(release.scancode),
+                     SdlModFromBits(release.modifiers), InjectedKind::Synthetic);
     }
 }
 
@@ -339,7 +434,136 @@ bool ResolveSdl(HMODULE* moduleOut) {
     return true;
 }
 
+void ClearInjectInfo(Ck2KeybindInjectInfo* info) {
+    if (info == nullptr) return;
+    const std::uint32_t structSize = info->structSize;
+    std::memset(info, 0, sizeof(Ck2KeybindInjectInfo));
+    info->structSize = structSize;
+}
+
+std::uint32_t Reject(std::string* error, std::uint32_t result, const std::string& message) {
+    if (error != nullptr) *error = message;
+    return result;
+}
+
 }  // namespace
+
+std::uint32_t SyntheticInjectKey(const std::string& key, std::uint32_t action,
+                                 std::uint32_t modifiers, Ck2KeybindInjectInfo* info,
+                                 std::string* error) {
+    if (info != nullptr && info->structSize != sizeof(Ck2KeybindInjectInfo)) {
+        return Reject(error, kCk2KeybindInject_Faulted, "invalid inject info struct");
+    }
+    if (action > kCk2KeybindInjectAction_Up) {
+        return Reject(error, kCk2KeybindInject_InvalidKey, "invalid inject action");
+    }
+    const std::uint32_t allowedMods =
+        kCk2KeybindInjectMod_Ctrl | kCk2KeybindInjectMod_Alt | kCk2KeybindInjectMod_Shift;
+    if ((modifiers & ~allowedMods) != 0) {
+        return Reject(error, kCk2KeybindInject_InvalidKey, "unsupported inject modifier bits");
+    }
+    std::uint32_t scancode = 0;
+    if (!InjectKeyNameToScancode(key, &scancode)) {
+        return Reject(error, kCk2KeybindInject_InvalidKey, "unknown key '" + key + "'");
+    }
+    if (g_sdlPushEvent.load(std::memory_order_acquire) == nullptr) {
+        return Reject(error, kCk2KeybindInject_Unavailable, "SDL_PushEvent is unavailable");
+    }
+    if (action != kCk2KeybindInjectAction_Up &&
+        g_sdlKeyboardOriginal.load(std::memory_order_acquire) == nullptr) {
+        return Reject(error, kCk2KeybindInject_Unavailable,
+                      "the SDL_GetKeyboardState hook is unavailable");
+    }
+    if (action == kCk2KeybindInjectAction_Tap &&
+        g_pumpOriginal.load(std::memory_order_acquire) == nullptr) {
+        return Reject(error, kCk2KeybindInject_Unavailable, "the event pump hook is unavailable");
+    }
+    ClearInjectInfo(info);
+    if (info != nullptr) info->scancode = scancode;
+    const std::int32_t sym = SymForScancode(scancode);
+
+    if (action == kCk2KeybindInjectAction_Up) {
+        std::uint8_t heldMods = 0;
+        const std::uint32_t effectiveMods = g_frontEnd.SyntheticHoldModifiers(scancode, &heldMods)
+                                                ? heldMods
+                                                : modifiers;
+        const std::uint8_t modBits = static_cast<std::uint8_t>(effectiveMods);
+        if (!PushKeyEvent(kSdlKeyUp, static_cast<std::int32_t>(scancode), sym,
+                          SdlModFromBits(modBits), InjectedKind::Synthetic)) {
+            return Reject(error, kCk2KeybindInject_Faulted, "SDL_PushEvent refused the event");
+        }
+        g_frontEnd.SyntheticKeyUp(scancode, nullptr);
+        if (info != nullptr) {
+            info->keyupEvents = 1;
+            std::string text;
+            info->isCharacter = InjectKeyText(scancode, modBits, &text) ? 1 : 0;
+        }
+        if (error != nullptr) error->clear();
+        return kCk2KeybindInject_Ok;
+    }
+
+    const bool tap = action == kCk2KeybindInjectAction_Tap;
+    if (!g_frontEnd.IsSyntheticHeld(scancode) &&
+        g_frontEnd.SyntheticHeldCount() >= kMaxSyntheticHolds) {
+        return Reject(error, kCk2KeybindInject_Faulted, "too many synthetic keys held");
+    }
+    const std::uint8_t modBits = static_cast<std::uint8_t>(modifiers);
+    if (!PushKeyEvent(kSdlKeyDown, static_cast<std::int32_t>(scancode), sym,
+                      SdlModFromBits(modBits), InjectedKind::Synthetic)) {
+        return Reject(error, kCk2KeybindInject_Faulted, "SDL_PushEvent refused the event");
+    }
+    g_frontEnd.SyntheticKeyDown(scancode, modBits, tap);
+    if (info != nullptr) {
+        info->keydownEvents = 1;
+        info->scheduledKeyups = tap ? 1 : 0;
+    }
+    std::string text;
+    const bool hasText = InjectKeyText(scancode, modBits, &text) && !text.empty();
+    if (hasText) {
+        if (!PushTextEvent(text, InjectedKind::Synthetic)) {
+            if (info != nullptr) info->isCharacter = 1;
+            return Reject(error, kCk2KeybindInject_Faulted, "SDL_PushEvent refused the event");
+        }
+        if (info != nullptr) {
+            info->textEvents = 1;
+            info->isCharacter = 1;
+        }
+    }
+    if (error != nullptr) error->clear();
+    return kCk2KeybindInject_Ok;
+}
+
+std::uint32_t SyntheticInjectText(const std::string& text, Ck2KeybindInjectInfo* info,
+                                  std::string* error) {
+    if (info != nullptr && info->structSize != sizeof(Ck2KeybindInjectInfo)) {
+        return Reject(error, kCk2KeybindInject_Faulted, "invalid inject info struct");
+    }
+    if (text.empty()) {
+        return Reject(error, kCk2KeybindInject_InvalidText, "text is required");
+    }
+    if (text.size() > kMaxInjectTextBytes) {
+        return Reject(error, kCk2KeybindInject_InvalidText, "text is too long (max 1024 bytes)");
+    }
+    std::vector<std::string> codepoints;
+    if (!SplitUtf8Codepoints(text, &codepoints)) {
+        return Reject(error, kCk2KeybindInject_InvalidText, "text is not valid UTF-8");
+    }
+    if (g_sdlPushEvent.load(std::memory_order_acquire) == nullptr) {
+        return Reject(error, kCk2KeybindInject_Unavailable, "SDL_PushEvent is unavailable");
+    }
+    ClearInjectInfo(info);
+    std::uint32_t pushed = 0;
+    for (const std::string& codepoint : codepoints) {
+        if (!PushTextEvent(codepoint, InjectedKind::Synthetic)) {
+            if (info != nullptr) info->textEvents = pushed;
+            return Reject(error, kCk2KeybindInject_Faulted, "SDL_PushEvent refused the event");
+        }
+        ++pushed;
+    }
+    if (info != nullptr) info->textEvents = pushed;
+    if (error != nullptr) error->clear();
+    return kCk2KeybindInject_Ok;
+}
 
 Core* CorePtr() { return runtime::Current(); }
 

@@ -10,7 +10,7 @@ using Ck2Net.Api;
 namespace Ck2Net.Host
 {
     /// <summary>The managed IKeybindBackend over CK2KEYBIND.dll's flat C ABI.</summary>
-    internal sealed unsafe class NativeKeybindBackend : IKeybindBackend
+    internal sealed unsafe class NativeKeybindBackend : IKeybindBackend, IKeybindInputBackend
     {
         private readonly NativeKeybindAbi.NativeKeybindApi _api;
         private GCHandle _callbacksHandle;
@@ -296,6 +296,50 @@ namespace Ck2Net.Host
             if (result == KeybindResult.Ok)
                 AfterChange();
             return result;
+        }
+
+        public KeybindInjectOutcome InjectKey(string key, KeybindInjectAction action,
+            KeybindInjectModifier modifiers)
+        {
+            byte[] keyBytes = Utf8Z(key);
+            var info = new NativeKeybindAbi.NativeKeybindInjectInfo
+            {
+                StructSize = (uint)sizeof(NativeKeybindAbi.NativeKeybindInjectInfo),
+            };
+            uint code;
+            fixed (byte* keyPointer = keyBytes)
+                code = _api.InjectKey((nint)keyPointer, (uint)action, (uint)modifiers, &info);
+            return BuildInjectOutcome(code, info, "the synthetic key was refused");
+        }
+
+        public KeybindInjectOutcome InjectText(string text)
+        {
+            byte[] textBytes = Utf8Z(text);
+            var info = new NativeKeybindAbi.NativeKeybindInjectInfo
+            {
+                StructSize = (uint)sizeof(NativeKeybindAbi.NativeKeybindInjectInfo),
+            };
+            uint code;
+            fixed (byte* textPointer = textBytes)
+                code = _api.InjectText((nint)textPointer, &info);
+            return BuildInjectOutcome(code, info, "the synthetic text was refused");
+        }
+
+        private KeybindInjectOutcome BuildInjectOutcome(uint code,
+            NativeKeybindAbi.NativeKeybindInjectInfo info, string fallbackError)
+        {
+            string? nativeError = Utf8(_api.LastError());
+            CaptureLastError();
+            KeybindInjectResult result = code <= (uint)KeybindInjectResult.Faulted
+                ? (KeybindInjectResult)code
+                : KeybindInjectResult.Faulted;
+            string error = result == KeybindInjectResult.Ok
+                ? string.Empty
+                : string.IsNullOrEmpty(nativeError)
+                    ? fallbackError + " (" + result + ")"
+                    : nativeError;
+            return new KeybindInjectOutcome(result, error, info.Scancode, info.KeydownEvents,
+                info.KeyupEvents, info.TextEvents, info.ScheduledKeyups, info.IsCharacter != 0);
         }
 
         private void AfterChange()

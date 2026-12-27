@@ -180,13 +180,19 @@ internal static unsafe class KeybindSelfTest
     private static void CheckAbiLayout()
     {
         Check(NativeKeybindAbi.AbiVersion == 1 && NativeKeybindAbi.CallbacksVersion == 3 &&
-              NativeKeybindAbi.ApiSize == 120 && NativeKeybindAbi.ActionInfoSize == 520 &&
-              NativeKeybindAbi.CustomActionSize == 40 && NativeKeybindAbi.CallbacksSize == 48,
+              NativeKeybindAbi.ApiSize == 136 && NativeKeybindAbi.ActionInfoSize == 520 &&
+              NativeKeybindAbi.CustomActionSize == 40 && NativeKeybindAbi.CallbacksSize == 48 &&
+              NativeKeybindAbi.InjectInfoSize == 28,
             "the CK2KEYBIND ABI constants are pinned");
-        Check(sizeof(NativeKeybindAbi.NativeKeybindApi) == 120 &&
+        Check(sizeof(NativeKeybindAbi.NativeKeybindApi) == 136 &&
               (int)Marshal.OffsetOf<NativeKeybindAbi.NativeKeybindApi>("SetCallbacks") == 8 &&
-              (int)Marshal.OffsetOf<NativeKeybindAbi.NativeKeybindApi>("RegisterCustomAction") == 112,
-            "the managed CK2KEYBIND API table is 120 bytes with RegisterCustomAction at 112");
+              (int)Marshal.OffsetOf<NativeKeybindAbi.NativeKeybindApi>("RegisterCustomAction") == 112 &&
+              (int)Marshal.OffsetOf<NativeKeybindAbi.NativeKeybindApi>("InjectKey") == 120 &&
+              (int)Marshal.OffsetOf<NativeKeybindAbi.NativeKeybindApi>("InjectText") == 128,
+            "the managed CK2KEYBIND API table is 136 bytes with InjectKey/InjectText appended");
+        Check(sizeof(NativeKeybindAbi.NativeKeybindInjectInfo) == 28 &&
+              (int)Marshal.OffsetOf<NativeKeybindAbi.NativeKeybindInjectInfo>("IsCharacter") == 24,
+            "the managed CK2KEYBIND inject info is 28 bytes");
         Check(sizeof(NativeKeybindAbi.NativeKeybindActionInfo) == 520 &&
               (int)Marshal.OffsetOf<NativeKeybindAbi.NativeKeybindActionInfo>("Id") == 8 &&
               (int)Marshal.OffsetOf<NativeKeybindAbi.NativeKeybindActionInfo>("Label") == 264 &&

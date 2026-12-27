@@ -139,6 +139,35 @@ bool MapCharacterToBase(std::uint32_t ch, std::uint32_t* baseKeycode, std::uint8
     }
 }
 
+constexpr std::size_t kMaxInjectKeyNameBytes = 32;
+
+std::string UpperAsciiText(const std::string& text) {
+    std::string out = text;
+    for (char& c : out) {
+        if (c >= 'a' && c <= 'z') c = static_cast<char>(c - 'a' + 'A');
+    }
+    return out;
+}
+
+struct KeyTextEntry {
+    std::uint32_t scancode;
+    char plain;
+    char shifted;
+};
+
+const KeyTextEntry kKeyTextTable[] = {
+    {4, 'a', 'A'},   {5, 'b', 'B'},   {6, 'c', 'C'},   {7, 'd', 'D'},   {8, 'e', 'E'},
+    {9, 'f', 'F'},   {10, 'g', 'G'},  {11, 'h', 'H'},  {12, 'i', 'I'},  {13, 'j', 'J'},
+    {14, 'k', 'K'},  {15, 'l', 'L'},  {16, 'm', 'M'},  {17, 'n', 'N'},  {18, 'o', 'O'},
+    {19, 'p', 'P'},  {20, 'q', 'Q'},  {21, 'r', 'R'},  {22, 's', 'S'},  {23, 't', 'T'},
+    {24, 'u', 'U'},  {25, 'v', 'V'},  {26, 'w', 'W'},  {27, 'x', 'X'},  {28, 'y', 'Y'},
+    {29, 'z', 'Z'},  {30, '1', '!'},  {31, '2', '@'},  {32, '3', '#'},  {33, '4', '$'},
+    {34, '5', '%'},  {35, '6', '^'},  {36, '7', '&'},  {37, '8', '*'},  {38, '9', '('},
+    {39, '0', ')'},  {44, ' ', ' '},  {45, '-', '_'},  {46, '=', '+'},  {47, '[', '{'},
+    {48, ']', '}'},  {49, '\\', '|'}, {51, ';', ':'},  {52, '\'', '"'}, {53, '`', '~'},
+    {54, ',', '<'},  {55, '.', '>'},  {56, '/', '?'},
+};
+
 bool ComputeRequiredChord(const Core& core, int actionIndex, const KeyDescriptor& descriptor,
                           CharToScancodeFn charMap, KeyChord* out) {
     if (actionIndex < 0 || out == nullptr) return false;
@@ -152,6 +181,70 @@ bool ComputeRequiredChord(const Core& core, int actionIndex, const KeyDescriptor
 }
 
 }  // namespace
+
+bool InjectKeyNameToScancode(const std::string& name, std::uint32_t* out) {
+    if (out == nullptr || name.empty() || name.size() > kMaxInjectKeyNameBytes) return false;
+    for (char c : name) {
+        if (static_cast<unsigned char>(c) >= 0x80 || c < 0x20 || c > 0x7e) return false;
+    }
+    std::uint32_t scancode = 0;
+    if (!ScancodeForKeyName(UpperAsciiText(name), &scancode)) return false;
+    *out = scancode;
+    return true;
+}
+
+bool InjectKeyText(std::uint32_t scancode, std::uint8_t modifiers, std::string* out) {
+    if (out == nullptr) return false;
+    out->clear();
+    if ((modifiers & (kModCtrl | kModAlt | kModGui)) != 0) return false;
+    for (const KeyTextEntry& entry : kKeyTextTable) {
+        if (entry.scancode != scancode) continue;
+        out->push_back((modifiers & kModShift) != 0 ? entry.shifted : entry.plain);
+        return true;
+    }
+    return false;
+}
+
+bool SplitUtf8Codepoints(const std::string& text, std::vector<std::string>* out) {
+    if (out == nullptr) return false;
+    out->clear();
+    if (text.empty()) return false;
+    std::size_t i = 0;
+    const std::size_t size = text.size();
+    while (i < size) {
+        const auto b0 = static_cast<unsigned char>(text[i]);
+        std::size_t length = 0;
+        if (b0 == 0) return false;
+        if (b0 < 0x80) {
+            length = 1;
+        } else if (b0 >= 0xc2 && b0 <= 0xdf) {
+            length = 2;
+        } else if (b0 >= 0xe0 && b0 <= 0xef) {
+            length = 3;
+        } else if (b0 >= 0xf0 && b0 <= 0xf4) {
+            length = 4;
+        } else {
+            return false;
+        }
+        if (i + length > size) return false;
+        for (std::size_t k = 1; k < length; ++k) {
+            const auto b = static_cast<unsigned char>(text[i + k]);
+            if (b < 0x80 || b > 0xbf) return false;
+        }
+        if (length == 3) {
+            const auto b1 = static_cast<unsigned char>(text[i + 1]);
+            if (b0 == 0xe0 && b1 < 0xa0) return false;
+            if (b0 == 0xed && b1 > 0x9f) return false;
+        } else if (length == 4) {
+            const auto b1 = static_cast<unsigned char>(text[i + 1]);
+            if (b0 == 0xf0 && b1 < 0x90) return false;
+            if (b0 == 0xf4 && b1 > 0x8f) return false;
+        }
+        out->push_back(text.substr(i, length));
+        i += length;
+    }
+    return true;
+}
 
 bool ReadElementName(const void* control, char* out, std::size_t capacity) {
     if (out == nullptr || capacity == 0) return false;
@@ -329,6 +422,7 @@ void InputFrontEnd::Reset(Core* core) {
         panActive_[d] = false;
         panBase_[d] = 0;
     }
+    syntheticHolds_.clear();
     counters_ = FrontEndCounters{};
     loggedLines_.clear();
 }
@@ -520,11 +614,114 @@ void InputFrontEnd::BuildView(const std::uint8_t* realKeys, bool menuOpen,
     for (std::size_t i = 0; i < kSdlScancodeCount; ++i) {
         if (consumedKeys_[i]) outView[i] = 0;
     }
+    for (const SyntheticHold& hold : syntheticHolds_) {
+        if (hold.scancode >= kSdlScancodeCount) continue;
+        // A claimed synthetic key stays hidden exactly like a claimed real key.
+        if (!consumedKeys_[hold.scancode]) outView[hold.scancode] = 1;
+    }
+    const std::uint8_t syntheticMods = SyntheticModifiers();
+    if ((syntheticMods & kModCtrl) != 0) outView[224] = 1;
+    if ((syntheticMods & kModShift) != 0) outView[225] = 1;
+    if ((syntheticMods & kModAlt) != 0) outView[226] = 1;
+    if ((syntheticMods & kModGui) != 0) outView[227] = 1;
     for (int d = 0; d < kPanDirections; ++d) {
         if (!panActive_[d]) continue;
         if (panBase_[d] < kSdlScancodeCount) outView[panBase_[d]] = 0;
         outView[kArrowScancode[d]] = 1;
     }
+}
+
+void InputFrontEnd::MergeSyntheticState(const std::uint8_t* realKeys,
+                                        std::uint8_t* outState) const {
+    if (outState == nullptr) return;
+    if (realKeys != nullptr) {
+        std::memcpy(outState, realKeys, kSdlScancodeCount);
+    } else {
+        std::memset(outState, 0, kSdlScancodeCount);
+    }
+    for (const SyntheticHold& hold : syntheticHolds_) {
+        if (hold.scancode < kSdlScancodeCount) outState[hold.scancode] = 1;
+    }
+    const std::uint8_t syntheticMods = SyntheticModifiers();
+    if ((syntheticMods & kModCtrl) != 0) outState[224] = 1;
+    if ((syntheticMods & kModShift) != 0) outState[225] = 1;
+    if ((syntheticMods & kModAlt) != 0) outState[226] = 1;
+    if ((syntheticMods & kModGui) != 0) outState[227] = 1;
+}
+
+bool InputFrontEnd::SyntheticKeyDown(std::uint32_t scancode, std::uint8_t modifiers, bool tap) {
+    if (scancode == 0 || scancode >= kSdlScancodeCount) return false;
+    for (SyntheticHold& hold : syntheticHolds_) {
+        if (hold.scancode != scancode) continue;
+        hold.modifiers = modifiers;
+        hold.tap = tap;
+        hold.ticksLeft = tap ? kSyntheticTapTicks : 0;
+        return true;
+    }
+    if (syntheticHolds_.size() >= kMaxSyntheticHolds) return false;
+    SyntheticHold hold;
+    hold.scancode = scancode;
+    hold.modifiers = modifiers;
+    hold.tap = tap;
+    hold.ticksLeft = tap ? kSyntheticTapTicks : 0;
+    syntheticHolds_.push_back(hold);
+    return true;
+}
+
+bool InputFrontEnd::SyntheticKeyUp(std::uint32_t scancode, std::uint8_t* modifiersOut) {
+    for (std::size_t i = 0; i < syntheticHolds_.size(); ++i) {
+        if (syntheticHolds_[i].scancode != scancode) continue;
+        if (modifiersOut != nullptr) *modifiersOut = syntheticHolds_[i].modifiers;
+        syntheticHolds_.erase(syntheticHolds_.begin() + static_cast<std::ptrdiff_t>(i));
+        return true;
+    }
+    return false;
+}
+
+void InputFrontEnd::AdvanceSyntheticTick(std::vector<SyntheticRelease>* releases) {
+    if (releases != nullptr) releases->clear();
+    for (std::size_t i = 0; i < syntheticHolds_.size();) {
+        SyntheticHold& hold = syntheticHolds_[i];
+        if (!hold.tap) {
+            ++i;
+            continue;
+        }
+        if (hold.ticksLeft > 1) {
+            --hold.ticksLeft;
+            ++i;
+            continue;
+        }
+        if (releases != nullptr) {
+            SyntheticRelease release;
+            release.scancode = hold.scancode;
+            release.modifiers = hold.modifiers;
+            releases->push_back(release);
+        }
+        syntheticHolds_.erase(syntheticHolds_.begin() + static_cast<std::ptrdiff_t>(i));
+    }
+}
+
+bool InputFrontEnd::IsSyntheticHeld(std::uint32_t scancode) const {
+    for (const SyntheticHold& hold : syntheticHolds_) {
+        if (hold.scancode == scancode) return true;
+    }
+    return false;
+}
+
+bool InputFrontEnd::SyntheticHoldModifiers(std::uint32_t scancode,
+                                           std::uint8_t* modifiersOut) const {
+    for (const SyntheticHold& hold : syntheticHolds_) {
+        if (hold.scancode != scancode) continue;
+        if (modifiersOut != nullptr) *modifiersOut = hold.modifiers;
+        return true;
+    }
+    return false;
+}
+
+std::uint8_t InputFrontEnd::SyntheticModifiers() const {
+    std::uint8_t bits = 0;
+    for (const SyntheticHold& hold : syntheticHolds_) bits |= hold.modifiers;
+    return bits;
 }
 
 void InputFrontEnd::OnMenuOpenChanged(bool open) {
