@@ -121,7 +121,18 @@ focus gate hooks. The module is game-free to build and test.
   runtime path applies the same mode-list check as boot and never overwrites a
   valid fullscreen value that differs from the monitor reading (the running
   device mode). `auto_refresh_rate=false` and `high_dpi=false` leave the
-  setting vanilla and log the off/inactive state.
+  setting vanilla and log the off/inactive state. The feature does not pace
+  frames: the engine has no frame limiter and windowed rendering presents
+  through D3D9 `Present` with `PresentationInterval=ONE` (`vsync=on`) or
+  `IMMEDIATE` (`vsync=off`). Measured on a 3840x2160 165 Hz display at
+  `3840x2051`: 165 fps in the menu, paused, or background; ~60 fps (Present
+  blocking 13-14 ms per 16-17 ms frame, display still 165 Hz) only while the
+  game is un-paused and its window is the foreground window at `3840x2040` and
+  above; `vsync=off` renders the same scene at 450-660 fps. That cadence is a
+  Windows/DWM windowed present-sync behaviour the plugin does not override;
+  the workarounds are `vsync=no` in Options, a windowed client below about
+  `3840x2030` (for example `3840x2000`), or fullscreen. Details in
+  [docs/plugins/enginefixes.md](../docs/plugins/enginefixes.md).
 - With `resizable_window=true` the plugin hooks the event pump (CK2AL id 24172)
   to sample and coalesce the SDL client size, DPI and monitor identity
   (`MonitorFromWindow` + `GetMonitorInfoA` device name), and the shared

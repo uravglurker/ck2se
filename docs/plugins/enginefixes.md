@@ -333,6 +333,34 @@ With `auto_refresh_rate=true` (default, requires `high_dpi=true`):
   there too. A running fullscreen device is not recreated when the monitor mode
   changes; its engine-resolved `settings+0x54` value is kept at runtime, and a
   windowed session or the next start re-evaluates the monitor rate.
+- **Frame rate in windowed mode (measured limit).** The engine has no frame
+  limiter: the main loop sleeps only for a not-ready device and the render
+  frame presents through `IDirect3DDevice9::Present` (wrapper `0x140C4D7A0`)
+  with the present parameters built once (`PresentationInterval` `ONE` when
+  `vsync` is on in `settings.txt`, `IMMEDIATE` when off). With `vsync=on` the
+  windowed frame rate follows the desktop compositor's present sync, not
+  `settings+0x54`. Measured on the 3840x2160 165 Hz primary display, windowed
+  `borderless=no`, `vsync=yes`: the main menu, the paused game, a background
+  game and windowed clients up to `3840x2000` run at 165 fps (`Present` blocks
+  4-5 ms per 6 ms frame). When the game is un-paused and its window is the
+  foreground window at `3840x2040` and above (only `3840x2040`, `2050` and
+  `2051` tested), `Present` blocks 13-14 ms per 16-17 ms frame and the game
+  runs at ~60 fps although the display mode stays 165 Hz, GPU use is ~40% and
+  CPU use ~0.15 core; losing foreground or resizing to `3840x2000` restores
+  165 fps. With the same scene created at `PresentationInterval=IMMEDIATE`
+  (vsync off) the game renders 450-660 fps (`Present` 0-2 ms), so the engine
+  and renderer are not the bottleneck and the ~60 fps cadence comes from the
+  Windows/DWM windowed D3D9 present path for a large foreground window, not
+  from engine pacing or `auto_refresh_rate`. The plugin leaves `vsync` and the
+  present interval alone and cannot remove that cadence from code: the
+  workarounds are `vsync=no` in Options (uncapped, tearing possible), a
+  windowed client below about `3840x2030` (for example `3840x2000`), or
+  fullscreen. Fullscreen device creation uses the `RefreshRate=<rate>` mode
+  set by this feature with the same `vsync` present interval (not part of the
+  frame-rate measurement above); 60 Hz displays and smaller windows are
+  unaffected. `auto_refresh_rate` semantics are unchanged: the setting and
+  fullscreen device creation follow the monitor rate, while windowed frame
+  pacing is the engine's vsync and the desktop compositor.
 - **Test override.** `CK2SE_ENGINEFIXES_REFRESH_HZ` overrides the detected
   rate for the game-free harness: a positive `1..1000` is the detected rate,
   another positive number in the override buffer is refused by the range
