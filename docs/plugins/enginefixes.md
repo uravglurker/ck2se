@@ -490,7 +490,8 @@ the new size, so the picture stays at native pixels.
   instantiated at the menu and the dialogs opened later inherit the new logical
   size too; an unreadable store definition map logs `window: ui rebuild refused -
   window definition map is unreadable`, disables rebuilding for the session and
-  leaves the UI untouched), and the bitmap-font layout caches: every `bitmapfont` object
+  leaves the current UI in place (no teardown or rebuild)), and the bitmap-font
+  layout caches: every `bitmapfont` object
   registered in the `Graphics+0x620` resource-node vector caches the logical
   screen size at `object+0x48`, copied from `Graphics+0x1e0` when the font is
   loaded and used by the text draw `FUN_140CCDE10` for its 2D ortho scale and

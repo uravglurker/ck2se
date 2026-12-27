@@ -144,10 +144,10 @@ focus gate hooks. The module is game-free to build and test.
   no main-menu Steam promo browser window (`rtt_view`) is open: refreshes the
   per-view window context, fullscreen window-definition (old window tree and
   the store's named definition tree, so HUD windows opened by a save load
-  after a menu resize inherit the new logical size) and bitmap-font layout
+  after a menu resize inherit the new logical size; an unreadable store
+  definition map refuses the rebuild) and bitmap-font layout
   caches (the `Graphics+0x620` resource-node vector, pinning the font node and
-  object vtables and logging `window: font layout caches refreshed (N)`; an
-  unreadable store definition map refuses the rebuild),
+  object vtables and logging `window: font layout caches refreshed (N)`),
   hides+kills the stale right-click menu, calls teardown/build through the
   verified frontend vtable, clears the controller vector, frees the tooltip
   overlay, closes the stale `menu_settings`/Options windows in the store
