@@ -86,6 +86,8 @@ constexpr std::size_t kSettingsGuiScaleFontThreshold = 0x7c;
 using GraphicsCtorFn = void* (*)(void*, std::uintptr_t, void*, void*);
 using GetDpiForWindowFn = UINT(WINAPI*)(HWND);
 using MonitorFromPointFn = HMONITOR(WINAPI*)(POINT, DWORD);
+using MonitorFromWindowFn = HMONITOR(WINAPI*)(HWND, DWORD);
+using GetMonitorInfoAFn = BOOL(WINAPI*)(HMONITOR, LPMONITORINFO);
 using GetDpiForMonitorFn = HRESULT(WINAPI*)(HMONITOR, int, UINT*, UINT*);
 
 std::uintptr_t g_systemSettingsSlot = 0;
@@ -93,8 +95,11 @@ ck2se::HookHandle g_gfxCtorHook{};
 GraphicsCtorFn g_gfxCtorOriginal = nullptr;
 GetDpiForWindowFn g_getDpiForWindow = nullptr;
 MonitorFromPointFn g_monitorFromPoint = nullptr;
+MonitorFromWindowFn g_monitorFromWindow = nullptr;
+GetMonitorInfoAFn g_getMonitorInfoA = nullptr;
 GetDpiForMonitorFn g_getDpiForMonitor = nullptr;
 std::atomic<int> g_dpiScalePercent{enginefixes::kDpiScalePercentDefault};
+bool g_autoScaleArmed = false;
 
 // Resizable windowed window (true render resize): the pump samples the SDL
 // client size and the shared frame-ready entry (CK2AL id 22327, called by every
@@ -325,6 +330,7 @@ bool g_edgePanFocusArmed = false;
 bool g_loggedEdgePanFault = false;
 
 enginefixes::ResizeCoordinator g_resizeCoordinator;
+std::string g_appliedMonitor;
 bool g_inResize = false;
 unsigned long long g_pumpSerial = 0;
 unsigned long long g_resizePumpSerial = 0;
@@ -531,6 +537,10 @@ void ResolveDpiQueryApis() {
             GetProcAddress(user32, "GetDpiForWindow"));
         g_monitorFromPoint = reinterpret_cast<MonitorFromPointFn>(
             GetProcAddress(user32, "MonitorFromPoint"));
+        g_monitorFromWindow = reinterpret_cast<MonitorFromWindowFn>(
+            GetProcAddress(user32, "MonitorFromWindow"));
+        g_getMonitorInfoA = reinterpret_cast<GetMonitorInfoAFn>(
+            GetProcAddress(user32, "GetMonitorInfoA"));
     }
     HMODULE shcore = GetModuleHandleA("shcore.dll");
     if (shcore == nullptr) shcore = LoadLibraryA("shcore.dll");
@@ -570,12 +580,17 @@ DpiQueryResult QueryDpiForHwnd(HWND hwnd, bool hwndTruncated) {
     }
 
     int monitorDpi = 0;
-    if (g_monitorFromPoint != nullptr && g_getDpiForMonitor != nullptr) {
+    if (g_getDpiForMonitor != nullptr) {
         UINT dpiX = 0;
         UINT dpiY = 0;
         __try {
-            const POINT origin{0, 0};
-            const HMONITOR monitor = g_monitorFromPoint(origin, MONITOR_DEFAULTTOPRIMARY);
+            HMONITOR monitor = nullptr;
+            if (hwnd != nullptr && g_monitorFromWindow != nullptr) {
+                monitor = g_monitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+            } else if (g_monitorFromPoint != nullptr) {
+                const POINT origin{0, 0};
+                monitor = g_monitorFromPoint(origin, MONITOR_DEFAULTTOPRIMARY);
+            }
             if (monitor != nullptr) {
                 if (g_getDpiForMonitor(monitor, 0 /* MDT_EFFECTIVE_DPI */, &dpiX, &dpiY) != 0) {
                     dpiX = 0;
@@ -614,6 +629,36 @@ DpiQueryResult QueryWindowDpi(std::uintptr_t hwndLike) {
 DpiQueryResult SampleGameDpi() {
     if (g_gameHwnd != nullptr) return QueryDpiForHwnd(g_gameHwnd, false);
     return QueryDpiForHwnd(nullptr, false);
+}
+
+// Device name of the monitor the game window currently occupies (for example
+// "\\.\DISPLAY1"), used to detect a window move between monitors even when the
+// client size and DPI stay the same. An unknown monitor leaves the buffer
+// empty; the SEH block stays in a plain POD helper so the callers can hold
+// std::string locals.
+void QueryGameMonitorDevice(char (&device)[32]) {
+    device[0] = '\0';
+    if (g_gameHwnd == nullptr || g_monitorFromWindow == nullptr ||
+        g_getMonitorInfoA == nullptr) {
+        return;
+    }
+    char name[32] = {};
+    bool haveName = false;
+    __try {
+        const HMONITOR monitor = g_monitorFromWindow(g_gameHwnd, MONITOR_DEFAULTTONEAREST);
+        if (monitor != nullptr) {
+            MONITORINFOEXA info{};
+            info.cbSize = sizeof(info);
+            if (g_getMonitorInfoA(monitor, reinterpret_cast<LPMONITORINFO>(&info))) {
+                std::memcpy(name, info.szDevice, sizeof(name));
+                name[sizeof(name) - 1] = '\0';
+                haveName = true;
+            }
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        haveName = false;
+    }
+    if (haveName) std::memcpy(device, name, sizeof(name));
 }
 
 void LogGuiScaleApplied(const enginefixes::GuiScaleResult& result,
@@ -656,6 +701,17 @@ void* GraphicsCtorDetour(void* self, std::uintptr_t hwndLike, void* settings, vo
         g_gameHwnd = reinterpret_cast<HWND>(static_cast<std::uintptr_t>(hwndLow));
     }
 
+    if (!g_autoScaleArmed) {
+        // high_dpi is on but auto_scale is off: the hook still captures the
+        // game window for resize/monitor sampling, but the user gui_scale is
+        // left untouched.
+        g_appliedDpi = QueryWindowDpi(hwndLike).dpi;
+        enginefixes::Log(kLogLevel_Info,
+                         "dpi: auto_scale is off - user gui_scale is left untouched; the "
+                         "Graphics constructor hook only captures the game window");
+        return original(self, hwndLike, settings, param4);
+    }
+
     GraphicsSettingsSnapshot snapshot{};
     if (!ReadGraphicsSettings(settings, &snapshot)) {
         return original(self, hwndLike, settings, param4);
@@ -689,8 +745,11 @@ void ResetHighDpiState() {
     g_gfxCtorOriginal = nullptr;
     g_getDpiForWindow = nullptr;
     g_monitorFromPoint = nullptr;
+    g_monitorFromWindow = nullptr;
+    g_getMonitorInfoA = nullptr;
     g_getDpiForMonitor = nullptr;
     g_dpiScalePercent.store(enginefixes::kDpiScalePercentDefault, std::memory_order_relaxed);
+    g_autoScaleArmed = false;
     g_gameHwnd = nullptr;
     g_highDpiArmed = false;
     g_appliedDpi = 0;
@@ -832,7 +891,7 @@ void ApplyProcessDpiAwareness() {
 
 void InstallHighDpiScaleHook(const Ck2seTrampolineInterface* trampoline,
                              const Ck2seAddressLibraryInterface* addressLibrary,
-                             int dpiScalePercent) {
+                             int dpiScalePercent, bool autoScale) {
     ResetHighDpiState();
     const PluginHandle handle = g_handle.load(std::memory_order_relaxed);
 
@@ -866,17 +925,34 @@ void InstallHighDpiScaleHook(const Ck2seTrampolineInterface* trampoline,
         return;
     }
     g_dpiScalePercent.store(dpiScalePercent, std::memory_order_relaxed);
+    g_autoScaleArmed = autoScale;
     enginefixes::Log(kLogLevel_Info,
                      "hooked: graphics constructor (id %llu) at %p, trampoline %p",
                      static_cast<unsigned long long>(kIdGraphicsCtor), g_gfxCtorHook.target,
                      g_gfxCtorHook.trampoline);
-    enginefixes::Log(kLogLevel_Info,
-                     "dpi: armed - gui_scale = clamp(user * dpi/96 * percent/100, min, max) "
-                     "with a %dx%d logical floor (dpi_scale_percent=%d, "
-                     "GetDpiForWindow=%s, GetDpiForMonitor=%s)",
-                     enginefixes::kMinLogicalWidth, enginefixes::kMinLogicalHeight,
-                     dpiScalePercent, g_getDpiForWindow != nullptr ? "yes" : "no",
-                     g_getDpiForMonitor != nullptr ? "yes" : "no");
+    if (autoScale) {
+        enginefixes::Log(kLogLevel_Info,
+                         "dpi: armed - auto_scale=on, gui_scale = clamp(user * dpi/96 * "
+                         "percent/100, min, max) with a %dx%d logical floor "
+                         "(dpi_scale_percent=%d, GetDpiForWindow=%s, GetDpiForMonitor=%s, "
+                         "MonitorFromWindow=%s)",
+                         enginefixes::kMinLogicalWidth, enginefixes::kMinLogicalHeight,
+                         dpiScalePercent, g_getDpiForWindow != nullptr ? "yes" : "no",
+                         g_getDpiForMonitor != nullptr ? "yes" : "no",
+                         g_monitorFromWindow != nullptr && g_getMonitorInfoA != nullptr
+                             ? "yes"
+                             : "no");
+    } else {
+        enginefixes::Log(kLogLevel_Info,
+                         "dpi: armed - auto_scale=off, user gui_scale is left untouched "
+                         "(dpi_scale_percent=%d, GetDpiForWindow=%s, MonitorFromWindow=%s) - "
+                         "the constructor hook only captures the game window for resize and "
+                         "monitor tracking",
+                         dpiScalePercent, g_getDpiForWindow != nullptr ? "yes" : "no",
+                         g_monitorFromWindow != nullptr && g_getMonitorInfoA != nullptr
+                             ? "yes"
+                             : "no");
+    }
     g_highDpiArmed = true;
 }
 
@@ -2768,9 +2844,12 @@ void SampleClientSize() {
     if (width <= 0 || height <= 0) return;
     const DpiQueryResult dpiQuery = SampleGameDpi();
     g_lastDpiQuery = dpiQuery;
+    char monitor[32] = {};
+    QueryGameMonitorDevice(monitor);
     g_resizeCoordinator.Observe(width, height, enginefixes::kMinRenderWidth,
                                 enginefixes::kMinRenderHeight,
-                                g_highDpiArmed ? dpiQuery.dpi : 0);
+                                g_highDpiArmed ? dpiQuery.dpi : 0,
+                                monitor[0] != '\0' ? monitor : nullptr);
 }
 
 // Re-reads the live SDL window, client size and DPI at the frame-ready seam so
@@ -2796,10 +2875,13 @@ bool ValidatePendingSample() {
     const DpiQueryResult dpiQuery = SampleGameDpi();
     g_lastDpiQuery = dpiQuery;
     if (!sameWindow) g_sampledWindow = window;
+    char monitor[32] = {};
+    QueryGameMonitorDevice(monitor);
     return g_resizeCoordinator.Revalidate(sameWindow, width, height,
                                           enginefixes::kMinRenderWidth,
                                           enginefixes::kMinRenderHeight,
-                                          g_highDpiArmed ? dpiQuery.dpi : 0);
+                                          g_highDpiArmed ? dpiQuery.dpi : 0,
+                                          monitor[0] != '\0' ? monitor : nullptr);
 }
 
 void LogRebuildOutcome(const RebuildOutcome& outcome, const enginefixes::ResizeLayout& layout,
@@ -2859,6 +2941,10 @@ void MaybeApplyPendingResize(void* graphics) {
     const int targetWidth = g_resizeCoordinator.targetWidth;
     const int targetHeight = g_resizeCoordinator.targetHeight;
     const int trackedDpi = g_resizeCoordinator.targetDpi;
+    const std::string targetMonitor = g_resizeCoordinator.targetMonitor;
+    const std::string appliedMonitorBefore = g_appliedMonitor;
+    const bool monitorChanged =
+        enginefixes::IsMonitorChange(g_appliedMonitor, targetMonitor);
     const int logDpi = trackedDpi > 0
                            ? trackedDpi
                            : (g_lastDpiQuery.dpi > 0 ? g_lastDpiQuery.dpi
@@ -2867,7 +2953,8 @@ void MaybeApplyPendingResize(void* graphics) {
     if (!state.windowed || !state.dpWindowed) {
         // Fullscreen and borderless (and any foreign Graphics object) stay
         // untouched; remember the target so it does not fire later.
-        g_resizeCoordinator.MarkApplied(targetWidth, targetHeight, trackedDpi);
+        if (!targetMonitor.empty()) g_appliedMonitor = targetMonitor;
+        g_resizeCoordinator.MarkApplied(targetWidth, targetHeight, trackedDpi, targetMonitor);
         return;
     }
 
@@ -2882,8 +2969,10 @@ void MaybeApplyPendingResize(void* graphics) {
         }
     }
 
-    if (targetWidth == state.renderWidth && targetHeight == state.renderHeight && !dpiChanged) {
-        g_resizeCoordinator.MarkApplied(targetWidth, targetHeight, trackedDpi);
+    if (targetWidth == state.renderWidth && targetHeight == state.renderHeight && !dpiChanged &&
+        !monitorChanged) {
+        if (!targetMonitor.empty()) g_appliedMonitor = targetMonitor;
+        g_resizeCoordinator.MarkApplied(targetWidth, targetHeight, trackedDpi, targetMonitor);
         return;
     }
 
@@ -2914,7 +3003,10 @@ void MaybeApplyPendingResize(void* graphics) {
 
     float effectiveScale = state.scale;
     int fontFlag = -1;
-    if (dpiChanged) {
+    if (g_highDpiArmed && g_autoScaleArmed && trackedDpi > 0) {
+        // auto_scale: re-derive the effective scale from the current monitor's
+        // OS scaling on every committed resize settlement, not only when the
+        // sampled DPI changed.
         void* settings = ReadGameGraphicsSettings();
         GraphicsSettingsSnapshot snapshot{};
         if (settings != nullptr && ReadGraphicsSettings(settings, &snapshot)) {
@@ -2946,7 +3038,7 @@ void MaybeApplyPendingResize(void* graphics) {
         enginefixes::Log(kLogLevel_Error,
                          "window: resize to %dx%d skipped - Graphics gui_scale %.3f is unusable",
                          targetWidth, targetHeight, static_cast<double>(effectiveScale));
-        g_resizeCoordinator.MarkFailed(targetWidth, targetHeight, trackedDpi);
+        g_resizeCoordinator.MarkFailed(targetWidth, targetHeight, trackedDpi, targetMonitor);
         return;
     }
 
@@ -2954,8 +3046,16 @@ void MaybeApplyPendingResize(void* graphics) {
     RebuildOutcome rebuild;
     if (ApplyResize(graphics, state, layout, effectiveScale, fontFlag, &rebuild, &failure)) {
         if (g_highDpiArmed && trackedDpi > 0) g_appliedDpi = trackedDpi;
-        g_resizeCoordinator.MarkApplied(targetWidth, targetHeight, trackedDpi);
+        if (!targetMonitor.empty()) g_appliedMonitor = targetMonitor;
+        g_resizeCoordinator.MarkApplied(targetWidth, targetHeight, trackedDpi, targetMonitor);
         g_loggedMenuNotReady = false;
+        if (monitorChanged) {
+            enginefixes::Log(kLogLevel_Info,
+                             "window: monitor moved %s -> %s (scale %.3f, dpi %d) - refreshing "
+                             "the UI",
+                             appliedMonitorBefore.c_str(), targetMonitor.c_str(),
+                             static_cast<double>(effectiveScale), logDpi);
+        }
         enginefixes::Log(kLogLevel_Info,
                          "window: resized to %dx%d (logical %dx%d, scale %.3f, dpi %d, "
                          "client %dx%d)",
@@ -2965,7 +3065,7 @@ void MaybeApplyPendingResize(void* graphics) {
                          g_resizeCoordinator.observedClientHeight);
         LogRebuildOutcome(rebuild, layout, effectiveScale, logDpi);
     } else {
-        g_resizeCoordinator.MarkFailed(targetWidth, targetHeight, trackedDpi);
+        g_resizeCoordinator.MarkFailed(targetWidth, targetHeight, trackedDpi, targetMonitor);
         if (failure.layoutCommitted) {
             if (g_highDpiArmed && trackedDpi > 0) g_appliedDpi = trackedDpi;
             enginefixes::Log(kLogLevel_Warn,
@@ -3144,6 +3244,7 @@ void ResetWindowState() {
     g_gfxSpriteDrawOriginal = nullptr;
     g_spriteDrawOriginal = nullptr;
     g_resizeCoordinator.Reset();
+    g_appliedMonitor.clear();
     g_inResize = false;
     g_pumpSerial = 0;
     g_resizePumpSerial = 0;
@@ -3658,21 +3759,29 @@ CK2SE_PLUGIN_EXPORT bool Ck2sePlugin_Load(const Ck2seInterface* ck2se) {
         const std::wstring configPath = enginefixes::store::ConfigPathForUserDir(chosenDirectory);
         const enginefixes::Config config = enginefixes::LoadConfig(configPath);
         enginefixes::Log(kLogLevel_Info,
-                         "load: enginefixes config '%s' (high_dpi=%s, dpi_scale_percent=%d, "
-                         "resizable_window=%s, window_rebuild=%s, edge_pan_focus=%s)",
+                         "load: enginefixes config '%s' (high_dpi=%s, auto_scale=%s, "
+                         "dpi_scale_percent=%d, resizable_window=%s, window_rebuild=%s, "
+                         "edge_pan_focus=%s)",
                          enginefixes::store::Utf8FromWide(configPath).c_str(),
-                         config.highDpi ? "on" : "off", config.dpiScalePercent,
-                         config.resizableWindow ? "on" : "off",
+                         config.highDpi ? "on" : "off", config.autoScale ? "on" : "off",
+                         config.dpiScalePercent, config.resizableWindow ? "on" : "off",
                          config.windowRebuild ? "on" : "off",
                          config.edgePanFocus ? "on" : "off");
         if (config.highDpi) {
             ApplyProcessDpiAwareness();
-            InstallHighDpiScaleHook(trampoline, addressLibrary, config.dpiScalePercent);
+            InstallHighDpiScaleHook(trampoline, addressLibrary, config.dpiScalePercent,
+                                    config.autoScale);
         } else {
             ResetHighDpiState();
-            enginefixes::Log(kLogLevel_Info,
-                             "dpi: high_dpi is off - no DPI awareness call and no gui_scale "
-                             "hook");
+            if (config.autoScale) {
+                enginefixes::Log(kLogLevel_Info,
+                                 "dpi: high_dpi is off - no DPI awareness call and no gui_scale "
+                                 "hook (auto_scale=on is inactive without high_dpi)");
+            } else {
+                enginefixes::Log(kLogLevel_Info,
+                                 "dpi: high_dpi is off - no DPI awareness call and no gui_scale "
+                                 "hook (auto_scale=off)");
+            }
         }
         if (config.resizableWindow) {
             InstallResizableWindow(trampoline, addressLibrary, config.windowRebuild);

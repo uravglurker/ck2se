@@ -8,8 +8,16 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <string>
 
 namespace enginefixes {
+
+// A monitor change is a refresh trigger when both the previously applied and
+// the current monitor identity are known and differ. An unknown identity (empty
+// name, e.g. no window handle yet or a failed query) never counts as a change.
+inline bool IsMonitorChange(const std::string& applied, const std::string& current) {
+    return !applied.empty() && !current.empty() && applied != current;
+}
 
 // Engine settings parse floor for a render size (1024x720).
 inline constexpr int kMinRenderWidth = 1024;
@@ -117,61 +125,81 @@ inline Size ClampRenderSize(int clientWidth, int clientHeight, int minWidth = kM
 
 // Coalesces client size samples from the pump into settled render targets.
 // Zero/negative samples (minimized) are ignored, a changed target restarts the
-// stability count, and a target that matches the applied size or the last
-// failed size is not offered again.
+// stability count, and a target that matches the applied target (size, DPI and
+// monitor identity) or the last failed target is not offered again. A monitor
+// move to a different monitor is a target change even when the client size and
+// DPI are unchanged, so it settles and refreshes the UI like a resize.
 struct ResizeCoordinator {
     bool seeded = false;
     int observedClientWidth = 0;
     int observedClientHeight = 0;
     int observedDpi = 0;
+    std::string observedMonitor;
     int targetWidth = 0;
     int targetHeight = 0;
     int targetDpi = 0;
+    std::string targetMonitor;
     int stableSamples = 0;
     bool hasApplied = false;
     int appliedWidth = 0;
     int appliedHeight = 0;
     int appliedDpi = 0;
+    std::string appliedMonitor;
     bool hasFailed = false;
     int failedWidth = 0;
     int failedHeight = 0;
     int failedDpi = 0;
+    std::string failedMonitor;
 
     static bool DpiMatches(int target, int compared) {
         return target == 0 || compared == 0 || target == compared;
     }
 
+    // An empty monitor identity on either side is unknown and matches.
+    static bool MonitorMatches(const std::string& target, const std::string& compared) {
+        return target.empty() || compared.empty() || target == compared;
+    }
+
     // Returns true when a non-zero client sample was accepted. A non-zero dpi
-    // change counts as a change of the target just like a size change.
+    // change or a monitor identity change counts as a change of the target just
+    // like a size change.
     bool Observe(int clientWidth, int clientHeight, int minWidth = kMinRenderWidth,
-                 int minHeight = kMinRenderHeight, int dpi = 0) {
+                 int minHeight = kMinRenderHeight, int dpi = 0,
+                 const char* monitorName = nullptr) {
+        const std::string monitor = monitorName != nullptr ? monitorName : "";
         const Size target = ClampRenderSize(clientWidth, clientHeight, minWidth, minHeight);
         if (target.width <= 0 || target.height <= 0) return false;
         const int normalizedDpi = dpi > 0 ? dpi : 0;
         observedClientWidth = clientWidth;
         observedClientHeight = clientHeight;
         if (normalizedDpi > 0) observedDpi = normalizedDpi;
+        if (!monitor.empty()) observedMonitor = monitor;
         if (!seeded) {
             seeded = true;
             targetWidth = target.width;
             targetHeight = target.height;
             targetDpi = normalizedDpi;
+            targetMonitor = monitor;
             stableSamples = 1;
             return true;
         }
         const bool sameSize = target.width == targetWidth && target.height == targetHeight;
         const bool sameDpi = normalizedDpi == 0 || targetDpi == 0 || normalizedDpi == targetDpi;
-        if (sameSize && sameDpi) {
+        const bool sameMonitor = MonitorMatches(targetMonitor, monitor);
+        if (sameSize && sameDpi && sameMonitor) {
             if (normalizedDpi > 0 && targetDpi == 0) targetDpi = normalizedDpi;
+            if (!monitor.empty() && targetMonitor.empty()) targetMonitor = monitor;
             if (stableSamples < 1000000) ++stableSamples;
             return true;
         }
         targetWidth = target.width;
         targetHeight = target.height;
         if (normalizedDpi > 0) targetDpi = normalizedDpi;
+        if (!monitor.empty()) targetMonitor = monitor;
         stableSamples = 1;
         if (hasFailed && (target.width != failedWidth || target.height != failedHeight ||
-                          (targetDpi != 0 && failedDpi != 0 && targetDpi != failedDpi))) {
+                          (targetDpi != 0 && failedDpi != 0 && targetDpi != failedDpi) ||
+                          IsMonitorChange(failedMonitor, targetMonitor))) {
             hasFailed = false;
         }
         return true;
@@ -182,57 +210,71 @@ struct ResizeCoordinator {
     bool Ready(int requiredSamples = kResizeStableSamples) const {
         if (!seeded || stableSamples < requiredSamples) return false;
         if (hasApplied && targetWidth == appliedWidth && targetHeight == appliedHeight &&
-            DpiMatches(targetDpi, appliedDpi)) {
+            DpiMatches(targetDpi, appliedDpi) && MonitorMatches(targetMonitor, appliedMonitor)) {
             return false;
         }
         if (hasFailed && targetWidth == failedWidth && targetHeight == failedHeight &&
-            DpiMatches(targetDpi, failedDpi)) {
+            DpiMatches(targetDpi, failedDpi) && MonitorMatches(targetMonitor, failedMonitor)) {
             return false;
         }
         return true;
     }
 
-    void MarkApplied(int width, int height, int dpi = 0) {
+    void MarkApplied(int width, int height, int dpi = 0,
+                     const std::string& monitor = std::string()) {
         hasApplied = true;
         appliedWidth = width;
         appliedHeight = height;
         appliedDpi = dpi > 0 ? dpi : targetDpi;
+        appliedMonitor = monitor.empty() ? targetMonitor : monitor;
         hasFailed = false;
     }
 
-    void MarkFailed(int width, int height, int dpi = 0) {
+    void MarkFailed(int width, int height, int dpi = 0,
+                    const std::string& monitor = std::string()) {
         hasFailed = true;
         failedWidth = width;
         failedHeight = height;
         failedDpi = dpi > 0 ? dpi : targetDpi;
+        failedMonitor = monitor.empty() ? targetMonitor : monitor;
     }
 
-    // Re-checks the live client size and DPI at apply time without advancing
-    // the pump-driven stability count. A different window (launcher -> game)
-    // resets the coordinator and seeds it from the new window; a sample that
-    // moved since the last pump sample restarts the stability count. Both
-    // return false so a pending target sampled from another window or an old
-    // size/DPI is never applied.
+    // Re-checks the live client size, DPI and monitor at apply time without
+    // advancing the pump-driven stability count. A different window (launcher
+    // -> game) resets the coordinator and seeds it from the new window; a
+    // sample that moved since the last pump sample restarts the stability
+    // count. Every case where the sample moved returns false so a pending
+    // target sampled from another window, monitor, size or DPI is never
+    // applied.
     bool Revalidate(bool sameWindow, int clientWidth, int clientHeight,
                     int minWidth = kMinRenderWidth, int minHeight = kMinRenderHeight,
-                    int dpi = 0) {
+                    int dpi = 0, const char* monitorName = nullptr) {
+        const std::string monitor = monitorName != nullptr ? monitorName : "";
         const int normalizedDpi = dpi > 0 ? dpi : 0;
         if (!sameWindow) {
             Reset();
-            Observe(clientWidth, clientHeight, minWidth, minHeight, normalizedDpi);
+            Observe(clientWidth, clientHeight, minWidth, minHeight, normalizedDpi,
+                    monitorName);
             return false;
         }
         if (clientWidth <= 0 || clientHeight <= 0) return false;
         if (!seeded) {
-            Observe(clientWidth, clientHeight, minWidth, minHeight, normalizedDpi);
+            Observe(clientWidth, clientHeight, minWidth, minHeight, normalizedDpi,
+                    monitorName);
             return false;
         }
         const bool dpiMoved = normalizedDpi > 0 && observedDpi != normalizedDpi;
+        const bool monitorMoved = IsMonitorChange(observedMonitor, monitor);
         if (clientWidth != observedClientWidth || clientHeight != observedClientHeight ||
-            dpiMoved) {
-            Observe(clientWidth, clientHeight, minWidth, minHeight, normalizedDpi);
+            dpiMoved || monitorMoved) {
+            Observe(clientWidth, clientHeight, minWidth, minHeight, normalizedDpi,
+                    monitorName);
             stableSamples = 1;
             return false;
+        }
+        if (!monitor.empty()) {
+            observedMonitor = monitor;
+            if (targetMonitor.empty()) targetMonitor = monitor;
         }
         return true;
     }

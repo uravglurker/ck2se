@@ -19,12 +19,12 @@ optional: the config path uses the active user directory
 silent interface logs one warning and falls back to `%LOCALAPPDATA%\CK2SE`.
 
 Load reads the config, logs one line naming the path and each effective feature
-state (`load: enginefixes config '<path>' (high_dpi=on, dpi_scale_percent=100,
-resizable_window=on, window_rebuild=on, edge_pan_focus=on)`), then applies each
-enabled feature. A missing CK2AL id,
+state (`load: enginefixes config '<path>' (high_dpi=on, auto_scale=on,
+dpi_scale_percent=100, resizable_window=on, window_rebuild=on,
+edge_pan_focus=on)`), then applies each enabled feature. A missing CK2AL id,
 refused hook or missing trampoline inside a feature logs one refusal line and
 leaves that feature inert; it never fails `Load`, which ends with
-`load: enginefixes ready`. With all three features off `Load` installs nothing
+`load: enginefixes ready`. With every feature off `Load` installs nothing
 and the game stays vanilla.
 
 ## Config
@@ -36,10 +36,11 @@ writes it).
 | Key | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `version` | number | `1` | Config format version marker; the parser accepts it and does not reject other values. |
-| `high_dpi` | boolean | `true` | Enable the high-DPI display mode (process DPI awareness and automatic UI scale). |
+| `high_dpi` | boolean | `true` | Enable the high-DPI display mode: process per-monitor DPI awareness and the `Graphics` constructor hook (automatic UI scale when `auto_scale` is on, plus game-window capture for resize/monitor sampling). |
+| `auto_scale` | boolean | `true` | Automatically set the effective UI scale from the OS display scaling of the monitor the game window is on, on boot, on every committed resize and on a monitor move (requires `high_dpi=true`; `false` leaves the user `gui_scale` untouched). |
 | `dpi_scale_percent` | integer | `100` | Multiplier in percent on top of the display DPI factor for the automatic UI scale (`25..400`). |
 | `resizable_window` | boolean | `true` | Enable true render resize for the plain windowed window (windowed, not fullscreen or borderless). |
-| `window_rebuild` | boolean | `true` | Rebuild the main-menu frontend and the in-game HUD in place at the new logical size after a committed resize/DPI change, and suppress the main-menu Steam promo browser (`rtt_view`) so the menu stays static and the rebuild is safe; when off the resize keeps the current UI and the vanilla promo browser stays. |
+| `window_rebuild` | boolean | `true` | Rebuild the main-menu frontend and the in-game HUD in place at the new logical size after a committed resize/DPI/monitor change, and suppress the main-menu Steam promo browser (`rtt_view`) so the menu stays static and the rebuild is safe; when off the resize keeps the current UI and the vanilla promo browser stays. |
 | `edge_pan_focus` | boolean | `true` | Only allow map cursor edge pan while the game window is focused (the foreground window belongs to the game process). |
 
 The stretch-mode `window_mouse_remap` key is removed; a file that still has it
@@ -97,17 +98,38 @@ With `high_dpi=true` (default):
   `CK2game.exe` or high-DPI awareness cannot apply. If the query reports the
   process aware only at system or per-monitor level the log reports verified
   awareness without claiming per-monitor v2.
-- **Automatic UI scale.** The plugin detours the `Graphics` constructor (CK2AL
-  id 22291). The engine bakes `gui_scale` when `Graphics` is constructed
-  (logical size, transforms and the font-replacement flag are derived from
+- **Automatic UI scale (`auto_scale`).** `high_dpi=true` installs a detour on the
+  `Graphics` constructor (CK2AL id 22291) regardless of `auto_scale`; the hook
+  captures the game window handle and, only when `auto_scale=true`, derives the
+  automatic UI scale. `auto_scale` and `high_dpi` are separate settings:
+  - `high_dpi=false` makes no awareness call and installs no constructor hook;
+    the process stays vanilla and `auto_scale` is inactive (logged as
+    `dpi: high_dpi is off - no DPI awareness call and no gui_scale hook
+    (auto_scale=on is inactive without high_dpi)`). The automatic scale is
+    tied to process DPI awareness: a DPI-unaware process sees virtualized
+    monitor metrics and the OS stretches its window, so the scale is not
+    derived there.
+  - `high_dpi=true, auto_scale=false` keeps the awareness call and the
+    constructor hook (for the game-window capture the resize/monitor sampler
+    uses) but never overrides the user `gui_scale`: at boot the trampoline
+    runs with the settings value as-is and logs once
+    `dpi: auto_scale is off - user gui_scale is left untouched; the Graphics
+    constructor hook only captures the game window`. Resizes and monitor moves
+    still refresh the UI layout, at the user's scale.
+  - `high_dpi=true, auto_scale=true` (the default) derives the effective scale.
+
+  The engine bakes `gui_scale` when `Graphics` is constructed (logical size,
+  transforms and the font-replacement flag are derived from
   `GraphicsSettings+0x70/+0x7c` once at startup), so the settings value must be
   in place before the constructor runs. The detour acts only for the game's
   global `GraphicsSettings`: CK2AL data id 202274 `system_settings` resolves to
   a pointer slot whose value is the system-settings object, and the
   `GraphicsSettings*` is at `+0x10` of that object. The launcher's stack-local
-  settings are skipped. It reads
-  the user scale, `gui_scale_min` and `gui_scale_max` (`+0x70/+0x74/+0x78`) and
-  the render size (`+0x48/+0x4c`), then computes:
+  settings are skipped. It reads the user scale, `gui_scale_min` and
+  `gui_scale_max` (`+0x70/+0x74/+0x78`) and the render size (`+0x48/+0x4c`), then
+  computes the composed scale (the user slider and `dpi_scale_percent` still
+  multiply the monitor's OS scaling factor `dpi/96`, so `user=1.0` and
+  `dpi_scale_percent=100` give the pure OS factor):
 
   `effective = clamp(user * dpi/96 * dpi_scale_percent/100, gui_scale_min, gui_scale_max)`
 
@@ -119,7 +141,8 @@ With `high_dpi=true` (default):
   the DPI scale does not compound across restarts. A failed read or write leaves
   the constructor untouched and calls the trampoline directly.
 - **DPI detection.** `GetDpiForWindow` on the window handle passed to the
-  constructor, else `GetDpiForMonitor(MonitorFromPoint({0,0}, MONITOR_DEFAULTTOPRIMARY), MDT_EFFECTIVE_DPI)`,
+  constructor, else `GetDpiForMonitor(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), MDT_EFFECTIVE_DPI)`,
+  else the primary monitor via `MonitorFromPoint({0,0}, MONITOR_DEFAULTTOPRIMARY)`,
   else 96. A DPI outside 48..960 counts as invalid. The engine carries the
   window handle as 32 bits; the log records when upper bits were dropped. Every
   read is SEH-guarded.
@@ -148,11 +171,14 @@ With `high_dpi=true` (default):
   SetProcessDpiAwareness ..., SetProcessDPIAware ...) - continuing without a
   change (actual: ...)` when no call succeeded and the query failed. Load then
   logs the constructor hook line `hooked: graphics constructor (id 22291) at
-  <target>, trampoline <trampoline>` and `dpi: armed - gui_scale = clamp(user *
-  dpi/96 * percent/100, min, max) with a 1024x720 logical floor
-  (dpi_scale_percent=..., GetDpiForWindow=yes|no, GetDpiForMonitor=yes|no)`. Each
-  apply logs `dpi: gui_scale user=... dpi=... percent=... effective=...
-  render=...x... cap=... fonts=scaled|normal hwnd=0x... dpi_source=window|monitor|default96`,
+  <target>, trampoline <trampoline>` and, with auto_scale on, `dpi: armed -
+  auto_scale=on, gui_scale = clamp(user * dpi/96 * percent/100, min, max) with a
+  1024x720 logical floor (dpi_scale_percent=..., GetDpiForWindow=yes|no,
+  GetDpiForMonitor=yes|no, MonitorFromWindow=yes|no)` (with `auto_scale=off`
+  the armed line says `dpi: armed - auto_scale=off, user gui_scale is left
+  untouched (...)`). Each apply logs `dpi: gui_scale user=... dpi=... percent=...
+  effective=... render=...x... cap=... fonts=scaled|normal hwnd=0x...
+  dpi_source=window|monitor|default96`,
   with optional `min_clamp`/`max_clamp` flags, `cap=none` or `cap=<value>`
   (`(min)` when held at the minimum scale), `fonts=scaled` when
   `effective >= gui_scale_font_replacement` (at which point the engine
@@ -163,21 +189,36 @@ With `high_dpi=true` (default):
   (system_settings) is missing - high-DPI gui_scale stays inert`,
   `dpi: graphics constructor hook (id 22291) was refused - high-DPI gui_scale
   stays inert`, or `... has no trampoline - ...`. `high_dpi=false` logs
-  `dpi: high_dpi is off - no DPI awareness call and no gui_scale hook`, makes no
-  awareness call, installs no hook and leaves the process vanilla.
-- **Per-monitor DPI moves.** The `Graphics` constructor hook captures the game
-  HWND (32-bit low part). The resize pump sampler queries `GetDpiForWindow` on
-  it each frame (fallback: primary-monitor DPI, then 96). With `high_dpi=true`
-  and `resizable_window=true`, a changed DPI counts as a new settle target just
-  like a size change; when it applies, the plugin recomputes the effective
-  `gui_scale` from the current user `gui_scale`, the sampled DPI,
-  `dpi_scale_percent`, `gui_scale_min/max` and the 1024x720 logical floor,
-  writes `Graphics+0x1e8` (and the font flag `Graphics+0x26c` when it changes),
-  resets the device and rebuilds the main-menu frontend at the new logical size
-  (see below). It logs the recomputed `dpi: gui_scale ...` line and the
-  `window: ui rebuild frontend ...` line; moving back restores the previous
-  scale. When the active view is the in-game idler the committed change runs
-  the in-game HUD rebuild described below instead.
+  `dpi: high_dpi is off - no DPI awareness call and no gui_scale hook
+  (auto_scale=on is inactive without high_dpi)` (or `(auto_scale=off)`), makes
+  no awareness call, installs no hook and leaves the process vanilla.
+- **Per-monitor DPI and monitor moves.** The `Graphics` constructor hook
+  captures the game HWND (32-bit low part). With `high_dpi=true` and
+  `resizable_window=true` the resize pump sampler queries `GetDpiForWindow` on
+  it each frame (fallback: the window monitor's `GetDpiForMonitor`, the
+  primary-monitor DPI, then 96) and identifies the window's current monitor with
+  `MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST)` and `GetMonitorInfoA`
+  (the `MONITORINFOEXA.szDevice` name, for example `\\.\DISPLAY1`). A changed
+  DPI or a changed monitor name counts as a new settle target just like a size
+  change, so a move to another monitor refreshes the UI even when the client
+  size and DPI are unchanged. When a settled target applies, with auto_scale
+  active the plugin re-derives the effective `gui_scale` from the current user
+  `gui_scale`, the sampled monitor DPI, `dpi_scale_percent`,
+  `gui_scale_min/max` and the 1024x720 logical floor (on every committed resize
+  settlement, not only when the sampled DPI changed), writes `Graphics+0x1e8`
+  (and the font flag `Graphics+0x26c`), resets the device and rebuilds the
+  main-menu frontend or the in-game HUD at the new logical size (see below). It
+  logs the `dpi: gui_scale ...` line, for a monitor move `window: monitor moved
+  <old> -> <new> (scale S, dpi D) - refreshing the UI`, the `window: resized
+  to ...` line and the `window: ui rebuild ...` line; moving back refreshes and
+  restores again. A sample from the same monitor with the same size and DPI is
+  a no-op, an unknown monitor identity never counts as a change, repeated moves
+  settle and apply like any other target, and a monitor change sampled between
+  the pump tick and the apply revalidates and waits for fresh samples. A failed
+  target is not retried until the size, DPI or monitor changes. With
+  `auto_scale=false` the monitor move still refreshes the UI at the user's
+  scale (the scale is never recomputed); with `high_dpi=false` no game HWND is
+  captured, so monitor identity is unknown and only client-size resizes apply.
 - **Limits.** A DPI compatibility override on `CK2game.exe`
   ("Disable display scaling on high DPI settings", `~ DPIUNAWARE` in
   `AppCompatFlags\Layers`) blocks process awareness; clear it or high-DPI
@@ -185,7 +226,8 @@ With `high_dpi=true` (default):
   the `fontname_gui_scaled` alternate bitmap font at the font-replacement
   threshold. The in-game UI scale slider shows the user value, not the
   DPI-computed effective scale. With `high_dpi=false` the process stays
-  vanilla.
+  vanilla and `auto_scale` is inactive; monitor-move detection needs the
+  captured game window, so it is also inactive without `high_dpi`.
 - **Modes.** Fullscreen, borderless and windowed all use the same
   `GraphicsSettings`; window creation flags are untouched. UI placement
   multiplies logical coordinates by `Graphics+0x1e8` and the mouse reader
@@ -206,19 +248,25 @@ settled client size change it updates the engine size/transform/viewport state,
 resets the D3D9 device with the new backbuffer size and lets the frame draw at
 the new size, so the picture stays at native pixels.
 
-- **Resize and DPI sampling.** With `resizable_window` on, the plugin detours
-  the per-frame event pump (CK2AL id 24172) and samples the SDL window client
-  size through `SDL_GetWindowSize` (resolved from `SDL2.dll` at the first
-  sample; `SDL_Window*` from CK2AL data id 202273) and the window DPI through
-  `GetDpiForWindow` on the captured game HWND. Zero or negative sizes
-  (minimized) are ignored and a sample never touches engine state. The new
-  client size is clamped up to the `1024x720` floor (the engine's settings
-  clamp) and must stay unchanged, together with the tracked DPI, for two pump
-  samples before it becomes a target, so a drag that changes size every frame
-  resets the count and only one reset runs per settled size. A target equal to
-  the applied or last-failed size/DPI is not retried. The apply-time check
-  re-reads the live window, client size and DPI so a launcher-window sample is
-  never applied to the game Graphics.
+- **Resize, DPI and monitor sampling.** With `resizable_window` on, the plugin
+  detours the per-frame event pump (CK2AL id 24172) and samples the SDL window
+  client size through `SDL_GetWindowSize` (resolved from `SDL2.dll` at the first
+  sample; `SDL_Window*` from CK2AL data id 202273), the window DPI through
+  `GetDpiForWindow` on the captured game HWND (fallback: the window monitor's
+  `GetDpiForMonitor`, the primary monitor, then 96) and the window monitor
+  identity through `MonitorFromWindow` plus `GetMonitorInfoA`
+  (`MONITORINFOEXA.szDevice`). Zero or negative sizes (minimized) are ignored
+  and a sample never touches engine state. The new client size is clamped up to
+  the `1024x720` floor (the engine's settings clamp) and must stay unchanged,
+  together with the tracked DPI and monitor name, for two pump samples before
+  it becomes a target, so a drag that changes size every frame resets the count
+  and only one reset runs per settled size; a move to a different monitor
+  restarts the count the same way even when size and DPI are unchanged (an
+  empty monitor name, unknown, never counts as a change). A target equal to the
+  applied or last-failed size/DPI/monitor is not retried. The apply-time check
+  re-reads the live window, client size, DPI and monitor so a launcher-window
+  sample or a move between the pump sample and the apply is never applied stale;
+  it revalidates and waits for fresh samples.
   When the active view is the main-menu frontend and the frontend rebuild is
   enabled and available, a settled resize also waits until that frontend view
   has been active for 5 s (and at least 30 pump frames), so a resize during the
@@ -226,14 +274,16 @@ the new size, so the picture stays at native pixels.
   resize to WxH waits for the main menu to finish opening` line is logged while
   it waits (`CK2SE_ENGINEFIXES_MENU_SETTLE_MS` overrides the wait for game-free
   tests, `0` disables it).
-- **DPI scale recompute.** When `high_dpi=true` and the settled DPI changed, the
-  plugin recomputes the effective `gui_scale` from the user value, the sampled
+- **DPI scale recompute.** With `high_dpi=true` and `auto_scale=true`, every
+  committed resize settlement (a size change, a DPI change or a monitor move)
+  re-derives the effective `gui_scale` from the user value, the sampled monitor
   DPI, `dpi_scale_percent`, `gui_scale_min/max` and the 1024x720 logical floor
   (same formula as startup). It writes `Graphics+0x1e8` (and the font flag
-  `Graphics+0x26c` when the threshold result changes), logs the
-  `dpi: gui_scale ...` line, then uses the new scale for the logical size,
-  transform block and frontend rebuild. Pre-commit failures restore the old
-  scale and flag.
+  `Graphics+0x26c` when the threshold result changes), logs the `dpi: gui_scale
+  ...` line, then uses the new scale for the logical size, transform block and
+  frontend/ingame rebuild. Pre-commit failures restore the old scale and flag.
+  With `auto_scale=false` no recompute runs and the layout uses the Graphics'
+  current scale; with `high_dpi=false` the sampled DPI is not used either.
 - **Frame seam.** The plugin detours the shared frame-ready entry (CK2AL id
   22327), which every game render path calls before drawing and before its own
   device check, including the in-game frame render (CK2AL id 12080) and the
@@ -583,7 +633,10 @@ ctest --preset release -R enginefixes   # just the two enginefixes suites
 ```
 
 `enginefixes_core_test` covers the config parser and tolerance rules
-(including `window_rebuild` and `edge_pan_focus`), the promo window name
+(including `auto_scale`, `window_rebuild` and `edge_pan_focus`), the auto_scale
+decision helper (`high_dpi`/`auto_scale` combinations) and monitor display
+factor, the monitor-change helper and the resize coordinator's monitor target
+(settle, apply, no-op, failure, apply-time revalidation), the promo window name
 matcher (`rtt_view` exact 8-byte match), the bitmap-font layout cache helpers
 (logical size packing and the pinned node/object vtable checks), the
 windowElement/window-definition vtable matchers, the dying-flag threshold and
@@ -595,7 +648,9 @@ bounded config read, resize clamp, resize coordinator with DPI targets,
 non-16:9/scale layouts, view reflow, transform block and viewport fields;
 `enginefixes_plugin_test` covers the shipped DLL's exports, load refusals,
 config log lines, the real process DPI awareness transition, hook
-install/refusal/off/rollback paths, `window_rebuild` off, the promo browser
+install/refusal/off/rollback paths, `auto_scale` off at boot (hook kept, user
+scale untouched) and active (boot scale from the window monitor DPI plus
+re-derivation on every settled resize), `window_rebuild` off, the promo browser
 suppression hooks and their refusals (the rtt_view definition refused without
 the trampoline, other windows forwarded, the extend handler skipped while
 rtt_view is null and forwarded when present), the edge-pan gate

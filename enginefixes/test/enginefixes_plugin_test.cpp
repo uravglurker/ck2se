@@ -1635,7 +1635,7 @@ int main(int argc, char** argv) {
                   HasLog("verified (actual:") && HasLog("GetProcessDpiAwareness=2") &&
                   HasLog("thread_context=2 (per-monitor v2)") &&
                   HasLog("load: enginefixes config") && HasLog("high_dpi=on") &&
-                  HasLog("dpi_scale_percent=150"),
+                  HasLog("auto_scale=on") && HasLog("dpi_scale_percent=150"),
               "dpi: the verified awareness call and effective percent are logged once");
         Check(g_installByIdCalls == 1 && g_installedIds.size() == 1 &&
                   g_installedIds[0] == kIdGraphicsCtor,
@@ -1644,7 +1644,8 @@ int main(int argc, char** argv) {
                   g_lookupIds[0] == kIdSystemSettings,
               "high_dpi=true resolves the system_settings data id");
         Check(HasLog("hooked: graphics constructor") && HasLog("dpi: armed") &&
-                  HasLog("GetDpiForWindow=yes") && HasLog("dpi_scale_percent=150"),
+                  HasLog("auto_scale=on") && HasLog("GetDpiForWindow=yes") &&
+                  HasLog("dpi_scale_percent=150"),
               "high_dpi=true logs the constructor hook, trampoline and armed line");
         Check(CountLevelLogs(kLogLevel_Warn) == 0 && CountLevelLogs(kLogLevel_Error) == 0,
               "high_dpi=true with a valid config logs no warnings or errors");
@@ -1659,6 +1660,7 @@ int main(int argc, char** argv) {
         Check(load(&apiIn), "Load succeeds again with high_dpi=true");
         Check(TestProcessIsPmv2() && HasLog("dpi: process is already DPI aware") &&
                   HasLog("(actual: GetProcessDpiAwareness=2") && !HasLog("awareness ok") &&
+                  !HasLog("high_dpi is off") &&
                   CountLevelLogs(kLogLevel_Warn) == 0 &&
                   CountLevelLogs(kLogLevel_Error) == 0,
               "dpi: an already-aware process skips the awareness call and stays PMv2");
@@ -1768,6 +1770,67 @@ int main(int argc, char** argv) {
     }
 
     {
+        // auto_scale=false with high_dpi=true: the awareness call and the
+        // Graphics constructor hook (window capture) still run, but the user
+        // gui_scale is left untouched at boot.
+        WriteFileText(activeConfig,
+                      "{\"version\": 1, \"high_dpi\": true, \"auto_scale\": false, "
+                      "\"dpi_scale_percent\": 150, \"resizable_window\": false, "
+                      "\"edge_pan_focus\": false}\n");
+        ResetFeatureFakes();
+        ClearLogs();
+        alignas(8) unsigned char systemSettings[0x20] = {};
+        alignas(8) unsigned char gameSettings[0x80] = {};
+        const auto putPtr = [](unsigned char* base, std::size_t offset, const void* value) {
+            std::memcpy(base + offset, &value, sizeof(value));
+        };
+        const auto putFlt = [](unsigned char* base, std::size_t offset, float value) {
+            std::memcpy(base + offset, &value, sizeof(value));
+        };
+        const auto putInt2 = [](unsigned char* base, std::size_t offset, int value) {
+            std::memcpy(base + offset, &value, sizeof(value));
+        };
+        const auto getFlt = [](const unsigned char* base, std::size_t offset) {
+            float value = 0.0f;
+            std::memcpy(&value, base + offset, sizeof(value));
+            return value;
+        };
+        putInt2(gameSettings, 0x48, 3840);
+        putInt2(gameSettings, 0x4c, 2160);
+        putFlt(gameSettings, 0x70, 1.0f);
+        putFlt(gameSettings, 0x74, 1.0f);
+        putFlt(gameSettings, 0x78, 3.0f);
+        putFlt(gameSettings, 0x7c, 1.01f);
+        putPtr(systemSettings, 0x10, gameSettings);
+        g_fakeSettingsSlotWords[0] = reinterpret_cast<std::uintptr_t>(systemSettings);
+        g_useFakeSettingsSlot = true;
+        Ck2seInterface apiIn = MakeInterface();
+        Check(load(&apiIn), "Load succeeds with high_dpi=true and auto_scale=false");
+        Check(HasLog("auto_scale=off") && HasLog("dpi: armed - auto_scale=off") &&
+                  HasLog("hooked: graphics constructor") && g_installByIdCalls == 1 &&
+                  g_installedIds[0] == kIdGraphicsCtor,
+              "auto_scale=false still installs the constructor hook and logs auto_scale=off");
+        using DetourFn = void* (*)(void*, std::uintptr_t, void*, void*);
+        const auto detour = reinterpret_cast<DetourFn>(g_capturedGraphicsCtorDetour);
+        if (detour != nullptr) {
+            int dummySelf = 0;
+            const HWND desktop = GetDesktopWindow();
+            g_gfxTrampolineCalls = 0;
+            g_gfxTrampolineScale = 0.0f;
+            void* returned = detour(&dummySelf, reinterpret_cast<std::uintptr_t>(desktop),
+                                    gameSettings, nullptr);
+            Check(returned == &dummySelf && g_gfxTrampolineCalls == 1 &&
+                      g_gfxTrampolineSettings == gameSettings &&
+                      g_gfxTrampolineScale == 1.0f && getFlt(gameSettings, 0x70) == 1.0f,
+                  "auto_scale=false: the trampoline sees the untouched user gui_scale");
+            Check(!HasLog("dpi: gui_scale") && HasLog("dpi: auto_scale is off"),
+                  "auto_scale=false logs that the user scale is left untouched without a "
+                  "scale apply line");
+        }
+        g_useFakeSettingsSlot = false;
+    }
+
+    {
         WriteFileText(activeConfig,
                       "{\"version\": 1, \"high_dpi\": true, \"dpi_scale_percent\": 150, "
                       "\"resizable_window\": true, \"edge_pan_focus\": false}\n");
@@ -1842,6 +1905,8 @@ int main(int argc, char** argv) {
                   HasLog("dpi_scale_percent=100") && !HasLog("dpi: armed") &&
                   g_installByIdCalls == 0 && g_lookupByIdCalls == 0,
               "high_dpi=false skips awareness and the hook and logs the off state");
+        Check(HasLog("auto_scale=on is inactive without high_dpi"),
+              "high_dpi=false logs that auto_scale stays inactive without high_dpi");
         Check(CountLevelLogs(kLogLevel_Warn) == 1 && HasLog("dpi_scale_percent") &&
                   HasLog("25..400") && CountLevelLogs(kLogLevel_Error) == 0,
               "an out-of-range dpi_scale_percent falls back to 100 with one warning");
@@ -1868,7 +1933,8 @@ int main(int argc, char** argv) {
         Ck2seInterface apiIn = MakeInterface();
         Check(load(&apiIn), "Load succeeds when the config file is missing");
         Check(HasLog("load: enginefixes config") && HasLog("high_dpi=on") &&
-                  HasLog("dpi_scale_percent=100") && HasLog("resizable_window=on") &&
+                  HasLog("auto_scale=on") && HasLog("dpi_scale_percent=100") &&
+                  HasLog("resizable_window=on") &&
                   HasLog("window_rebuild=on") && HasLog("edge_pan_focus=on") &&
                   !HasLog("window_mouse_remap") && HasLog("hooked: camera update") &&
                   HasLog("edge_pan: armed") && CountLevelLogs(kLogLevel_Warn) == 0 &&
@@ -2219,6 +2285,88 @@ int main(int argc, char** argv) {
                       HasLog("window: ui rebuild frontend render 1600x900 logical 1600x900"),
                   "resize path: a later resize rebuilds the frontend again at the new size and "
                   "closes the new stale menu_settings window");
+        }
+
+        {
+            // auto_scale: with high_dpi on, the boot constructor derives the
+            // effective scale from the game window's monitor DPI and every
+            // settled resize re-derives it from the current monitor (same
+            // formula: user * dpi/96 * percent/100, clamps and the 1024x720
+            // logical floor).
+            WriteFileText(activeConfig,
+                          "{\"version\": 1, \"high_dpi\": true, \"auto_scale\": true, "
+                          "\"dpi_scale_percent\": 100, \"resizable_window\": true, "
+                          "\"window_rebuild\": true, \"edge_pan_focus\": false}\n");
+            ResetFeatureFakes();
+            ClearLogs();
+            SetFakeFrontendVtable(reinterpret_cast<void*>(&FakeFrontendBuildOp),
+                                  reinterpret_cast<void*>(&FakeFrontendTeardownOp));
+            g_useFakeSettingsSlot = true;
+            Ck2seInterface apiIn = MakeInterface();
+            Check(load(&apiIn), "auto_scale: Load succeeds with high_dpi and auto_scale on");
+            FakeResizeHarness h;
+            SetupFakeResizeHarness(&h, 2560, 1080);
+            alignas(8) unsigned char systemSettings[0x20] = {};
+            PutPtr(systemSettings, 0x10, h.settings);
+            g_fakeSettingsSlotWords[0] = reinterpret_cast<std::uintptr_t>(systemSettings);
+            const HWND desktop = GetDesktopWindow();
+            const int hostDpi = QueryTestDpi(desktop);
+            const enginefixes::GuiScaleResult bootExpected = enginefixes::ComputeGuiScale(
+                1.0f, hostDpi, 100, 1.0f, 3.0f, enginefixes::kMinLogicalWidth,
+                enginefixes::kMinLogicalHeight, 3840, 2160);
+            using DetourFn = void* (*)(void*, std::uintptr_t, void*, void*);
+            const auto detour = reinterpret_cast<DetourFn>(g_capturedGraphicsCtorDetour);
+            if (detour != nullptr) {
+                int dummySelf = 0;
+                g_gfxTrampolineCalls = 0;
+                g_gfxTrampolineScale = 0.0f;
+                detour(&dummySelf, reinterpret_cast<std::uintptr_t>(desktop), h.settings,
+                       nullptr);
+                Check(g_gfxTrampolineCalls == 1 &&
+                          g_gfxTrampolineScale == bootExpected.scale &&
+                          GetFloat(h.settings, 0x70) == 1.0f &&
+                          HasLog("dpi: gui_scale user=1.000"),
+                      "auto_scale: boot derives the effective scale from the window monitor "
+                      "and restores the user value");
+            }
+
+            // The startup size does not trigger a resize.
+            ClearLogs();
+            ResizeTo(h, 2560, 1080);
+            Check(!HasLog("window: resized to"),
+                  "auto_scale: the startup size matching the monitor sample is a no-op");
+
+            // A settled resize re-derives the scale from the current monitor
+            // even though the sampled DPI did not change.
+            const enginefixes::GuiScaleResult wideExpected = enginefixes::ComputeGuiScale(
+                1.0f, hostDpi, 100, 1.0f, 3.0f, enginefixes::kMinLogicalWidth,
+                enginefixes::kMinLogicalHeight, 3440, 1385);
+            ClearLogs();
+            ResizeTo(h, 3440, 1385);
+            Check(GetInt(h.graphics, 0x1d8) == 3440 && GetInt(h.graphics, 0x1dc) == 1385 &&
+                      GetFloat(h.graphics, 0x1e8) == wideExpected.scale &&
+                      GetInt(h.graphics, 0x1e0) ==
+                          static_cast<int>(3440.0f / wideExpected.scale) &&
+                      GetInt(h.graphics, 0x1e4) ==
+                          static_cast<int>(1385.0f / wideExpected.scale),
+                  "auto_scale: a resize re-derives the effective scale and logical size from "
+                  "the monitor DPI");
+            Check(HasLog("dpi: gui_scale user=1.000") && HasLog("window: resized to 3440x1385") &&
+                      HasLog("window: ui rebuild frontend"),
+                  "auto_scale: the resize logs the re-derived scale line, resize and rebuild");
+
+            const enginefixes::GuiScaleResult backExpected = enginefixes::ComputeGuiScale(
+                1.0f, hostDpi, 100, 1.0f, 3.0f, enginefixes::kMinLogicalWidth,
+                enginefixes::kMinLogicalHeight, 2560, 1080);
+            ClearLogs();
+            ResizeTo(h, 2560, 1080);
+            Check(GetInt(h.graphics, 0x1d8) == 2560 && GetFloat(h.graphics, 0x1e8) == backExpected.scale &&
+                      HasLog("window: resized to 2560x1080"),
+                  "auto_scale: resizing back re-derives the scale for that render size again");
+            g_useFakeSettingsSlot = false;
+            WriteFileText(activeConfig,
+                          "{\"version\": 1, \"high_dpi\": false, \"resizable_window\": true, "
+                          "\"window_rebuild\": true, \"edge_pan_focus\": false}\n");
         }
 
         {

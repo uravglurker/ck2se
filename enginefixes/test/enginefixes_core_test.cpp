@@ -108,9 +108,38 @@ void TestParse() {
     {
         ClearLogs();
         const Config config = ParseConfigText("{\"edge_pan_focus\":false}", true, false);
-        Check(!config.edgePanFocus && config.highDpi && config.resizableWindow &&
-                  config.windowRebuild && g_logs.empty(),
+        Check(!config.edgePanFocus && config.highDpi && config.autoScale &&
+                  config.resizableWindow && config.windowRebuild && g_logs.empty(),
               "parse: edge_pan_focus=false disables the gate without touching other keys");
+    }
+    {
+        ClearLogs();
+        const Config def = ParseConfigText("", false, false);
+        const Config off = ParseConfigText("{\"auto_scale\":false}", true, false);
+        Check(def.autoScale && !off.autoScale && off.highDpi && off.resizableWindow &&
+                  off.windowRebuild && off.edgePanFocus && g_logs.empty(),
+              "parse: auto_scale defaults true and false disables only itself");
+    }
+    {
+        ClearLogs();
+        const Config config =
+            ParseConfigText("{\"high_dpi\":false,\"auto_scale\":true,\"resizable_window\":false}",
+                            true, false);
+        Check(!config.highDpi && config.autoScale && !config.resizableWindow && g_logs.empty(),
+              "parse: auto_scale is independent of high_dpi and resizable_window");
+    }
+    {
+        ClearLogs();
+        const Config config = ParseConfigText("{\"auto_scale\":\"off\"}", true, false);
+        Check(config.autoScale && CountLevelLogs(kLogWarn) == 1 && HasLog("auto_scale") &&
+                  HasLog("using default true"),
+              "parse: non-boolean auto_scale falls back to true with one warning");
+    }
+    {
+        ClearLogs();
+        const Config config = ParseConfigText("{\"auto_scale\":0}", true, false);
+        Check(config.autoScale && CountLevelLogs(kLogWarn) == 1 && HasLog("auto_scale"),
+              "parse: numeric auto_scale is not a boolean and uses the default");
     }
     {
         ClearLogs();
@@ -325,6 +354,59 @@ void TestParse() {
                   huge.dpiScalePercent == 100 && CountLevelLogs(kLogWarn) == 3 &&
                   HasLog("not an integer") && HasLog("25..400"),
               "parse: non-numeric and oversize dpi_scale_percent fall back with warnings");
+    }
+}
+
+void TestAutoScaleDecision() {
+    Check(IsAutoScaleActive(true, true),
+          "auto_scale: high_dpi=on and auto_scale=on is the active combination");
+    Check(!IsAutoScaleActive(false, true),
+          "auto_scale: high_dpi=off leaves auto_scale inactive over vanilla scale");
+    Check(!IsAutoScaleActive(true, false),
+          "auto_scale: auto_scale=off leaves the user scale untouched with high_dpi=on");
+    Check(!IsAutoScaleActive(false, false),
+          "auto_scale: both off is inactive");
+    Check(DisplayScaleFactor(96) == 1.0f && DisplayScaleFactor(120) == 1.25f &&
+              DisplayScaleFactor(144) == 1.5f && DisplayScaleFactor(192) == 2.0f &&
+              DisplayScaleFactor(240) == 2.5f,
+          "auto_scale: the monitor OS scaling factor is DPI/96");
+    Check(DisplayScaleFactor(0) == 1.0f && DisplayScaleFactor(-144) == 1.0f &&
+              DisplayScaleFactor(10000) == 1.0f,
+          "auto_scale: an invalid DPI normalizes to 96 and factor 1.0");
+    {
+        // The same window size on the two host monitors: 2560x1080 at the
+        // primary's 192 DPI (200%) is capped to 1.5 by the 1024x720 floor; at
+        // the secondary's 96 DPI (100%) the pure monitor factor is 1.0.
+        const GuiScaleResult primary =
+            ComputeGuiScale(1.0f, 192, 100, 1.0f, 3.0f, 1024, 720, 2560, 1080);
+        const GuiScaleResult secondary =
+            ComputeGuiScale(1.0f, 96, 100, 1.0f, 3.0f, 1024, 720, 2560, 1080);
+        Check(primary.scale == 1.5f && primary.capApplied &&
+                  secondary.scale == 1.0f && !secondary.capApplied,
+              "auto_scale: monitor scaling derives 1.5 (floor-capped) at 192 DPI and 1.0 at "
+              "96 DPI for the same window");
+    }
+    {
+        // Move to the 3440x1385 secondary at 96 DPI: 1.0. Move back to the
+        // primary at 192 DPI at 3440x1385: 2.0 is capped to ~1.923 by the
+        // 1024x720 logical floor.
+        const GuiScaleResult secondary =
+            ComputeGuiScale(1.0f, 96, 100, 1.0f, 3.0f, 1024, 720, 3440, 1385);
+        const GuiScaleResult back =
+            ComputeGuiScale(1.0f, 192, 100, 1.0f, 3.0f, 1024, 720, 3440, 1385);
+        Check(secondary.scale == 1.0f && back.capApplied && back.scale >= 1.923f &&
+                  back.scale <= 1.924f,
+              "auto_scale: moving back applies the primary monitor's 200% scaling with the "
+              "floor cap");
+    }
+    {
+        // user and dpi_scale_percent still compose with the monitor factor.
+        const GuiScaleResult user =
+            ComputeGuiScale(1.25f, 144, 100, 1.0f, 3.0f, 1024, 720, 3840, 2160);
+        const GuiScaleResult percent =
+            ComputeGuiScale(1.0f, 144, 150, 1.0f, 3.0f, 1024, 720, 3840, 2160);
+        Check(user.scale == 1.875f && percent.scale == 2.25f,
+              "auto_scale: the user slider and dpi_scale_percent multiply the monitor factor");
     }
 }
 
@@ -1133,6 +1215,98 @@ void TestResizeCoordinatorDpi() {
           "settles on the restored dpi");
 }
 
+void TestResizeCoordinatorMonitor() {
+    Check(IsMonitorChange("\\\\.\\DISPLAY1", "\\\\.\\DISPLAY2") &&
+              !IsMonitorChange("\\\\.\\DISPLAY1", "\\\\.\\DISPLAY1") &&
+              !IsMonitorChange("", "\\\\.\\DISPLAY2") &&
+              !IsMonitorChange("\\\\.\\DISPLAY1", "") &&
+              !IsMonitorChange("", ""),
+          "monitor: a change needs two known, different monitor identities");
+    {
+        ResizeCoordinator coordinator;
+        coordinator.Observe(2560, 1080, kMinRenderWidth, kMinRenderHeight, 192, "\\\\.\\DISPLAY1");
+        coordinator.Observe(2560, 1080, kMinRenderWidth, kMinRenderHeight, 192, "\\\\.\\DISPLAY1");
+        Check(coordinator.Ready() && coordinator.targetMonitor == "\\\\.\\DISPLAY1",
+              "monitor coordinator: a seeded monitor target settles like a size target");
+        coordinator.MarkApplied(2560, 1080, 192);
+        Check(coordinator.appliedMonitor == "\\\\.\\DISPLAY1",
+              "monitor coordinator: MarkApplied records the settle monitor");
+        Check(!coordinator.Ready(),
+              "monitor coordinator: an applied monitor target is not offered again");
+        coordinator.Observe(2560, 1080, kMinRenderWidth, kMinRenderHeight, 192, "\\\\.\\DISPLAY1");
+        Check(!coordinator.Ready(),
+              "monitor coordinator: same monitor, size and dpi stays a no-op");
+    }
+    {
+        ResizeCoordinator coordinator;
+        coordinator.Observe(2560, 1080, kMinRenderWidth, kMinRenderHeight, 96, "\\\\.\\DISPLAY2");
+        coordinator.Observe(2560, 1080, kMinRenderWidth, kMinRenderHeight, 96, "\\\\.\\DISPLAY2");
+        coordinator.MarkApplied(2560, 1080, 96, "\\\\.\\DISPLAY2");
+        Check(coordinator.Observe(2560, 1080, kMinRenderWidth, kMinRenderHeight, 96,
+                                  "\\\\.\\DISPLAY1") &&
+                  !coordinator.Ready() && coordinator.stableSamples == 1 &&
+                  coordinator.targetMonitor == "\\\\.\\DISPLAY1",
+              "monitor coordinator: a move with unchanged size and dpi restarts the count");
+        coordinator.Observe(2560, 1080, kMinRenderWidth, kMinRenderHeight, 96, "\\\\.\\DISPLAY1");
+        Check(coordinator.Ready(),
+              "monitor coordinator: the moved monitor becomes ready after the second sample");
+        coordinator.MarkApplied(2560, 1080, 96);
+        Check(!coordinator.Ready(),
+              "monitor coordinator: the moved monitor target is marked applied");
+        coordinator.Observe(2560, 1080, kMinRenderWidth, kMinRenderHeight, 96, "\\\\.\\DISPLAY2");
+        coordinator.Observe(2560, 1080, kMinRenderWidth, kMinRenderHeight, 96, "\\\\.\\DISPLAY2");
+        Check(coordinator.Ready() && coordinator.targetMonitor == "\\\\.\\DISPLAY2",
+              "monitor coordinator: moving back is a new target");
+        coordinator.MarkApplied(2560, 1080, 96);
+        Check(!coordinator.Ready(),
+              "monitor coordinator: repeatedly moving back is safe and does not re-offer");
+    }
+    {
+        ResizeCoordinator coordinator;
+        coordinator.Observe(2560, 1080, kMinRenderWidth, kMinRenderHeight, 192, "\\\\.\\DISPLAY1");
+        coordinator.Observe(2560, 1080, kMinRenderWidth, kMinRenderHeight, 192, "\\\\.\\DISPLAY1");
+        coordinator.MarkApplied(2560, 1080, 192);
+        Check(coordinator.Observe(2560, 1080, kMinRenderWidth, kMinRenderHeight, 192, nullptr) &&
+                  !coordinator.Ready() && coordinator.stableSamples == 3 &&
+                  coordinator.targetMonitor == "\\\\.\\DISPLAY1",
+              "monitor coordinator: an unknown monitor sample keeps the target and count");
+    }
+    {
+        // Failure state is per monitor too: the failed target is not retried,
+        // moving to another monitor clears the failure mark.
+        ResizeCoordinator coordinator;
+        coordinator.Observe(2560, 1080, kMinRenderWidth, kMinRenderHeight, 96, "\\\\.\\DISPLAY1");
+        coordinator.Observe(2560, 1080, kMinRenderWidth, kMinRenderHeight, 96, "\\\\.\\DISPLAY1");
+        coordinator.MarkFailed(2560, 1080, 96);
+        Check(!coordinator.Ready() && coordinator.failedMonitor == "\\\\.\\DISPLAY1",
+              "monitor coordinator: a failed target is not retried on the same monitor");
+        coordinator.Observe(2560, 1080, kMinRenderWidth, kMinRenderHeight, 96, "\\\\.\\DISPLAY2");
+        coordinator.Observe(2560, 1080, kMinRenderWidth, kMinRenderHeight, 96, "\\\\.\\DISPLAY2");
+        Check(coordinator.Ready() && !coordinator.hasFailed,
+              "monitor coordinator: a move to another monitor clears the failure and settles");
+    }
+    {
+        // Revalidate catches a move between the pump sample and the apply.
+        ResizeCoordinator coordinator;
+        coordinator.Observe(2560, 1080, kMinRenderWidth, kMinRenderHeight, 96, "\\\\.\\DISPLAY1");
+        coordinator.Observe(2560, 1080, kMinRenderWidth, kMinRenderHeight, 96, "\\\\.\\DISPLAY1");
+        Check(!coordinator.Revalidate(true, 2560, 1080, kMinRenderWidth, kMinRenderHeight, 96,
+                                      "\\\\.\\DISPLAY2") &&
+                  coordinator.stableSamples == 1 &&
+                  coordinator.targetMonitor == "\\\\.\\DISPLAY2" && !coordinator.Ready(),
+              "monitor coordinator: a monitor move at apply time restarts the target");
+        coordinator.Observe(2560, 1080, kMinRenderWidth, kMinRenderHeight, 96, "\\\\.\\DISPLAY2");
+        Check(coordinator.Revalidate(true, 2560, 1080, kMinRenderWidth, kMinRenderHeight, 96,
+                                     "\\\\.\\DISPLAY2") &&
+                  coordinator.Ready(),
+              "monitor coordinator: the settled moved monitor validates at apply time");
+        Check(coordinator.Revalidate(true, 2560, 1080, kMinRenderWidth, kMinRenderHeight, 96,
+                                     nullptr),
+              "monitor coordinator: an unknown monitor at apply time does not block the "
+              "settled target");
+    }
+}
+
 void TestResizeLayout() {
     {
         const ResizeLayout layout = ComputeResizeLayout(1920, 1080, 1.0f);
@@ -1489,6 +1663,7 @@ void TestEdgePanGate() {
 int main() {
     SetLogSink(&TestLogSink);
     TestParse();
+    TestAutoScaleDecision();
     TestGuiScale();
     TestEdgePanGate();
     TestDpiAwareness();
@@ -1496,6 +1671,7 @@ int main() {
     TestResizeClamp();
     TestResizeCoordinator();
     TestResizeCoordinatorDpi();
+    TestResizeCoordinatorMonitor();
     TestResizeRevalidate();
     TestResizeLayout();
     TestViewReflow();

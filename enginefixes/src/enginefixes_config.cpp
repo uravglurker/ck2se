@@ -89,6 +89,7 @@ Config ParseConfigText(const std::string& text, bool exists, bool oversize) {
     };
 
     readBool("high_dpi", &config.highDpi);
+    readBool("auto_scale", &config.autoScale);
     readPercent("dpi_scale_percent", &config.dpiScalePercent, kDpiScalePercentMin,
                 kDpiScalePercentMax);
     readBool("resizable_window", &config.resizableWindow);

@@ -26,6 +26,20 @@ inline bool IsValidDpi(int dpi) { return dpi >= kMinValidDpi && dpi <= kMaxValid
 
 inline int NormalizeDpi(int dpi) { return IsValidDpi(dpi) ? dpi : kDefaultDpi; }
 
+// The OS display scaling factor of a monitor (100% = 96 DPI, 150% = 144 DPI,
+// 200% = 192 DPI). Invalid DPI values normalize to 96 (factor 1.0).
+inline float DisplayScaleFactor(int dpi) {
+    return static_cast<float>(NormalizeDpi(dpi)) / static_cast<float>(kDefaultDpi);
+}
+
+// Automatic UI scale is the effective gui_scale derived from the monitor's OS
+// scaling; it needs both the process DPI awareness and the Graphics hook that
+// high_dpi installs, and the auto_scale setting itself. With high_dpi=false the
+// process stays vanilla and auto_scale is inactive; with auto_scale=false
+// high_dpi still makes the process DPI aware and captures the game window but
+// the user gui_scale is left untouched.
+inline bool IsAutoScaleActive(bool highDpi, bool autoScale) { return highDpi && autoScale; }
+
 enum class DpiSource {
     Window,
     Monitor,
