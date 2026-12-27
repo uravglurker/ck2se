@@ -133,6 +133,33 @@ inline bool RefreshApplyWritesSetting(RefreshApplyDecision decision) {
            decision == RefreshApplyDecision::ApplyFullscreen;
 }
 
+enum class RefreshRuntimeDecision {
+    NoReading,
+    UnsupportedFullscreenMode,
+    KeepFullscreenValue,
+    Apply,
+};
+
+// Runtime (settle / pump poll) decision. Windowed and borderless follow any
+// valid monitor rate. Fullscreen applies the same mode-list gate as boot and
+// never overwrites a valid fullscreen setting that differs from the monitor
+// reading: in fullscreen settings+0x54 is the device mode Graphics::Init
+// resolved (including a rate the boot mode-list check refused and the engine
+// then resolved itself), so the running device mode is kept.
+inline RefreshRuntimeDecision DecideRuntimeRefresh(bool haveValidRate, bool fullscreen,
+                                                   bool fullscreenModeSupported,
+                                                   bool hasValidCurrentSetting,
+                                                   int currentSettingHz, int readingHz) {
+    if (!haveValidRate) return RefreshRuntimeDecision::NoReading;
+    if (fullscreen) {
+        if (!fullscreenModeSupported) return RefreshRuntimeDecision::UnsupportedFullscreenMode;
+        if (hasValidCurrentSetting && currentSettingHz != readingHz) {
+            return RefreshRuntimeDecision::KeepFullscreenValue;
+        }
+    }
+    return RefreshRuntimeDecision::Apply;
+}
+
 // Graphics::Init ends by writing the effective refresh into settings+0x54: 0 in
 // windowed/borderless (the present parameters leave Refresh at 0) and the
 // resolved fullscreen rate. After the constructor returns the plugin re-applies

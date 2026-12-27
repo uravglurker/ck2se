@@ -482,6 +482,33 @@ void TestRefreshRateHelpers() {
                   RefreshApplyDecision::UnsupportedFullscreenMode &&
               !RefreshApplyWritesSetting(RefreshApplyDecision::UnsupportedFullscreenMode),
           "refresh: fullscreen refuses a rate the resolution does not list");
+    Check(DecideRuntimeRefresh(false, false, true, false, 0, 0) ==
+                  RefreshRuntimeDecision::NoReading &&
+              DecideRuntimeRefresh(false, true, true, false, 0, 0) ==
+                  RefreshRuntimeDecision::NoReading,
+          "refresh: a runtime call without a valid reading does nothing");
+    Check(DecideRuntimeRefresh(true, false, false, true, 60, 165) ==
+                  RefreshRuntimeDecision::Apply &&
+              DecideRuntimeRefresh(true, false, false, false, 0, 165) ==
+                  RefreshRuntimeDecision::Apply,
+          "refresh: windowed and borderless runtime calls follow a valid monitor rate");
+    Check(DecideRuntimeRefresh(true, true, false, false, 0, 165) ==
+                  RefreshRuntimeDecision::UnsupportedFullscreenMode &&
+              DecideRuntimeRefresh(true, true, false, true, 120, 120) ==
+                  RefreshRuntimeDecision::UnsupportedFullscreenMode,
+          "refresh: a fullscreen rate the configured resolution does not list is refused");
+    Check(DecideRuntimeRefresh(true, true, true, true, 120, 165) ==
+                  RefreshRuntimeDecision::KeepFullscreenValue &&
+              DecideRuntimeRefresh(true, true, true, true, 165, 120) ==
+                  RefreshRuntimeDecision::KeepFullscreenValue,
+          "refresh: a fullscreen runtime call keeps a valid setting that differs from the "
+          "monitor reading");
+    Check(DecideRuntimeRefresh(true, true, true, true, 165, 165) ==
+                  RefreshRuntimeDecision::Apply &&
+              DecideRuntimeRefresh(true, true, true, false, 0, 165) ==
+                  RefreshRuntimeDecision::Apply,
+          "refresh: a fullscreen runtime call applies only when the setting is unset or "
+          "matches the monitor");
     {
         const RefreshPostInitDecision windowed =
             DecideRefreshAfterGraphicsInit(false, 0, 165);

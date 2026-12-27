@@ -827,11 +827,26 @@ struct RefreshReading {
     char refusal[192] = {};
 };
 
+bool CallGetEnvironmentVariableA(const char* name, char* buffer, DWORD size, DWORD* lengthOut) {
+    DWORD length = 0;
+    bool ok = false;
+    __try {
+        length = GetEnvironmentVariableA(name, buffer, size);
+        ok = true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        length = 0;
+        ok = false;
+    }
+    if (lengthOut != nullptr) *lengthOut = length;
+    return ok;
+}
+
 // Test hook: CK2SE_ENGINEFIXES_REFRESH_HZ overrides the detected rate so the
 // game-free harness can drive apply, refusal and monitor-change paths without
-// depending on the host display. A positive number is used as the detected
-// rate, a negative number simulates an unavailable query; unset or non-numeric
-// runs the real query.
+// depending on the host display. A positive 1..1000 is used as the detected
+// rate, any other numeric value (including huge ones) is refused by the range
+// check, a negative number simulates an unavailable query; unset or
+// non-numeric runs the real query.
 struct RefreshOverride {
     bool present = false;
     bool refused = false;
@@ -841,10 +856,12 @@ struct RefreshOverride {
 RefreshOverride ReadRefreshOverride() {
     RefreshOverride out;
     char text[32] = {};
-    const DWORD length =
-        GetEnvironmentVariableA("CK2SE_ENGINEFIXES_REFRESH_HZ", text,
-                                static_cast<DWORD>(sizeof(text)));
-    if (length == 0 || length >= sizeof(text)) return out;
+    DWORD length = 0;
+    if (!CallGetEnvironmentVariableA("CK2SE_ENGINEFIXES_REFRESH_HZ", text,
+                                     static_cast<DWORD>(sizeof(text)), &length) ||
+        length == 0 || length >= sizeof(text)) {
+        return out;
+    }
     std::size_t i = 0;
     bool negative = false;
     if (text[i] == '-') {
@@ -853,17 +870,20 @@ RefreshOverride ReadRefreshOverride() {
     }
     if (i >= length) return out;
     long long value = 0;
+    bool overflow = false;
     for (; i < length; ++i) {
         if (text[i] < '0' || text[i] > '9') return out;
-        value = value * 10 + (text[i] - '0');
-        if (value > 1000000) return out;
+        if (!overflow) {
+            value = value * 10 + (text[i] - '0');
+            if (value > 1000000) overflow = true;
+        }
     }
     out.present = true;
     if (negative) {
         out.refused = true;
         return out;
     }
-    out.hz = static_cast<int>(value);
+    out.hz = overflow ? 1000001 : static_cast<int>(value);
     return out;
 }
 
@@ -1069,11 +1089,14 @@ void LogRefreshUnreadable(const char* device, const RefreshReading& reading, int
 }
 
 struct BootRefreshPlan {
+    bool armed = false;
     bool active = false;
     bool fullscreen = false;
     bool borderless = false;
     int desiredHz = 0;
     int userHz = 0;
+    int configuredWidth = 0;
+    int configuredHeight = 0;
     char device[32] = {};
     enginefixes::RefreshSelection selection;
 };
@@ -1081,13 +1104,17 @@ struct BootRefreshPlan {
 // Boot: Graphics::Init reads settings+0x54 inside the constructor, so the
 // monitor's rate is written before the trampoline runs (fullscreen device
 // creation consumes it). The user value is snapshotted for the log and a
-// refusal leaves it untouched.
+// refusal leaves it untouched. The plan is always marked armed so
+// FinishBootRefresh can record what the engine itself resolved after a refusal.
 void PrepareBootRefresh(void* settings, HWND hwnd, const GraphicsSettingsSnapshot& snapshot,
                         BootRefreshPlan* plan) {
     if (plan == nullptr || settings == nullptr || !g_autoRefreshArmed) return;
+    plan->armed = true;
     plan->fullscreen = snapshot.fullscreen;
     plan->borderless = snapshot.borderless;
     plan->userHz = snapshot.refreshRate;
+    plan->configuredWidth = snapshot.renderWidth;
+    plan->configuredHeight = snapshot.renderHeight;
     QueryMonitorDeviceForHwnd(hwnd, plan->device);
     const RefreshReading reading = QueryMonitorRefreshRate(plan->device);
     const char* deviceLabel = plan->device[0] != '\0' ? plan->device : "primary";
@@ -1096,6 +1123,7 @@ void PrepareBootRefresh(void* settings, HWND hwnd, const GraphicsSettingsSnapsho
         modeSupported = IsDisplayModeListed(plan->device, snapshot.renderWidth,
                                            snapshot.renderHeight, reading.selection.hz);
     }
+    plan->selection = reading.selection;
     const enginefixes::RefreshApplyDecision decision = enginefixes::DecideRefreshApply(
         g_autoRefreshArmed, reading.selection.valid(), snapshot.fullscreen, modeSupported);
     switch (decision) {
@@ -1131,46 +1159,68 @@ void PrepareBootRefresh(void* settings, HWND hwnd, const GraphicsSettingsSnapsho
 // settings+0x54: 0 in windowed/borderless (the present leaves Refresh at 0) and
 // the resolved fullscreen rate. Windowed/borderless re-apply the monitor rate
 // so the game setting keeps it for the Options refresh list and settings.txt;
-// fullscreen keeps a valid rate the engine resolved.
+// fullscreen keeps a valid rate the engine resolved. A boot refusal records the
+// value the engine itself resolved so the first pump poll compares against the
+// actual setting instead of overwriting it.
 void FinishBootRefresh(void* settings, const BootRefreshPlan& plan) {
-    if (!plan.active || settings == nullptr) return;
+    if (!plan.armed || settings == nullptr) return;
     int engineValue = 0;
     const bool readOk = ReadSettingsRefreshRate(settings, &engineValue);
-    const enginefixes::RefreshPostInitDecision post =
-        enginefixes::DecideRefreshAfterGraphicsInit(plan.fullscreen, readOk ? engineValue : 0,
-                                                    plan.desiredHz);
-    int kept = plan.desiredHz;
-    bool ok = true;
-    if (post.writeDesired) {
-        if (!WriteSettingsRefreshRate(settings, plan.desiredHz)) {
-            enginefixes::Log(kLogLevel_Warn,
-                             "refresh: could not write settings refreshRate %d after Graphics "
-                             "construction (engine value %d)",
-                             plan.desiredHz, readOk ? engineValue : 0);
-            ok = false;
+    int kept = 0;
+    bool applied = false;
+    if (plan.active) {
+        const enginefixes::RefreshPostInitDecision post =
+            enginefixes::DecideRefreshAfterGraphicsInit(plan.fullscreen,
+                                                        readOk ? engineValue : 0,
+                                                        plan.desiredHz);
+        kept = plan.desiredHz;
+        bool ok = true;
+        if (post.writeDesired) {
+            if (!WriteSettingsRefreshRate(settings, plan.desiredHz)) {
+                enginefixes::Log(kLogLevel_Warn,
+                                 "refresh: could not write settings refreshRate %d after Graphics "
+                                 "construction (engine value %d)",
+                                 plan.desiredHz, readOk ? engineValue : 0);
+                ok = false;
+            }
+        } else if (post.keepEngineValue) {
+            kept = engineValue;
+            if (engineValue != plan.desiredHz) {
+                enginefixes::Log(kLogLevel_Warn,
+                                 "refresh: Graphics init resolved settings refreshRate %d Hz "
+                                 "instead of the monitor's %d Hz - keeping %d",
+                                 engineValue, plan.desiredHz, engineValue);
+            }
         }
-    } else if (post.keepEngineValue) {
-        kept = engineValue;
-        if (engineValue != plan.desiredHz) {
-            enginefixes::Log(kLogLevel_Warn,
-                             "refresh: Graphics init resolved settings refreshRate %d Hz instead "
-                             "of the monitor's %d Hz - keeping %d",
-                             engineValue, plan.desiredHz, engineValue);
+        if (ok) {
+            applied = true;
+        } else {
+            kept = readOk && enginefixes::IsValidRefreshRate(engineValue) ? engineValue : 0;
         }
+    } else {
+        kept = readOk && enginefixes::IsValidRefreshRate(engineValue) ? engineValue : 0;
     }
-    if (!ok) return;
     g_appliedRefreshHz = kept;
     std::memcpy(g_appliedRefreshDevice, plan.device, sizeof(g_appliedRefreshDevice));
     g_appliedRefreshDevice[sizeof(g_appliedRefreshDevice) - 1] = '\0';
-    g_lastKnownRefreshHz = plan.selection.hz;
-    LogRefreshApplied(plan.device, plan.selection, plan.userHz, kept,
-                      RefreshModeName(plan.fullscreen, plan.borderless), "boot");
+    if (plan.selection.valid()) {
+        g_lastKnownRefreshHz = plan.selection.hz;
+    } else if (readOk && enginefixes::IsValidRefreshRate(engineValue)) {
+        g_lastKnownRefreshHz = engineValue;
+    }
+    if (applied) {
+        LogRefreshApplied(plan.device, plan.selection, plan.userHz, kept,
+                          RefreshModeName(plan.fullscreen, plan.borderless), "boot");
+    }
 }
 
 // Runtime: re-reads the window monitor's rate. Called on every settled resize/
 // monitor move (logRefusal true) and from the throttled pump poll (silent).
-// Writes only when the rate or the monitor changed; the setting (Options
-// refresh list and settings.txt) follows the monitor.
+// Windowed and borderless follow the monitor (the setting feeds the Options
+// refresh list and settings.txt). Fullscreen applies the same configured-mode
+// check as boot and never overwrites a valid fullscreen value the engine
+// resolved (the value in settings+0x54 is the running device mode, including a
+// rate the boot mode-list check refused and the engine then resolved itself).
 void ApplyAutoRefreshFromWindowMonitor(bool logRefusal) {
     if (!g_autoRefreshArmed || g_gameHwnd == nullptr) return;
     void* settings = ReadGameGraphicsSettings();
@@ -1203,6 +1253,34 @@ void ApplyAutoRefreshFromWindowMonitor(bool logRefusal) {
     if (!reading.selection.valid()) {
         if (logRefusal) LogRefreshUnreadable(device, reading, snapshot.refreshRate);
         return;
+    }
+    bool fullscreenModeSupported = true;
+    if (snapshot.fullscreen) {
+        fullscreenModeSupported = IsDisplayModeListed(device, snapshot.renderWidth,
+                                                     snapshot.renderHeight, reading.selection.hz);
+    }
+    const enginefixes::RefreshRuntimeDecision runtime = enginefixes::DecideRuntimeRefresh(
+        reading.selection.valid(), snapshot.fullscreen, fullscreenModeSupported,
+        enginefixes::IsValidRefreshRate(snapshot.refreshRate), snapshot.refreshRate,
+        reading.selection.hz);
+    switch (runtime) {
+        case enginefixes::RefreshRuntimeDecision::NoReading:
+            if (logRefusal) LogRefreshUnreadable(device, reading, snapshot.refreshRate);
+            return;
+        case enginefixes::RefreshRuntimeDecision::UnsupportedFullscreenMode:
+            if (logRefusal) {
+                enginefixes::Log(kLogLevel_Warn,
+                                 "refresh: monitor %s has no %dx%d@%d Hz display mode - settings "
+                                 "refreshRate stays %d for fullscreen device creation",
+                                 device, snapshot.renderWidth, snapshot.renderHeight,
+                                 reading.selection.hz, snapshot.refreshRate);
+            }
+            return;
+        case enginefixes::RefreshRuntimeDecision::KeepFullscreenValue:
+            return;
+        case enginefixes::RefreshRuntimeDecision::Apply:
+        default:
+            break;
     }
     const bool deviceChanged = !SameMonitorDevice(g_appliedRefreshDevice, device);
     const bool rateChanged = reading.selection.hz != g_appliedRefreshHz ||

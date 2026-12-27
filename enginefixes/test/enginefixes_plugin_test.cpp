@@ -1218,6 +1218,142 @@ void WriteFileText(const std::filesystem::path& path, const std::string& text) {
 
 using PluginLoadFn = bool (*)(const Ck2seInterface*);
 
+void RefreshFullscreenPollTests(PluginLoadFn load, const std::filesystem::path& activeConfig) {
+    {
+        // auto_refresh_rate fullscreen + resizable_window=true: a boot
+        // fullscreen refusal (configured mode not listed at the monitor
+        // rate) keeps the user value and the engine resolves its own rate;
+        // the first pump poll and the settle path must keep that engine
+        // value (mode-list gate + recorded applied state), never writing the
+        // refused monitor rate back.
+        WriteFileText(activeConfig,
+                      "{\"version\": 1, \"high_dpi\": true, \"auto_scale\": false, "
+                      "\"auto_refresh_rate\": true, \"resizable_window\": true, "
+                      "\"window_rebuild\": false, \"edge_pan_focus\": false}\n");
+        ResetFeatureFakes();
+        ClearLogs();
+        g_useFakeSettingsSlot = true;
+        Ck2seInterface apiIn = MakeInterface();
+        Check(load(&apiIn), "refresh fullscreen poll refusal: Load succeeds");
+        FakeResizeHarness h;
+        SetupFakeResizeHarness(&h, 2560, 1080);
+        PutByte(h.settings, 0x58, 1);
+        PutInt(h.settings, 0x48, 1111);
+        PutInt(h.settings, 0x4c, 222);
+        PutInt(h.settings, 0x54, 75);
+        alignas(8) unsigned char systemSettings[0x20] = {};
+        PutPtr(systemSettings, 0x10, h.settings);
+        g_fakeSettingsSlotWords[0] = reinterpret_cast<std::uintptr_t>(systemSettings);
+        SetRefreshEnv("144");
+        const HWND desktop = GetDesktopWindow();
+        using DetourFn = void* (*)(void*, std::uintptr_t, void*, void*);
+        const auto detour = reinterpret_cast<DetourFn>(g_capturedGraphicsCtorDetour);
+        if (detour != nullptr) {
+            int dummySelf = 0;
+            g_gfxTrampolineCalls = 0;
+            g_gfxTrampolineRefreshBefore = 0;
+            g_gfxTrampolinePostInitRefresh = 120;  // engine resolves its own rate
+            ClearLogs();
+            detour(&dummySelf, reinterpret_cast<std::uintptr_t>(desktop), h.settings,
+                   nullptr);
+            g_gfxTrampolinePostInitRefresh = -1;
+            Check(g_gfxTrampolineCalls == 1 && g_gfxTrampolineRefreshBefore == 75 &&
+                      GetInt(h.settings, 0x54) == 120 &&
+                      HasLog("has no 1111x222@144 Hz display mode") &&
+                      HasLog("settings refreshRate stays 75 for fullscreen device "
+                             "creation") &&
+                      CountLevelLogs(kLogLevel_Warn) == 1,
+                  "refresh fullscreen poll refusal: the boot refusal keeps the user value "
+                  "and the engine resolves its own rate");
+            ClearLogs();
+            RunPumpOnce(h.frontendView);
+            Check(GetInt(h.settings, 0x54) == 120 && !HasLog("refresh:") &&
+                      CountLevelLogs(kLogLevel_Warn) == 0,
+                  "refresh fullscreen poll refusal: the first pump poll is a no-op and "
+                  "keeps the engine-resolved value");
+            ResizeTo(h, 3440, 1385);
+            Check(GetInt(h.settings, 0x54) == 120 && !HasLog("detected 144") &&
+                      HasLog("settings refreshRate stays 120 for fullscreen device "
+                             "creation"),
+                  "refresh fullscreen poll refusal: the settled fullscreen poll refuses "
+                  "the unlisted rate and keeps the engine-resolved value");
+        }
+        g_useFakeSettingsSlot = false;
+        SetRefreshEnv("");
+    }
+
+    {
+        // auto_refresh_rate fullscreen + resizable_window=true: an
+        // engine-resolved fullscreen rate (different from the monitor
+        // reading) is kept by boot and survives the first pump poll and the
+        // settle path.
+        WriteFileText(activeConfig,
+                      "{\"version\": 1, \"high_dpi\": true, \"auto_scale\": false, "
+                      "\"auto_refresh_rate\": true, \"resizable_window\": true, "
+                      "\"window_rebuild\": false, \"edge_pan_focus\": false}\n");
+        ResetFeatureFakes();
+        ClearLogs();
+        g_useFakeSettingsSlot = true;
+        Ck2seInterface apiIn = MakeInterface();
+        Check(load(&apiIn), "refresh fullscreen keep poll: Load succeeds");
+        DEVMODEW currentMode{};
+        currentMode.dmSize = sizeof(currentMode);
+        const bool haveCurrentMode =
+            EnumDisplaySettingsW(nullptr, ENUM_CURRENT_SETTINGS, &currentMode) != FALSE &&
+            currentMode.dmPelsWidth >= 1024 && currentMode.dmPelsHeight >= 720 &&
+            currentMode.dmDisplayFrequency >= 1 && currentMode.dmDisplayFrequency <= 1000;
+        if (haveCurrentMode) {
+            FakeResizeHarness h;
+            SetupFakeResizeHarness(&h, 2560, 1080);
+            PutByte(h.settings, 0x58, 1);
+            PutInt(h.settings, 0x48, static_cast<int>(currentMode.dmPelsWidth));
+            PutInt(h.settings, 0x4c, static_cast<int>(currentMode.dmPelsHeight));
+            PutInt(h.settings, 0x54, 75);
+            alignas(8) unsigned char systemSettings[0x20] = {};
+            PutPtr(systemSettings, 0x10, h.settings);
+            g_fakeSettingsSlotWords[0] = reinterpret_cast<std::uintptr_t>(systemSettings);
+            const int modeHz = static_cast<int>(currentMode.dmDisplayFrequency);
+            char hzText[32] = {};
+            std::snprintf(hzText, sizeof(hzText), "%d", modeHz);
+            SetRefreshEnv(hzText);
+            const int resolved = modeHz == 120 ? 100 : 120;
+            const HWND desktop = GetDesktopWindow();
+            using DetourFn = void* (*)(void*, std::uintptr_t, void*, void*);
+            const auto detour = reinterpret_cast<DetourFn>(g_capturedGraphicsCtorDetour);
+            if (detour != nullptr) {
+                int dummySelf = 0;
+                g_gfxTrampolineCalls = 0;
+                g_gfxTrampolineRefreshBefore = 0;
+                g_gfxTrampolinePostInitRefresh = resolved;
+                ClearLogs();
+                detour(&dummySelf, reinterpret_cast<std::uintptr_t>(desktop), h.settings,
+                       nullptr);
+                g_gfxTrampolinePostInitRefresh = -1;
+                Check(g_gfxTrampolineCalls == 1 && g_gfxTrampolineRefreshBefore == modeHz &&
+                          GetInt(h.settings, 0x54) == resolved &&
+                          HasLog("Graphics init resolved settings refreshRate") &&
+                          HasLog("(fullscreen, boot)") &&
+                          CountLevelLogs(kLogLevel_Warn) == 1,
+                      "refresh fullscreen keep poll: boot keeps the engine-resolved rate "
+                      "and logs the mismatch");
+                ClearLogs();
+                RunPumpOnce(h.frontendView);
+                Check(GetInt(h.settings, 0x54) == resolved && !HasLog("refresh:") &&
+                          CountLevelLogs(kLogLevel_Warn) == 0,
+                      "refresh fullscreen keep poll: the first pump poll keeps the "
+                      "engine-resolved rate");
+                ResizeTo(h, 3440, 1385);
+                Check(GetInt(h.settings, 0x54) == resolved && !HasLog("refresh:") &&
+                          CountLevelLogs(kLogLevel_Warn) == 0,
+                      "refresh fullscreen keep poll: the settled fullscreen poll keeps the "
+                      "engine-resolved rate");
+            }
+        }
+        g_useFakeSettingsSlot = false;
+        SetRefreshEnv("");
+    }
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -3695,6 +3831,9 @@ int main(int argc, char** argv) {
             g_useFakeSettingsSlot = false;
             SetRefreshEnv("");
         }
+
+    RefreshFullscreenPollTests(load, activeConfig);
+
     }
 
     fs::remove_all(root, ec);
