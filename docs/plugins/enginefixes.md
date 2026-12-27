@@ -329,20 +329,22 @@ the new size, so the picture stays at native pixels.
   `+0xcc8` subobject), so the second overwrites the first without destroying
   it; each controller opens a hidden `menu_settings` window in its
   constructor and keeps it at controller `+0x990`, while the teardown only
-  destroys the controller still in the vector. After the build the plugin
-  reads the live controller from entry 3, its window at `+0x990` and the
-  shared window definition at `window+0xc8` (pinned window definition vtable
-  `base+0x10E0750`, windowType element vtable `base+0x10E7D80`), then walks
-  the store's registered-element vector (`store+0x90/+0x98`, bounded to 32768
-  entries, every pointer VirtualQuery-validated) and hides + kills every other
-  registered window element with the same definition that is not the live
-  window and not already dying (element flags `+0x5c >= 0x80`), skipping
-  non-window elements and windows with other definitions; it logs `window: ui
-  rebuild closed N stale menu_settings window(s)`. An unreadable live
-  controller/window, definition or registry, or a failed kill logs `window: ui
-  rebuild failed at cleanup - stale menu_settings window state is unreadable
-  or could not be closed` (status `failed-cleanup`) and disables rebuilding
-  for the session. Any refused vtable/precondition
+  destroys the controller still in the vector. Right after the tooltip
+  overlay free (before the tick reset and the rebuilt-view/root verification)
+  the plugin reads the live controller from entry 3, its window at `+0x990`
+  and the shared window definition at `window+0xc8` (pinned window definition
+  vtable `base+0x10E0750`, windowType element vtable `base+0x10E7D80`), then
+  walks the store's registered-element vector (`store+0x90/+0x98`, bounded
+  to 32768 entries, every pointer VirtualQuery-validated) and hides + kills
+  every other registered window element with the same definition that is not
+  the live window and not already dying (element flags `+0x5c >= 0x80`),
+  skipping non-window elements and windows with other definitions; it logs
+  `window: ui rebuild closed N stale menu_settings window(s)`. An unreadable
+  live controller/window, definition or registry, or a failed kill logs
+  `window: ui rebuild failed at cleanup - stale menu_settings window state is
+  unreadable or could not be closed` (status `failed-cleanup`) and disables
+  rebuilding for the session without running the tick reset or view/root
+  verification. Any refused vtable/precondition
   mismatch, unreadable main-menu browser state or fault (`window: ui rebuild
   failed at teardown|build`) logs and disables rebuilding for the session;
   there is no retry loop. Pending launch/view swap defers (`window: ui rebuild

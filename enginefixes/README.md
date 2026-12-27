@@ -109,13 +109,15 @@ focus gate hooks. The module is game-free to build and test.
   object vtables and logging `window: font layout caches refreshed (N)`),
   hides+kills the stale right-click menu, calls teardown/build through the
   verified frontend vtable, clears the controller vector, frees the tooltip
-  overlay, resets the tick time fields, verifies the new view/root, and closes
-  the stale `menu_settings`/Options windows in the store registry (bounded,
-  validated walk keyed by the shared `menu_settings` definition; the engine
-  build creates the controller twice and orphans the first controller and its
-  hidden window, so one stale window per build is hidden + killed and logged as
-  `window: ui rebuild closed N stale menu_settings window(s)`); any
-  refusal or fault disables the rebuild for the session without retry. A
+  overlay, closes the stale `menu_settings`/Options windows in the store
+  registry (bounded, validated walk keyed by the shared `menu_settings`
+  definition; the engine build creates the controller twice and orphans the
+  first controller and its hidden window, so one stale window per build is
+  hidden + killed and logged as `window: ui rebuild closed N stale
+  menu_settings window(s)`; a cleanup refusal returns before the tick reset
+  and the new view/root verification), resets the tick time fields, and
+  verifies the new view/root; any refusal or fault disables the rebuild for
+  the session without retry. A
   resize while a Steam browser window is open is deferred (Graphics resized
   only, logged), and a frontend resize waits until the active menu view has
   been up for 5 s when the frontend rebuild is enabled and available. The
