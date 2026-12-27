@@ -176,8 +176,8 @@ With `high_dpi=true` (default):
   resets the device and rebuilds the main-menu frontend at the new logical size
   (see below). It logs the recomputed `dpi: gui_scale ...` line and the
   `window: ui rebuild frontend ...` line; moving back restores the previous
-  scale. The in-game HUD does not rebuild on a DPI move (reload to menu or
-  restart).
+  scale. When the active view is the in-game idler the committed change runs
+  the in-game HUD rebuild described below instead.
 - **Limits.** A DPI compatibility override on `CK2game.exe`
   ("Disable display scaling on high DPI settings", `~ DPIUNAWARE` in
   `AppCompatFlags\Layers`) blocks process awareness; clear it or high-DPI
@@ -307,14 +307,70 @@ the new size, so the picture stays at native pixels.
   by its destructor during teardown. With
   `window_rebuild=false` the plugin logs `window: frontend rebuild is off -
   resize keeps the current UI` and emits status `off`.
-- **In-game HUD path (deferred).** If the active view is the in-game idler
-  (pinned vtable `base+0x105AA20`), the plugin does not rebuild the HUD in this
-  version: it logs `window: ui rebuild in-game-deferred render ... ` and one
-  `window: in-game HUD rebuild needs a reload; Graphics resized only` line, and
-  keeps the Graphics resize + sprite safety hooks so the session stays alive.
-  Return to the menu and reload (or reload from a save) to get the HUD built at
-  the new logical size. A live leave->enter cycle faults inside the HUD enter
-  routine, so it is not shipped.
+- **In-game HUD rebuild (`window_rebuild`).** When the last pump sample's active
+  view is the in-game idler (pinned vtable `base+0x105AA20`), the committed
+  resize rebuilds the HUD while the world/session stays alive. The idler enter
+  (`+0x20`, CK2AL id 12088) and leave (`+0x28`, CK2AL id 12092) slots are
+  verified against the pinned RVAs (`base+0x661910` / `base+0x667DD0`) and the
+  HUD builder subobject vtable (`base+0x105B468`, slot 0 = `base+0x68A440`)
+  before any call. Preconditions (fail closed): store, app, map view and HUD
+  root non-null; single-player byte `idler+0x328 == 0`; event wait count
+  `idler+0x16c8 == 0`; succession dialog hidden (view at `idler+0x6728` with
+  vtable `base+0x108D470`, gui window visible bit at `view+0x138` element
+  `+0x5d`); the HUD root's window definition (`root+0xc8`) has the pinned
+  window-definition class vtable (`base+0x10E0750`).
+  Before the teardown it refreshes every fullscreen window definition's cached
+  logical size (`def+0xd8/+0xdc`): the instantiated window tree and the store's
+  named GUI definition tree (`store+0x58`, a ternary search tree of named
+  definitions walked with a bounded iterative traversal; window definitions are
+  recognised by their vtable). The embedded per-view window context logical
+  size (`idler+0x57e8+0xd8/+0xdc`) is refreshed too. This keeps the rebuilt
+  windows and dialogs opened after the rebuild laid out against the new
+  logical screen size.
+  It then hides + kills the old top-level windows that would otherwise be
+  duplicated or keep a stale layout: the outliner controller's `outliner` and
+  `outliner_configuration` windows (`idler+0x6748` controller, window pointers
+  at `+0x0/+0x28`) and the `multi_unitpanel` (`idler+0x5400`), `dragged_window`
+  (`idler+0x59f8`) and diplomacy message icons (`idler+0x6738`) windows.
+  Leave frees the constructor-owned menu banner handle (`idler+0x6620`) and
+  far object (`idler+0x2600`) that enter reads again, so the rebuild hides
+  those two pointers from leave and restores them right after. After leave it
+  empties the controller vector (`idler+0x3340 = idler+0x3338`, entries were
+  freed by leave) and zeroes the dead root pointer (`idler+0x5388`) and the
+  freed controller slots `+0x430`, `+0x438`, `+0x6608`, `+0x6680`; calls
+  enter; verifies the rebuilt map view (`idler+0x57d0`) and HUD root
+  (`idler+0x5388`) are non-null; resets the date text cache
+  (`idler+0x57c8 = 0`) so the top bar shows the current date; and, on the
+  second pump tick after enter, resets the top-bar layout state
+  (`idler+0x6a48/+0x6a49 = 0`, extension vector end = begin at
+  `idler+0x6a50/+0x6a58`) so the per-tick resource-row layout
+  (`FUN_14066b170`) re-applies once to the rebuilt elements once they have
+  been laid out. Without that reset the new top bar keeps its raw definition
+  positions and the resource icons/texts are shifted or overlap. The camera of the recreated map view
+  returns to its default position.
+  Every plugin-side read/write in this path is validated with `VirtualQuery`
+  before access, so an invalid pointer is a clean refusal (invalid pointers,
+  unreadable gate state, mismatched vtable or definition class and a missing
+  definition map log one refusal line and disable the rebuild for the session
+  without retry; the resize itself still applies). A fault raised inside an
+  engine call is contained by the core hook guard's first-chance VEH, which
+  logs `detour at <target> faulted ...; call skipped, chain continued` and
+  abandons the whole detour (the plugin's own `__try/__except` does not run
+  inside detoured calls in a live process). The plugin sets an in-progress
+  marker around each resize attempt and checks it against the pump tick serial
+  on the next frame: an attempt that did not complete logs `window: previous
+  resize attempt did not complete (a fault aborted its detour inside the core
+  hook guard) - resizing and UI rebuild are disabled for this session` and
+  stops further resizes and rebuilds (no retry loop).
+  Limits: dialog windows first opened after a rebuild at a logical size that
+  differs from the process startup size can show shifted text labels inside
+  their otherwise correct frames (observed with the Laws panel tabs and event
+  window text); the top bar, outliner, minimap, map mode bar and hit testing
+  are correct, and a reload at the new size lays dialogs out cleanly. Leave
+  does not free the enter-created controller objects, the succession view and
+  other enter-opened windows, so each rebuild leaks a bounded set of objects
+  (the old top-level HUD windows listed above are killed); avoid repeated
+  resizes in long sessions.
 - **Minimum window size.** On the first plain-windowed game frame the plugin
   asks SDL for a `1024x720` minimum window size (`SDL_SetWindowMinimumSize`,
   resolved from `SDL2.dll`; skipped if unavailable) so the OS drag stops at the
@@ -373,11 +429,12 @@ the new size, so the picture stays at native pixels.
   rebuild and rapid drags are coalesced until the size settles. Bitmap fonts
   are not resampled; the alternate `fontname_gui_scaled` font is chosen at
   load time, so crossing the font threshold at runtime is not applied to
-  already-loaded fonts. The in-game HUD rebuild is deferred to reload, and the
-  main-menu frontend rebuild is deferred while the vanilla Steam promo browser
-  window (`rtt_view`) is open; in both cases the Graphics size/scale still
-  applies and the current UI layout stays at its old logical size until the
-  menu/session is reloaded.
+  already-loaded fonts. The main-menu frontend rebuild is deferred while the
+  vanilla Steam promo browser window (`rtt_view`) is open; the Graphics
+  size/scale still applies and the menu layout stays at its old logical size
+  until the next reload. Dialog text labels opened after an in-game rebuild at
+  a logical size different from the startup size can be shifted (see the
+  in-game HUD rebuild limits); a reload at the new size is exact.
 - **Modes.** Fullscreen and borderless are never modified: their settings bytes
   or present `Windowed` flag make the plugin skip the target, and the window
   flags stay vanilla. With `resizable_window=false` the plugin logs `window:
@@ -462,9 +519,15 @@ non-16:9/scale layouts, view reflow, transform block and viewport fields;
 config log lines, the real process DPI awareness transition, hook
 install/refusal/off/rollback paths, `window_rebuild` off, the edge-pan gate
 install/off/refusal/fallback paths and its detour clearing/restoring the
-engine flag between focused and unfocused states, and a fake
+engine flag between focused and unfocused states, a fake
 SDL2/Graphics/device harness for frontend rebuild success, vtable and
 precondition refusal, deferral, Steam-browser deferral, the menu settle wait,
-teardown/build fault containment and log lines.
+teardown/build fault containment and log lines, and an in-game idler harness
+for the HUD rebuild: pinned idler/definition vtable checks, hide+kill of the
+old outliner/config/owned windows at their byte offsets, menu banner/far
+object preservation, root/controller clearing, fullscreen definition map
+refresh, topbar state and date cache reset, the single-player/event-wait/
+succession-dialog gates, unreadable-state and missing-map refusals, leave and
+enter faults and the disable-without-retry behaviour.
 Module details and the file table:
 [enginefixes/README.md](../../enginefixes/README.md).

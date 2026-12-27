@@ -274,6 +274,19 @@ void FakeKillWindowOp(void* window) {
     if (g_killRaises) RaiseException(0xC0000005u, 0, 0, nullptr);
 }
 
+int g_idlerEnterCalls = 0;
+int g_idlerLeaveCalls = 0;
+bool g_idlerLeaveRaises = false;
+bool g_idlerEnterRaises = false;
+void* g_idlerNewRoot = nullptr;
+void* g_idlerNewMapView = nullptr;
+void* g_leaveSawMenuBanner = reinterpret_cast<void*>(1);
+void* g_leaveSawFarObject = reinterpret_cast<void*>(1);
+void* g_enterSawRoot = reinterpret_cast<void*>(1);
+void* g_enterSawControllersEnd = reinterpret_cast<void*>(1);
+void* g_enterSawTopbarState = reinterpret_cast<void*>(1);
+void* g_enterSawDateCache = reinterpret_cast<void*>(1);
+
 void ResetFeatureFakes() {
     g_installByIdCalls = 0;
     g_installByAddressCalls = 0;
@@ -321,7 +334,21 @@ void ResetFeatureFakes() {
     g_closeAllRaises = false;
     g_hideRaises = false;
     g_killRaises = false;
+    g_idlerEnterCalls = 0;
+    g_idlerLeaveCalls = 0;
+    g_idlerLeaveRaises = false;
+    g_idlerEnterRaises = false;
+    g_idlerNewRoot = nullptr;
+    g_idlerNewMapView = nullptr;
+    g_leaveSawMenuBanner = reinterpret_cast<void*>(1);
+    g_leaveSawFarObject = reinterpret_cast<void*>(1);
+    g_enterSawRoot = reinterpret_cast<void*>(1);
+    g_enterSawControllersEnd = reinterpret_cast<void*>(1);
+    g_enterSawTopbarState = reinterpret_cast<void*>(1);
+    g_enterSawDateCache = reinterpret_cast<void*>(1);
 }
+
+std::uintptr_t g_mainModuleBase = 0;
 
 bool FakeInstallById(PluginHandle, std::uint64_t id, void* detour, ck2se::HookHandle* out) {
     ++g_installByIdCalls;
@@ -393,11 +420,8 @@ std::uintptr_t FakeLookupById(std::uint64_t id) {
     if (id == 25029ull) {
         return reinterpret_cast<std::uintptr_t>(&FakeResetDeviceOp);
     }
-    for (int i = 0; i < kIdlerIdCount; ++i) {
-        if (id == kIdlerIds[i]) {
-            return reinterpret_cast<std::uintptr_t>(&FakeGraphicsOp);
-        }
-    }
+    if (id == kIdlerIds[0]) return g_mainModuleBase + 0x661910;
+    if (id == kIdlerIds[1]) return g_mainModuleBase + 0x667DD0;
     if (id == 7558ull) {
         return reinterpret_cast<std::uintptr_t>(&FakeProjectionMatrixOp);
     }
@@ -446,12 +470,47 @@ unsigned char GetByte(const void* base, std::size_t offset) {
     return static_cast<const unsigned char*>(base)[offset];
 }
 
+void FakeIdlerLeaveOp(void* idler) {
+    ++g_idlerLeaveCalls;
+    RecordCall(6);
+    if (idler != nullptr) {
+        g_leaveSawMenuBanner = GetPtr(idler, 0x6620);
+        g_leaveSawFarObject = GetPtr(idler, 0x2600);
+    }
+    if (g_idlerLeaveRaises) RaiseException(0xC0000005u, 0, 0, nullptr);
+    if (idler != nullptr) {
+        // The engine's leave kills the HUD root and releases the view; the
+        // rebuild must clear the dead pointers before the enter call.
+        PutPtr(idler, 0x5388, nullptr);
+        PutPtr(idler, 0x57d0, nullptr);
+    }
+}
+
+void FakeIdlerEnterOp(void* idler) {
+    ++g_idlerEnterCalls;
+    RecordCall(7);
+    if (idler != nullptr) {
+        g_enterSawRoot = GetPtr(idler, 0x5388);
+        g_enterSawControllersEnd = GetPtr(idler, 0x3340);
+        g_enterSawTopbarState = reinterpret_cast<void*>(static_cast<std::uintptr_t>(
+            GetByte(idler, 0x6a48) | (GetByte(idler, 0x6a49) << 8)));
+        g_enterSawDateCache = reinterpret_cast<void*>(static_cast<std::uintptr_t>(
+            GetInt(idler, 0x57c8)));
+    }
+    if (g_idlerEnterRaises) RaiseException(0xC0000005u, 0, 0, nullptr);
+    if (idler != nullptr) {
+        PutPtr(idler, 0x57d0, g_idlerNewMapView);
+        PutPtr(idler, 0x5388, g_idlerNewRoot);
+    }
+}
+
 long FakeTestCooperativeLevel(void*) { return 0; }
 alignas(8) void* g_deviceVtable[8] = {};
 alignas(8) void* g_fakeWindowVtable[32] = {};
 alignas(8) void* g_fakeElementVtable[32] = {};
-std::uintptr_t g_mainModuleBase = 0;
 void* g_fakeVtableMapping = nullptr;
+void* g_fakeIdlerVtableMapping = nullptr;
+void* g_fakeIdlerCodeMapping = nullptr;
 
 bool WritePointerAt(std::uintptr_t address, void* value) {
     bool ok = false;
@@ -484,6 +543,34 @@ void InitFakeEngineVtables() {
     }
     SetFakeFrontendVtable(reinterpret_cast<void*>(&FakeFrontendBuildOp),
                           reinterpret_cast<void*>(&FakeFrontendTeardownOp));
+    if (g_mainModuleBase != 0) {
+        const std::uintptr_t idlerVtable = g_mainModuleBase + 0x105AA20;
+        const std::uintptr_t subobjectVtable = g_mainModuleBase + 0x105B468;
+        const std::uintptr_t allocationBase = idlerVtable & ~static_cast<std::uintptr_t>(0xFFFF);
+        g_fakeIdlerVtableMapping =
+            VirtualAlloc(reinterpret_cast<void*>(allocationBase), 0x10000,
+                         MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+        const std::uintptr_t enterAddress = g_mainModuleBase + 0x661910;
+        const std::uintptr_t leaveAddress = g_mainModuleBase + 0x667DD0;
+        const std::uintptr_t codeBase = enterAddress & ~static_cast<std::uintptr_t>(0xFFFF);
+        g_fakeIdlerCodeMapping = VirtualAlloc(reinterpret_cast<void*>(codeBase), 0x10000,
+                                              MEM_RESERVE | MEM_COMMIT, PAGE_EXECUTE_READWRITE);
+        if (g_fakeIdlerVtableMapping != nullptr && g_fakeIdlerCodeMapping != nullptr) {
+            const auto writeStub = [](std::uintptr_t at, void* target) {
+                unsigned char stub[12] = {0x48, 0xB8, 0, 0, 0, 0, 0, 0, 0, 0, 0xFF, 0xE0};
+                std::memcpy(stub + 2, &target, sizeof(target));
+                std::memcpy(reinterpret_cast<void*>(at), stub, sizeof(stub));
+                FlushInstructionCache(GetCurrentProcess(), reinterpret_cast<void*>(at),
+                                      sizeof(stub));
+            };
+            writeStub(enterAddress, reinterpret_cast<void*>(&FakeIdlerEnterOp));
+            writeStub(leaveAddress, reinterpret_cast<void*>(&FakeIdlerLeaveOp));
+            WritePointerAt(idlerVtable + 0x20, reinterpret_cast<void*>(enterAddress));
+            WritePointerAt(idlerVtable + 0x28, reinterpret_cast<void*>(leaveAddress));
+            WritePointerAt(subobjectVtable,
+                           reinterpret_cast<void*>(g_mainModuleBase + 0x68A440));
+        }
+    }
 }
 
 void SetupFakeWindow(void* window, std::size_t bytes) {
@@ -584,6 +671,148 @@ void ResizeTo(FakeResizeHarness& h, int width, int height) {
     if (g_fakeSdlSetSize != nullptr) g_fakeSdlSetSize(width, height);
     RunPumpOnce(h.frontendView);
     RunPumpOnce(h.frontendView);
+    RunFrameReadyOnce(h.graphics);
+}
+
+struct FakeInGameHarness {
+    alignas(8) unsigned char graphics[0x700] = {};
+    alignas(8) unsigned char renderer[0x100] = {};
+    alignas(8) unsigned char settings[0x80] = {};
+    alignas(8) unsigned char viewportObject[0x20] = {};
+    alignas(8) unsigned char device[0x10] = {};
+    alignas(8) unsigned char idler[0x6c00] = {};
+    alignas(8) unsigned char app[0x1000] = {};
+    alignas(8) unsigned char store[0x100] = {};
+    alignas(8) unsigned char mapView[0x80] = {};
+    alignas(8) unsigned char newMapView[0x80] = {};
+    alignas(8) unsigned char rootWindow[0x800] = {};
+    alignas(8) unsigned char newRootWindow[0x800] = {};
+    alignas(8) unsigned char definition[0x400] = {};
+    alignas(8) unsigned char defMain[0x400] = {};
+    alignas(8) unsigned char defLaws[0x400] = {};
+    alignas(8) unsigned char defOther[0x400] = {};
+    alignas(8) unsigned char defNodes[3 * 0x28] = {};
+    alignas(8) unsigned char outlinerWindow[0x100] = {};
+    alignas(8) unsigned char outlinerConfig[0x100] = {};
+    alignas(8) unsigned char multiUnit[0x100] = {};
+    alignas(8) unsigned char dragged[0x100] = {};
+    alignas(8) unsigned char diploIcons[0x100] = {};
+    alignas(8) unsigned char outlinerController[0x100] = {};
+    alignas(8) unsigned char menuBanner[0x20] = {};
+    alignas(8) unsigned char farObject[0x20] = {};
+    alignas(8) unsigned char successionView[0x40] = {};
+    alignas(8) unsigned char successionWindow[0x100] = {};
+    alignas(8) void* controllers[8] = {};
+    alignas(8) void* extensions[4] = {};
+    alignas(8) unsigned char fakeSdlWindow[8] = {};
+};
+
+void SetupFakeInGameHarness(FakeInGameHarness* h, int renderWidth, int renderHeight,
+                            int logicalWidth, int logicalHeight) {
+    std::memset(h, 0, sizeof(*h));
+    PutPtr(h->device, 0, g_deviceVtable);
+    PutPtr(h->renderer, 0x08, h->device);
+    PutInt(h->renderer, 0x30, renderWidth);
+    PutInt(h->renderer, 0x34, renderHeight);
+    PutInt(h->renderer, 0x58, 1);
+    PutByte(h->settings, 0x58, 0);
+    PutByte(h->settings, 0x59, 0);
+    PutFloat(h->settings, 0x70, 1.0f);
+    PutFloat(h->settings, 0x74, 1.0f);
+    PutFloat(h->settings, 0x78, 3.0f);
+    PutFloat(h->settings, 0x7c, 1.01f);
+    PutInt(h->settings, 0x48, 3840);
+    PutInt(h->settings, 0x4c, 2160);
+    PutPtr(h->graphics, 0x88, h->renderer);
+    PutInt(h->graphics, 0x1d8, renderWidth);
+    PutInt(h->graphics, 0x1dc, renderHeight);
+    PutInt(h->graphics, 0x1e0, logicalWidth);
+    PutInt(h->graphics, 0x1e4, logicalHeight);
+    PutFloat(h->graphics, 0x1e8, 1.0f);
+    PutByte(h->graphics, 0x26c, 0);
+    PutPtr(h->graphics, 0x5c8, h->settings);
+    PutPtr(h->graphics, 0x608, h->viewportObject);
+    PutPtr(h->graphics, 0x188, nullptr);
+    PutInt(h->graphics, 0x198, 0);
+
+    const std::uintptr_t windowDefinitionVtable = g_mainModuleBase + 0x10E0750;
+    auto initDefinition = [&](unsigned char* def, std::uintptr_t vtable, unsigned char fullscreen) {
+        std::memset(def, 0, 0x400);
+        PutPtr(def, 0, reinterpret_cast<void*>(vtable));
+        PutByte(def, 0x370, fullscreen);
+        PutByte(def, 0x371, 0);
+        PutInt(def, 0xd8, 1280);
+        PutInt(def, 0xdc, 720);
+    };
+    initDefinition(h->definition, windowDefinitionVtable, 1);
+    PutInt(h->definition, 0xd8, logicalWidth);
+    PutInt(h->definition, 0xdc, logicalHeight);
+    initDefinition(h->defMain, windowDefinitionVtable, 1);
+    initDefinition(h->defLaws, windowDefinitionVtable, 1);
+    initDefinition(h->defOther, 0x123450, 1);
+    PutPtr(h->defNodes, 0, h->defMain);
+    PutByte(h->defNodes, 8, 'm');
+    PutPtr(h->defNodes, 0x10, h->defNodes + 2 * 0x28);
+    PutPtr(h->defNodes, 0x18, nullptr);
+    PutPtr(h->defNodes, 0x20, h->defNodes + 1 * 0x28);
+    PutPtr(h->defNodes + 1 * 0x28, 0, h->defLaws);
+    PutByte(h->defNodes + 1 * 0x28, 8, 'a');
+    PutPtr(h->defNodes + 2 * 0x28, 0, h->defOther);
+    PutByte(h->defNodes + 2 * 0x28, 8, 'b');
+    PutPtr(h->store, 0x58, h->defNodes);
+
+    PutPtr(h->idler, 0, reinterpret_cast<void*>(g_mainModuleBase + 0x105AA20));
+    PutPtr(h->idler, 0x310, h->store);
+    PutPtr(h->idler, 0x368, h->app);
+    PutPtr(h->idler, 0x57d0, h->mapView);
+    PutPtr(h->idler, 0x5388, h->rootWindow);
+    PutPtr(h->rootWindow, 0xc8, h->definition);
+    PutPtr(h->rootWindow, 0x780, nullptr);
+    PutPtr(h->rootWindow, 0x788, nullptr);
+    PutByte(h->idler, 0x328, 0);
+    PutInt(h->idler, 0x16c8, 0);
+    PutPtr(h->idler, 0x6728, nullptr);
+    PutPtr(h->idler, 0x6748, h->outlinerController);
+    PutPtr(h->outlinerController, 0, h->outlinerWindow);
+    PutPtr(h->outlinerController, 0x28, h->outlinerConfig);
+    SetupFakeWindow(h->outlinerWindow, sizeof(h->outlinerWindow));
+    SetupFakeWindow(h->outlinerConfig, sizeof(h->outlinerConfig));
+    SetupFakeWindow(h->multiUnit, sizeof(h->multiUnit));
+    SetupFakeWindow(h->dragged, sizeof(h->dragged));
+    SetupFakeWindow(h->diploIcons, sizeof(h->diploIcons));
+    PutPtr(h->idler, 0x5400, h->multiUnit);
+    PutPtr(h->idler, 0x59f8, h->dragged);
+    PutPtr(h->idler, 0x6738, h->diploIcons);
+    // Traps at the old wrong longlong indices (byte offsets 0xa80 / 0xb3f /
+    // 0xce7 must never be read as window pointers).
+    PutPtr(h->idler, 0xa80, reinterpret_cast<void*>(0x10));
+    PutPtr(h->idler, 0xb3f, reinterpret_cast<void*>(0x10));
+    PutPtr(h->idler, 0xce7, reinterpret_cast<void*>(0x10));
+    PutPtr(h->idler, 0x6620, h->menuBanner);
+    PutPtr(h->idler, 0x2600, h->farObject);
+    PutPtr(h->idler, 0x3338, h->controllers);
+    PutPtr(h->idler, 0x3340, &h->controllers[8]);
+    for (int i = 0; i < 8; ++i) {
+        h->controllers[i] = reinterpret_cast<void*>(static_cast<std::uintptr_t>(0x1000 + i * 8));
+    }
+    PutInt(h->idler, 0x57c8, 0x1234);
+    PutByte(h->idler, 0x6a48, 1);
+    PutByte(h->idler, 0x6a49, 1);
+    h->extensions[0] = reinterpret_cast<void*>(static_cast<std::uintptr_t>(0x200));
+    h->extensions[1] = reinterpret_cast<void*>(static_cast<std::uintptr_t>(0x300));
+    PutPtr(h->idler, 0x6a50, h->extensions);
+    PutPtr(h->idler, 0x6a58, &h->extensions[2]);
+    PutPtr(h->idler, 0x6a60, &h->extensions[4]);
+    g_idlerNewRoot = h->newRootWindow;
+    g_idlerNewMapView = h->newMapView;
+    g_fakeDataSlot = reinterpret_cast<std::uintptr_t>(h->fakeSdlWindow);
+    if (g_fakeSdlSetSize != nullptr) g_fakeSdlSetSize(renderWidth, renderHeight);
+}
+
+void ResizeInGameTo(FakeInGameHarness& h, int width, int height) {
+    if (g_fakeSdlSetSize != nullptr) g_fakeSdlSetSize(width, height);
+    RunPumpOnce(h.idler);
+    RunPumpOnce(h.idler);
     RunFrameReadyOnce(h.graphics);
 }
 
@@ -783,6 +1012,8 @@ int main(int argc, char** argv) {
     InitFakeEngineVtables();
     Check(g_fakeVtableMapping != nullptr,
           "the test host can map the pinned frontend vtable RVA");
+    Check(g_fakeIdlerVtableMapping != nullptr,
+          "the test host can map the pinned in-game idler vtable RVAs");
     wchar_t testExePath[MAX_PATH] = {};
     const DWORD testExeLength = GetModuleFileNameW(nullptr, testExePath, MAX_PATH);
     std::wstring testExeDir;
@@ -1980,6 +2211,268 @@ int main(int argc, char** argv) {
                       g_buildCalls == 1 && HasLog("window: ui rebuild disabled render 1600x900") &&
                       CountLevelLogs(kLogLevel_Error) == 0,
                   "build failure: the rebuild is disabled for the session without retrying");
+        }
+    }
+
+    if (g_fakeIdlerVtableMapping != nullptr && g_fakeSdlSetSize != nullptr) {
+        const char* inGameConfig =
+            "{\"version\": 1, \"high_dpi\": false, \"resizable_window\": true, "
+            "\"window_rebuild\": true, \"edge_pan_focus\": false}\n";
+        WriteFileText(activeConfig, inGameConfig);
+
+        {
+            ResetFeatureFakes();
+            ClearLogs();
+            Ck2seInterface apiIn = MakeInterface();
+            Check(load(&apiIn), "in-game: Load succeeds for the HUD rebuild harness");
+            FakeInGameHarness h;
+            SetupFakeInGameHarness(&h, 2560, 1080, 2560, 1080);
+            ResizeInGameTo(h, 2560, 1080);
+            Check(!HasLog("window: resized to"),
+                  "in-game: the startup size does not trigger a resize");
+            ClearLogs();
+            ResizeInGameTo(h, 3440, 1080);
+            RunPumpOnce(h.idler);
+            RunPumpOnce(h.idler);
+            Check(GetInt(h.graphics, 0x1d8) == 3440 && GetInt(h.graphics, 0x1dc) == 1080 &&
+                      GetInt(h.graphics, 0x1e0) == 3440 && GetInt(h.graphics, 0x1e4) == 1080 &&
+                      (GetInt(h.graphics, 0x638) & 0xffff) == 0x0101,
+                  "in-game: the committed layout writes the render/logical/device fields");
+            Check(g_idlerLeaveCalls == 1 && g_idlerEnterCalls == 1 &&
+                      g_callSequenceCount == 12 && g_callSequence[0] == 0 &&
+                      g_callSequence[1] == 1 && g_callSequence[2] == 0 &&
+                      g_callSequence[3] == 1 && g_callSequence[4] == 0 &&
+                      g_callSequence[5] == 1 && g_callSequence[6] == 0 &&
+                      g_callSequence[7] == 1 && g_callSequence[8] == 0 &&
+                      g_callSequence[9] == 1 && g_callSequence[10] == 6 &&
+                      g_callSequence[11] == 7,
+                  "in-game: outliner/config/multi-unit/dragged/diplomacy windows hide+kill, "
+                  "then idler leave, then idler enter");
+            Check(g_hideCalls == 5 && g_killCalls == 5 &&
+                      g_lastKilledWindow == h.diploIcons,
+                  "in-game: the owned windows at idler+0x5400/0x59f8/0x6738 and the outliner "
+                  "windows are the ones hidden and killed");
+            Check(g_leaveSawMenuBanner == nullptr && g_leaveSawFarObject == nullptr &&
+                      GetPtr(h.idler, 0x6620) == h.menuBanner &&
+                      GetPtr(h.idler, 0x2600) == h.farObject,
+                  "in-game: the menu banner and far object are hidden from leave and restored");
+            Check(g_enterSawRoot == nullptr &&
+                      g_enterSawControllersEnd == h.controllers &&
+                      GetPtr(h.idler, 0x57d0) == h.newMapView &&
+                      GetPtr(h.idler, 0x5388) == h.newRootWindow,
+                  "in-game: root and controller vector are cleared before enter and the map "
+                  "view/root are rebuilt");
+            Check(GetInt(h.defMain, 0xd8) == 3440 && GetInt(h.defMain, 0xdc) == 1080 &&
+                      GetInt(h.defLaws, 0xd8) == 3440 && GetInt(h.defLaws, 0xdc) == 1080 &&
+                      GetInt(h.definition, 0xd8) == 3440 && GetInt(h.definition, 0xdc) == 1080 &&
+                      GetInt(h.defOther, 0xd8) == 1280 && GetInt(h.defOther, 0xdc) == 720,
+                  "in-game: every fullscreen window definition in the definition map gets the "
+                  "new logical size and non-window definitions are untouched");
+            Check(GetByte(h.idler, 0x6a48) == 0 && GetByte(h.idler, 0x6a49) == 0 &&
+                      GetPtr(h.idler, 0x6a58) == h.extensions &&
+                      GetInt(h.idler, 0x57c8) == 0,
+                  "in-game: the topbar layout state and extension vector reset to the "
+                  "constructor state and the date cache is cleared");
+            Check(HasLog("window: resized to 3440x1080 (logical 3440x1080, scale 1.000, dpi 96, "
+                         "client 3440x1080)") &&
+                      HasLog("window: in-game HUD rebuilt at the new logical size") &&
+                      HasLog("window: ui rebuild in-game render 3440x1080 logical 3440x1080 "
+                             "scale 1.000 dpi 96 client 3440x1080") &&
+                      CountLevelLogs(kLogLevel_Warn) == 0 &&
+                      CountLevelLogs(kLogLevel_Error) == 0,
+                  "in-game: the resize and in-game rebuild lines are logged with no warnings");
+        }
+
+        {
+            ResetFeatureFakes();
+            ClearLogs();
+            Ck2seInterface apiIn = MakeInterface();
+            Check(load(&apiIn), "in-game gates: Load succeeds");
+            FakeInGameHarness h;
+            SetupFakeInGameHarness(&h, 2560, 1080, 2560, 1080);
+            ResizeInGameTo(h, 2560, 1080);
+            PutByte(h.idler, 0x328, 1);
+            ClearLogs();
+            ResizeInGameTo(h, 3440, 1080);
+            Check(GetInt(h.graphics, 0x1d8) == 3440 && g_idlerLeaveCalls == 0 &&
+                      g_idlerEnterCalls == 0 &&
+                      HasLog("window: in-game HUD rebuild deferred - multiplayer session") &&
+                      HasLog("window: ui rebuild in-game-deferred render 3440x1080"),
+                  "in-game gate: the multiplayer byte defers the rebuild and keeps the resize");
+            PutByte(h.idler, 0x328, 0);
+            PutInt(h.idler, 0x16c8, 1);
+            ClearLogs();
+            ResizeInGameTo(h, 3200, 1080);
+            Check(GetInt(h.graphics, 0x1d8) == 3200 && g_idlerLeaveCalls == 0 &&
+                      g_idlerEnterCalls == 0 &&
+                      HasLog("window: in-game HUD rebuild deferred - event window or dialog is "
+                             "open") &&
+                      HasLog("window: ui rebuild deferred render 3200x1080"),
+                  "in-game gate: an open event window defers the rebuild");
+            PutInt(h.idler, 0x16c8, 0);
+            PutPtr(h.idler, 0x6728, h.successionView);
+            PutPtr(h.successionView, 0,
+                   reinterpret_cast<void*>(g_mainModuleBase + 0x108D470));
+            PutPtr(h.successionView, 0x138, h.successionWindow);
+            PutByte(h.successionWindow, 0x28 + 0x5d, 0x04);
+            PutPtr(h.idler, 0x6620, h.menuBanner);
+            PutPtr(h.idler, 0x2600, h.farObject);
+            PutPtr(h.idler, 0x6748, h.outlinerController);
+            PutPtr(h.idler, 0x5400, h.multiUnit);
+            PutPtr(h.idler, 0x59f8, h.dragged);
+            PutPtr(h.idler, 0x6738, h.diploIcons);
+            PutPtr(h.idler, 0x57d0, h.mapView);
+            PutPtr(h.idler, 0x5388, h.rootWindow);
+            ClearLogs();
+            ResizeInGameTo(h, 3440, 1080);
+            Check(GetInt(h.graphics, 0x1d8) == 3440 && g_idlerLeaveCalls == 0 &&
+                      HasLog("window: ui rebuild deferred render 3440x1080"),
+                  "in-game gate: a visible succession dialog defers the rebuild");
+            PutByte(h.successionWindow, 0x28 + 0x5d, 0x00);
+            ClearLogs();
+            ResizeInGameTo(h, 3200, 1080);
+            Check(g_idlerLeaveCalls == 1 && g_idlerEnterCalls == 1 &&
+                      HasLog("window: in-game HUD rebuilt at the new logical size") &&
+                      CountLevelLogs(kLogLevel_Error) == 0,
+                  "in-game gate: the next resize with the dialog hidden rebuilds normally");
+        }
+
+        {
+            ResetFeatureFakes();
+            ClearLogs();
+            Ck2seInterface apiIn = MakeInterface();
+            Check(load(&apiIn), "in-game refusal: Load succeeds for the unreadable gate test");
+            FakeInGameHarness h;
+            SetupFakeInGameHarness(&h, 2560, 1080, 2560, 1080);
+            ResizeInGameTo(h, 2560, 1080);
+            PutPtr(h.idler, 0x6728, reinterpret_cast<void*>(0x10));
+            ClearLogs();
+            ResizeInGameTo(h, 3440, 1080);
+            Check(GetInt(h.graphics, 0x1d8) == 3440 && g_idlerLeaveCalls == 0 &&
+                      HasLog("window: in-game HUD rebuild refused - succession dialog state is "
+                             "unreadable") &&
+                      HasLog("window: ui rebuild refused render 3440x1080") &&
+                      CountLevelLogs(kLogLevel_Error) == 1,
+                  "in-game refusal: an unreadable succession dialog state refuses without a "
+                  "fault and keeps the resize");
+            ClearLogs();
+            ResizeInGameTo(h, 3200, 1080);
+            Check(GetInt(h.graphics, 0x1d8) == 3200 &&
+                      HasLog("window: ui rebuild disabled render 3200x1080") &&
+                      CountLevelLogs(kLogLevel_Error) == 0,
+                  "in-game refusal: the rebuild stays disabled without retrying");
+        }
+
+        {
+            ResetFeatureFakes();
+            ClearLogs();
+            Ck2seInterface apiIn = MakeInterface();
+            Check(load(&apiIn), "in-game vtable refusal: Load succeeds");
+            FakeInGameHarness h;
+            SetupFakeInGameHarness(&h, 2560, 1080, 2560, 1080);
+            ResizeInGameTo(h, 2560, 1080);
+            WritePointerAt(g_mainModuleBase + 0x105AA20 + 0x28,
+                           reinterpret_cast<void*>(&FakeGraphicsOp));
+            ClearLogs();
+            ResizeInGameTo(h, 3440, 1080);
+            Check(GetInt(h.graphics, 0x1d8) == 3440 && g_idlerLeaveCalls == 0 &&
+                      HasLog("window: in-game HUD rebuild refused - idler vtable mismatch") &&
+                      CountLevelLogs(kLogLevel_Error) == 1,
+                  "in-game refusal: an idler vtable mismatch refuses the rebuild");
+            WritePointerAt(g_mainModuleBase + 0x105AA20 + 0x28,
+                           reinterpret_cast<void*>(g_mainModuleBase + 0x667DD0));
+        }
+
+        {
+            ResetFeatureFakes();
+            ClearLogs();
+            Ck2seInterface apiIn = MakeInterface();
+            Check(load(&apiIn), "in-game refusal: Load succeeds for the layout map tests");
+            FakeInGameHarness h;
+            SetupFakeInGameHarness(&h, 2560, 1080, 2560, 1080);
+            ResizeInGameTo(h, 2560, 1080);
+            PutPtr(h.rootWindow, 0xc8, h.defOther);
+            ClearLogs();
+            ResizeInGameTo(h, 3440, 1080);
+            Check(GetInt(h.graphics, 0x1d8) == 3440 && g_idlerLeaveCalls == 0 &&
+                      HasLog("window: in-game HUD rebuild refused - window definition layout "
+                             "mismatch") &&
+                      CountLevelLogs(kLogLevel_Error) == 1,
+                  "in-game refusal: a root window whose definition is not the pinned window "
+                  "definition class refuses the rebuild");
+        }
+
+        {
+            ResetFeatureFakes();
+            ClearLogs();
+            Ck2seInterface apiIn = MakeInterface();
+            Check(load(&apiIn), "in-game refusal: Load succeeds for the definition map test");
+            FakeInGameHarness h;
+            SetupFakeInGameHarness(&h, 2560, 1080, 2560, 1080);
+            ResizeInGameTo(h, 2560, 1080);
+            PutPtr(h.store, 0x58, nullptr);
+            ClearLogs();
+            ResizeInGameTo(h, 3440, 1080);
+            Check(GetInt(h.graphics, 0x1d8) == 3440 && g_idlerLeaveCalls == 0 &&
+                      HasLog("window: in-game HUD rebuild refused - window definition map is "
+                             "unreadable") &&
+                      CountLevelLogs(kLogLevel_Error) == 1,
+                  "in-game refusal: a missing definition map refuses the rebuild");
+        }
+
+        {
+            ResetFeatureFakes();
+            ClearLogs();
+            Ck2seInterface apiIn = MakeInterface();
+            Check(load(&apiIn), "in-game fault: Load succeeds for the leave fault test");
+            FakeInGameHarness h;
+            SetupFakeInGameHarness(&h, 2560, 1080, 2560, 1080);
+            ResizeInGameTo(h, 2560, 1080);
+            g_idlerLeaveRaises = true;
+            ClearLogs();
+            ResizeInGameTo(h, 3440, 1080);
+            Check(GetInt(h.graphics, 0x1d8) == 3440 && g_idlerLeaveCalls == 1 &&
+                      g_idlerEnterCalls == 0 &&
+                      HasLog("window: in-game HUD rebuild failed at leave (fault 0xC0000005 at "
+                             "+0x") &&
+                      HasLog("window: ui rebuild failed-teardown render 3440x1080") &&
+                      CountLevelLogs(kLogLevel_Error) == 1,
+                  "in-game fault: a leave fault is logged, enter is skipped and the resize "
+                  "keeps the committed layout");
+            ClearLogs();
+            ResizeInGameTo(h, 3200, 1080);
+            Check(GetInt(h.graphics, 0x1d8) == 3200 && g_idlerLeaveCalls == 1 &&
+                      g_idlerEnterCalls == 0 &&
+                      HasLog("window: ui rebuild disabled render 3200x1080") &&
+                      CountLevelLogs(kLogLevel_Error) == 0,
+                  "in-game fault: the rebuild is disabled for the session without retrying");
+        }
+
+        {
+            ResetFeatureFakes();
+            ClearLogs();
+            Ck2seInterface apiIn = MakeInterface();
+            Check(load(&apiIn), "in-game fault: Load succeeds for the enter fault test");
+            FakeInGameHarness h;
+            SetupFakeInGameHarness(&h, 2560, 1080, 2560, 1080);
+            ResizeInGameTo(h, 2560, 1080);
+            g_idlerEnterRaises = true;
+            ClearLogs();
+            ResizeInGameTo(h, 3440, 1080);
+            Check(GetInt(h.graphics, 0x1d8) == 3440 && g_idlerLeaveCalls == 1 &&
+                      g_idlerEnterCalls == 1 &&
+                      HasLog("window: in-game HUD rebuild failed at enter (fault 0xC0000005 at "
+                             "+0x") &&
+                      HasLog("window: ui rebuild failed-build render 3440x1080") &&
+                      CountLevelLogs(kLogLevel_Error) == 1,
+                  "in-game fault: an enter fault is logged and the rebuild is marked failed");
+            ClearLogs();
+            ResizeInGameTo(h, 3200, 1080);
+            Check(GetInt(h.graphics, 0x1d8) == 3200 && g_idlerEnterCalls == 1 &&
+                      HasLog("window: ui rebuild disabled render 3200x1080") &&
+                      CountLevelLogs(kLogLevel_Error) == 0,
+                  "in-game fault: the rebuild is disabled after an enter fault without "
+                  "retrying");
         }
     }
 

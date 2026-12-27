@@ -195,6 +195,30 @@ constexpr std::uintptr_t kIdlerSuccessionViewVtableRva = 0x108D470;
 constexpr std::size_t kSuccessionViewGuiWindow = 0x138;
 constexpr std::size_t kGuiWindowElementVisible = 0x28 + 0x5d;
 constexpr unsigned char kElementVisibleBit = 0x04;
+// Topbar resource-row layout state on the idler (FUN_14066b170): the two
+// applied-layout bytes and the right-bar extension vector. The constructor
+// zeroes them; leave keeps them, so a rebuild would skip the one-time layout
+// pass for the newly built topbar elements unless they are reset to the
+// constructor state. Also the store's named GUI definition tree (a ternary
+// search tree keyed by name at store+0x58) holds the parsed window
+// definitions: fullscreen definitions cache the logical screen size at +0xd8
+// and are read when any window opens (including dialogs opened after the
+// rebuild), so every fullscreen window definition must be refreshed, not only
+// the instantiated window tree.
+constexpr std::size_t kStoreDefinitionRoot = 0x58;
+constexpr std::uintptr_t kWindowDefinitionVtableRva = 0x10E0750;
+constexpr std::size_t kWindowDefinitionFullscreen = 0x370;
+constexpr std::size_t kWindowDefinitionLogical = 0xd8;
+constexpr std::size_t kDefinitionNodeValue = 0x00;
+constexpr std::size_t kDefinitionNodeKey = 0x08;
+constexpr std::size_t kDefinitionNodeLeft = 0x10;
+constexpr std::size_t kDefinitionNodeRight = 0x18;
+constexpr std::size_t kDefinitionNodeMid = 0x20;
+constexpr int kMaxDefinitionNodes = 65536;
+constexpr int kDefinitionStackSize = 4096;
+constexpr std::size_t kIdlerTopbarState = 0x6a48;
+constexpr std::size_t kIdlerTopbarExtBegin = 0x6a50;
+constexpr std::size_t kIdlerTopbarExtEnd = 0x6a58;
 
 constexpr std::size_t kGraphicsRenderer = 0x88;
 constexpr std::size_t kGraphicsRenderWidth = 0x1d8;
@@ -289,8 +313,13 @@ bool g_loggedEdgePanFault = false;
 
 enginefixes::ResizeCoordinator g_resizeCoordinator;
 bool g_inResize = false;
+unsigned long long g_pumpSerial = 0;
+unsigned long long g_resizePumpSerial = 0;
+bool g_resizeAborted = false;
 bool g_loggedDeviceBusy = false;
 void* g_lastPumpView = nullptr;
+void* g_pendingTopbarResetView = nullptr;
+int g_pendingTopbarResetTicks = 0;
 
 bool g_windowRebuild = false;
 bool g_rebuildIdsResolved = false;
@@ -360,8 +389,49 @@ struct ResizeEngine {
 };
 ResizeEngine g_resizeEngine;
 
+// VirtualQuery-based accessibility check. The core hook guard installs a
+// first-chance VEH that intercepts any fault raised inside a detoured call
+// before the plugin's own __try/__except runs and aborts the whole detour, so
+// plugin SEH does not contain live faults. Validating every plugin-side read
+// and write with VirtualQuery first keeps an invalid pointer a clean refusal
+// instead of an aborted detour; the exception guards stay for the game-free
+// harness and as a fallback.
+bool IsMemoryAccessible(const void* address, std::size_t bytes, bool write) {
+    if (address == nullptr || bytes == 0) return false;
+    const auto begin = reinterpret_cast<std::uintptr_t>(address);
+    auto current = begin;
+    const std::uintptr_t end = begin + bytes;
+    if (end < begin) return false;
+    while (current < end) {
+        MEMORY_BASIC_INFORMATION info{};
+        if (VirtualQuery(reinterpret_cast<const void*>(current), &info, sizeof(info)) == 0) {
+            return false;
+        }
+        if (info.State != MEM_COMMIT || (info.Protect & (PAGE_NOACCESS | PAGE_GUARD)) != 0) {
+            return false;
+        }
+        const DWORD protection = info.Protect & 0xff;
+        const bool readable = protection == PAGE_READONLY || protection == PAGE_READWRITE ||
+                              protection == PAGE_WRITECOPY || protection == PAGE_EXECUTE_READ ||
+                              protection == PAGE_EXECUTE_READWRITE ||
+                              protection == PAGE_EXECUTE_WRITECOPY;
+        const bool writable = protection == PAGE_READWRITE || protection == PAGE_WRITECOPY ||
+                              protection == PAGE_EXECUTE_READWRITE ||
+                              protection == PAGE_EXECUTE_WRITECOPY;
+        if (write ? !writable : !readable) return false;
+        const auto regionBase = reinterpret_cast<std::uintptr_t>(info.BaseAddress);
+        const auto regionEnd = regionBase + info.RegionSize;
+        if (regionEnd <= current) return false;
+        current = regionEnd;
+    }
+    return true;
+}
+
 void* ReadSlotPointer(std::uintptr_t slot) {
     if (slot == 0) return nullptr;
+    if (!IsMemoryAccessible(reinterpret_cast<const void*>(slot), sizeof(void*), false)) {
+        return nullptr;
+    }
     void* value = nullptr;
     __try {
         value = *reinterpret_cast<void* const*>(slot);
@@ -788,6 +858,8 @@ void InstallHighDpiScaleHook(const Ck2seTrampolineInterface* trampoline,
 
 bool WriteBytes(void* base, std::size_t offset, const void* source, std::size_t bytes) {
     if (base == nullptr || source == nullptr) return false;
+    const void* target = static_cast<const unsigned char*>(base) + offset;
+    if (!IsMemoryAccessible(target, bytes, true)) return false;
     __try {
         std::memcpy(static_cast<unsigned char*>(base) + offset, source, bytes);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
@@ -1051,6 +1123,9 @@ bool RecreateGraphicsResources(void* graphics) {
 
 bool ReadBytes(void* base, std::size_t offset, void* destination, std::size_t bytes) {
     if (base == nullptr || destination == nullptr) return false;
+    if (!IsMemoryAccessible(static_cast<const unsigned char*>(base) + offset, bytes, false)) {
+        return false;
+    }
     __try {
         std::memcpy(destination, static_cast<const unsigned char*>(base) + offset, bytes);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
@@ -1260,6 +1335,10 @@ void RestoreGraphicsLayout(void* graphics, const GraphicsResizeState& state,
 bool SafeReadPointer(const void* base, std::size_t offset, void** out) {
     if (out != nullptr) *out = nullptr;
     if (base == nullptr || out == nullptr) return false;
+    if (!IsMemoryAccessible(static_cast<const unsigned char*>(base) + offset, sizeof(void*),
+                            false)) {
+        return false;
+    }
     __try {
         *out = *reinterpret_cast<void* const*>(static_cast<const unsigned char*>(base) + offset);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
@@ -1271,6 +1350,10 @@ bool SafeReadPointer(const void* base, std::size_t offset, void** out) {
 bool SafeReadInt32(const void* base, std::size_t offset, int* out) {
     if (out != nullptr) *out = 0;
     if (base == nullptr || out == nullptr) return false;
+    if (!IsMemoryAccessible(static_cast<const unsigned char*>(base) + offset, sizeof(int),
+                            false)) {
+        return false;
+    }
     __try {
         *out = *reinterpret_cast<const int*>(static_cast<const unsigned char*>(base) + offset);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
@@ -1281,6 +1364,9 @@ bool SafeReadInt32(const void* base, std::size_t offset, int* out) {
 
 bool SafeWritePointer(void* base, std::size_t offset, void* value) {
     if (base == nullptr) return false;
+    if (!IsMemoryAccessible(static_cast<unsigned char*>(base) + offset, sizeof(void*), true)) {
+        return false;
+    }
     __try {
         *reinterpret_cast<void**>(static_cast<unsigned char*>(base) + offset) = value;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
@@ -1292,6 +1378,9 @@ bool SafeWritePointer(void* base, std::size_t offset, void* value) {
 bool SafeReadByte(const void* base, std::size_t offset, unsigned char* out) {
     if (out != nullptr) *out = 0;
     if (base == nullptr || out == nullptr) return false;
+    if (!IsMemoryAccessible(static_cast<const unsigned char*>(base) + offset, 1, false)) {
+        return false;
+    }
     __try {
         *out = *reinterpret_cast<const unsigned char*>(
             static_cast<const unsigned char*>(base) + offset);
@@ -1303,6 +1392,7 @@ bool SafeReadByte(const void* base, std::size_t offset, unsigned char* out) {
 
 bool SafeZeroBytes(void* address, std::size_t bytes) {
     if (address == nullptr || bytes == 0) return false;
+    if (!IsMemoryAccessible(address, bytes, true)) return false;
     bool ok = false;
     __try {
         std::memset(address, 0, bytes);
@@ -1454,6 +1544,61 @@ void UpdateDefinitionTree(void* window, int depth, int logicalWidth, int logical
             UpdateDefinitionTree(child, depth + 1, logicalWidth, logicalHeight, walk);
         }
     }
+}
+
+// Walks the store's named GUI definition tree (ternary search tree, one node
+// per key character: value at +0x00, key char at +0x08, children at
+// +0x10/+0x18/+0x20) and refreshes the cached logical size of every fullscreen
+// window definition. Returns false when the tree is missing, unreadable or
+// larger than the bound (fail closed).
+bool UpdateDefinitionMap(void* store, std::uintptr_t windowDefinitionVtable, int logicalWidth,
+                         int logicalHeight) {
+    if (store == nullptr || windowDefinitionVtable == 0) return false;
+    std::uintptr_t stack[kDefinitionStackSize];
+    int top = 0;
+    void* root = nullptr;
+    if (!SafeReadPointer(store, kStoreDefinitionRoot, &root) || root == nullptr) return false;
+    const auto rootAddress = reinterpret_cast<std::uintptr_t>(root);
+    if (rootAddress < 0x10000) return false;
+    stack[top++] = rootAddress;
+    int visited = 0;
+    const int logicalPair[2] = {logicalWidth, logicalHeight};
+    while (top > 0) {
+        const std::uintptr_t node = stack[--top];
+        if (node < 0x10000) continue;
+        if (++visited > kMaxDefinitionNodes) return false;
+        void* value = nullptr;
+        unsigned char key = 0;
+        void* left = nullptr;
+        void* right = nullptr;
+        void* mid = nullptr;
+        const void* nodeBase = reinterpret_cast<const void*>(node);
+        if (!SafeReadPointer(nodeBase, kDefinitionNodeValue, &value) ||
+            !SafeReadByte(nodeBase, kDefinitionNodeKey, &key) ||
+            !SafeReadPointer(nodeBase, kDefinitionNodeLeft, &left) ||
+            !SafeReadPointer(nodeBase, kDefinitionNodeRight, &right) ||
+            !SafeReadPointer(nodeBase, kDefinitionNodeMid, &mid)) {
+            return false;
+        }
+        if (value != nullptr) {
+            void* vtable = nullptr;
+            if (!SafeReadPointer(value, 0, &vtable)) return false;
+            if (vtable == reinterpret_cast<void*>(windowDefinitionVtable)) {
+                unsigned char fullscreen = 0;
+                if (!SafeReadByte(value, kWindowDefinitionFullscreen, &fullscreen)) return false;
+                if (fullscreen != 0 &&
+                    !WriteBytes(value, kWindowDefinitionLogical, logicalPair,
+                                sizeof(logicalPair))) {
+                    return false;
+                }
+            }
+        }
+        if (top > kDefinitionStackSize - 3) return false;
+        if (left != nullptr) stack[top++] = reinterpret_cast<std::uintptr_t>(left);
+        if (right != nullptr) stack[top++] = reinterpret_cast<std::uintptr_t>(right);
+        if (mid != nullptr) stack[top++] = reinterpret_cast<std::uintptr_t>(mid);
+    }
+    return true;
 }
 
 bool VerifyPinnedFrontendVtable(std::uintptr_t imageBase, void* expectedBuild,
@@ -1646,9 +1791,26 @@ RebuildOutcome RebuildInGame(void* view, const enginefixes::ResizeLayout& layout
         return outcome;
     }
 
-    // The per-view window context and the fullscreen window definitions cache
-    // the logical screen size; refresh both before the HUD builder reopens the
-    // windows so their anchored elements lay out against the new logical size.
+    // The fullscreen window definitions cache the logical screen size at +0xd8;
+    // the HUD builder reads it when it reopens the HUD windows and again
+    // whenever a dialog (Laws, event window, ...) is opened after the rebuild.
+    // Refresh the instantiated tree, then every fullscreen window definition in
+    // the store's named definition tree. The embedded window context is left
+    // at its constructor state (zero), which is how the engine boots and lays
+    // out windows against the live Graphics logical size.
+    void* rootDefinition = nullptr;
+    void* definitionVtable = nullptr;
+    const std::uintptr_t windowDefinitionVtable = imageBase + kWindowDefinitionVtableRva;
+    if (!SafeReadPointer(root, kWindowDefinition, &rootDefinition) || rootDefinition == nullptr ||
+        !SafeReadPointer(rootDefinition, 0, &definitionVtable) ||
+        definitionVtable != reinterpret_cast<void*>(windowDefinitionVtable)) {
+        enginefixes::Log(kLogLevel_Error,
+                         "window: in-game HUD rebuild refused - window definition layout "
+                         "mismatch");
+        g_rebuildDisabled = true;
+        outcome.status = RebuildStatus::Refused;
+        return outcome;
+    }
     const int logicalPair[2] = {layout.logicalWidth, layout.logicalHeight};
     if (!WriteBytes(view, kIdlerWindowContext + kWindowContextLogical, logicalPair,
                     sizeof(logicalPair))) {
@@ -1661,6 +1823,15 @@ RebuildOutcome RebuildInGame(void* view, const enginefixes::ResizeLayout& layout
     }
     DefinitionWalk definitionWalk;
     UpdateDefinitionTree(root, 0, layout.logicalWidth, layout.logicalHeight, &definitionWalk);
+    if (!UpdateDefinitionMap(store, windowDefinitionVtable, layout.logicalWidth,
+                             layout.logicalHeight)) {
+        enginefixes::Log(kLogLevel_Error,
+                         "window: in-game HUD rebuild refused - window definition map is "
+                         "unreadable");
+        g_rebuildDisabled = true;
+        outcome.status = RebuildStatus::Refused;
+        return outcome;
+    }
 
     // Leave frees the outliner controller without killing its top-level
     // windows, and enter replaces the multi-unit panel, dragged window and
@@ -1795,6 +1966,11 @@ RebuildOutcome RebuildInGame(void* view, const enginefixes::ResizeLayout& layout
         outcome.status = RebuildStatus::FailedBuild;
         return outcome;
     }
+    // The rebuilt topbar elements need the per-tick topbar layout
+    // (FUN_14066b170) to run its repositioning pass once; schedule the state
+    // reset for a later pump tick so the pass sees settled element positions.
+    g_pendingTopbarResetView = view;
+    g_pendingTopbarResetTicks = 2;
     // The top-bar date text only refreshes when its cached day changes; reset
     // the cache so the rebuilt element gets the current date on the next tick.
     const int noCachedDate = 0;
@@ -2492,7 +2668,37 @@ void GfxSpriteDrawDetour(void* sprite, void* a2, void* a3, void* a4, unsigned in
     if (original != nullptr) original(sprite, a2, a3, a4, a5);
 }
 
+// Resets the top-bar resource-row layout state to the constructor values so
+// the per-tick layout pass re-applies once to the rebuilt top-bar elements.
+// Run a couple of pump ticks after enter, once the rebuilt elements have been
+// laid out for a frame; resetting inside enter makes the layout pass read
+// unsettled element positions and leaves the resource icons off their columns.
+bool ResetTopbarLayoutState(void* idler) {
+    if (idler == nullptr) return false;
+    const unsigned char zeroTopbarFlags[2] = {0, 0};
+    if (!WriteBytes(idler, kIdlerTopbarState, zeroTopbarFlags, sizeof(zeroTopbarFlags))) {
+        return false;
+    }
+    void* extBegin = nullptr;
+    if (!SafeReadPointer(idler, kIdlerTopbarExtBegin, &extBegin)) return false;
+    return SafeWritePointer(idler, kIdlerTopbarExtEnd, extBegin);
+}
+
 unsigned long long PumpDetour(void* view, void* mouseState, void* other) {
+    ++g_pumpSerial;
+    if (g_pendingTopbarResetView != nullptr) {
+        if (g_pendingTopbarResetView != view) {
+            g_pendingTopbarResetView = nullptr;
+            g_pendingTopbarResetTicks = 0;
+        } else if (--g_pendingTopbarResetTicks <= 0) {
+            if (!ResetTopbarLayoutState(view)) {
+                enginefixes::Log(kLogLevel_Warn,
+                                 "window: topbar layout reset failed after the in-game HUD "
+                                 "rebuild");
+            }
+            g_pendingTopbarResetView = nullptr;
+        }
+    }
     g_lastPumpView = view;
     if (view != g_pumpViewTracked) {
         g_pumpViewTracked = view;
@@ -2512,7 +2718,26 @@ unsigned long long PumpDetour(void* view, void* mouseState, void* other) {
 unsigned long long FrameReadyDetour(void* graphics) {
     const FrameReadyFn original = g_frameOriginal;
     if (original == nullptr) return 0ull;
-    if (!g_inResize) {
+    // A fault raised inside a detour is caught by the core hook guard's
+    // first-chance VEH, which abandons the whole detour before the plugin's
+    // __try/__except runs. The in-progress flag therefore stays set; seeing it
+    // on a later pump tick means the previous attempt did not complete.
+    // Reentrant calls within the same pump tick are skipped instead.
+    if (g_inResize) {
+        if (g_pumpSerial == g_resizePumpSerial) return original(graphics);
+        g_inResize = false;
+        if (!g_resizeAborted) {
+            g_resizeAborted = true;
+            g_rebuildDisabled = true;
+            enginefixes::Log(kLogLevel_Error,
+                             "window: previous resize attempt did not complete (a fault "
+                             "aborted its detour inside the core hook guard) - resizing and "
+                             "UI rebuild are disabled for this session");
+        }
+        return original(graphics);
+    }
+    if (!g_resizeAborted) {
+        g_resizePumpSerial = g_pumpSerial;
         g_inResize = true;
         MaybeApplyPendingResize(graphics);
         g_inResize = false;
@@ -2538,7 +2763,12 @@ void ResetWindowState() {
     g_spriteDrawOriginal = nullptr;
     g_resizeCoordinator.Reset();
     g_inResize = false;
+    g_pumpSerial = 0;
+    g_resizePumpSerial = 0;
+    g_resizeAborted = false;
     g_loggedDeviceBusy = false;
+    g_pendingTopbarResetView = nullptr;
+    g_pendingTopbarResetTicks = 0;
     g_resizeEngine = ResizeEngine{};
     g_lastPumpView = nullptr;
     g_windowRebuild = false;
