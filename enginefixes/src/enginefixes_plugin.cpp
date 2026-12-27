@@ -1,6 +1,7 @@
 #include "ck2se_plugin_api.h"
 #include "enginefixes_config.h"
 #include "enginefixes_dpi.h"
+#include "enginefixes_edgepan.h"
 #include "enginefixes_window.h"
 
 #include <windows.h>
@@ -64,6 +65,14 @@ std::wstring ResolveFallbackDirectory() {
 // gui_scale for the display DPI without persisting it.
 constexpr std::uint64_t kIdGraphicsCtor = 22291ull;    // Graphics constructor
 constexpr std::uint64_t kIdSystemSettings = 202274ull;  // system settings pointer slot
+
+// Edge-pan focus gate: the camera update (CK2AL id 11749) gates the cursor
+// edge pan on window_active_flag (CK2AL data id 202271), a byte the pump sets
+// on SHOWN/MOVED/RESIZED/mouse-down and only clears on FOCUS_LOST/MINIMIZED. A
+// window created without input focus never gets FOCUS_LOST, so the byte stays
+// set and the camera reads the global cursor while the game is unfocused.
+constexpr std::uint64_t kIdCameraUpdate = 11749ull;       // map camera update + edge pan
+constexpr std::uint64_t kIdWindowActiveFlag = 202271ull;  // window_active_flag byte
 
 constexpr std::size_t kSystemSettingsGraphicsSettings = 0x10;
 constexpr std::size_t kSettingsWidth = 0x48;
@@ -251,6 +260,7 @@ using ResetDeviceFn = bool (*)(void*, void*, void*, void*);
 using ProjectionMatrixFn = float* (*)(float*, float, float, float, float);
 using GfxSpriteDrawFn = void (*)(void*, void*, void*, void*, unsigned int);
 using SpriteDrawFn = void (*)(void*, void*, void*, void*, unsigned int, unsigned short, void*, int);
+using CameraUpdateFn = void (*)(void*, void*, void*, void*, float);
 
 
 std::uintptr_t g_sdlWindowSlot = 0;
@@ -269,6 +279,12 @@ PumpFn g_pumpOriginal = nullptr;
 FrameReadyFn g_frameOriginal = nullptr;
 GfxSpriteDrawFn g_gfxSpriteDrawOriginal = nullptr;
 SpriteDrawFn g_spriteDrawOriginal = nullptr;
+
+ck2se::HookHandle g_cameraHook{};
+CameraUpdateFn g_cameraOriginal = nullptr;
+std::uintptr_t g_windowActiveFlag = 0;
+bool g_edgePanFocusArmed = false;
+bool g_loggedEdgePanFault = false;
 
 enginefixes::ResizeCoordinator g_resizeCoordinator;
 bool g_inResize = false;
@@ -1590,7 +1606,7 @@ RebuildOutcome RebuildInGame(void* view, const enginefixes::ResizeLayout& layout
         !SafeReadPointer(view, kIdlerRoot, &root) || root == nullptr) {
         enginefixes::Log(kLogLevel_Error,
                          "window: in-game HUD rebuild refused - precondition mismatch "
-                         "(store/app/map view/root is null)");
+                         "(store, app, map view or root is null)");
         g_rebuildDisabled = true;
         outcome.status = RebuildStatus::Refused;
         return outcome;
@@ -1860,7 +1876,7 @@ RebuildOutcome RebuildFrontend(const enginefixes::ResizeLayout& layout) {
         !SafeReadPointer(view, kFrontendApp, &app) || app == nullptr) {
         enginefixes::Log(kLogLevel_Error,
                          "window: ui rebuild refused - frontend precondition mismatch "
-                         "(store/app is null)");
+                         "(store or app is null)");
         g_rebuildDisabled = true;
         outcome.status = RebuildStatus::Refused;
         return outcome;
@@ -2810,6 +2826,133 @@ void InstallResizableWindow(const Ck2seTrampolineInterface* trampoline,
                      enginefixes::kResizeStableSamples, rebuildState);
 }
 
+bool ReadWindowActiveFlag(unsigned char* out) {
+    if (g_windowActiveFlag == 0 || out == nullptr) return false;
+    bool ok = false;
+    __try {
+        *out = *reinterpret_cast<const unsigned char*>(g_windowActiveFlag);
+        ok = true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        ok = false;
+    }
+    return ok;
+}
+
+bool WriteWindowActiveFlag(unsigned char value) {
+    if (g_windowActiveFlag == 0) return false;
+    bool ok = false;
+    __try {
+        *reinterpret_cast<unsigned char*>(g_windowActiveFlag) = value;
+        ok = true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        ok = false;
+    }
+    return ok;
+}
+
+void LogEdgePanFaultOnce(const char* what) {
+    if (g_loggedEdgePanFault) return;
+    g_loggedEdgePanFault = true;
+    enginefixes::Log(kLogLevel_Warn,
+                     "edge_pan: window_active_flag %s - skipping the focus gate", what);
+}
+
+std::uint32_t ForegroundProcessId() {
+    const HWND foreground = GetForegroundWindow();
+    if (foreground == nullptr) return 0;
+    DWORD processId = 0;
+    if (GetWindowThreadProcessId(foreground, &processId) == 0) return 0;
+    return static_cast<std::uint32_t>(processId);
+}
+
+bool GameWindowFocused() {
+    return enginefixes::IsGameForeground(
+        ForegroundProcessId(), static_cast<std::uint32_t>(GetCurrentProcessId()));
+}
+
+// The camera update reads the hardware cursor when window_active_flag is set.
+// While the game is unfocused the flag is cleared only for the duration of the
+// engine call and restored afterwards, so the engine's own edge-pan branch and
+// mouse source stay exactly vanilla when focused.
+void CameraUpdateDetour(void* camera, void* keyboard, void* mouse, void* events, float delta) {
+    const CameraUpdateFn original = g_cameraOriginal;
+    if (original == nullptr) return;
+    if (!g_edgePanFocusArmed) {
+        original(camera, keyboard, mouse, events, delta);
+        return;
+    }
+    unsigned char activeFlag = 0;
+    if (!ReadWindowActiveFlag(&activeFlag)) {
+        LogEdgePanFaultOnce("is unreadable");
+        original(camera, keyboard, mouse, events, delta);
+        return;
+    }
+    const enginefixes::EdgePanGateDecision gate =
+        enginefixes::DecideEdgePanGate(true, GameWindowFocused(), activeFlag != 0);
+    if (!gate.clearActiveFlag) {
+        original(camera, keyboard, mouse, events, delta);
+        return;
+    }
+    if (!WriteWindowActiveFlag(0)) {
+        LogEdgePanFaultOnce("is not writable");
+        original(camera, keyboard, mouse, events, delta);
+        return;
+    }
+    __try {
+        original(camera, keyboard, mouse, events, delta);
+    } __finally {
+        if (gate.restoreActiveFlag) WriteWindowActiveFlag(activeFlag);
+    }
+}
+
+void ResetEdgePanState() {
+    g_cameraHook = ck2se::HookHandle{};
+    g_cameraOriginal = nullptr;
+    g_windowActiveFlag = 0;
+    g_edgePanFocusArmed = false;
+    g_loggedEdgePanFault = false;
+}
+
+void InstallEdgePanFocusGate(const Ck2seTrampolineInterface* trampoline,
+                             const Ck2seAddressLibraryInterface* addressLibrary) {
+    ResetEdgePanState();
+    const PluginHandle handle = g_handle.load(std::memory_order_relaxed);
+    g_windowActiveFlag = addressLibrary->LookupByID(kIdWindowActiveFlag);
+    if (g_windowActiveFlag == 0) {
+        enginefixes::Log(kLogLevel_Error,
+                         "edge_pan: CK2AL data id %llu (window_active_flag) is missing - "
+                         "edge-pan focus gate stays inert",
+                         static_cast<unsigned long long>(kIdWindowActiveFlag));
+        return;
+    }
+    if (!trampoline->InstallByID(handle, kIdCameraUpdate,
+                                 reinterpret_cast<void*>(&CameraUpdateDetour), &g_cameraHook)) {
+        enginefixes::Log(kLogLevel_Error,
+                         "edge_pan: camera update hook (id %llu) was refused - edge-pan focus "
+                         "gate stays inert",
+                         static_cast<unsigned long long>(kIdCameraUpdate));
+        ResetEdgePanState();
+        return;
+    }
+    g_cameraOriginal = ck2se::hook_original<CameraUpdateFn>(g_cameraHook);
+    if (g_cameraOriginal == nullptr) {
+        if (trampoline->Uninstall != nullptr) trampoline->Uninstall(handle, &g_cameraHook);
+        enginefixes::Log(kLogLevel_Error,
+                         "edge_pan: camera update hook (id %llu) has no trampoline - edge-pan "
+                         "focus gate stays inert",
+                         static_cast<unsigned long long>(kIdCameraUpdate));
+        ResetEdgePanState();
+        return;
+    }
+    g_edgePanFocusArmed = true;
+    enginefixes::Log(kLogLevel_Info, "hooked: camera update (id %llu) at %p, trampoline %p",
+                     static_cast<unsigned long long>(kIdCameraUpdate), g_cameraHook.target,
+                     g_cameraHook.trampoline);
+    enginefixes::Log(kLogLevel_Info,
+                     "edge_pan: armed - cursor edge pan is gated while the game window is not "
+                     "the foreground window");
+}
+
 Ck2sePluginVersionData BuildVersionData() {
     Ck2sePluginVersionData data{};
     data.dataVersion = kCk2sePluginVersionDataVersion;
@@ -2901,11 +3044,12 @@ CK2SE_PLUGIN_EXPORT bool Ck2sePlugin_Load(const Ck2seInterface* ck2se) {
         const enginefixes::Config config = enginefixes::LoadConfig(configPath);
         enginefixes::Log(kLogLevel_Info,
                          "load: enginefixes config '%s' (high_dpi=%s, dpi_scale_percent=%d, "
-                         "resizable_window=%s, window_rebuild=%s)",
+                         "resizable_window=%s, window_rebuild=%s, edge_pan_focus=%s)",
                          enginefixes::store::Utf8FromWide(configPath).c_str(),
                          config.highDpi ? "on" : "off", config.dpiScalePercent,
                          config.resizableWindow ? "on" : "off",
-                         config.windowRebuild ? "on" : "off");
+                         config.windowRebuild ? "on" : "off",
+                         config.edgePanFocus ? "on" : "off");
         if (config.highDpi) {
             ApplyProcessDpiAwareness();
             InstallHighDpiScaleHook(trampoline, addressLibrary, config.dpiScalePercent);
@@ -2921,6 +3065,13 @@ CK2SE_PLUGIN_EXPORT bool Ck2sePlugin_Load(const Ck2seInterface* ck2se) {
             ResetWindowState();
             enginefixes::Log(kLogLevel_Info,
                              "window: resizable_window is off - no resize hooks installed");
+        }
+        if (config.edgePanFocus) {
+            InstallEdgePanFocusGate(trampoline, addressLibrary);
+        } else {
+            ResetEdgePanState();
+            enginefixes::Log(kLogLevel_Info,
+                             "edge_pan: edge_pan_focus is off - no edge-pan hook installed");
         }
         enginefixes::Log(kLogLevel_Info, "load: enginefixes ready");
         return true;

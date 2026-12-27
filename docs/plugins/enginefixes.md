@@ -2,8 +2,8 @@
 
 `enginefixes.dll` is the native CK2SE plugin for engine display fixes. It loads
 beside `CK2NET.dll` and `CK2UI.dll`, resolves its interfaces and reads a per-user
-JSON config. This page documents the high-DPI display mode and the resizable
-windowed window feature.
+JSON config. This page documents the high-DPI display mode, the resizable
+windowed window feature and the edge-pan focus gate.
 
 ## Load and interfaces
 
@@ -20,11 +20,12 @@ silent interface logs one warning and falls back to `%LOCALAPPDATA%\CK2SE`.
 
 Load reads the config, logs one line naming the path and each effective feature
 state (`load: enginefixes config '<path>' (high_dpi=on, dpi_scale_percent=100,
-resizable_window=on, window_rebuild=on)`), then applies each enabled feature. A missing CK2AL id,
+resizable_window=on, window_rebuild=on, edge_pan_focus=on)`), then applies each
+enabled feature. A missing CK2AL id,
 refused hook or missing trampoline inside a feature logs one refusal line and
 leaves that feature inert; it never fails `Load`, which ends with
-`load: enginefixes ready`. With both features off `Load` installs nothing and
-the game stays vanilla.
+`load: enginefixes ready`. With all three features off `Load` installs nothing
+and the game stays vanilla.
 
 ## Config
 
@@ -39,6 +40,7 @@ writes it).
 | `dpi_scale_percent` | integer | `100` | Multiplier in percent on top of the display DPI factor for the automatic UI scale (`25..400`). |
 | `resizable_window` | boolean | `true` | Enable true render resize for the plain windowed window (windowed, not fullscreen or borderless). |
 | `window_rebuild` | boolean | `true` | Rebuild the main-menu frontend in place at the new logical size after a committed resize/DPI change; when off the resize keeps the current UI. |
+| `edge_pan_focus` | boolean | `true` | Only allow map cursor edge pan while the game window is focused (the foreground window belongs to the game process). |
 
 The stretch-mode `window_mouse_remap` key is removed; a file that still has it
 is accepted and the key is ignored like any other unknown key, without a
@@ -384,6 +386,53 @@ the new size, so the picture stays at native pixels.
   renders at the new size but keeps the existing UI (`window: ui rebuild off
   ...`).
 
+## Edge-pan focus gate
+
+CK2 3.3.3's map camera scrolls when the cursor is near the map view's display
+edge. The camera update (CK2AL id 11749) gates that cursor edge pan on the
+engine's `window_active_flag` byte (CK2AL data id 202271), but the SDL event
+pump sets that byte on SHOWN, MOVED, MAXIMIZED, RESTORED and RESIZED window
+events and on mouse button down, and clears it only on FOCUS_LOST or
+MINIMIZED. A game window that starts in the background and never receives
+input focus never gets a FOCUS_LOST event, so the byte stays set. The camera
+update then reads the global hardware cursor (`GetCursorPos` minus
+`GetActiveWindow`) while the game is unfocused, and the map pans continuously
+whenever the desktop cursor sits at a screen edge or corner. Background and
+automated CK2 sessions can show this camera drift; during automated live
+tests keep the cursor away from screen edges, or rely on this gate.
+
+With `edge_pan_focus=true` (default) the plugin detours the camera update
+(CK2AL id 11749). On each call it decides focus from live state rather than
+the event-driven byte: the foreground window belongs to the game process
+(`GetForegroundWindow` plus `GetWindowThreadProcessId` against
+`GetCurrentProcessId`). SDL 2.0.5's `SDL_GetKeyboardFocus` was checked and
+rejected as a signal: in a live background session it reported the game
+window as keyboard focused while another process owned the foreground, the
+same stale event state that leaves `window_active_flag` set. When the game
+is unfocused and `window_active_flag` is set, the detour writes the byte to 0,
+calls the trampoline and restores the saved byte afterwards, so the engine's
+own edge-pan branch is skipped and its mouse getter falls back to the frozen
+SDL mouse state for that call. When the game is focused, or the byte is
+already clear, the trampoline runs untouched and edge pan stays vanilla in
+fullscreen, borderless and windowed modes. Keyboard pan is not gated.
+
+- **Logging and refusals.** A successful install logs `hooked: camera update
+  (id 11749) at <target>, trampoline <trampoline>` and `edge_pan: armed -
+  cursor edge pan is gated while the game window is not the foreground
+  window`. `edge_pan_focus=false` logs `edge_pan: edge_pan_focus is off - no
+  edge-pan hook installed` and installs nothing. A missing CK2AL data id 202271
+  logs `edge_pan: CK2AL data id 202271 (window_active_flag) is missing -
+  edge-pan focus gate stays inert`; a refused hook or missing trampoline logs
+  `edge_pan: camera update hook (id 11749) was refused - edge-pan focus gate
+  stays inert` or `... has no trampoline - edge-pan focus gate stays inert`.
+  `Load` still succeeds. If the flag byte is unreadable or not writable at run
+  time the gate is skipped for that call and one warning `edge_pan:
+  window_active_flag is unreadable - skipping the focus gate` (or `is not
+  writable`) is logged.
+- **Limits.** Only the cursor edge pan is gated; with `edge_pan_focus=false`
+  the engine behavior is vanilla. The engine's `window_active_flag` is restored
+  after every gated call, so other readers see the unmodified byte.
+
 ## Build and test
 
 CMake target `ENGINEFIXES` compiles `enginefixes/src` against
@@ -402,14 +451,17 @@ ctest --preset release -R enginefixes   # just the two enginefixes suites
 ```
 
 `enginefixes_core_test` covers the config parser and tolerance rules
-(including `window_rebuild`), DPI scale math (including DPI-change recompute
+(including `window_rebuild` and `edge_pan_focus`), the edge-pan focus gate and
+foreground-process predicates, DPI scale math (including DPI-change recompute
 and the logical floor), awareness fallback policy, verified-awareness outcome
 classification, compat-layer flag/path matching and the awareness log lines,
 bounded config read, resize clamp, resize coordinator with DPI targets,
 non-16:9/scale layouts, view reflow, transform block and viewport fields;
 `enginefixes_plugin_test` covers the shipped DLL's exports, load refusals,
 config log lines, the real process DPI awareness transition, hook
-install/refusal/off/rollback paths, `window_rebuild` off, and a fake
+install/refusal/off/rollback paths, `window_rebuild` off, the edge-pan gate
+install/off/refusal/fallback paths and its detour clearing/restoring the
+engine flag between focused and unfocused states, and a fake
 SDL2/Graphics/device harness for frontend rebuild success, vtable and
 precondition refusal, deferral, Steam-browser deferral, the menu settle wait,
 teardown/build fault containment and log lines.

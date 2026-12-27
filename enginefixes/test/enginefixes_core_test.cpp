@@ -2,6 +2,7 @@
 // awareness policy, gui_scale math and the bounded config store read path.
 #include "enginefixes_config.h"
 #include "enginefixes_dpi.h"
+#include "enginefixes_edgepan.h"
 #include "enginefixes_window.h"
 
 #include <cmath>
@@ -69,7 +70,8 @@ void TestParse() {
     ClearLogs();
     {
         const Config config = ParseConfigText("", false, false);
-        Check(config.highDpi && config.resizableWindow && config.windowRebuild && g_logs.empty(),
+        Check(config.highDpi && config.resizableWindow && config.windowRebuild &&
+                  config.edgePanFocus && g_logs.empty(),
               "parse: a missing config file is defaults without a warning");
     }
     {
@@ -102,6 +104,29 @@ void TestParse() {
             false);
         Check(config.highDpi && config.resizableWindow && !config.windowRebuild && g_logs.empty(),
               "parse: window_rebuild is independent of resizable_window");
+    }
+    {
+        ClearLogs();
+        const Config config = ParseConfigText("{\"edge_pan_focus\":false}", true, false);
+        Check(!config.edgePanFocus && config.highDpi && config.resizableWindow &&
+                  config.windowRebuild && g_logs.empty(),
+              "parse: edge_pan_focus=false disables the gate without touching other keys");
+    }
+    {
+        ClearLogs();
+        const Config config = ParseConfigText("{\"edge_pan_focus\":1}", true, false);
+        Check(config.edgePanFocus && CountLevelLogs(kLogWarn) == 1 &&
+                  HasLog("edge_pan_focus"),
+              "parse: non-boolean edge_pan_focus falls back to true with one warning");
+    }
+    {
+        ClearLogs();
+        const Config config = ParseConfigText(
+            "{\"high_dpi\":false,\"resizable_window\":false,\"edge_pan_focus\":false}", true,
+            false);
+        Check(!config.highDpi && !config.resizableWindow && !config.edgePanFocus &&
+                  g_logs.empty(),
+              "parse: edge_pan_focus is independent of the other feature keys");
     }
     {
         ClearLogs();
@@ -1365,10 +1390,43 @@ void TestStore() {
 
 }  // namespace
 
+void TestEdgePanGate() {
+    Check(!IsGameForeground(0, 1234), "edge pan: no foreground window counts as unfocused");
+    Check(IsGameForeground(1234, 1234), "edge pan: the game process foreground is focused");
+    Check(!IsGameForeground(999, 1234), "edge pan: a foreign foreground process is unfocused");
+    Check(!IsGameForeground(1234, 0), "edge pan: a zero game process id is never focused");
+    {
+        const EdgePanGateDecision d = DecideEdgePanGate(true, false, true);
+        Check(d.clearActiveFlag && d.restoreActiveFlag,
+              "edge pan: unfocused with the engine flag set clears and restores the flag");
+    }
+    {
+        const EdgePanGateDecision d = DecideEdgePanGate(true, true, true);
+        Check(!d.clearActiveFlag && !d.restoreActiveFlag,
+              "edge pan: a focused window runs the vanilla camera update untouched");
+    }
+    {
+        const EdgePanGateDecision d = DecideEdgePanGate(false, false, true);
+        Check(!d.clearActiveFlag && !d.restoreActiveFlag,
+              "edge pan: the gate disabled leaves the camera update untouched");
+    }
+    {
+        const EdgePanGateDecision d = DecideEdgePanGate(true, false, false);
+        Check(!d.clearActiveFlag && !d.restoreActiveFlag,
+              "edge pan: an already-clear engine flag needs no write");
+    }
+    {
+        const EdgePanGateDecision d = DecideEdgePanGate(true, true, false);
+        Check(!d.clearActiveFlag && !d.restoreActiveFlag,
+              "edge pan: a focused window with a clear flag stays untouched");
+    }
+}
+
 int main() {
     SetLogSink(&TestLogSink);
     TestParse();
     TestGuiScale();
+    TestEdgePanGate();
     TestDpiAwareness();
     TestDpiVerification();
     TestResizeClamp();

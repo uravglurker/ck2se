@@ -106,6 +106,8 @@ std::uint64_t g_deniedDataId = 0;
 std::uint32_t g_hookToken = 0;
 alignas(8) std::uintptr_t g_fakeDataSlot = 0;
 alignas(8) std::uintptr_t g_fakeSettingsSlotWords[4] = {};
+alignas(8) unsigned char g_fakeActiveFlagStorage[8] = {};
+bool g_badActiveFlagAddress = false;
 bool g_useFakeSettingsSlot = false;
 
 void* g_capturedGraphicsCtorDetour = nullptr;
@@ -137,6 +139,8 @@ constexpr std::uint64_t kIdSpriteDraw = 23207ull;
 constexpr std::uint64_t kIdGraphicsCtor = 22291ull;
 constexpr std::uint64_t kIdSdlWindow = 202273ull;
 constexpr std::uint64_t kIdSystemSettings = 202274ull;
+constexpr std::uint64_t kIdCameraUpdate = 11749ull;
+constexpr std::uint64_t kIdWindowActiveFlag = 202271ull;
 constexpr std::uint64_t kIdResetEngineId = 25029ull;
 constexpr std::uint64_t kIdFrontendBuild = 13092ull;
 constexpr std::uint64_t kIdFrontendTeardown = 13094ull;
@@ -150,6 +154,8 @@ constexpr int kResizeEngineIdCount =
 constexpr std::uint64_t kRebuildIds[] = {13092ull, 13094ull, 22858ull};
 constexpr int kRebuildIdCount =
     static_cast<int>(sizeof(kRebuildIds) / sizeof(kRebuildIds[0]));
+constexpr std::uint64_t kIdlerIds[] = {12088ull, 12092ull};
+constexpr int kIdlerIdCount = static_cast<int>(sizeof(kIdlerIds) / sizeof(kIdlerIds[0]));
 
 constexpr std::uintptr_t kFrontendVtableRva = 0x1064B80;
 
@@ -169,6 +175,25 @@ unsigned long long FakePumpTrampoline(void* view, void* mouse, void* other) {
     (void)mouse;
     (void)other;
     return 0ull;
+}
+
+void* g_capturedCameraDetour = nullptr;
+int g_cameraTrampolineCalls = 0;
+void* g_cameraTrampolineCamera = nullptr;
+float g_cameraTrampolineDelta = 0.0f;
+unsigned char g_cameraTrampolineFlag = 0xFF;
+unsigned char* g_cameraFlagAddress = nullptr;
+
+void FakeCameraUpdateTrampoline(void* camera, void* keyboard, void* mouse, void* events,
+                                float delta) {
+    (void)keyboard;
+    (void)mouse;
+    (void)events;
+    ++g_cameraTrampolineCalls;
+    g_cameraTrampolineCamera = camera;
+    g_cameraTrampolineDelta = delta;
+    g_cameraTrampolineFlag =
+        g_cameraFlagAddress != nullptr ? *g_cameraFlagAddress : 0xFF;
 }
 
 void FakeGraphicsOp(void*) {}
@@ -262,6 +287,7 @@ void ResetFeatureFakes() {
     g_deniedDataId = 0;
     g_hookToken = 0;
     g_useFakeSettingsSlot = false;
+    g_badActiveFlagAddress = false;
     std::memset(g_fakeSettingsSlotWords, 0, sizeof(g_fakeSettingsSlotWords));
     g_capturedGraphicsCtorDetour = nullptr;
     g_gfxTrampolineCalls = 0;
@@ -273,6 +299,13 @@ void ResetFeatureFakes() {
     g_capturedPumpDetour = nullptr;
     g_frameTrampolineCalls = 0;
     g_frameTrampolineGraphics = nullptr;
+    g_capturedCameraDetour = nullptr;
+    g_cameraTrampolineCalls = 0;
+    g_cameraTrampolineCamera = nullptr;
+    g_cameraTrampolineDelta = 0.0f;
+    g_cameraTrampolineFlag = 0xFF;
+    g_cameraFlagAddress = &g_fakeActiveFlagStorage[0];
+    std::memset(g_fakeActiveFlagStorage, 0, sizeof(g_fakeActiveFlagStorage));
     g_teardownCalls = 0;
     g_buildCalls = 0;
     g_tooltipFreeCalls = 0;
@@ -306,8 +339,12 @@ bool FakeInstallById(PluginHandle, std::uint64_t id, void* detour, ck2se::HookHa
                               ? reinterpret_cast<void*>(&FakeFrameReadyTrampoline)
                               : (id == kIdEventPump
                                      ? reinterpret_cast<void*>(&FakePumpTrampoline)
-                                     : reinterpret_cast<void*>(
-                                           static_cast<std::uintptr_t>(0x20000ull + id)))));
+                                     : (id == kIdCameraUpdate
+                                            ? reinterpret_cast<void*>(
+                                                  &FakeCameraUpdateTrampoline)
+                                            : reinterpret_cast<void*>(
+                                                  static_cast<std::uintptr_t>(0x20000ull +
+                                                                              id))))));
         out->id = id;
         out->token = ++g_hookToken;
         out->reserved = 0;
@@ -315,6 +352,7 @@ bool FakeInstallById(PluginHandle, std::uint64_t id, void* detour, ck2se::HookHa
     if (id == kIdGraphicsCtor) g_capturedGraphicsCtorDetour = detour;
     if (id == kIdFrameReady) g_capturedFrameDetour = detour;
     if (id == kIdEventPump) g_capturedPumpDetour = detour;
+    if (id == kIdCameraUpdate) g_capturedCameraDetour = detour;
     return true;
 }
 bool FakeUninstall(PluginHandle, const ck2se::HookHandle*) {
@@ -330,6 +368,11 @@ std::uintptr_t FakeLookupById(std::uint64_t id) {
     g_lookupIds.push_back(id);
     if (id == g_deniedDataId) return 0;
     if (id == kIdSdlWindow) return reinterpret_cast<std::uintptr_t>(&g_fakeDataSlot);
+    if (id == kIdWindowActiveFlag) {
+        return g_badActiveFlagAddress
+                   ? static_cast<std::uintptr_t>(0x10)
+                   : reinterpret_cast<std::uintptr_t>(&g_fakeActiveFlagStorage[0]);
+    }
     if (id == kIdSystemSettings) {
         return g_useFakeSettingsSlot
                    ? reinterpret_cast<std::uintptr_t>(&g_fakeSettingsSlotWords[0])
@@ -349,6 +392,11 @@ std::uintptr_t FakeLookupById(std::uint64_t id) {
     }
     if (id == 25029ull) {
         return reinterpret_cast<std::uintptr_t>(&FakeResetDeviceOp);
+    }
+    for (int i = 0; i < kIdlerIdCount; ++i) {
+        if (id == kIdlerIds[i]) {
+            return reinterpret_cast<std::uintptr_t>(&FakeGraphicsOp);
+        }
     }
     if (id == 7558ull) {
         return reinterpret_cast<std::uintptr_t>(&FakeProjectionMatrixOp);
@@ -779,8 +827,8 @@ int main(int argc, char** argv) {
     fs::create_directories(activeDir / L"ck2options", ec);
     const fs::path activeConfig = activeDir / L"ck2options" / L"enginefixes.json";
     const fs::path baseConfig = baseDir / L"ck2options" / L"enginefixes.json";
-    WriteFileText(activeConfig, "{\"version\": 1, \"high_dpi\": false, \"resizable_window\": true}\n");
-    WriteFileText(baseConfig, "{\"version\": 1, \"high_dpi\": true, \"resizable_window\": false}\n");
+    WriteFileText(activeConfig, "{\"version\": 1, \"high_dpi\": false, \"resizable_window\": true, \"edge_pan_focus\": false}\n");
+    WriteFileText(baseConfig, "{\"version\": 1, \"high_dpi\": true, \"resizable_window\": false, \"edge_pan_focus\": false}\n");
     g_baseUserDirUtf8 = ToUtf8(baseDir.wstring());
     g_activeUserDirUtf8 = ToUtf8(activeDir.wstring());
 
@@ -886,7 +934,8 @@ int main(int argc, char** argv) {
               "resizable_window=on installs the pump, frame-ready and two sprite draw hooks "
               "by CK2AL id");
         Check(g_installByAddressCalls == 0, "the resize feature installs no by-address hooks");
-        const int expectedLookups = 1 + kResizeEngineIdCount + kRebuildIdCount;
+        const int expectedLookups =
+            1 + kResizeEngineIdCount + kRebuildIdCount + kIdlerIdCount;
         Check(g_lookupByIdCalls == expectedLookups &&
                   g_lookupIds.size() == static_cast<std::size_t>(expectedLookups) &&
                   g_lookupIds[0] == kIdSdlWindow,
@@ -913,9 +962,13 @@ int main(int argc, char** argv) {
                   HasLog(ToUtf8(activeDir.wstring()) + "\\ck2options\\enginefixes.json"),
               "Load logs the active user directory config path");
         Check(HasLog("high_dpi=off") && HasLog("resizable_window=on") &&
-                  HasLog("window_rebuild=on") && !HasLog("window_mouse_remap") &&
-                  HasLog("dpi_scale_percent=100"),
+                  HasLog("window_rebuild=on") && HasLog("edge_pan_focus=off") &&
+                  !HasLog("window_mouse_remap") && HasLog("dpi_scale_percent=100"),
               "Load logs each feature's effective state without the removed mouse knob");
+        Check(HasLog("edge_pan: edge_pan_focus is off - no edge-pan hook installed") &&
+                  !HasLog("hooked: camera update") && !HasLog("edge_pan: armed") &&
+                  g_capturedCameraDetour == nullptr,
+              "edge_pan_focus=off installs no camera hook and logs that it is off");
         Check(HasLog("hooked: event pump") && HasLog("hooked: frame ready") &&
                   HasLog("window: armed") && HasLog("frontend rebuild on"),
               "Load logs both hooks and the armed line for the resizable window");
@@ -945,7 +998,7 @@ int main(int argc, char** argv) {
     {
         WriteFileText(activeConfig,
                       "{\"version\": 1, \"high_dpi\": false, \"resizable_window\": true, "
-                      "\"window_mouse_remap\": false}\n");
+                      "\"window_mouse_remap\": false, \"edge_pan_focus\": false}\n");
         ResetFeatureFakes();
         ClearLogs();
         Ck2seInterface apiIn = MakeInterface();
@@ -963,7 +1016,7 @@ int main(int argc, char** argv) {
 
     {
         WriteFileText(activeConfig,
-                      "{\"version\": 1, \"high_dpi\": false, \"resizable_window\": false}\n");
+                      "{\"version\": 1, \"high_dpi\": false, \"resizable_window\": false, \"edge_pan_focus\": false}\n");
         ResetFeatureFakes();
         ClearLogs();
         Ck2seInterface apiIn = MakeInterface();
@@ -979,7 +1032,7 @@ int main(int argc, char** argv) {
     {
         WriteFileText(activeConfig,
                       "{\"version\": 1, \"high_dpi\": false, \"resizable_window\": true, "
-                      "\"window_rebuild\": false}\n");
+                      "\"window_rebuild\": false, \"edge_pan_focus\": false}\n");
         ResetFeatureFakes();
         ClearLogs();
         Ck2seInterface apiIn = MakeInterface();
@@ -1001,7 +1054,7 @@ int main(int argc, char** argv) {
     {
         WriteFileText(activeConfig,
                       "{\"version\": 1, \"high_dpi\": false, \"resizable_window\": true, "
-                      "\"window_rebuild\": true}\n");
+                      "\"window_rebuild\": true, \"edge_pan_focus\": false}\n");
         ResetFeatureFakes();
         g_deniedDataId = kIdFrontendTeardown;
         ClearLogs();
@@ -1017,7 +1070,7 @@ int main(int argc, char** argv) {
               "the armed line reports the frontend rebuild as unavailable");
     }
 
-    WriteFileText(activeConfig, "{\"version\": 1, \"high_dpi\": false, \"resizable_window\": true}\n");
+    WriteFileText(activeConfig, "{\"version\": 1, \"high_dpi\": false, \"resizable_window\": true, \"edge_pan_focus\": false}\n");
     {
         ResetFeatureFakes();
         g_installByIdSucceeds = false;
@@ -1123,7 +1176,7 @@ int main(int argc, char** argv) {
     {
         WriteFileText(activeConfig,
                       "{\"version\": 1, \"high_dpi\": true, \"dpi_scale_percent\": 150, "
-                      "\"resizable_window\": false}\n");
+                      "\"resizable_window\": false, \"edge_pan_focus\": false}\n");
         ResetFeatureFakes();
         ClearLogs();
         Ck2seInterface apiIn = MakeInterface();
@@ -1168,7 +1221,7 @@ int main(int argc, char** argv) {
     {
         WriteFileText(activeConfig,
                       "{\"version\": 1, \"high_dpi\": true, \"dpi_scale_percent\": 150, "
-                      "\"resizable_window\": false}\n");
+                      "\"resizable_window\": false, \"edge_pan_focus\": false}\n");
         ResetFeatureFakes();
         ClearLogs();
 
@@ -1268,7 +1321,7 @@ int main(int argc, char** argv) {
     {
         WriteFileText(activeConfig,
                       "{\"version\": 1, \"high_dpi\": true, \"dpi_scale_percent\": 150, "
-                      "\"resizable_window\": true}\n");
+                      "\"resizable_window\": true, \"edge_pan_focus\": false}\n");
         ResetFeatureFakes();
         g_refusedInstallId = kIdGraphicsCtor;
         ClearLogs();
@@ -1292,7 +1345,7 @@ int main(int argc, char** argv) {
 
     {
         WriteFileText(activeConfig,
-                      "{\"version\": 1, \"high_dpi\": true, \"resizable_window\": false}\n");
+                      "{\"version\": 1, \"high_dpi\": true, \"resizable_window\": false, \"edge_pan_focus\": false}\n");
         ResetFeatureFakes();
         g_nullTrampolineId = kIdGraphicsCtor;
         ClearLogs();
@@ -1329,7 +1382,7 @@ int main(int argc, char** argv) {
     {
         WriteFileText(activeConfig,
                       "{\"version\": 1, \"high_dpi\": false, \"dpi_scale_percent\": 10, "
-                      "\"resizable_window\": false}\n");
+                      "\"resizable_window\": false, \"edge_pan_focus\": false}\n");
         ResetFeatureFakes();
         ClearLogs();
         Ck2seInterface apiIn = MakeInterface();
@@ -1346,7 +1399,7 @@ int main(int argc, char** argv) {
     {
         WriteFileText(activeConfig,
                       "{\"version\": 1, \"high_dpi\": true, \"dpi_scale_percent\": 125.5, "
-                      "\"resizable_window\": false}\n");
+                      "\"resizable_window\": false, \"edge_pan_focus\": false}\n");
         ResetFeatureFakes();
         ClearLogs();
         Ck2seInterface apiIn = MakeInterface();
@@ -1365,16 +1418,18 @@ int main(int argc, char** argv) {
         Check(load(&apiIn), "Load succeeds when the config file is missing");
         Check(HasLog("load: enginefixes config") && HasLog("high_dpi=on") &&
                   HasLog("dpi_scale_percent=100") && HasLog("resizable_window=on") &&
-                  HasLog("window_rebuild=on") && !HasLog("window_mouse_remap") &&
-                  CountLevelLogs(kLogLevel_Warn) == 0 &&
+                  HasLog("window_rebuild=on") && HasLog("edge_pan_focus=on") &&
+                  !HasLog("window_mouse_remap") && HasLog("hooked: camera update") &&
+                  HasLog("edge_pan: armed") && CountLevelLogs(kLogLevel_Warn) == 0 &&
                   CountLevelLogs(kLogLevel_Error) == 0,
               "a missing config uses defaults silently");
-        Check(g_installByIdCalls == 5 && g_installedIds.size() == 5 &&
+        Check(g_installByIdCalls == 6 && g_installedIds.size() == 6 &&
                   g_installedIds[0] == kIdGraphicsCtor && g_installedIds[1] == kIdEventPump &&
                   g_installedIds[2] == kIdFrameReady && g_installedIds[3] == kIdGfxSpriteDraw &&
-                  g_installedIds[4] == kIdSpriteDraw &&
-                  g_lookupByIdCalls == 2 + kResizeEngineIdCount + kRebuildIdCount,
-              "the default config enables the high-DPI and resizable window hooks");
+                  g_installedIds[4] == kIdSpriteDraw && g_installedIds[5] == kIdCameraUpdate &&
+                  g_lookupByIdCalls == 3 + kResizeEngineIdCount + kRebuildIdCount +
+                                             kIdlerIdCount,
+              "the default config enables the high-DPI, resizable window and edge-pan hooks");
         Check(g_lastLog == "load: enginefixes ready",
               "the readiness line is last after a missing config");
     }
@@ -1389,13 +1444,184 @@ int main(int argc, char** argv) {
                   CountLevelLogs(kLogLevel_Error) == 0,
               "a malformed config logs one warning naming the reason");
         Check(HasLog("high_dpi=on") && HasLog("resizable_window=on") &&
-                  HasLog("window_rebuild=on") && !HasLog("window_mouse_remap") &&
-                  g_installByIdCalls == 5,
+                  HasLog("window_rebuild=on") && HasLog("edge_pan_focus=on") &&
+                  !HasLog("window_mouse_remap") && HasLog("hooked: camera update") &&
+                  HasLog("edge_pan: armed") && g_installByIdCalls == 6,
               "a malformed config falls back to all defaults");
         Check(g_lastLog == "load: enginefixes ready",
               "the readiness line is last after a malformed config");
     }
-    WriteFileText(activeConfig, "{\"version\": 1, \"high_dpi\": false, \"resizable_window\": true}\n");
+    {
+        WriteFileText(activeConfig,
+                      "{\"version\": 1, \"high_dpi\": false, \"resizable_window\": false, "
+                      "\"edge_pan_focus\": true}\n");
+        ResetFeatureFakes();
+        ClearLogs();
+        Ck2seInterface apiIn = MakeInterface();
+        Check(load(&apiIn), "Load succeeds with edge_pan_focus=true");
+        Check(g_installByIdCalls == 1 && g_installedIds.size() == 1 &&
+                  g_installedIds[0] == kIdCameraUpdate && g_installByAddressCalls == 0,
+              "edge_pan_focus=on installs the camera update hook by CK2AL id");
+        Check(g_lookupByIdCalls == 1 && g_lookupIds.size() == 1 &&
+                  g_lookupIds[0] == kIdWindowActiveFlag,
+              "edge_pan_focus=on resolves the window_active_flag data id");
+        Check(HasLog("edge_pan_focus=on") && HasLog("hooked: camera update (id 11749)") &&
+                  HasLog("edge_pan: armed") && !HasLog("window: armed") &&
+                  CountLevelLogs(kLogLevel_Warn) == 0 && CountLevelLogs(kLogLevel_Error) == 0,
+              "edge_pan_focus=on logs its hook and armed line with no warnings");
+        Check(g_capturedCameraDetour != nullptr,
+              "edge_pan_focus=on captures the camera update detour");
+        if (g_capturedCameraDetour != nullptr) {
+            using CameraDetourFn = void (*)(void*, void*, void*, void*, float);
+            const auto detour = reinterpret_cast<CameraDetourFn>(g_capturedCameraDetour);
+            alignas(8) int camera = 0;
+            const HWND foreground = GetForegroundWindow();
+            DWORD foregroundPid = 0;
+            const bool testProcessForeground =
+                foreground != nullptr &&
+                GetWindowThreadProcessId(foreground, &foregroundPid) != 0 &&
+                foregroundPid == GetCurrentProcessId();
+
+            // Unfocused: the test process does not own the foreground window.
+            g_fakeActiveFlagStorage[0] = 1;
+            g_cameraTrampolineCalls = 0;
+            g_cameraTrampolineCamera = nullptr;
+            g_cameraTrampolineDelta = 0.0f;
+            g_cameraTrampolineFlag = 0xFF;
+            detour(&camera, nullptr, nullptr, nullptr, 1.5f);
+            if (testProcessForeground) {
+                Check(g_cameraTrampolineCalls == 1 && g_cameraTrampolineCamera == &camera &&
+                          g_cameraTrampolineDelta == 1.5f && g_cameraTrampolineFlag == 1 &&
+                          g_fakeActiveFlagStorage[0] == 1,
+                      "edge pan: a focused harness leaves the engine flag set");
+            } else {
+                Check(g_cameraTrampolineCalls == 1 && g_cameraTrampolineCamera == &camera &&
+                          g_cameraTrampolineDelta == 1.5f && g_cameraTrampolineFlag == 0 &&
+                          g_fakeActiveFlagStorage[0] == 1,
+                      "edge pan: an unfocused window clears window_active_flag for the camera "
+                      "update and restores it afterwards");
+            }
+
+            // An already-clear flag is left alone.
+            g_fakeActiveFlagStorage[0] = 0;
+            g_cameraTrampolineCalls = 0;
+            g_cameraTrampolineFlag = 0xFF;
+            g_cameraTrampolineCamera = nullptr;
+            detour(&camera, nullptr, nullptr, nullptr, 2.0f);
+            Check(g_cameraTrampolineCalls == 1 && g_cameraTrampolineCamera == &camera &&
+                      g_cameraTrampolineFlag == 0 && g_fakeActiveFlagStorage[0] == 0,
+                  "edge pan: an already-clear window_active_flag needs no write");
+        }
+    }
+
+    {
+        WriteFileText(activeConfig,
+                      "{\"version\": 1, \"high_dpi\": false, \"resizable_window\": false, "
+                      "\"edge_pan_focus\": true}\n");
+        ResetFeatureFakes();
+        g_badActiveFlagAddress = true;
+        ClearLogs();
+        Ck2seInterface apiIn = MakeInterface();
+        Check(load(&apiIn), "Load succeeds when window_active_flag resolves to unreadable "
+                            "memory");
+        Check(g_capturedCameraDetour != nullptr,
+              "edge pan fault: the camera detour is captured with an unreadable flag");
+        if (g_capturedCameraDetour != nullptr) {
+            using CameraDetourFn = void (*)(void*, void*, void*, void*, float);
+            const auto detour = reinterpret_cast<CameraDetourFn>(g_capturedCameraDetour);
+            g_cameraFlagAddress = nullptr;
+            g_cameraTrampolineCalls = 0;
+            g_cameraTrampolineFlag = 0xFE;
+            alignas(8) int camera = 0;
+            detour(&camera, nullptr, nullptr, nullptr, 3.0f);
+            detour(&camera, nullptr, nullptr, nullptr, 4.0f);
+            Check(g_cameraTrampolineCalls == 2 && g_cameraTrampolineCamera == &camera &&
+                      g_cameraTrampolineFlag == 0xFF &&
+                      CountLevelLogs(kLogLevel_Warn) == 1 &&
+                      HasLog("window_active_flag is unreadable"),
+                  "edge pan fault: an unreadable flag skips the gate, runs the trampoline and "
+                  "warns once");
+        }
+        g_badActiveFlagAddress = false;
+    }
+
+    {
+        WriteFileText(activeConfig,
+                      "{\"version\": 1, \"high_dpi\": false, \"resizable_window\": false, "
+                      "\"edge_pan_focus\": false}\n");
+        ResetFeatureFakes();
+        ClearLogs();
+        Ck2seInterface apiIn = MakeInterface();
+        Check(load(&apiIn), "Load succeeds with all three features off");
+        Check(g_installByIdCalls == 0 && g_lookupByIdCalls == 0 && g_uninstallCalls == 0,
+              "edge_pan_focus=false requests no edge-pan hook or address lookup");
+        Check(HasLog("edge_pan_focus=off") &&
+                  HasLog("edge_pan: edge_pan_focus is off - no edge-pan hook installed") &&
+                  !HasLog("hooked: camera update") && !HasLog("edge_pan: armed") &&
+                  CountLevelLogs(kLogLevel_Warn) == 0 && CountLevelLogs(kLogLevel_Error) == 0,
+              "edge_pan_focus=false logs the off path and installs nothing");
+    }
+
+    {
+        WriteFileText(activeConfig,
+                      "{\"version\": 1, \"high_dpi\": false, \"resizable_window\": false, "
+                      "\"edge_pan_focus\": true}\n");
+        ResetFeatureFakes();
+        g_deniedDataId = kIdWindowActiveFlag;
+        ClearLogs();
+        Ck2seInterface apiIn = MakeInterface();
+        Check(load(&apiIn), "Load still succeeds when the window_active_flag id is missing");
+        Check(g_lookupByIdCalls == 1 && g_installByIdCalls == 0 &&
+                  g_lookupIds[0] == kIdWindowActiveFlag,
+              "a missing window_active_flag id stops the gate before any hook request");
+        Check(CountLevelLogs(kLogLevel_Error) == 1 && HasLog("window_active_flag") &&
+                  HasLog("inert") && !HasLog("hooked: camera update") &&
+                  !HasLog("edge_pan: armed"),
+              "a missing window_active_flag id logs one refusal line and leaves the gate inert");
+        Check(g_lastLog == "load: enginefixes ready",
+              "the readiness line is last after a missing window_active_flag id");
+    }
+
+    {
+        WriteFileText(activeConfig,
+                      "{\"version\": 1, \"high_dpi\": false, \"resizable_window\": false, "
+                      "\"edge_pan_focus\": true}\n");
+        ResetFeatureFakes();
+        g_refusedInstallId = kIdCameraUpdate;
+        ClearLogs();
+        Ck2seInterface apiIn = MakeInterface();
+        Check(load(&apiIn), "Load still succeeds when the camera update hook is refused");
+        Check(g_installByIdCalls == 1 && g_installedIds[0] == kIdCameraUpdate &&
+                  g_uninstallCalls == 0,
+              "a refused camera update hook requests no other hook or rollback");
+        Check(CountLevelLogs(kLogLevel_Error) == 1 && HasLog("camera update") &&
+                  HasLog("refused") && HasLog("inert") && !HasLog("hooked: camera update") &&
+                  !HasLog("edge_pan: armed"),
+              "a refused camera update hook logs one refusal line and leaves the gate inert");
+        Check(g_lastLog == "load: enginefixes ready",
+              "the readiness line is last after a refused camera update hook");
+    }
+
+    {
+        WriteFileText(activeConfig,
+                      "{\"version\": 1, \"high_dpi\": false, \"resizable_window\": false, "
+                      "\"edge_pan_focus\": true}\n");
+        ResetFeatureFakes();
+        g_nullTrampolineId = kIdCameraUpdate;
+        ClearLogs();
+        Ck2seInterface apiIn = MakeInterface();
+        Check(load(&apiIn), "Load still succeeds when the camera update hook has no trampoline");
+        Check(g_installByIdCalls == 1 && g_uninstallCalls == 1,
+              "a camera update hook without a trampoline is uninstalled");
+        Check(CountLevelLogs(kLogLevel_Error) == 1 && HasLog("camera update") &&
+                  HasLog("no trampoline") && !HasLog("hooked: camera update") &&
+                  !HasLog("edge_pan: armed"),
+              "a camera update hook without a trampoline logs one refusal line");
+        Check(g_lastLog == "load: enginefixes ready",
+              "the readiness line is last after a camera hook without a trampoline");
+    }
+
+    WriteFileText(activeConfig, "{\"version\": 1, \"high_dpi\": false, \"resizable_window\": true, \"edge_pan_focus\": false}\n");
 
     {
         ResetFeatureFakes();
@@ -1449,7 +1675,7 @@ int main(int argc, char** argv) {
     if (g_fakeVtableMapping != nullptr && g_fakeSdlSetSize != nullptr) {
         WriteFileText(activeConfig,
                       "{\"version\": 1, \"high_dpi\": false, \"resizable_window\": true, "
-                      "\"window_rebuild\": true}\n");
+                      "\"window_rebuild\": true, \"edge_pan_focus\": false}\n");
         {
             ResetFeatureFakes();
             ClearLogs();

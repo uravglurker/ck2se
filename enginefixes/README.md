@@ -2,19 +2,20 @@
 
 `enginefixes.dll` is the native engine fixes plugin loaded by CK2SE beside
 `CK2NET.dll` and `CK2UI.dll`. This module resolves its interfaces, reads the user
-config and installs the high-DPI mode and resizable windowed window hooks. The
-module is game-free to build and test.
+config and installs the high-DPI mode, resizable windowed window and edge-pan
+focus gate hooks. The module is game-free to build and test.
 
 ## Files
 
 | Path | Purpose |
 | --- | --- |
-| `src/enginefixes_config.h`, `src/enginefixes_config.cpp` | Pure core: version-1 JSON config model (`high_dpi`, `dpi_scale_percent`, `resizable_window`, `window_rebuild`), tolerant parser, logging sink, user-dir path helper and bounded `enginefixes.json` read. |
+| `src/enginefixes_config.h`, `src/enginefixes_config.cpp` | Pure core: version-1 JSON config model (`high_dpi`, `dpi_scale_percent`, `resizable_window`, `window_rebuild`, `edge_pan_focus`), tolerant parser, logging sink, user-dir path helper and bounded `enginefixes.json` read. |
 | `src/enginefixes_dpi.h` | Pure high-DPI helpers: `ComputeGuiScale` (DPI factor, percent, clamp, 1024x720 logical cap, rounding), `ChooseDpi` fallback selection, the DPI-awareness fallback policy, the verified-awareness query/classification and compat-layer matching/log-text builders with injectable function pointers. |
 | `src/enginefixes_window.h` | Pure true-resize helpers: client size clamp, coalesced resize coordinator with optional DPI target, render/logical size and transform offset derivation, the 32-float transform block, view reflow math and the viewport field builders. |
-| `src/enginefixes_plugin.cpp` | CK2SE plugin exports (`Ck2sePlugin_Version` data, `Ck2sePlugin_Load`), interface checks, user-dir resolution, config load, DPI awareness in `Load`, the `Graphics` constructor hook (DPI scale + HWND capture), the resizable window hooks (pump size/DPI sampling plus the frame-ready resize/device-reset path with the menu settle wait), frontend rebuild on the committed change (teardown, engine layout-cache refreshes, controller clear, build) guarded off while the main-menu Steam promo browser window is open, and the deferred in-game log. |
-| `test/enginefixes_core_test.cpp` | Game-free CTest suite for config defaults, tolerance rules (`window_rebuild` included), parse, DPI scale math and DPI-change recompute, awareness policy with fake function pointers, verified-awareness outcomes, compat-layer matching, awareness log text, the bounded store read path, resize clamp, coordinator coalescing/failure/DPI state, non-16:9 resize layout, view reflow, transform block and viewport fields. |
-| `test/enginefixes_plugin_test.cpp`, `test/fake_sdl2.cpp` | Game-free CTest harness for the shipped DLL and a tiny fake `SDL2.dll`: exports, data-version shape, load refusals, load against a fake interface host, DPI/awareness and resize hook install/refusal/off/rollback paths, `window_rebuild` off, and a fake Graphics/device harness for frontend rebuild success, vtable/precondition refusal, pending-launch/swap deferral, Steam-browser deferral, menu settle wait/release, teardown/build fault containment and log lines. |
+| `src/enginefixes_edgepan.h` | Pure edge-pan focus gate helpers: foreground-process and SDL keyboard focus predicates and the decision to clear and restore `window_active_flag` around an unfocused camera update. |
+| `src/enginefixes_plugin.cpp` | CK2SE plugin exports (`Ck2sePlugin_Version` data, `Ck2sePlugin_Load`), interface checks, user-dir resolution, config load, DPI awareness in `Load`, the `Graphics` constructor hook (DPI scale + HWND capture), the resizable window hooks (pump size/DPI sampling plus the frame-ready resize/device-reset path with the menu settle wait), frontend rebuild on the committed change (teardown, engine layout-cache refreshes, controller clear, build) guarded off while the main-menu Steam promo browser window is open, the deferred in-game log, and the camera update hook that gates cursor edge pan on the game window being focused. |
+| `test/enginefixes_core_test.cpp` | Game-free CTest suite for config defaults, tolerance rules (`window_rebuild` and `edge_pan_focus` included), parse, the edge-pan focus gate predicates and decision, DPI scale math and DPI-change recompute, awareness policy with fake function pointers, verified-awareness outcomes, compat-layer matching, awareness log text, the bounded store read path, resize clamp, coordinator coalescing/failure/DPI state, non-16:9 resize layout, view reflow, transform block and viewport fields. |
+| `test/enginefixes_plugin_test.cpp`, `test/fake_sdl2.cpp` | Game-free CTest harness for the shipped DLL and a tiny fake `SDL2.dll`: exports, data-version shape, load refusals, load against a fake interface host, DPI/awareness, edge-pan gate and resize hook install/refusal/off/rollback paths, the edge-pan detour clearing and restoring the engine flag between unfocused and focused states, `window_rebuild` off, and a fake Graphics/device harness for frontend rebuild success, vtable/precondition refusal, pending-launch/swap deferral, Steam-browser deferral, menu settle wait/release, teardown/build fault containment and log lines. |
 | `CMakeLists.txt` | `ENGINEFIXES` target, `tests/abi/enginefixes.dll` copy and both CTest executables. |
 
 ## Build and load
@@ -34,7 +35,27 @@ module is game-free to build and test.
   `%LOCALAPPDATA%\CK2SE`. Load reads the config, logs one line with the config
   path and each feature's effective `on`/`off` state and scale percent, applies
   the high-DPI mode when `high_dpi` is on, installs the resize hooks when
-  `resizable_window` is on, and ends with `load: enginefixes ready`.
+  `resizable_window` is on, installs the edge-pan focus gate when
+  `edge_pan_focus` is on, and ends with `load: enginefixes ready`.
+- With `edge_pan_focus=true` (default) the plugin hooks the map camera update
+  (CK2AL id 11749). CK2 3.3.3 gates cursor edge pan on `window_active_flag`
+  (CK2AL data id 202271), which the SDL pump sets on SHOWN/MOVED/MAXIMIZED/
+  RESTORED/RESIZED and mouse-down and clears only on FOCUS_LOST/MINIMIZED; a
+  window started in the background never gets FOCUS_LOST, so the byte stays
+  set and the camera pans from the global hardware cursor while the game is
+  unfocused. The detour checks the live focus state: the foreground window
+  belongs to the game process (`GetForegroundWindow` plus
+  `GetWindowThreadProcessId` against `GetCurrentProcessId`).
+  `SDL_GetKeyboardFocus` is not used: live it reported the game window as
+  keyboard focused while another process owned the foreground. When unfocused
+  and the byte is set the detour clears the byte, calls the trampoline and
+  restores the byte afterwards; when focused or the byte is already clear the
+  trampoline runs untouched (vanilla edge pan in fullscreen, borderless and
+  windowed). A missing data id 202271, refused hook or missing trampoline logs
+  one error line and leaves the gate inert; an unreadable or unwritable flag
+  byte skips the gate and warns once. `edge_pan_focus=false` logs
+  `edge_pan: edge_pan_focus is off - no edge-pan hook installed` and installs
+  nothing.
 - With `high_dpi=true` the plugin calls `SetProcessDpiAwarenessContext` for
   per-monitor v2 awareness with `SetProcessDpiAwareness` and
   `SetProcessDPIAware` fallbacks while the game is still suspended, then reads
@@ -103,6 +124,7 @@ BOM, LF or CRLF, at most 64 KiB. It is read-only for now.
 | `dpi_scale_percent` | integer | `100` | Multiplier in percent on top of the display DPI factor for the automatic UI scale (`25..400`). |
 | `resizable_window` | boolean | `true` | Enable true render resize for the plain windowed window. |
 | `window_rebuild` | boolean | `true` | Rebuild the main-menu frontend at the new logical size after a committed resize/DPI change. |
+| `edge_pan_focus` | boolean | `true` | Only allow map cursor edge pan while the game window is focused (the foreground window belongs to the game process). |
 
 The old stretch-mode `window_mouse_remap` key is removed and ignored like any
 other unknown key. A missing file is the defaults. Malformed, oversize or
@@ -115,15 +137,17 @@ out-of-range `dpi_scale_percent` uses `100` with one warning.
 
 `ck2se build` builds `enginefixes.dll` and copies it to
 `build/bin/<Config>/tests/abi/enginefixes.dll`. `ck2se test` runs
-`enginefixes_core_test` (defaults, parse tolerance including `window_rebuild`,
-BOM/CRLF, DPI scale math and DPI-change recompute, awareness fallback policy,
+`enginefixes_core_test` (defaults, parse tolerance including `window_rebuild`
+and `edge_pan_focus`, BOM/CRLF, edge-pan focus predicates and decision, DPI
+scale math and DPI-change recompute, awareness fallback policy,
 verified-awareness classification, compat-layer matching, awareness log text,
 bounded store read, resize clamp, coordinator coalescing/failure/DPI state,
 non-16:9 resize layout, view reflow, transform block and viewport fields) and
 `enginefixes_plugin_test` (exports, `Ck2sePlugin_Version` is data, load
 refusals, config path and state log lines, real process DPI awareness
-transition and verified log, user-dir fallbacks, high-DPI and resize hook
-install/refusal/off/rollback paths, `window_rebuild` off, fake
-SDL2/Graphics harness for frontend rebuild success, vtable/precondition
-refusal, deferral, Steam-browser deferral, the menu settle wait and fault
-containment), plus `plugin_abi_test`'s version-shape check.
+transition and verified log, user-dir fallbacks, high-DPI, edge-pan and resize
+hook install/refusal/off/rollback paths, the edge-pan detour clearing and
+restoring the engine flag, `window_rebuild` off, fake SDL2/Graphics harness
+for frontend rebuild success, vtable/precondition refusal, deferral,
+Steam-browser deferral, the menu settle wait and fault containment), plus
+`plugin_abi_test`'s version-shape check.

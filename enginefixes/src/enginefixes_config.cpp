@@ -93,6 +93,7 @@ Config ParseConfigText(const std::string& text, bool exists, bool oversize) {
                 kDpiScalePercentMax);
     readBool("resizable_window", &config.resizableWindow);
     readBool("window_rebuild", &config.windowRebuild);
+    readBool("edge_pan_focus", &config.edgePanFocus);
     return config;
 }
 

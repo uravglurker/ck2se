@@ -28,6 +28,7 @@ struct Config {
     int dpiScalePercent = kDpiScalePercentDefault;
     bool resizableWindow = true;
     bool windowRebuild = true;
+    bool edgePanFocus = true;
 };
 
 Config DefaultConfig();
