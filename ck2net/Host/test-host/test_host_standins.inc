@@ -1968,6 +1968,10 @@
     // spinning, and so the harness can wait for a pump pass after changing stand-in state.
     unsigned long long g_testGameWorkEvents = 0;
     unsigned long long g_testGameWorkPasses = 0;
+    // Checked by the harness pump loop: when set, the pump thread stops draining game-thread
+    // jobs, so the deferral of the quit commit until after the 200 and the screenshot poll
+    // stall can hold the pump from inside a job.
+    std::atomic<bool> g_testHostPumpHold{false};
 
     void TestHostWakePump()
     {
@@ -2005,7 +2009,7 @@
             void* item = nullptr;
             {
                 std::lock_guard<std::mutex> lock(g_testGameWorkMutex);
-                if (g_testGameWorkQueue.empty()) break;
+                if (g_testHostPumpHold.load() || g_testGameWorkQueue.empty()) break;
                 executor = g_testGameWorkExecutor;
                 if (executor == nullptr) break;
                 item = g_testGameWorkQueue.front();
@@ -3977,6 +3981,7 @@
     int g_testHostScreenshotSubmitStatus = -1;
     int g_testHostScreenshotPollStatus = -1;
     int g_testHostScreenshotHoldPending = 0;
+    bool g_testHostScreenshotHoldPumpOnSubmit = false;
     int g_testHostScreenshotJobEncoding = 0;
     int g_testHostScreenshotLastCancelStatus = -1;
     int g_testHostScreenshotSubmitCalls = 0;
@@ -4009,6 +4014,7 @@
             g_testHostScreenshotJobMode = mode;
             g_testHostScreenshotJobEncoding = 0;
             g_testHostScreenshotPhase = 1;
+            if (g_testHostScreenshotHoldPumpOnSubmit) g_testHostPumpHold.store(true);
             out[0] = g_testHostScreenshotJobId;
             return 0;
         }
@@ -4334,9 +4340,6 @@
     int g_testHostQuitArmDrain = -1;
     int g_testHostQuitCommitDrain = -1;
     DWORD g_testHostQuitLastThreadId = 0;
-    // Checked by the harness pump loop: when set, the pump thread stops draining game-thread
-    // jobs, so the deferral of the quit commit until after the 200 can be observed.
-    std::atomic<bool> g_testHostPumpHold{false};
 
     void ClearTestHostQuit()
     {

@@ -51,13 +51,15 @@ namespace
 {
     // The timeout-path checks prove the same deadlines without real-time waits: the managed
     // host reads CK2NET_TEST_TIMEOUT_SCALE, and this harness scales its own delays and bounds
-    // to match. The game never sets the variable.
+    // to match, with the same 75 ms floor on a scaled bound. The game never sets the variable.
     constexpr double kTestTimeoutScale = 0.03;
     constexpr wchar_t kTestTimeoutScaleText[] = L"0.03";
+    constexpr long long kMinimumScaledTestMs = 75;
 
     long long ScaleTestMs(long long milliseconds)
     {
-        return static_cast<long long>(milliseconds * kTestTimeoutScale);
+        long long scaled = static_cast<long long>(milliseconds * kTestTimeoutScale);
+        return scaled < kMinimumScaledTestMs ? kMinimumScaledTestMs : scaled;
     }
 
     // The host table is generated from ck2net/gen/abi.csv (ck2net_abi_table.g.h).
@@ -7777,9 +7779,11 @@ namespace
                 if (response.body.find("\"ok\":true") == std::string::npos)
                     return Fail("screenshot after deadline body is %s", response.body.c_str());
 
-                // A poll-time pump stall after submit: the handler's poll wait throws
-                // GameThreadUnavailableException, it abandons the slot directly and the host
-                // answers 503; once the pump resumes the next submit succeeds (no 409 wedge).
+                // A poll-time pump stall after submit: the submit job itself holds the pump,
+                // so the handler's poll wait throws GameThreadUnavailableException even when the
+                // test thread loses the race to pause after submit; it abandons the slot
+                // directly and the host answers 503; once the pump resumes the next submit
+                // succeeds (no 409 wedge).
                 g_testHostScreenshotPhase = 0;
                 g_testHostScreenshotJobEncoding = 0;
                 g_testHostScreenshotHoldPending = 0;
@@ -7787,32 +7791,22 @@ namespace
                 g_testHostScreenshotPollStatus = -1;
                 const int submitBeforeStall = g_testHostScreenshotSubmitCalls;
                 const int cancelBeforeStall = g_testHostScreenshotCancelCalls;
+                g_testHostScreenshotHoldPumpOnSubmit = true;
                 HttpTestResponse stallResponse;
                 std::thread stalledClient([&]() {
                     HttpCallTo("127.0.0.1", port, "POST", "/game/screenshot",
                                "{\"res\":\"native\",\"path\":\"stall.png\"}", stallResponse, 9000);
                 });
-                const DWORD stallWait = GetTickCount();
-                while (g_testHostScreenshotSubmitCalls == submitBeforeStall &&
-                       GetTickCount() - stallWait < 3000)
-                {
-                    Sleep(0);
-                }
-                if (g_testHostScreenshotSubmitCalls != submitBeforeStall + 1)
-                {
-                    pump.Resume();
-                    stalledClient.join();
-                    return Fail("the poll-stall request did not reach submit");
-                }
-                if (!pump.Pause())
-                {
-                    stalledClient.join();
-                    return Fail("the pump did not pause for the screenshot poll stall");
-                }
                 stalledClient.join();
+                g_testHostScreenshotHoldPumpOnSubmit = false;
+                g_testHostPumpHold.store(false);
                 if (!pump.Resume())
                 {
                     return Fail("the pump did not resume after the screenshot poll stall");
+                }
+                if (g_testHostScreenshotSubmitCalls != submitBeforeStall + 1)
+                {
+                    return Fail("the poll-stall request did not reach submit");
                 }
                 Say("[test-host] http screenshot poll stall: %d %s (cancel +%d, phase %d)\n",
                     stallResponse.status, stallResponse.body.c_str(),
