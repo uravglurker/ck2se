@@ -27,8 +27,15 @@ window_rebuild=on, edge_pan_focus=on, disable_edge_panning=off)`), then applies
 each enabled feature. A missing CK2AL id,
 refused hook or missing trampoline inside a feature logs one refusal line and
 leaves that feature inert; it never fails `Load`, which ends with
-`load: enginefixes ready`. With every feature off `Load` installs nothing
-and the game stays vanilla.
+`load: enginefixes ready`.
+
+With every feature off (the explicit all-options-off config defined under
+Config) `Load` is inert: it validates the required interfaces, reads the
+config, logs the config line, four info lines reporting the disabled feature
+groups and `load: enginefixes ready`, and returns `true`. It requests no hook,
+makes no address-library lookup, makes no DPI awareness call, opens no registry
+key, starts no thread or timer, writes or backs up no file (including
+`settings.txt`) and touches no game state; the game stays vanilla.
 
 ## Config
 
@@ -47,6 +54,69 @@ writes it).
 | `window_rebuild` | boolean | `true` | Rebuild the main-menu frontend and the in-game HUD in place at the new logical size after a committed resize/DPI/monitor change, and suppress the main-menu Steam promo browser (`rtt_view`) so the menu stays static and the rebuild is safe; when off the resize keeps the current UI and the vanilla promo browser stays. |
 | `edge_pan_focus` | boolean | `true` | Only allow map cursor edge pan while the game window is focused (the foreground window belongs to the game process). With `resizable_window` on, the camera edge-bounds sync and client-pointer mapping stay active when this is off; only the focus gate is disabled. |
 | `disable_edge_panning` | boolean | `false` | Disable cursor edge pan on the map entirely: the camera edge-pan rect is widened on every camera update so the cursor never pans the map, focused or unfocused; keyboard pan (arrows/WASD) stays active. Overrides `edge_pan_focus` (which becomes redundant when this is on). |
+
+**All options off (inert contract).** The DLL is inert only when an explicit
+`enginefixes.json` disables every feature flag:
+
+```json
+{
+  "version": 1,
+  "high_dpi": false,
+  "auto_scale": false,
+  "auto_refresh_rate": false,
+  "resizable_window": false,
+  "window_rebuild": false,
+  "edge_pan_focus": false,
+  "disable_edge_panning": false
+}
+```
+
+`dpi_scale_percent` has no effect when `high_dpi=false` (any valid integer is
+accepted; an invalid one still logs its parser warning) and `version` is not
+validated; unknown keys are ignored without a warning. A missing config file or
+an omitted key falls back to its default, which enables `high_dpi`,
+`auto_scale`, `auto_refresh_rate`, `resizable_window`, `window_rebuild` and
+`edge_pan_focus`, so all-options-off requires the explicit file (or all seven
+keys) above.
+
+What each off flag turns off:
+
+- `high_dpi=false`: no process DPI awareness call (the process stays at its
+  vanilla awareness), no `Graphics` constructor hook, no launcher scaling and
+  no game-window capture. `auto_scale` and `auto_refresh_rate` have no effect
+  without it.
+- `auto_scale=false`: with `high_dpi=true`, the constructor hook still installs
+  for game-window capture while the launcher path stays vanilla, but no
+  automatic `gui_scale` is computed, injected or persisted at boot, resize or
+  monitor move; with `high_dpi=false` it has no additional effect.
+- `auto_refresh_rate=false`: with `high_dpi=true`, the plugin never writes
+  `settings+0x54` or queries display modes or monitor refresh rates; with
+  `high_dpi=false` it has no additional effect.
+- `resizable_window=false`: no event pump, frame-ready or sprite draw hooks, no
+  SDL window-size/minimum-size lookups, no client-size/DPI/monitor sampling and
+  no mouse getter hook; resize behaviour is vanilla. The constructor hook still
+  installs only when `high_dpi=true`.
+- `window_rebuild=false`: no frontend/in-game UI rebuild and no Steam promo
+  browser suppression hooks; a resize keeps the current UI and the vanilla
+  promo browser stays. It has no effect when `resizable_window=false`.
+- `edge_pan_focus=false`: the focus gate is off. With `resizable_window=true`
+  the camera update hook and mouse getter still install for edge-bounds sync and
+  client-pointer mapping; with `disable_edge_panning=true` the focus flag is
+  redundant.
+- `disable_edge_panning=false`: cursor edge pan stays vanilla (subject to
+  `edge_pan_focus`). The camera update hook still installs when
+  `resizable_window=true` or `edge_pan_focus=true`.
+
+In the all-off state the only observable activity is the config read, the
+standard interface validation (Logging, Trampoline and AddressLibrary are still
+required for `Load` to succeed), the info log lines (`load: enginefixes config
+...`, `dpi: high_dpi is off - no DPI awareness call and no gui_scale hook
+(auto_scale=off)`, `refresh: auto_refresh_rate is off - the game refreshRate is
+left untouched`, `window: resizable_window is off - no resize hooks installed`,
+`edge_pan: edge_pan_focus is off - no edge-pan hook installed`,
+`load: enginefixes ready`) and the `Ck2sePlugin_Version`/`Ck2sePlugin_Load`
+exports. No hook request, address-library lookup, DPI call, registry access,
+thread/timer, file write, UI/font cache change or game-state access occurs.
 
 No `enginefixes.json` is shipped in the repository: the file is read from the
 user directory and an absent file (or absent keys) means the defaults above

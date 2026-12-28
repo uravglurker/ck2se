@@ -4,7 +4,9 @@
 #include "enginefixes_dpi.h"
 
 #include <windows.h>
+#include <tlhelp32.h>
 
+#include <algorithm>
 #include <cstdarg>
 #include <cstddef>
 #include <cstdint>
@@ -13,6 +15,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <string>
 #include <system_error>
 #include <utility>
@@ -1357,6 +1360,38 @@ void WriteFileText(const std::filesystem::path& path, const std::string& text) {
     file.write(text.data(), static_cast<std::streamsize>(text.size()));
 }
 
+std::string ReadFileText(const std::filesystem::path& path) {
+    std::ifstream file(path, std::ios::binary);
+    return std::string(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
+}
+
+std::vector<std::wstring> ListFiles(const std::filesystem::path& root) {
+    std::vector<std::wstring> files;
+    std::error_code ec;
+    for (const auto& entry : std::filesystem::recursive_directory_iterator(root, ec)) {
+        if (ec) break;
+        if (entry.is_regular_file(ec)) files.push_back(entry.path().wstring());
+    }
+    std::sort(files.begin(), files.end());
+    return files;
+}
+
+std::uint32_t ProcessThreadCount() {
+    const DWORD pid = GetCurrentProcessId();
+    HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
+    if (snapshot == INVALID_HANDLE_VALUE) return 0;
+    THREADENTRY32 entry{};
+    entry.dwSize = sizeof(entry);
+    std::uint32_t count = 0;
+    if (Thread32First(snapshot, &entry)) {
+        do {
+            if (entry.th32OwnerProcessID == pid) ++count;
+        } while (Thread32Next(snapshot, &entry));
+    }
+    CloseHandle(snapshot);
+    return count;
+}
+
 using PluginLoadFn = bool (*)(const Ck2seInterface*);
 
 void RefreshFullscreenPollTests(PluginLoadFn load, const std::filesystem::path& activeConfig) {
@@ -1968,6 +2003,56 @@ int main(int argc, char** argv) {
               "resizable_window=false logs that no resize hooks are installed");
         Check(CountLevelLogs(kLogLevel_Warn) == 0 && CountLevelLogs(kLogLevel_Error) == 0,
               "resizable_window=false logs no warnings or errors");
+    }
+
+    {
+        const std::string allOffConfig =
+            "{\"version\": 1, \"high_dpi\": false, \"auto_scale\": false, "
+            "\"auto_refresh_rate\": false, \"dpi_scale_percent\": 100, "
+            "\"resizable_window\": false, \"window_rebuild\": false, "
+            "\"edge_pan_focus\": false, \"disable_edge_panning\": false}\n";
+        WriteFileText(activeConfig, allOffConfig);
+        const fs::path sentinelSettings = activeDir / L"settings.txt";
+        const std::string sentinelSettingsText = "refreshRate=60\n";
+        WriteFileText(sentinelSettings, sentinelSettingsText);
+        const std::vector<std::wstring> filesBefore = ListFiles(root);
+        const std::string configBefore = ReadFileText(activeConfig);
+        const std::uint32_t threadsBefore = ProcessThreadCount();
+        ResetFeatureFakes();
+        ClearLogs();
+        Ck2seInterface apiIn = MakeInterface();
+        Check(TestProcessIsUnaware(), "all-off: the process is DPI unaware before Load");
+        Check(load(&apiIn), "all-off: Load succeeds with every option disabled");
+        Check(g_installByIdCalls == 0 && g_installByAddressCalls == 0 &&
+                  g_uninstallCalls == 0 && g_installedIds.empty(),
+              "all-off: Load requests no hooks and uninstalls nothing");
+        Check(g_lookupByIdCalls == 0 && g_lookupIds.empty(),
+              "all-off: Load makes no address-library lookups");
+        Check(g_capturedGraphicsCtorDetour == nullptr && g_capturedPumpDetour == nullptr &&
+                  g_capturedFrameDetour == nullptr && g_capturedCameraDetour == nullptr &&
+                  g_capturedMouseGetterDetour == nullptr &&
+                  g_capturedStoreOpenDetour == nullptr &&
+                  g_capturedExtendBrowserDetour == nullptr,
+              "all-off: no detour is captured by the host");
+        Check(TestProcessIsUnaware(), "all-off: Load makes no DPI awareness call");
+        Check(ProcessThreadCount() == threadsBefore, "all-off: Load starts no threads");
+        Check(HasLog("load: enginefixes config") &&
+                  HasLog("high_dpi=off, auto_scale=off, auto_refresh_rate=off, "
+                         "dpi_scale_percent=100, resizable_window=off, window_rebuild=off, "
+                         "edge_pan_focus=off, disable_edge_panning=off") &&
+                  HasLog("dpi: high_dpi is off - no DPI awareness call and no gui_scale hook "
+                         "(auto_scale=off)") &&
+                  HasLog("refresh: auto_refresh_rate is off - the game refreshRate is left "
+                         "untouched") &&
+                  HasLog("window: resizable_window is off - no resize hooks installed") &&
+                  HasLog("edge_pan: edge_pan_focus is off - no edge-pan hook installed") &&
+                  g_lastLog == "load: enginefixes ready" && g_logs.size() == 6,
+              "all-off: Load only logs the config, off-state and readiness lines");
+        Check(CountLevelLogs(kLogLevel_Warn) == 0 && CountLevelLogs(kLogLevel_Error) == 0,
+              "all-off: Load logs no warnings or errors");
+        Check(ReadFileText(sentinelSettings) == sentinelSettingsText &&
+                  ReadFileText(activeConfig) == configBefore && ListFiles(root) == filesBefore,
+              "all-off: Load writes no settings, config or other files");
     }
 
     {

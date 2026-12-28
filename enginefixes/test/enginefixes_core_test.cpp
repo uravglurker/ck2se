@@ -439,6 +439,20 @@ void TestParse() {
                   HasLog("auto_refresh_rate"),
               "parse: numeric auto_refresh_rate is not a boolean and uses the default");
     }
+    {
+        ClearLogs();
+        const Config config = ParseConfigText(
+            "{\"version\":1,\"high_dpi\":false,\"auto_scale\":false,"
+            "\"auto_refresh_rate\":false,\"dpi_scale_percent\":150,"
+            "\"resizable_window\":false,\"window_rebuild\":false,"
+            "\"edge_pan_focus\":false,\"disable_edge_panning\":false,\"future_key\":true}",
+            true, false);
+        Check(!config.highDpi && !config.autoScale && !config.autoRefreshRate &&
+                  config.dpiScalePercent == 150 && !config.resizableWindow &&
+                  !config.windowRebuild && !config.edgePanFocus &&
+                  !config.disableEdgePanning && g_logs.empty(),
+              "parse: an explicit all-off config disables every feature flag with no warning");
+    }
 }
 
 void TestRefreshRateHelpers() {
