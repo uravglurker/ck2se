@@ -25,6 +25,8 @@ constexpr const wchar_t* kLauncherVersion = CK2SE_VERSION_WSTR;
 constexpr const wchar_t* kGameExeName = L"CK2game.exe";
 constexpr const wchar_t* kCoreDllName = L"ck2se.dll";
 constexpr DWORD kLoadTimeoutMs = 60'000;
+constexpr DWORD kModuleSnapshotRetryMs = 500;
+constexpr DWORD kModuleVisibleWaitMs = 2'000;
 
 enum ExitCode {
     kOk = 0,
@@ -643,23 +645,69 @@ std::vector<ck2se::launcher::ProcessImage> SnapshotProcesses() {
     return images;
 }
 
-bool FindRemoteModule(DWORD pid, const wchar_t* moduleName, uint64_t& baseOut) {
+struct SnapshotModuleLookup {
+    bool found = false;
+    uint64_t base = 0;
+    DWORD error = 0;  // 0 when the snapshot enumerated cleanly and the module is absent
+};
+
+SnapshotModuleLookup LookupRemoteModule(DWORD pid, const wchar_t* moduleName) {
+    SnapshotModuleLookup lookup;
     HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPMODULE | TH32CS_SNAPMODULE32, pid);
-    if (snapshot == INVALID_HANDLE_VALUE) return false;
+    if (snapshot == INVALID_HANDLE_VALUE) {
+        lookup.error = GetLastError();
+        return lookup;
+    }
     MODULEENTRY32W entry = {};
     entry.dwSize = sizeof(entry);
-    bool found = false;
     if (Module32FirstW(snapshot, &entry)) {
         do {
             if (_wcsicmp(entry.szModule, moduleName) == 0) {
-                baseOut = reinterpret_cast<uint64_t>(entry.modBaseAddr);
-                found = true;
+                lookup.found = true;
+                lookup.base = reinterpret_cast<uint64_t>(entry.modBaseAddr);
                 break;
             }
         } while (Module32NextW(snapshot, &entry));
+        if (!lookup.found) {
+            const DWORD error = GetLastError();
+            if (error != ERROR_NO_MORE_FILES) lookup.error = error;
+        }
+    } else {
+        lookup.error = GetLastError();
     }
     CloseHandle(snapshot);
-    return found;
+    return lookup;
+}
+
+// A module snapshot fails with ERROR_BAD_LENGTH or ERROR_PARTIAL_COPY when another thread in
+// the target loads or unloads modules while it runs; that is transient, not an absent module.
+bool SnapshotErrorIsTransient(DWORD error) {
+    return error == ERROR_BAD_LENGTH || error == ERROR_PARTIAL_COPY;
+}
+
+bool FindRemoteModule(DWORD pid, const wchar_t* moduleName, uint64_t& baseOut) {
+    baseOut = 0;
+    const ULONGLONG deadline = GetTickCount64() + kModuleSnapshotRetryMs;
+    for (;;) {
+        const SnapshotModuleLookup lookup = LookupRemoteModule(pid, moduleName);
+        if (lookup.found) {
+            baseOut = lookup.base;
+            return true;
+        }
+        if (!SnapshotErrorIsTransient(lookup.error) || GetTickCount64() >= deadline) return false;
+        Sleep(15);
+    }
+}
+
+bool WaitForRemoteModule(DWORD pid, const wchar_t* moduleName, uint64_t& baseOut,
+                         DWORD timeoutMs) {
+    baseOut = 0;
+    const ULONGLONG deadline = GetTickCount64() + timeoutMs;
+    for (;;) {
+        if (FindRemoteModule(pid, moduleName, baseOut)) return true;
+        if (GetTickCount64() >= deadline) return false;
+        Sleep(25);
+    }
 }
 
 bool CoreLoadedIn(unsigned long pid) {
@@ -1129,15 +1177,23 @@ int WINAPI wWinMain(HINSTANCE /*instance*/, HINSTANCE /*previous*/, LPWSTR /*com
         VirtualFreeEx(pi.hProcess, remote, 0, MEM_RELEASE);
 
         uint64_t remoteBase = 0;
-        const bool loaded = FindRemoteModule(pi.dwProcessId, kCoreDllName, remoteBase);
+        bool loaded = FindRemoteModule(pi.dwProcessId, kCoreDllName, remoteBase);
+        if (!loaded) {
+            loaded = WaitForRemoteModule(pi.dwProcessId, kCoreDllName, remoteBase,
+                                         kModuleVisibleWaitMs);
+        }
         if (!loaded) {
             return abortProcess(
                 kLoadFailed,
                 L"LoadLibraryW did not load " + std::wstring(kCoreDllName) + L" into the target",
-                L"thread exit code " + std::to_wstring(exitCode) +
-                    L", module not present. The target's loader error is not visible from here; "
-                    L"check that the DLL has no unresolved import and that your antivirus did "
-                    L"not block it.");
+                FormatW(L"thread exit code %lu (0x%lx), module not visible after %lu ms. "
+                        L"A nonzero exit code is the HMODULE LoadLibraryW returned, so the "
+                        L"load succeeded but the module list could not be read; otherwise "
+                        L"check that the DLL has no unresolved import and that your "
+                        L"antivirus did not block it.",
+                        static_cast<unsigned long>(exitCode),
+                        static_cast<unsigned long>(exitCode),
+                        static_cast<unsigned long>(kModuleVisibleWaitMs)));
         }
         {
             wchar_t line[192] = {};

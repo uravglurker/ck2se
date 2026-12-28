@@ -218,6 +218,34 @@ int main() {
               "-ts is consumed and not forwarded to the game");
     }
 
+    {
+        uint64_t base = 0;
+        const DWORD selfPid = GetCurrentProcessId();
+        std::wstring selfPath(MAX_PATH, L'\0');
+        const DWORD length =
+            GetModuleFileNameW(nullptr, selfPath.data(), static_cast<DWORD>(selfPath.size()));
+        selfPath.resize(length);
+        const size_t slash = selfPath.find_last_of(L"\\/");
+        const std::wstring selfName =
+            slash == std::wstring::npos ? selfPath : selfPath.substr(slash + 1);
+        const uint64_t selfBase = reinterpret_cast<uint64_t>(GetModuleHandleW(nullptr));
+        Check(FindRemoteModule(selfPid, selfName.c_str(), base) && base == selfBase,
+              "FindRemoteModule finds this process's main module");
+        Check(!FindRemoteModule(selfPid, L"ck2se-missing-zed-test.dll", base),
+              "FindRemoteModule reports a missing module as absent");
+        Check(WaitForRemoteModule(selfPid, selfName.c_str(), base, 500) && base == selfBase,
+              "WaitForRemoteModule resolves a present module");
+        const ULONGLONG missingStart = GetTickCount64();
+        Check(!WaitForRemoteModule(selfPid, L"ck2se-missing-zed-test.dll", base, 100),
+              "WaitForRemoteModule gives up on an absent module");
+        Check(GetTickCount64() - missingStart < 2000,
+              "WaitForRemoteModule returns near its deadline");
+        Check(SnapshotErrorIsTransient(ERROR_BAD_LENGTH) &&
+                  SnapshotErrorIsTransient(ERROR_PARTIAL_COPY) &&
+                  !SnapshotErrorIsTransient(ERROR_ACCESS_DENIED),
+              "only transient snapshot errors are retried");
+    }
+
     std::printf("\n%d/%d checks passed\n", g_checks - g_failures, g_checks);
     return g_failures == 0 ? 0 : 1;
 }
