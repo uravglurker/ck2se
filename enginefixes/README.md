@@ -79,11 +79,18 @@ focus gate hooks. The module is game-free to build and test.
   belongs to the game process (`GetForegroundWindow` plus
   `GetWindowThreadProcessId` against `GetCurrentProcessId`).
   `SDL_GetKeyboardFocus` is not used: live it reported the game window as
-  keyboard focused while another process owned the foreground. When unfocused
-  and the byte is set the detour clears the byte, calls the trampoline and
-  restores the byte afterwards; when focused or the byte is already clear the
-  trampoline runs untouched (vanilla edge pan in fullscreen, borderless and
-  windowed). A missing data id 202271, refused hook or missing trampoline logs
+  keyboard focused while another process owned the foreground. The engine
+  applies keyboard arrow pan inside the same `window_active_flag` branch as
+  cursor edge pan, so clearing the byte also disabled keyboard pan while
+  unfocused. When unfocused the detour therefore suppresses only cursor edge
+  pan for the call: it widens the camera edge rect to +/-1048576 (no pointer
+  coordinate hits the 2 px edge tests), raises the byte to 1 when it is clear,
+  calls the trampoline and restores the edge rect and byte afterwards; keyboard
+  pan stays live while unfocused. When focused the trampoline runs untouched
+  (vanilla edge pan in fullscreen, borderless and windowed). If the camera
+  edge rect cannot be synced or written the detour falls back to clearing the
+  stale byte for the call and restores it afterwards. A missing data id
+  202271, refused hook or missing trampoline logs
   one error line and leaves the gate inert; an unreadable or unwritable flag
   byte skips the gate and warns once. With `edge_pan_focus=false` and an armed
   resizable window the camera bounds sync and mouse getter hooks still install

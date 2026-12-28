@@ -4787,15 +4787,17 @@ int* MouseGetterDetour(int* out) {
     return out;
 }
 
-// The camera update reads the hardware cursor when window_active_flag is set.
-// While the game is unfocused the flag is cleared only for the duration of the
-// engine call and restored afterwards, so the engine's own edge-pan branch and
-// mouse source stay exactly vanilla when focused. The edge bounds sync runs
-// on every camera update, focused or not.
+// The camera update reads keyboard arrow pan inside the window_active_flag
+// branch together with the cursor edge pan (camera update 0x140620520 converts
+// both inputs only while the flag is set). Clearing the flag to gate the cursor
+// edge pan also kills keyboard pan while unfocused, so instead keep the flag set
+// for the call (raising a clear flag) and widen the camera's edge rect for the
+// call: the engine's edge tests can never fire, its keyboard pan still runs.
+// The bounds sync runs on every camera update, focused or not.
 void CameraUpdateDetour(void* camera, void* keyboard, void* mouse, void* events, float delta) {
     const CameraUpdateFn original = g_cameraOriginal;
     if (original == nullptr) return;
-    SyncCameraEdgeBounds(camera);
+    const bool boundsSynced = SyncCameraEdgeBounds(camera);
     if (!g_edgePanFocusArmed) {
         original(camera, keyboard, mouse, events, delta);
         return;
@@ -4808,19 +4810,66 @@ void CameraUpdateDetour(void* camera, void* keyboard, void* mouse, void* events,
     }
     const enginefixes::EdgePanGateDecision gate =
         enginefixes::DecideEdgePanGate(true, GameWindowFocused(), activeFlag != 0);
-    if (!gate.clearActiveFlag) {
+    if (!gate.suppressEdges) {
         original(camera, keyboard, mouse, events, delta);
         return;
     }
-    if (!WriteWindowActiveFlag(0)) {
-        LogEdgePanFaultOnce("is not writable");
+    if (!boundsSynced) {
+        // No writable camera edge rect: fall back to clearing the stale flag so
+        // the focused-state gate still suppresses cursor edge pan.
+        if (activeFlag == 0) {
+            original(camera, keyboard, mouse, events, delta);
+            return;
+        }
+        if (!WriteWindowActiveFlag(0)) {
+            LogEdgePanFaultOnce("is not writable");
+            original(camera, keyboard, mouse, events, delta);
+            return;
+        }
+        __try {
+            original(camera, keyboard, mouse, events, delta);
+        } __finally {
+            WriteWindowActiveFlag(activeFlag);
+        }
+        return;
+    }
+
+    auto* boundsBytes = static_cast<unsigned char*>(camera) + kCameraEdgeBounds;
+    enginefixes::EdgeBounds savedBounds{};
+    bool haveBounds = false;
+    __try {
+        std::memcpy(&savedBounds, boundsBytes, sizeof(savedBounds));
+        const enginefixes::EdgeBounds suppressed = enginefixes::SuppressedEdgeBounds();
+        std::memcpy(boundsBytes, &suppressed, sizeof(suppressed));
+        haveBounds = true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        haveBounds = false;
+    }
+    if (!haveBounds) {
         original(camera, keyboard, mouse, events, delta);
         return;
+    }
+    bool flagRaised = false;
+    if (gate.setActiveFlag) {
+        if (!WriteWindowActiveFlag(1)) {
+            LogEdgePanFaultOnce("is not writable");
+            __try {
+                std::memcpy(boundsBytes, &savedBounds, sizeof(savedBounds));
+            } __except (EXCEPTION_EXECUTE_HANDLER) {
+            }
+            original(camera, keyboard, mouse, events, delta);
+            return;
+        }
+        flagRaised = true;
     }
     __try {
         original(camera, keyboard, mouse, events, delta);
     } __finally {
-        if (gate.restoreActiveFlag) WriteWindowActiveFlag(activeFlag);
+        __try {
+            std::memcpy(boundsBytes, &savedBounds, sizeof(savedBounds));
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+        }
+        if (flagRaised && gate.restoreActiveFlag) WriteWindowActiveFlag(activeFlag);
     }
 }
 

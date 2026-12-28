@@ -1930,27 +1930,29 @@ void TestEdgePanGate() {
     Check(!IsGameForeground(1234, 0), "edge pan: a zero game process id is never focused");
     {
         const EdgePanGateDecision d = DecideEdgePanGate(true, false, true);
-        Check(d.clearActiveFlag && d.restoreActiveFlag,
-              "edge pan: unfocused with the engine flag set clears and restores the flag");
+        Check(d.suppressEdges && !d.setActiveFlag && !d.restoreActiveFlag,
+              "edge pan: unfocused with the engine flag set suppresses the edge rect and keeps "
+              "the flag set for keyboard pan");
     }
     {
         const EdgePanGateDecision d = DecideEdgePanGate(true, true, true);
-        Check(!d.clearActiveFlag && !d.restoreActiveFlag,
+        Check(!d.suppressEdges && !d.setActiveFlag && !d.restoreActiveFlag,
               "edge pan: a focused window runs the vanilla camera update untouched");
     }
     {
         const EdgePanGateDecision d = DecideEdgePanGate(false, false, true);
-        Check(!d.clearActiveFlag && !d.restoreActiveFlag,
+        Check(!d.suppressEdges && !d.setActiveFlag && !d.restoreActiveFlag,
               "edge pan: the gate disabled leaves the camera update untouched");
     }
     {
         const EdgePanGateDecision d = DecideEdgePanGate(true, false, false);
-        Check(!d.clearActiveFlag && !d.restoreActiveFlag,
-              "edge pan: an already-clear engine flag needs no write");
+        Check(d.suppressEdges && d.setActiveFlag && d.restoreActiveFlag,
+              "edge pan: an unfocused clear flag is raised for the call and restored so "
+              "keyboard pan still applies");
     }
     {
         const EdgePanGateDecision d = DecideEdgePanGate(true, true, false);
-        Check(!d.clearActiveFlag && !d.restoreActiveFlag,
+        Check(!d.suppressEdges && !d.setActiveFlag && !d.restoreActiveFlag,
               "edge pan: a focused window with a clear flag stays untouched");
     }
 }
@@ -1969,6 +1971,15 @@ void TestEdgePanBounds() {
           "edge pan bounds: a null output is refused");
     Check(ComputeEdgeBounds(1, 1, &bounds) && bounds.right == 1 && bounds.bottom == 1,
           "edge pan bounds: a one-pixel extent is accepted");
+    {
+        const EdgeBounds wide = SuppressedEdgeBounds();
+        Check(wide.left == -kEdgeSuppressExtent && wide.top == -kEdgeSuppressExtent &&
+                  wide.right == kEdgeSuppressExtent && wide.bottom == kEdgeSuppressExtent,
+              "edge pan bounds: the suppressed rect puts every edge test out of reach");
+        Check(!(0 < wide.left + 2) && !(wide.right - 2 < 0) && !(0 < wide.top + 2) &&
+                  !(wide.bottom - 2 < 0),
+              "edge pan bounds: zero and mid-screen pointers cannot hit a suppressed edge");
+    }
     Check(ShouldUseClientPointer(true, true, true, true),
           "edge pan pointer: an active window with mapped cursor uses client coordinates");
     Check(!ShouldUseClientPointer(false, true, true, true),

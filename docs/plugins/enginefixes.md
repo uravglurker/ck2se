@@ -881,13 +881,21 @@ belongs to the game process (`GetForegroundWindow` plus
 `SDL_GetKeyboardFocus` was checked and rejected as a signal: in a live
 background session it reported the game window as keyboard focused while
 another process owned the foreground, the same stale event state that leaves
-`window_active_flag` set. When the game is unfocused and `window_active_flag`
-is set, the detour writes the byte to 0, calls the trampoline and restores the
-saved byte afterwards, so the engine's own edge-pan branch is skipped and its
-mouse getter falls back to the frozen SDL mouse state for that call. When the
-game is focused, or the byte is already clear, the trampoline runs untouched
-and edge pan stays vanilla in fullscreen, borderless and windowed modes.
-Keyboard pan is not gated. The focus gate runs on the camera update detour
+`window_active_flag` set. The engine applies both the cursor edge pan and the
+keyboard arrow pan inside its `window_active_flag` branch, so simply clearing
+the byte also killed keyboard pan while unfocused. When the game is unfocused
+the detour therefore suppresses only the cursor edge pan: for that call it
+widens the camera edge rect (`camera+0xac4..0xad0` to +/-1048576, so no
+pointer coordinate satisfies the 2 px edge tests), raises
+`window_active_flag` to 1 when the engine byte is clear, calls the trampoline
+and restores the saved edge rect and byte afterwards. The keyboard pan keeps
+working while unfocused and the mouse getter sees the active flag only for
+that call. When the game is focused the trampoline runs untouched and edge pan
+and keyboard pan stay vanilla in fullscreen, borderless and windowed modes.
+If the camera edge rect cannot be synced or written (no `Graphics*`, invalid
+render size, bad camera address) the detour falls back to clearing the stale
+flag for the call and restoring it afterwards, so the cursor gate still holds
+in that degraded path. The focus gate runs on the camera update detour
 regardless of whether the viewer is the in-game map or a menu view.
 
 - **Logging and refusals.** A successful install logs `hooked: camera update
@@ -914,10 +922,11 @@ regardless of whether the viewer is the in-game map or a menu view.
 - **Limits.** The focus gate covers only cursor edge pan; with
   `edge_pan_focus=false` the engine focus behavior is vanilla while the bounds
   and client-pointer mapping hooks stay active with `resizable_window`. The
-  engine's `window_active_flag` is restored after every gated call, so other
-  readers see the unmodified byte. The mouse getter override maps the hardware
-  cursor only; synthetic CK2KEYBIND input and the unfocused SDL mouse path are
-  unchanged.
+  engine's `window_active_flag` is restored after every unfocused call that
+  raised it, and the camera edge rect is restored to the synced render rect
+  after every unfocused call, so other readers see the unmodified values. The
+  mouse getter override maps the hardware cursor only; synthetic CK2KEYBIND
+  input and the unfocused SDL mouse path are unchanged.
 
 ## Build and test
 

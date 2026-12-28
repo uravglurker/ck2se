@@ -252,6 +252,8 @@ void* g_cameraTrampolineCamera = nullptr;
 float g_cameraTrampolineDelta = 0.0f;
 unsigned char g_cameraTrampolineFlag = 0xFF;
 unsigned char* g_cameraFlagAddress = nullptr;
+bool g_cameraCaptureBounds = false;
+int g_cameraTrampolineBounds[4] = {0, 0, 0, 0};
 
 void FakeCameraUpdateTrampoline(void* camera, void* keyboard, void* mouse, void* events,
                                 float delta) {
@@ -263,6 +265,10 @@ void FakeCameraUpdateTrampoline(void* camera, void* keyboard, void* mouse, void*
     g_cameraTrampolineDelta = delta;
     g_cameraTrampolineFlag =
         g_cameraFlagAddress != nullptr ? *g_cameraFlagAddress : 0xFF;
+    if (g_cameraCaptureBounds && camera != nullptr) {
+        std::memcpy(g_cameraTrampolineBounds,
+                    static_cast<const unsigned char*>(camera) + 0xac4, sizeof(int) * 4);
+    }
 }
 
 void* g_capturedMouseGetterDetour = nullptr;
@@ -429,6 +435,9 @@ void ResetFeatureFakes() {
     g_cameraTrampolineCamera = nullptr;
     g_cameraTrampolineDelta = 0.0f;
     g_cameraTrampolineFlag = 0xFF;
+    g_cameraCaptureBounds = false;
+    g_cameraTrampolineBounds[0] = g_cameraTrampolineBounds[1] = 0;
+    g_cameraTrampolineBounds[2] = g_cameraTrampolineBounds[3] = 0;
     g_cameraFlagAddress = &g_fakeActiveFlagStorage[0];
     std::memset(g_fakeActiveFlagStorage, 0, sizeof(g_fakeActiveFlagStorage));
     g_capturedMouseGetterDetour = nullptr;
@@ -2655,6 +2664,65 @@ int main(int argc, char** argv) {
             Check(g_cameraTrampolineCalls == 1 && g_cameraTrampolineCamera == &camera &&
                       g_cameraTrampolineFlag == 0 && g_fakeActiveFlagStorage[0] == 0,
                   "edge pan: an already-clear window_active_flag needs no write");
+
+            // Valid camera: the focus gate suppresses only the cursor edge rect
+            // and keeps the active flag set for the call so keyboard pan applies.
+            alignas(8) unsigned char graphics[0x200] = {};
+            alignas(16) unsigned char validCamera[0xae0] = {};
+            PutPtr(validCamera, 0x00, graphics);
+            PutInt(graphics, 0x1d8, 2560);
+            PutInt(graphics, 0x1dc, 1440);
+            g_cameraCaptureBounds = true;
+            g_fakeActiveFlagStorage[0] = 1;
+            g_cameraTrampolineCalls = 0;
+            g_cameraTrampolineFlag = 0xFF;
+            g_cameraTrampolineBounds[0] = g_cameraTrampolineBounds[1] = 0;
+            g_cameraTrampolineBounds[2] = g_cameraTrampolineBounds[3] = 0;
+            detour(validCamera, nullptr, nullptr, nullptr, 2.5f);
+            if (testProcessForeground) {
+                Check(g_cameraTrampolineCalls == 1 && g_cameraTrampolineFlag == 1 &&
+                          g_cameraTrampolineBounds[0] == 0 &&
+                          g_cameraTrampolineBounds[1] == 0 &&
+                          g_cameraTrampolineBounds[2] == 2560 &&
+                          g_cameraTrampolineBounds[3] == 1440 &&
+                          GetInt(validCamera, 0xac4) == 0 &&
+                          GetInt(validCamera, 0xacc) == 2560,
+                      "edge pan: a focused valid camera keeps the flag and the render edge "
+                      "rect");
+            } else {
+                Check(g_cameraTrampolineCalls == 1 && g_cameraTrampolineFlag == 1 &&
+                          g_fakeActiveFlagStorage[0] == 1 &&
+                          g_cameraTrampolineBounds[0] < -65536 &&
+                          g_cameraTrampolineBounds[1] < -65536 &&
+                          g_cameraTrampolineBounds[2] > 65536 &&
+                          g_cameraTrampolineBounds[3] > 65536 &&
+                          GetInt(validCamera, 0xac4) == 0 &&
+                          GetInt(validCamera, 0xac8) == 0 &&
+                          GetInt(validCamera, 0xacc) == 2560 &&
+                          GetInt(validCamera, 0xad0) == 1440,
+                      "edge pan: unfocused suppresses the edge rect for the call while the "
+                      "flag stays set for keyboard pan, then restores the bounds");
+            }
+
+            g_fakeActiveFlagStorage[0] = 0;
+            g_cameraTrampolineCalls = 0;
+            g_cameraTrampolineFlag = 0xFF;
+            detour(validCamera, nullptr, nullptr, nullptr, 3.5f);
+            if (testProcessForeground) {
+                Check(g_cameraTrampolineCalls == 1 && g_cameraTrampolineFlag == 0 &&
+                          GetInt(validCamera, 0xacc) == 2560,
+                      "edge pan: a focused valid camera with a clear flag stays untouched");
+            } else {
+                Check(g_cameraTrampolineCalls == 1 && g_cameraTrampolineFlag == 1 &&
+                          g_fakeActiveFlagStorage[0] == 0 &&
+                          g_cameraTrampolineBounds[0] < -65536 &&
+                          g_cameraTrampolineBounds[2] > 65536 &&
+                          GetInt(validCamera, 0xacc) == 2560 &&
+                          GetInt(validCamera, 0xad0) == 1440,
+                      "edge pan: unfocused raises a clear flag for the camera call, suppresses "
+                      "the edge rect and restores both afterwards");
+            }
+            g_cameraCaptureBounds = false;
         }
     }
 

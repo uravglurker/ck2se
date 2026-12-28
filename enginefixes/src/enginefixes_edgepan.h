@@ -21,15 +21,19 @@ inline bool IsGameForeground(std::uint32_t foregroundProcessId, std::uint32_t ga
 }
 
 struct EdgePanGateDecision {
-    bool clearActiveFlag = false;    // clear window_active_flag around the camera update
-    bool restoreActiveFlag = false;  // write the saved byte back after the call
+    bool suppressEdges = false;     // widen the camera edge rect so cursor edge pan cannot fire
+    bool setActiveFlag = false;     // write 1 (clear byte) for the call so keyboard pan applies
+    bool restoreActiveFlag = false; // write the saved clear byte back after the call
 };
 
-// Only clears an unfocused window's stale flag; a focused window runs the
-// camera update vanilla and an already-clear byte needs no write.
+// Unfocused: gate only the cursor edge pan. The camera update applies the
+// keyboard arrow pan inside the same window_active_flag branch as the cursor
+// edge pan, so clearing the flag also kills keyboard pan. Keep it set for the
+// call (writing 1 when the engine byte is clear) and suppress edge pan by
+// widening the camera edge rect instead.
 inline EdgePanGateDecision DecideEdgePanGate(bool enabled, bool focused, bool activeFlagSet) {
-    if (!enabled || focused || !activeFlagSet) return EdgePanGateDecision{};
-    return EdgePanGateDecision{true, true};
+    if (!enabled || focused) return EdgePanGateDecision{};
+    return EdgePanGateDecision{true, !activeFlagSet, !activeFlagSet};
 }
 
 // The camera's cursor edge test compares the pointer against four int32 fields
@@ -58,6 +62,20 @@ inline bool ComputeEdgeBounds(int renderWidth, int renderHeight, EdgeBounds* out
     out->right = renderWidth;
     out->bottom = renderHeight;
     return true;
+}
+
+inline constexpr int kEdgeSuppressExtent = 1 << 20;
+
+// Edge rect used for the duration of an unfocused camera update: pointer
+// coordinates are normal client pixels, so no point can satisfy the engine's
+// `< left + 2` / `> right - 2` / `< top + 2` / `> bottom - 2` edge tests.
+inline EdgeBounds SuppressedEdgeBounds() {
+    EdgeBounds bounds;
+    bounds.left = -kEdgeSuppressExtent;
+    bounds.top = -kEdgeSuppressExtent;
+    bounds.right = kEdgeSuppressExtent;
+    bounds.bottom = kEdgeSuppressExtent;
+    return bounds;
 }
 
 // The engine's windowed mouse getter maps GetCursorPos through
