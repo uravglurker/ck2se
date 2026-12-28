@@ -225,6 +225,13 @@ inline constexpr std::int32_t kArrowSym[kPanDirections] = {
     0x4000004F,  // SDLK_RIGHT
 };
 
+inline bool IsPanArrowScancode(std::uint32_t scancode) {
+    for (int d = 0; d < kPanDirections; ++d) {
+        if (kArrowScancode[d] == scancode) return true;
+    }
+    return false;
+}
+
 struct PanEvent {
     bool down = false;
     int direction = 0;

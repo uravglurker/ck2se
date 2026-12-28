@@ -572,12 +572,19 @@ EventOutcome InputFrontEnd::ProcessEvent(const RawKeyEvent& event) {
         if (wasClaimed && event.repeat) swallow = true;
 
         if (swallow) {
-            out.swallow = true;
-            consumedKeys_[sc] = true;
+            // Arrow scancodes are the engine camera's own pan input. A GUI claim on
+            // LEFT/RIGHT (ledger prev/next) still pushes its carrier, but the raw key
+            // must keep flowing to the engine and stay visible in the state view.
+            const bool arrowPassThrough =
+                IsPanArrowScancode(sc) && dispatched.primary == DispatchPrimary::Gui;
+            if (!arrowPassThrough) {
+                out.swallow = true;
+                consumedKeys_[sc] = true;
+                ++counters_.swallowed;
+                if (dispatched.swallowed) ++counters_.menuSwallowed;
+            }
             lastKeyDownScancode_ = sc;
             lastKeyDownClaimed_ = true;
-            ++counters_.swallowed;
-            if (dispatched.swallowed) ++counters_.menuSwallowed;
             if (dispatched.captureHandled) {
                 ++counters_.capture;
                 if (!event.repeat) {

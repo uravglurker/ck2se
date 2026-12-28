@@ -1730,6 +1730,55 @@ void TestFrontEndDispatchAndGates() {
     }
 }
 
+void TestArrowPassThrough() {
+    ClearLogs();
+    Core core;
+    InputFrontEnd front(&core);
+
+    const EventOutcome leftDown = front.ProcessEvent(KeyDown(80, 0));  // ledger prev
+    Check(!leftDown.swallow && leftDown.pushCarrier &&
+              leftDown.carrierChord == ChordOf("LEFT") &&
+              leftDown.primary == DispatchPrimary::Gui && !front.IsKeyHidden(80),
+          "arrow front: a GUI-claimed arrow passes raw to the camera and still queues its "
+          "carrier");
+    const EventOutcome leftRepeat = front.ProcessEvent(KeyDown(80, 0, true));
+    Check(!leftRepeat.swallow && !leftRepeat.pushCarrier,
+          "arrow front: an arrow repeat passes without another carrier");
+    std::uint8_t arrowKeys[kSdlScancodeCount] = {};
+    arrowKeys[80] = 1;
+    std::uint8_t arrowView[kSdlScancodeCount] = {};
+    front.BuildView(arrowKeys, false, arrowView);
+    Check(arrowView[80] == 1, "arrow front: a GUI-claimed arrow stays held in the state view");
+    const EventOutcome leftUp = front.ProcessEvent(KeyUp(80));
+    Check(!leftUp.swallow, "arrow front: the GUI-claimed arrow key-up passes");
+    Check(DecideMatcherMode(false, true, true, false) == MatcherMode::kSuppress,
+          "arrow front: raw arrow events never reach a table control; the carrier fires "
+          "ledger prev/next once");
+
+    const EventOutcome rightDown = front.ProcessEvent(KeyDown(79, 0));  // ledger next
+    Check(!rightDown.swallow && rightDown.pushCarrier &&
+              rightDown.carrierChord == ChordOf("RIGHT") && !front.IsKeyHidden(79),
+          "arrow front: RIGHT is passed through with its carrier too");
+    front.ProcessEvent(KeyUp(79));
+
+    core.SetMenuOpen(true);
+    front.OnMenuOpenChanged(true);
+    const EventOutcome menuLeft = front.ProcessEvent(KeyDown(80, 0));
+    Check(menuLeft.swallow && front.IsKeyHidden(80),
+          "arrow front: the open menu still swallows arrow keys");
+    front.ProcessEvent(KeyUp(80));
+    std::string error;
+    Check(core.BeginCapture("mapmode_realms.shortcut", &error) == kCk2KeybindResult_Ok,
+          "arrow front: capture armed");
+    const EventOutcome captureLeft = front.ProcessEvent(KeyDown(80, 0));
+    Check(captureLeft.swallow && captureLeft.primary == DispatchPrimary::Capture &&
+              !core.Capturing(),
+          "arrow front: capture still swallows an arrow chord");
+    front.ProcessEvent(KeyUp(80));
+    core.SetMenuOpen(false);
+    front.OnMenuOpenChanged(false);
+}
+
 void TestFrontEndCapture() {
     ClearLogs();
     Core core;
@@ -2374,6 +2423,7 @@ int main() {
     TestDispatch();
     TestDescriptorAndMatcher();
     TestFrontEndDispatchAndGates();
+    TestArrowPassThrough();
     TestFrontEndCapture();
     TestPanPlanner();
     TestElementNameResolution();
