@@ -739,19 +739,20 @@ void SetupFakeWindow(void* window, std::size_t bytes) {
     PutPtr(window, 0x28, g_fakeElementVtable);
 }
 
-// Store-side definition map entries owned outside the harness stack (the test
-// main frame is close to the stack limit): a fullscreen in-game HUD definition
-// that is not in the old frontend window tree and its ternary-search-tree node.
+// Store-side definition map entries outside the harness structs: a fullscreen
+// in-game HUD definition that is not in the old frontend window tree and its
+// ternary-search-tree node.
 alignas(8) unsigned char g_fakeHudDefinition[0x380] = {};
 alignas(8) unsigned char g_fakeDefinitionMapNodes[2 * 0x28] = {};
-// War icon box controller and its waricon_box window (kept off the test main
-// stack, which is close to its limit).
+// War icon box controller and its waricon_box window.
 alignas(8) unsigned char g_fakeWarIconController[0x100] = {};
 alignas(8) unsigned char g_fakeWarIconBox[0x100] = {};
 alignas(8) unsigned char g_fakeWarIconEntries[0x50] = {};
 alignas(8) unsigned char g_fakeWarOverviewController[0x80] = {};
 alignas(8) unsigned char g_fakeWarOverviewWindow[0x100] = {};
 
+// Each harness is tens of KB, so every case keeps its instance in static
+// storage; a stack frame of these would consume most of the 1 MB thread stack.
 struct FakeResizeHarness {
     alignas(8) unsigned char graphics[0x700] = {};
     alignas(8) unsigned char renderer[0x100] = {};
@@ -1359,7 +1360,7 @@ void RefreshFullscreenPollTests(PluginLoadFn load, const std::filesystem::path& 
         g_useFakeSettingsSlot = true;
         Ck2seInterface apiIn = MakeInterface();
         Check(load(&apiIn), "refresh fullscreen poll refusal: Load succeeds");
-        FakeResizeHarness h;
+        static FakeResizeHarness h;
         SetupFakeResizeHarness(&h, 2560, 1080);
         PutByte(h.settings, 0x58, 1);
         PutInt(h.settings, 0x48, 1111);
@@ -1427,7 +1428,7 @@ void RefreshFullscreenPollTests(PluginLoadFn load, const std::filesystem::path& 
             currentMode.dmPelsWidth >= 1024 && currentMode.dmPelsHeight >= 720 &&
             currentMode.dmDisplayFrequency >= 1 && currentMode.dmDisplayFrequency <= 1000;
         if (haveCurrentMode) {
-            FakeResizeHarness h;
+            static FakeResizeHarness h;
             SetupFakeResizeHarness(&h, 2560, 1080);
             PutByte(h.settings, 0x58, 1);
             PutInt(h.settings, 0x48, static_cast<int>(currentMode.dmPelsWidth));
@@ -1478,8 +1479,8 @@ void RefreshFullscreenPollTests(PluginLoadFn load, const std::filesystem::path& 
     }
 }
 
-// War icon box cleanup scenarios, run out of the test main's stack frame (the
-// main harness is close to the stack limit).
+// War icon box cleanup scenarios, sharing one static harness off the test
+// thread stack.
 void RunWarIconCleanupTests(PluginLoadFn load) {
     static FakeInGameHarness h;
     {
@@ -3455,7 +3456,7 @@ int main(int argc, char** argv) {
                                   reinterpret_cast<void*>(&FakeFrontendTeardownOp));
             Ck2seInterface apiIn = MakeInterface();
             Check(load(&apiIn), "resize path: Load succeeds for the frontend rebuild harness");
-            FakeResizeHarness h;
+            static FakeResizeHarness h;
             SetupFakeResizeHarness(&h, 2560, 1080);
             ResizeTo(h, 2560, 1080);
             Check(!HasLog("window: resized to"),
@@ -3563,7 +3564,7 @@ int main(int argc, char** argv) {
             g_useFakeSettingsSlot = true;
             Ck2seInterface apiIn = MakeInterface();
             Check(load(&apiIn), "auto_scale: Load succeeds with high_dpi and auto_scale on");
-            FakeResizeHarness h;
+            static FakeResizeHarness h;
             SetupFakeResizeHarness(&h, 2560, 1080);
             alignas(8) unsigned char systemSettings[0x20] = {};
             PutPtr(systemSettings, 0x10, h.settings);
@@ -3641,7 +3642,7 @@ int main(int argc, char** argv) {
                                   reinterpret_cast<void*>(&FakeFrontendTeardownOp));
             Ck2seInterface apiIn = MakeInterface();
             Check(load(&apiIn), "menu_settings cleanup: Load succeeds");
-            FakeResizeHarness h;
+            static FakeResizeHarness h;
             SetupFakeResizeHarness(&h, 2560, 1080);
             alignas(8) unsigned char staleMenuSettings[0x900] = {};
             alignas(8) unsigned char dyingMenuSettings[0x900] = {};
@@ -3689,7 +3690,7 @@ int main(int argc, char** argv) {
                                   reinterpret_cast<void*>(&FakeFrontendTeardownOp));
             Ck2seInterface apiIn = MakeInterface();
             Check(load(&apiIn), "menu_settings cleanup refusal: Load succeeds");
-            FakeResizeHarness h;
+            static FakeResizeHarness h;
             SetupFakeResizeHarness(&h, 2560, 1080);
             ResizeTo(h, 2560, 1080);
             PutPtr(h.store, 0x98, reinterpret_cast<void*>(0x10));
@@ -3718,7 +3719,7 @@ int main(int argc, char** argv) {
                                   reinterpret_cast<void*>(&FakeFrontendTeardownOp));
             Ck2seInterface apiIn = MakeInterface();
             Check(load(&apiIn), "menu_settings live refusal: Load succeeds");
-            FakeResizeHarness h;
+            static FakeResizeHarness h;
             SetupFakeResizeHarness(&h, 2560, 1080);
             ResizeTo(h, 2560, 1080);
             g_fakeBuildSkipsMenuSettings = true;
@@ -3747,7 +3748,7 @@ int main(int argc, char** argv) {
                                   reinterpret_cast<void*>(&FakeFrontendTeardownOp));
             Ck2seInterface apiIn = MakeInterface();
             Check(load(&apiIn), "resize refusal: Load succeeds with a mismatched pinned vtable");
-            FakeResizeHarness h;
+            static FakeResizeHarness h;
             SetupFakeResizeHarness(&h, 2560, 1080);
             ResizeTo(h, 2560, 1080);
             ClearLogs();
@@ -3779,7 +3780,7 @@ int main(int argc, char** argv) {
                                   reinterpret_cast<void*>(&FakeFrontendTeardownOp));
             Ck2seInterface apiIn = MakeInterface();
             Check(load(&apiIn), "precondition refusal: Load succeeds for the precondition test");
-            FakeResizeHarness h;
+            static FakeResizeHarness h;
             SetupFakeResizeHarness(&h, 2560, 1080);
             ResizeTo(h, 2560, 1080);
             PutPtr(h.frontendView, 0x5a8, nullptr);
@@ -3838,7 +3839,7 @@ int main(int argc, char** argv) {
                                   reinterpret_cast<void*>(&FakeFrontendTeardownOp));
             Ck2seInterface apiIn = MakeInterface();
             Check(load(&apiIn), "deferral: Load succeeds for the pending launch/swap test");
-            FakeResizeHarness h;
+            static FakeResizeHarness h;
             SetupFakeResizeHarness(&h, 2560, 1080);
             ResizeTo(h, 2560, 1080);
             PutByte(h.frontendView, 0x1425, 1);
@@ -3873,7 +3874,7 @@ int main(int argc, char** argv) {
                                   reinterpret_cast<void*>(&FakeFrontendTeardownOp));
             Ck2seInterface apiIn = MakeInterface();
             Check(load(&apiIn), "teardown failure: Load succeeds for the fault test");
-            FakeResizeHarness h;
+            static FakeResizeHarness h;
             SetupFakeResizeHarness(&h, 2560, 1080);
             ResizeTo(h, 2560, 1080);
             g_teardownRaises = true;
@@ -3904,7 +3905,7 @@ int main(int argc, char** argv) {
                                   reinterpret_cast<void*>(&FakeFrontendTeardownOp));
             Ck2seInterface apiIn = MakeInterface();
             Check(load(&apiIn), "settle gate: Load succeeds with the default settle wait");
-            FakeResizeHarness h;
+            static FakeResizeHarness h;
             SetupFakeResizeHarness(&h, 2560, 1080);
             ResizeTo(h, 2560, 1080);
             ClearLogs();
@@ -3928,7 +3929,7 @@ int main(int argc, char** argv) {
                                   reinterpret_cast<void*>(&FakeFrontendTeardownOp));
             Ck2seInterface apiIn = MakeInterface();
             Check(load(&apiIn), "settle gate release: Load succeeds with a short settle wait");
-            FakeResizeHarness h;
+            static FakeResizeHarness h;
             SetupFakeResizeHarness(&h, 2560, 1080);
             ResizeTo(h, 2560, 1080);
             ClearLogs();
@@ -3955,7 +3956,7 @@ int main(int argc, char** argv) {
                                   reinterpret_cast<void*>(&FakeFrontendTeardownOp));
             Ck2seInterface apiIn = MakeInterface();
             Check(load(&apiIn), "browser deferral: Load succeeds for the browser guard test");
-            FakeResizeHarness h;
+            static FakeResizeHarness h;
             SetupFakeResizeHarness(&h, 2560, 1080);
             ResizeTo(h, 2560, 1080);
             PutPtr(h.mainMenuController, 0x18, h.rttView);
@@ -4170,7 +4171,7 @@ int main(int argc, char** argv) {
                                   reinterpret_cast<void*>(&FakeFrontendTeardownOp));
             Ck2seInterface apiIn = MakeInterface();
             Check(load(&apiIn), "build failure: Load succeeds for the build fault test");
-            FakeResizeHarness h;
+            static FakeResizeHarness h;
             SetupFakeResizeHarness(&h, 2560, 1080);
             ResizeTo(h, 2560, 1080);
             g_buildRaises = true;
@@ -4201,7 +4202,7 @@ int main(int argc, char** argv) {
             ClearLogs();
             Ck2seInterface apiIn = MakeInterface();
             Check(load(&apiIn), "rebuild off resize: Load succeeds with window_rebuild=false");
-            FakeResizeHarness h;
+            static FakeResizeHarness h;
             SetupFakeResizeHarness(&h, 2560, 1080);
             ResizeTo(h, 2560, 1080);
             ClearLogs();
@@ -4233,7 +4234,7 @@ int main(int argc, char** argv) {
             Ck2seInterface apiIn = MakeInterface();
             Check(load(&apiIn),
                   "rebuild unavailable resize: Load still succeeds with a missing rebuild id");
-            FakeResizeHarness h;
+            static FakeResizeHarness h;
             SetupFakeResizeHarness(&h, 2560, 1080);
             ResizeTo(h, 2560, 1080);
             ClearLogs();
@@ -4264,7 +4265,7 @@ int main(int argc, char** argv) {
                                   reinterpret_cast<void*>(&FakeFrontendTeardownOp));
             Ck2seInterface apiIn = MakeInterface();
             Check(load(&apiIn), "font cache refusal: Load succeeds for the frontend harness");
-            FakeResizeHarness h;
+            static FakeResizeHarness h;
             SetupFakeResizeHarness(&h, 2560, 1080);
             ResizeTo(h, 2560, 1080);
             PutPtr(h.graphics, 0x628, nullptr);
@@ -4298,7 +4299,7 @@ int main(int argc, char** argv) {
                                   reinterpret_cast<void*>(&FakeFrontendTeardownOp));
             Ck2seInterface apiIn = MakeInterface();
             Check(load(&apiIn), "fullscreen/borderless: Load succeeds");
-            FakeResizeHarness h;
+            static FakeResizeHarness h;
             SetupFakeResizeHarness(&h, 2560, 1080);
             ResizeTo(h, 2560, 1080);
             PutByte(h.settings, 0x58, 1);
@@ -4332,7 +4333,7 @@ int main(int argc, char** argv) {
             ClearLogs();
             Ck2seInterface apiIn = MakeInterface();
             Check(load(&apiIn), "in-game: Load succeeds for the HUD rebuild harness");
-            FakeInGameHarness h;
+            static FakeInGameHarness h;
             SetupFakeInGameHarness(&h, 2560, 1080, 2560, 1080);
             ResizeInGameTo(h, 2560, 1080);
             Check(!HasLog("window: resized to"),
@@ -4406,7 +4407,7 @@ int main(int argc, char** argv) {
             ClearLogs();
             Ck2seInterface apiIn = MakeInterface();
             Check(load(&apiIn), "in-game gates: Load succeeds");
-            FakeInGameHarness h;
+            static FakeInGameHarness h;
             SetupFakeInGameHarness(&h, 2560, 1080, 2560, 1080);
             ResizeInGameTo(h, 2560, 1080);
             PutByte(h.idler, 0x328, 1);
@@ -4460,7 +4461,7 @@ int main(int argc, char** argv) {
             ClearLogs();
             Ck2seInterface apiIn = MakeInterface();
             Check(load(&apiIn), "in-game refusal: Load succeeds for the unreadable gate test");
-            FakeInGameHarness h;
+            static FakeInGameHarness h;
             SetupFakeInGameHarness(&h, 2560, 1080, 2560, 1080);
             ResizeInGameTo(h, 2560, 1080);
             PutPtr(h.idler, 0x6728, reinterpret_cast<void*>(0x10));
@@ -4487,7 +4488,7 @@ int main(int argc, char** argv) {
             ClearLogs();
             Ck2seInterface apiIn = MakeInterface();
             Check(load(&apiIn), "in-game font refusal: Load succeeds");
-            FakeInGameHarness h;
+            static FakeInGameHarness h;
             SetupFakeInGameHarness(&h, 2560, 1080, 2560, 1080);
             ResizeInGameTo(h, 2560, 1080);
             h.graphicsVector[0] = reinterpret_cast<void*>(0x10);
@@ -4514,7 +4515,7 @@ int main(int argc, char** argv) {
             ClearLogs();
             Ck2seInterface apiIn = MakeInterface();
             Check(load(&apiIn), "in-game vtable refusal: Load succeeds");
-            FakeInGameHarness h;
+            static FakeInGameHarness h;
             SetupFakeInGameHarness(&h, 2560, 1080, 2560, 1080);
             ResizeInGameTo(h, 2560, 1080);
             WritePointerAt(g_mainModuleBase + 0x105AA20 + 0x28,
@@ -4534,7 +4535,7 @@ int main(int argc, char** argv) {
             ClearLogs();
             Ck2seInterface apiIn = MakeInterface();
             Check(load(&apiIn), "in-game refusal: Load succeeds for the layout map tests");
-            FakeInGameHarness h;
+            static FakeInGameHarness h;
             SetupFakeInGameHarness(&h, 2560, 1080, 2560, 1080);
             ResizeInGameTo(h, 2560, 1080);
             PutPtr(h.rootWindow, 0xc8, h.defOther);
@@ -4553,7 +4554,7 @@ int main(int argc, char** argv) {
             ClearLogs();
             Ck2seInterface apiIn = MakeInterface();
             Check(load(&apiIn), "in-game refusal: Load succeeds for the definition map test");
-            FakeInGameHarness h;
+            static FakeInGameHarness h;
             SetupFakeInGameHarness(&h, 2560, 1080, 2560, 1080);
             ResizeInGameTo(h, 2560, 1080);
             PutPtr(h.store, 0x58, nullptr);
@@ -4573,7 +4574,7 @@ int main(int argc, char** argv) {
             ClearLogs();
             Ck2seInterface apiIn = MakeInterface();
             Check(load(&apiIn), "in-game fault: Load succeeds for the leave fault test");
-            FakeInGameHarness h;
+            static FakeInGameHarness h;
             SetupFakeInGameHarness(&h, 2560, 1080, 2560, 1080);
             ResizeInGameTo(h, 2560, 1080);
             g_idlerLeaveRaises = true;
@@ -4601,7 +4602,7 @@ int main(int argc, char** argv) {
             ClearLogs();
             Ck2seInterface apiIn = MakeInterface();
             Check(load(&apiIn), "in-game fault: Load succeeds for the enter fault test");
-            FakeInGameHarness h;
+            static FakeInGameHarness h;
             SetupFakeInGameHarness(&h, 2560, 1080, 2560, 1080);
             ResizeInGameTo(h, 2560, 1080);
             g_idlerEnterRaises = true;
@@ -4639,7 +4640,7 @@ int main(int argc, char** argv) {
             g_useFakeSettingsSlot = true;
             Ck2seInterface apiIn = MakeInterface();
             Check(load(&apiIn), "refresh runtime: Load succeeds");
-            FakeResizeHarness h;
+            static FakeResizeHarness h;
             SetupFakeResizeHarness(&h, 2560, 1080);
             PutInt(h.settings, 0x54, 0);
             alignas(8) unsigned char systemSettings[0x20] = {};
