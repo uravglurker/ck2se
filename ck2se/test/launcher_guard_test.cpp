@@ -451,17 +451,15 @@ int main() {
     }
 
     {
-        const Parsed p = Parse({L"CK2SE.exe", L"--simulate-missing", L"dotnet"});
-        Check(!p.ok, "--simulate-missing is rejected");
-        Check(Contains(p.error, L"unknown option") && Contains(p.error, L"--dep-dry-run"),
-              "the --simulate-missing error calls it an unknown option and names --dep-dry-run");
+        const Parsed p = Parse({L"CK2SE.exe", L"--game"});
+        Check(!p.ok, "--game without a path is rejected");
+        Check(p.error == L"--game needs a path", "the --game error names the missing path");
     }
 
     {
-        const Parsed p = Parse({L"CK2SE.exe", L"--simulate-missing=both"});
-        Check(!p.ok, "--simulate-missing=<value> is rejected");
-        Check(Contains(p.error, L"unknown option"),
-              "the --simulate-missing=<value> error is an unknown option error");
+        const Parsed p = Parse({L"CK2SE.exe", L"--dll"});
+        Check(!p.ok, "--dll without a path is rejected");
+        Check(p.error == L"--dll needs a path", "the --dll error names the missing path");
     }
 
     {
@@ -470,19 +468,18 @@ int main() {
     }
 
     {
-        const Parsed p =
-            Parse({L"CK2SE.exe", L"--simulate-missing", L"dotnet", L"--no-messagebox"});
+        const Parsed p = Parse({L"CK2SE.exe", L"--no-messagebox", L"--dll"});
         Check(!p.ok && p.options.noMessageBox,
-              "--no-messagebox after a bad option is still honoured");
+              "--no-messagebox beside a bad option is still honoured");
         Check(!DialogsAllowed(DialogAccess{true, p.options.noMessageBox, p.options.dryRun}),
-              "a parse error after --no-messagebox never opens a dialog");
+              "a parse error with --no-messagebox never opens a dialog");
     }
 
     {
-        const Parsed p = Parse({L"CK2SE.exe", L"--simulate-missing", L"dotnet", L"--dry-run"});
-        Check(!p.ok && p.options.dryRun, "--dry-run after a bad option is still honoured");
+        const Parsed p = Parse({L"CK2SE.exe", L"--dry-run", L"--dll"});
+        Check(!p.ok && p.options.dryRun, "--dry-run beside a bad option is still honoured");
         Check(!DialogsAllowed(DialogAccess{true, p.options.noMessageBox, p.options.dryRun}),
-              "a parse error after --dry-run never opens a dialog");
+              "a parse error with --dry-run never opens a dialog");
     }
 
     {
@@ -549,6 +546,9 @@ int main() {
                        L"You need .NET 10 runtime installed in order to start CK2SE. Would you like "
                        L"to install it?"),
               "the .NET prompt asks to install the .NET 10 runtime");
+        Check(Contains(prompt,
+                       L"\n\nThe .NET 10 runtime is what CK2SE uses to run C# mods and scripts.\n\n"),
+              "the .NET prompt explains what the runtime is for in a second paragraph");
         Check(Contains(prompt, check.reason.c_str()), "the .NET prompt names the detection reason");
     }
     {
@@ -641,6 +641,9 @@ int main() {
                        L"You need the WebView2 Runtime installed in order to start CK2SE. Would you "
                        L"like to install it?"),
               "the WebView2 prompt asks to install the runtime");
+        Check(Contains(prompt,
+                       L"\n\nThe WebView2 Runtime is what CK2SE uses to show web-based UI.\n\n"),
+              "the WebView2 prompt explains what the runtime is for in a second paragraph");
         Check(Contains(prompt, empty.reason.c_str()),
               "the WebView2 prompt names the detection reason");
         Check(Contains(ck2se::launcher::DotnetManualDetail(L"x"),
@@ -891,28 +894,22 @@ int main() {
         Check(!ContainsBytes(combined.out, "(dry run)"),
               "--dep-dry-run wins over --dry-run in the banner");
 
-        const LauncherRun removed =
-            RunSiblingLauncher({L"--no-messagebox", L"--simulate-missing", L"dotnet"});
-        Check(removed.ran && removed.exitCode == kBadArgs,
-              "--simulate-missing exits with the bad-arguments code");
-        Check(ContainsBytes(removed.err, "unknown option: --simulate-missing"),
-              "--simulate-missing reports an unknown option");
-        Check(!ContainsBytes(removed.out, "install: ") && !ContainsBytes(removed.out, "launch: "),
-              "a rejected --simulate-missing installs and launches nothing");
+        const LauncherRun missingPath =
+            RunSiblingLauncher({L"--no-messagebox", L"--dll"});
+        Check(missingPath.ran && missingPath.exitCode == kBadArgs,
+              "a bad command line exits with the bad-arguments code");
+        Check(ContainsBytes(missingPath.err, "--dll needs a path"),
+              "the bad command line error names the missing path");
+        Check(!ContainsBytes(missingPath.out, "install: ") &&
+                  !ContainsBytes(missingPath.out, "launch: "),
+              "a rejected command line installs and launches nothing");
 
-        const LauncherRun trailingNoBox =
-            RunSiblingLauncher({L"--simulate-missing", L"dotnet", L"--no-messagebox"});
-        Check(trailingNoBox.ran && trailingNoBox.exitCode == kBadArgs,
-              "a bad option followed by --no-messagebox exits 2 without blocking");
-        Check(ContainsBytes(trailingNoBox.err, "unknown option: --simulate-missing"),
-              "the trailing --no-messagebox parse error names the bad option");
-
-        const LauncherRun trailingDryRun =
-            RunSiblingLauncher({L"--simulate-missing", L"dotnet", L"--dry-run"});
-        Check(trailingDryRun.ran && trailingDryRun.exitCode == kBadArgs,
-              "a bad option followed by --dry-run exits 2 without blocking");
-        Check(ContainsBytes(trailingDryRun.err, "unknown option: --simulate-missing"),
-              "the trailing --dry-run parse error names the bad option");
+        const LauncherRun dryRunParse =
+            RunSiblingLauncher({L"--dry-run", L"--dll"});
+        Check(dryRunParse.ran && dryRunParse.exitCode == kBadArgs,
+              "--dry-run with a bad command line exits 2 without blocking");
+        Check(ContainsBytes(dryRunParse.err, "--dll needs a path"),
+              "the --dry-run parse error names the missing path");
     }
 
     std::printf("\n%d/%d checks passed\n", g_checks - g_failures, g_checks);

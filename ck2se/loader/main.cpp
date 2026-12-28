@@ -927,10 +927,6 @@ bool ParseArgs(int argc, wchar_t** argv, Options& options, std::wstring& error) 
             options.timestamps = true;
         } else if (arg == L"--no-messagebox") {
             options.noMessageBox = true;
-        } else if (arg == L"--simulate-missing" ||
-                   arg.rfind(L"--simulate-missing=", 0) == 0) {
-            error = L"unknown option: --simulate-missing (use --dep-dry-run)";
-            return false;
         } else if (arg == L"-h" || arg == L"--help" || arg == L"/?") {
             options.help = true;
         } else if (arg == L"--game") {

@@ -304,12 +304,14 @@ inline std::wstring WebView2ManualDetail(const std::wstring& reason) {
 
 inline std::wstring DotnetMissingPrompt(const std::wstring& reason) {
     return L"You need .NET 10 runtime installed in order to start CK2SE. Would you like to install "
-           L"it?\n\n" + reason;
+           L"it?\n\nThe .NET 10 runtime is what CK2SE uses to run C# mods and scripts.\n\n" +
+           reason;
 }
 
 inline std::wstring WebView2MissingPrompt(const std::wstring& reason) {
     return L"You need the WebView2 Runtime installed in order to start CK2SE. Would you like to "
-           L"install it?\n\n" + reason;
+           L"install it?\n\nThe WebView2 Runtime is what CK2SE uses to show web-based UI.\n\n" +
+           reason;
 }
 
 struct InstallerLaunch {
