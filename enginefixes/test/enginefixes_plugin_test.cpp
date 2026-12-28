@@ -260,6 +260,153 @@ void* FakeStoreOpenTrampoline(void* store, void* name, void* context) {
     return g_storeOpenTrampolineResult;
 }
 
+// Fake engine string (MSVC std::string layout) reader for the store openers and
+// window child lookups the in-game rebuild calls during persistent window
+// reopen.
+void ReadFakeEngineString(void* name, char* out, std::size_t outSize) {
+    if (out == nullptr || outSize == 0) return;
+    out[0] = '\0';
+    if (name == nullptr) return;
+    const auto* bytes = static_cast<const unsigned char*>(name);
+    std::uint64_t size = 0;
+    std::uint64_t capacity = 0;
+    std::memcpy(&size, bytes + 16, sizeof(size));
+    std::memcpy(&capacity, bytes + 24, sizeof(capacity));
+    const char* text = static_cast<const char*>(name);
+    if (capacity >= 16) {
+        void* heap = nullptr;
+        std::memcpy(&heap, bytes, sizeof(heap));
+        if (heap == nullptr) return;
+        text = static_cast<const char*>(heap);
+    }
+    std::size_t length = static_cast<std::size_t>(size);
+    if (length >= outSize) length = outSize - 1;
+    std::memcpy(out, text, length);
+    out[length] = '\0';
+}
+
+char g_lastStoreOpenName[32] = {};
+void* g_storeOpenStore = nullptr;
+void* g_storeOpenContext = nullptr;
+int g_storeNamedOpenCalls = 0;
+int g_storeContextOpenCalls = 0;
+bool g_storeNamedOpenRaises = false;
+bool g_storeContextOpenRaises = false;
+void* g_storeNamedOpenResult = nullptr;
+void* g_storeContextOpenResult = nullptr;
+
+void* FakeStoreNamedOpen(void* store, void* name) {
+    ++g_storeNamedOpenCalls;
+    g_storeOpenStore = store;
+    g_storeOpenContext = nullptr;
+    ReadFakeEngineString(name, g_lastStoreOpenName, sizeof(g_lastStoreOpenName));
+    if (g_storeNamedOpenRaises) RaiseException(0xC0000005u, 0, 0, nullptr);
+    return g_storeNamedOpenResult;
+}
+
+void* FakeStoreContextOpen(void* store, void* name, void* context) {
+    ++g_storeContextOpenCalls;
+    g_storeOpenStore = store;
+    g_storeOpenContext = context;
+    ReadFakeEngineString(name, g_lastStoreOpenName, sizeof(g_lastStoreOpenName));
+    if (g_storeContextOpenRaises) RaiseException(0xC0000005u, 0, 0, nullptr);
+    return g_storeContextOpenResult;
+}
+
+struct FakeChildEntry {
+    void* window = nullptr;
+    int slot = 0;
+    char name[32] = {};
+    void* child = nullptr;
+};
+FakeChildEntry g_fakeChildren[24] = {};
+int g_fakeChildCount = 0;
+int g_fakeChildLookups = 0;
+
+void AddFakeChild(void* window, int slot, const char* name, void* child) {
+    if (g_fakeChildCount >= 24 || name == nullptr) return;
+    FakeChildEntry& entry = g_fakeChildren[g_fakeChildCount++];
+    entry.window = window;
+    entry.slot = slot;
+    entry.name[0] = '\0';
+    const std::size_t length = std::strlen(name);
+    const std::size_t copy = length < sizeof(entry.name) - 1 ? length : sizeof(entry.name) - 1;
+    std::memcpy(entry.name, name, copy);
+    entry.name[copy] = '\0';
+    entry.child = child;
+}
+
+void* FakeWindowChildLookup(void* window, int slot, void* name) {
+    ++g_fakeChildLookups;
+    char text[32] = {};
+    ReadFakeEngineString(name, text, sizeof(text));
+    for (int i = 0; i < g_fakeChildCount; ++i) {
+        const FakeChildEntry& entry = g_fakeChildren[i];
+        if (entry.window == window && entry.slot == slot &&
+            std::strcmp(entry.name, text) == 0) {
+            return entry.child;
+        }
+    }
+    return nullptr;
+}
+
+void* FakeWindowLookupByName(void* window, void* name) {
+    return FakeWindowChildLookup(window, 0, name);
+}
+
+void* FakeWindowLookupByKey(void* window, void* name) {
+    return FakeWindowChildLookup(window, 1, name);
+}
+
+void* FakeWindowLookupByList(void* window, void* name) {
+    return FakeWindowChildLookup(window, 2, name);
+}
+
+alignas(8) void* g_fakeButtonDelegateVtable[32] = {};
+int g_bindCalls = 0;
+void* g_boundControls[16] = {};
+void* g_boundDelegates[16] = {};
+int g_buttonBindRaises = 0;
+
+void FakeButtonBindDelegate(void* self, void* delegate) {
+    ++g_bindCalls;
+    if (g_bindCalls <= 16) {
+        g_boundControls[g_bindCalls - 1] = self;
+        g_boundDelegates[g_bindCalls - 1] = delegate;
+    }
+    if (g_buttonBindRaises != 0) RaiseException(0xC0000005u, 0, 0, nullptr);
+}
+
+alignas(8) void* g_fakeProvincesVtable[32] = {};
+alignas(8) unsigned char g_fakeProvincesSubobject[8] = {};
+int g_provincesRefreshes = 0;
+
+void FakeProvincesRefresh(void*) { ++g_provincesRefreshes; }
+
+void ResetPersistentWindowFakes() {
+    g_lastStoreOpenName[0] = '\0';
+    g_storeOpenStore = nullptr;
+    g_storeOpenContext = nullptr;
+    g_storeNamedOpenCalls = 0;
+    g_storeContextOpenCalls = 0;
+    g_storeNamedOpenRaises = false;
+    g_storeContextOpenRaises = false;
+    g_storeNamedOpenResult = nullptr;
+    g_storeContextOpenResult = nullptr;
+    g_fakeChildCount = 0;
+    g_fakeChildLookups = 0;
+    std::memset(g_fakeChildren, 0, sizeof(g_fakeChildren));
+    g_bindCalls = 0;
+    g_boundControls[0] = g_boundControls[1] = nullptr;
+    std::memset(g_boundControls, 0, sizeof(g_boundControls));
+    std::memset(g_boundDelegates, 0, sizeof(g_boundDelegates));
+    g_buttonBindRaises = 0;
+    g_provincesRefreshes = 0;
+    std::memset(g_fakeProvincesSubobject, 0, sizeof(g_fakeProvincesSubobject));
+    void* provincesVtable = g_fakeProvincesVtable;
+    std::memcpy(g_fakeProvincesSubobject, &provincesVtable, sizeof(provincesVtable));
+}
+
 void* g_capturedExtendBrowserDetour = nullptr;
 int g_extendBrowserTrampolineCalls = 0;
 void* g_extendBrowserTrampolineController = nullptr;
@@ -517,6 +664,7 @@ void ResetFeatureFakes() {
     g_enterSawControllersEnd = reinterpret_cast<void*>(1);
     g_enterSawTopbarState = reinterpret_cast<void*>(1);
     g_enterSawDateCache = reinterpret_cast<void*>(1);
+    ResetPersistentWindowFakes();
 }
 
 std::uintptr_t g_mainModuleBase = 0;
@@ -701,6 +849,7 @@ void FakeIdlerEnterOp(void* idler) {
 
 long FakeTestCooperativeLevel(void*) { return 0; }
 alignas(8) void* g_deviceVtable[8] = {};
+alignas(8) void* g_fakeStoreVtable[32] = {};
 alignas(8) void* g_fakeWindowVtable[32] = {};
 alignas(8) void* g_fakeElementVtable[32] = {};
 void* g_fakeVtableMapping = nullptr;
@@ -727,8 +876,18 @@ bool SetFakeFrontendVtable(void* build, void* teardown) {
 
 void InitFakeEngineVtables() {
     g_deviceVtable[3] = reinterpret_cast<void*>(&FakeTestCooperativeLevel);
+    g_fakeStoreVtable[0x50 / sizeof(void*)] = reinterpret_cast<void*>(&FakeStoreNamedOpen);
+    g_fakeStoreVtable[0x58 / sizeof(void*)] = reinterpret_cast<void*>(&FakeStoreContextOpen);
+    g_fakeWindowVtable[0x78 / sizeof(void*)] = reinterpret_cast<void*>(&FakeWindowLookupByName);
+    g_fakeWindowVtable[0x90 / sizeof(void*)] = reinterpret_cast<void*>(&FakeWindowLookupByKey);
+    g_fakeWindowVtable[0x110 / sizeof(void*)] = reinterpret_cast<void*>(&FakeWindowLookupByList);
     g_fakeWindowVtable[0xb0 / sizeof(void*)] = reinterpret_cast<void*>(&FakeKillWindowOp);
     g_fakeElementVtable[0x78 / sizeof(void*)] = reinterpret_cast<void*>(&FakeHideElementOp);
+    g_fakeButtonDelegateVtable[0x08 / sizeof(void*)] =
+        reinterpret_cast<void*>(&FakeButtonBindDelegate);
+    g_fakeProvincesVtable[0x70 / sizeof(void*)] =
+        reinterpret_cast<void*>(&FakeProvincesRefresh);
+    PutPtr(g_fakeProvincesSubobject, 0, g_fakeProvincesVtable);
     g_mainModuleBase = reinterpret_cast<std::uintptr_t>(GetModuleHandleA(nullptr));
     if (g_mainModuleBase != 0) {
         const std::uintptr_t vtable = g_mainModuleBase + kFrontendVtableRva;
@@ -883,6 +1042,164 @@ void PopulateFakeCombat(int count) {
         PutPtr(g_fakeCombatController, kCombatFlankRightOffset, g_fakeFlankControllerRight);
         PutPtr(g_fakeFlankControllerRight, kFlankWindowOffset, g_fakeFlankWindowRight);
     }
+}
+
+void SetupFakeValidatedWindow(void* window, std::size_t bytes) {
+    SetupFakeWindow(window, bytes);
+    PutPtr(window, 0x28,
+           reinterpret_cast<void*>(g_mainModuleBase + kWindowElementVtableRva));
+}
+
+void SetupFakeButton(void* button, std::size_t bytes) {
+    std::memset(button, 0, bytes);
+    PutPtr(button, 0x60, g_fakeButtonDelegateVtable);
+}
+
+constexpr std::size_t kIdlerRightClickMenu = 0x67b0;
+constexpr std::size_t kIdlerBrowserWindow = 0x53b8;
+constexpr std::size_t kIdlerGotoBox = 0x6758;
+constexpr std::size_t kIdlerLedger = 0x6978;
+constexpr std::size_t kIdlerUnitPanel = 0x53f0;
+constexpr std::size_t kIdlerReorg = 0x53e8;
+constexpr std::uintptr_t kGotoBoxControllerVtableRva = 0x106B488;
+constexpr std::uintptr_t kLedgerControllerVtableRva = 0x106FE78;
+constexpr std::uintptr_t kUnitPanelControllerVtableRva = 0x10D6C28;
+constexpr std::uintptr_t kReorgControllerVtableRva = 0x10D6C98;
+constexpr std::uintptr_t kSubunitEntryVtableRva = 0x10D69D8;
+constexpr std::size_t kGotoBoxWindowOffset = 0x140;
+constexpr std::size_t kLedgerWindowOffset = 0x40;
+constexpr std::size_t kUnitPanelWindowOffset = 0x38;
+constexpr std::size_t kReorgWindowOffset = 0x30;
+constexpr std::size_t kSubunitEntryWindowOffset = 0x38;
+constexpr std::size_t kIdlerMenuSettingsController = 0x6710;
+constexpr std::uintptr_t kInGameMenuSettingsControllerVtableRva = 0x1066168;
+
+alignas(8) unsigned char g_fakeOldRightClickMenu[0x100] = {};
+alignas(8) unsigned char g_fakeNewRightClickMenuA[0x100] = {};
+alignas(8) unsigned char g_fakeNewRightClickMenuB[0x100] = {};
+alignas(8) unsigned char g_fakeOldBrowserWindow[0x100] = {};
+alignas(8) unsigned char g_fakeNewBrowserWindowA[0x100] = {};
+alignas(8) unsigned char g_fakeNewBrowserWindowB[0x100] = {};
+alignas(8) unsigned char g_fakeBrowserButtonsA[4][0x80] = {};
+alignas(8) unsigned char g_fakeBrowserButtonsB[4][0x80] = {};
+alignas(8) unsigned char g_fakeOldGotoWindow[0x100] = {};
+alignas(8) unsigned char g_fakeNewGotoWindowA[0x100] = {};
+alignas(8) unsigned char g_fakeNewGotoWindowB[0x100] = {};
+alignas(8) unsigned char g_fakeGotoButtonsA[3][0x80] = {};
+alignas(8) unsigned char g_fakeGotoButtonsB[3][0x80] = {};
+alignas(8) unsigned char g_fakeGotoProvincesA[0x200] = {};
+alignas(8) unsigned char g_fakeGotoProvincesB[0x200] = {};
+alignas(8) unsigned char g_fakeGotoController[0x160] = {};
+alignas(8) unsigned char g_fakeOldLedgerWindow[0x100] = {};
+alignas(8) unsigned char g_fakeLedgerController[0x2a0] = {};
+alignas(8) unsigned char g_fakeNewLedgerWindowA[0x100] = {};
+alignas(8) unsigned char g_fakeNewLedgerWindowB[0x100] = {};
+alignas(8) unsigned char g_fakeLedgerButtonsA[3][0x80] = {};
+alignas(8) unsigned char g_fakeLedgerButtonsB[3][0x80] = {};
+alignas(8) unsigned char g_fakeUnitPanelController[0x560] = {};
+alignas(8) unsigned char g_fakeUnitPanelWindow[0x100] = {};
+alignas(8) unsigned char g_fakeReorgController[0x100] = {};
+alignas(8) unsigned char g_fakeReorgWindow[0x100] = {};
+alignas(8) unsigned char g_fakeSubunitEntries[6][0x80] = {};
+alignas(8) unsigned char g_fakeSubunitWindows[6][0x100] = {};
+alignas(8) unsigned char g_fakeSubunitNodes[6][0x20] = {};
+alignas(8) unsigned char g_fakeOldMenuSettings[0x100] = {};
+alignas(8) unsigned char g_fakeNewMenuSettings[0x100] = {};
+alignas(8) unsigned char g_fakeStaleMenuSettings[0x100] = {};
+alignas(8) unsigned char g_fakeStaleMenuSettingsB[0x100] = {};
+alignas(8) unsigned char g_fakeMenuSettingsController[0xa00] = {};
+alignas(8) unsigned char g_fakeMenuSettingsDefinition[0x20] = {};
+alignas(8) void* g_fakeMenuSettingsRegistry[4] = {};
+
+void SetupFakeMenuSettingsWindowWithDefinition(void* window, void* definition) {
+    SetupFakeValidatedWindow(window, 0x100);
+    PutPtr(window, 0xc8, definition);
+}
+
+void SetupFakeMenuSettingsDefinition() {
+    std::memset(g_fakeMenuSettingsDefinition, 0, sizeof(g_fakeMenuSettingsDefinition));
+    PutPtr(g_fakeMenuSettingsDefinition, 0,
+           reinterpret_cast<void*>(g_mainModuleBase + kWindowDefinitionVtableRva));
+}
+
+void SetupFakeMenuSettingsController(void* window) {
+    std::memset(g_fakeMenuSettingsController, 0, sizeof(g_fakeMenuSettingsController));
+    PutPtr(g_fakeMenuSettingsController, 0,
+           reinterpret_cast<void*>(g_mainModuleBase +
+                                   kInGameMenuSettingsControllerVtableRva));
+    PutPtr(g_fakeMenuSettingsController, 0x990, window);
+}
+
+void RegisterBrowserChildren(void* window, unsigned char buttons[4][0x80]) {
+    static const char* names[4] = {"back", "forward", "reload", "close"};
+    for (int i = 0; i < 4; ++i) {
+        SetupFakeButton(buttons[i], 0x80);
+        AddFakeChild(window, 0, names[i], buttons[i]);
+    }
+}
+
+void RegisterGotoChildren(void* window, unsigned char buttons[3][0x80], void* provinces) {
+    static const char* names[3] = {"goto", "cancel", "goto_edit"};
+    static const int slots[3] = {0, 0, 1};
+    for (int i = 0; i < 3; ++i) {
+        SetupFakeButton(buttons[i], 0x80);
+        AddFakeChild(window, slots[i], names[i], buttons[i]);
+    }
+    std::memset(provinces, 0, 0x200);
+    PutPtr(provinces, 0x168, g_fakeProvincesSubobject);
+    AddFakeChild(window, 2, "provinces", provinces);
+}
+
+void RegisterLedgerChildren(void* window, unsigned char buttons[3][0x80]) {
+    static const char* names[3] = {"prev", "next", "close"};
+    for (int i = 0; i < 3; ++i) {
+        SetupFakeButton(buttons[i], 0x80);
+        AddFakeChild(window, 0, names[i], buttons[i]);
+    }
+}
+
+// Populates the old unit-panel controller with its top-level window and three
+// entry lists of the given size (2 entries per list fills the 6-entry pool).
+void PopulateFakeUnitPanel(int entriesPerList) {
+    std::memset(g_fakeUnitPanelController, 0, sizeof(g_fakeUnitPanelController));
+    std::memset(g_fakeUnitPanelWindow, 0, sizeof(g_fakeUnitPanelWindow));
+    std::memset(g_fakeSubunitEntries, 0, sizeof(g_fakeSubunitEntries));
+    std::memset(g_fakeSubunitWindows, 0, sizeof(g_fakeSubunitWindows));
+    std::memset(g_fakeSubunitNodes, 0, sizeof(g_fakeSubunitNodes));
+    PutPtr(g_fakeUnitPanelController, 0,
+           reinterpret_cast<void*>(g_mainModuleBase + kUnitPanelControllerVtableRva));
+    SetupFakeValidatedWindow(g_fakeUnitPanelWindow, sizeof(g_fakeUnitPanelWindow));
+    PutPtr(g_fakeUnitPanelController, kUnitPanelWindowOffset, g_fakeUnitPanelWindow);
+    const std::size_t heads[3] = {0x48, 0x78, 0x60};
+    const std::size_t counts[3] = {0x58, 0x88, 0x70};
+    int index = 0;
+    for (int list = 0; list < 3; ++list) {
+        PutInt(g_fakeUnitPanelController, counts[list], entriesPerList);
+        PutPtr(g_fakeUnitPanelController, heads[list],
+               entriesPerList > 0 ? g_fakeSubunitNodes[index] : nullptr);
+        for (int i = 0; i < entriesPerList; ++i) {
+            unsigned char* node = g_fakeSubunitNodes[index];
+            unsigned char* entry = g_fakeSubunitEntries[index];
+            unsigned char* window = g_fakeSubunitWindows[index];
+            PutPtr(node, 0, entry);
+            PutPtr(node, 0x10,
+                   (i + 1 < entriesPerList) ? g_fakeSubunitNodes[index + 1] : nullptr);
+            PutPtr(entry, 0,
+                   reinterpret_cast<void*>(g_mainModuleBase + kSubunitEntryVtableRva));
+            SetupFakeValidatedWindow(window, sizeof(g_fakeSubunitWindows[index]));
+            PutPtr(entry, kSubunitEntryWindowOffset, window);
+            ++index;
+        }
+    }
+}
+
+void PopulateFakeReorg() {
+    std::memset(g_fakeReorgController, 0, sizeof(g_fakeReorgController));
+    std::memset(g_fakeReorgWindow, 0, sizeof(g_fakeReorgWindow));
+    PutPtr(g_fakeReorgController, 0,
+           reinterpret_cast<void*>(g_mainModuleBase + kReorgControllerVtableRva));
+    SetupFakeValidatedWindow(g_fakeReorgWindow, sizeof(g_fakeReorgWindow));
+    PutPtr(g_fakeReorgController, kReorgWindowOffset, g_fakeReorgWindow);
 }
 
 void PopulateFakeAlerts(int count) {
@@ -1190,6 +1507,7 @@ void SetupFakeInGameHarness(FakeInGameHarness* h, int renderWidth, int renderHei
     PutByte(h->defNodes + 1 * 0x28, 8, 'a');
     PutPtr(h->defNodes + 2 * 0x28, 0, h->defOther);
     PutByte(h->defNodes + 2 * 0x28, 8, 'b');
+    PutPtr(h->store, 0, g_fakeStoreVtable);
     PutPtr(h->store, 0x58, h->defNodes);
 
     PutPtr(h->idler, 0, reinterpret_cast<void*>(g_mainModuleBase + 0x105AA20));
@@ -1279,6 +1597,24 @@ void ResizeInGameTo(FakeInGameHarness& h, int width, int height) {
     RunPumpOnce(h.idler);
     RunPumpOnce(h.idler);
     RunFrameReadyOnce(h.graphics);
+}
+
+void IsolatePersistentWindowCleanup(FakeInGameHarness& h) {
+    PutPtr(h.idler, 0x6748, nullptr);
+    PutPtr(h.idler, 0x5400, nullptr);
+    PutPtr(h.idler, 0x59f8, nullptr);
+    PutPtr(h.idler, 0x6738, nullptr);
+    PutPtr(h.idler, 0x53c8, nullptr);
+    PutPtr(h.idler, kIdlerAlerts, nullptr);
+    PutPtr(h.idler, kIdlerCombatController, nullptr);
+    PutPtr(h.app, kAppMapContext, nullptr);
+    PutPtr(h.idler, kIdlerRightClickMenu, nullptr);
+    PutPtr(h.idler, kIdlerBrowserWindow, nullptr);
+    PutPtr(h.idler, kIdlerGotoBox, nullptr);
+    PutPtr(h.idler, kIdlerLedger, nullptr);
+    PutPtr(h.idler, kIdlerUnitPanel, nullptr);
+    PutPtr(h.idler, kIdlerReorg, nullptr);
+    PutPtr(h.idler, kIdlerMenuSettingsController, nullptr);
 }
 
 void PopulateFakeMapIcons(FakeInGameHarness& h) {
@@ -2590,6 +2926,999 @@ void RunFlankDesignerCleanupTests(PluginLoadFn load) {
                   CountLevelLogs(kLogLevel_Error) == 0,
               "flank designer: the rebuild stays disabled after a flank kill failure without "
               "retrying");
+    }
+}
+
+void RunRightClickMenuCleanupTests(PluginLoadFn load) {
+    static FakeInGameHarness h;
+    {
+        ResetFeatureFakes();
+        ClearLogs();
+        Ck2seInterface apiIn = MakeInterface();
+        Check(load(&apiIn), "right-click menu: Load succeeds for the aspect round-trip test");
+        SetupFakeInGameHarness(&h, 2560, 1080, 2560, 1080);
+        ResizeInGameTo(h, 2560, 1080);
+        IsolatePersistentWindowCleanup(h);
+        SetupFakeValidatedWindow(g_fakeOldRightClickMenu, sizeof(g_fakeOldRightClickMenu));
+        PutPtr(h.idler, kIdlerRightClickMenu, g_fakeOldRightClickMenu);
+        SetupFakeValidatedWindow(g_fakeNewRightClickMenuA, sizeof(g_fakeNewRightClickMenuA));
+        g_storeNamedOpenResult = g_fakeNewRightClickMenuA;
+        ClearLogs();
+        ResizeInGameTo(h, 1024, 768);
+        Check(GetInt(h.graphics, 0x1d8) == 1024 && GetInt(h.graphics, 0x1dc) == 768 &&
+                  g_idlerLeaveCalls == 1 && g_idlerEnterCalls == 1 &&
+                  g_storeNamedOpenCalls == 1 && g_storeContextOpenCalls == 0 &&
+                  g_storeOpenStore == h.store &&
+                  std::strcmp(g_lastStoreOpenName, "rightClickMenu") == 0 &&
+                  g_hideCalls == 2 && g_killCalls == 1 &&
+                  g_hiddenElements[0] == g_fakeNewRightClickMenuA + 0x28 &&
+                  g_hiddenElements[1] == g_fakeOldRightClickMenu + 0x28 &&
+                  g_killedWindows[0] == g_fakeOldRightClickMenu &&
+                  GetPtr(h.idler, kIdlerRightClickMenu) == g_fakeNewRightClickMenuA &&
+                  HasLog("window: in-game HUD rebuilt at the new logical size") &&
+                  CountLevelLogs(kLogLevel_Error) == 0,
+              "right-click menu 21:9 -> 4:3: the stale in-game rightClickMenu is hidden, killed "
+              "and replaced by a freshly opened hidden copy");
+        SetupFakeValidatedWindow(g_fakeNewRightClickMenuB, sizeof(g_fakeNewRightClickMenuB));
+        g_storeNamedOpenResult = g_fakeNewRightClickMenuB;
+        PutPtr(h.idler, 0x5388, h.rootWindow);
+        PutPtr(h.idler, 0x57d0, h.mapView);
+        ClearLogs();
+        ResizeInGameTo(h, 2560, 1080);
+        Check(GetInt(h.graphics, 0x1d8) == 2560 && GetInt(h.graphics, 0x1dc) == 1080 &&
+                  g_idlerLeaveCalls == 2 && g_idlerEnterCalls == 2 &&
+                  g_storeNamedOpenCalls == 2 && g_storeContextOpenCalls == 0 &&
+                  g_hideCalls == 4 && g_killCalls == 2 &&
+                  g_hiddenElements[2] == g_fakeNewRightClickMenuB + 0x28 &&
+                  g_hiddenElements[3] == g_fakeNewRightClickMenuA + 0x28 &&
+                  g_killedWindows[1] == g_fakeNewRightClickMenuA &&
+                  GetPtr(h.idler, kIdlerRightClickMenu) == g_fakeNewRightClickMenuB &&
+                  HasLog("window: in-game HUD rebuilt at the new logical size") &&
+                  CountLevelLogs(kLogLevel_Error) == 0,
+              "right-click menu 4:3 -> 21:9: the reopened in-game rightClickMenu is replaced "
+              "again at the new layout");
+    }
+    {
+        ResetFeatureFakes();
+        ClearLogs();
+        Ck2seInterface apiIn = MakeInterface();
+        Check(load(&apiIn), "right-click menu: Load succeeds for the null owner test");
+        SetupFakeInGameHarness(&h, 2560, 1080, 2560, 1080);
+        ResizeInGameTo(h, 2560, 1080);
+        IsolatePersistentWindowCleanup(h);
+        SetupFakeValidatedWindow(g_fakeNewRightClickMenuA, sizeof(g_fakeNewRightClickMenuA));
+        g_storeNamedOpenResult = g_fakeNewRightClickMenuA;
+        ClearLogs();
+        ResizeInGameTo(h, 3440, 1080);
+        Check(GetInt(h.graphics, 0x1d8) == 3440 && g_storeNamedOpenCalls == 0 &&
+                  g_hideCalls == 0 && g_killCalls == 0 &&
+                  GetPtr(h.idler, kIdlerRightClickMenu) == nullptr &&
+                  HasLog("window: in-game HUD rebuilt at the new logical size") &&
+                  CountLevelLogs(kLogLevel_Error) == 0,
+              "right-click menu: a null in-game handle skips the reopen and rebuilds normally");
+    }
+    {
+        ResetFeatureFakes();
+        ClearLogs();
+        Ck2seInterface apiIn = MakeInterface();
+        Check(load(&apiIn), "right-click menu: Load succeeds for the layout refusal test");
+        SetupFakeInGameHarness(&h, 2560, 1080, 2560, 1080);
+        ResizeInGameTo(h, 2560, 1080);
+        IsolatePersistentWindowCleanup(h);
+        SetupFakeValidatedWindow(g_fakeOldRightClickMenu, sizeof(g_fakeOldRightClickMenu));
+        PutPtr(g_fakeOldRightClickMenu, 0x28, reinterpret_cast<void*>(0x10));
+        PutPtr(h.idler, kIdlerRightClickMenu, g_fakeOldRightClickMenu);
+        ClearLogs();
+        ResizeInGameTo(h, 3440, 1080);
+        Check(GetInt(h.graphics, 0x1d8) == 3440 && g_idlerLeaveCalls == 0 &&
+                  g_idlerEnterCalls == 0 && g_storeNamedOpenCalls == 0 && g_hideCalls == 0 &&
+                  g_killCalls == 0 &&
+                  GetPtr(h.idler, kIdlerRightClickMenu) == g_fakeOldRightClickMenu &&
+                  HasLog("window: in-game HUD rebuild refused - right-click menu window layout "
+                         "mismatch") &&
+                  HasLog("window: ui rebuild refused render 3440x1080") &&
+                  CountLevelLogs(kLogLevel_Error) == 1,
+              "right-click menu: an in-game rightClickMenu whose element class is not the pinned "
+              "window element refuses the HUD rebuild before leave");
+        ClearLogs();
+        ResizeInGameTo(h, 3200, 1080);
+        Check(GetInt(h.graphics, 0x1d8) == 3200 &&
+                  HasLog("window: ui rebuild disabled render 3200x1080") &&
+                  CountLevelLogs(kLogLevel_Error) == 0,
+              "right-click menu: the rebuild stays disabled after the refusal without retrying");
+    }
+    {
+        ResetFeatureFakes();
+        ClearLogs();
+        Ck2seInterface apiIn = MakeInterface();
+        Check(load(&apiIn), "right-click menu: Load succeeds for the reopen failure test");
+        SetupFakeInGameHarness(&h, 2560, 1080, 2560, 1080);
+        ResizeInGameTo(h, 2560, 1080);
+        IsolatePersistentWindowCleanup(h);
+        SetupFakeValidatedWindow(g_fakeOldRightClickMenu, sizeof(g_fakeOldRightClickMenu));
+        PutPtr(h.idler, kIdlerRightClickMenu, g_fakeOldRightClickMenu);
+        SetupFakeValidatedWindow(g_fakeNewRightClickMenuA, sizeof(g_fakeNewRightClickMenuA));
+        g_storeNamedOpenResult = g_fakeNewRightClickMenuA;
+        g_storeNamedOpenRaises = true;
+        ClearLogs();
+        ResizeInGameTo(h, 3440, 1080);
+        Check(GetInt(h.graphics, 0x1d8) == 3440 && g_idlerLeaveCalls == 0 &&
+                  g_idlerEnterCalls == 0 && g_storeNamedOpenCalls == 1 && g_hideCalls == 0 &&
+                  g_killCalls == 0 &&
+                  GetPtr(h.idler, kIdlerRightClickMenu) == g_fakeOldRightClickMenu &&
+                  HasLog("window: in-game HUD rebuild refused - right-click menu could not be "
+                         "reopened") &&
+                  HasLog("window: ui rebuild refused render 3440x1080") &&
+                  CountLevelLogs(kLogLevel_Error) == 1,
+              "right-click menu: a faulting store opener refuses the rebuild and keeps the old "
+              "window");
+    }
+    {
+        ResetFeatureFakes();
+        ClearLogs();
+        Ck2seInterface apiIn = MakeInterface();
+        Check(load(&apiIn), "right-click menu: Load succeeds for the kill failure test");
+        SetupFakeInGameHarness(&h, 2560, 1080, 2560, 1080);
+        ResizeInGameTo(h, 2560, 1080);
+        IsolatePersistentWindowCleanup(h);
+        SetupFakeValidatedWindow(g_fakeOldRightClickMenu, sizeof(g_fakeOldRightClickMenu));
+        PutPtr(h.idler, kIdlerRightClickMenu, g_fakeOldRightClickMenu);
+        SetupFakeValidatedWindow(g_fakeNewRightClickMenuA, sizeof(g_fakeNewRightClickMenuA));
+        g_storeNamedOpenResult = g_fakeNewRightClickMenuA;
+        g_killRaises = true;
+        ClearLogs();
+        ResizeInGameTo(h, 3440, 1080);
+        Check(GetInt(h.graphics, 0x1d8) == 3440 && g_idlerLeaveCalls == 0 &&
+                  g_idlerEnterCalls == 0 && g_hideCalls == 3 && g_killCalls == 2 &&
+                  GetPtr(h.idler, kIdlerRightClickMenu) == g_fakeOldRightClickMenu &&
+                  HasLog("window: in-game HUD rebuild failed at teardown - right-click menu "
+                         "window could not be closed") &&
+                  HasLog("window: ui rebuild failed-teardown render 3440x1080") &&
+                  CountLevelLogs(kLogLevel_Error) == 1,
+              "right-click menu: a rightClickMenu that cannot be closed fails the teardown before "
+              "leave and keeps the old handle");
+    }
+}
+
+void RunBrowserWindowCleanupTests(PluginLoadFn load) {
+    static FakeInGameHarness h;
+    static const std::size_t delegateOffsets[4] = {0x1448, 0x14e8, 0x1588, 0x1628};
+    {
+        ResetFeatureFakes();
+        ClearLogs();
+        Ck2seInterface apiIn = MakeInterface();
+        Check(load(&apiIn), "browser window: Load succeeds for the aspect round-trip test");
+        SetupFakeInGameHarness(&h, 2560, 1080, 2560, 1080);
+        ResizeInGameTo(h, 2560, 1080);
+        IsolatePersistentWindowCleanup(h);
+        SetupFakeValidatedWindow(g_fakeOldBrowserWindow, sizeof(g_fakeOldBrowserWindow));
+        PutPtr(h.idler, kIdlerBrowserWindow, g_fakeOldBrowserWindow);
+        SetupFakeValidatedWindow(g_fakeNewBrowserWindowA, sizeof(g_fakeNewBrowserWindowA));
+        RegisterBrowserChildren(g_fakeNewBrowserWindowA, g_fakeBrowserButtonsA);
+        g_storeContextOpenResult = g_fakeNewBrowserWindowA;
+        ClearLogs();
+        ResizeInGameTo(h, 1024, 768);
+        Check(GetInt(h.graphics, 0x1d8) == 1024 && GetInt(h.graphics, 0x1dc) == 768 &&
+                  g_idlerLeaveCalls == 1 && g_idlerEnterCalls == 1 &&
+                  g_storeNamedOpenCalls == 0 && g_storeContextOpenCalls == 1 &&
+                  g_storeOpenStore == h.store &&
+                  g_storeOpenContext == static_cast<unsigned char*>(h.idler) + 0x57e8 &&
+                  std::strcmp(g_lastStoreOpenName, "browser_window") == 0 && g_bindCalls == 4 &&
+                  g_boundControls[0] == g_fakeBrowserButtonsA[0] + 0x60 &&
+                  g_boundControls[1] == g_fakeBrowserButtonsA[1] + 0x60 &&
+                  g_boundControls[2] == g_fakeBrowserButtonsA[2] + 0x60 &&
+                  g_boundControls[3] == g_fakeBrowserButtonsA[3] + 0x60 &&
+                  g_boundDelegates[0] == static_cast<unsigned char*>(h.idler) + delegateOffsets[0] &&
+                  g_boundDelegates[1] == static_cast<unsigned char*>(h.idler) + delegateOffsets[1] &&
+                  g_boundDelegates[2] == static_cast<unsigned char*>(h.idler) + delegateOffsets[2] &&
+                  g_boundDelegates[3] == static_cast<unsigned char*>(h.idler) + delegateOffsets[3] &&
+                  g_hideCalls == 1 && g_killCalls == 1 &&
+                  g_killedWindows[0] == g_fakeOldBrowserWindow &&
+                  GetPtr(h.idler, kIdlerBrowserWindow) == g_fakeNewBrowserWindowA &&
+                  HasLog("window: in-game HUD rebuilt at the new logical size") &&
+                  CountLevelLogs(kLogLevel_Error) == 0,
+              "browser window 21:9 -> 4:3: browser_window is reopened with the idler context, its "
+              "back/forward/reload/close buttons are rebound and the old window is killed");
+        SetupFakeValidatedWindow(g_fakeNewBrowserWindowB, sizeof(g_fakeNewBrowserWindowB));
+        RegisterBrowserChildren(g_fakeNewBrowserWindowB, g_fakeBrowserButtonsB);
+        g_storeContextOpenResult = g_fakeNewBrowserWindowB;
+        PutPtr(h.idler, 0x5388, h.rootWindow);
+        PutPtr(h.idler, 0x57d0, h.mapView);
+        ClearLogs();
+        ResizeInGameTo(h, 2560, 1080);
+        Check(GetInt(h.graphics, 0x1d8) == 2560 && GetInt(h.graphics, 0x1dc) == 1080 &&
+                  g_idlerLeaveCalls == 2 && g_idlerEnterCalls == 2 &&
+                  g_storeContextOpenCalls == 2 && g_bindCalls == 8 &&
+                  g_boundControls[4] == g_fakeBrowserButtonsB[0] + 0x60 &&
+                  g_boundDelegates[4] == static_cast<unsigned char*>(h.idler) + delegateOffsets[0] &&
+                  g_boundDelegates[7] == static_cast<unsigned char*>(h.idler) + delegateOffsets[3] &&
+                  g_hideCalls == 2 && g_killCalls == 2 &&
+                  g_killedWindows[1] == g_fakeNewBrowserWindowA &&
+                  GetPtr(h.idler, kIdlerBrowserWindow) == g_fakeNewBrowserWindowB &&
+                  HasLog("window: in-game HUD rebuilt at the new logical size") &&
+                  CountLevelLogs(kLogLevel_Error) == 0,
+              "browser window 4:3 -> 21:9: the reopened browser_window is reopened and rebound "
+              "again at the new layout");
+    }
+    {
+        ResetFeatureFakes();
+        ClearLogs();
+        Ck2seInterface apiIn = MakeInterface();
+        Check(load(&apiIn), "browser window: Load succeeds for the missing child test");
+        SetupFakeInGameHarness(&h, 2560, 1080, 2560, 1080);
+        ResizeInGameTo(h, 2560, 1080);
+        IsolatePersistentWindowCleanup(h);
+        SetupFakeValidatedWindow(g_fakeOldBrowserWindow, sizeof(g_fakeOldBrowserWindow));
+        PutPtr(h.idler, kIdlerBrowserWindow, g_fakeOldBrowserWindow);
+        SetupFakeValidatedWindow(g_fakeNewBrowserWindowA, sizeof(g_fakeNewBrowserWindowA));
+        SetupFakeButton(g_fakeBrowserButtonsA[0], 0x80);
+        SetupFakeButton(g_fakeBrowserButtonsA[1], 0x80);
+        SetupFakeButton(g_fakeBrowserButtonsA[2], 0x80);
+        AddFakeChild(g_fakeNewBrowserWindowA, 0, "back", g_fakeBrowserButtonsA[0]);
+        AddFakeChild(g_fakeNewBrowserWindowA, 0, "forward", g_fakeBrowserButtonsA[1]);
+        AddFakeChild(g_fakeNewBrowserWindowA, 0, "reload", g_fakeBrowserButtonsA[2]);
+        g_storeContextOpenResult = g_fakeNewBrowserWindowA;
+        ClearLogs();
+        ResizeInGameTo(h, 3440, 1080);
+        Check(GetInt(h.graphics, 0x1d8) == 3440 && g_idlerLeaveCalls == 0 &&
+                  g_idlerEnterCalls == 0 && g_storeContextOpenCalls == 1 && g_bindCalls == 3 &&
+                  g_hideCalls == 1 && g_killCalls == 1 &&
+                  g_killedWindows[0] == g_fakeNewBrowserWindowA &&
+                  GetPtr(h.idler, kIdlerBrowserWindow) == g_fakeOldBrowserWindow &&
+                  HasLog("window: in-game HUD rebuild refused - browser window buttons could not "
+                         "be rebound") &&
+                  HasLog("window: ui rebuild refused render 3440x1080") &&
+                  CountLevelLogs(kLogLevel_Error) == 1,
+              "browser window: a browser_window missing the close button is closed again and "
+              "refuses the rebuild before leave");
+    }
+    {
+        ResetFeatureFakes();
+        ClearLogs();
+        Ck2seInterface apiIn = MakeInterface();
+        Check(load(&apiIn), "browser window: Load succeeds for the old layout refusal test");
+        SetupFakeInGameHarness(&h, 2560, 1080, 2560, 1080);
+        ResizeInGameTo(h, 2560, 1080);
+        IsolatePersistentWindowCleanup(h);
+        SetupFakeValidatedWindow(g_fakeOldBrowserWindow, sizeof(g_fakeOldBrowserWindow));
+        PutPtr(g_fakeOldBrowserWindow, 0x28, reinterpret_cast<void*>(0x10));
+        PutPtr(h.idler, kIdlerBrowserWindow, g_fakeOldBrowserWindow);
+        ClearLogs();
+        ResizeInGameTo(h, 3440, 1080);
+        Check(GetInt(h.graphics, 0x1d8) == 3440 && g_idlerLeaveCalls == 0 &&
+                  g_storeContextOpenCalls == 0 && g_hideCalls == 0 && g_killCalls == 0 &&
+                  GetPtr(h.idler, kIdlerBrowserWindow) == g_fakeOldBrowserWindow &&
+                  HasLog("window: in-game HUD rebuild refused - browser window layout mismatch") &&
+                  HasLog("window: ui rebuild refused render 3440x1080") &&
+                  CountLevelLogs(kLogLevel_Error) == 1,
+              "browser window: an old browser_window with the wrong element class refuses the "
+              "rebuild before leave");
+    }
+    {
+        ResetFeatureFakes();
+        ClearLogs();
+        Ck2seInterface apiIn = MakeInterface();
+        Check(load(&apiIn), "browser window: Load succeeds for the kill failure test");
+        SetupFakeInGameHarness(&h, 2560, 1080, 2560, 1080);
+        ResizeInGameTo(h, 2560, 1080);
+        IsolatePersistentWindowCleanup(h);
+        SetupFakeValidatedWindow(g_fakeOldBrowserWindow, sizeof(g_fakeOldBrowserWindow));
+        PutPtr(h.idler, kIdlerBrowserWindow, g_fakeOldBrowserWindow);
+        SetupFakeValidatedWindow(g_fakeNewBrowserWindowA, sizeof(g_fakeNewBrowserWindowA));
+        RegisterBrowserChildren(g_fakeNewBrowserWindowA, g_fakeBrowserButtonsA);
+        g_storeContextOpenResult = g_fakeNewBrowserWindowA;
+        g_killRaises = true;
+        ClearLogs();
+        ResizeInGameTo(h, 3440, 1080);
+        Check(GetInt(h.graphics, 0x1d8) == 3440 && g_idlerLeaveCalls == 0 &&
+                  g_idlerEnterCalls == 0 && g_bindCalls == 4 && g_hideCalls == 2 &&
+                  g_killCalls == 2 &&
+                  GetPtr(h.idler, kIdlerBrowserWindow) == g_fakeOldBrowserWindow &&
+                  HasLog("window: in-game HUD rebuild failed at teardown - browser window could "
+                         "not be closed") &&
+                  HasLog("window: ui rebuild failed-teardown render 3440x1080") &&
+                  CountLevelLogs(kLogLevel_Error) == 1,
+              "browser window: a browser_window that cannot be closed fails the teardown before "
+              "leave and keeps the old handle");
+    }
+}
+
+void RunGotoBoxCleanupTests(PluginLoadFn load) {
+    static FakeInGameHarness h;
+    static const std::size_t delegateOffsets[3] = {0x10, 0x68, 0xc0};
+    {
+        ResetFeatureFakes();
+        ClearLogs();
+        Ck2seInterface apiIn = MakeInterface();
+        Check(load(&apiIn), "goto box: Load succeeds for the aspect round-trip test");
+        SetupFakeInGameHarness(&h, 2560, 1080, 2560, 1080);
+        ResizeInGameTo(h, 2560, 1080);
+        IsolatePersistentWindowCleanup(h);
+        std::memset(g_fakeGotoController, 0, sizeof(g_fakeGotoController));
+        PutPtr(g_fakeGotoController, 0,
+               reinterpret_cast<void*>(g_mainModuleBase + kGotoBoxControllerVtableRva));
+        SetupFakeValidatedWindow(g_fakeOldGotoWindow, sizeof(g_fakeOldGotoWindow));
+        PutPtr(g_fakeGotoController, kGotoBoxWindowOffset, g_fakeOldGotoWindow);
+        PutPtr(h.idler, kIdlerGotoBox, g_fakeGotoController);
+        SetupFakeValidatedWindow(g_fakeNewGotoWindowA, sizeof(g_fakeNewGotoWindowA));
+        RegisterGotoChildren(g_fakeNewGotoWindowA, g_fakeGotoButtonsA, g_fakeGotoProvincesA);
+        g_storeContextOpenResult = g_fakeNewGotoWindowA;
+        ClearLogs();
+        ResizeInGameTo(h, 1024, 768);
+        Check(GetInt(h.graphics, 0x1d8) == 1024 && GetInt(h.graphics, 0x1dc) == 768 &&
+                  g_idlerLeaveCalls == 1 && g_idlerEnterCalls == 1 &&
+                  g_storeNamedOpenCalls == 0 && g_storeContextOpenCalls == 1 &&
+                  g_storeOpenStore == h.store &&
+                  g_storeOpenContext == static_cast<unsigned char*>(h.idler) + 0x57e8 &&
+                  std::strcmp(g_lastStoreOpenName, "goto_box") == 0 && g_bindCalls == 3 &&
+                  g_boundControls[0] == g_fakeGotoButtonsA[0] + 0x60 &&
+                  g_boundControls[1] == g_fakeGotoButtonsA[1] + 0x60 &&
+                  g_boundControls[2] == g_fakeGotoButtonsA[2] + 0x60 &&
+                  g_boundDelegates[0] ==
+                      static_cast<unsigned char*>(g_fakeGotoController) + delegateOffsets[0] &&
+                  g_boundDelegates[1] ==
+                      static_cast<unsigned char*>(g_fakeGotoController) + delegateOffsets[1] &&
+                  g_boundDelegates[2] ==
+                      static_cast<unsigned char*>(g_fakeGotoController) + delegateOffsets[2] &&
+                  g_provincesRefreshes == 1 && g_fakeGotoProvincesA[0x1e9] == 1 &&
+                  GetPtr(g_fakeGotoProvincesA, 0x168) != nullptr && g_hideCalls == 2 &&
+                  g_killCalls == 1 && g_hiddenElements[0] == g_fakeNewGotoWindowA + 0x28 &&
+                  g_killedWindows[0] == g_fakeOldGotoWindow &&
+                  GetPtr(g_fakeGotoController, kGotoBoxWindowOffset) == g_fakeNewGotoWindowA &&
+                  GetPtr(h.idler, kIdlerGotoBox) == g_fakeGotoController &&
+                  HasLog("window: in-game HUD rebuilt at the new logical size") &&
+                  CountLevelLogs(kLogLevel_Error) == 0,
+              "goto box 21:9 -> 4:3: goto_box is reopened with its context, goto/cancel/goto_edit "
+              "delegates and provinces state rebuilt, and the old hidden window is killed");
+        SetupFakeValidatedWindow(g_fakeNewGotoWindowB, sizeof(g_fakeNewGotoWindowB));
+        RegisterGotoChildren(g_fakeNewGotoWindowB, g_fakeGotoButtonsB, g_fakeGotoProvincesB);
+        g_storeContextOpenResult = g_fakeNewGotoWindowB;
+        PutPtr(h.idler, 0x5388, h.rootWindow);
+        PutPtr(h.idler, 0x57d0, h.mapView);
+        ClearLogs();
+        ResizeInGameTo(h, 2560, 1080);
+        Check(GetInt(h.graphics, 0x1d8) == 2560 && GetInt(h.graphics, 0x1dc) == 1080 &&
+                  g_idlerLeaveCalls == 2 && g_idlerEnterCalls == 2 &&
+                  g_storeContextOpenCalls == 2 && g_bindCalls == 6 &&
+                  g_boundDelegates[3] ==
+                      static_cast<unsigned char*>(g_fakeGotoController) + delegateOffsets[0] &&
+                  g_boundDelegates[5] ==
+                      static_cast<unsigned char*>(g_fakeGotoController) + delegateOffsets[2] &&
+                  g_provincesRefreshes == 2 && g_fakeGotoProvincesB[0x1e9] == 1 &&
+                  g_hideCalls == 4 && g_killCalls == 2 &&
+                  g_killedWindows[1] == g_fakeNewGotoWindowA &&
+                  GetPtr(g_fakeGotoController, kGotoBoxWindowOffset) == g_fakeNewGotoWindowB &&
+                  HasLog("window: in-game HUD rebuilt at the new logical size") &&
+                  CountLevelLogs(kLogLevel_Error) == 0,
+              "goto box 4:3 -> 21:9: the reopened goto_box is reopened and rebound again at the "
+              "new layout");
+    }
+    {
+        ResetFeatureFakes();
+        ClearLogs();
+        Ck2seInterface apiIn = MakeInterface();
+        Check(load(&apiIn), "goto box: Load succeeds for the controller vtable refusal test");
+        SetupFakeInGameHarness(&h, 2560, 1080, 2560, 1080);
+        ResizeInGameTo(h, 2560, 1080);
+        IsolatePersistentWindowCleanup(h);
+        std::memset(g_fakeGotoController, 0, sizeof(g_fakeGotoController));
+        PutPtr(g_fakeGotoController, 0, reinterpret_cast<void*>(0x10));
+        SetupFakeValidatedWindow(g_fakeOldGotoWindow, sizeof(g_fakeOldGotoWindow));
+        PutPtr(g_fakeGotoController, kGotoBoxWindowOffset, g_fakeOldGotoWindow);
+        PutPtr(h.idler, kIdlerGotoBox, g_fakeGotoController);
+        ClearLogs();
+        ResizeInGameTo(h, 3440, 1080);
+        Check(GetInt(h.graphics, 0x1d8) == 3440 && g_idlerLeaveCalls == 0 &&
+                  g_storeContextOpenCalls == 0 && g_hideCalls == 0 && g_killCalls == 0 &&
+                  HasLog("window: in-game HUD rebuild refused - goto box controller layout "
+                         "mismatch") &&
+                  HasLog("window: ui rebuild refused render 3440x1080") &&
+                  CountLevelLogs(kLogLevel_Error) == 1,
+              "goto box: a goto_box controller vtable mismatch refuses the HUD rebuild before "
+              "leave");
+    }
+    {
+        ResetFeatureFakes();
+        ClearLogs();
+        Ck2seInterface apiIn = MakeInterface();
+        Check(load(&apiIn), "goto box: Load succeeds for the missing provinces test");
+        SetupFakeInGameHarness(&h, 2560, 1080, 2560, 1080);
+        ResizeInGameTo(h, 2560, 1080);
+        IsolatePersistentWindowCleanup(h);
+        std::memset(g_fakeGotoController, 0, sizeof(g_fakeGotoController));
+        PutPtr(g_fakeGotoController, 0,
+               reinterpret_cast<void*>(g_mainModuleBase + kGotoBoxControllerVtableRva));
+        SetupFakeValidatedWindow(g_fakeOldGotoWindow, sizeof(g_fakeOldGotoWindow));
+        PutPtr(g_fakeGotoController, kGotoBoxWindowOffset, g_fakeOldGotoWindow);
+        PutPtr(h.idler, kIdlerGotoBox, g_fakeGotoController);
+        SetupFakeValidatedWindow(g_fakeNewGotoWindowA, sizeof(g_fakeNewGotoWindowA));
+        SetupFakeButton(g_fakeGotoButtonsA[0], 0x80);
+        SetupFakeButton(g_fakeGotoButtonsA[1], 0x80);
+        SetupFakeButton(g_fakeGotoButtonsA[2], 0x80);
+        AddFakeChild(g_fakeNewGotoWindowA, 0, "goto", g_fakeGotoButtonsA[0]);
+        AddFakeChild(g_fakeNewGotoWindowA, 0, "cancel", g_fakeGotoButtonsA[1]);
+        AddFakeChild(g_fakeNewGotoWindowA, 1, "goto_edit", g_fakeGotoButtonsA[2]);
+        g_storeContextOpenResult = g_fakeNewGotoWindowA;
+        ClearLogs();
+        ResizeInGameTo(h, 3440, 1080);
+        Check(GetInt(h.graphics, 0x1d8) == 3440 && g_idlerLeaveCalls == 0 &&
+                  g_storeContextOpenCalls == 1 && g_bindCalls == 3 && g_hideCalls == 1 &&
+                  g_killCalls == 1 && g_killedWindows[0] == g_fakeNewGotoWindowA &&
+                  GetPtr(g_fakeGotoController, kGotoBoxWindowOffset) == g_fakeOldGotoWindow &&
+                  HasLog("window: in-game HUD rebuild refused - goto box provinces element is "
+                         "missing") &&
+                  HasLog("window: ui rebuild refused render 3440x1080") &&
+                  CountLevelLogs(kLogLevel_Error) == 1,
+              "goto box: a reopened goto_box missing the provinces element is closed again and "
+              "refuses the rebuild before leave");
+    }
+    {
+        ResetFeatureFakes();
+        ClearLogs();
+        Ck2seInterface apiIn = MakeInterface();
+        Check(load(&apiIn), "goto box: Load succeeds for the kill failure test");
+        SetupFakeInGameHarness(&h, 2560, 1080, 2560, 1080);
+        ResizeInGameTo(h, 2560, 1080);
+        IsolatePersistentWindowCleanup(h);
+        std::memset(g_fakeGotoController, 0, sizeof(g_fakeGotoController));
+        PutPtr(g_fakeGotoController, 0,
+               reinterpret_cast<void*>(g_mainModuleBase + kGotoBoxControllerVtableRva));
+        SetupFakeValidatedWindow(g_fakeOldGotoWindow, sizeof(g_fakeOldGotoWindow));
+        PutPtr(g_fakeGotoController, kGotoBoxWindowOffset, g_fakeOldGotoWindow);
+        PutPtr(h.idler, kIdlerGotoBox, g_fakeGotoController);
+        SetupFakeValidatedWindow(g_fakeNewGotoWindowA, sizeof(g_fakeNewGotoWindowA));
+        RegisterGotoChildren(g_fakeNewGotoWindowA, g_fakeGotoButtonsA, g_fakeGotoProvincesA);
+        g_storeContextOpenResult = g_fakeNewGotoWindowA;
+        g_killRaises = true;
+        ClearLogs();
+        ResizeInGameTo(h, 3440, 1080);
+        Check(GetInt(h.graphics, 0x1d8) == 3440 && g_idlerLeaveCalls == 0 &&
+                  g_bindCalls == 3 && g_provincesRefreshes == 1 && g_hideCalls == 3 &&
+                  g_killCalls == 2 &&
+                  GetPtr(g_fakeGotoController, kGotoBoxWindowOffset) == g_fakeOldGotoWindow &&
+                  HasLog("window: in-game HUD rebuild failed at teardown - goto box window could "
+                         "not be closed") &&
+                  HasLog("window: ui rebuild failed-teardown render 3440x1080") &&
+                  CountLevelLogs(kLogLevel_Error) == 1,
+              "goto box: a goto_box window that cannot be closed fails the teardown before leave "
+              "and keeps the old window handle");
+    }
+}
+
+void RunLedgerCleanupTests(PluginLoadFn load) {
+    static FakeInGameHarness h;
+    static const std::size_t delegateOffsets[3] = {0x120, 0x178, 0x1d0};
+    {
+        ResetFeatureFakes();
+        ClearLogs();
+        Ck2seInterface apiIn = MakeInterface();
+        Check(load(&apiIn), "ledger: Load succeeds for the aspect round-trip test");
+        SetupFakeInGameHarness(&h, 2560, 1080, 2560, 1080);
+        ResizeInGameTo(h, 2560, 1080);
+        IsolatePersistentWindowCleanup(h);
+        std::memset(g_fakeLedgerController, 0, sizeof(g_fakeLedgerController));
+        PutPtr(g_fakeLedgerController, 0,
+               reinterpret_cast<void*>(g_mainModuleBase + kLedgerControllerVtableRva));
+        SetupFakeValidatedWindow(g_fakeOldLedgerWindow, sizeof(g_fakeOldLedgerWindow));
+        PutPtr(g_fakeLedgerController, kLedgerWindowOffset, g_fakeOldLedgerWindow);
+        PutPtr(h.idler, kIdlerLedger, g_fakeLedgerController);
+        SetupFakeValidatedWindow(g_fakeNewLedgerWindowA, sizeof(g_fakeNewLedgerWindowA));
+        RegisterLedgerChildren(g_fakeNewLedgerWindowA, g_fakeLedgerButtonsA);
+        g_storeContextOpenResult = g_fakeNewLedgerWindowA;
+        ClearLogs();
+        ResizeInGameTo(h, 1024, 768);
+        Check(GetInt(h.graphics, 0x1d8) == 1024 && GetInt(h.graphics, 0x1dc) == 768 &&
+                  g_idlerLeaveCalls == 1 && g_idlerEnterCalls == 1 &&
+                  g_storeNamedOpenCalls == 0 && g_storeContextOpenCalls == 1 &&
+                  g_storeOpenStore == h.store &&
+                  g_storeOpenContext == static_cast<unsigned char*>(h.idler) + 0x57e8 &&
+                  std::strcmp(g_lastStoreOpenName, "ledger") == 0 && g_bindCalls == 3 &&
+                  g_boundControls[0] == g_fakeLedgerButtonsA[0] + 0x60 &&
+                  g_boundControls[1] == g_fakeLedgerButtonsA[1] + 0x60 &&
+                  g_boundControls[2] == g_fakeLedgerButtonsA[2] + 0x60 &&
+                  g_boundDelegates[0] ==
+                      static_cast<unsigned char*>(g_fakeLedgerController) + delegateOffsets[0] &&
+                  g_boundDelegates[1] ==
+                      static_cast<unsigned char*>(g_fakeLedgerController) + delegateOffsets[1] &&
+                  g_boundDelegates[2] ==
+                      static_cast<unsigned char*>(g_fakeLedgerController) + delegateOffsets[2] &&
+                  g_fakeLedgerController[0x51] == 1 && g_hideCalls == 2 && g_killCalls == 1 &&
+                  g_hiddenElements[0] == g_fakeNewLedgerWindowA + 0x28 &&
+                  g_killedWindows[0] == g_fakeOldLedgerWindow &&
+                  GetPtr(g_fakeLedgerController, kLedgerWindowOffset) == g_fakeNewLedgerWindowA &&
+                  HasLog("window: in-game HUD rebuilt at the new logical size") &&
+                  CountLevelLogs(kLogLevel_Error) == 0,
+              "ledger 21:9 -> 4:3: ledger is reopened with the idler context, prev/next/close "
+              "rebound and the old hidden window killed while keeping the controller handle valid");
+        SetupFakeValidatedWindow(g_fakeNewLedgerWindowB, sizeof(g_fakeNewLedgerWindowB));
+        RegisterLedgerChildren(g_fakeNewLedgerWindowB, g_fakeLedgerButtonsB);
+        g_storeContextOpenResult = g_fakeNewLedgerWindowB;
+        PutPtr(h.idler, 0x5388, h.rootWindow);
+        PutPtr(h.idler, 0x57d0, h.mapView);
+        ClearLogs();
+        ResizeInGameTo(h, 2560, 1080);
+        Check(GetInt(h.graphics, 0x1d8) == 2560 && GetInt(h.graphics, 0x1dc) == 1080 &&
+                  g_idlerLeaveCalls == 2 && g_idlerEnterCalls == 2 &&
+                  g_storeContextOpenCalls == 2 && g_bindCalls == 6 &&
+                  g_boundDelegates[3] ==
+                      static_cast<unsigned char*>(g_fakeLedgerController) + delegateOffsets[0] &&
+                  g_boundDelegates[5] ==
+                      static_cast<unsigned char*>(g_fakeLedgerController) + delegateOffsets[2] &&
+                  g_hideCalls == 4 && g_killCalls == 2 &&
+                  g_killedWindows[1] == g_fakeNewLedgerWindowA &&
+                  GetPtr(g_fakeLedgerController, kLedgerWindowOffset) == g_fakeNewLedgerWindowB &&
+                  HasLog("window: in-game HUD rebuilt at the new logical size") &&
+                  CountLevelLogs(kLogLevel_Error) == 0,
+              "ledger 4:3 -> 21:9: the reopened ledger is reopened and rebound again at the new "
+              "layout");
+    }
+    {
+        ResetFeatureFakes();
+        ClearLogs();
+        Ck2seInterface apiIn = MakeInterface();
+        Check(load(&apiIn), "ledger: Load succeeds for the missing child test");
+        SetupFakeInGameHarness(&h, 2560, 1080, 2560, 1080);
+        ResizeInGameTo(h, 2560, 1080);
+        IsolatePersistentWindowCleanup(h);
+        std::memset(g_fakeLedgerController, 0, sizeof(g_fakeLedgerController));
+        PutPtr(g_fakeLedgerController, 0,
+               reinterpret_cast<void*>(g_mainModuleBase + kLedgerControllerVtableRva));
+        SetupFakeValidatedWindow(g_fakeOldLedgerWindow, sizeof(g_fakeOldLedgerWindow));
+        PutPtr(g_fakeLedgerController, kLedgerWindowOffset, g_fakeOldLedgerWindow);
+        PutPtr(h.idler, kIdlerLedger, g_fakeLedgerController);
+        SetupFakeValidatedWindow(g_fakeNewLedgerWindowA, sizeof(g_fakeNewLedgerWindowA));
+        SetupFakeButton(g_fakeLedgerButtonsA[0], 0x80);
+        SetupFakeButton(g_fakeLedgerButtonsA[1], 0x80);
+        AddFakeChild(g_fakeNewLedgerWindowA, 0, "prev", g_fakeLedgerButtonsA[0]);
+        AddFakeChild(g_fakeNewLedgerWindowA, 0, "next", g_fakeLedgerButtonsA[1]);
+        g_storeContextOpenResult = g_fakeNewLedgerWindowA;
+        ClearLogs();
+        ResizeInGameTo(h, 3440, 1080);
+        Check(GetInt(h.graphics, 0x1d8) == 3440 && g_idlerLeaveCalls == 0 &&
+                  g_storeContextOpenCalls == 1 && g_bindCalls == 2 && g_hideCalls == 1 &&
+                  g_killCalls == 1 && g_killedWindows[0] == g_fakeNewLedgerWindowA &&
+                  GetPtr(g_fakeLedgerController, kLedgerWindowOffset) == g_fakeOldLedgerWindow &&
+                  HasLog("window: in-game HUD rebuild refused - ledger buttons could not be "
+                         "rebound") &&
+                  HasLog("window: ui rebuild refused render 3440x1080") &&
+                  CountLevelLogs(kLogLevel_Error) == 1,
+              "ledger: a reopened ledger missing the close button is closed again and refuses "
+              "the rebuild before leave");
+    }
+    {
+        ResetFeatureFakes();
+        ClearLogs();
+        Ck2seInterface apiIn = MakeInterface();
+        Check(load(&apiIn), "ledger: Load succeeds for the controller vtable refusal test");
+        SetupFakeInGameHarness(&h, 2560, 1080, 2560, 1080);
+        ResizeInGameTo(h, 2560, 1080);
+        IsolatePersistentWindowCleanup(h);
+        std::memset(g_fakeLedgerController, 0, sizeof(g_fakeLedgerController));
+        PutPtr(g_fakeLedgerController, 0, reinterpret_cast<void*>(0x10));
+        SetupFakeValidatedWindow(g_fakeOldLedgerWindow, sizeof(g_fakeOldLedgerWindow));
+        PutPtr(g_fakeLedgerController, kLedgerWindowOffset, g_fakeOldLedgerWindow);
+        PutPtr(h.idler, kIdlerLedger, g_fakeLedgerController);
+        ClearLogs();
+        ResizeInGameTo(h, 3440, 1080);
+        Check(GetInt(h.graphics, 0x1d8) == 3440 && g_idlerLeaveCalls == 0 &&
+                  g_storeContextOpenCalls == 0 && g_hideCalls == 0 && g_killCalls == 0 &&
+                  HasLog("window: in-game HUD rebuild refused - ledger controller layout "
+                         "mismatch") &&
+                  HasLog("window: ui rebuild refused render 3440x1080") &&
+                  CountLevelLogs(kLogLevel_Error) == 1,
+              "ledger: a ledger controller vtable mismatch refuses the HUD rebuild before leave");
+    }
+    {
+        ResetFeatureFakes();
+        ClearLogs();
+        Ck2seInterface apiIn = MakeInterface();
+        Check(load(&apiIn), "ledger: Load succeeds for the kill failure test");
+        SetupFakeInGameHarness(&h, 2560, 1080, 2560, 1080);
+        ResizeInGameTo(h, 2560, 1080);
+        IsolatePersistentWindowCleanup(h);
+        std::memset(g_fakeLedgerController, 0, sizeof(g_fakeLedgerController));
+        PutPtr(g_fakeLedgerController, 0,
+               reinterpret_cast<void*>(g_mainModuleBase + kLedgerControllerVtableRva));
+        SetupFakeValidatedWindow(g_fakeOldLedgerWindow, sizeof(g_fakeOldLedgerWindow));
+        PutPtr(g_fakeLedgerController, kLedgerWindowOffset, g_fakeOldLedgerWindow);
+        PutPtr(h.idler, kIdlerLedger, g_fakeLedgerController);
+        SetupFakeValidatedWindow(g_fakeNewLedgerWindowA, sizeof(g_fakeNewLedgerWindowA));
+        RegisterLedgerChildren(g_fakeNewLedgerWindowA, g_fakeLedgerButtonsA);
+        g_storeContextOpenResult = g_fakeNewLedgerWindowA;
+        g_killRaises = true;
+        ClearLogs();
+        ResizeInGameTo(h, 3440, 1080);
+        Check(GetInt(h.graphics, 0x1d8) == 3440 && g_idlerLeaveCalls == 0 &&
+                  g_bindCalls == 3 && g_hideCalls == 3 && g_killCalls == 2 &&
+                  GetPtr(g_fakeLedgerController, kLedgerWindowOffset) == g_fakeOldLedgerWindow &&
+                  HasLog("window: in-game HUD rebuild failed at teardown - ledger window could "
+                         "not be closed") &&
+                  HasLog("window: ui rebuild failed-teardown render 3440x1080") &&
+                  CountLevelLogs(kLogLevel_Error) == 1,
+              "ledger: a ledger window that cannot be closed fails the teardown before leave and "
+              "keeps the old window handle");
+    }
+}
+
+void RunUnitPanelReorgCleanupTests(PluginLoadFn load) {
+    static FakeInGameHarness h;
+    {
+        ResetFeatureFakes();
+        ClearLogs();
+        Ck2seInterface apiIn = MakeInterface();
+        Check(load(&apiIn), "unit-panel/reorg: Load succeeds for the aspect round-trip test");
+        SetupFakeInGameHarness(&h, 2560, 1080, 2560, 1080);
+        ResizeInGameTo(h, 2560, 1080);
+        IsolatePersistentWindowCleanup(h);
+        PopulateFakeUnitPanel(2);
+        PutPtr(h.idler, kIdlerUnitPanel, g_fakeUnitPanelController);
+        PopulateFakeReorg();
+        PutPtr(h.idler, kIdlerReorg, g_fakeReorgController);
+        ClearLogs();
+        ResizeInGameTo(h, 1024, 768);
+        Check(GetInt(h.graphics, 0x1d8) == 1024 && GetInt(h.graphics, 0x1dc) == 768 &&
+                  g_idlerLeaveCalls == 1 && g_idlerEnterCalls == 1 && g_hideCalls == 8 &&
+                  g_killCalls == 8 &&
+                  g_killedWindows[0] == g_fakeUnitPanelWindow &&
+                  g_killedWindows[1] == g_fakeSubunitWindows[0] &&
+                  g_killedWindows[2] == g_fakeSubunitWindows[1] &&
+                  g_killedWindows[3] == g_fakeSubunitWindows[2] &&
+                  g_killedWindows[4] == g_fakeSubunitWindows[3] &&
+                  g_killedWindows[5] == g_fakeSubunitWindows[4] &&
+                  g_killedWindows[6] == g_fakeSubunitWindows[5] &&
+                  g_killedWindows[7] == g_fakeReorgWindow &&
+                  GetPtr(g_fakeUnitPanelController, kUnitPanelWindowOffset) == nullptr &&
+                  GetPtr(g_fakeSubunitEntries[0], kSubunitEntryWindowOffset) == nullptr &&
+                  GetPtr(g_fakeSubunitEntries[5], kSubunitEntryWindowOffset) == nullptr &&
+                  GetPtr(g_fakeReorgController, kReorgWindowOffset) == nullptr &&
+                  GetPtr(h.idler, kIdlerUnitPanel) == nullptr &&
+                  GetPtr(h.idler, kIdlerReorg) == nullptr &&
+                  HasLog("window: in-game HUD rebuilt at the new logical size") &&
+                  CountLevelLogs(kLogLevel_Error) == 0,
+              "unit-panel/reorg 21:9 -> 4:3: the old generation's unitpanel/navy window, six "
+              "subunit_entry windows and reorg_window are hidden and killed before leave and "
+              "all handles cleared");
+        PopulateFakeUnitPanel(1);
+        PutPtr(h.idler, kIdlerUnitPanel, g_fakeUnitPanelController);
+        PopulateFakeReorg();
+        PutPtr(h.idler, kIdlerReorg, g_fakeReorgController);
+        PutPtr(h.idler, 0x5388, h.rootWindow);
+        PutPtr(h.idler, 0x57d0, h.mapView);
+        ClearLogs();
+        ResizeInGameTo(h, 2560, 1080);
+        Check(GetInt(h.graphics, 0x1d8) == 2560 && GetInt(h.graphics, 0x1dc) == 1080 &&
+                  g_idlerLeaveCalls == 2 && g_idlerEnterCalls == 2 && g_hideCalls == 13 &&
+                  g_killCalls == 13 &&
+                  g_killedWindows[8] == g_fakeUnitPanelWindow &&
+                  g_killedWindows[9] == g_fakeSubunitWindows[0] &&
+                  g_killedWindows[10] == g_fakeSubunitWindows[1] &&
+                  g_killedWindows[11] == g_fakeSubunitWindows[2] &&
+                  g_killedWindows[12] == g_fakeReorgWindow &&
+                  GetPtr(h.idler, kIdlerUnitPanel) == nullptr &&
+                  GetPtr(h.idler, kIdlerReorg) == nullptr &&
+                  HasLog("window: in-game HUD rebuilt at the new logical size") &&
+                  CountLevelLogs(kLogLevel_Error) == 0,
+              "unit-panel/reorg 4:3 -> 21:9: the next generation's controller windows are torn "
+              "down again and the controller handles cleared");
+    }
+    {
+        ResetFeatureFakes();
+        ClearLogs();
+        Ck2seInterface apiIn = MakeInterface();
+        Check(load(&apiIn), "unit-panel/reorg: Load succeeds for the null controllers test");
+        SetupFakeInGameHarness(&h, 2560, 1080, 2560, 1080);
+        ResizeInGameTo(h, 2560, 1080);
+        IsolatePersistentWindowCleanup(h);
+        ClearLogs();
+        ResizeInGameTo(h, 3440, 1080);
+        Check(GetInt(h.graphics, 0x1d8) == 3440 && g_hideCalls == 0 && g_killCalls == 0 &&
+                  HasLog("window: in-game HUD rebuilt at the new logical size") &&
+                  CountLevelLogs(kLogLevel_Error) == 0,
+              "unit-panel/reorg: null controller handles skip the cleanup and rebuild normally");
+    }
+    {
+        ResetFeatureFakes();
+        ClearLogs();
+        Ck2seInterface apiIn = MakeInterface();
+        Check(load(&apiIn), "unit-panel/reorg: Load succeeds for the unit-panel vtable test");
+        SetupFakeInGameHarness(&h, 2560, 1080, 2560, 1080);
+        ResizeInGameTo(h, 2560, 1080);
+        IsolatePersistentWindowCleanup(h);
+        PopulateFakeUnitPanel(1);
+        PutPtr(g_fakeUnitPanelController, 0, reinterpret_cast<void*>(0x10));
+        PutPtr(h.idler, kIdlerUnitPanel, g_fakeUnitPanelController);
+        ClearLogs();
+        ResizeInGameTo(h, 3440, 1080);
+        Check(GetInt(h.graphics, 0x1d8) == 3440 && g_idlerLeaveCalls == 0 &&
+                  g_hideCalls == 0 && g_killCalls == 0 &&
+                  HasLog("window: in-game HUD rebuild refused - unit-panel controller layout "
+                         "mismatch") &&
+                  HasLog("window: ui rebuild refused render 3440x1080") &&
+                  CountLevelLogs(kLogLevel_Error) == 1,
+              "unit-panel/reorg: a unit-panel controller vtable mismatch refuses the HUD rebuild "
+              "before leave");
+    }
+    {
+        ResetFeatureFakes();
+        ClearLogs();
+        Ck2seInterface apiIn = MakeInterface();
+        Check(load(&apiIn), "unit-panel/reorg: Load succeeds for the subunit entry test");
+        SetupFakeInGameHarness(&h, 2560, 1080, 2560, 1080);
+        ResizeInGameTo(h, 2560, 1080);
+        IsolatePersistentWindowCleanup(h);
+        PopulateFakeUnitPanel(1);
+        PutPtr(g_fakeSubunitEntries[1], 0, reinterpret_cast<void*>(0x10));
+        PutPtr(h.idler, kIdlerUnitPanel, g_fakeUnitPanelController);
+        ClearLogs();
+        ResizeInGameTo(h, 3440, 1080);
+        Check(GetInt(h.graphics, 0x1d8) == 3440 && g_idlerLeaveCalls == 0 && g_hideCalls == 2 &&
+                  g_killCalls == 2 && g_killedWindows[0] == g_fakeUnitPanelWindow &&
+                  g_killedWindows[1] == g_fakeSubunitWindows[0] &&
+                  GetPtr(g_fakeUnitPanelController, kUnitPanelWindowOffset) == nullptr &&
+                  GetPtr(h.idler, kIdlerUnitPanel) == g_fakeUnitPanelController &&
+                  HasLog("window: in-game HUD rebuild refused - subunit entry layout mismatch") &&
+                  HasLog("window: ui rebuild refused render 3440x1080") &&
+                  CountLevelLogs(kLogLevel_Error) == 1,
+              "unit-panel/reorg: a subunit entry vtable mismatch refuses the rebuild before leave "
+              "after the already-processed windows were killed");
+    }
+    {
+        ResetFeatureFakes();
+        ClearLogs();
+        Ck2seInterface apiIn = MakeInterface();
+        Check(load(&apiIn), "unit-panel/reorg: Load succeeds for the entry list layout test");
+        SetupFakeInGameHarness(&h, 2560, 1080, 2560, 1080);
+        ResizeInGameTo(h, 2560, 1080);
+        IsolatePersistentWindowCleanup(h);
+        PopulateFakeUnitPanel(1);
+        PutInt(g_fakeUnitPanelController, 0x58, 2);
+        PutPtr(h.idler, kIdlerUnitPanel, g_fakeUnitPanelController);
+        ClearLogs();
+        ResizeInGameTo(h, 3440, 1080);
+        Check(GetInt(h.graphics, 0x1d8) == 3440 && g_idlerLeaveCalls == 0 && g_hideCalls == 2 &&
+                  g_killCalls == 2 && g_killedWindows[0] == g_fakeUnitPanelWindow &&
+                  g_killedWindows[1] == g_fakeSubunitWindows[0] &&
+                  HasLog("window: in-game HUD rebuild refused - unit-panel entry list layout "
+                         "mismatch") &&
+                  HasLog("window: ui rebuild refused render 3440x1080") &&
+                  CountLevelLogs(kLogLevel_Error) == 1,
+              "unit-panel/reorg: an entry list count that disagrees with the linked nodes "
+              "refuses the rebuild before leave after the processed windows were killed");
+    }
+    {
+        ResetFeatureFakes();
+        ClearLogs();
+        Ck2seInterface apiIn = MakeInterface();
+        Check(load(&apiIn), "unit-panel/reorg: Load succeeds for the reorg vtable test");
+        SetupFakeInGameHarness(&h, 2560, 1080, 2560, 1080);
+        ResizeInGameTo(h, 2560, 1080);
+        IsolatePersistentWindowCleanup(h);
+        PopulateFakeReorg();
+        PutPtr(g_fakeReorgController, 0, reinterpret_cast<void*>(0x10));
+        PutPtr(h.idler, kIdlerReorg, g_fakeReorgController);
+        ClearLogs();
+        ResizeInGameTo(h, 3440, 1080);
+        Check(GetInt(h.graphics, 0x1d8) == 3440 && g_idlerLeaveCalls == 0 &&
+                  g_hideCalls == 0 && g_killCalls == 0 &&
+                  HasLog("window: in-game HUD rebuild refused - reorg controller layout "
+                         "mismatch") &&
+                  HasLog("window: ui rebuild refused render 3440x1080") &&
+                  CountLevelLogs(kLogLevel_Error) == 1,
+              "unit-panel/reorg: a reorg controller vtable mismatch refuses the HUD rebuild "
+              "before leave");
+    }
+    {
+        ResetFeatureFakes();
+        ClearLogs();
+        Ck2seInterface apiIn = MakeInterface();
+        Check(load(&apiIn), "unit-panel/reorg: Load succeeds for the kill failure test");
+        SetupFakeInGameHarness(&h, 2560, 1080, 2560, 1080);
+        ResizeInGameTo(h, 2560, 1080);
+        IsolatePersistentWindowCleanup(h);
+        PopulateFakeUnitPanel(1);
+        PutPtr(h.idler, kIdlerUnitPanel, g_fakeUnitPanelController);
+        g_killRaises = true;
+        ClearLogs();
+        ResizeInGameTo(h, 3440, 1080);
+        Check(GetInt(h.graphics, 0x1d8) == 3440 && g_idlerLeaveCalls == 0 && g_hideCalls == 1 &&
+                  g_killCalls == 1 &&
+                  GetPtr(g_fakeUnitPanelController, kUnitPanelWindowOffset) ==
+                      g_fakeUnitPanelWindow &&
+                  GetPtr(h.idler, kIdlerUnitPanel) == g_fakeUnitPanelController &&
+                  HasLog("window: in-game HUD rebuild failed at teardown - unit-panel window "
+                         "could not be closed") &&
+                  HasLog("window: ui rebuild failed-teardown render 3440x1080") &&
+                  CountLevelLogs(kLogLevel_Error) == 1,
+              "unit-panel/reorg: a unit-panel window that cannot be closed fails the teardown "
+              "before leave and keeps the controller handle");
+    }
+}
+
+void RunMenuSettingsCleanupTests(PluginLoadFn load) {
+    static FakeInGameHarness h;
+    {
+        ResetFeatureFakes();
+        ClearLogs();
+        Ck2seInterface apiIn = MakeInterface();
+        Check(load(&apiIn), "menu settings: Load succeeds for the aspect round-trip test");
+        SetupFakeInGameHarness(&h, 2560, 1080, 2560, 1080);
+        ResizeInGameTo(h, 2560, 1080);
+        IsolatePersistentWindowCleanup(h);
+        SetupFakeMenuSettingsDefinition();
+        SetupFakeMenuSettingsWindowWithDefinition(g_fakeOldMenuSettings,
+                                                  g_fakeMenuSettingsDefinition);
+        SetupFakeMenuSettingsWindowWithDefinition(g_fakeStaleMenuSettings,
+                                                  g_fakeMenuSettingsDefinition);
+        SetupFakeMenuSettingsController(g_fakeOldMenuSettings);
+        PutPtr(h.idler, kIdlerMenuSettingsController, g_fakeMenuSettingsController);
+        g_fakeMenuSettingsRegistry[0] = g_fakeOldMenuSettings + 0x28;
+        g_fakeMenuSettingsRegistry[1] = g_fakeStaleMenuSettings + 0x28;
+        SetStoreRegistry(h.store, g_fakeMenuSettingsRegistry, 2);
+        ClearLogs();
+        ResizeInGameTo(h, 1024, 768);
+        Check(GetInt(h.graphics, 0x1d8) == 1024 && GetInt(h.graphics, 0x1dc) == 768 &&
+                  g_idlerLeaveCalls == 1 && g_idlerEnterCalls == 1 && g_hideCalls == 2 &&
+                  g_killCalls == 1 &&
+                  g_hiddenElements[0] == g_fakeOldMenuSettings + 0x28 &&
+                  g_hiddenElements[1] == g_fakeStaleMenuSettings + 0x28 &&
+                  g_killedWindows[0] == g_fakeStaleMenuSettings &&
+                  GetPtr(g_fakeMenuSettingsController, 0x990) == g_fakeOldMenuSettings &&
+                  GetPtr(h.idler, kIdlerMenuSettingsController) ==
+                      g_fakeMenuSettingsController &&
+                  HasLog("window: in-game HUD rebuild closed 1 stale menu_settings window(s)") &&
+                  HasLog("window: in-game HUD rebuilt at the new logical size") &&
+                  CountLevelLogs(kLogLevel_Error) == 0,
+              "menu settings 21:9 -> 4:3: the live in-game Options window is hidden before leave "
+              "and the stale same-definition menu_settings window in the store registry is "
+              "hidden and killed");
+        SetupFakeMenuSettingsDefinition();
+        SetupFakeMenuSettingsWindowWithDefinition(g_fakeNewMenuSettings,
+                                                  g_fakeMenuSettingsDefinition);
+        SetupFakeMenuSettingsWindowWithDefinition(g_fakeStaleMenuSettingsB,
+                                                  g_fakeMenuSettingsDefinition);
+        SetupFakeMenuSettingsController(g_fakeNewMenuSettings);
+        PutPtr(h.idler, kIdlerMenuSettingsController, g_fakeMenuSettingsController);
+        g_fakeMenuSettingsRegistry[0] = g_fakeNewMenuSettings + 0x28;
+        g_fakeMenuSettingsRegistry[1] = g_fakeStaleMenuSettingsB + 0x28;
+        SetStoreRegistry(h.store, g_fakeMenuSettingsRegistry, 2);
+        PutPtr(h.idler, 0x5388, h.rootWindow);
+        PutPtr(h.idler, 0x57d0, h.mapView);
+        ClearLogs();
+        ResizeInGameTo(h, 2560, 1080);
+        Check(GetInt(h.graphics, 0x1d8) == 2560 && GetInt(h.graphics, 0x1dc) == 1080 &&
+                  g_idlerLeaveCalls == 2 && g_idlerEnterCalls == 2 && g_hideCalls == 4 &&
+                  g_killCalls == 2 &&
+                  g_hiddenElements[2] == g_fakeNewMenuSettings + 0x28 &&
+                  g_hiddenElements[3] == g_fakeStaleMenuSettingsB + 0x28 &&
+                  g_killedWindows[1] == g_fakeStaleMenuSettingsB &&
+                  HasLog("window: in-game HUD rebuild closed 1 stale menu_settings window(s)") &&
+                  HasLog("window: in-game HUD rebuilt at the new logical size") &&
+                  CountLevelLogs(kLogLevel_Error) == 0,
+              "menu settings 4:3 -> 21:9: the newly entered Options window is hidden and the new "
+              "stale registry copy killed again");
+    }
+    {
+        ResetFeatureFakes();
+        ClearLogs();
+        Ck2seInterface apiIn = MakeInterface();
+        Check(load(&apiIn), "menu settings: Load succeeds for the null controller test");
+        SetupFakeInGameHarness(&h, 2560, 1080, 2560, 1080);
+        ResizeInGameTo(h, 2560, 1080);
+        IsolatePersistentWindowCleanup(h);
+        ClearLogs();
+        ResizeInGameTo(h, 3440, 1080);
+        Check(GetInt(h.graphics, 0x1d8) == 3440 && g_hideCalls == 0 && g_killCalls == 0 &&
+                  HasLog("window: in-game HUD rebuilt at the new logical size") &&
+                  CountLevelLogs(kLogLevel_Error) == 0,
+              "menu settings: a null in-game Options controller skips the cleanup");
+    }
+    {
+        ResetFeatureFakes();
+        ClearLogs();
+        Ck2seInterface apiIn = MakeInterface();
+        Check(load(&apiIn), "menu settings: Load succeeds for the controller vtable test");
+        SetupFakeInGameHarness(&h, 2560, 1080, 2560, 1080);
+        ResizeInGameTo(h, 2560, 1080);
+        IsolatePersistentWindowCleanup(h);
+        SetupFakeMenuSettingsDefinition();
+        SetupFakeMenuSettingsWindowWithDefinition(g_fakeOldMenuSettings,
+                                                  g_fakeMenuSettingsDefinition);
+        SetupFakeMenuSettingsController(g_fakeOldMenuSettings);
+        PutPtr(g_fakeMenuSettingsController, 0, reinterpret_cast<void*>(0x10));
+        PutPtr(h.idler, kIdlerMenuSettingsController, g_fakeMenuSettingsController);
+        ClearLogs();
+        ResizeInGameTo(h, 3440, 1080);
+        Check(GetInt(h.graphics, 0x1d8) == 3440 && g_idlerLeaveCalls == 0 && g_hideCalls == 0 &&
+                  g_killCalls == 0 &&
+                  HasLog("window: in-game HUD rebuild refused - menu settings controller layout "
+                         "mismatch") &&
+                  HasLog("window: ui rebuild refused render 3440x1080") &&
+                  CountLevelLogs(kLogLevel_Error) == 1,
+              "menu settings: an in-game Options controller vtable mismatch refuses the rebuild "
+              "before leave");
+    }
+    {
+        ResetFeatureFakes();
+        ClearLogs();
+        Ck2seInterface apiIn = MakeInterface();
+        Check(load(&apiIn), "menu settings: Load succeeds for the window mismatch test");
+        SetupFakeInGameHarness(&h, 2560, 1080, 2560, 1080);
+        ResizeInGameTo(h, 2560, 1080);
+        IsolatePersistentWindowCleanup(h);
+        SetupFakeMenuSettingsDefinition();
+        SetupFakeMenuSettingsWindowWithDefinition(g_fakeOldMenuSettings,
+                                                  g_fakeMenuSettingsDefinition);
+        PutPtr(g_fakeOldMenuSettings, 0x28, reinterpret_cast<void*>(0x10));
+        SetupFakeMenuSettingsController(g_fakeOldMenuSettings);
+        PutPtr(h.idler, kIdlerMenuSettingsController, g_fakeMenuSettingsController);
+        ClearLogs();
+        ResizeInGameTo(h, 3440, 1080);
+        Check(GetInt(h.graphics, 0x1d8) == 3440 && g_idlerLeaveCalls == 0 && g_hideCalls == 0 &&
+                  g_killCalls == 0 &&
+                  HasLog("window: in-game HUD rebuild refused - menu settings window layout "
+                         "mismatch") &&
+                  HasLog("window: ui rebuild refused render 3440x1080") &&
+                  CountLevelLogs(kLogLevel_Error) == 1,
+              "menu settings: an Options window with the wrong element class refuses the rebuild "
+              "before leave");
+    }
+    {
+        ResetFeatureFakes();
+        ClearLogs();
+        Ck2seInterface apiIn = MakeInterface();
+        Check(load(&apiIn), "menu settings: Load succeeds for the hide failure test");
+        SetupFakeInGameHarness(&h, 2560, 1080, 2560, 1080);
+        ResizeInGameTo(h, 2560, 1080);
+        IsolatePersistentWindowCleanup(h);
+        SetupFakeMenuSettingsDefinition();
+        SetupFakeMenuSettingsWindowWithDefinition(g_fakeOldMenuSettings,
+                                                  g_fakeMenuSettingsDefinition);
+        SetupFakeMenuSettingsController(g_fakeOldMenuSettings);
+        PutPtr(h.idler, kIdlerMenuSettingsController, g_fakeMenuSettingsController);
+        SetStoreRegistry(h.store, g_fakeMenuSettingsRegistry, 0);
+        g_hideRaises = true;
+        ClearLogs();
+        ResizeInGameTo(h, 3440, 1080);
+        Check(GetInt(h.graphics, 0x1d8) == 3440 && g_idlerLeaveCalls == 0 && g_hideCalls == 1 &&
+                  g_killCalls == 0 &&
+                  GetPtr(g_fakeMenuSettingsController, 0x990) == g_fakeOldMenuSettings &&
+                  HasLog("window: in-game HUD rebuild failed at teardown - menu settings window "
+                         "could not be hidden") &&
+                  HasLog("window: ui rebuild failed-teardown render 3440x1080") &&
+                  CountLevelLogs(kLogLevel_Error) == 1,
+              "menu settings: an Options window that cannot be hidden fails the teardown before "
+              "leave and keeps the live window");
+    }
+    {
+        ResetFeatureFakes();
+        ClearLogs();
+        Ck2seInterface apiIn = MakeInterface();
+        Check(load(&apiIn), "menu settings: Load succeeds for the stale kill failure test");
+        SetupFakeInGameHarness(&h, 2560, 1080, 2560, 1080);
+        ResizeInGameTo(h, 2560, 1080);
+        IsolatePersistentWindowCleanup(h);
+        SetupFakeMenuSettingsDefinition();
+        SetupFakeMenuSettingsWindowWithDefinition(g_fakeOldMenuSettings,
+                                                  g_fakeMenuSettingsDefinition);
+        SetupFakeMenuSettingsWindowWithDefinition(g_fakeStaleMenuSettings,
+                                                  g_fakeMenuSettingsDefinition);
+        SetupFakeMenuSettingsController(g_fakeOldMenuSettings);
+        PutPtr(h.idler, kIdlerMenuSettingsController, g_fakeMenuSettingsController);
+        g_fakeMenuSettingsRegistry[0] = g_fakeOldMenuSettings + 0x28;
+        g_fakeMenuSettingsRegistry[1] = g_fakeStaleMenuSettings + 0x28;
+        SetStoreRegistry(h.store, g_fakeMenuSettingsRegistry, 2);
+        g_killRaises = true;
+        ClearLogs();
+        ResizeInGameTo(h, 3440, 1080);
+        Check(GetInt(h.graphics, 0x1d8) == 3440 && g_idlerLeaveCalls == 0 && g_hideCalls == 2 &&
+                  g_killCalls == 1 &&
+                  GetPtr(g_fakeMenuSettingsController, 0x990) == g_fakeOldMenuSettings &&
+                  HasLog("window: in-game HUD rebuild failed at teardown - stale menu settings "
+                         "window state is unreadable or could not be closed") &&
+                  HasLog("window: ui rebuild failed-teardown render 3440x1080") &&
+                  CountLevelLogs(kLogLevel_Error) == 1,
+              "menu settings: a stale menu_settings window that cannot be closed fails the "
+              "teardown before leave");
     }
 }
 
@@ -5687,6 +7016,12 @@ int main(int argc, char** argv) {
         RunAlertCleanupTests(load);
         RunMapIconCleanupTests(load);
         RunFlankDesignerCleanupTests(load);
+        RunRightClickMenuCleanupTests(load);
+        RunBrowserWindowCleanupTests(load);
+        RunGotoBoxCleanupTests(load);
+        RunLedgerCleanupTests(load);
+        RunUnitPanelReorgCleanupTests(load);
+        RunMenuSettingsCleanupTests(load);
 
         {
             ResetFeatureFakes();

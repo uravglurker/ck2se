@@ -318,6 +318,93 @@ void TestParse() {
                   enginefixes::CombatFlankOffset(1) == 0x280,
               "flank designer: only the pinned combat and flank controller vtables match and "
               "the sub-controller and window offsets match the controller layout");
+        Check(enginefixes::IsGotoBoxControllerVtable(base, base + 0x106B488) &&
+                  !enginefixes::IsGotoBoxControllerVtable(base, base + 0x106B490) &&
+                  !enginefixes::IsGotoBoxControllerVtable(base, base + 0x106FE78) &&
+                  !enginefixes::IsGotoBoxControllerVtable(base, 0) &&
+                  !enginefixes::IsGotoBoxControllerVtable(0, base + 0x106B488) &&
+                  enginefixes::IsLedgerControllerVtable(base, base + 0x106FE78) &&
+                  !enginefixes::IsLedgerControllerVtable(base, base + 0x106FE80) &&
+                  !enginefixes::IsLedgerControllerVtable(base, base + 0x106B488) &&
+                  !enginefixes::IsLedgerControllerVtable(base, 0) &&
+                  !enginefixes::IsLedgerControllerVtable(0, base + 0x106FE78) &&
+                  enginefixes::kIdlerRightClickMenu == 0x67b0 &&
+                  enginefixes::kIdlerBrowserWindow == 0x53b8 &&
+                  enginefixes::kIdlerGotoBoxController == 0x6758 &&
+                  enginefixes::kIdlerLedgerController == 0x6978 &&
+                  enginefixes::kGotoBoxControllerVtableRva == 0x106B488 &&
+                  enginefixes::kLedgerControllerVtableRva == 0x106FE78 &&
+                  enginefixes::kGotoBoxWindowOffset == 0x140 &&
+                  enginefixes::kLedgerWindowOffset == 0x40 &&
+                  enginefixes::kStoreNamedWindowOpenSlot == 0x50 &&
+                  enginefixes::kStoreContextWindowOpenSlot == 0x58 &&
+                  enginefixes::kWindowChildByNameSlot == 0x78 &&
+                  enginefixes::kWindowChildByKeySlot == 0x90 &&
+                  enginefixes::kWindowChildListSlot == 0x110 &&
+                  enginefixes::kButtonDelegateOffset == 0x60 &&
+                  enginefixes::kButtonDelegateBindSlot == 0x08 &&
+                  enginefixes::kBrowserDelegateCount == 4 &&
+                  enginefixes::kBrowserDelegateOffsets[0] == 0x1448 &&
+                  enginefixes::kBrowserDelegateOffsets[1] == 0x14e8 &&
+                  enginefixes::kBrowserDelegateOffsets[2] == 0x1588 &&
+                  enginefixes::kBrowserDelegateOffsets[3] == 0x1628 &&
+                  enginefixes::kGotoBoxDelegateCount == 3 &&
+                  enginefixes::kGotoBoxDelegateOffsets[0] == 0x10 &&
+                  enginefixes::kGotoBoxDelegateOffsets[1] == 0x68 &&
+                  enginefixes::kGotoBoxDelegateOffsets[2] == 0xc0 &&
+                  enginefixes::kGotoBoxDelegateSlots[0] == 0x78 &&
+                  enginefixes::kGotoBoxDelegateSlots[1] == 0x78 &&
+                  enginefixes::kGotoBoxDelegateSlots[2] == 0x90 &&
+                  enginefixes::kLedgerDelegateCount == 3 &&
+                  enginefixes::kLedgerDelegateOffsets[0] == 0x120 &&
+                  enginefixes::kLedgerDelegateOffsets[1] == 0x178 &&
+                  enginefixes::kLedgerDelegateOffsets[2] == 0x1d0,
+              "persistent in-game windows: the goto_box and ledger controller vtables, owner "
+              "offsets and delegate layouts match the engine");
+        Check(enginefixes::IsUnitPanelControllerVtable(base, base + 0x10D6C28) &&
+                  !enginefixes::IsUnitPanelControllerVtable(base, base + 0x10D6C30) &&
+                  !enginefixes::IsUnitPanelControllerVtable(base, base + 0x10D6C98) &&
+                  !enginefixes::IsUnitPanelControllerVtable(base, 0) &&
+                  !enginefixes::IsUnitPanelControllerVtable(0, base + 0x10D6C28) &&
+                  enginefixes::IsReorgControllerVtable(base, base + 0x10D6C98) &&
+                  !enginefixes::IsReorgControllerVtable(base, base + 0x10D6CA0) &&
+                  !enginefixes::IsReorgControllerVtable(base, base + 0x10D6C28) &&
+                  !enginefixes::IsReorgControllerVtable(base, 0) &&
+                  !enginefixes::IsReorgControllerVtable(0, base + 0x10D6C98) &&
+                  enginefixes::IsSubunitEntryVtable(base, base + 0x10D69D8) &&
+                  !enginefixes::IsSubunitEntryVtable(base, base + 0x10D69E0) &&
+                  !enginefixes::IsSubunitEntryVtable(base, base + 0x10D6C98) &&
+                  !enginefixes::IsSubunitEntryVtable(base, 0) &&
+                  !enginefixes::IsSubunitEntryVtable(0, base + 0x10D69D8) &&
+                  enginefixes::kIdlerUnitPanelController == 0x53f0 &&
+                  enginefixes::kIdlerReorgController == 0x53e8 &&
+                  enginefixes::kUnitPanelControllerVtableRva == 0x10D6C28 &&
+                  enginefixes::kReorgControllerVtableRva == 0x10D6C98 &&
+                  enginefixes::kSubunitEntryVtableRva == 0x10D69D8 &&
+                  enginefixes::kUnitPanelWindowOffset == 0x38 &&
+                  enginefixes::kReorgWindowOffset == 0x30 &&
+                  enginefixes::kSubunitEntryWindowOffset == 0x38 &&
+                  enginefixes::kUnitPanelEntryListCount == 3 &&
+                  enginefixes::UnitPanelEntryListHead(0) == 0x48 &&
+                  enginefixes::UnitPanelEntryListHead(1) == 0x78 &&
+                  enginefixes::UnitPanelEntryListHead(2) == 0x60 &&
+                  enginefixes::UnitPanelEntryListCountOffset(0) == 0x58 &&
+                  enginefixes::UnitPanelEntryListCountOffset(1) == 0x88 &&
+                  enginefixes::UnitPanelEntryListCountOffset(2) == 0x70 &&
+                  enginefixes::kUnitPanelEntryNodeNext == 0x10 &&
+                  enginefixes::IsValidUnitPanelEntryCount(0) &&
+                  enginefixes::IsValidUnitPanelEntryCount(enginefixes::kMaxUnitPanelEntries) &&
+                  !enginefixes::IsValidUnitPanelEntryCount(-1) &&
+                  !enginefixes::IsValidUnitPanelEntryCount(enginefixes::kMaxUnitPanelEntries + 1) &&
+                  enginefixes::kIdlerMenuSettingsController == 0x6710 &&
+                  enginefixes::kInGameMenuSettingsControllerVtableRva == 0x1066168 &&
+                  enginefixes::IsInGameMenuSettingsControllerVtable(base, base + 0x1066168) &&
+                  !enginefixes::IsInGameMenuSettingsControllerVtable(base, base + 0x1066170) &&
+                  !enginefixes::IsInGameMenuSettingsControllerVtable(base, 0) &&
+                  !enginefixes::IsInGameMenuSettingsControllerVtable(0, base + 0x1066168) &&
+                  enginefixes::kMenuSettingsWindowOffset == 0x990,
+              "unit-panel/reorg: only the pinned controller and subunit entry vtables match and "
+              "the entry list heads/counts and window offsets match the controller layout");
         Check(!enginefixes::IsDyingElementFlag(0x00) &&
                   !enginefixes::IsDyingElementFlag(0x7f) &&
                   enginefixes::IsDyingElementFlag(0x80) &&

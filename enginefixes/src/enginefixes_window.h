@@ -186,6 +186,131 @@ inline std::size_t CombatFlankOffset(std::size_t index) {
     return kCombatFlankOffsets[index];
 }
 
+// Persistent in-game windows owned by constructors that survive leave/enter.
+// The idler constructor opens rightClickMenu once through the store named
+// opener (vtable slot +0x50, no context) into idler+0x67b0 and hides it; it
+// opens browser_window through the context opener (slot +0x58 with the idler
+// window context at idler+0x57e8) into idler+0x53b8 and binds the back,
+// forward, reload and close child buttons to delegates embedded in the idler.
+// It also constructs the goto_box controller (vtable base+0x106B488) at
+// idler+0x6758, which opens goto_box into controller+0x140 and binds the goto,
+// cancel and goto_edit children plus the provinces state, and the ledger
+// controller (base+0x106FE78) at idler+0x6978, whose window lives at
+// controller+0x40 and binds prev, next and close. All of those windows cache
+// the render/logical size at open time, and leave never kills them, so a
+// resize must kill and reopen them and keep the owner handles valid (per-frame
+// code dereferences the handles without a null check).
+inline constexpr std::size_t kIdlerRightClickMenu = 0x67b0;
+inline constexpr std::size_t kIdlerBrowserWindow = 0x53b8;
+inline constexpr std::size_t kIdlerGotoBoxController = 0x6758;
+inline constexpr std::size_t kIdlerLedgerController = 0x6978;
+inline constexpr std::size_t kStoreNamedWindowOpenSlot = 0x50;
+inline constexpr std::size_t kStoreContextWindowOpenSlot = 0x58;
+inline constexpr std::size_t kWindowChildByNameSlot = 0x78;
+inline constexpr std::size_t kWindowChildByKeySlot = 0x90;
+inline constexpr std::size_t kWindowChildListSlot = 0x110;
+inline constexpr std::size_t kButtonDelegateOffset = 0x60;
+inline constexpr std::size_t kButtonDelegateBindSlot = 0x08;
+inline constexpr std::size_t kGotoBoxWindowOffset = 0x140;
+inline constexpr std::size_t kLedgerWindowOffset = 0x40;
+inline constexpr std::size_t kLedgerReadyOffset = 0x51;
+inline constexpr std::size_t kGotoBoxProvincesFlagsOffset = 0x1e9;
+inline constexpr std::size_t kGotoBoxProvincesSubobject = 0x168;
+inline constexpr std::uintptr_t kGotoBoxControllerVtableRva = 0x106B488;
+inline constexpr std::uintptr_t kLedgerControllerVtableRva = 0x106FE78;
+
+inline constexpr const char* kBrowserDelegateNames[] = {"back", "forward", "reload", "close"};
+inline constexpr std::size_t kBrowserDelegateOffsets[] = {0x1448, 0x14e8, 0x1588, 0x1628};
+inline constexpr std::size_t kBrowserDelegateCount =
+    sizeof(kBrowserDelegateOffsets) / sizeof(kBrowserDelegateOffsets[0]);
+
+inline constexpr const char* kGotoBoxDelegateNames[] = {"goto", "cancel", "goto_edit"};
+inline constexpr std::size_t kGotoBoxDelegateSlots[] = {kWindowChildByNameSlot,
+                                                        kWindowChildByNameSlot,
+                                                        kWindowChildByKeySlot};
+inline constexpr std::size_t kGotoBoxDelegateOffsets[] = {0x10, 0x68, 0xc0};
+inline constexpr std::size_t kGotoBoxDelegateCount =
+    sizeof(kGotoBoxDelegateOffsets) / sizeof(kGotoBoxDelegateOffsets[0]);
+
+inline constexpr const char* kLedgerDelegateNames[] = {"prev", "next", "close"};
+inline constexpr std::size_t kLedgerDelegateOffsets[] = {0x120, 0x178, 0x1d0};
+inline constexpr std::size_t kLedgerDelegateCount =
+    sizeof(kLedgerDelegateOffsets) / sizeof(kLedgerDelegateOffsets[0]);
+
+inline bool IsGotoBoxControllerVtable(std::uintptr_t moduleBase, std::uintptr_t vtable) {
+    return moduleBase != 0 && vtable != 0 && vtable == moduleBase + kGotoBoxControllerVtableRva;
+}
+
+inline bool IsLedgerControllerVtable(std::uintptr_t moduleBase, std::uintptr_t vtable) {
+    return moduleBase != 0 && vtable != 0 && vtable == moduleBase + kLedgerControllerVtableRva;
+}
+
+// Unit-panel and reorg controllers are created by idler enter at idler+0x53f0
+// and idler+0x53e8. Enter replaces both handles without destroying the old
+// controllers or their windows. The unit-panel controller (vtable
+// base+0x10D6C28) keeps its single_unitpanel/navy_window at +0x38 and three
+// entry lists (heads +0x48/+0x78/+0x60, counts +0x58/+0x88/+0x70, nodes linked
+// at +0x10 with the entry pointer at +0x00); each subunit entry (vtable
+// base+0x10D69D8) owns a subunit_entry window at +0x38 opened with the idler
+// window context. The reorg controller (vtable base+0x10D6C98) keeps its
+// reorg_window/navy_window_reorg at +0x30. Leave never kills those windows, so
+// the HUD rebuild kills them before leave and clears the handles so enter
+// builds fresh controllers/windows at the new layout.
+inline constexpr std::size_t kIdlerUnitPanelController = 0x53f0;
+inline constexpr std::size_t kIdlerReorgController = 0x53e8;
+inline constexpr std::uintptr_t kUnitPanelControllerVtableRva = 0x10D6C28;
+inline constexpr std::uintptr_t kReorgControllerVtableRva = 0x10D6C98;
+inline constexpr std::uintptr_t kSubunitEntryVtableRva = 0x10D69D8;
+inline constexpr std::size_t kUnitPanelWindowOffset = 0x38;
+inline constexpr std::size_t kReorgWindowOffset = 0x30;
+inline constexpr std::size_t kSubunitEntryWindowOffset = 0x38;
+inline constexpr std::size_t kUnitPanelEntryListHeads[] = {0x48, 0x78, 0x60};
+inline constexpr std::size_t kUnitPanelEntryListCounts[] = {0x58, 0x88, 0x70};
+inline constexpr std::size_t kUnitPanelEntryListCount =
+    sizeof(kUnitPanelEntryListHeads) / sizeof(kUnitPanelEntryListHeads[0]);
+inline constexpr std::size_t kUnitPanelEntryNodeNext = 0x10;
+inline constexpr int kMaxUnitPanelEntries = 32;
+
+inline bool IsUnitPanelControllerVtable(std::uintptr_t moduleBase, std::uintptr_t vtable) {
+    return moduleBase != 0 && vtable != 0 && vtable == moduleBase + kUnitPanelControllerVtableRva;
+}
+
+inline bool IsReorgControllerVtable(std::uintptr_t moduleBase, std::uintptr_t vtable) {
+    return moduleBase != 0 && vtable != 0 && vtable == moduleBase + kReorgControllerVtableRva;
+}
+
+inline bool IsSubunitEntryVtable(std::uintptr_t moduleBase, std::uintptr_t vtable) {
+    return moduleBase != 0 && vtable != 0 && vtable == moduleBase + kSubunitEntryVtableRva;
+}
+
+inline bool IsValidUnitPanelEntryCount(int count) {
+    return count >= 0 && count <= kMaxUnitPanelEntries;
+}
+
+inline std::size_t UnitPanelEntryListHead(std::size_t index) {
+    return kUnitPanelEntryListHeads[index];
+}
+
+inline std::size_t UnitPanelEntryListCountOffset(std::size_t index) {
+    return kUnitPanelEntryListCounts[index];
+}
+
+// The in-game Options (menu_settings) controller is created by idler enter
+// (FUN_140725ee0) at idler+0x6710; its opened menu_settings window lives at
+// controller+0x990 and the open handler FUN_14071d720 always opens a fresh
+// window there. Leave destroys the controller and kills the window without
+// hiding it first, and stale menu_settings windows from earlier builds persist
+// in the store registry; the rebuild hides the live window before leave and
+// kills the stale same-definition registry copies.
+inline constexpr std::size_t kIdlerMenuSettingsController = 0x6710;
+inline constexpr std::uintptr_t kInGameMenuSettingsControllerVtableRva = 0x1066168;
+
+inline bool IsInGameMenuSettingsControllerVtable(std::uintptr_t moduleBase,
+                                                 std::uintptr_t vtable) {
+    return moduleBase != 0 && vtable != 0 &&
+           vtable == moduleBase + kInGameMenuSettingsControllerVtableRva;
+}
+
 inline const void* MenuSettingsControllerBase(const void* vectorEntry) {
     if (vectorEntry == nullptr) return nullptr;
     const auto address = reinterpret_cast<std::uintptr_t>(vectorEntry);
