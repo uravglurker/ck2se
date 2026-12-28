@@ -159,7 +159,7 @@ With `high_dpi=true` (default):
   settlement, a monitor move, and the in-game rebuild re-derive (the same
   settlement path). The game's own `gui_scale` slider (`settings.txt`) also
   multiplies (`user * dpi/96 * dpi_scale_percent/100`). Worked example: a 192
-  DPI monitor (200%) with `dpi_scale_percent`, `125` gives
+  DPI monitor (200%) with `dpi_scale_percent` set to `125` gives
   `1.0 * 2.0 * 1.25 = 2.5` (the launcher likewise becomes 2500x1500 at scale
   2.5); at 144 DPI (150%) with `150` it gives `2.25`. The value is accepted as
   an integer `25..400` (default `100`); a non-integral, non-numeric or
@@ -940,7 +940,8 @@ camera update hook installs when `disable_edge_panning` is on even with
 on the mouse getter hook still installs as usual. The gate is fail-closed: if
 `window_active_flag` is unreadable it still widens the camera edge rect for the
 call (warning once, flag untouched), and without a writable edge rect it falls
-back to clearing the flag for the call and restoring it. With
+back to clearing the flag for the call and restoring it (if the flag is
+unreadable too, the call runs unchanged). With
 `disable_edge_panning=false` (default) the behavior is exactly the
 `edge_pan_focus` gate above.
 
