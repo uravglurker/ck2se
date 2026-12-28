@@ -191,6 +191,12 @@ Build and deploy notes:
   the game runs; the same routes and `/game/*` calls work. Include the host-shim script
   `<script src="/game/ui-dev-shim.js"></script>` before the app (or guard calls with
   `if (window.ck2ui)`) for a stub bridge. Section 3 covers the shim and assets in detail.
+- Native HTML popup controls do not render in the in-engine frame. WebView2 shows a native `<select>`
+  dropdown or a native context menu in a separate popup window outside the view's captured
+  composition visual, so CK2UI does not composite it and a native `<select>` appears dead in game.
+  Build in-page dropdowns, listboxes and menus from ordinary page elements instead. The host
+  disables WebView2's default context menu (`AreDefaultContextMenusEnabled(FALSE)`), so pages that
+  want a right-click menu handle the `contextmenu` event themselves.
 
 ## 3. Content, assets and serving
 
@@ -256,7 +262,7 @@ Resolution and rules:
   404. Every base path component under an owner root is checked for reparse points before it is
   used.
 - Read-only: the game install and mod folders are never written. Converted images are cached under
-  the CK2 user directory (`ck2net/ui-cache/`), never inside the game or mod folders.
+  the CK2 user directory (`ck2se/cache/assets/`), never inside the game or mod folders.
 - `X-Content-Type-Options: nosniff` is set on every response. Content types are fixed by extension,
   never guessed from page input.
 
@@ -593,7 +599,7 @@ geometry: rect changes only by mod/player actions and clamping). Each axis is in
   hidden but bounceoff only involves visible views; `Show()` resolves it against current
   obstacles as usual.
 - **Persistence.** Geometry persistence (Section 5) applies only when both anchors are `None`.
-  Anchored views ignore and do not write `ck2net/ui/<mod>.json`; their geometry is code-defined by
+  Anchored views ignore and do not write `ck2se/cache/ui/<mod>.json`; their geometry is code-defined by
   the anchors and margins. `SetAnchors(None, None)` makes the current rect ordinary and eligible
   for persistence from then on. Bounceoff pushes and player drags on anchored views persist only
   after anchors are disabled.
@@ -801,7 +807,7 @@ overlap a reserved rectangle.
 ### Persistence
 
 - Player move/resize results and mod `SetRect` results are saved per mod and view id under the
-  CK2 user directory in `ck2net/ui/<mod>.json` (`x`, `y`, `width`, `height`).
+  CK2 user directory in `ck2se/cache/ui/<mod>.json` (`x`, `y`, `width`, `height`).
 - On registration, a saved rectangle overrides the default `Rect` from `Configure`. Calling
   `SetRect` from the mod always wins over the saved value and updates it.
 - Anchored views (`HorizontalAnchor != None` or `VerticalAnchor != None`) are code-defined: saved
@@ -1071,19 +1077,19 @@ Section 4). It is loaded through normal CK2SE plugin loading, not a game install
 
 | Part | Owns |
 | --- | --- |
-| CK2SE web UI plugin DLL (`plugins/CK2UI.dll`, `ck2ui/`) | Engine and platform work: frame/Present hooks, D3D9 texture upload and compositing, WebView2 composition/capture and WinRT/D3D11, input gating and keyboard focus, tooltip suppression, view table, z-rank, bounceoff solver, anchor layout and client-area reporting. It exports a flat C ABI of POD structs and UTF-8 strings (`ck2ui/include/ck2ui_abi.h`, `Ck2ui_GetApi`/`Ck2ui_AbiVersion`, append-only table with `SetOrigin` last); no C++ STL types cross the DLL boundary, matching CK2SE plugin rules. The module builds and loads game-free with the pinned WebView2 SDK; the runtime starts lazily when the host origin is set and reports `Unavailable` (with one logged reason) when Windows 10 2004+ or the WebView2 Runtime is missing. |
+| CK2SE web UI plugin DLL (`plugins/ck2ui.dll`, `ck2ui/`) | Engine and platform work: frame/Present hooks, D3D9 texture upload and compositing, WebView2 composition/capture and WinRT/D3D11, input gating and keyboard focus, tooltip suppression, view table, z-rank, bounceoff solver, anchor layout and client-area reporting. It exports a flat C ABI of POD structs and UTF-8 strings (`ck2ui/include/ck2ui_abi.h`, `Ck2ui_GetApi`/`Ck2ui_AbiVersion`, append-only table with `SetOrigin` last); no C++ STL types cross the DLL boundary, matching CK2SE plugin rules. The module builds and loads game-free with the pinned WebView2 SDK; the runtime starts lazily when the host origin is set and reports `Unavailable` (with one logged reason) when Windows 10 2004+ or the WebView2 Runtime is missing. |
 | CK2NET managed host | The mod-facing managed API (`UiApi`, `UiView`, `UiLayout`, anchors/configuration), HTTP listener routes (`/ui/<mod>/...`, `/game/assets/...`, dev shim), image conversion cache, the CK2UI bridge over the flat C ABI, geometry persistence, and delivery of plugin events and messages to mod callbacks on the game thread. |
 
 - `UiApi.Availability` reports `Unavailable` with one log line when the plugin DLL or the browser
   runtime is missing; the game keeps running and `Show()` remains refused. The host loads
-  `CK2UI.dll` from the plugin directory beside the managed host (`CK2NET_UI_PLUGIN` overrides the
+  `ck2ui.dll` from the plugin directory beside the managed host (`CK2NET_UI_PLUGIN` overrides the
   path as operator/test configuration), resolves and checks the ABI and callback versions, and
   attaches the bridge before mod `Configure` runs; registered views are synced when the plugin
   later becomes `Available`.
 - `UiApi.ClientArea` and the anchor/bounceoff re-layout are owned by the plugin's view table and
   exposed through the host; the pure `UiLayout` math lives on the managed side so helpers work
   regardless of browser readiness.
-- Geometry persistence (`ck2net/ui/<mod>.json` in the active user directory) is host-side: the
+- Geometry persistence (`ck2se/cache/ui/<mod>.json` in the active user directory) is host-side: the
   bridge loads clamped saved rects for unanchored views, saves accepted mod/player/bounceoff
   geometry changes, and bypasses anchored views until `SetAnchors(None, None)`.
 - The `UiApi` surface is the only public contract between mods and the plugin; the plugin's flat
@@ -1429,7 +1435,7 @@ the contract leaves to the implementation; they do not change the API surface.
 | 13 | Bridge message API | `ck2ui.send(type, data)` and `view.Send(type, data)` with JSON text delivered in `UiMessage` (`Type`, `Json`); 64 KiB limit; `on`/`off` events; promise-based calls where a result is needed. | Accepted: raw JSON text, not typed generics. |
 | 14 | Dev workflow artifacts | Host serves `/game/ui-dev-shim.js` for browser testing and a developer flag gates `OpenDevTools()`. Pages use relative URLs so any listener port works. | Open detail: how the developer flag is configured. `OpenDevTools()` is per view. |
 | 15 | Resource limits | 16 views per mod, 48 global, 32-4096 px sides, 64 KiB messages, 256/128 queues, 30 fps per changing view, asset size/conversion caps in Section 3. | Accepted and tunable; exceeding a limit refuses the request and logs once. |
-| 16 | Geometry persistence | Saved per mod in the CK2 user directory under `ck2net/ui/<mod>.json`; saved rect overrides `Rect` on load; code `SetRect` wins and updates it; clamping on load. Anchored views (`HorizontalAnchor`/`VerticalAnchor` not both `None`) neither read nor write saved geometry; `SetAnchors(None, None)` makes the current rect ordinary and persistent from then on. | Accepted; there is no mod opt-out or reset verb in this contract. |
+| 16 | Geometry persistence | Saved per mod in the CK2 user directory under `ck2se/cache/ui/<mod>.json`; saved rect overrides `Rect` on load; code `SetRect` wins and updates it; clamping on load. Anchored views (`HorizontalAnchor`/`VerticalAnchor` not both `None`) neither read nor write saved geometry; `SetAnchors(None, None)` makes the current rect ordinary and persistent from then on. | Accepted; there is no mod opt-out or reset verb in this contract. |
 | 17 | Phase behavior | Views may show in launcher, main menu and in-game; no automatic hide on phase change; pages persist across save load/start; mods decide pause and phase policy. `UiApi.Phase` reuses the existing `GamePhase` enum, which is public in `Ck2Net.Api`. | Accepted; no phase-change callback in this contract. |
 | 18 | Mod unload and reload | Registrations are append-only for the process; `Close()` releases pages; host shutdown closes everything. | Accepted; hot-reload unregistration is not in this contract. |
 | 19 | Tooltip and cursor details | Tooltips suppressed while the pointer is over any non-click-through view, and while a view holds pointer capture (Section 6 covers that capture case); page CSS cursors shown over views; host sets move/resize cursors during host drags. | Accepted. |

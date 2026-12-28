@@ -1,4 +1,4 @@
-// Flat C ABI entry points for CK2UI.dll. The table is append-only; behaviour lives in
+// Flat C ABI entry points for ck2ui.dll. The table is append-only; behaviour lives in
 // the engine, browser and renderer modules behind these wrappers.
 #include "ck2ui_abi.h"
 #include "ck2ui_internal.h"

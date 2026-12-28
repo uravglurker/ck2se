@@ -1,4 +1,4 @@
-// CK2NET.dll: the native host of the ck2net scripting layer (<mod>\ck2se\plugins).
+// ck2net.dll: the native host of the ck2net scripting layer (<mod>\ck2se\plugins).
 #include "ck2net_internal.h"
 
 namespace ck2net_internal {

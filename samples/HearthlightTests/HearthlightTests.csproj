@@ -11,15 +11,15 @@
         <Nullable>enable</Nullable>
         <ImplicitUsings>disable</ImplicitUsings>
         <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
-        <Ck2NetApiDir Condition="'$(Ck2NetApiDir)' == '' and '$(CK2SE_DIR)' != '' and Exists('$(CK2SE_DIR)\Ck2Net.Api.dll')">$(CK2SE_DIR)</Ck2NetApiDir>
-        <Ck2NetApiDir Condition="'$(Ck2NetApiDir)' == '' and Exists('$(MSBuildThisFileDirectory)..\..\build\bin\Release\ck2net\managed\Ck2Net.Api.dll')">$(MSBuildThisFileDirectory)..\..\build\bin\Release\ck2net\managed</Ck2NetApiDir>
-        <Ck2NetApiDir Condition="'$(Ck2NetApiDir)' == '' and Exists('$(MSBuildThisFileDirectory)..\..\build\bin\Debug\ck2net\managed\Ck2Net.Api.dll')">$(MSBuildThisFileDirectory)..\..\build\bin\Debug\ck2net\managed</Ck2NetApiDir>
+        <Ck2NetApiDir Condition="'$(Ck2NetApiDir)' == '' and '$(CK2SE_DIR)' != '' and Exists('$(CK2SE_DIR)\ck2net.api.dll')">$(CK2SE_DIR)</Ck2NetApiDir>
+        <Ck2NetApiDir Condition="'$(Ck2NetApiDir)' == '' and Exists('$(MSBuildThisFileDirectory)..\..\build\bin\Release\ck2net\managed\ck2net.api.dll')">$(MSBuildThisFileDirectory)..\..\build\bin\Release\ck2net\managed</Ck2NetApiDir>
+        <Ck2NetApiDir Condition="'$(Ck2NetApiDir)' == '' and Exists('$(MSBuildThisFileDirectory)..\..\build\bin\Debug\ck2net\managed\ck2net.api.dll')">$(MSBuildThisFileDirectory)..\..\build\bin\Debug\ck2net\managed</Ck2NetApiDir>
         <Ck2NetApiDir Condition="'$(Ck2NetApiDir)' == ''">$(MSBuildThisFileDirectory)..\..\build\bin\Release\ck2net\managed</Ck2NetApiDir>
     </PropertyGroup>
 
     <ItemGroup>
-        <Reference Include="Ck2Net.Api">
-            <HintPath>$(Ck2NetApiDir)\Ck2Net.Api.dll</HintPath>
+        <Reference Include="ck2net.api">
+            <HintPath>$(Ck2NetApiDir)\ck2net.api.dll</HintPath>
         </Reference>
     </ItemGroup>
 

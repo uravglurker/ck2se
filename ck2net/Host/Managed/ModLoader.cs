@@ -13,7 +13,7 @@ namespace Ck2Net.Host
     /// <summary>Loads mod assemblies, one collectible AssemblyLoadContext each, and calls the single Ck2NetMod subclass's Configure with the runtime's registry.</summary>
     internal static class ModLoader
     {
-        private const string ApiAssemblyName = "Ck2Net.Api";
+        private const string ApiAssemblyName = "ck2net.api";
 
         private const string ApiNamespace = "Ck2Net.Api.";
 

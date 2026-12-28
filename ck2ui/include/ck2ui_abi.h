@@ -254,7 +254,7 @@ typedef struct Ck2UiApi {
     uint8_t (CK2UI_CALL* SetOrigin)(const char* origin);
 } Ck2UiApi;
 
-// Exported by CK2UI.dll. Ck2ui_GetApi returns the process-wide table; the host checks
+// Exported by ck2ui.dll. Ck2ui_GetApi returns the process-wide table; the host checks
 // abiVersion and structSize before calling members it knows.
 CK2UI_API uint32_t CK2UI_CALL Ck2ui_AbiVersion(void);
 CK2UI_API const Ck2UiApi* CK2UI_CALL Ck2ui_GetApi(void);

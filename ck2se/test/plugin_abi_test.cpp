@@ -57,6 +57,27 @@ std::string ReadFile(const std::wstring& path) {
     return contents.str();
 }
 
+std::wstring NewestCoreLog(const std::wstring& userDirectory) {
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    const fs::path logs = fs::path(userDirectory) / L"ck2se" / L"logs";
+    fs::path best;
+    fs::file_time_type bestTime{};
+    bool found = false;
+    for (const auto& entry : fs::directory_iterator(logs, ec)) {
+        if (!entry.is_regular_file(ec)) continue;
+        const std::wstring name = entry.path().filename().wstring();
+        if (name.rfind(L"CK2SE-", 0) != 0 || name.rfind(L"CK2SE-refused-", 0) == 0) continue;
+        const fs::file_time_type time = entry.last_write_time(ec);
+        if (!found || time >= bestTime) {
+            best = entry.path();
+            bestTime = time;
+            found = true;
+        }
+    }
+    return found ? best.wstring() : std::wstring();
+}
+
 bool WriteText(const std::wstring& path, const std::string& text) {
     std::ofstream file(path.c_str(), std::ios::binary | std::ios::trunc);
     if (!file) return false;
@@ -297,13 +318,14 @@ int main(int argc, char** argv) {
     SetEnvironmentVariableW(L"CK2SE_MOD_DIR", noModDirectory.c_str());
     SetEnvironmentVariableW(L"CK2SE_MODS", nullptr);
 
-    if (!ck2se::LogOpen(directory.c_str(), nullptr)) {
-        std::printf("FAIL could not open the core log in %ls\n", directory.c_str());
+    const std::wstring logUserDirectory = directory + L"\\plugin_abi_loguser";
+    if (!ck2se::LogOpen(logUserDirectory.c_str(), nullptr)) {
+        std::printf("FAIL could not open the core log under %ls\n", logUserDirectory.c_str());
         return 2;
     }
 
     const std::wstring fakeUser = directory + L"\\userdir";
-    const std::wstring fakeUserPlugins = fakeUser + L"\\ck2se\\plugins";
+    const std::wstring fakeUserPlugins = fakeUser + L"\\ck2se\\config\\plugins";
     std::error_code directoryError;
     std::filesystem::create_directories(fakeUserPlugins, directoryError);
     const bool wroteBeside =
@@ -411,7 +433,8 @@ int main(int argc, char** argv) {
 
     RunFaultReportLockTest();
 
-    const std::string coreLog = ReadFile(directory + L"\\CK2SE.log");
+    const std::wstring coreLogPath = NewestCoreLog(logUserDirectory);
+    const std::string coreLog = ReadFile(coreLogPath);
     const std::string fixtureLog = ReadFile(pluginDirectory + L"\\abi_fixture.log");
     const std::string hookLog = ReadFile(pluginDirectory + L"\\hook_plugin.log");
     const std::string zconfigLog = ReadFile(pluginDirectory + L"\\zconfig.log");
@@ -631,7 +654,8 @@ int main(int argc, char** argv) {
           "fixture: GetPluginHandle inside a callback names the same plugin");
 
     std::printf("\n--- core log: loading and isolation ---\n");
-    Check(!coreLog.empty(), "CK2SE.log exists and is not empty");
+    Check(!coreLog.empty() && coreLogPath.find(L"ck2se\\logs\\CK2SE-") != std::wstring::npos,
+          "the core log is a dated file under the user directory's ck2se\\logs");
     Check(Contains(coreLog, "plugins: 16 candidate(s)"), "core: saw 16 candidates");
     Check(Contains(coreLog, "plugin 'AbiFixture': Load returned true"),
           "core: fixture Load returned true");
@@ -739,8 +763,11 @@ int main(int argc, char** argv) {
 
     std::printf("\n--- the version export: data, not code ---\n");
     CheckPluginVersionShape(pluginDirectory + L"\\zabi_fixture.dll", "zabi_fixture.dll", "AbiFixture");
-    CheckPluginVersionShape(directory + L"\\abi\\CK2NET.dll", "CK2NET.dll", "CK2NET");
-    CheckPluginVersionShape(directory + L"\\abi\\CK2UI.dll", "CK2UI.dll", "CK2UI");
+    CheckPluginVersionShape(directory + L"\\abi\\ck2net.dll", "ck2net.dll", "CK2NET");
+    CheckPluginVersionShape(directory + L"\\abi\\ck2ui.dll", "ck2ui.dll", "CK2UI");
+    CheckPluginVersionShape(directory + L"\\abi\\enginefixes.dll", "enginefixes.dll",
+                            "EngineFixes");
+    CheckPluginVersionShape(directory + L"\\abi\\ck2keybind.dll", "ck2keybind.dll", "CK2Keybind");
     CheckFunctionExportIsCaught(directory + L"\\abi\\BrokenFunctionVersion.dll",
                                 "BrokenFunctionVersion.dll");
 
@@ -755,12 +782,12 @@ int main(int argc, char** argv) {
     }
 
     std::printf("\n%d/%d checks passed\n", g_checks - g_failures, g_checks);
-    std::printf("core log:   %ls\n", (directory + L"\\CK2SE.log").c_str());
+    std::printf("core log:   %ls\n", coreLogPath.c_str());
     std::printf("fixture log: %ls\n", (pluginDirectory + L"\\abi_fixture.log").c_str());
 
     if (g_failures == 0) return 0;
 
-    std::printf("\n--- CK2SE.log ---\n%s\n", coreLog.c_str());
+    std::printf("\n--- core log ---\n%s\n", coreLog.c_str());
     std::printf("\n--- abi_fixture.log ---\n%s\n", fixtureLog.c_str());
     return 1;
 }

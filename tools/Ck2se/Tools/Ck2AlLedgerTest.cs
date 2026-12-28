@@ -33,7 +33,7 @@ public static class Ck2AlLedgerTest
         public string Kind = "";
     }
 
-    private const string ExpectedBinSha = "3937b8ba295ffb4f0877d203819bca6658edb024a7381ae7933060336a1a21b9";
+    private const string ExpectedBinSha = "5837f4af15d87cb01791f028b84483fe4093933c5a60466825ba4354d9fbb3ef";
 
     private static int checks;
     private static int failures;
@@ -800,7 +800,7 @@ public static class Ck2AlLedgerTest
                       "| 10852 | 0x1405A66C0 | bool Character.AbandonHeresy() | Character.AbandonHeresy | abandon_heresy | CAbandonHeresyEffect |  | ck2net-member\\|ck2net-native\\|ck2net-vtable | 1.0 |",
                       StringComparison.Ordinal) &&
                   index.Contains("## Anonymous ids", StringComparison.Ordinal) &&
-                  index.Contains("| **all** | **12805** | **81082** | **93887** |", StringComparison.Ordinal),
+                  index.Contains("| **all** | **12809** | **81082** | **93891** |", StringComparison.Ordinal),
                 "the index has the grouped tables and the anonymous footer");
             Check(Sha(BinPath(tree)) == ExpectedBinSha, "the bin hash is unchanged", Sha(BinPath(tree)));
             (int code, string text) check = RunGeneratorWithFlags(tree, "--check");

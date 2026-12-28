@@ -136,7 +136,9 @@ namespace Ck2Net.Host
 
         // A live loading-screen tick took ~7 s to reach inGame; the window covers a slow tick while
         // a launch that never completes still fails at the deadline.
-        private static readonly TimeSpan LaunchWait = TimeSpan.FromSeconds(20);
+        private const int LaunchWaitSeconds = 20;
+        private static readonly TimeSpan LaunchWait =
+            TestTimeoutScale.Scale(TimeSpan.FromSeconds(LaunchWaitSeconds));
         private static readonly TimeSpan LaunchPollInterval = TimeSpan.FromMilliseconds(15);
 
         // The menu's loader half ran into the world from mainMenu and the same game-thread job
@@ -180,7 +182,7 @@ namespace Ck2Net.Host
                     // load follow-up.
                     snapshot = await request
                         .OnGameThread(GameStatusEndpoint.ReadAndPublishOnGameThread,
-                            TimeSpan.FromMilliseconds(250))
+                            TestTimeoutScale.Scale(TimeSpan.FromMilliseconds(250)))
                         .ConfigureAwait(false);
                 }
                 catch (GameThreadUnavailableException)
@@ -189,7 +191,7 @@ namespace Ck2Net.Host
                     // read; keep polling until the launch deadline instead of failing at once.
                     if (Environment.TickCount64 >= deadline)
                         return HttpResult.Unavailable(
-                            $"the save loaded but the frontend launch did not reach inGame within {(int)LaunchWait.TotalSeconds} s");
+                            $"the save loaded but the frontend launch did not reach inGame within {LaunchWaitSeconds} s");
                     await Task.Delay(LaunchPollInterval).ConfigureAwait(false);
                     continue;
                 }
@@ -202,7 +204,7 @@ namespace Ck2Net.Host
                     });
                 if (Environment.TickCount64 >= deadline)
                     return HttpResult.Unavailable(
-                        $"the save loaded but the frontend launch did not reach inGame within {(int)LaunchWait.TotalSeconds} s");
+                        $"the save loaded but the frontend launch did not reach inGame within {LaunchWaitSeconds} s");
                 await Task.Delay(LaunchPollInterval).ConfigureAwait(false);
             }
         }

@@ -7,6 +7,7 @@
 
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
 #include <sstream>
 #include <string>
@@ -51,6 +52,53 @@ std::string ReadFile(const std::wstring& path) {
     std::ostringstream contents;
     contents << file.rdbuf();
     return contents.str();
+}
+
+std::filesystem::path CoreLogsDirectory(const std::wstring& userDirectory) {
+    return std::filesystem::path(userDirectory) / L"ck2se" / L"logs";
+}
+
+std::vector<std::wstring> ListCoreLogNames(const std::wstring& userDirectory) {
+    namespace fs = std::filesystem;
+    std::vector<std::wstring> names;
+    std::error_code ec;
+    for (const auto& entry : fs::directory_iterator(CoreLogsDirectory(userDirectory), ec)) {
+        if (!entry.is_regular_file(ec)) continue;
+        const std::wstring name = entry.path().filename().wstring();
+        if (name.rfind(L"CK2SE-", 0) != 0 || name.rfind(L"CK2SE-refused-", 0) == 0) continue;
+        names.push_back(name);
+    }
+    return names;
+}
+
+std::wstring FindNewCoreLog(const std::wstring& userDirectory,
+                            const std::vector<std::wstring>& before) {
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    fs::path best;
+    fs::file_time_type bestTime{};
+    bool found = false;
+    for (const auto& entry : fs::directory_iterator(CoreLogsDirectory(userDirectory), ec)) {
+        if (!entry.is_regular_file(ec)) continue;
+        const std::wstring name = entry.path().filename().wstring();
+        if (name.rfind(L"CK2SE-", 0) != 0 || name.rfind(L"CK2SE-refused-", 0) == 0) continue;
+        bool seen = false;
+        for (const std::wstring& old : before) {
+            if (old == name) seen = true;
+        }
+        if (seen) continue;
+        const fs::file_time_type time = entry.last_write_time(ec);
+        if (!found || time >= bestTime) {
+            best = entry.path();
+            bestTime = time;
+            found = true;
+        }
+    }
+    return found ? best.wstring() : std::wstring();
+}
+
+std::wstring NewestCoreLog(const std::wstring& userDirectory) {
+    return FindNewCoreLog(userDirectory, {});
 }
 
 bool Contains(const std::string& text, const char* needle) {
@@ -141,12 +189,17 @@ volatile int g_targetBias = 1;
 int Ck2seTestTargetFunction(int value) { return value + g_targetBias; }
 constexpr std::uint64_t kHookFailId = 0xB2B2ull;
 
-DWORD RunChild(const std::wstring& exe, const std::wstring& argument) {    std::wstring commandLine = L"\"" + exe + L"\" " + argument;
+DWORD RunChild(const std::wstring& exe, const std::wstring& argument,
+               const std::wstring& logUser) {
+    std::wstring commandLine = L"\"" + exe + L"\" " + argument;
     STARTUPINFOW startup = {};
     startup.cb = sizeof(startup);
     PROCESS_INFORMATION process = {};
-    if (!CreateProcessW(exe.c_str(), commandLine.data(), nullptr, nullptr, TRUE, 0, nullptr,
-                        nullptr, &startup, &process)) {
+    SetEnvironmentVariableW(L"CK2SE_TEST_LOG_USER", logUser.c_str());
+    const BOOL created = CreateProcessW(exe.c_str(), commandLine.data(), nullptr, nullptr, TRUE,
+                                        0, nullptr, nullptr, &startup, &process);
+    SetEnvironmentVariableW(L"CK2SE_TEST_LOG_USER", nullptr);
+    if (!created) {
         std::printf("FAIL could not re-execute this harness (win32 %lu)\n",
                     static_cast<unsigned long>(GetLastError()));
         return static_cast<DWORD>(-1);
@@ -157,6 +210,27 @@ DWORD RunChild(const std::wstring& exe, const std::wstring& argument) {    std::
     CloseHandle(process.hThread);
     CloseHandle(process.hProcess);
     return code;
+}
+
+std::wstring LogUserDirectoryForArgs(int argc, char** argv, const std::wstring& directory) {
+    wchar_t env[1024] = {};
+    const DWORD envLength = GetEnvironmentVariableW(L"CK2SE_TEST_LOG_USER", env, 1024);
+    if (envLength > 0 && envLength < 1024) return std::wstring(env, envLength);
+    std::wstring tag = L"default";
+    if (argc > 1) {
+        tag.clear();
+        for (int index = 1; index < argc; ++index) {
+            if (index > 1) tag.push_back(L'_');
+            for (const char* p = argv[index]; *p != '\0'; ++p) {
+                const unsigned char ch = static_cast<unsigned char>(*p);
+                tag.push_back((ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'z') ||
+                                      (ch >= 'A' && ch <= 'Z')
+                                  ? static_cast<wchar_t>(ch)
+                                  : L'_');
+            }
+        }
+    }
+    return directory + L"\\modtest\\loguser_" + tag;
 }
 
 }  // namespace
@@ -206,7 +280,6 @@ int main(int argc, char** argv) {
     const std::wstring coreDirectory = directory + L"\\modtest\\core\\plugins";
     const std::wstring fakeUser = directory + L"\\modtest\\fakeuser";
     const std::wstring modDirectory = fakeUser + L"\\mod";
-    const std::wstring coreLogPath = directory + L"\\CK2SE.log";
 
     const std::wstring settingsUser = directory + L"\\modtest\\settingsuser";
     const std::wstring settingsModDirectory = directory + L"\\modtest\\settingsmods\\mod";
@@ -241,16 +314,21 @@ int main(int argc, char** argv) {
 
     if (reExec) {
         SetEnvironmentVariableW(L"CK2SE_MODS", nullptr);
+        const std::wstring childLogUser = directory + L"\\modtest\\loguser_reexec";
         for (const auto& [label, childArgument] :
              {std::pair{"-mod=mod/GoodMod.mod", L"-mod=mod/GoodMod.mod"},
               std::pair{"-mod GoodMod (CK2's own form)", L"-mod GoodMod"}}) {
             std::printf("scenario:    re-exec with %s on the child's command line\n", label);
             std::fflush(stdout);
 
-            const DWORD code = RunChild(modulePath, childArgument);
+            const std::vector<std::wstring> logsBefore = ListCoreLogNames(childLogUser);
+            const DWORD code = RunChild(modulePath, childArgument, childLogUser);
             Check(code == 0, "the re-executed child passed every check");
 
-            const std::string childLog = ReadFile(coreLogPath);
+            const std::wstring childLogPath = FindNewCoreLog(childLogUser, logsBefore);
+            Check(childLogPath.find(L"ck2se\\logs\\CK2SE-") != std::wstring::npos,
+                  "the child wrote its own dated log under ck2se\\logs");
+            const std::string childLog = ReadFile(childLogPath);
             Check(Contains(childLog,
                            "plugins: enabled set from the command line (-mod): 1 named, 1 matched a "
                            ".mod descriptor"),
@@ -265,7 +343,8 @@ int main(int argc, char** argv) {
 
         std::printf("\n%d/%d checks passed\n", g_checks - g_failures, g_checks);
         if (g_failures == 0) return 0;
-        std::printf("\n--- CK2SE.log ---\n%s\n", ReadFile(coreLogPath).c_str());
+        std::printf("\n--- core log ---\n%s\n",
+                    ReadFile(NewestCoreLog(childLogUser)).c_str());
         return 1;
     }
 
@@ -295,8 +374,16 @@ int main(int argc, char** argv) {
     }
     std::fflush(stdout);
 
-    if (!ck2se::LogOpen(directory.c_str(), nullptr)) {
-        std::printf("FAIL could not open the core log in %ls\n", directory.c_str());
+    const std::wstring logUserDirectory = LogUserDirectoryForArgs(argc, argv, directory);
+    const std::vector<std::wstring> logsBeforeOpen = ListCoreLogNames(logUserDirectory);
+    if (!ck2se::LogOpen(logUserDirectory.c_str(), nullptr)) {
+        std::printf("FAIL could not open the core log under %ls\n", logUserDirectory.c_str());
+        return 2;
+    }
+    const std::wstring coreLogPath = FindNewCoreLog(logUserDirectory, logsBeforeOpen);
+    if (coreLogPath.find(L"ck2se\\logs\\CK2SE-") == std::wstring::npos) {
+        std::printf("FAIL the core log is not a dated file under ck2se\\logs: %ls\n",
+                    coreLogPath.c_str());
         return 2;
     }
 
@@ -342,7 +429,7 @@ int main(int argc, char** argv) {
     const std::string coreLog = ReadFile(coreLogPath);
     const std::string goodLog = ReadFile(modDirectory + L"\\GoodMod\\ck2se\\plugins\\abi_fixture.log");
     if (coreLog.empty()) {
-        std::printf("FAIL CK2SE.log is empty\n");
+        std::printf("FAIL the core log is empty\n");
         return 2;
     }
 
@@ -641,6 +728,6 @@ int main(int argc, char** argv) {
 
     if (g_failures == 0) return 0;
 
-    std::printf("\n--- CK2SE.log ---\n%s\n", coreLog.c_str());
+    std::printf("\n--- core log ---\n%s\n", coreLog.c_str());
     return 1;
 }

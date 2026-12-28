@@ -9,6 +9,7 @@
 #include <chrono>
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
 #include <sstream>
 #include <string>
@@ -71,6 +72,27 @@ std::string ReadFileUtf8(const std::wstring& path) {
     std::ostringstream contents;
     contents << file.rdbuf();
     return contents.str();
+}
+
+std::wstring NewestCoreLog(const std::wstring& userDirectory) {
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    const fs::path logs = fs::path(userDirectory) / L"ck2se" / L"logs";
+    fs::path best;
+    fs::file_time_type bestTime{};
+    bool found = false;
+    for (const auto& entry : fs::directory_iterator(logs, ec)) {
+        if (!entry.is_regular_file(ec)) continue;
+        const std::wstring name = entry.path().filename().wstring();
+        if (name.rfind(L"CK2SE-", 0) != 0 || name.rfind(L"CK2SE-refused-", 0) == 0) continue;
+        const fs::file_time_type time = entry.last_write_time(ec);
+        if (!found || time >= bestTime) {
+            best = entry.path();
+            bestTime = time;
+            found = true;
+        }
+    }
+    return found ? best.wstring() : std::wstring();
 }
 
 bool Contains(const std::string& text, const std::string& needle) {
@@ -155,7 +177,9 @@ int main() {
         std::printf("FAIL cannot open the core log in %ls\n", directory.c_str());
         return 2;
     }
-    const std::wstring logPath = Join(directory, L"CK2SE.log");
+    const std::wstring logPath = NewestCoreLog(directory);
+    Check(logPath.find(L"ck2se\\logs\\CK2SE-") != std::wstring::npos,
+          "the core log is a dated file under the user directory's ck2se\\logs");
 
     ck2se::SetGameUserDirectoryProvider(&FakeGameValue);
 
@@ -373,6 +397,6 @@ int main() {
 
     std::printf("\n%d/%d checks passed\n", g_checks - g_failures, g_checks);
     if (g_failures == 0) return 0;
-    std::printf("\n--- CK2SE.log ---\n%s\n", ReadFileUtf8(logPath).c_str());
+    std::printf("\n--- core log ---\n%s\n", ReadFileUtf8(logPath).c_str());
     return 1;
 }

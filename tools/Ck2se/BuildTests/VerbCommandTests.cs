@@ -360,15 +360,15 @@ internal static class VerbCommandTests
                 string launcher = StartRules.LauncherPath(root, "Release");
                 Directory.CreateDirectory(Path.GetDirectoryName(launcher)!);
                 File.WriteAllText(launcher, "");
-                File.WriteAllText(Path.Combine(bin, "CK2SE.dll"), "");
+                File.WriteAllText(Path.Combine(bin, "ck2se.dll"), "");
                 File.WriteAllText(Path.Combine(bin, "ck2al-3-3-3-0.bin"), "");
                 Check.False(StartRules.HasLauncher(root, "Release"));
                 string managed = Path.Combine(bin, "plugins", "managed");
                 Directory.CreateDirectory(managed);
                 foreach (string name in new[]
                          {
-                             "Ck2Net.Api.dll", "CK2NET.Host.dll", "CK2NET.Host.deps.json",
-                             "CK2NET.Host.runtimeconfig.json",
+                             "ck2net.api.dll", "ck2net.host.dll", "ck2net.host.deps.json",
+                             "ck2net.host.runtimeconfig.json",
                          })
                 {
                     File.WriteAllText(Path.Combine(managed, name), "");
@@ -487,6 +487,10 @@ internal static class VerbCommandTests
             Check.Contains(usage, "--shot-mode window|screen|auto");
             Check.Contains(usage, "--shot <path>");
             Check.Contains(usage, "--timestamps, -ts");
+            Check.Contains(usage, "newest dated log tail under <CK2 user dir>\\ck2se\\logs");
+            Check.Contains(usage, "check-loaded: log file (default: newest");
+            Check.Contains(usage, "CK2SE-*.log under <CK2 user dir>\\ck2se\\logs");
+            Check.False(usage.Contains("CK2SE.log", StringComparison.Ordinal));
         });
 
         runner.Add("new-mod: path-derived id, arbitrary name and project identifier", () =>
@@ -715,6 +719,111 @@ internal static class VerbCommandTests
                 "source is shorter than the 102-byte header");
             Check.Throws<BuildException>(() => TamperAlRules.Tamper(source, "bogus"), "unknown tamper mode 'bogus'");
             Check.Throws<BuildException>(() => TamperAlRules.Tamper(source, "remove"), "remove");
+        });
+
+        runner.Add("tier c: dated core log resolution", () =>
+        {
+            string root = Temp.Dir("ck2se-tierc-logs-");
+            try
+            {
+                string gameDir = Path.Combine(root, "game");
+                Directory.CreateDirectory(gameDir);
+                string gameExe = Path.Combine(gameDir, "CK2game.exe");
+                File.WriteAllText(gameExe, "");
+                string docs = Path.Combine(root, "Docs");
+                string docsUserDir = Path.Combine(docs, "Paradox Interactive", "Crusader Kings II");
+
+                Check.Equal(docsUserDir, TierCLogPaths.ResolveUserDirectory(gameExe, docs));
+                Check.Equal(docsUserDir, TierCLogPaths.ResolveUserDirectory("CK2game", docs));
+
+                string relativeUser = Path.Combine("relative", "user");
+                File.WriteAllText(
+                    Path.Combine(gameDir, "userdir.txt"),
+                    "\uFEFF\"relative\\user\"\r\nignored\r\n");
+                Check.Equal(Path.Combine(gameDir, relativeUser), TierCLogPaths.ResolveUserDirectory(gameExe, docs));
+
+                string custom = Path.Combine(root, "custom user");
+                File.WriteAllText(Path.Combine(gameDir, "userdir.txt"), custom + "\r\n");
+                Check.Equal(custom, TierCLogPaths.ResolveUserDirectory(gameExe, docs));
+
+                Check.Equal("D:\\Profile\\CK2", TierCLogPaths.ParseUserDirFile("  \"D:\\Profile\\CK2\"  \r\nignored\n"));
+                Check.Equal("", TierCLogPaths.ParseUserDirFile(" \r\n "));
+                Check.Equal(
+                    Path.Combine(custom, "ck2se", "logs"),
+                    TierCLogPaths.LogDirectoryForUserDir(custom));
+
+                string local = Path.Combine(root, "Local");
+                var dirs = TierCLogPaths.CandidateLogDirectories(custom, local);
+                Check.Equal(2, dirs.Count);
+                Check.Equal(Path.Combine(custom, "ck2se", "logs"), dirs[0]);
+                Check.Equal(Path.Combine(local, "ck2se", "logs"), dirs[1]);
+                Check.Equal(1, TierCLogPaths.CandidateLogDirectories(custom, custom).Count);
+
+                Check.True(TierCLogPaths.IsCoreLogName("CK2SE-2026-12-28-120000.log"));
+                Check.False(TierCLogPaths.IsCoreLogName("CK2SE-refused-2026-12-28-120000.log"));
+                Check.False(TierCLogPaths.IsCoreLogName("other.log"));
+
+                string logsDir = dirs[0];
+                Directory.CreateDirectory(logsDir);
+                string older = Path.Combine(logsDir, "CK2SE-2026-12-28-100000.log");
+                string newer = Path.Combine(logsDir, "CK2SE-2026-12-28-110000.log");
+                string refused = Path.Combine(logsDir, "CK2SE-refused-2026-12-28-120000.log");
+                File.WriteAllText(older, "");
+                File.WriteAllText(newer, "");
+                File.WriteAllText(refused, "");
+                File.SetLastWriteTimeUtc(older, new DateTime(2026, 12, 28, 10, 0, 0, DateTimeKind.Utc));
+                File.SetLastWriteTimeUtc(newer, new DateTime(2026, 12, 28, 11, 0, 0, DateTimeKind.Utc));
+                File.SetLastWriteTimeUtc(refused, new DateTime(2026, 12, 28, 12, 0, 0, DateTimeKind.Utc));
+                Check.Equal(newer, TierCLogPaths.NewestCoreLog(dirs));
+                Check.Equal(
+                    older,
+                    TierCLogPaths.NewestCoreLog(
+                        dirs,
+                        new HashSet<string>(new[] { newer }, StringComparer.OrdinalIgnoreCase)));
+            }
+            finally
+            {
+                Directory.Delete(root, true);
+            }
+        });
+
+        runner.Add("tier c: check-loaded --dry-run resolves the dated user-dir log", () =>
+        {
+            string repo = RepoRoot();
+            string exe = Path.Combine(repo, "tools", "Ck2se", "Build", "bin", "Release", "net10.0", "ck2se.exe");
+            if (!File.Exists(exe))
+            {
+                throw new Exception($"ck2se.exe not found at '{exe}'; run 'ck2se build' first.");
+            }
+
+            string root = Temp.Dir("ck2se-checkloaded-dry-");
+            try
+            {
+                string gameDir = Path.Combine(root, "game");
+                Directory.CreateDirectory(gameDir);
+                string gameExe = Path.Combine(gameDir, "CK2game.exe");
+                File.WriteAllText(gameExe, "");
+                string userDir = Path.Combine(root, "user");
+                File.WriteAllText(Path.Combine(gameDir, "userdir.txt"), userDir + "\r\n");
+                string logsDir = Path.Combine(userDir, "ck2se", "logs");
+                Directory.CreateDirectory(logsDir);
+                string logFile = Path.Combine(logsDir, "CK2SE-2026-12-28-120000.log");
+                File.WriteAllText(logFile, "[2026-12-28T12:00:00.000Z] INFO  log opened\r\n");
+                string emptyConfig = Path.Combine(root, "empty.json");
+
+                (int Code, string Output) run = RunCli(
+                    exe,
+                    new[] { "check-loaded", "--dry-run", "--config", emptyConfig, "--game", gameExe },
+                    repo,
+                    new Dictionary<string, string?> { ["CK2_GAME_EXE"] = null });
+                Check.True(run.Code == 0, "check-loaded --dry-run failed:\n" + run.Output);
+                Check.Contains(run.Output, "log " + logFile);
+                Check.False(run.Output.Contains("dist\\CK2SE.log", StringComparison.Ordinal), "default log must not use dist\\CK2SE.log");
+            }
+            finally
+            {
+                Directory.Delete(root, true);
+            }
         });
 
         runner.Add("tier c: rva parsing", () =>

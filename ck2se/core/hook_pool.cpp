@@ -172,7 +172,7 @@ void pool_retire(std::uint32_t chunk, std::uint32_t slot) {
 
 std::uint32_t stub_slot_count(std::uint32_t kind) noexcept {
     return (kind == kStubKindTrampoline)
-               ? kStubUnits
+               ? static_cast<std::uint32_t>(kStubPageSize / kTrampolineStubSize)
                : static_cast<std::uint32_t>(kStubPageSize / kLinkStubSize);
 }
 
@@ -258,9 +258,86 @@ void stub_free(std::uint8_t* address, std::uint32_t kind) {
 }
 
 
-bool freeze_other_threads(SuspendedSet* set) {
-    set->count = 0;
-    set->overflow = false;
+namespace {
+
+using NtGetNextThreadFn = LONG(NTAPI*)(HANDLE, HANDLE, ACCESS_MASK, ULONG, ULONG,
+                                      PHANDLE);
+
+constexpr LONG kStatusNoMoreEntries = static_cast<LONG>(0x8000001A);
+
+NtGetNextThreadFn resolve_next_thread() {
+    static NtGetNextThreadFn fn = []() -> NtGetNextThreadFn {
+        HMODULE ntdll = GetModuleHandleW(L"ntdll.dll");
+        if (ntdll == nullptr) {
+            return nullptr;
+        }
+        return reinterpret_cast<NtGetNextThreadFn>(
+            GetProcAddress(ntdll, "NtGetNextThread"));
+    }();
+    return fn;
+}
+
+bool suspend_handle(SuspendedSet* set, HANDLE thread) {
+    if (set->count >= kMaxSuspendedThreads) {
+        set->overflow = true;
+        CloseHandle(thread);
+        return false;
+    }
+    if (SuspendThread(thread) == static_cast<DWORD>(-1)) {
+        CloseHandle(thread);
+        return false;
+    }
+    set->handles[set->count++] = thread;
+    return true;
+}
+
+bool freeze_snapshot_threads(SuspendedSet* set);
+
+bool freeze_process_threads(SuspendedSet* set, NtGetNextThreadFn next_thread) {
+    const DWORD self = GetCurrentThreadId();
+    HANDLE process = GetCurrentProcess();
+    HANDLE cursor = nullptr;
+    bool failed = false;
+    while (true) {
+        HANDLE next = nullptr;
+        const LONG status = next_thread(process, cursor,
+                                        THREAD_QUERY_LIMITED_INFORMATION, 0, 0,
+                                        &next);
+        if (status < 0) {
+            if (cursor != nullptr) {
+                CloseHandle(cursor);
+            }
+            if (status != kStatusNoMoreEntries) {
+                failed = true;
+            }
+            break;
+        }
+        if (cursor != nullptr) {
+            CloseHandle(cursor);
+        }
+        cursor = next;
+        const DWORD id = GetThreadId(cursor);
+        if (id == 0 || id == self) {
+            continue;
+        }
+        HANDLE thread = OpenThread(THREAD_SUSPEND_RESUME, FALSE, id);
+        if (thread == nullptr) {
+            continue;
+        }
+        if (!suspend_handle(set, thread) && set->overflow) {
+            CloseHandle(cursor);
+            break;
+        }
+    }
+    if (failed) {
+        thaw_threads(set);
+        set->overflow = false;
+        return freeze_snapshot_threads(set);
+    }
+    return !set->overflow;
+}
+
+bool freeze_snapshot_threads(SuspendedSet* set) {
     const DWORD self = GetCurrentThreadId();
     const DWORD process = GetCurrentProcessId();
 
@@ -295,6 +372,21 @@ bool freeze_other_threads(SuspendedSet* set) {
     }
     CloseHandle(snapshot);
     return !set->overflow;
+}
+
+}  // namespace
+
+bool freeze_other_threads(SuspendedSet* set) {
+    set->count = 0;
+    set->overflow = false;
+    const NtGetNextThreadFn next_thread = resolve_next_thread();
+    const bool frozen = next_thread != nullptr
+                            ? freeze_process_threads(set, next_thread)
+                            : freeze_snapshot_threads(set);
+    if (!frozen) {
+        thaw_threads(set);
+    }
+    return frozen;
 }
 
 void thaw_threads(SuspendedSet* set) {

@@ -40,9 +40,9 @@ public sealed partial class BuildContext
         if (!string.IsNullOrEmpty(Options.ApiDir))
         {
             string explicitDir = NewModRules.ResolvePath(Options.ApiDir);
-            if (!File.Exists(Path.Combine(explicitDir, "Ck2Net.Api.dll")))
+            if (!File.Exists(Path.Combine(explicitDir, "ck2net.api.dll")))
             {
-                throw new BuildException($"Ck2Net.Api.dll was not found in '{explicitDir}' (--api-dir).");
+                throw new BuildException($"ck2net.api.dll was not found in '{explicitDir}' (--api-dir).");
             }
 
             return explicitDir;
@@ -55,13 +55,13 @@ public sealed partial class BuildContext
         };
         foreach (string candidate in candidates)
         {
-            if (File.Exists(Path.Combine(candidate, "Ck2Net.Api.dll")))
+            if (File.Exists(Path.Combine(candidate, "ck2net.api.dll")))
             {
                 return candidate;
             }
         }
 
-        WriteLine("[new-mod] Ck2Net.Api.dll was not found under build\\bin\\<Config>\\ck2net\\managed; building the CK2NET host");
+        WriteLine("[new-mod] ck2net.api.dll was not found under build\\bin\\<Config>\\ck2net\\managed; building the CK2NET host");
         wouldBuildHost = true;
         if (DryRun)
         {
@@ -72,13 +72,13 @@ public sealed partial class BuildContext
         HostBuild(clean: false, run: false);
         foreach (string candidate in candidates)
         {
-            if (File.Exists(Path.Combine(candidate, "Ck2Net.Api.dll")))
+            if (File.Exists(Path.Combine(candidate, "ck2net.api.dll")))
             {
                 return candidate;
             }
         }
 
-        throw new BuildException("the CK2NET host build finished but Ck2Net.Api.dll was not found under build\\bin\\<Config>\\ck2net\\managed.");
+        throw new BuildException("the CK2NET host build finished but ck2net.api.dll was not found under build\\bin\\<Config>\\ck2net\\managed.");
     }
 
     public void NewModVerb()
@@ -209,7 +209,7 @@ public sealed partial class BuildContext
 
             WriteLine($"[new-mod] enable mod '{id}': tick it in the CK2 launcher's Mods tab (the game mounts its localisation),");
             WriteLine($"[new-mod]   then start CK2SE.exe with -mod {id} (bare mod name, last on the command line)");
-            WriteLine("[new-mod] CK2NET is a core plugin beside CK2SE.dll; there is no separate ck2net mod to enable");
+            WriteLine("[new-mod] CK2NET is a core plugin beside ck2se.dll; there is no separate ck2net mod to enable");
         }
         else
         {

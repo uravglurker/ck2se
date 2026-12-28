@@ -62,8 +62,9 @@ from an earlier deploy do not linger) and writes the CK2 mod layout:
 ```
 
 Tick `modid` in the CK2 launcher's Mods tab, then start the game through
-`CK2SE.exe -mod modid` (the bare mod name, last on the command line). `CK2SE.log`
-shows `plugin 'ModName' (mod 'modid'): load: ModName ready` when it loaded, or why it was refused.
+`CK2SE.exe -mod modid` (the bare mod name, last on the command line). The dated
+log under `<CK2 user dir>\ck2se\logs` shows `plugin 'ModName' (mod 'modid'): load: ModName ready`
+when it loaded, or why it was refused.
 
 A plugin must not let exceptions cross the DLL boundary, and every hook detour
 calls its trampoline, never the hooked target directly. The tutorial and the

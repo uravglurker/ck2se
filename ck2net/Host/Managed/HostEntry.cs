@@ -37,11 +37,11 @@ namespace Ck2Net.Host
                 Volatile.Write(ref _registrationThreadId, Environment.CurrentManagedThreadId);
                 if (result == Ck2NetRuntime.BindAlreadyBound)
                 {
-                    ModLoader.Log(0, "ck2net: CK2NET.Host already attached, keeping the bound table");
+                    ModLoader.Log(0, "ck2net: ck2net.host already attached, keeping the bound table");
                     return 0;
                 }
 
-                ModLoader.Log(0, $"ck2net: CK2NET.Host attached (api {Ck2NetRuntime.Version}, table {Ck2NetRuntime.SizeOfTable} bytes)");
+                ModLoader.Log(0, $"ck2net: ck2net.host attached (api {Ck2NetRuntime.Version}, table {Ck2NetRuntime.SizeOfTable} bytes)");
                 Ck2NetRuntime.BeginMod("ck2net");
                 try
                 {
@@ -58,6 +58,7 @@ namespace Ck2Net.Host
                     UiHost.Attach(HttpServer.Origin);
                 else
                     UiHost.AttachUnavailable("the HTTP listener is not available; the web UI is unavailable");
+                KeybindHost.Attach();
                 return 0;
             }
             catch (Exception exception)

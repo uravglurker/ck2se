@@ -1,0 +1,7 @@
+id,label,kind,default_chord
+engine.camera.up,Camera up,engine_hold,
+engine.camera.down,Camera down,engine_hold,
+engine.camera.left,Camera left,engine_hold,
+engine.camera.right,Camera right,engine_hold,
+engine.screenshot,Screenshot,engine_tap,F11
+engine.map_export,Map export,engine_tap,

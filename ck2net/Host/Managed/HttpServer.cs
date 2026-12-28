@@ -120,7 +120,7 @@ namespace Ck2Net.Host
                     contentRoot = Path.GetFullPath(Directory.GetCurrentDirectory());
                 WebApplicationBuilder builder = WebApplication.CreateSlimBuilder(new WebApplicationOptions
                 {
-                    ApplicationName = "CK2NET.Host",
+                    ApplicationName = "ck2net.host",
                     ContentRootPath = contentRoot,
                     Args = Array.Empty<string>(),
                 });

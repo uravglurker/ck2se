@@ -21,6 +21,7 @@ void Check(bool condition, const char* what) {
 std::vector<ManifestRow> g_manifest;
 std::unordered_map<std::uint64_t, std::uintptr_t> g_idToAddress;
 std::unordered_map<std::uintptr_t, std::uint64_t> g_addressToId;
+std::unordered_map<std::string, std::uintptr_t> g_nameToAddress;
 
 bool LoadManifest(const wchar_t* path) {
     FILE* file = nullptr;
@@ -59,6 +60,7 @@ bool LoadManifest(const wchar_t* path) {
         g_manifest.push_back(ManifestRow{id, address, name});
         g_idToAddress[id] = address;
         g_addressToId[address] = id;
+        g_nameToAddress.emplace(name, address);
     }
     std::fclose(file);
     return !g_manifest.empty();
@@ -70,10 +72,9 @@ std::uintptr_t ManifestAddress(std::uint64_t id) {
 }
 
 std::uintptr_t ManifestAddressNamed(const char* name) {
-    for (const ManifestRow& row : g_manifest) {
-        if (row.name == name) return row.address;
-    }
-    return 0;
+    if (name == nullptr) return 0;
+    const auto found = g_nameToAddress.find(name);
+    return found == g_nameToAddress.end() ? 0 : found->second;
 }
 
 // The image is read-only and gated (size, sha256, PE image base) before any byte is copied; a mismatch fails, never skips.

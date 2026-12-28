@@ -280,7 +280,8 @@ ConfigLoadResult LoadPluginConfig(const std::wstring& dllPath,
     const std::wstring fileName = stem + L".json";
     if (!userDirectory.empty()) {
         const std::wstring overridePath = JoinPath(
-            JoinPath(JoinPath(userDirectory, L"ck2se"), L"plugins"), fileName);
+            JoinPath(JoinPath(JoinPath(userDirectory, L"ck2se"), L"config"), L"plugins"),
+            fileName);
         if (FileExists(overridePath)) return LoadConfigFile(overridePath);
     }
 

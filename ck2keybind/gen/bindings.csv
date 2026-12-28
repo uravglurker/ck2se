@@ -1,0 +1,225 @@
+source,file,window,window_path,container,element,element_type,property,key,bound,line
+vanilla,ally_orders.gui,small_ally_order_entry,small_ally_order_entry,small_ally_order_entry,ally_shield,guiButtonType,shortcut,F1,yes,72
+vanilla,alternate_start.gui,customise_alt_start,alternate_start_view > customise_alt_start,customise_alt_start,cancel_button,guiButtonType,shortcut,ESCAPE,yes,104
+vanilla,announcement_view.gui,announcement_window,announcement_window,announcement_window,close_button,guiButtonType,shortcut,ESCAPE,yes,18
+vanilla,announcement_view.gui,announcement_window_big,announcement_window_big,announcement_window_big,close_button,guiButtonType,shortcut,ESCAPE,yes,49
+vanilla,bloodlinememberview.gui,bloodlinememberwindow,bloodlinememberwindow,bloodlinememberwindow,button_close,guiButtonType,shortcut,ESCAPE,yes,28
+vanilla,bloodlines.gui,bloodlines_window,bloodlines_window,bloodlines_window,close_button,guiButtonType,shortcut,ESCAPE,yes,26
+vanilla,buildview.gui,build_buildings_view,build_buildings_view,build_buildings_view,prev_province,guiButtonType,shortcut,b,yes,217
+vanilla,buildview.gui,build_buildings_view,build_buildings_view,build_buildings_view,next_province,guiButtonType,shortcut,n,yes,226
+vanilla,buildview.gui,build_buildings_view,build_buildings_view,build_buildings_view,cancel_button,guiButtonType,shortcut,ESCAPE,yes,374
+vanilla,buildview.gui,build_settlement_view,build_settlement_view,build_settlement_view,button_close,guiButtonType,shortcut,ESCAPE,yes,594
+vanilla,character_selection.gui,character_selection,character_selection,character_selection,button_close,guiButtonType,shortcut,ESCAPE,yes,127
+vanilla,characterinteraction.gui,,,InteractionWindow,AgreeButton,guiButtonType,shortcut,ENTER,yes,138
+vanilla,characterinteraction.gui,,,InteractionWindow,DeclineButton,guiButtonType,shortcut,ESCAPE,yes,151
+vanilla,characterinteraction.gui,,,InteractionWindowThirdCharacter,AgreeButton,guiButtonType,shortcut,ENTER,yes,237
+vanilla,characterinteraction.gui,,,InteractionWindowThirdCharacter,DeclineButton,guiButtonType,shortcut,ESCAPE,yes,250
+vanilla,characterinteraction.gui,,,InteractionWindowTwoCharacters,AgreeButton,guiButtonType,shortcut,ENTER,yes,342
+vanilla,characterinteraction.gui,,,InteractionWindowTwoCharacters,DeclineButton,guiButtonType,shortcut,ESCAPE,yes,355
+vanilla,characterinteraction.gui,,,InteractionWindowTitle,AgreeButton,guiButtonType,shortcut,ENTER,yes,453
+vanilla,characterinteraction.gui,,,InteractionWindowTitle,DeclineButton,guiButtonType,shortcut,ESCAPE,yes,466
+vanilla,crusades.gui,crusade_view,crusade_view,crusade_view,button_close,guiButtonType,shortcut,ESCAPE,yes,26
+vanilla,crusades.gui,crusade_view_defender,crusade_view_defender,crusade_view_defender,button_close,guiButtonType,shortcut,ESCAPE,yes,514
+vanilla,customize_dynasty.gui,,,customize_dynasty,AgreeButton,guiButtonType,shortcut,ENTER,yes,52
+vanilla,customize_dynasty.gui,,,customize_dynasty,DeclineButton,guiButtonType,shortcut,ESCAPE,yes,62
+vanilla,DefaultDialog.gui,,,DefaultDialog,AgreeButton,guiButtonType,shortcut,ENTER,yes,76
+vanilla,DefaultDialog.gui,,,DefaultDialog,DeclineButton,guiButtonType,shortcut,ESCAPE,yes,88
+vanilla,DefaultDialog.gui,,,DefaultConfirm,AgreeButton,guiButtonType,shortcut,ENTER,yes,153
+vanilla,DefaultDialog.gui,,,DefaultConfirm,DeclineButton,guiButtonType,shortcut,ESCAPE,yes,164
+vanilla,DefaultDialog.gui,,,DefaultConfirm_Consideration,AgreeButton,guiButtonType,shortcut,ENTER,yes,228
+vanilla,DefaultDialog.gui,,,DefaultConfirm_Consideration,ConsiderationButton,guiButtonType,shortcut,SPACE,yes,238
+vanilla,DefaultDialog.gui,,,DefaultConfirm_Consideration,DeclineButton,guiButtonType,shortcut,ESCAPE,yes,250
+vanilla,DefaultDialog.gui,,,BigConfirm,AgreeButton,guiButtonType,shortcut,ENTER,yes,312
+vanilla,DefaultDialog.gui,,,BigConfirm,DeclineButton,guiButtonType,shortcut,ESCAPE,yes,322
+vanilla,DefaultDialog.gui,,,BigConfirm_Consideration,AgreeButton,guiButtonType,shortcut,ENTER,yes,384
+vanilla,DefaultDialog.gui,,,BigConfirm_Consideration,ConsiderationButton,guiButtonType,shortcut,SPACE,yes,394
+vanilla,DefaultDialog.gui,,,BigConfirm_Consideration,DeclineButton,guiButtonType,shortcut,ESCAPE,yes,405
+vanilla,DefaultDialog.gui,,,ChronicleDialog,AgreeButton,guiButtonType,shortcut,ESCAPE,yes,787
+vanilla,DefaultDialog.gui,,,DefaultInfoDialog,AgreeButton,guiButtonType,shortcut,ESCAPE,yes,1118
+vanilla,DefaultDialog.gui,,,ShieldedInformationDialog,AgreeButton,guiButtonType,shortcut,ENTER,yes,1199
+vanilla,DefaultDialog.gui,,,DefaultPopup,AgreeButton,guiButtonType,shortcut,ENTER,yes,1358
+vanilla,DefaultDialog.gui,,,DefaultPopup,DeclineButton,guiButtonType,shortcut,ESCAPE,yes,1368
+vanilla,DefaultDialog.gui,,,DefaultPopup,CenterOK,guiButtonType,shortcut,ENTER,yes,1377
+vanilla,DefaultDialog.gui,,,EulaConfirm,AgreeButton,guiButtonType,shortcut,ENTER,yes,1452
+vanilla,DefaultDialog.gui,,,EulaConfirm,DeclineButton,guiButtonType,shortcut,ESCAPE,yes,1462
+vanilla,DefaultDialog.gui,,,ContinueFailed,AgreeButton,guiButtonType,shortcut,ENTER,yes,1565
+vanilla,DefaultDialog.gui,,,ContinueFailed,DeclineButton,guiButtonType,shortcut,ESCAPE,yes,1575
+vanilla,dlcrecommendations_debugview.gui,DLCRecommendationsDebugWindow,DLCRecommendationsDebugWindow,DLCRecommendationsDebugWindow,button_close,guiButtonType,shortcut,ESCAPE,yes,19
+vanilla,domestic_characters.gui,domestic_characters,domestic_characters,domestic_characters,button_close,guiButtonType,shortcut,ESCAPE,yes,28
+vanilla,domestic_court.gui,domestic_court,domestic_court,domestic_court,button_close,guiButtonType,shortcut,ESCAPE,yes,27
+vanilla,domestic_diplomacy.gui,right_part,domestic_diplomacy > right_part,right_part,close_button,guiButtonType,shortcut,z,yes,69
+vanilla,domestic_diplomacy.gui,select_two_characters,domestic_diplomacy > right_part > select_two_characters,select_two_characters,execute,guiButtonType,shortcut,c,yes,371
+vanilla,domestic_diplomacy.gui,select_one_character,domestic_diplomacy > right_part > select_one_character,select_one_character,execute,guiButtonType,shortcut,c,yes,565
+vanilla,domestic_diplomacy.gui,select_artifact,domestic_diplomacy > right_part > select_artifact,select_artifact,execute,guiButtonType,shortcut,c,yes,701
+vanilla,domestic_diplomacy.gui,action_with_text,domestic_diplomacy > right_part > action_with_text,action_with_text,execute,guiButtonType,shortcut,c,yes,806
+vanilla,domestic_diplomacy.gui,selection_action,domestic_diplomacy > right_part > selection_action,selection_action,execute,guiButtonType,shortcut,c,yes,1002
+vanilla,domestic_dynastic.gui,kill_list_entry,kill_list_entry,kill_list_entry,kill_list_shield,guiButtonType,shortcut,F1,yes,74
+vanilla,domestic_dynastic.gui,dynastic_view,dynastic_view,dynastic_view,button_close,guiButtonType,shortcut,ESCAPE,yes,1085
+vanilla,domestic_factions.gui,domestic_factions,domestic_factions,domestic_factions,button_close,guiButtonType,shortcut,ESCAPE,yes,27
+vanilla,domestic_law.gui,domestic_law,domestic_law,domestic_law,button_close,guiButtonType,shortcut,ESCAPE,yes,45
+vanilla,domestic_military.gui,domestic_military,domestic_military,domestic_military,button_close,guiButtonType,shortcut,ESCAPE,yes,37
+vanilla,domestic_missions.gui,domestic_mission,domestic_mission,domestic_mission,button_close,guiButtonType,shortcut,ESCAPE,yes,26
+vanilla,domestic_nomad.gui,domestic_nomad,domestic_nomad,domestic_nomad,button_close,guiButtonType,shortcut,ESCAPE,yes,36
+vanilla,domestic_offmaps.gui,main,domestic_offmaps_window > main,main,button_close,guiButtonType,shortcut,ESCAPE,yes,451
+vanilla,domestic_offmaps.gui,offmap_history_view,offmap_history_view,offmap_history_view,cancel_button,guiButtonType,shortcut,ESCAPE,yes,491
+vanilla,domestic_overview.gui,domestic_overview,domestic_overview,domestic_overview,button_close,guiButtonType,shortcut,ESCAPE,yes,37
+vanilla,domestic_plots.gui,domestic_plots,domestic_plots,domestic_plots,button_close,guiButtonType,shortcut,ESCAPE,yes,38
+vanilla,domestic_religion.gui,domestic_religion,domestic_religion,domestic_religion,button_close,guiButtonType,shortcut,ESCAPE,yes,44
+vanilla,domestic_republic.gui,domestic_republic,domestic_republic,domestic_republic,button_close,guiButtonType,shortcut,ESCAPE,yes,27
+vanilla,domestic_societies.gui,society_bloodline_entry,society_bloodline_entry,society_bloodline_entry,society_bloodline_shield,guiButtonType,shortcut,F1,yes,92
+vanilla,domestic_societies.gui,domestic_societies,domestic_societies,domestic_societies,button_close,guiButtonType,shortcut,ESCAPE,yes,152
+vanilla,domestic_societies.gui,society_member_entry,society_member_entry,society_member_entry,member_shield,guiButtonType,shortcut,F1,yes,775
+vanilla,domestic_technology.gui,domestic_technology,domestic_technology,domestic_technology,button_close,guiButtonType,shortcut,ESCAPE,yes,38
+vanilla,domestic_treasury.gui,artifact_history,domestic_treasury_window > main > artifact_history,artifact_history,cancel_button,guiButtonType,shortcut,ESCAPE,yes,182
+vanilla,domestic_treasury.gui,domestic_treasury_window,domestic_treasury_window,domestic_treasury_window,button_close,guiButtonType,shortcut,ESCAPE,yes,219
+vanilla,dynasty_tree.gui,,,DynastyTree,Exit,guiButtonType,shortcut,ESCAPE,yes,122
+vanilla,dynasty_tree.gui,,,FamilyTree,Exit,guiButtonType,shortcut,ESCAPE,yes,247
+vanilla,dynasty_tree.gui,,,RealmTree,Exit,guiButtonType,shortcut,ESCAPE,yes,500
+vanilla,end_of_combat.gui,,,EndOfLandCombatPopup,GOTO,guiButtonType,shortcut,g,yes,1138
+vanilla,end_of_combat.gui,,,EndOfLandCombatPopup,OK,guiButtonType,shortcut,ENTER,yes,1147
+vanilla,end_of_siege.gui,,,EndOfSiegePopup,GOTO,guiButtonType,shortcut,g,yes,845
+vanilla,end_of_siege.gui,,,EndOfSiegePopup,OK,guiButtonType,shortcut,ENTER,yes,854
+vanilla,EU3_nudge.gui,nudge_window,nudge_window,nudge_window,nudge_rotation_plus,guiButtonType,shortcut,e,yes,35
+vanilla,EU3_nudge.gui,nudge_window,nudge_window,nudge_window,nudge_rotation_minus,guiButtonType,shortcut,q,yes,48
+vanilla,EU3_nudge.gui,nudge_window,nudge_window,nudge_window,nudge_rotation_plus_plus,guiButtonType,shortcut,f,yes,61
+vanilla,EU3_nudge.gui,nudge_window,nudge_window,nudge_window,nudge_rotation_minus_minus,guiButtonType,shortcut,r,yes,74
+vanilla,EU3_nudge.gui,nudge_window,nudge_window,nudge_window,nudge_z_plus,guiButtonType,shortcut,w,yes,87
+vanilla,EU3_nudge.gui,nudge_window,nudge_window,nudge_window,nudge_z_minus,guiButtonType,shortcut,s,yes,100
+vanilla,EU3_nudge.gui,nudge_window,nudge_window,nudge_window,nudge_x_plus,guiButtonType,shortcut,d,yes,113
+vanilla,EU3_nudge.gui,nudge_window,nudge_window,nudge_window,nudge_x_minus,guiButtonType,shortcut,a,yes,126
+vanilla,EU3_nudge.gui,nudge_window,nudge_window,nudge_window,nudge_up,guiButtonType,shortcut,PAGE_UP,yes,139
+vanilla,EU3_nudge.gui,nudge_window,nudge_window,nudge_window,nudge_zero,guiButtonType,shortcut,END,yes,152
+vanilla,EU3_nudge.gui,nudge_window,nudge_window,nudge_window,nudge_down,guiButtonType,shortcut,PAGE_DOWN,yes,165
+vanilla,EU3_nudge.gui,nudge_window,nudge_window,nudge_window,nudge_save,guiButtonType,shortcut,-,yes,178
+vanilla,EU3_nudge.gui,nudge_window,nudge_window,nudge_window,next,guiButtonType,shortcut,2,yes,215
+vanilla,EU3_nudge.gui,nudge_window,nudge_window,nudge_window,prev,guiButtonType,shortcut,1,yes,228
+vanilla,EU3_nudge.gui,nudge_window,nudge_window,nudge_window,nudge_check,guiButtonType,shortcut,SPACE,yes,354
+vanilla,EU3_nudge.gui,nudge_window,nudge_window,nudge_window,nudge_mapmode,guiButtonType,shortcut,t,yes,366
+vanilla,eventwindow.gui,EventWindowCharacter,EventWindowCharacter,EventWindowCharacter,Message_Ok,guiButtonType,shortcut,ENTER,yes,253
+vanilla,eventwindow.gui,EventWindowCharacter,EventWindowCharacter,EventWindowCharacter,Message_Cancel,guiButtonType,shortcut,ESCAPE,yes,262
+vanilla,eventwindow.gui,EventWindowLongCharacter,EventWindowLongCharacter,EventWindowLongCharacter,Message_Ok,guiButtonType,shortcut,ENTER,yes,626
+vanilla,focusview.gui,,,focus_view,Exit,guiButtonType,shortcut,ESCAPE,yes,470
+vanilla,frontend.gui,top_window,country_selection_panel > lobby > top_window,top_window,mapmode_terrain,guiButtonType,shortcut,q,yes,5237
+vanilla,frontend.gui,top_window,country_selection_panel > lobby > top_window,top_window,mapmode_realms,guiButtonType,shortcut,w,yes,5248
+vanilla,frontend.gui,top_window,country_selection_panel > lobby > top_window,top_window,mapmode_defacto_counties,guiButtonType,shortcut,f,yes,5259
+vanilla,frontend.gui,top_window,country_selection_panel > lobby > top_window,top_window,mapmode_defacto_duchies,guiButtonType,shortcut,i,yes,5270
+vanilla,frontend.gui,top_window,country_selection_panel > lobby > top_window,top_window,mapmode_defacto_kingdoms,guiButtonType,shortcut,o,yes,5281
+vanilla,frontend.gui,top_window,country_selection_panel > lobby > top_window,top_window,mapmode_religion,guiButtonType,shortcut,r,yes,5292
+vanilla,frontend.gui,top_window,country_selection_panel > lobby > top_window,top_window,mapmode_culture,guiButtonType,shortcut,t,yes,5303
+vanilla,frontend.gui,top_window,country_selection_panel > lobby > top_window,top_window,mapmode_governments,guiButtonType,shortcut,h,yes,5314
+vanilla,frontend.gui,top_window,country_selection_panel > lobby > top_window,top_window,mapmode_players,guiButtonType,shortcut,l,yes,5333
+vanilla,game_rules.gui,game_rules_window,game_rules_window,game_rules_window,back_button,guiButtonType,shortcut,ESCAPE,yes,231
+vanilla,hints.gui,hints_splash_screen,hints_splash_screen,hints_splash_screen,button_next,guiButtonType,shortcut,ESCAPE,yes,87
+vanilla,hints.gui,hints_splash_screen_2,hints_splash_screen_2,hints_splash_screen_2,button_close,guiButtonType,shortcut,ESCAPE,yes,199
+vanilla,hints.gui,hints_character_view,hints_character_view,hints_character_view,button_close,guiButtonType,shortcut,ESCAPE,yes,423
+vanilla,hints.gui,hints_council_view,hints_council_view,hints_council_view,button_close,guiButtonType,shortcut,ESCAPE,yes,557
+vanilla,hints.gui,hints_law_view,hints_law_view,hints_law_view,button_close,guiButtonType,shortcut,ESCAPE,yes,679
+vanilla,hints.gui,hints_tech_view,hints_tech_view,hints_tech_view,button_close,guiButtonType,shortcut,ESCAPE,yes,812
+vanilla,hints.gui,hints_military_view,hints_military_view,hints_military_view,button_close,guiButtonType,shortcut,ESCAPE,yes,921
+vanilla,hints.gui,hints_intrigue_view,hints_intrigue_view,hints_intrigue_view,button_close,guiButtonType,shortcut,ESCAPE,yes,1042
+vanilla,hints.gui,hints_diplomacy_view,hints_diplomacy_view,hints_diplomacy_view,button_close,guiButtonType,shortcut,ESCAPE,yes,1163
+vanilla,hints.gui,hints_religion_view_christian,hints_religion_view_christian,hints_religion_view_christian,button_close,guiButtonType,shortcut,ESCAPE,yes,1272
+vanilla,hints.gui,hints_religion_view_christian_nohead,hints_religion_view_christian_nohead,hints_religion_view_christian_nohead,button_close,guiButtonType,shortcut,ESCAPE,yes,1394
+vanilla,hints.gui,hints_religion_view_catholic,hints_religion_view_catholic,hints_religion_view_catholic,button_close,guiButtonType,shortcut,ESCAPE,yes,1516
+vanilla,hints.gui,hints_religion_view_zoroastrian,hints_religion_view_zoroastrian,hints_religion_view_zoroastrian,button_close,guiButtonType,shortcut,ESCAPE,yes,1638
+vanilla,hints.gui,hints_religion_view_indian,hints_religion_view_indian,hints_religion_view_indian,button_close,guiButtonType,shortcut,ESCAPE,yes,1760
+vanilla,hints.gui,hints_religion_view_jewish,hints_religion_view_jewish,hints_religion_view_jewish,button_close,guiButtonType,shortcut,ESCAPE,yes,1882
+vanilla,hints.gui,hints_religion_view_pagan,hints_religion_view_pagan,hints_religion_view_pagan,button_close,guiButtonType,shortcut,ESCAPE,yes,2004
+vanilla,hints.gui,hints_religion_view_muslim,hints_religion_view_muslim,hints_religion_view_muslim,button_close,guiButtonType,shortcut,ESCAPE,yes,2126
+vanilla,hints.gui,hints_charbrowser_view,hints_charbrowser_view,hints_charbrowser_view,button_close,guiButtonType,shortcut,ESCAPE,yes,2248
+vanilla,hints.gui,hints_realm_view,hints_realm_view,hints_realm_view,button_close,guiButtonType,shortcut,ESCAPE,yes,2370
+vanilla,hints.gui,hints_province_view,hints_province_view,hints_province_view,button_close,guiButtonType,shortcut,ESCAPE,yes,2479
+vanilla,hints.gui,hints_settlement_view,hints_settlement_view,hints_settlement_view,button_close,guiButtonType,shortcut,ESCAPE,yes,2614
+vanilla,hints.gui,hints_unit_view,hints_unit_view,hints_unit_view,button_close,guiButtonType,shortcut,ESCAPE,yes,2736
+vanilla,hints.gui,hints_combat_view,hints_combat_view,hints_combat_view,button_close,guiButtonType,shortcut,ESCAPE,yes,2845
+vanilla,hints.gui,hints_siege_view,hints_siege_view,hints_siege_view,button_close,guiButtonType,shortcut,ESCAPE,yes,2954
+vanilla,hints.gui,hints_factions_view,hints_factions_view,hints_factions_view,button_close,guiButtonType,shortcut,ESCAPE,yes,3063
+vanilla,hints.gui,hints_republic_view,hints_republic_view,hints_republic_view,button_close,guiButtonType,shortcut,ESCAPE,yes,3185
+vanilla,hints.gui,hints_nomad_view,hints_nomad_view,hints_nomad_view,button_close,guiButtonType,shortcut,ESCAPE,yes,3306
+vanilla,hints.gui,hints_cardinal_view,hints_cardinal_view,hints_cardinal_view,button_close,guiButtonType,shortcut,ESCAPE,yes,3427
+vanilla,landing_pages.gui,landing_page_expansion,landing_page_expansion,landing_page_expansion,back,guiButtonType,shortcut,ESCAPE,yes,107
+vanilla,landing_pages.gui,landing_page_expansion,landing_page_expansion,landing_page_expansion,button_close,guiButtonType,shortcut,ESCAPE,yes,140
+vanilla,landing_pages.gui,landing_page_unit_packs,landing_page_unit_packs,landing_page_unit_packs,button_close,guiButtonType,shortcut,ESCAPE,yes,293
+vanilla,landing_pages.gui,landing_page_music_packs,landing_page_music_packs,landing_page_music_packs,button_close,guiButtonType,shortcut,ESCAPE,yes,473
+vanilla,ledger.gui,ledger,ledger,ledger,close,guiButtonType,shortcut,ESCAPE,yes,163
+vanilla,ledger.gui,ledger,ledger,ledger,prev,guiButtonType,shortcut,LEFT,yes,172
+vanilla,ledger.gui,ledger,ledger,ledger,next,guiButtonType,shortcut,RIGHT,yes,182
+vanilla,main.gui,main,main,main,topbar_ruler_portrait,guiButtonType,shortcut,F2,yes,190
+vanilla,main.gui,main,main,main,icon_topbar_court,guiButtonType,shortcut,F3,yes,217
+vanilla,main.gui,main,main,main,icon_topbar_laws,guiButtonType,shortcut,F4,yes,224
+vanilla,main.gui,main,main,main,icon_topbar_technology,guiButtonType,shortcut,F5,yes,232
+vanilla,main.gui,main,main,main,icon_topbar_military,guiButtonType,shortcut,F6,yes,240
+vanilla,main.gui,main,main,main,icon_topbar_plots,guiButtonType,shortcut,F7,yes,247
+vanilla,main.gui,main,main,main,icon_topbar_factions,guiButtonType,shortcut,F8,yes,255
+vanilla,main.gui,main,main,main,icon_topbar_religion,guiButtonType,shortcut,F9,yes,262
+vanilla,main.gui,main,main,main,icon_topbar_back,guiButtonType,shortcut,b,yes,297
+vanilla,main.gui,main,main,main,topbar_ruler_shield,guiButtonType,shortcut,F1,yes,520
+vanilla,main.gui,chat_window,main > toolpane > chat_window,chat_window,closebutton,guiButtonType,shortcut,ESCAPE,yes,773
+vanilla,main.gui,mapmodes,main > minimap > mapmodes,mapmodes,mapmode_terrain,guiButtonType,shortcut,q,yes,860
+vanilla,main.gui,mapmodes,main > minimap > mapmodes,mapmodes,mapmode_realms,guiButtonType,shortcut,w,yes,871
+vanilla,main.gui,mapmodes,main > minimap > mapmodes,mapmodes,mapmode_diplo,guiButtonType,shortcut,e,yes,882
+vanilla,main.gui,mapmodes,main > minimap > mapmodes,mapmodes,mapmode_religion,guiButtonType,shortcut,r,yes,893
+vanilla,main.gui,mapmodes,main > minimap > mapmodes,mapmodes,mapmode_culture,guiButtonType,shortcut,t,yes,904
+vanilla,main.gui,mapmodes,main > minimap > mapmodes,mapmodes,mapmode_economy,guiButtonType,shortcut,u,yes,915
+vanilla,main.gui,mapmodes,main > minimap > mapmodes,mapmodes,mapmode_duchies,guiButtonType,shortcut,i,yes,926
+vanilla,main.gui,mapmodes,main > minimap > mapmodes,mapmodes,mapmode_kingdoms,guiButtonType,shortcut,o,yes,937
+vanilla,main.gui,mapmodes,main > minimap > mapmodes,mapmodes,mapmode_dejureempires,guiButtonType,shortcut,p,yes,948
+vanilla,main.gui,mapmodes,main > minimap > mapmodes,mapmodes,mapmode_revoltrisk,guiButtonType,shortcut,a,yes,961
+vanilla,main.gui,mapmodes,main > minimap > mapmodes,mapmodes,mapmode_dynasties,guiButtonType,shortcut,s,yes,972
+vanilla,main.gui,mapmodes,main > minimap > mapmodes,mapmodes,mapmode_opinions,guiButtonType,shortcut,d,yes,983
+vanilla,main.gui,mapmodes,main > minimap > mapmodes,mapmodes,mapmode_directvassals,guiButtonType,shortcut,f,yes,994
+vanilla,main.gui,mapmodes,main > minimap > mapmodes,mapmodes,mapmode_trade_zones,guiButtonType,shortcut,g,yes,1005
+vanilla,main.gui,mapmodes,main > minimap > mapmodes,mapmodes,mapmode_governments,guiButtonType,shortcut,h,yes,1016
+vanilla,main.gui,mapmodes,main > minimap > mapmodes,mapmodes,mapmode_coalitions,guiButtonType,shortcut,j,yes,1027
+vanilla,main.gui,mapmodes,main > minimap > mapmodes,mapmodes,mapmode_epidemics,guiButtonType,shortcut,k,yes,1038
+vanilla,main.gui,mapmodes,main > minimap > mapmodes,mapmodes,mapmode_players,guiButtonType,shortcut,l,yes,1049
+vanilla,main.gui,menu_area,main > menu_area,menu_area,minimap_ledger,guiButtonType,shortcut,",",yes,1200
+vanilla,main.gui,menu_area,main > menu_area,menu_area,minimap_findprov,guiButtonType,shortcut,?,yes,1215
+vanilla,main.gui,menu_area,main > menu_area,menu_area,minimap_characters,guiButtonType,shortcut,.,yes,1223
+vanilla,main.gui,menu_area,main > menu_area,menu_area,minimap_zoomin,guiButtonType,shortcut,PAGEUP,yes,1231
+vanilla,main.gui,menu_area,main > menu_area,menu_area,minimap_zoomout,guiButtonType,shortcut,PAGEDOWN,yes,1239
+vanilla,mainmenuview.gui,main_menu_view,main_menu_view,main_menu_view,single_player,guiButtonType,shortcut,ESCAPE,yes,41
+vanilla,menubar.gui,menu_save,menu > menu_save,menu_save,save,guiButtonType,shortcut,ENTER,yes,879
+vanilla,province.gui,province,province,province,button_close,guiButtonType,shortcut,ESCAPE,yes,40
+vanilla,province.gui,province,province,province,button_raise_levy,guiButtonType,shortcut,z,yes,109
+vanilla,province.gui,province,province,province,button_raise_ships,guiButtonType,shortcut,c,yes,117
+vanilla,province.gui,siege_window,province > siege_window,siege_window,assault,guiButtonType,shortcut,c,yes,857
+vanilla,province.gui,province,province,province,province_toggle_siege,guiButtonType,shortcut,z,yes,1008
+vanilla,religion_reformation.gui,religion_reformation_view,religion_reformation_view,religion_reformation_view,button_close,guiButtonType,shortcut,ESCAPE,yes,187
+vanilla,religion_reformation.gui,feature_picker,religion_reformation_view > feature_picker,feature_picker,button_close,guiButtonType,shortcut,ESCAPE,yes,239
+vanilla,rename_title.gui,,,RenameTitlePopup,AgreeButton,guiButtonType,shortcut,ENTER,yes,93
+vanilla,rename_title.gui,,,RenameTitlePopup,DeclineButton,guiButtonType,shortcut,ESCAPE,yes,112
+vanilla,succession.gui,succession,succession,succession,new_ruler_shield,guiButtonType,shortcut,F1,yes,134
+vanilla,succession.gui,succession,succession,succession,proceed_button,guiButtonType,shortcut,ESCAPE,yes,247
+vanilla,title_history.gui,title_history_view,title_history_view,title_history_view,cancel_button,guiButtonType,shortcut,ESCAPE,yes,28
+vanilla,tutorial.gui,TUTORIAL_WINDOW_1,TUTORIAL_WINDOW_1,TUTORIAL_WINDOW_1,NextButton,guiButtonType,shortcut,,no,190
+vanilla,tutorial.gui,TUTORIAL_END_OF_CHAPTER,TUTORIAL_END_OF_CHAPTER,TUTORIAL_END_OF_CHAPTER,NextChapter,guiButtonType,shortcut,,no,821
+vanilla,tutorial.gui,TUTORIAL_END_OF_CHAPTER,TUTORIAL_END_OF_CHAPTER,TUTORIAL_END_OF_CHAPTER,NextLevel,guiButtonType,shortcut,,no,831
+vanilla,tutorial.gui,TUTORIAL_END_OF_CHAPTER,TUTORIAL_END_OF_CHAPTER,TUTORIAL_END_OF_CHAPTER,Exit,guiButtonType,shortcut,,no,841
+vanilla,tutorial.gui,TUTORIAL_END_OF_CHAPTER_NO_CONT,TUTORIAL_END_OF_CHAPTER_NO_CONT,TUTORIAL_END_OF_CHAPTER_NO_CONT,NextChapter,guiButtonType,shortcut,,no,908
+vanilla,tutorial.gui,TUTORIAL_END_OF_CHAPTER_NO_CONT,TUTORIAL_END_OF_CHAPTER_NO_CONT,TUTORIAL_END_OF_CHAPTER_NO_CONT,Exit,guiButtonType,shortcut,,no,918
+vanilla,tutorial.gui,TUTORIAL_END_OF_CHAPTER_LAST,TUTORIAL_END_OF_CHAPTER_LAST,TUTORIAL_END_OF_CHAPTER_LAST,Exit,guiButtonType,shortcut,,no,986
+vanilla,unitpanel.gui,embarked_unit,unitpanel > embarked_unit,embarked_unit,button_embarked,guiButtonType,shortcut,v,yes,30
+vanilla,unitpanel.gui,unitpanel,unitpanel,unitpanel,disbandbutton,guiButtonType,shortcut,x,yes,204
+vanilla,unitpanel.gui,unitpanel,unitpanel,unitpanel,newunitbutton,guiButtonType,shortcut,b,yes,211
+vanilla,unitpanel.gui,unitpanel,unitpanel,unitpanel,splitinhalfbutton,guiButtonType,priority_shortcut,s,yes,218
+vanilla,unitpanel.gui,unitpanel,unitpanel,unitpanel,loadtoshipbutton,guiButtonType,shortcut,v,yes,226
+vanilla,unitpanel.gui,unitpanel,unitpanel,unitpanel,toggle_looter_button,guiButtonType,shortcut,l,yes,251
+vanilla,unitpanel.gui,embarked_unit,short_unitpanel > embarked_unit,embarked_unit,button_embarked,guiButtonType,shortcut,v,yes,283
+vanilla,unitpanel.gui,short_unitpanel,short_unitpanel,short_unitpanel,remove_unit_from_selection_button,guiButtonType,shortcut,v,yes,337
+vanilla,unitpanel.gui,short_unitpanel,short_unitpanel,short_unitpanel,disbandbutton,guiButtonType,shortcut,x,yes,418
+vanilla,unitpanel.gui,short_unitpanel,short_unitpanel,short_unitpanel,newunitbutton,guiButtonType,shortcut,b,yes,425
+vanilla,unitpanel.gui,short_unitpanel,short_unitpanel,short_unitpanel,splitinhalfbutton,guiButtonType,shortcut,n,yes,432
+vanilla,unitpanel.gui,short_unitpanel,short_unitpanel,short_unitpanel,loadtoshipbutton,guiButtonType,shortcut,v,yes,439
+vanilla,unitpanel.gui,multi_unitpanel,multi_unitpanel,multi_unitpanel,loadtoshipbutton,guiButtonType,shortcut,V,yes,516
+vanilla,unitpanel.gui,multi_unitpanel,multi_unitpanel,multi_unitpanel,dibandallbutton,guiButtonType,shortcut,X,yes,523
+vanilla,unitpanel.gui,multi_unitpanel,multi_unitpanel,multi_unitpanel,mergebutton,guiButtonType,priority_shortcut,g,yes,531
+vanilla,unitpanel.gui,multi_unitpanel,multi_unitpanel,multi_unitpanel,reorganizebutton,guiButtonType,shortcut,b,yes,540
+vanilla,waroverview.gui,waroverview,waroverview,waroverview,waroverview_close,guiButtonType,shortcut,ESCAPE,yes,372
+vanilla,wonder.gui,wonder_view,wonder_view,wonder_view,button_close,guiButtonType,shortcut,ESCAPE,yes,85
+vanilla,wonder.gui,wonder_view,wonder_view,wonder_view,next_wonder_button,guiButtonType,shortcut,n,yes,172
+vanilla,wonder.gui,wonder_view,wonder_view,wonder_view,previous_wonder_button,guiButtonType,shortcut,b,yes,180
+vanilla,wonder.gui,construct_wonder_view,construct_wonder_view,construct_wonder_view,button_close,guiButtonType,shortcut,ESCAPE,yes,458
+vanilla,wonder.gui,wonder_history,wonder_history,wonder_history,button_close,guiButtonType,shortcut,ESCAPE,yes,525
+vanilla,wonder.gui,,,ConstructWonderConfirm,AgreeButton,guiButtonType,shortcut,ENTER,yes,1001
+vanilla,wonder.gui,,,ConstructWonderConfirm,DeclineButton,guiButtonType,shortcut,ESCAPE,yes,1011

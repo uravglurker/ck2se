@@ -71,7 +71,7 @@ The repository ships its own CLI ([b]ck2se.cmd[/b] at the root; from cmd run [b]
 
 [code]ck2se configure        # optional: save game path, mod folder, install dir, toolchain overrides
 ck2se build            # generator gates, native + managed build, stage dist/
-ck2se start            # launch the built launcher with the game (builds only if missing; stays open printing CK2SE.log until the game exits)
+ck2se start            # launch the built launcher with the game (builds only if missing; stays open printing the core log until the game exits)
 ck2se start --timestamps # same, with [timestamp] and level labels on each followed log line (alias: -ts)
 ck2se test             # build + every game-free test suite (the CI gate)
 ck2se release          # build + tests + versioned zip and checksums under dist/
@@ -87,13 +87,13 @@ Get the project building and compiling from a checkout:
 [code]git clone https://github.com/uravglurker/ck2se.git
 cd ck2se
 ck2se build             # build the native and managed targets, stage dist\
-ck2se start             # launch the built launcher (build\bin\Release\CK2SE.exe) with the game (builds first only if missing; stays open printing CK2SE.log until the game exits)
+ck2se start             # launch the built launcher (build\bin\Release\CK2SE.exe) with the game (builds first only if missing; stays open printing the core log until the game exits)
 ck2se test              # build, then run every game-free test suite
 ck2se release           # build, test, then write the zip and checksums under dist\[/code]
 
-[b]ck2se start[/b] runs from the build tree, so the game loads the built [b]CK2SE.dll[/b] and plugins; it skips the build when the [b]build\bin\<Config>\[/b] runtime already exists (run [b]ck2se build[/b] to refresh it). The launcher itself stays open, prints new [b]CK2SE.log[/b] lines as they arrive, and exits with the game's exit code when the game exits ([b]ck2se start[/b] returns then).
+[b]ck2se start[/b] runs from the build tree, so the game loads the built [b]ck2se.dll[/b] and plugins; it skips the build when the [b]build\bin\<Config>\[/b] runtime already exists (run [b]ck2se build[/b] to refresh it). The launcher itself stays open, prints new core log lines as they arrive, and exits with the game's exit code when the game exits ([b]ck2se start[/b] returns then).
 
-The launcher console is colorized on a terminal (plain when redirected or [b]NO_COLOR[/b] is set), shows plugin loading as a compact status report separated by blank lines, and prints just the message (no [b]info[/b]/[b]warn[/b]/[b]error[/b] label) unless [b]CK2SE.exe --timestamps[/b] (alias [b]-ts[/b]) or [b]ck2se start --timestamps[/b] is used, which adds the timestamp and level label; [b]CK2SE.log[/b] keeps its timestamped raw lines.
+The launcher console is colorized on a terminal (plain when redirected or [b]NO_COLOR[/b] is set), shows plugin loading as a compact status report separated by blank lines, and prints just the message (no [b]info[/b]/[b]warn[/b]/[b]error[/b] label) unless [b]CK2SE.exe --timestamps[/b] (alias [b]-ts[/b]) or [b]ck2se start --timestamps[/b] is used, which adds the timestamp and level label; the dated log under [b]<CK2 user dir>\ck2se\logs[/b] keeps its timestamped raw lines.
 
 [b]ck2se start --dry-run[/b] prints the build and launch plan without launching anything, and [b]ck2se start -- -mod mymod[/b] passes arguments through to the game.
 
@@ -150,7 +150,7 @@ plugin.cmd deploy[/code]
 
 Needs Visual Studio 2022's C++ toolset and the plugin headers ([b]ck2se\include[/b] in a checkout, [b]include[/b] in a release install). Machine paths live in [b]%LOCALAPPDATA%\CK2SE\<id>.build.json[/b]. On another machine (or after a fresh clone), run [b]plugin.cmd configure[/b] once to find the headers, Visual Studio and CK2 mod folder again. [b]deploy[/b] writes [b]<ModsRoot>\<id>.mod[/b], [b]<id>\descriptor.mod[/b] and [b]<id>\ck2se\plugins\MyPlugin.dll[/b].
 
-[*]Tick [b]mymod[/b] in the CK2 launcher's Mods tab, then start the game through [b]CK2SE.exe -mod mymod[/b]. [b]CK2SE.log[/b] shows [b]plugin 'MyPlugin': Load returned true[/b], or why it was refused.
+[*]Tick [b]mymod[/b] in the CK2 launcher's Mods tab, then start the game through [b]CK2SE.exe -mod mymod[/b]. The dated log under [b]<CK2 user dir>\ck2se\logs[/b] shows [b]plugin 'MyPlugin': Load returned true[/b], or why it was refused.
 [/list]
 
 Edit [b]MyPlugin.cpp[/b] ([b]Ck2sePlugin_Load[/b]) to build out your plugin. Tutorial and API: [url=https://github.com/uravglurker/ck2se/blob/main/docs/plugins/wasd-pan.md]docs/plugins/wasd-pan.md[/url]. Worked example: [b]examples/wasd_pan/[/b] (not shipped with the release).

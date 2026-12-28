@@ -93893,3 +93893,7 @@ id,band,kind,symbol,address
 202268,data,global,courtiers_mtth_events,0x14166601C
 202269,data,code,record_is_player_flag,0x140B26090
 202270,data,global,game_session_idler,0x141666C08
+202271,data,global,window_active_flag,0x1413D5F73
+202272,data,global,graphics,0x1417675C8
+202273,data,global,sdl_window,0x141768808
+202274,data,global,system_settings,0x141774B18

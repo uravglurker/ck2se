@@ -30,6 +30,8 @@ void SetGameUserDirectoryProvider(GameUserDirectoryFn provider);
 void StartGameUserDirectoryCapture();
 
 UserDirResolution ResolveUserDirectory();
+// Computes the current resolution without caching it (used before the core log opens).
+UserDirResolution PeekUserDirectory();
 UserDirResolution ResolveModDirectory();
 
 bool ResolvedUserDirectoryIfKnown(std::wstring& out);

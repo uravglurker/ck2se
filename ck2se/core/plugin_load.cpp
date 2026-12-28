@@ -373,7 +373,7 @@ PluginLoadSummary LoadModPlugins(const wchar_t* pluginsDirectory,
         } else if (netFolders > 0) {
             LogWrite(LogLevel::Error,
                      "ck2net: %zu enabled mod(s) ship ck2se\\net, but the CK2NET core plugin is "
-                     "not loaded - %s\\CK2NET.dll and %s\\managed\\ are missing or rejected "
+                     "not loaded - %s\\ck2net.dll and %s\\managed\\ are missing or rejected "
                      "(ck2se deploy installs them)",
                      netFolders, ToUtf8(coreDirectory).c_str(), ToUtf8(coreDirectory).c_str());
         }

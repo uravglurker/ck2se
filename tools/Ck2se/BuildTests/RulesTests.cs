@@ -148,20 +148,22 @@ internal static class DeployGuardTests
 
                 string install = Path.Combine(root, "install");
                 List<DeployItem> items = DeployGuard.GetDeployItems(layout, dist, install);
-                Check.Equal(14, items.Count);
+                Check.Equal(16, items.Count);
                 Check.Equal(Path.Combine(install, "CK2SE.exe"), items[0].Destination);
-                Check.Equal(Path.Combine(install, "CK2SE.dll"), items[1].Destination);
+                Check.Equal(Path.Combine(install, "ck2se.dll"), items[1].Destination);
                 Check.Equal(Path.Combine(install, "ck2al-3-3-3-0.bin"), items[2].Destination);
-                Check.Equal(Path.Combine(install, "plugins", "CK2NET.dll"), items[3].Destination);
-                Check.Equal(Path.Combine(install, "plugins", "CK2UI.dll"), items[4].Destination);
-                Check.Equal(Path.Combine(install, "plugins", "managed", "Ck2Net.Api.dll"), items[5].Destination);
-                Check.Equal(Path.Combine(install, "include", "ck2se_plugin_api.h"), items[9].Destination);
-                Check.Equal(Path.Combine(install, "include", "ck2se_hook.h"), items[10].Destination);
-                Check.Equal(Path.Combine(install, "README.md"), items[11].Destination);
-                Check.Equal(Path.Combine(install, "LICENSE"), items[12].Destination);
-                Check.Equal(Path.Combine(install, "NOTICE"), items[13].Destination);
+                Check.Equal(Path.Combine(install, "plugins", "ck2net.dll"), items[3].Destination);
+                Check.Equal(Path.Combine(install, "plugins", "ck2ui.dll"), items[4].Destination);
+                Check.Equal(Path.Combine(install, "plugins", "enginefixes.dll"), items[5].Destination);
+                Check.Equal(Path.Combine(install, "plugins", "ck2keybind.dll"), items[6].Destination);
+                Check.Equal(Path.Combine(install, "plugins", "managed", "ck2net.api.dll"), items[7].Destination);
+                Check.Equal(Path.Combine(install, "include", "ck2se_plugin_api.h"), items[11].Destination);
+                Check.Equal(Path.Combine(install, "include", "ck2se_hook.h"), items[12].Destination);
+                Check.Equal(Path.Combine(install, "README.md"), items[13].Destination);
+                Check.Equal(Path.Combine(install, "LICENSE"), items[14].Destination);
+                Check.Equal(Path.Combine(install, "NOTICE"), items[15].Destination);
 
-                File.Delete(Path.Combine(dist, "CK2SE.dll"));
+                File.Delete(Path.Combine(dist, "ck2se.dll"));
                 Check.Throws<BuildException>(
                     () => DeployGuard.GetDeployItems(layout, dist, install),
                     "staged file");
@@ -201,14 +203,16 @@ internal static class LayoutRuleTests
         string[] expectedPaths =
         {
             "CK2SE.exe",
-            "CK2SE.dll",
+            "ck2se.dll",
             "ck2al-3-3-3-0.bin",
-            "plugins/CK2NET.dll",
-            "plugins/CK2UI.dll",
-            "plugins/managed/Ck2Net.Api.dll",
-            "plugins/managed/CK2NET.Host.dll",
-            "plugins/managed/CK2NET.Host.deps.json",
-            "plugins/managed/CK2NET.Host.runtimeconfig.json",
+            "plugins/ck2net.dll",
+            "plugins/ck2ui.dll",
+            "plugins/enginefixes.dll",
+            "plugins/ck2keybind.dll",
+            "plugins/managed/ck2net.api.dll",
+            "plugins/managed/ck2net.host.dll",
+            "plugins/managed/ck2net.host.deps.json",
+            "plugins/managed/ck2net.host.runtimeconfig.json",
             "include/ck2se_plugin_api.h",
             "include/ck2se_hook.h",
             "README.md",
@@ -216,20 +220,22 @@ internal static class LayoutRuleTests
             "NOTICE",
         };
 
-        runner.Add("layout: 14 files at the archive root in order", () =>
+        runner.Add("layout: 16 files at the archive root in order", () =>
         {
             string repo = Path.Combine("sample-root");
             IReadOnlyList<DistEntry> layout = DistLayout.Build(repo, "Release");
-            Check.Equal(14, layout.Count);
+            Check.Equal(16, layout.Count);
             Check.Equal(string.Join("|", expectedPaths), string.Join("|", layout.Select(entry => entry.Path)));
             Check.Equal(Path.Combine(repo, "build", "bin", "Release", "CK2SE.exe"), layout[0].Source);
             Check.Equal(Path.Combine(repo, "ck2al", "dist", "ck2al-3-3-3-0.bin"), layout[2].Source);
-            Check.Equal(Path.Combine(repo, "build", "bin", "Release", "plugins", "CK2UI.dll"), layout[4].Source);
-            Check.Equal(Path.Combine(repo, "build", "bin", "Release", "ck2net", "managed", "Ck2Net.Api.dll"), layout[5].Source);
-            Check.Equal(Path.Combine(repo, "ck2se", "include", "ck2se_plugin_api.h"), layout[9].Source);
-            Check.Equal(Path.Combine(repo, "ck2se", "include", "ck2se_hook.h"), layout[10].Source);
-            Check.Equal(Path.Combine(repo, "README.md"), layout[11].Source);
-            Check.Equal(Path.Combine(repo, "NOTICE"), layout[13].Source);
+            Check.Equal(Path.Combine(repo, "build", "bin", "Release", "plugins", "ck2ui.dll"), layout[4].Source);
+            Check.Equal(Path.Combine(repo, "build", "bin", "Release", "plugins", "enginefixes.dll"), layout[5].Source);
+            Check.Equal(Path.Combine(repo, "build", "bin", "Release", "plugins", "ck2keybind.dll"), layout[6].Source);
+            Check.Equal(Path.Combine(repo, "build", "bin", "Release", "ck2net", "managed", "ck2net.api.dll"), layout[7].Source);
+            Check.Equal(Path.Combine(repo, "ck2se", "include", "ck2se_plugin_api.h"), layout[11].Source);
+            Check.Equal(Path.Combine(repo, "ck2se", "include", "ck2se_hook.h"), layout[12].Source);
+            Check.Equal(Path.Combine(repo, "README.md"), layout[13].Source);
+            Check.Equal(Path.Combine(repo, "NOTICE"), layout[15].Source);
         });
 
         runner.Add("layout: debug config only changes the native bin folder", () =>
@@ -237,13 +243,13 @@ internal static class LayoutRuleTests
             string repo = Path.Combine("sample-root");
             IReadOnlyList<DistEntry> layout = DistLayout.Build(repo, "Debug");
             Check.Equal(Path.Combine(repo, "build", "bin", "Debug", "CK2SE.exe"), layout[0].Source);
-            Check.Equal(Path.Combine(repo, "README.md"), layout[11].Source);
+            Check.Equal(Path.Combine(repo, "README.md"), layout[13].Source);
         });
 
         runner.Add("layout: shippable path guard accepts the layout", () =>
         {
             LayoutRules.AssertShippablePaths(expectedPaths, "stage dist");
-            LayoutRules.AssertShippablePaths(new[] { "plugins/managed/Ck2Net.Api.dll", "SHA256SUMS" }, "stage dist");
+            LayoutRules.AssertShippablePaths(new[] { "plugins/managed/ck2net.api.dll", "SHA256SUMS" }, "stage dist");
         });
 
         runner.Add("layout: shippable path guard refuses intermediates and harnesses", () =>
@@ -256,7 +262,7 @@ internal static class LayoutRuleTests
                 "plugins/x.lib", "plugins/x.obj", "plugins/x.o", "plugins/x.a", "plugins/x.tmp",
                 "plugins/x.bak", "plugins/x.user", "plugins/x.suo", "plugins/x.tlog",
                 "test-host.exe", "plugins/nethost.dll", "plugins/ck2net_standin.dll",
-                "plugins/managed/Ck2Net.Api.deps.json",
+                "plugins/managed/ck2net.api.deps.json",
             };
             foreach (string path in bad)
             {

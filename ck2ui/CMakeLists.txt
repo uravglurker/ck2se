@@ -121,7 +121,9 @@ target_include_directories(CK2UI SYSTEM PRIVATE
   "${CK2UI_WEBVIEW2_INCLUDE_DIR}"
   "${CK2UI_WINRT_INCLUDE_DIR}"
 )
-set_target_properties(CK2UI PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CK2SE_PLUGIN_OUT_DIR}")
+set_target_properties(CK2UI PROPERTIES
+  OUTPUT_NAME ck2ui
+  RUNTIME_OUTPUT_DIRECTORY "${CK2SE_PLUGIN_OUT_DIR}")
 target_link_libraries(CK2UI PRIVATE
   "${CK2UI_WEBVIEW2_LOADER_LIB}"
   d3d9
@@ -141,8 +143,8 @@ target_link_libraries(CK2UI PRIVATE
 add_custom_command(TARGET CK2UI POST_BUILD
   COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_BINARY_DIR}/bin/$<CONFIG>/tests/abi"
   COMMAND ${CMAKE_COMMAND} -E copy_if_different
-    "$<TARGET_FILE:CK2UI>" "${CMAKE_BINARY_DIR}/bin/$<CONFIG>/tests/abi/CK2UI.dll"
-  COMMENT "Copying the shipped CK2UI.dll to the ABI fixture directory")
+    "$<TARGET_FILE:CK2UI>" "${CMAKE_BINARY_DIR}/bin/$<CONFIG>/tests/abi/ck2ui.dll"
+  COMMENT "Copying the shipped ck2ui.dll to the ABI fixture directory")
 
 add_executable(ck2ui_plugin_test
   test/ck2ui_plugin_test.cpp

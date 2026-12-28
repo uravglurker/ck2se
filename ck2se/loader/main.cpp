@@ -1,6 +1,7 @@
 #include <windows.h>
 #include <commdlg.h>
 #include <tlhelp32.h>
+#include <urlmon.h>
 
 #include <cstddef>
 #include <cstdio>
@@ -15,6 +16,7 @@
 #include "game_discovery.h"
 #include "log_presentation.h"
 #include "running_game.h"
+#include "runtime_prerequisites.h"
 
 namespace {
 
@@ -23,8 +25,10 @@ namespace {
 #endif
 constexpr const wchar_t* kLauncherVersion = CK2SE_VERSION_WSTR;
 constexpr const wchar_t* kGameExeName = L"CK2game.exe";
-constexpr const wchar_t* kCoreDllName = L"CK2SE.dll";
+constexpr const wchar_t* kCoreDllName = L"ck2se.dll";
 constexpr DWORD kLoadTimeoutMs = 60'000;
+constexpr DWORD kModuleSnapshotRetryMs = 500;
+constexpr DWORD kModuleVisibleWaitMs = 2'000;
 
 enum ExitCode {
     kOk = 0,
@@ -40,11 +44,38 @@ enum ExitCode {
     kLoadFailed = 12,
     kResumeFailed = 13,
     kAlreadyRunning = 14,
+    kPrerequisiteMissing = 15,
 };
 
 bool g_ownConsole = false;
 bool g_dryRun = false;
 ck2se::launcher::Theme g_theme;
+
+// Prompts and modal errors need an interactive desktop session, not console
+// ownership: a launcher started from an existing console inherits its stdout
+// but still runs on a visible window station, while a service does not.
+struct DialogAccess {
+    bool interactive = false;
+    bool noMessageBox = false;
+    bool dryRun = false;
+};
+
+bool DialogsAllowed(const DialogAccess& access) {
+    return access.interactive && !access.noMessageBox && !access.dryRun;
+}
+
+bool IsInteractiveWindowStation() {
+    const HWINSTA station = GetProcessWindowStation();
+    if (!station) return false;
+    USEROBJECTFLAGS flags = {};
+    DWORD needed = 0;
+    if (!GetUserObjectInformationW(station, UOI_FLAGS, &flags, sizeof(flags), &needed)) {
+        return false;
+    }
+    return (flags.dwFlags & WSF_VISIBLE) != 0;
+}
+
+DialogAccess g_dialogs;
 
 struct PeInfo {
     bool valid = false;
@@ -61,6 +92,7 @@ struct Options {
     std::wstring gamePath;
     std::wstring dllPath;
     bool dryRun = false;
+    bool depDryRun = false;
     bool wait = false;
     bool noMessageBox = false;
     bool timestamps = false;
@@ -119,13 +151,14 @@ void PrintWarn(const std::wstring& text) {
     std::fwprintf(stdout, L"%ls %ls\n", g_theme.Paint(L"WARN:", L"1;33").c_str(), text.c_str());
 }
 
-int Fail(int code, const std::wstring& what, const std::wstring& detail, bool messageBox) {
+int Fail(int code, const std::wstring& what, const std::wstring& detail) {
     std::fwprintf(stderr, L"%ls %ls\n", g_theme.Paint(L"ERROR:", L"1;31").c_str(), what.c_str());
     if (!detail.empty()) std::fwprintf(stderr, L"       %ls\n", detail.c_str());
     std::fflush(stderr);
-    if (messageBox && g_ownConsole && !g_dryRun) {
+    if (DialogsAllowed(g_dialogs)) {
         const std::wstring message = what + L"\n\n" + detail;
-        MessageBoxW(nullptr, message.c_str(), L"CK2SE launcher", MB_ICONERROR | MB_OK);
+        MessageBoxW(nullptr, message.c_str(), ck2se::launcher::kLauncherDialogTitle,
+                    MB_ICONERROR | MB_OK);
     }
     return code;
 }
@@ -243,21 +276,14 @@ void DrainLogFile(const std::wstring& path, unsigned long long& offset,
     }
 }
 
-// Follows the core log from the start (a fresh log is truncated by the core at init)
-// and prints each new line as it arrives, until the game process exits.
-void FollowCoreLog(const std::wstring& logPath, const std::wstring& fallbackPath, HANDLE process,
+// Follows the dated core log created by this run and prints each new line as it
+// arrives, until the game process exits.
+void FollowCoreLog(const std::wstring& logPath, HANDLE process,
                    ck2se::launcher::LogPresenter& presenter) {
-    std::wstring path = logPath;
-    if (GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES &&
-        !fallbackPath.empty() &&
-        GetFileAttributesW(fallbackPath.c_str()) != INVALID_FILE_ATTRIBUTES) {
-        path = fallbackPath;
-    }
-
     unsigned long long offset = 0;
     std::vector<unsigned char> pending;
     for (;;) {
-        DrainLogFile(path, offset, pending, false, presenter);
+        if (!logPath.empty()) DrainLogFile(logPath, offset, pending, false, presenter);
         if (WaitForSingleObject(process, 0) == WAIT_OBJECT_0) {
             break;
         }
@@ -266,7 +292,7 @@ void FollowCoreLog(const std::wstring& logPath, const std::wstring& fallbackPath
     }
 
     // One last read after the game exits for lines written during shutdown.
-    DrainLogFile(path, offset, pending, true, presenter);
+    if (!logPath.empty()) DrainLogFile(logPath, offset, pending, true, presenter);
     PrintOutputLines(presenter.Finish());
 }
 
@@ -299,6 +325,115 @@ std::wstring JoinPath(const std::wstring& dir, const wchar_t* name) {
 bool FileExists(const std::wstring& path) {
     const DWORD attrs = GetFileAttributesW(path.c_str());
     return attrs != INVALID_FILE_ATTRIBUTES && (attrs & FILE_ATTRIBUTE_DIRECTORY) == 0;
+}
+
+std::vector<std::wstring> ListCoreLogFiles(const std::wstring& logDir) {
+    std::vector<std::wstring> files;
+    if (logDir.empty()) return files;
+    WIN32_FIND_DATAW item{};
+    const std::wstring pattern = JoinPath(logDir, L"CK2SE-*.log");
+    HANDLE find = FindFirstFileW(pattern.c_str(), &item);
+    if (find == INVALID_HANDLE_VALUE) return files;
+    do {
+        if (item.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue;
+        const std::wstring name(item.cFileName);
+        if (_wcsnicmp(name.c_str(), L"CK2SE-refused-", 14) == 0) continue;
+        files.push_back(JoinPath(logDir, item.cFileName));
+    } while (FindNextFileW(find, &item));
+    FindClose(find);
+    return files;
+}
+
+bool SamePathNoCase(const std::wstring& left, const std::wstring& right) {
+    return _wcsicmp(left.c_str(), right.c_str()) == 0;
+}
+
+std::wstring FindNewCoreLog(const std::vector<std::wstring>& logDirs,
+                            const std::vector<std::wstring>& existingFiles) {
+    std::wstring best;
+    ULARGE_INTEGER bestTime{};
+    for (const std::wstring& dir : logDirs) {
+        WIN32_FIND_DATAW item{};
+        const std::wstring pattern = JoinPath(dir, L"CK2SE-*.log");
+        HANDLE find = FindFirstFileW(pattern.c_str(), &item);
+        if (find == INVALID_HANDLE_VALUE) continue;
+        do {
+            if (item.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue;
+            const std::wstring name(item.cFileName);
+            if (_wcsnicmp(name.c_str(), L"CK2SE-refused-", 14) == 0) continue;
+            const std::wstring full = JoinPath(dir, item.cFileName);
+            bool seen = false;
+            for (const std::wstring& old : existingFiles) {
+                if (SamePathNoCase(old, full)) {
+                    seen = true;
+                    break;
+                }
+            }
+            if (seen) continue;
+            ULARGE_INTEGER stamp;
+            stamp.LowPart = item.ftLastWriteTime.dwLowDateTime;
+            stamp.HighPart = item.ftLastWriteTime.dwHighDateTime;
+            if (best.empty() || stamp.QuadPart >= bestTime.QuadPart) {
+                best = full;
+                bestTime = stamp;
+            }
+        } while (FindNextFileW(find, &item));
+        FindClose(find);
+    }
+    return best;
+}
+
+std::wstring WaitForNewCoreLog(const std::vector<std::wstring>& logDirs,
+                               const std::vector<std::wstring>& existingFiles, HANDLE process,
+                               DWORD timeoutMs) {
+    const ULONGLONG deadline = GetTickCount64() + timeoutMs;
+    for (;;) {
+        const std::wstring found = FindNewCoreLog(logDirs, existingFiles);
+        if (!found.empty()) return found;
+        if (GetTickCount64() >= deadline) return std::wstring();
+        if (WaitForSingleObject(process, 0) == WAIT_OBJECT_0) {
+            return FindNewCoreLog(logDirs, existingFiles);
+        }
+        Sleep(50);
+    }
+}
+
+std::wstring ResolveLauncherUserDirectory(const std::wstring& gameDir,
+                                          const std::vector<std::wstring>& gameArguments) {
+    std::wstring value = ck2se::launcher::UserDirFromTokens(gameArguments);
+    if (!value.empty()) return ck2se::launcher::ResolveWinPathAgainst(gameDir, value);
+
+    std::string userDirFile;
+    if (ck2se::launcher::ReadTextFileUtf8(JoinPath(gameDir, L"userdir.txt"), userDirFile)) {
+        value = ck2se::launcher::ParseUserDirFileText(userDirFile);
+        if (!value.empty()) return ck2se::launcher::ResolveWinPathAgainst(gameDir, value);
+    }
+
+    wchar_t documents[MAX_PATH] = {};
+    if (SUCCEEDED(SHGetFolderPathW(nullptr, CSIDL_PERSONAL, nullptr, SHGFP_TYPE_CURRENT,
+                                   documents)) &&
+        documents[0] != L'\0') {
+        return FullPath(JoinPath(JoinPath(std::wstring(documents), L"Paradox Interactive"),
+                                 L"Crusader Kings II"));
+    }
+    return std::wstring();
+}
+
+std::vector<std::wstring> LauncherLogDirectories(const std::wstring& userDir) {
+    std::vector<std::wstring> dirs;
+    if (!userDir.empty()) dirs.push_back(ck2se::launcher::LogDirectoryForUserDir(userDir));
+    wchar_t localAppData[MAX_PATH] = {};
+    const DWORD localLength = GetEnvironmentVariableW(L"LOCALAPPDATA", localAppData, MAX_PATH);
+    if (localLength > 0 && localLength < MAX_PATH) {
+        const std::wstring fallback =
+            JoinPath(JoinPath(std::wstring(localAppData, localLength), L"ck2se"), L"logs");
+        bool duplicate = false;
+        for (const std::wstring& dir : dirs) {
+            if (SamePathNoCase(dir, fallback)) duplicate = true;
+        }
+        if (!duplicate) dirs.push_back(fallback);
+    }
+    return dirs;
 }
 
 std::wstring NormalizeDirectoryPath(std::wstring path) {
@@ -443,6 +578,86 @@ bool SaveRememberedGame(const std::wstring& configPath, const std::wstring& game
     return true;
 }
 
+std::wstring ReadRegistryTextValue(HKEY root, const wchar_t* subKey, const wchar_t* valueName) {
+    HKEY key = nullptr;
+    if (RegOpenKeyExW(root, subKey, 0, KEY_READ, &key) != ERROR_SUCCESS) return std::wstring();
+    wchar_t buffer[128] = {};
+    DWORD type = 0;
+    DWORD bytes = sizeof(buffer) - sizeof(wchar_t);
+    const LONG result = RegQueryValueExW(key, valueName, nullptr, &type,
+                                         reinterpret_cast<LPBYTE>(buffer), &bytes);
+    RegCloseKey(key);
+    if (result != ERROR_SUCCESS || (type != REG_SZ && type != REG_EXPAND_SZ)) {
+        return std::wstring();
+    }
+    buffer[bytes / sizeof(wchar_t)] = L'\0';
+    return std::wstring(buffer);
+}
+
+std::wstring TempInstallerPath(const wchar_t* fileName) {
+    wchar_t dir[MAX_PATH] = {};
+    const DWORD length = GetTempPathW(MAX_PATH, dir);
+    if (length == 0 || length >= MAX_PATH) return std::wstring();
+    return JoinPath(std::wstring(dir, length), fileName);
+}
+
+bool DownloadPrerequisiteInstaller(const wchar_t* url, const std::wstring& path,
+                                   std::wstring& error) {
+    if (path.empty()) {
+        error = L"no writable temporary folder (GetTempPathW failed)";
+        return false;
+    }
+    DeleteFileW(path.c_str());
+    const HRESULT hr = URLDownloadToFileW(nullptr, url, path.c_str(), 0, nullptr);
+    WIN32_FILE_ATTRIBUTE_DATA data = {};
+    const bool downloaded =
+        SUCCEEDED(hr) &&
+        GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &data) != FALSE &&
+        data.nFileSizeHigh == 0 && data.nFileSizeLow >= 1024;
+    if (!downloaded) {
+        error = FormatW(L"the download of %ls failed (HRESULT 0x%08lx)", url,
+                        static_cast<unsigned long>(hr));
+        DeleteFileW(path.c_str());
+        return false;
+    }
+    return true;
+}
+
+ck2se::launcher::InstallerLaunch RunPrerequisiteInstaller(const std::wstring& path,
+                                                          std::wstring& error) {
+    ck2se::launcher::InstallerLaunch launch;
+    if (path.empty()) {
+        error = L"no writable temporary folder (GetTempPathW failed)";
+        return launch;
+    }
+    SHELLEXECUTEINFOW info = {};
+    info.cbSize = sizeof(info);
+    info.fMask = SEE_MASK_NOCLOSEPROCESS | SEE_MASK_FLAG_NO_UI;
+    info.lpVerb = L"open";
+    info.lpFile = path.c_str();
+    info.nShow = SW_SHOWNORMAL;
+    if (!ShellExecuteExW(&info)) {
+        error = FormatW(L"could not start %ls: %ls", path.c_str(),
+                        FormatError(GetLastError()).c_str());
+        return launch;
+    }
+    launch.launched = true;
+    if (!info.hProcess) {
+        launch.completed = true;
+        return launch;
+    }
+    const DWORD wait = WaitForSingleObject(info.hProcess, 15 * 60 * 1000);
+    if (wait == WAIT_OBJECT_0) {
+        DWORD exitCode = 0;
+        if (GetExitCodeProcess(info.hProcess, &exitCode)) {
+            launch.exitCode = exitCode;
+            launch.completed = true;
+        }
+    }
+    CloseHandle(info.hProcess);
+    return launch;
+}
+
 bool InspectPe(const std::wstring& path, PeInfo& info, std::wstring& error) {
     HANDLE file = CreateFileW(path.c_str(), GENERIC_READ,
                               FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
@@ -541,23 +756,69 @@ std::vector<ck2se::launcher::ProcessImage> SnapshotProcesses() {
     return images;
 }
 
-bool FindRemoteModule(DWORD pid, const wchar_t* moduleName, uint64_t& baseOut) {
+struct SnapshotModuleLookup {
+    bool found = false;
+    uint64_t base = 0;
+    DWORD error = 0;  // 0 when the snapshot enumerated cleanly and the module is absent
+};
+
+SnapshotModuleLookup LookupRemoteModule(DWORD pid, const wchar_t* moduleName) {
+    SnapshotModuleLookup lookup;
     HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPMODULE | TH32CS_SNAPMODULE32, pid);
-    if (snapshot == INVALID_HANDLE_VALUE) return false;
+    if (snapshot == INVALID_HANDLE_VALUE) {
+        lookup.error = GetLastError();
+        return lookup;
+    }
     MODULEENTRY32W entry = {};
     entry.dwSize = sizeof(entry);
-    bool found = false;
     if (Module32FirstW(snapshot, &entry)) {
         do {
             if (_wcsicmp(entry.szModule, moduleName) == 0) {
-                baseOut = reinterpret_cast<uint64_t>(entry.modBaseAddr);
-                found = true;
+                lookup.found = true;
+                lookup.base = reinterpret_cast<uint64_t>(entry.modBaseAddr);
                 break;
             }
         } while (Module32NextW(snapshot, &entry));
+        if (!lookup.found) {
+            const DWORD error = GetLastError();
+            if (error != ERROR_NO_MORE_FILES) lookup.error = error;
+        }
+    } else {
+        lookup.error = GetLastError();
     }
     CloseHandle(snapshot);
-    return found;
+    return lookup;
+}
+
+// A module snapshot fails with ERROR_BAD_LENGTH or ERROR_PARTIAL_COPY when another thread in
+// the target loads or unloads modules while it runs; that is transient, not an absent module.
+bool SnapshotErrorIsTransient(DWORD error) {
+    return error == ERROR_BAD_LENGTH || error == ERROR_PARTIAL_COPY;
+}
+
+bool FindRemoteModule(DWORD pid, const wchar_t* moduleName, uint64_t& baseOut) {
+    baseOut = 0;
+    const ULONGLONG deadline = GetTickCount64() + kModuleSnapshotRetryMs;
+    for (;;) {
+        const SnapshotModuleLookup lookup = LookupRemoteModule(pid, moduleName);
+        if (lookup.found) {
+            baseOut = lookup.base;
+            return true;
+        }
+        if (!SnapshotErrorIsTransient(lookup.error) || GetTickCount64() >= deadline) return false;
+        Sleep(15);
+    }
+}
+
+bool WaitForRemoteModule(DWORD pid, const wchar_t* moduleName, uint64_t& baseOut,
+                         DWORD timeoutMs) {
+    baseOut = 0;
+    const ULONGLONG deadline = GetTickCount64() + timeoutMs;
+    for (;;) {
+        if (FindRemoteModule(pid, moduleName, baseOut)) return true;
+        if (GetTickCount64() >= deadline) return false;
+        Sleep(25);
+    }
 }
 
 bool CoreLoadedIn(unsigned long pid) {
@@ -600,19 +861,23 @@ void PrintUsage() {
     std::fwprintf(stdout, L"%ls\n", g_theme.Paint(title, L"1;36").c_str());
     std::fwprintf(stdout,
         L"\n"
-        L"Launches CK2game.exe suspended, loads CK2SE.dll into it, then resumes the game.\n"
+        L"Launches CK2game.exe suspended, loads ck2se.dll into it, then resumes the game.\n"
         L"CK2SE never modifies game files and may live inside the game folder.\n"
         L"\n"
         L"usage: CK2SE.exe [options] [game-exe-or-dir] [game arguments...]\n"
         L"\n"
         L"  --game <path>    game executable or its directory (default: discover)\n"
-        L"  --dll <path>     core DLL (default: CK2SE.dll next to this launcher)\n"
+        L"  --dll <path>     core DLL (default: ck2se.dll next to this launcher)\n"
         L"  --dry-run        run every check and print the plan, launch nothing;\n"
         L"                   never opens the game picker\n"
         L"  --wait           accepted for compatibility; waiting is the default\n"
         L"  --timestamps     show [timestamp] and level labels on each followed\n"
-        L"                   CK2SE.log line (alias: -ts; hidden by default)\n"
+        L"                   core log line (alias: -ts; hidden by default)\n"
         L"  --no-messagebox  never show a modal error box or the game picker\n"
+        L"  --dep-dry-run    show the missing-dependency Yes/No prompts as a\n"
+        L"                   preview; answers are ignored, nothing is installed\n"
+        L"                   or launched, and it exits 0 (overrides --dry-run;\n"
+        L"                   --no-messagebox prints the prompt text to stderr)\n"
         L"  -h, --help       this text\n"
         L"\n"
         L"Game discovery without --game, in order:\n"
@@ -625,10 +890,11 @@ void PrintUsage() {
         L"Precedence: --game > remembered choice > folder holding CK2SE.exe > its\n"
         L"parent folder > Steam libraries > file picker.\n"
         L"\n"
-        L"The game stays suspended until CK2SE.dll has loaded its core plugins (at\n"
+        L"The game stays suspended until ck2se.dll has loaded its core plugins (at\n"
         L"most 30 s); then it is resumed, also when the core reports failure.\n"
-        L"After resuming, the launcher stays open, prints new CK2SE.log lines as they\n"
-        L"arrive, and closes with the game's exit code when CK2game.exe exits.\n"
+        L"After resuming, the launcher stays open, prints new core log lines\n"
+        L"(<CK2 user dir>\\ck2se\\logs\\CK2SE-<date>-<time>.log) as they arrive,\n"
+        L"and closes with the game's exit code when CK2game.exe exits.\n"
         L"\n"
         L"Every other argument is passed to CK2game.exe unchanged and in order, so the\n"
         L"game's own switches work through this launcher. -mod takes the next argument\n"
@@ -638,7 +904,14 @@ void PrintUsage() {
         L"  CK2SE.exe -mod MyMod\n"
         L"\n"
         L"A second launch is refused (exit 14) while a game for this install is\n"
-        L"running or another launcher is still injecting.\n");
+        L"running or another launcher is still injecting.\n"
+        L"\n"
+        L"At boot the launcher checks the .NET 10 ASP.NET Core runtime and the\n"
+        L"WebView2 Runtime. When either is missing it offers to download and run the\n"
+        L"official installer, then re-checks; declining or a failed install refuses\n"
+        L"to start the game (exit 15). --dry-run only reports the checks and\n"
+        L"--no-messagebox refuses without a prompt. --dep-dry-run shows both missing-\n"
+        L"dependency prompts as a preview without installing or launching anything.\n");
 }
 
 bool ParseArgs(int argc, wchar_t** argv, Options& options, std::wstring& error) {
@@ -646,6 +919,8 @@ bool ParseArgs(int argc, wchar_t** argv, Options& options, std::wstring& error) 
         const std::wstring arg = argv[i];
         if (arg == L"--dry-run") {
             options.dryRun = true;
+        } else if (arg == L"--dep-dry-run") {
+            options.depDryRun = true;
         } else if (arg == L"--wait") {
             options.wait = true;
         } else if (arg == L"--timestamps" || arg == L"-ts") {
@@ -689,25 +964,39 @@ bool ParseArgs(int argc, wchar_t** argv, Options& options, std::wstring& error) 
     return true;
 }
 
+// Suppression flags apply even when parsing stops at an earlier bad option.
+void ScanSuppressionFlags(int argc, wchar_t** argv, Options& options) {
+    for (int i = 1; i < argc; ++i) {
+        const std::wstring arg = argv[i];
+        if (arg == L"--no-messagebox") options.noMessageBox = true;
+        if (arg == L"--dry-run") options.dryRun = true;
+    }
+}
+
 }  // namespace
 
 int WINAPI wWinMain(HINSTANCE /*instance*/, HINSTANCE /*previous*/, LPWSTR /*commandLine*/,
                    int /*show*/) {
+    g_dialogs.interactive = IsInteractiveWindowStation();
     int argc = 0;
     wchar_t** argv = CommandLineToArgvW(GetCommandLineW(), &argc);
     if (!argv) {
         InitConsole();
-        return Fail(kBadArgs, L"cannot parse the command line", FormatError(GetLastError()), true);
+        return Fail(kBadArgs, L"cannot parse the command line", FormatError(GetLastError()));
     }
 
     Options options;
+    ScanSuppressionFlags(argc, argv, options);
     std::wstring parseError;
     const bool parsed = ParseArgs(argc, argv, options, parseError);
     LocalFree(argv);
+    g_dryRun = options.dryRun;
+    g_dialogs.noMessageBox = options.noMessageBox;
+    g_dialogs.dryRun = options.dryRun;
     if (!parsed) {
         InitConsole();
         PrintUsage();
-        return Fail(kBadArgs, parseError, L"", true);
+        return Fail(kBadArgs, parseError, L"");
     }
     if (options.help) {
         InitConsole();
@@ -715,12 +1004,32 @@ int WINAPI wWinMain(HINSTANCE /*instance*/, HINSTANCE /*previous*/, LPWSTR /*com
         return kOk;
     }
 
-    g_dryRun = options.dryRun;
     InitConsole();
+    const bool dryRunBanner = g_dryRun && !options.depDryRun;
     const std::wstring banner = std::wstring(L"CK2SE launcher ") + kLauncherVersion +
-                                (g_dryRun ? L" (dry run)" : L"");
-    PrintOutputLine(g_theme.Paint(banner, g_dryRun ? L"1;33" : L"1;36"));
+                                (dryRunBanner ? L" (dry run)" : L"");
+    PrintOutputLine(g_theme.Paint(banner, dryRunBanner ? L"1;33" : L"1;36"));
     PrintOutputLine(L"");
+
+    if (options.depDryRun) {
+        DialogAccess previewAccess = g_dialogs;
+        previewAccess.dryRun = false;
+        const bool showDialogs = DialogsAllowed(previewAccess);
+        auto presentPrompt = [showDialogs](const std::wstring& prompt) {
+            if (showDialogs) {
+                return MessageBoxW(nullptr, prompt.c_str(), ck2se::launcher::kLauncherDialogTitle,
+                                   MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON1) == IDYES;
+            }
+            std::fwprintf(stderr, L"dependency dry run dialog title: %ls\n",
+                          ck2se::launcher::kLauncherDialogTitle);
+            std::fwprintf(stderr, L"dependency dry run dialog text: %ls\n", prompt.c_str());
+            std::fflush(stderr);
+            return false;
+        };
+        ck2se::launcher::RunDependencyDryRun(presentPrompt);
+        PrintOutputLine(ck2se::launcher::kDependencyDryRunNote);
+        return kOk;
+    }
 
     const std::wstring selfPath = SelfPath();
     const std::wstring configPath = ck2se::launcher::LauncherConfigPath();
@@ -729,7 +1038,7 @@ int WINAPI wWinMain(HINSTANCE /*instance*/, HINSTANCE /*previous*/, LPWSTR /*com
     discovery.explicitPath = options.gamePath;
     discovery.rememberedPath = LoadRememberedGame(configPath);
     discovery.steamLibraries = DiscoverSteamLibraries();
-    discovery.allowPrompt = !options.dryRun && !options.noMessageBox;
+    discovery.allowPrompt = DialogsAllowed(g_dialogs);
     discovery.fileExists = [](const std::wstring& path) { return FileExists(path); };
     discovery.isDirectory = [](const std::wstring& path) {
         const DWORD attrs = GetFileAttributesW(path.c_str());
@@ -745,20 +1054,20 @@ int WINAPI wWinMain(HINSTANCE /*instance*/, HINSTANCE /*previous*/, LPWSTR /*com
             configPath + L", and the Steam libraries; pass --game <path> or extract CK2SE "
             L"into the game folder";
         if (resolution.promptAttempted) {
-            return Fail(kGameMissing, L"no game executable chosen in the file picker", searched,
-                        !options.noMessageBox);
+            return Fail(kGameMissing, L"no game executable chosen in the file picker", searched);
         }
         std::wstring detail = searched;
-        if (options.dryRun || options.noMessageBox) {
-            detail += L" (the game picker is disabled by --dry-run and --no-messagebox)";
+        if (!discovery.allowPrompt) {
+            detail += L" (the game picker is disabled by --dry-run, --no-messagebox or a "
+                      L"non-interactive session)";
         }
-        return Fail(kGameMissing, L"game executable not found", detail, !options.noMessageBox);
+        return Fail(kGameMissing, L"game executable not found", detail);
     }
     if (resolution.origin == ck2se::launcher::GamePathOrigin::FilePicker &&
         _wcsicmp(BaseName(resolution.path).c_str(), kGameExeName) != 0) {
         return Fail(kGameMissing,
                     L"selected file is not " + std::wstring(kGameExeName) + L": " + resolution.path,
-                    L"choose the CK2 game executable CK2game.exe", !options.noMessageBox);
+                    L"choose the CK2 game executable CK2game.exe");
     }
     std::wstring gamePath = resolution.path;
     gamePath = FullPath(gamePath);
@@ -769,47 +1078,41 @@ int WINAPI wWinMain(HINSTANCE /*instance*/, HINSTANCE /*previous*/, LPWSTR /*com
     if (!FileExists(gamePath)) {
         return Fail(kGameMissing, L"game executable not found: " + gamePath,
                     L"pass --game <path>, extract CK2SE into the game folder, or check the Steam "
-                    L"library",
-                    !options.noMessageBox);
+                    L"library");
     }
     const std::wstring gameDir = DirName(gamePath);
 
     std::wstring dllPath = options.dllPath;
     if (dllPath.empty()) {
         if (selfPath.empty()) {
-            return Fail(kDllMissing, L"cannot determine this launcher's own path", L"",
-                        !options.noMessageBox);
+            return Fail(kDllMissing, L"cannot determine this launcher's own path", L"");
         }
         dllPath = JoinPath(DirName(selfPath), kCoreDllName);
     }
     dllPath = FullPath(dllPath);
     if (!FileExists(dllPath)) {
         return Fail(kDllMissing, L"core DLL not found: " + dllPath,
-                    L"run ck2se build, or pass --dll <path>",
-                    !options.noMessageBox);
+                    L"run ck2se build, or pass --dll <path>");
     }
 
     PeInfo gameInfo;
     PeInfo dllInfo;
     std::wstring peError;
     if (!InspectPe(gamePath, gameInfo, peError)) {
-        return Fail(kBadImage, L"game executable is not a usable PE image: " + gamePath, peError,
-                    !options.noMessageBox);
+        return Fail(kBadImage, L"game executable is not a usable PE image: " + gamePath, peError);
     }
     if (!InspectPe(dllPath, dllInfo, peError)) {
-        return Fail(kBadImage, L"core DLL is not a usable PE image: " + dllPath, peError,
-                    !options.noMessageBox);
+        return Fail(kBadImage, L"core DLL is not a usable PE image: " + dllPath, peError);
     }
     if (!gameInfo.is64 || !dllInfo.is64) {
         return Fail(kBadImage, L"architecture mismatch",
                     std::wstring(L"game is ") + (gameInfo.is64 ? L"x64" : L"x86") +
                         L", core is " + (dllInfo.is64 ? L"x64" : L"x86") +
-                        L"; both must be x64",
-                    !options.noMessageBox);
+                        L"; both must be x64");
     }
     if (!dllInfo.isDll) {
         return Fail(kBadImage, L"core file is not a DLL (IMAGE_FILE_DLL is clear): " + dllPath,
-                    L"", !options.noMessageBox);
+                    L"");
     }
     if (gameInfo.subsystem != IMAGE_SUBSYSTEM_WINDOWS_GUI) {
         PrintWarn(L"game image is not a Windows GUI subsystem binary");
@@ -845,9 +1148,14 @@ int WINAPI wWinMain(HINSTANCE /*instance*/, HINSTANCE /*previous*/, LPWSTR /*com
     }
     PrintField(L"layout:  ",
                L"CK2SE may live inside the game folder; game files are never modified");
-    const std::wstring logPath = JoinPath(DirName(dllPath), L"CK2SE.log");
-    PrintField(L"log:     ", logPath);
-    PrintDetail(L"         (the core uses %TEMP%\\CK2SE.log if this directory is not writable)");
+    const std::wstring userDir = ResolveLauncherUserDirectory(gameDir, options.gameArguments);
+    const std::vector<std::wstring> logDirs = LauncherLogDirectories(userDir);
+    const std::wstring logDisplay =
+        logDirs.empty() ? std::wstring(L"ck2se\\logs\\CK2SE-<date>-<time>.log")
+                        : JoinPath(logDirs[0], L"CK2SE-<date>-<time>.log");
+    PrintField(L"log:     ", logDisplay);
+    PrintDetail(L"         (one dated file per run under <CK2 user dir>\\ck2se\\logs; "
+                L"%LOCALAPPDATA%\\ck2se\\logs fallback)");
 
     const std::vector<ck2se::launcher::ProcessImage> processes = SnapshotProcesses();
     const unsigned long selfPid = static_cast<unsigned long>(GetCurrentProcessId());
@@ -859,7 +1167,7 @@ int WINAPI wWinMain(HINSTANCE /*instance*/, HINSTANCE /*previous*/, LPWSTR /*com
         if (g_dryRun) {
             PrintWarn(refusal.title + L"; a real launch would refuse");
         } else {
-            return Fail(kAlreadyRunning, refusal.title, refusal.detail, !options.noMessageBox);
+            return Fail(kAlreadyRunning, refusal.title, refusal.detail);
         }
     }
     const ck2se::launcher::RunningGame running =
@@ -870,20 +1178,118 @@ int WINAPI wWinMain(HINSTANCE /*instance*/, HINSTANCE /*previous*/, LPWSTR /*com
         if (g_dryRun) {
             PrintWarn(refusal.title + L"; a real launch would refuse");
         } else {
-            return Fail(kAlreadyRunning, refusal.title, refusal.detail, !options.noMessageBox);
+            return Fail(kAlreadyRunning, refusal.title, refusal.detail);
+        }
+    }
+
+    const ck2se::launcher::PrerequisiteFileSystem prerequisiteFs =
+        ck2se::launcher::Win32PrerequisiteFileSystem();
+    const ck2se::launcher::EnvironmentReader readEnvironment =
+        ck2se::launcher::Win32EnvironmentReader();
+    const ck2se::launcher::RegistryValueReader readRegistry = &ReadRegistryTextValue;
+    auto printDryRun = [](const std::wstring& text) {
+        std::fwprintf(stdout, L"%ls %ls\n", g_theme.Paint(L"[dry-run]", L"35").c_str(),
+                      text.c_str());
+    };
+
+    if (g_dryRun) {
+        const ck2se::launcher::DotnetRuntimeCheck dotnet =
+            ck2se::launcher::CheckDotnetRuntime(prerequisiteFs, readEnvironment);
+        if (dotnet.present) {
+            PrintField(L"runtime: ", dotnet.Summary());
+        } else {
+            PrintWarn(L"the .NET 10 runtime is missing: " + dotnet.reason +
+                      L"; a real launch would offer to install it from " +
+                      ck2se::launcher::kDotnetInstallerUrl +
+                      L" and refuse to start without it");
+        }
+        const ck2se::launcher::WebView2RuntimeCheck webview2 =
+            ck2se::launcher::CheckWebView2Runtime(readRegistry);
+        if (webview2.present) {
+            PrintField(L"webview: ", webview2.Summary());
+        } else {
+            PrintWarn(L"the WebView2 Runtime is missing: " + webview2.reason +
+                      L"; a real launch would offer to install it from " +
+                      ck2se::launcher::kWebView2BootstrapperUrl +
+                      L" and refuse to start without it");
+        }
+    } else {
+        const bool canPrompt = DialogsAllowed(g_dialogs);
+        auto askYesNo = [](const std::wstring& prompt) {
+            return MessageBoxW(nullptr, prompt.c_str(), ck2se::launcher::kLauncherDialogTitle,
+                               MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON1) == IDYES;
+        };
+        auto downloadInstaller = [](const wchar_t* url, const wchar_t* fileName,
+                                    std::wstring& error) {
+            const std::wstring path = TempInstallerPath(fileName);
+            PrintField(L"install: ", std::wstring(L"downloading ") + url);
+            return DownloadPrerequisiteInstaller(url, path, error);
+        };
+        auto runInstaller = [](const wchar_t* fileName, std::wstring& error) {
+            const std::wstring path = TempInstallerPath(fileName);
+            PrintField(L"install: ", L"running " + path);
+            return RunPrerequisiteInstaller(path, error);
+        };
+        auto cleanupInstaller = [](const wchar_t* fileName) {
+            const std::wstring path = TempInstallerPath(fileName);
+            if (!path.empty()) DeleteFileW(path.c_str());
+        };
+
+        const ck2se::launcher::PrerequisiteFlow dotnetFlow = ck2se::launcher::DotnetFlow();
+        ck2se::launcher::PrerequisiteCallbacks dotnetCallbacks;
+        dotnetCallbacks.check = [&](std::wstring& reason) {
+            const ck2se::launcher::DotnetRuntimeCheck check =
+                ck2se::launcher::CheckDotnetRuntime(prerequisiteFs, readEnvironment);
+            if (!check.present) {
+                reason = check.reason;
+                return false;
+            }
+            PrintField(L"runtime: ", check.Summary());
+            return true;
+        };
+        if (canPrompt) dotnetCallbacks.ask = askYesNo;
+        dotnetCallbacks.download = downloadInstaller;
+        dotnetCallbacks.runInstaller = runInstaller;
+        dotnetCallbacks.cleanup = cleanupInstaller;
+        const ck2se::launcher::PrerequisiteOutcome dotnet =
+            ck2se::launcher::RunPrerequisiteFlow(dotnetFlow, dotnetCallbacks);
+        if (!dotnet.present) {
+            return Fail(kPrerequisiteMissing, dotnet.what, dotnet.detail);
+        }
+
+        const ck2se::launcher::PrerequisiteFlow webview2Flow = ck2se::launcher::WebView2Flow();
+        ck2se::launcher::PrerequisiteCallbacks webview2Callbacks;
+        webview2Callbacks.check = [&](std::wstring& reason) {
+            const ck2se::launcher::WebView2RuntimeCheck check =
+                ck2se::launcher::CheckWebView2Runtime(readRegistry);
+            if (!check.present) {
+                reason = check.reason;
+                return false;
+            }
+            PrintField(L"webview: ", check.Summary());
+            return true;
+        };
+        if (canPrompt) webview2Callbacks.ask = askYesNo;
+        webview2Callbacks.download = downloadInstaller;
+        webview2Callbacks.runInstaller = runInstaller;
+        webview2Callbacks.cleanup = cleanupInstaller;
+        const ck2se::launcher::PrerequisiteOutcome webview2 =
+            ck2se::launcher::RunPrerequisiteFlow(webview2Flow, webview2Callbacks);
+        if (!webview2.present) {
+            return Fail(kPrerequisiteMissing, webview2.what, webview2.detail);
         }
     }
 
     HMODULE kernel32 = GetModuleHandleW(L"kernel32.dll");
     if (!kernel32) {
         return Fail(kCreateProcessFailed, L"cannot get kernel32.dll in this process",
-                    FormatError(GetLastError()), !options.noMessageBox);
+                    FormatError(GetLastError()));
     }
     auto loadLibraryW = reinterpret_cast<LPTHREAD_START_ROUTINE>(
         GetProcAddress(kernel32, "LoadLibraryW"));
     if (!loadLibraryW) {
         return Fail(kCreateProcessFailed, L"kernel32!LoadLibraryW not found",
-                    FormatError(GetLastError()), !options.noMessageBox);
+                    FormatError(GetLastError()));
     }
     {
         wchar_t line[160] = {};
@@ -908,10 +1314,6 @@ int WINAPI wWinMain(HINSTANCE /*instance*/, HINSTANCE /*previous*/, LPWSTR /*com
     }
     PrintField(L"launch:  ", commandLine);
 
-    auto printDryRun = [](const std::wstring& text) {
-        std::fwprintf(stdout, L"%ls %ls\n", g_theme.Paint(L"[dry-run]", L"35").c_str(),
-                      text.c_str());
-    };
     if (g_dryRun) {
         PrintOutputLine(L"");
         printDryRun(FormatW(L"would: CreateProcessW(%ls, CREATE_SUSPENDED)", commandLine.c_str()));
@@ -924,21 +1326,17 @@ int WINAPI wWinMain(HINSTANCE /*instance*/, HINSTANCE /*previous*/, LPWSTR /*com
         printDryRun(FormatW(
             L"would: wait up to %lu ms for Local\\CK2SE.Core.Ready.<pid> or Failed.<pid>,",
             static_cast<unsigned long>(ck2se::kInitSignalTimeoutMs)));
-        printDryRun(L"would: ResumeThread (also on failure or timeout), follow CK2SE.log and exit "
-                    L"with the game");
+        printDryRun(L"would: ResumeThread (also on failure or timeout), follow the dated core log "
+                    L"under ck2se\\logs and exit with the game");
         PrintOutputLine(g_theme.Paint(L"checks passed; nothing was launched", L"1;32"));
         return kOk;
     }
 
-    std::wstring tempLogPath;
-    {
-        wchar_t tempDir[MAX_PATH] = {};
-        const DWORD tempLen = GetTempPathW(MAX_PATH, tempDir);
-        if (tempLen > 0 && tempLen < MAX_PATH) {
-            tempLogPath = std::wstring(tempDir) + L"CK2SE.log";
-        }
+    std::vector<std::wstring> existingLogs;
+    for (const std::wstring& dir : logDirs) {
+        const std::vector<std::wstring> files = ListCoreLogFiles(dir);
+        existingLogs.insert(existingLogs.end(), files.begin(), files.end());
     }
-    DeleteFileW(logPath.c_str());
 
     STARTUPINFOW si = {};
     si.cb = sizeof(si);
@@ -947,7 +1345,7 @@ int WINAPI wWinMain(HINSTANCE /*instance*/, HINSTANCE /*previous*/, LPWSTR /*com
                         CREATE_SUSPENDED | CREATE_UNICODE_ENVIRONMENT, nullptr, gameDir.c_str(),
                         &si, &pi)) {
         return Fail(kCreateProcessFailed, L"CreateProcessW failed for " + gamePath,
-                    FormatError(GetLastError()), !options.noMessageBox);
+                    FormatError(GetLastError()));
     }
     {
         wchar_t line[128] = {};
@@ -959,6 +1357,7 @@ int WINAPI wWinMain(HINSTANCE /*instance*/, HINSTANCE /*previous*/, LPWSTR /*com
 
     ck2se::InitSignalHandles signals;
     int result = kOk;
+    std::wstring coreLogPath;
     try {
         const bool signalsCreated = ck2se::CreateInitSignalEvents(pi.dwProcessId, signals);
         if (!signalsCreated) {
@@ -975,7 +1374,7 @@ int WINAPI wWinMain(HINSTANCE /*instance*/, HINSTANCE /*previous*/, LPWSTR /*com
             ck2se::CloseInitSignalEvents(signals);
             CloseHandle(pi.hThread);
             CloseHandle(pi.hProcess);
-            return Fail(code, what, detail, !options.noMessageBox);
+            return Fail(code, what, detail);
         };
 
         void* remote = VirtualAllocEx(pi.hProcess, nullptr, remoteBytes,
@@ -1024,15 +1423,23 @@ int WINAPI wWinMain(HINSTANCE /*instance*/, HINSTANCE /*previous*/, LPWSTR /*com
         VirtualFreeEx(pi.hProcess, remote, 0, MEM_RELEASE);
 
         uint64_t remoteBase = 0;
-        const bool loaded = FindRemoteModule(pi.dwProcessId, kCoreDllName, remoteBase);
+        bool loaded = FindRemoteModule(pi.dwProcessId, kCoreDllName, remoteBase);
+        if (!loaded) {
+            loaded = WaitForRemoteModule(pi.dwProcessId, kCoreDllName, remoteBase,
+                                         kModuleVisibleWaitMs);
+        }
         if (!loaded) {
             return abortProcess(
                 kLoadFailed,
                 L"LoadLibraryW did not load " + std::wstring(kCoreDllName) + L" into the target",
-                L"thread exit code " + std::to_wstring(exitCode) +
-                    L", module not present. The target's loader error is not visible from here; "
-                    L"check that the DLL has no unresolved import and that your antivirus did "
-                    L"not block it.");
+                FormatW(L"thread exit code %lu (0x%lx), module not visible after %lu ms. "
+                        L"A nonzero exit code is the HMODULE LoadLibraryW returned, so the "
+                        L"load succeeded but the module list could not be read; otherwise "
+                        L"check that the DLL has no unresolved import and that your "
+                        L"antivirus did not block it.",
+                        static_cast<unsigned long>(exitCode),
+                        static_cast<unsigned long>(exitCode),
+                        static_cast<unsigned long>(kModuleVisibleWaitMs)));
         }
         {
             wchar_t line[192] = {};
@@ -1041,9 +1448,9 @@ int WINAPI wWinMain(HINSTANCE /*instance*/, HINSTANCE /*previous*/, LPWSTR /*com
                        static_cast<unsigned long>(exitCode));
             PrintField(L"inject:  ", line);
         }
-        PrintField(L"core:    ", FormatW(L"pid %lu, log %ls",
+        PrintField(L"core:    ", FormatW(L"pid %lu, log dir %ls",
                                           static_cast<unsigned long>(pi.dwProcessId),
-                                          logPath.c_str()));
+                                          logDirs.empty() ? L"(unresolved)" : logDirs[0].c_str()));
 
         if (signalsCreated) {
             const ULONGLONG signalStart = GetTickCount64();
@@ -1063,7 +1470,7 @@ int WINAPI wWinMain(HINSTANCE /*instance*/, HINSTANCE /*previous*/, LPWSTR /*com
                 case ck2se::InitSignalResult::Failed: {
                     wchar_t line[256] = {};
                     swprintf_s(line,
-                               L"core signaled failure after %llu ms (see CK2SE.log); "
+                               L"core signaled failure after %llu ms (see the core log); "
                                L"resuming the game anyway",
                                static_cast<unsigned long long>(signalMs));
                     PrintField(L"init:    ", line);
@@ -1080,6 +1487,12 @@ int WINAPI wWinMain(HINSTANCE /*instance*/, HINSTANCE /*previous*/, LPWSTR /*com
                 }
             }
             ck2se::CloseInitSignalEvents(signals);
+        }
+        coreLogPath = WaitForNewCoreLog(logDirs, existingLogs, pi.hProcess, 5000);
+        if (!coreLogPath.empty()) {
+            PrintField(L"core log:", coreLogPath);
+        } else {
+            PrintWarn(L"the dated core log under ck2se\\logs did not appear");
         }
 
         const DWORD previous = ResumeThread(pi.hThread);
@@ -1099,14 +1512,14 @@ int WINAPI wWinMain(HINSTANCE /*instance*/, HINSTANCE /*previous*/, LPWSTR /*com
         CloseHandle(pi.hProcess);
         return Fail(kCreateProcessFailed,
                     L"the launcher ran out of memory while starting the game",
-                    L"the suspended game was terminated", !options.noMessageBox);
+                    L"the suspended game was terminated");
     }
 
     PrintOutputLine(L"");
     PrintField(L"wait:    ", L"the game is running; following the core log until it exits");
     PrintOutputLine(L"");
     ck2se::launcher::LogPresenter presenter(g_theme, options.timestamps);
-    FollowCoreLog(logPath, tempLogPath, pi.hProcess, presenter);
+    FollowCoreLog(coreLogPath, pi.hProcess, presenter);
     DWORD gameExit = 0;
     GetExitCodeProcess(pi.hProcess, &gameExit);
     const std::wstring exitLine =

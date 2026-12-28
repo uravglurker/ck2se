@@ -1,6 +1,6 @@
 # CK2AL index
 
-CK2 3.3.3.0 address library: 12805 documented ids, 81082 anonymous, 93887 total.
+CK2 3.3.3.0 address library: 12809 documented ids, 81082 anonymous, 93891 total.
 
 Documented rows come from `ck2al/gen/names.csv`, grouped by kind and role. Columns: `id` | `address` | `signature` | `name` | `keyword` | `owner` | `summary` | `source` | `confidence`.
 
@@ -12833,7 +12833,7 @@ Documented rows come from `ck2al/gen/names.csv`, grouped by kind and role. Colum
 | 202243 | 0x1410EE098 |  |  |  |  |  | ck2net-vtable |  |
 | 202244 | 0x1410EF5C0 |  |  |  |  |  | ck2net-vtable |  |
 
-## global / global (25)
+## global / global (29)
 
 | id | address | signature | name | keyword | owner | summary | source | confidence |
 | ---: | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -12862,6 +12862,10 @@ Documented rows come from `ck2al/gen/names.csv`, grouped by kind and role. Colum
 | 202267 | 0x14176DAD8 |  | decision_manager |  |  |  | ck2al-globals |  |
 | 202268 | 0x14166601C |  | courtiers_mtth_events |  |  |  | ck2al-globals |  |
 | 202270 | 0x141666C08 |  | game_session_idler |  |  |  | ck2al-globals |  |
+| 202271 | 0x1413D5F73 |  | window_active_flag |  |  |  | ck2al-globals |  |
+| 202272 | 0x1417675C8 |  | graphics |  |  |  | ck2al-globals |  |
+| 202273 | 0x141768808 |  | sdl_window |  |  |  | ck2al-globals |  |
+| 202274 | 0x141774B18 |  | system_settings |  |  |  | ck2al-globals |  |
 
 ## code / code (1)
 
@@ -12880,6 +12884,6 @@ Documented rows come from `ck2al/gen/names.csv`, grouped by kind and role. Colum
 | import_stub | 2 | 35 | 37 |
 | seh_unwind | 0 | 60748 | 60748 |
 | vtable | 2245 | 0 | 2245 |
-| global | 25 | 0 | 25 |
+| global | 29 | 0 | 29 |
 | code | 1 | 0 | 1 |
-| **all** | **12805** | **81082** | **93887** |
+| **all** | **12809** | **81082** | **93891** |

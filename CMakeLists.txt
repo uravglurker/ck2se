@@ -90,27 +90,31 @@ set(CK2SE_RC_ORIGINAL "CK2SE.exe")
 configure_file("${CK2SE_DIR}/version.rc.in" "${CK2SE_GENERATED_DIR}/version-launcher.rc" @ONLY)
 set(CK2SE_RC_FILETYPE "VFT_DLL")
 set(CK2SE_RC_DESCRIPTION "CK2SE core")
-set(CK2SE_RC_ORIGINAL "CK2SE.dll")
+set(CK2SE_RC_ORIGINAL "ck2se.dll")
 configure_file("${CK2SE_DIR}/version.rc.in" "${CK2SE_GENERATED_DIR}/version-core.rc" @ONLY)
 set(CK2SE_RC_DESCRIPTION "CK2NET plugin")
 set(CK2SE_RC_INTERNAL "CK2NET")
-set(CK2SE_RC_ORIGINAL "CK2NET.dll")
+set(CK2SE_RC_ORIGINAL "ck2net.dll")
 configure_file("${CK2SE_DIR}/version.rc.in" "${CK2SE_GENERATED_DIR}/version-ck2net.rc" @ONLY)
-set(CK2SE_RC_DESCRIPTION "CK2SE example plugin (WasdPan)")
-set(CK2SE_RC_INTERNAL "wasd_pan")
-set(CK2SE_RC_ORIGINAL "wasd_pan.dll")
-configure_file("${CK2SE_DIR}/version.rc.in" "${CK2SE_GENERATED_DIR}/version-wasd_pan.rc" @ONLY)
 set(CK2SE_RC_DESCRIPTION "CK2UI web UI plugin")
 set(CK2SE_RC_INTERNAL "CK2UI")
-set(CK2SE_RC_ORIGINAL "CK2UI.dll")
+set(CK2SE_RC_ORIGINAL "ck2ui.dll")
 configure_file("${CK2SE_DIR}/version.rc.in" "${CK2SE_GENERATED_DIR}/version-ck2ui.rc" @ONLY)
+set(CK2SE_RC_DESCRIPTION "EngineFixes plugin")
+set(CK2SE_RC_INTERNAL "enginefixes")
+set(CK2SE_RC_ORIGINAL "enginefixes.dll")
+configure_file("${CK2SE_DIR}/version.rc.in" "${CK2SE_GENERATED_DIR}/version-enginefixes.rc" @ONLY)
+set(CK2SE_RC_DESCRIPTION "CK2Keybind plugin")
+set(CK2SE_RC_INTERNAL "CK2KEYBIND")
+set(CK2SE_RC_ORIGINAL "ck2keybind.dll")
+configure_file("${CK2SE_DIR}/version.rc.in" "${CK2SE_GENERATED_DIR}/version-ck2keybind.rc" @ONLY)
 
 if(NOT EXISTS "${CK2AL_INCLUDE_DIR}/ck2al.hpp")
   message(FATAL_ERROR
     "ck2al.hpp not found at '${CK2AL_INCLUDE_DIR}'; the address library header is in ck2al/include.")
 endif()
 
-# The .NET host pack carries hostfxr.h (compiled against by CK2NET.dll) and
+# The .NET host pack carries hostfxr.h (compiled against by ck2net.dll) and
 # nethost.h/nethost.lib/nethost.dll (linked by the ck2net native test host).
 # Override discovery with -DCK2NET_NETHOST_DIR=<dir>.
 set(CK2NET_NETHOST_DIR "" CACHE PATH
@@ -143,7 +147,7 @@ if(CK2SE_NETHOST_DIR)
 else()
   message(WARNING
     "ck2net: hostfxr.h, nethost.h, nethost.lib and nethost.dll not found in the .NET host "
-    "pack; CK2NET.dll and the native test hosts are skipped. Pass -DCK2NET_NETHOST_DIR=<dir> "
+    "pack; ck2net.dll and the native test hosts are skipped. Pass -DCK2NET_NETHOST_DIR=<dir> "
     "(the runtimes/win-x64/native folder of a Microsoft.NETCore.App.Host.win-x64 pack).")
 endif()
 
@@ -187,6 +191,8 @@ enable_testing()
 add_subdirectory(ck2se)
 add_subdirectory(ck2net)
 add_subdirectory(ck2ui)
+add_subdirectory(enginefixes)
+add_subdirectory(ck2keybind)
 
 # CK2AL resolver harness. It reads a game executable at run time, so it is a
 # build target only and is not registered with CTest.

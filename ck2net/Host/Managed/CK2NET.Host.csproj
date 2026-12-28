@@ -2,10 +2,10 @@
 
     <!-- A component, not an app: EnableDynamicLoading writes the .runtimeconfig.json
          and .deps.json that hostfxr needs beside the assembly. AssemblyName must be
-         exactly CK2NET.Host: Ck2Net.Api's InternalsVisibleTo names it. -->
+         exactly ck2net.host: Ck2Net.Api's InternalsVisibleTo names it. -->
     <PropertyGroup>
         <TargetFramework>net10.0</TargetFramework>
-        <AssemblyName>CK2NET.Host</AssemblyName>
+        <AssemblyName>ck2net.host</AssemblyName>
         <RootNamespace>Ck2Net.Host</RootNamespace>
         <Nullable>enable</Nullable>
         <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
@@ -25,6 +25,8 @@
     <ItemGroup>
         <!-- The compatibility harness reads ModLoader and the log it writes. -->
         <InternalsVisibleTo Include="CompatHarness" />
+        <!-- The surface self-test pins the managed CK2KEYBIND ABI mirror. -->
+        <InternalsVisibleTo Include="Ck2Net.Surface" />
     </ItemGroup>
 
 </Project>

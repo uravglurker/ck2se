@@ -16,12 +16,13 @@ public sealed partial class BuildContext
 
     private static readonly string[] PePaths =
     {
-        "CK2SE.exe", "CK2SE.dll", "plugins/CK2NET.dll", "plugins/CK2UI.dll",
+        "CK2SE.exe", "ck2se.dll", "plugins/ck2net.dll", "plugins/ck2ui.dll",
+        "plugins/enginefixes.dll", "plugins/ck2keybind.dll",
     };
 
     private static readonly string[] ManagedPaths =
     {
-        "plugins/managed/Ck2Net.Api.dll", "plugins/managed/CK2NET.Host.dll",
+        "plugins/managed/ck2net.api.dll", "plugins/managed/ck2net.host.dll",
     };
 
     private static readonly string[] TextExtensions = { ".md", ".json", ".h" };

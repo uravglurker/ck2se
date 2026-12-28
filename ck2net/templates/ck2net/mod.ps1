@@ -303,14 +303,14 @@ function Find-Ck2seDir([hashtable]$existing, [hashtable]$userConfig) {
 }
 
 function Test-ApiDir([string]$dir) {
-    return (-not [string]::IsNullOrWhiteSpace($dir) -and (Test-Path -LiteralPath (Join-Path $dir 'Ck2Net.Api.dll') -PathType Leaf))
+    return (-not [string]::IsNullOrWhiteSpace($dir) -and (Test-Path -LiteralPath (Join-Path $dir 'ck2net.api.dll') -PathType Leaf))
 }
 
 function Resolve-ApiDir([string]$flag, [string]$ck2seDir, [hashtable]$existing) {
     if (-not [string]::IsNullOrWhiteSpace($flag)) {
         $dir = Resolve-FullPath $flag '--api-dir'
         if (-not (Test-ApiDir $dir)) {
-            Fail "Ck2Net.Api.dll was not found in '$dir' (--api-dir)."
+            Fail "ck2net.api.dll was not found in '$dir' (--api-dir)."
         }
 
         return $dir
@@ -518,7 +518,7 @@ Options:
   --ck2se <dir>         configure: CK2SE checkout or install folder (--ck2se >
                         CK2SE_INSTALL_DIR > saved ck2seDir > CK2SE checkout above
                         this project > user config installDir > Documents ck2se)
-  --api-dir <dir>       configure: folder holding Ck2Net.Api.dll (--api-dir >
+  --api-dir <dir>       configure: folder holding ck2net.api.dll (--api-dir >
                         valid CK2SE_DIR > valid saved apiDir > resolved CK2SE
                         folder: itself, plugins\managed, build\bin\Release then
                         Debug\ck2net\managed)
@@ -545,11 +545,11 @@ function Invoke-Build([string]$verb, [bool]$deploy, [hashtable]$parsed) {
 
     $apiDir = Resolve-BuildApiDir $config
     if ([string]::IsNullOrWhiteSpace($apiDir)) {
-        Fail "Ck2Net.Api.dll was not found. Run '.\mod.cmd configure' in this project, set CK2SE_DIR to the folder holding Ck2Net.Api.dll, or scaffold the mod with ck2se new-mod."
+        Fail "ck2net.api.dll was not found. Run '.\mod.cmd configure' in this project, set CK2SE_DIR to the folder holding ck2net.api.dll, or scaffold the mod with ck2se new-mod."
     }
 
     if (-not (Test-ApiDir $apiDir)) {
-        Fail "Ck2Net.Api.dll was not found in '$apiDir'. Run '.\mod.cmd configure' to update the machine paths, set CK2SE_DIR to the folder holding Ck2Net.Api.dll, or pass -p:Ck2NetApiDir=<folder holding Ck2Net.Api.dll> to dotnet build."
+        Fail "ck2net.api.dll was not found in '$apiDir'. Run '.\mod.cmd configure' to update the machine paths, set CK2SE_DIR to the folder holding ck2net.api.dll, or pass -p:Ck2NetApiDir=<folder holding ck2net.api.dll> to dotnet build."
     }
 
     $modsRoot = Resolve-BuildModsRoot $config
@@ -624,10 +624,10 @@ function Invoke-Configure([hashtable]$parsed) {
     $apiDir = Resolve-ApiDir $flagApiDir $ck2seDir $existing
     if ([string]::IsNullOrWhiteSpace($apiDir)) {
         if (-not [string]::IsNullOrWhiteSpace($ck2seDir)) {
-            Fail "Ck2Net.Api.dll was not found under the CK2SE folder '$ck2seDir' (looked in plugins\managed and build\bin\<Config>\ck2net\managed). Build the CK2SE host (ck2se host) or pass --api-dir <folder holding Ck2Net.Api.dll>."
+            Fail "ck2net.api.dll was not found under the CK2SE folder '$ck2seDir' (looked in plugins\managed and build\bin\<Config>\ck2net\managed). Build the CK2SE host (ck2se host) or pass --api-dir <folder holding ck2net.api.dll>."
         }
 
-        Fail 'Ck2Net.Api.dll was not found. Pass --ck2se <CK2SE checkout or install folder> or --api-dir <folder holding Ck2Net.Api.dll>.'
+        Fail 'ck2net.api.dll was not found. Pass --ck2se <CK2SE checkout or install folder> or --api-dir <folder holding ck2net.api.dll>.'
     }
 
     $modsRoot = Resolve-ModsRoot $flagModsRoot $existing $userConfig

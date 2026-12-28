@@ -91,7 +91,7 @@ using Ck2seMessageCallback = void (*)(const Ck2seMessage* message);
 struct Ck2seLoggingInterface {
     std::uint32_t interfaceVersion;
 
-// One line to CK2SE.log tagged with the plugin's name; 2047 bytes maximum.
+// One line to the dated core log tagged with the plugin's name; 2047 bytes maximum.
     void (*Log)(PluginHandle plugin, std::uint32_t level, const char* format, ...);
 };
 
@@ -115,7 +115,7 @@ struct Ck2seMessagingInterface {
 struct Ck2seTrampolineInterface {
     std::uint32_t interfaceVersion;
 
-// Patches id to jump to detour; false when unknown or unpatchable, reason in CK2SE.log.
+// Patches id to jump to detour; false when unknown or unpatchable, reason in the core log.
     bool (*InstallByID)(PluginHandle plugin, std::uint64_t id, void* detour,
                         ck2se::HookHandle* out);
 

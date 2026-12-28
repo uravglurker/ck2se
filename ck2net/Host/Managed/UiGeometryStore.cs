@@ -9,7 +9,7 @@ using Ck2Net.Api;
 
 namespace Ck2Net.Host
 {
-    /// <summary>Per-mod geometry persistence under the CK2 user directory (ck2net/ui/&lt;mod&gt;.json).</summary>
+    /// <summary>Per-mod geometry persistence under the CK2 user directory (ck2se/cache/ui/&lt;mod&gt;.json).</summary>
     internal static class UiGeometryStore
     {
         private const string WindowsSaveSuffix = "\\save games";
@@ -142,7 +142,7 @@ namespace Ck2Net.Host
                 return null;
             try
             {
-                return Path.Combine(Path.GetFullPath(userDir), "ck2net", "ui", modId + ".json");
+                return Path.Combine(Path.GetFullPath(userDir), "ck2se", "cache", "ui", modId + ".json");
             }
             catch (Exception)
             {

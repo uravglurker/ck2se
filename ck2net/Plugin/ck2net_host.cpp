@@ -3,7 +3,7 @@
 namespace ck2net_internal {
 
 
-// CK2NET.Host sits in managed\ beside this DLL; Ck2Net.Api comes with it.
+// ck2net.host sits in managed\ beside this DLL; ck2net.api comes with it.
 
 template <typename T>
 T HostExport(HMODULE module, const char* name) {
@@ -79,13 +79,13 @@ using InitializeHostFn = int(__cdecl*)(void* table);
 bool StartManagedHost(const wchar_t* directory) {
     wchar_t runtimeConfig[MAX_PATH * 4];
     wchar_t assembly[MAX_PATH * 4];
-    if (swprintf_s(runtimeConfig, L"%ls\\managed\\CK2NET.Host.runtimeconfig.json", directory) < 0 ||
-        swprintf_s(assembly, L"%ls\\managed\\CK2NET.Host.dll", directory) < 0) {
+    if (swprintf_s(runtimeConfig, L"%ls\\managed\\ck2net.host.runtimeconfig.json", directory) < 0 ||
+        swprintf_s(assembly, L"%ls\\managed\\ck2net.host.dll", directory) < 0) {
         Log(1, "the managed host path is longer than MAX_PATH - not started");
         return false;
     }
     if (!FileExists(runtimeConfig) || !FileExists(assembly)) {
-        Log(1, "CK2NET.Host is not in the plugin's managed\\ folder (%ls) - the detour stays "
+        Log(1, "ck2net.host is not in the plugin's managed\\ folder (%ls) - the detour stays "
                "installed but no mod Configure runs, so no key is registered",
             runtimeConfig);
         return false;
@@ -118,7 +118,7 @@ bool StartManagedHost(const wchar_t* directory) {
     parameters.size = sizeof(hostfxr_initialize_parameters);
     int rc = initialize(runtimeConfig, &parameters, &g_hostContext);
     if (rc < 0 || g_hostContext == nullptr) {
-        Log(2, "hostfxr could not initialize CK2NET.Host (0x%08x) - no mod Configure runs",
+        Log(2, "hostfxr could not initialize ck2net.host (0x%08x) - no mod Configure runs",
             static_cast<unsigned>(rc));
         return false;
     }
@@ -132,7 +132,7 @@ bool StartManagedHost(const wchar_t* directory) {
         return false;
     }
 
-    const wchar_t* assemblyName = L"Ck2Net.Host.HostEntry, CK2NET.Host";
+    const wchar_t* assemblyName = L"Ck2Net.Host.HostEntry, ck2net.host";
     void* version = nullptr;
     void* sizeOfTable = nullptr;
     void* initializeHost = nullptr;
@@ -151,7 +151,7 @@ bool StartManagedHost(const wchar_t* directory) {
         rc = load(assembly, assemblyName, entry.name, UNMANAGEDCALLERSONLY_METHOD, nullptr,
                   entry.slot);
         if (rc != 0 || *entry.slot == nullptr) {
-            Log(2, "CK2NET.Host has no entry point %ls (0x%08x)", entry.name,
+            Log(2, "ck2net.host has no entry point %ls (0x%08x)", entry.name,
                 static_cast<unsigned>(rc));
             return false;
         }
@@ -161,12 +161,12 @@ bool StartManagedHost(const wchar_t* directory) {
     const int bytes = reinterpret_cast<SizeOfTableFn>(sizeOfTable)();
     constexpr int kHostAbiVersion = kAbiTableVersion;
     if (abi != kHostAbiVersion) {
-        Log(2, "CK2NET.Host speaks ABI version %d, this plugin speaks %d", abi,
+        Log(2, "ck2net.host speaks ABI version %d, this plugin speaks %d", abi,
             kHostAbiVersion);
         return false;
     }
     if (bytes != static_cast<int>(sizeof(Table))) {
-        Log(2, "CK2NET.Host expects a %d byte table, this plugin has %d", bytes,
+        Log(2, "ck2net.host expects a %d byte table, this plugin has %d", bytes,
             static_cast<int>(sizeof(Table)));
         return false;
     }
@@ -266,16 +266,16 @@ std::size_t ConfigureMods() {
     }
 #endif
 
-    HMODULE core = GetModuleHandleW(L"CK2SE.dll");
+    HMODULE core = GetModuleHandleW(L"ck2se.dll");
     if (core == nullptr) {
-        Log(2, "CK2SE.dll is not loaded in this process - the enabled mod list is unavailable, so "
+        Log(2, "ck2se.dll is not loaded in this process - the enabled mod list is unavailable, so "
                "no mod is configured");
         return 0;
     }
     using NetFoldersFn = unsigned(__cdecl*)(char*, unsigned);
     auto netFolders = reinterpret_cast<NetFoldersFn>(GetProcAddress(core, "CK2SE_EnabledNetFolders"));
     if (netFolders == nullptr) {
-        Log(2, "this CK2SE.dll does not export CK2SE_EnabledNetFolders - no mod is configured "
+        Log(2, "this ck2se.dll does not export CK2SE_EnabledNetFolders - no mod is configured "
                "(plugin and core come from different builds)");
         return 0;
     }

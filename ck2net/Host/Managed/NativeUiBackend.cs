@@ -9,7 +9,7 @@ using Ck2Net.Api;
 
 namespace Ck2Net.Host
 {
-    /// <summary>The managed IUiBackend over CK2UI.dll's flat C ABI.</summary>
+    /// <summary>The managed IUiBackend over ck2ui.dll's flat C ABI.</summary>
     internal sealed unsafe class NativeUiBackend : IUiBackend
     {
         private sealed class ViewEntry
@@ -97,7 +97,7 @@ namespace Ck2Net.Host
             }
             catch (Exception exception)
             {
-                error = "CK2UI.dll could not be loaded: " +
+                error = "ck2ui.dll could not be loaded: " +
                     exception.GetType().Name + ": " + exception.Message;
                 return false;
             }
@@ -118,13 +118,13 @@ namespace Ck2Net.Host
             if (!NativeLibrary.TryGetExport(library, "Ck2ui_AbiVersion", out nint versionPointer) ||
                 versionPointer == 0)
             {
-                error = "CK2UI.dll is missing export Ck2ui_AbiVersion";
+                error = "ck2ui.dll is missing export Ck2ui_AbiVersion";
                 return false;
             }
             if (!NativeLibrary.TryGetExport(library, "Ck2ui_GetApi", out nint getApiPointer) ||
                 getApiPointer == 0)
             {
-                error = "CK2UI.dll is missing export Ck2ui_GetApi";
+                error = "ck2ui.dll is missing export Ck2ui_GetApi";
                 return false;
             }
 
@@ -132,7 +132,7 @@ namespace Ck2Net.Host
             uint version = exportedVersion();
             if (version != NativeUiAbi.AbiVersion)
             {
-                error = $"CK2UI.dll speaks ABI {version}; this host needs ABI {NativeUiAbi.AbiVersion}";
+                error = $"ck2ui.dll speaks ABI {version}; this host needs ABI {NativeUiAbi.AbiVersion}";
                 return false;
             }
 
@@ -140,31 +140,31 @@ namespace Ck2Net.Host
             nint tablePointer = getApi();
             if (tablePointer == 0)
             {
-                error = "CK2UI.dll returned no ABI table";
+                error = "ck2ui.dll returned no ABI table";
                 return false;
             }
             NativeUiAbi.NativeUiApi* raw = (NativeUiAbi.NativeUiApi*)tablePointer;
             if (raw->AbiVersion != NativeUiAbi.AbiVersion)
             {
-                error = $"CK2UI.dll table ABI {raw->AbiVersion} is not compatible with ABI {NativeUiAbi.AbiVersion}";
+                error = $"ck2ui.dll table ABI {raw->AbiVersion} is not compatible with ABI {NativeUiAbi.AbiVersion}";
                 return false;
             }
             if (raw->StructSize < NativeUiAbi.ApiSize)
             {
-                error = $"CK2UI.dll table size {raw->StructSize} is smaller than ABI {NativeUiAbi.AbiVersion} ({NativeUiAbi.ApiSize} bytes)";
+                error = $"ck2ui.dll table size {raw->StructSize} is smaller than ABI {NativeUiAbi.AbiVersion} ({NativeUiAbi.ApiSize} bytes)";
                 return false;
             }
             NativeUiAbi.NativeUiApi table = *raw;
             if (!table.HasAllEntries())
             {
-                error = "CK2UI.dll ABI table has null entries";
+                error = "ck2ui.dll ABI table has null entries";
                 return false;
             }
 
             var instance = new NativeUiBackend(table, origin);
             if (!instance.Initialize())
             {
-                error = instance._initError ?? "CK2UI.dll refused the host setup";
+                error = instance._initError ?? "ck2ui.dll refused the host setup";
                 return false;
             }
             backend = instance;
@@ -179,10 +179,10 @@ namespace Ck2Net.Host
             {
                 string path = configured.Trim();
                 if (Directory.Exists(path))
-                    path = Path.Combine(path, "CK2UI.dll");
+                    path = Path.Combine(path, "ck2ui.dll");
                 if (File.Exists(path))
                     return Path.GetFullPath(path);
-                error = "CK2UI.dll was not found at CK2NET_UI_PLUGIN";
+                error = "ck2ui.dll was not found at CK2NET_UI_PLUGIN";
                 return null;
             }
 
@@ -190,18 +190,18 @@ namespace Ck2Net.Host
                 string.Empty;
             if (assemblyDir.Length != 0)
             {
-                string same = Path.Combine(assemblyDir, "CK2UI.dll");
+                string same = Path.Combine(assemblyDir, "ck2ui.dll");
                 if (File.Exists(same))
                     return same;
                 string? parent = Path.GetDirectoryName(assemblyDir);
                 if (!string.IsNullOrEmpty(parent))
                 {
-                    string beside = Path.Combine(parent, "CK2UI.dll");
+                    string beside = Path.Combine(parent, "ck2ui.dll");
                     if (File.Exists(beside))
                         return beside;
                 }
             }
-            error = "CK2UI.dll was not found in the host plugin directory";
+            error = "ck2ui.dll was not found in the host plugin directory";
             return null;
         }
 
@@ -213,7 +213,7 @@ namespace Ck2Net.Host
                 originAccepted = _api.SetOrigin((nint)originPointer);
             if (originAccepted != 1)
             {
-                _initError = "CK2UI.dll refused the host origin '" + _origin + "'";
+                _initError = "ck2ui.dll refused the host origin '" + _origin + "'";
                 return false;
             }
 
@@ -238,7 +238,7 @@ namespace Ck2Net.Host
             if (callbacksAccepted != 1)
             {
                 _callbacksHandle.Free();
-                _initError = "CK2UI.dll refused the host callbacks";
+                _initError = "ck2ui.dll refused the host callbacks";
                 return false;
             }
             return true;

@@ -10,7 +10,8 @@ namespace Ck2Net.Host
     internal static class GameStatusEndpoint
     {
         // A healthy pump ticks every frame; waiting longer here only delays a fallback to the last snapshot.
-        internal static readonly TimeSpan GameThreadWait = TimeSpan.FromMilliseconds(250);
+        internal static readonly TimeSpan GameThreadWait =
+            TestTimeoutScale.Scale(TimeSpan.FromMilliseconds(250));
 
         private sealed class GameStatusRead
         {

@@ -63,8 +63,6 @@ public sealed partial class BuildContext
 
         foreach (string stale in new[]
                  {
-                     Path.Combine(build, "CK2SE.log"),
-                     Path.Combine(build, "CK2SE.refused.log"),
                      Path.Combine(build, "userdir.txt"),
                      Path.Combine(plugins, "zconfig.json"),
                  })
@@ -72,6 +70,18 @@ public sealed partial class BuildContext
             if (File.Exists(stale))
             {
                 File.Delete(stale);
+            }
+        }
+
+        foreach (string staleDir in new[]
+                 {
+                     Path.Combine(build, "ck2se"),
+                     Path.Combine(build, "plugin_abi_loguser"),
+                 })
+        {
+            if (Directory.Exists(staleDir))
+            {
+                Directory.Delete(staleDir, true);
             }
         }
 

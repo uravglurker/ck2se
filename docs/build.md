@@ -27,7 +27,7 @@ ck2se configure --show # config path, saved values, defaults
 | `configure` | Save per-machine defaults once: game path, mod folder, install folder, toolchain overrides. Writes only the user config file. |
 | `cmake-configure` | Resolve the toolchain and run `cmake --preset default`. |
 | `build` | Generator gates, native and managed builds, template check, stage `dist\`. |
-| `start` | Launch `build\bin\<Config>\CK2SE.exe` with the game (Release; `--preset debug` for Debug); runs `build` first when the build-tree runtime is incomplete. The launcher stays open printing `CK2SE.log` live until the game exits; `-- <args>` goes to the game, `--timestamps` / `-ts` shows log timestamps and level labels, `--dry-run` prints the plan. |
+| `start` | Launch `build\bin\<Config>\CK2SE.exe` with the game (Release; `--preset debug` for Debug); runs `build` first when the build-tree runtime is incomplete. The launcher stays open printing the dated core log live until the game exits; `-- <args>` goes to the game, `--timestamps` / `-ts` shows log timestamps and level labels, `--dry-run` prints the plan. |
 | `test` | `build`, then every Tier A (game-free) suite; `--game` adds Tier B. |
 | `all` | `build` then `test`. |
 | `clean` | Delete `build\` and `dist\`; `--all` also deletes .NET `bin\` and `obj\` folders. |
@@ -59,7 +59,7 @@ ck2se configure --show # config path, saved values, defaults
 | `--version <version>` / `--zip <path>` | `release`/`package`/`verify-artifacts`: override `VERSION` for names and stamps (no value prints the CLI version). `verify-artifacts`: check another archive with the same basename. |
 | `--dry-run` / `--all` | Print the planned steps or entries and write nothing. `clean`: also remove .NET `bin\` and `obj\`. |
 | `--id`, `--name`, `--path`, `--deploy`, `--force` | `new-mod`/`new-plugin`: mod or plugin id (default: folder name, lowercased with underscores; names the deployed mod folder), display name (default: folder name; any text, spaces allowed; descriptor/plugin name), project folder (same as the positional `<folder>`), deploy the built project, clear the output folder (keeping `.git`) and scaffold fresh. |
-| `--api-dir` (`--ck2net-api-dir`) | `new-mod`: folder holding `Ck2Net.Api.dll`. |
+| `--api-dir` (`--ck2net-api-dir`) | `new-mod`: folder holding `ck2net.api.dll`. |
 | `--ck2se <dir>`, `--include-dir <dir>` | `new-plugin`: CK2SE checkout or install folder holding the plugin headers (`ck2se\include` or `include`), or the header folder directly (default: this checkout). `--vs-root` names the Visual Studio install. |
 | `--run` | `host`: also run the `test-host` fixtures, the Hearthlight sample run and witness. |
 | `--menu-wait-seconds`, `--shot`, `--shot-mode window\|screen\|auto`, `--log-tail`, `--no-close` | `smoke`: menu wait (default 45 s), capture path and mode, log-tail copy path, skip `WM_CLOSE`. |
@@ -74,11 +74,11 @@ An option resolves as **explicit flag > environment variable > saved user config
 - Windows x64.
 - Visual Studio 2022 with the MSVC v143 x64 C++ toolset (C++20) and the "C++ CMake tools for Windows" component (`vswhere.exe` finds it when `cmake` is not on `PATH`).
 - CMake 3.21 or newer (ships with the Visual Studio component, with `ctest`).
-- The .NET 10 SDK: `global.json` pins `10.0.100` with `rollForward: latestFeature`, so any 10.0 SDK from 10.0.100 up works. Its host pack (`Microsoft.NETCore.App.Host.win-x64`) supplies `hostfxr.h`, `nethost.h`, `nethost.lib` and `nethost.dll` for `CK2NET.dll`, `test-host.exe` and `ck2net_plugin_test.exe`; `ck2se` passes its `runtimes\win-x64\native` folder to CMake as `-DCK2NET_NETHOST_DIR`.
-- The Windows SDK installed with Visual Studio, including the C++/WinRT headers (`cppwinrt\winrt\windows.graphics.capture.h`), for `CK2UI.dll`.
+- The .NET 10 SDK: `global.json` pins `10.0.100` with `rollForward: latestFeature`, so any 10.0 SDK from 10.0.100 up works. Its host pack (`Microsoft.NETCore.App.Host.win-x64`) supplies `hostfxr.h`, `nethost.h`, `nethost.lib` and `nethost.dll` for `ck2net.dll`, `test-host.exe` and `ck2net_plugin_test.exe`; `ck2se` passes its `runtimes\win-x64\native` folder to CMake as `-DCK2NET_NETHOST_DIR`.
+- The Windows SDK installed with Visual Studio, including the C++/WinRT headers (`cppwinrt\winrt\windows.graphics.capture.h`), for `ck2ui.dll`.
 - `git` on `PATH` for the publication gate. No Node.js.
 
-`CK2UI.dll` pins the native WebView2 SDK to NuGet `Microsoft.Web.WebView2` `1.0.4402.50`. The first configure downloads the package from nuget.org (network access needed, or place the SHA-256-verified `.nupkg` in the cache), verifies its SHA-256 and extracts it under `build\third_party\webview2\`; later configures reuse that cache offline. The WebView2 Runtime itself is not needed to build, load or test the plugin. The SDK licence notice is reproduced in `NOTICE`.
+`ck2ui.dll` pins the native WebView2 SDK to NuGet `Microsoft.Web.WebView2` `1.0.4402.50`. The first configure downloads the package from nuget.org (network access needed, or place the SHA-256-verified `.nupkg` in the cache), verifies its SHA-256 and extracts it under `build\third_party\webview2\`; later configures reuse that cache offline. The WebView2 Runtime itself is not needed to build, load or test the plugin. The SDK licence notice is reproduced in `NOTICE`.
 
 A missing prerequisite fails naming what to install and the override option (`--cmake`, `--vs-root`, `--dotnet`). Save overrides once with `ck2se configure --set dotnet=... --set cmake=...`.
 
@@ -146,21 +146,21 @@ Overrides resolve as flag > environment (`CK2SE_DOTNET`, `CK2SE_CMAKE`, `CK2SE_V
 
 `cmake-configure` resolves and prints the toolchain, then runs `cmake --preset default -DCK2NET_NETHOST_DIR=<host-pack native dir>` (writes `build\CMakeCache.txt`). `build`, `test` and `all` configure automatically when `build\CMakeCache.txt` is missing or the cached `CK2SE_VERSION` differs from the release version.
 
-`build` runs, in order:
+`build` is incremental: each stage records a fingerprint under `build/` and skips rebuilding when its inputs are unchanged and its outputs exist. A warm `build` costs about a second; the generator gates still run on every invocation. The steps run in order:
 
 1. `dotnet build` (Release) of `tools/Ck2se/Tools`, `ToolsTests`, `tools/publication-gate` and `tools/Ck2se/BuildTests`.
-2. The generator `--check` gates before generated code compiles: `gen-abi`, `gen-scope-links`, `gen-override-table`, `gen-key-precedence`, `gen-content`, `import-base-members`, `gen-base-types --check --coverage`, `gen-native-keys --check --coverage`, `check-base-coverage`; a failing gate names the regenerating command. The ck2net tooltip placement gate checks that `EffectTooltip` is not exposed on body-side types. Pipeline and data layout: [generators.md](generators.md).
-3. The native CMake build of every target (`cmake --build --preset release`, or `debug`).
-4. The ck2net host build (`ck2se host` without `--run`): `CK2NET.Host`, `Ck2Net.Api`, `ck2net_standin.dll` and `ck2ui_standin.dll` into `build\bin\<Config>\ck2net\managed\`; `test-host.exe` and `nethost.dll` into `build\bin\<Config>\ck2net\`; test fixture mods and the Hearthlight sample build into `build\ck2net-fixtures\mods\` (tests only, never into the runtime tree or `dist\`). `CK2SE_DIR` points at that managed folder so mod and sample projects compile on a clean checkout.
-5. Stage the build-tree runtime: copy `ck2al\dist\ck2al-3-3-3-0.bin` beside `CK2SE.dll` and the managed host payload into `build\bin\<Config>\plugins\managed\` so `ck2se start` resolves ids and loads CK2NET like an installed tree.
+2. The generator `--check` gates before generated code compiles: `gen-abi`, `gen-scope-links`, `gen-override-table`, `gen-key-precedence`, `gen-keybind-actions`, `gen-content`, `import-base-members`, `gen-base-types --check --coverage`, `gen-native-keys --check --coverage`, `check-base-coverage`; a failing gate names the regenerating command. The ck2net tooltip placement gate checks that `EffectTooltip` is not exposed on body-side types. Pipeline and data layout: [generators.md](generators.md).
+3. The native CMake build of every target in parallel (`cmake --build --preset release --parallel`, or `debug`), skipped when no native input changed.
+4. The ck2net host build (`ck2se host` without `--run`): `ck2net.host`, `ck2net.api`, `ck2net_standin.dll`, `ck2ui_standin.dll`, `ck2keybind_standin.dll` and `ck2keybind_standin_nogetapi.dll` into `build\bin\<Config>\ck2net\managed\`; `test-host.exe` and `nethost.dll` into `build\bin\<Config>\ck2net\`; test fixture mods and the Hearthlight sample build into `build\ck2net-fixtures\mods\` (tests only, never into the runtime tree or `dist\`). The shared `Ck2Net.Api` and `StandinWrapper` projects build once, then the fixture projects build in parallel with `--no-dependencies` when their sources changed. `CK2SE_DIR` points at that managed folder so mod and sample projects compile on a clean checkout.
+5. Stage the build-tree runtime: copy `ck2al\dist\ck2al-3-3-3-0.bin` beside `ck2se.dll` and the managed host payload into `build\bin\<Config>\plugins\managed\` so `ck2se start` resolves ids and loads CK2NET like an installed tree.
 6. `Ck2Net.Surface` and `samples\HearthlightTests` (Release), plus the sample localisation csv and output checks (`Hearthlight.dll`, `.deps.json`).
-7. The template build check: copies `ck2net\templates\ck2net` (including its `.gitignore`) to `build\template-check\Foo`; runs `mod.cmd configure` over a deliberately malformed config file with Unicode/`&`/`'` `apiDir` and `modsRoot` paths; checks a plain `dotnet build` with explicit `-p` flags leaves `ModsRoot` absent; uses `msbuild -getProperty` to verify `Ck2NetApiDir` and `ModsRoot` resolve from the written config and from an escaped (`\uXXXX`) config; checks `mod.cmd build` leaves `ModsRoot` absent; checks `mod.cmd deploy` places the six mod files; with a stale config whose `apiDir`/`modsRoot` point elsewhere and valid `CK2SE_DIR`/`CK2SE_MODS_ROOT` set, checks `mod.cmd deploy` uses the environment paths and prints that same target.
-8. The plugin template build check: scaffolds `ck2se\templates\ck2plugin` to `build\template-check\FooPlugin`; runs `plugin.cmd configure` over a deliberately malformed config; builds `Foo.dll` with `cl.exe` and checks no deploy happened; verifies the DLL exports `Ck2sePlugin_Version` and `Ck2sePlugin_Load` with `dumpbin /exports`; deploys into a redirected `ModsRoot` (path with spaces and `&`) and checks the launcher descriptor, `descriptor.mod`, DLL and optional `Foo.json`.
-9. Stage `dist\` from the layout list in `tools/Ck2se/Build/DistLayout.cs`: install files at the root (`CK2SE.exe`, `CK2SE.dll`, `ck2al-3-3-3-0.bin`, `plugins/`), the public plugin headers under `include/` (`ck2se_plugin_api.h`, `ck2se_hook.h`) plus `README.md`, `LICENSE`, `NOTICE`. Nothing is staged outside `dist\`; the Hearthlight sample and `wasd_pan` example are not staged.
+7. The template build check (skipped when the template, build tool, API assembly and SDK are unchanged since its last pass): copies `ck2net\templates\ck2net` (including its `.gitignore`) to `build\template-check\Foo`; runs `mod.cmd configure` over a deliberately malformed config file with Unicode/`&`/`'` `apiDir` and `modsRoot` paths; checks a plain `dotnet build` with explicit `-p` flags leaves `ModsRoot` absent; uses `msbuild -getProperty` to verify `Ck2NetApiDir` and `ModsRoot` resolve from the written config and from an escaped (`\uXXXX`) config; checks `mod.cmd build` leaves `ModsRoot` absent; checks `mod.cmd deploy` places the six mod files; with a stale config whose `apiDir`/`modsRoot` point elsewhere and valid `CK2SE_DIR`/`CK2SE_MODS_ROOT` set, checks `mod.cmd deploy` uses the environment paths and prints that same target.
+8. The plugin template build check (skipped on the same unchanged-input rule): scaffolds `ck2se\templates\ck2plugin` to `build\template-check\FooPlugin`; runs `plugin.cmd configure` over a deliberately malformed config; builds `Foo.dll` with `cl.exe` and checks no deploy happened; verifies the DLL exports `Ck2sePlugin_Version` and `Ck2sePlugin_Load` with `dumpbin /exports`; deploys into a redirected `ModsRoot` (path with spaces and `&`) and checks the launcher descriptor, `descriptor.mod`, DLL and optional `Foo.json`.
+9. Stage `dist\` from the layout list in `tools/Ck2se/Build/DistLayout.cs`: install files at the root (`CK2SE.exe`, `ck2se.dll`, `ck2al-3-3-3-0.bin`, `plugins/`), the public plugin headers under `include/` (`ck2se_plugin_api.h`, `ck2se_hook.h`) plus `README.md`, `LICENSE`, `NOTICE`. Only missing or changed files are copied, so unchanged `dist\` files keep their timestamp and a running game holding them does not fail the stage; a changed file that is locked fails immediately naming the file and the process reading from `dist\`. Stale files and empty directories no longer in the layout are removed, and a locked one fails the same way. Nothing is staged outside `dist\`; the Hearthlight sample and `wasd_pan` example are not staged.
 
-`start` runs `build\bin\<Config>\CK2SE.exe` in place: the built launcher with its own `CK2SE.dll`, address library (`ck2al-3-3-3-0.bin`) and plugins (with `plugins\managed\`) under `build\bin\<Config>\`, not `dist\` or an installed copy. It runs the `build` stage first when that build-tree runtime is incomplete; an existing runtime is launched as-is (run `ck2se build` to refresh it). A resolved `--game` / `CK2_GAME_EXE` / saved `game.exe` is passed as `--game <path>`; when empty the launcher finds the game itself (drop-in, remembered, Steam, picker). Arguments after `--` are forwarded to the launcher/game (`ck2se start -- -mod mymod`). `--timestamps` (alias `-ts`) forwards `--timestamps` to the launcher so followed log lines show their `CK2SE.log` timestamp and level label; by default lines show just the message, with warn/error carried by color and blank lines separating sections and plugin blocks. The launcher stays open, prints new lines from `build\bin\<Config>\CK2SE.log` as they arrive (styled by level and a compact plugin loading report; color off when redirected or `NO_COLOR` is set), and exits with the game's exit code when the game exits; `start` returns then. `--dry-run` prints the build steps and the exact launcher command and launches nothing.
+`start` runs `build\bin\<Config>\CK2SE.exe` in place: the built launcher with its own `ck2se.dll`, address library (`ck2al-3-3-3-0.bin`) and plugins (with `plugins\managed\`) under `build\bin\<Config>\`, not `dist\` or an installed copy. It runs the `build` stage first when that build-tree runtime is incomplete; an existing runtime is launched as-is (run `ck2se build` to refresh it). A resolved `--game` / `CK2_GAME_EXE` / saved `game.exe` is passed as `--game <path>`; when empty the launcher finds the game itself (drop-in, remembered, Steam, picker). Arguments after `--` are forwarded to the launcher/game (`ck2se start -- -mod mymod`). `--timestamps` (alias `-ts`) forwards `--timestamps` to the launcher so followed log lines show their timestamp and level label; by default lines show just the message, with warn/error carried by color and blank lines separating sections and plugin blocks. The launcher stays open, prints new lines from the run's dated log under `<CK2 user dir>\ck2se\logs` as they arrive (styled by level and a compact plugin loading report; color off when redirected or `NO_COLOR` is set), and exits with the game's exit code when the game exits; `start` returns then. `--dry-run` prints the build steps and the exact launcher command and launches nothing.
 
-`test` runs `build` first (incrementally), then the Tier A suites in order: `ctest --preset <preset> --output-on-failure` (`KnownFailingNativeTests` in `TestStage.cs` is empty; `--include-known-failures` runs all), `ToolsTests` and `BuildTests`, `samples/HearthlightTests`, `Ck2Net.Surface --self-test` and `--validate`, the v1 `CompatHarness`, `ck2se host --run` (fixtures, sample run, witness; binds port 1066, so no game may be running), `ck2net_plugin_test --skip-image`, `registry_gate_test` and the publication gate.
+`test` runs `build` first (incrementally), then the Tier A suites concurrently (their output is printed in the fixed suite order): `ctest --preset <preset> --output-on-failure` (`KnownFailingNativeTests` in `TestStage.cs` is empty; `--include-known-failures` runs all), `ToolsTests` and `BuildTests`, `samples/HearthlightTests`, `Ck2Net.Surface --self-test` and `--validate`, the v1 `CompatHarness`, `ck2se host --run` (fixtures, sample run, witness; the fixture groups use their own loopback ports and per-group fixture copies), `ck2net_plugin_test --skip-image`, `registry_gate_test` and the publication gate.
 
 `--game` adds Tier B (CK2AL resolver, ledger and generator checks, image-gated plugin harness, Surface localisation proof), otherwise a skip notice prints. `test` prints per-suite counts and a timing table and clears `CK2_GAME_EXE` for its children, so a bare `test` stays game-free. `--dry-run` prints the steps.
 
@@ -177,7 +177,7 @@ Overrides resolve as flag > environment (`CK2SE_DOTNET`, `CK2SE_CMAKE`, `CK2SE_V
 
 **Versions.** The single release version is `VERSION` at the repository root (one line). The plugin ABI version, host ABI table version, `wasd_pan` example plugin version and Hearthlight `supported_version` are independent contracts and do not move on a release bump. `--version` overrides `VERSION` for a preview or local tag simulation. All version sources and the bump, tag and publish procedure are in [releasing.md](releasing.md).
 
-`host` builds the managed host, stand-in, `test-host` and fixtures standalone (`--dotnet` overrides the SDK); `host --run` also runs the fixtures, the Hearthlight sample run and witness. `new-mod` scaffolds a C# mod project ([ck2net-templates.md](ck2net-templates.md)); `new-plugin` scaffolds a native C++ plugin project ([plugins/wasd-pan.md](plugins/wasd-pan.md)). The Tier C diagnostics (`smoke`, `check-loaded`, `tamper-al`, `wasd-read-table`) default to `dist\` and never run in `test` or CI ([testing.md](testing.md)).
+`host` builds the managed host, stand-in, `test-host` and fixtures standalone (`--dotnet` overrides the SDK); `host --run` also runs the fixtures, the Hearthlight sample run and witness. `new-mod` scaffolds a C# mod project ([ck2net-templates.md](ck2net-templates.md)); `new-plugin` scaffolds a native C++ plugin project ([plugins/wasd-pan.md](plugins/wasd-pan.md)). The Tier C diagnostics (`smoke`, `check-loaded`, `tamper-al`, `wasd-read-table`) default to `dist\` for launcher files, read the newest dated core log under `<CK2 user dir>\ck2se\logs`, and never run in `test` or CI ([testing.md](testing.md)).
 
 ## Compiler and link settings
 
@@ -203,7 +203,7 @@ Overrides resolve as flag > environment (`CK2SE_DOTNET`, `CK2SE_CMAKE`, `CK2SE_V
 
 Configurations are `Debug|Any CPU` and `Release|Any CPU`. The template project `ck2net\templates\ck2net\Foo.csproj` is excluded (built by the template check). Native C++ targets stay CMake/CTest; open the repository folder in Visual Studio for those (`build\CK2SE.sln` is generated and not tracked).
 
-The solution is a convenience, not a gate: no generator gates, template check or tests, no `dist\` stage and no deploy. `ck2se build`, `ck2se test`, `ck2se release` and CI remain the required path. The sample projects compile against the host build's `Ck2Net.Api.dll` under `build\bin\<Config>\ck2net\managed`; run `ck2se build` or `ck2se host` once first, or pass `-p:CK2SE_DIR=<folder>` (or `-p:Ck2NetApiDir=<folder>`). The fallback checks Release first, then Debug. A solution build writes only each project's `bin\` and `obj\`.
+The solution is a convenience, not a gate: no generator gates, template check or tests, no `dist\` stage and no deploy. `ck2se build`, `ck2se test`, `ck2se release` and CI remain the required path. The sample projects compile against the host build's `ck2net.api.dll` under `build\bin\<Config>\ck2net\managed`; run `ck2se build` or `ck2se host` once first, or pass `-p:CK2SE_DIR=<folder>` (or `-p:Ck2NetApiDir=<folder>`). The fallback checks Release first, then Debug. A solution build writes only each project's `bin\` and `obj\`.
 
 ## Direct CMake use
 
@@ -224,28 +224,32 @@ Intermediate and test outputs go under `build/`; `ck2se build` stages the releas
 
 ```
 build/bin/<Config>/
-  CK2SE.exe, CK2SE.dll            launcher and core
+  CK2SE.exe, ck2se.dll            launcher and core
   ck2al-3-3-3-0.bin               address library (staged beside the core for start)
-  plugins/                        wasd_pan.dll (example, not staged), CK2NET.dll, CK2UI.dll
+  plugins/                        ck2net.dll, ck2ui.dll, enginefixes.dll, ck2keybind.dll
     managed/                      CK2NET managed host payload (staged for start)
   tests/                          native tests, fixture DLLs, plugin/packaging fixtures
   ck2net/test-host.exe            native ck2net harness
   ck2net/nethost.dll
-  ck2net/managed/                 CK2NET.Host, Ck2Net.Api, ck2net_standin.dll
+  ck2net/managed/                 ck2net.host.dll, ck2net.api.dll, ck2net_standin.dll, ck2ui_standin.dll, ck2keybind_standin.dll
 build/lib/<Config>/               static and import libraries
 build/ck2net-fixtures/mods/       test-host fixture mods and the Hearthlight sample build (tests only)
+build/ck2net-fixtures/harness-*/  per-group test-host copies (simple, http, ui, keybind) for concurrent fixture runs
 build/template-check/             template build checks (C# mod and native plugin) and redirected ModsRoot
 build/ck2al-test/                 scratch output of the game-required CK2AL test
+build/*.stamp                     input fingerprints of the incremental build stages
 
-dist/                             staged install/release tree (rebuilt by every build)
+dist/                             staged install/release tree (updated incrementally; only changed files are written)
   CK2SE.exe
-  CK2SE.dll
+  ck2se.dll
   ck2al-3-3-3-0.bin               address library
   plugins/
-    CK2NET.dll
-    CK2UI.dll
-    managed/                      Ck2Net.Api.dll, CK2NET.Host.dll,
-                                  CK2NET.Host.deps.json, CK2NET.Host.runtimeconfig.json
+    ck2net.dll
+    ck2ui.dll
+    enginefixes.dll
+    ck2keybind.dll
+    managed/                      ck2net.api.dll, ck2net.host.dll,
+                                  ck2net.host.deps.json, ck2net.host.runtimeconfig.json
   include/                        plugin ABI headers: ck2se_plugin_api.h, ck2se_hook.h
   README.md
   LICENSE
@@ -254,23 +258,30 @@ dist/                             staged install/release tree (rebuilt by every 
   ck2se-<version>.zip.sha256
 ```
 
-The archive root is the install folder: extracting `ck2se-<version>/` puts `CK2SE.exe`, `CK2SE.dll`, `ck2al-3-3-3-0.bin`, `plugins/`, `include/` and the documents side by side, with no `runtime/` or `mods/` folder. The primary install is the archive itself: extract it into the CK2 game folder and run `CK2SE.exe` with no arguments (it finds `CK2game.exe` beside it or in its parent). `deploy` is the optional developer install. The Hearthlight sample and the `wasd_pan` example stay under `samples/Hearthlight` and `examples/wasd_pan`; `wasd_pan.dll` still builds into `build\bin\<Config>\plugins`. Harnesses, `test-host.exe`, `nethost.dll`, `ck2net_standin.dll`, `ck2ui_standin.dll`, `.pdb` files, `Ck2Net.Api.deps.json` and fixture outputs stay under `build\`. The Tier C diagnostics default to `dist\`.
+The archive root is the install folder: extracting `ck2se-<version>/` puts `CK2SE.exe`, `ck2se.dll`, `ck2al-3-3-3-0.bin`, `plugins/`, `include/` and the documents side by side, with no `runtime/` or `mods/` folder. The primary install is the archive itself: extract it into the CK2 game folder and run `CK2SE.exe` with no arguments (it finds `CK2game.exe` beside it or in its parent). `deploy` is the optional developer install. The Hearthlight sample and the `wasd_pan` example stay under `samples/Hearthlight` and `examples/wasd_pan`; the `wasd_pan` example is source-only and not built. Harnesses, `test-host.exe`, `nethost.dll`, `ck2net_standin.dll`, `ck2ui_standin.dll`, `ck2keybind_standin.dll`, `ck2keybind_standin_nogetapi.dll`, `.pdb` files, `ck2net.api.deps.json` and fixture outputs stay under `build\`. The Tier C diagnostics default to `dist\` for launcher files; the core log is read under `<CK2 user dir>\ck2se\logs`.
 
 ## Target map
 
 | CMake target | Type | Output | Sources |
 | --- | --- | --- | --- |
 | `CK2SE_Loader` | executable | `CK2SE.exe` | `ck2se/loader/main.cpp`, `ck2se/core/init_signal.cpp` |
-| `CK2SE` | shared library | `CK2SE.dll` | `ck2se/core/*` (core set) |
-| `wasd_pan` | shared library | `plugins/wasd_pan.dll` | `examples/wasd_pan/wasd_pan.cpp` |
-| `CK2NET` | shared library | `plugins/CK2NET.dll` | `ck2net/Plugin/*.cpp` (no test seam), `ck2net/Host/native/*.cpp` (no fixtures), `ck2se/core/registry_gate.cpp` |
-| `CK2UI` | shared library | `plugins/CK2UI.dll` | `ck2ui/src/*.cpp` (plugin exports, view engine and pure geometry, WebView2 composition/capture and JS bridge, D3D9 Present/EndScene draw, SDL input/tooltip hooks) |
-| `CK2NET_TestSeams` | shared library | `tests/ck2net/CK2NET.dll` | as `CK2NET` plus the test seam and `CK2NET_TEST_SEAMS` |
+| `CK2SE` | shared library | `ck2se.dll` | `ck2se/core/*` (core set) |
+| `CK2NET` | shared library | `plugins/ck2net.dll` | `ck2net/Plugin/*.cpp` (no test seam), `ck2net/Host/native/*.cpp` (no fixtures), `ck2se/core/registry_gate.cpp` |
+| `CK2UI` | shared library | `plugins/ck2ui.dll` | `ck2ui/src/*.cpp` (plugin exports, view engine and pure geometry, WebView2 composition/capture and JS bridge, D3D9 Present/EndScene draw, SDL input/tooltip hooks) |
+| `ENGINEFIXES` | shared library | `plugins/enginefixes.dll` | `enginefixes/src/*.cpp` (plugin exports, config core, high-DPI gui_scale/awareness and resizable-window hooks) |
+| `CK2KEYBIND` | shared library | `plugins/ck2keybind.dll` | `ck2keybind/src/*.cpp` (plugin exports, flat ABI, pure core and store) |
+| `CK2NET_TestSeams` | shared library | `tests/ck2net/ck2net.dll` | as `CK2NET` plus the test seam and `CK2NET_TEST_SEAMS` |
 | `ck2ui_plugin_test` | executable | `tests/ck2ui_plugin_test.exe` | `ck2ui/test/ck2ui_plugin_test.cpp` |
+| `enginefixes_core_test` | executable | `tests/enginefixes_core_test.exe` | `enginefixes/test/enginefixes_core_test.cpp`, `enginefixes/src/enginefixes_config.cpp` |
+| `enginefixes_plugin_test` | executable | `tests/enginefixes_plugin_test.exe` | `enginefixes/test/enginefixes_plugin_test.cpp` |
+| `ck2keybind_core_test` | executable | `tests/ck2keybind_core_test.exe` | `ck2keybind/test/ck2keybind_core_test.cpp`, pure core and store |
+| `ck2keybind_plugin_test` | executable | `tests/ck2keybind_plugin_test.exe` | `ck2keybind/test/ck2keybind_plugin_test.cpp` |
 | `test-host` | executable | `ck2net/test-host.exe` | `ck2net/Host/test-host/main.cpp`, native clause/base/modifier sources and fixtures, `gen/ck2net_base_table.g.cpp` |
 | `ck2net_standin` | shared library | `ck2net/managed/ck2net_standin.dll` | `ck2net/Host/test-mods/Standin/standin.cpp` |
 | `ck2ui_standin` | shared library | `ck2net/managed/ck2ui_standin.dll` | `ck2net/Host/test-mods/Ui/ck2ui_standin.cpp` |
 | `ck2ui_standin_nogetapi` | shared library | `ck2net/managed/ck2ui_standin_nogetapi.dll` | same source with `CK2UI_STANDIN_NO_GETAPI` |
+| `ck2keybind_standin` | shared library | `ck2net/managed/ck2keybind_standin.dll` | `ck2net/Host/test-mods/Keybind/ck2keybind_standin.cpp` |
+| `ck2keybind_standin_nogetapi` | shared library | `ck2net/managed/ck2keybind_standin_nogetapi.dll` | same source with `CK2KEYBIND_STANDIN_NO_GETAPI` |
 | `ck2al_resolve_test` | executable | `tests/ck2al_resolve_test.exe` | `ck2al/gen/test/resolve_test.cpp` |
 | test targets | executables | `tests/<name>.exe` | see `ck2se/test/CMakeLists.txt` |
 | fixture targets | shared libraries | `tests/plugins`, `tests/abi`, `tests/hookfail` | `ck2se/test/plugins/*.cpp` |

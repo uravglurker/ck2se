@@ -132,7 +132,7 @@ public static class ToolchainDiscovery
             throw new BuildException(
                 $"The .NET host pack (Microsoft.NETCore.App.Host.win-x64) was not found under '{pack}'. It ships " +
                 "with the .NET SDK and supplies hostfxr.h, nethost.h, nethost.lib and nethost.dll for " +
-                "CK2NET.dll and the native test hosts. Install the .NET 10 SDK " +
+                "ck2net.dll and the native test hosts. Install the .NET 10 SDK " +
                 "(https://dotnet.microsoft.com/download/dotnet/10.0) or pass --dotnet <path to dotnet.exe " +
                 "from that install>.");
         }

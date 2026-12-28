@@ -22,13 +22,16 @@ Reading path for a new reader:
 | [testing.md](testing.md) | Testing against a running game: launch, tiers, route map, verification recipes, logs |
 | [samples/hearthlight.md](samples/hearthlight.md) | Worked C# sample mod: feature map, build/test, script keys |
 | [plugins/wasd-pan.md](plugins/wasd-pan.md) | Native plugin tutorial and the `wasd_pan` example |
+| [plugins/enginefixes.md](plugins/enginefixes.md) | EngineFixes plugin: high-DPI mode, resizable windowed window, config file keys, defaults, log lines and build target |
 | [ck2ui/README.md](../ck2ui/README.md) | CK2UI module: pinned WebView2 SDK build, flat host ABI, browser capture/render path and module limits |
+| [ck2keybind/README.md](../ck2keybind/README.md) | CK2KEYBIND module: action table, chord grammar, overrides and persistence, flat host ABI, custom actions |
 
 ## Reference
 
 | Document | Contents |
 | --- | --- |
 | [ck2se.md](ck2se.md) | CK2SE core reference: launcher, hook engine, plugin ABI and discovery, diagnostics |
+| [user-data.md](user-data.md) | User data layout: `<CK2 user dir>\ck2se\{config,logs,cache}` and which component writes where |
 | [ck2al.md](ck2al.md) | CK2AL address library: files, byte layout, id policy, resolver contract, tests |
 | [ck2net-http.md](ck2net-http.md) | HTTP API contract: route registration, game-thread dispatch and the `/game/*` route reference |
 | [ck2net-webui.md](ck2net-webui.md) | Web UI API contract: views, placement helpers, anchors, z-order, input, bridge and assets |

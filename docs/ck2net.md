@@ -1,6 +1,6 @@
 # CK2NET: writing a C# mod
 
-CK2NET is the C# mod layer for Crusader Kings II 3.3.3. A mod is one C# class library compiled against the host's `Ck2Net.Api.dll` and loaded by the CK2NET core plugin. It registers script triggers and effects, defines decisions, events and content (buildings, minor titles, opinion and event modifiers, nicknames, game rules and `defined_text` providers), listens to on_actions, can override or wrap existing script keys, and can serve its own HTTP routes. A `.txt` file then uses a registered key the way it uses a shipped one. The author writes no offset, pointer cast or `ck2se` header unless they opt into Tier 3 (`Pointer`).
+CK2NET is the C# mod layer for Crusader Kings II 3.3.3. A mod is one C# class library compiled against the host's `ck2net.api.dll` and loaded by the CK2NET core plugin. It registers script triggers and effects, defines decisions, events and content (buildings, minor titles, opinion and event modifiers, nicknames, game rules and `defined_text` providers), listens to on_actions, can override or wrap existing script keys, and can serve its own HTTP routes. A `.txt` file then uses a registered key the way it uses a shipped one. The author writes no offset, pointer cast or `ck2se` header unless they opt into Tier 3 (`Pointer`).
 
 Related documents: [ck2net-templates.md](ck2net-templates.md) (scaffold, project layout, build, deploy - start here), [samples/hearthlight.md](samples/hearthlight.md) (worked sample), [ck2net-http.md](ck2net-http.md) (HTTP API and routes), [ck2net-webui.md](ck2net-webui.md) (web UI API contract), [testing.md](testing.md) and [build.md](build.md) (running a game, build verbs, test tiers), [ABI.md](ABI.md) (native host table; maintainers only), [README.md](../README.md), [ck2se.md](ck2se.md), [plugins/wasd-pan.md](plugins/wasd-pan.md).
 
@@ -13,7 +13,7 @@ Related documents: [ck2net-templates.md](ck2net-templates.md) (scaffold, project
 - **Tiers.** Tier 1 is the typed API (`me.Piety`, `me.HasTrait`, `me.FireEvent`). Tier 2 is `me.Check(text)` / `me.Do(text)`: a named scripted trigger or effect, else a script expression parsed per call. Tier 3 is `me.Pointer`, the raw game object with no guarantees. See [Three escape hatches](#three-escape-hatches).
 - **Adding behaviour.** A trigger is a function script calls. A decision and an event are objects the engine lists and opens, built through `net`. Content definitions (`net.Building` and the rest) are recorded at `Configure` and applied after it. On_actions have their own context. Existing keys can be overridden or wrapped. See [The registry](#the-registry), [Defining content](#defining-content) and [Overriding a key](#overriding-a-key).
 - **No state in a save.** Nothing on the mod class is saved. State that must survive a save lives in the game's own variables and flags - which is why the example counts prayers in a character variable.
-- **Logs.** A refusal or a caught exception writes one line to `CK2SE.log` naming the mod and key, deduped where the same mistake repeats.
+- **Logs.** A refusal or a caught exception writes one line to the dated core log (`<CK2 user dir>\ck2se\logs`) naming the mod and key, deduped where the same mistake repeats.
 
 ## Quick start
 
@@ -60,13 +60,13 @@ Related documents: [ck2net-templates.md](ck2net-templates.md) (scaffold, project
    CK2SE.exe -mod example
    ```
 
-   Tick `example` in the CK2 launcher's mod list too, so the game mounts its localisation and script files. `CK2NET` is a core plugin beside `CK2SE.dll`; there is no `ck2net` mod to enable.
+   Tick `example` in the CK2 launcher's mod list too, so the game mounts its localisation and script files. `CK2NET` is a core plugin beside `ck2se.dll`; there is no `ck2net` mod to enable.
 
 The compiled assembly, its `.deps.json` and `mod.json` (`{"entry": "Example.dll"}`) live in the mod folder under `ck2se\net`; without `mod.json` the host tries every DLL there in name order.
 
 ### Compatibility
 
-Compile against the host's own `Ck2Net.Api.dll`. A mod whose load fails because it references a retired `Ck2Net.Api` type is logged with one line naming the retired type and its replacement, then `ck2net: mod '<id>' was rejected: ...` and `skipped`, and the loader moves on. Other load failures log the raw rejection.
+Compile against the host's own `ck2net.api.dll`. A mod whose load fails because it references a retired `Ck2Net.Api` type is logged with one line naming the retired type and its replacement, then `ck2net: mod '<id>' was rejected: ...` and `skipped`, and the loader moves on. Other load failures log the raw rejection.
 
 ### Native dependencies
 
@@ -247,7 +247,7 @@ A generated Base property assignment stores what the right-hand side asked for. 
 - **do** - no direct writer exists, so `TrySet<Name>` reads the current value and runs the engine's own `<key> = value - current` effect through Tier 2. It runs through the caller's context, so call it from a body; a failed getter read refuses it before any text is built;
 - **refuse** - nothing is stored; one log line names the reason (`write-none`, `no-mutator`, `identity`, `derived`).
 
-`TrySet<Name>` answers true when the store, the mutator or the effect succeeded and false for a refusal. The property setter discards that answer, so a refused assignment is silent to the caller and leaves one line in `CK2SE.log`:
+`TrySet<Name>` answers true when the store, the mutator or the effect succeeded and false for a refusal. The property setter discards that answer, so a refused assignment is silent to the caller and leaves one line in the dated core log:
 
 ```
 base member 'Character.BaseFertility' set refused: no-mutator - nothing written
@@ -421,7 +421,7 @@ The key must be written `key = <value>` in one statement: a block body, a missin
 
 **What the right-hand side does with no second parameter.** The value is not delivered. Write `= yes`; on a trigger `= no` is the inversion, the way `is_landed = no` works: the body is answered as if the key had written `= yes` and the answer is negated, so `NOT = { key = no }` equals `key = yes`. An effect has no answer to invert. Once a `bool` parameter is present there is no inversion: `= no` arrives as `false`. Triggers return `bool`, effects return `void`.
 
-**A key may be registered at any time, and a word already parsed still finds it.** A word the engine did not recognise at parse time is resolved **when the clause evaluates**: the engine builds a raw-text owner for it, and CK2NET looks the first word up in the registry by name. An unregistered word still falls through to the engine's own diagnostic. The right-hand side is read back from the captured text: `= <number>`, `= yes|no`, the rest of the statement for a string (inner spaces survive, outer ones are trimmed), and a word for a scope value. Only `=` is a CK2NET key: any other operator (`>=`, `<`, `==`) is refused with one line naming it, and a block right-hand side is not a scalar value. The host clears the mod id when `Configure` returns, so a kept `ICk2Net` cannot add a key afterwards (the registration is refused). `net.Log(line)` writes one info line to `CK2SE.log` exactly as given; the Api adds no prefix. `net.HttpApi` is the route surface; see [ck2net-http.md](ck2net-http.md) and [HTTP routes](#http-routes).
+**A key may be registered at any time, and a word already parsed still finds it.** A word the engine did not recognise at parse time is resolved **when the clause evaluates**: the engine builds a raw-text owner for it, and CK2NET looks the first word up in the registry by name. An unregistered word still falls through to the engine's own diagnostic. The right-hand side is read back from the captured text: `= <number>`, `= yes|no`, the rest of the statement for a string (inner spaces survive, outer ones are trimmed), and a word for a scope value. Only `=` is a CK2NET key: any other operator (`>=`, `<`, `==`) is refused with one line naming it, and a block right-hand side is not a scalar value. The host clears the mod id when `Configure` returns, so a kept `ICk2Net` cannot add a key afterwards (the registration is refused). `net.Log(line)` writes one info line to the dated core log exactly as given; the Api adds no prefix. `net.HttpApi` is the route surface; see [ck2net-http.md](ck2net-http.md) and [HTTP routes](#http-routes).
 
 ## Defining content
 
@@ -786,7 +786,7 @@ Event registration goes through `RegisterEventNamespace` and `RegisterEventAt`: 
 
 ## Failures
 
-A definition that cannot be built - a slot that throws while the host builds the clause, or a name this mod already used - is one log line with the mod id and the definition name, and it is skipped the way a failing hook is; the rest of `Configure` runs. Because the host builds the whole object before registering anything, a skipped definition leaves no row, no id and no window behind. An exception thrown from a trigger or effect body is caught by the host in managed code and written as one log entry in `CK2SE.log`: mod id, hook name, script key, scope id, then the exception detail and the managed stack trace. A trigger that throws evaluates to false; an effect that throws is skipped. A native fault is contained as a failed call: the read answers `-2` and the getter turns that into its own sentinel (`int.MinValue`, `sbyte.MinValue`, `byte.MaxValue` or `false`). What escapes: a stack overflow, an allocation that exhausts the process, the fail-fast codes such as heap corruption, and a fault in a trigger's evaluate, which is not contained.
+A definition that cannot be built - a slot that throws while the host builds the clause, or a name this mod already used - is one log line with the mod id and the definition name, and it is skipped the way a failing hook is; the rest of `Configure` runs. Because the host builds the whole object before registering anything, a skipped definition leaves no row, no id and no window behind. An exception thrown from a trigger or effect body is caught by the host in managed code and written as one log entry in the dated core log: mod id, hook name, script key, scope id, then the exception detail and the managed stack trace. A trigger that throws evaluates to false; an effect that throws is skipped. A native fault is contained as a failed call: the read answers `-2` and the getter turns that into its own sentinel (`int.MinValue`, `sbyte.MinValue`, `byte.MaxValue` or `false`). What escapes: a stack overflow, an allocation that exhausts the process, the fail-fast codes such as heap corruption, and a fault in a trigger's evaluate, which is not contained.
 
 A mod whose `Configure` throws is rejected: the loader logs `ck2net: mod '<id>' was rejected: ...` then `ck2net: mod '<id>' skipped` and unloads the mod's load context; the native plugin rolls the key table and the override table back to their marks with one line naming how many registrations were dropped.
 
@@ -940,6 +940,61 @@ net.HttpApi.MapPost<ExampleBody>("/example/echo/{tag}", (request, body) =>
 ```
 
 The route reference, the built-in `/game/*` routes, the port and bind rules and the threading contract are in [ck2net-http.md](ck2net-http.md).
+
+## Keybinds
+
+`net.Keybinds` is the keybind surface backed by `ck2keybind.dll`. It lists the GUI, engine and mod actions, reads and changes chord overrides, drives native chord capture, and lets a mod register its own actions. Chords use the canonical grammar `CTRL+ALT+SHIFT+KEY`; `""` is unbound, `SHIFT+V` and `V` are different chords, and the reserved toggle chord (`F10` by default) cannot be assigned to an action.
+
+```csharp
+using Ck2Net.Api;
+
+[Ck2NetMod("mymod")]
+public sealed class MyMod : Ck2NetMod
+{
+    public override void Configure(ICk2Net net)
+    {
+        KeybindApi keys = net.Keybinds;
+
+        // Register a custom action during Configure. The id carries the mod-id prefix;
+        // the action appears in the keybindings page and is rebindable like a built-in one.
+        KeybindActionHandle? open = keys.RegisterAction(
+            id: "mymod_open_panel",
+            label: "Open my panel",       // literal or a localisation key
+            defaultChord: "CTRL+ALT+P",
+            handler: () => net.Log("mymod: panel opened by keybind"));
+
+        if (open is null)
+            net.Log("mymod: custom keybind refused: " + keys.LastError);
+
+        // Rebind a built-in action, then return to its shipped chord.
+        KeybindResult result = keys.SetChord("mapmode_realms.shortcut", "CTRL+SHIFT+W");
+        if (result != KeybindResult.Ok)
+            net.Log("mymod: bind refused: " + keys.LastError + " (" + result + ")");
+
+        keys.ToggleRequested += () => net.Log("mymod: toggle pressed");
+        keys.CaptureCompleted += capture =>
+            net.Log("mymod: capture " + capture.ActionId + " " + capture.Result + " " + capture.Chord);
+    }
+}
+```
+
+| Member | Meaning |
+| --- | --- |
+| `Available`, `LastError`, `ToggleChord` | whether `CK2KEYBIND` is loaded, the last refusal text, and the reserved toggle chord |
+| `Actions` | snapshot of every action row: `Id`, `Group`, `Label`, `Kind`, `Source`, `Property`, `DefaultChord`, `CurrentChord`, `IsOverride`, `Divergent`, `DeclarationCount`; refreshed after each successful change and after a native config reload |
+| `SetChord(actionId, chord)` | sets an override; the default chord clears it and `""` binds unbound |
+| `ResetChord(actionId)`, `ResetAll()` | remove one override or every override (the toggle stays) |
+| `MenuOpen` | native menu-open flag that gates key suppression and capture |
+| `BeginCapture(actionId)`, `CancelCapture()` | arm or cancel native capture; the menu must be open |
+| `CaptureCompleted` | `KeybindCapture { ActionId, Chord, Result }`; the result is never applied automatically, call `SetChord` |
+| `ToggleRequested`, `BindingsChanged` | events raised on the game thread after a toggle press, a successful change or a native config reload |
+| `RegisterAction(id, label, defaultChord, handler)` | registers a custom action during `Configure`; returns a handle with `Id`, or `null` on refusal |
+
+`RegisterAction` refuses an id without the `<modId>_` prefix, an invalid id or chord, a duplicate (first wins), and registration outside `Configure`; every refusal returns `null` with one log line and `LastError`. A null or empty `id` or a null `handler` throws `ArgumentNullException` before any native call. Custom actions use the `<modId>_<name>` id grammar (`[a-z0-9_]`, at most 63 bytes), appear with `Kind = Mod`, `Source = group = <modId>` and `Property = "custom"`, and are rebindable, resettable and persisted by id like built-in actions.
+
+All keybind calls run on the game thread: HTTP route handlers reach them through `request.OnGameThread(...)`. Native callbacks and custom action handlers are queued to the next game-thread pump tick, never run inline from the native callback or on an HTTP thread. When `CK2KEYBIND` reloads `keybinds.json` (including the active-user-directory reload after mods mount), its native `bindingsChanged` callback is queued the same way; the host then refreshes the `Actions` snapshot and raises `BindingsChanged`. A handler exception is logged once and contained; the action stays registered. While the menu is open or a capture is armed, custom actions do not fire. Without the native plugin the game keeps running, `Available` is false and the surface answers empty or `Unavailable`.
+
+Module details (action table, chord grammar, input engine, flat C ABI, persistence): [ck2keybind/README.md](../ck2keybind/README.md).
 
 ## Reading a memory image
 

@@ -135,16 +135,16 @@ public static class CliParser
         "  build       build the generator tools, run the generator --check gates, build\n" +
         "              the native CMake targets, the managed ck2net projects and the\n" +
         "              mod template build check, then stage the release layout under\n" +
-        "              dist/ (CK2SE.exe, CK2SE.dll, ck2al-3-3-3-0.bin, plugins/,\n" +
+        "              dist/ (CK2SE.exe, ck2se.dll, ck2al-3-3-3-0.bin, plugins/,\n" +
         "              include/, README.md, LICENSE, NOTICE)\n" +
         "  start       launch the launcher build\\bin\\<Config>\\CK2SE.exe (Release, or\n" +
-        "              Debug with --preset debug) with the build tree's own CK2SE.dll\n" +
+        "              Debug with --preset debug) with the build tree's own ck2se.dll\n" +
         "              and plugins, not dist/ or an installed copy. Runs the build stage\n" +
         "              first when the build-tree runtime is incomplete. A resolved --game / CK2_GAME_EXE /\n" +
         "              saved game.exe is passed to the launcher as --game <path>;\n" +
         "              when empty the launcher finds the game itself. Arguments after\n" +
         "              -- go to the launcher and game (ck2se start -- -mod mymod). The\n" +
-        "              launcher stays open, prints new CK2SE.log lines as they arrive\n" +
+        "              launcher stays open, prints new dated log lines as they arrive\n" +
         "              and exits when the game exits; the command returns then with\n" +
         "              the game's exit code. --timestamps (alias -ts) shows the\n" +
         "              [timestamp] and level label on each followed line by\n" +
@@ -168,7 +168,7 @@ public static class CliParser
         "              test or all; refuses the game installation and settings.txt\n" +
         "  package     build, then write dist\\ck2se-<version>.zip and\n" +
         "              dist\\ck2se-<version>.zip.sha256 with the documented release\n" +
-        "              layout (CK2SE.exe, CK2SE.dll, ck2al-3-3-3-0.bin, plugins/,\n" +
+        "              layout (CK2SE.exe, ck2se.dll, ck2al-3-3-3-0.bin, plugins/,\n" +
         "              include/, README.md, LICENSE, NOTICE, plus SHA256SUMS inside the archive)\n" +
         "  release     the one-command releasable build from a clean checkout: runs\n" +
         "              build, then the full game-free test stage, then package (zip +\n" +
@@ -221,7 +221,8 @@ public static class CliParser
         "              --dest)\n" +
         "  check-loaded\n" +
         "              Tier C live diagnostic: running CK2game.exe, loaded CK2SE modules and\n" +
-        "              the dist\\CK2SE.log tail (--game, --log)\n" +
+        "              the newest dated log tail under <CK2 user dir>\\ck2se\\logs\n" +
+        "              (--game, --log)\n" +
         "  wasd-read-table\n" +
         "              Tier C live diagnostic: read the WASD input table from a running game\n" +
         "              (--game, --table-rva, --flag-rva)\n" +
@@ -278,7 +279,7 @@ public static class CliParser
         "  --path <dir>             new-mod/new-plugin: project folder, same as the positional\n" +
         "                           <folder> (absolute or relative; any folder, including\n" +
         "                           outside the repository)\n" +
-        "  --api-dir <dir>          new-mod: folder holding Ck2Net.Api.dll (alias\n" +
+        "  --api-dir <dir>          new-mod: folder holding ck2net.api.dll (alias\n" +
         "                           --ck2net-api-dir)\n" +
         "  --ck2se <dir>            new-plugin: CK2SE checkout or install folder holding the\n" +
         "                           plugin headers (ck2se\\include in a checkout, include in\n" +
@@ -311,8 +312,8 @@ public static class CliParser
         "                           ck2al\\dist\\ck2al-3-3-3-0.bin)\n" +
         "  --dest <path>            tamper-al: staged copy to write (default\n" +
         "                           dist\\ck2al-3-3-3-0.bin)\n" +
-        "  --log <path>             check-loaded: log file (default\n" +
-        "                           dist\\CK2SE.log)\n" +
+        "  --log <path>             check-loaded: log file (default: newest\n" +
+        "                           CK2SE-*.log under <CK2 user dir>\\ck2se\\logs)\n" +
         "  --table-rva <addr>       wasd-read-table: input table RVA (decimal or 0x hex;\n" +
         "                           default 0x1768810)\n" +
         "  --flag-rva <addr>        wasd-read-table: initialised flag RVA (decimal or 0x\n" +
@@ -332,7 +333,7 @@ public static class CliParser
         "                           staged dist\\ck2se-<version>.zip; keep the\n" +
         "                           ck2se-<version>.zip basename and the staged dist\\ tree\n" +
         "  --timestamps, -ts        start: show the [timestamp] and level label from\n" +
-        "                           each followed CK2SE.log line in the launcher console\n" +
+        "                           each followed dated log line in the launcher console\n" +
         "                           (default: hidden); forwarded to the launcher as\n" +
         "                           --timestamps\n" +
         "  --dry-run                print planned commands only: build/test print the\n" +

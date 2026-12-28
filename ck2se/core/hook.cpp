@@ -127,8 +127,8 @@ void relink(TargetRecord* record, ListenerRecord* retired,
     }
 
     install_vectored_handler_once();
-    set_destination(record->relay,
-                    static_cast<void*>(g_listeners[record->listeners[0]].link_stub));
+    set_relay_head(record->relay,
+                   static_cast<void*>(g_listeners[record->listeners[0]].link_stub));
 }
 
 HookResult build_trampoline(void* target, std::uint32_t* out_chunk,
@@ -352,17 +352,33 @@ HookResult install_locked(void* target, void* detour, std::uint64_t id,
         }
         return HookResult::RefusedNoFreeSlot;
     }
+    volatile LONG* write_gate = nullptr;
     if (create_target) {
+        std::uint8_t* relay = chunk_slot_address(chunk, slot) + kRelayOffset;
+        write_gate = relay_gate_ptr(relay);
+        gate_begin_write(write_gate);
         reset_target(record);
         record->target = target;
-        record->relay = chunk_slot_address(chunk, slot) + kRelayOffset;
+        record->relay = relay;
         record->trampoline = trampoline;
         record->chunk = chunk;
         record->slot = slot;
         record->saved_length = static_cast<std::uint8_t>(displaced);
         std::memcpy(record->saved, target, displaced);
-        write_destination_stub(record->relay, target);
+        set_relay_target(relay, target);
+        if (!build_relay_stub(relay)) {
+            stub_free(trampoline_stub, kStubKindTrampoline);
+            stub_free(link_stub, kStubKindLink);
+            stub_free(tail_stub, kStubKindTail);
+            reset_target(record);
+            pool_release(chunk, slot);
+            gate_end_write(write_gate);
+            return HookResult::RefusedNoFreeSlot;
+        }
         record->active = true;
+    } else {
+        write_gate = relay_gate_ptr(record->relay);
+        gate_begin_write(write_gate);
     }
 
     write_destination_stub(trampoline_stub, record->trampoline);
@@ -397,15 +413,20 @@ HookResult install_locked(void* target, void* detour, std::uint64_t id,
         if (patched != HookResult::Ok) {
             --record->count;
             --g_active_hooks;
+            // A stale relay reader must land on the disabled stub, not a freed link stub.
+            set_relay_head(record->relay,
+                           static_cast<void*>(record->relay + kRelayDisabledOffset));
             release_listener_stubs(listener);
             reset_listener(listener);
             stub_free(record->tail_stub, kStubKindTail);
             reset_target(record);
             pool_release(chunk, slot);
+            gate_end_write(write_gate);
             return patched;
         }
     }
 
+    gate_end_write(write_gate);
     out_handle->target = target;
     out_handle->detour = detour;
     out_handle->trampoline = trampoline_stub;
@@ -447,12 +468,17 @@ HookResult uninstall_locked(const HookHandle* handle) {
             ? static_cast<void*>(g_listeners[record->listeners[position + 1]].link_stub)
             : static_cast<void*>(record->tail_stub);
 
+    volatile LONG* write_gate = relay_gate_ptr(record->relay);
     if (record->count == 1) {
+        gate_begin_write(write_gate);
         const HookResult restored = restore_target(record->target, record->saved,
                                                    record->saved_length);
         if (restored != HookResult::Ok) {
+            gate_end_write(write_gate);
             return restored;
         }
+        set_relay_head(record->relay,
+                       static_cast<void*>(record->relay + kRelayDisabledOffset));
         record->count = 0;
         --g_active_hooks;
         set_destination(listener->trampoline_stub, record->target);
@@ -461,9 +487,11 @@ HookResult uninstall_locked(const HookHandle* handle) {
         pool_retire(record->chunk, record->slot);
         stub_free(record->tail_stub, kStubKindTail);
         reset_target(record);
+        gate_end_write(write_gate);
         return HookResult::Ok;
     }
 
+    gate_begin_write(write_gate);
     for (std::uint32_t i = position; i + 1 < record->count; ++i) {
         record->listeners[i] = record->listeners[i + 1];
     }
@@ -474,6 +502,7 @@ HookResult uninstall_locked(const HookHandle* handle) {
 
     release_listener_stubs(listener);
     reset_listener(listener);
+    gate_end_write(write_gate);
     return HookResult::Ok;
 }
 

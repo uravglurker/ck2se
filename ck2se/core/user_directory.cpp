@@ -340,7 +340,7 @@ UserDirResolution UserDirectoryLocked() {
         g_user = ComputeUserDirectory();
         g_userResolved = true;
     }
-    if (!g_userLogged) {
+    if (!g_userLogged && LogIsOpen()) {
         g_userLogged = true;
         if (g_user.source == UserDirSource::None) {
             LogWrite(LogLevel::Warn,
@@ -483,6 +483,11 @@ void StartGameUserDirectoryCapture() {
 UserDirResolution ResolveUserDirectory() {
     std::lock_guard<std::mutex> lock(g_mutex);
     return UserDirectoryLocked();
+}
+
+UserDirResolution PeekUserDirectory() {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    return ComputeUserDirectory();
 }
 
 UserDirResolution ResolveModDirectory() {

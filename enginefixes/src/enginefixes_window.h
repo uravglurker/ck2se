@@ -1,0 +1,449 @@
+// Pure true-resize helpers: client size clamping, coalesced resize
+// scheduling, and the render/logical/transform/viewport derivation the engine
+// applies in Graphics::Init. No Windows or engine dependencies so the core test
+// covers the math offline.
+#pragma once
+
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <string>
+
+namespace enginefixes {
+
+// A monitor change is a refresh trigger when both the previously applied and
+// the current monitor identity are known and differ. An unknown identity (empty
+// name, e.g. no window handle yet or a failed query) never counts as a change.
+inline bool IsMonitorChange(const std::string& applied, const std::string& current) {
+    return !applied.empty() && !current.empty() && applied != current;
+}
+
+// Engine settings parse floor for a render size (1024x720).
+inline constexpr int kMinRenderWidth = 1024;
+inline constexpr int kMinRenderHeight = 720;
+
+// The store window opener name of the main-menu Steam HTML promo browser
+// window (interface/mainmenu_rtt.gui). The plugin suppresses that window so
+// the menu stays static and the in-place frontend rebuild never races the
+// browser's Steam callbacks.
+inline constexpr char kPromoWindowName[] = "rtt_view";
+inline constexpr std::size_t kPromoWindowNameLength = 8;
+
+inline bool IsPromoWindowName(const char* text, std::size_t length) {
+    return text != nullptr && length == kPromoWindowNameLength &&
+           std::memcmp(text, kPromoWindowName, kPromoWindowNameLength) == 0;
+}
+// A size must be seen unchanged this many pump samples before it is applied.
+inline constexpr int kResizeStableSamples = 2;
+
+// Top-level window objects and the menu_settings (Options) controller. A
+// window is a windowType object whose definition (class vtable
+// base+0x10E0750 at window+0xc8) is instantiated with its embedded element at
+// window+0x28, carrying the windowType element vtable base+0x10E7D80, and
+// registered by element pointer in the store registry. The frontend build
+// stores the menu_settings controller as controller-vector entry 3 (the entry
+// is the controller's +0xcc8 subobject) and the controller opens one
+// menu_settings window stored at controller+0x990; the build constructs the
+// controller twice and overwrites the entry, so the first controller and its
+// hidden window are orphaned in the store registry until that window is
+// killed. Elements with the dying flag (>= 0x80) are freed by the manager
+// walk.
+inline constexpr std::uintptr_t kWindowDefinitionVtableRva = 0x10E0750;
+inline constexpr std::uintptr_t kWindowElementVtableRva = 0x10E7D80;
+inline constexpr std::size_t kMenuSettingsSubobjectOffset = 0xcc8;
+inline constexpr std::size_t kMenuSettingsWindowOffset = 0x990;
+inline constexpr unsigned char kElementDyingThreshold = 0x80;
+
+inline bool IsWindowDefinitionVtable(std::uintptr_t moduleBase, std::uintptr_t vtable) {
+    return moduleBase != 0 && vtable != 0 && vtable == moduleBase + kWindowDefinitionVtableRva;
+}
+
+inline bool IsWindowElementVtable(std::uintptr_t moduleBase, std::uintptr_t vtable) {
+    return moduleBase != 0 && vtable != 0 && vtable == moduleBase + kWindowElementVtableRva;
+}
+
+inline bool IsDyingElementFlag(unsigned char flags) {
+    return flags >= kElementDyingThreshold;
+}
+
+// In-game war icon box controller (idler+0xa79, FUN_140bf4270, vtable
+// base+0x10D84A0). Its constructor opens the top-level waricon_box window via
+// store+0x58 and stores it at controller+0x88; the per-tick refresh
+// (FUN_140bf4bf0) opens one waricon window per war (the green warscore text)
+// embedded in that box. Leave neither destroys the controller nor kills its
+// windows, so the HUD rebuild kills the box window (the engine's own
+// controller destructor FUN_140bf4490 kills the same window, which owns the
+// embedded waricon entries) and clears the idler field.
+inline constexpr std::uintptr_t kWarIconBoxVtableRva = 0x10D84A0;
+inline constexpr std::size_t kWarIconBoxWindowOffset = 0x88;
+
+inline bool IsWarIconBoxVtable(std::uintptr_t moduleBase, std::uintptr_t vtable) {
+    return moduleBase != 0 && vtable != 0 && vtable == moduleBase + kWarIconBoxVtableRva;
+}
+
+// War overview window controller (FUN_140beea80, vtable base+0x10D84B0):
+// each war icon entry in the box controller (entry stride 0x50) holds one at
+// entry+0x10 while the war overview is open, and it stores its top-level
+// waroverview window at controller+0x48. The box controller destructor frees
+// the open overview controllers; the HUD rebuild kills the window instead.
+inline constexpr std::uintptr_t kWarOverviewVtableRva = 0x10D84B0;
+inline constexpr std::size_t kWarOverviewWindowOffset = 0x48;
+
+inline bool IsWarOverviewVtable(std::uintptr_t moduleBase, std::uintptr_t vtable) {
+    return moduleBase != 0 && vtable != 0 && vtable == moduleBase + kWarOverviewVtableRva;
+}
+
+inline const void* MenuSettingsControllerBase(const void* vectorEntry) {
+    if (vectorEntry == nullptr) return nullptr;
+    const auto address = reinterpret_cast<std::uintptr_t>(vectorEntry);
+    if (address <= kMenuSettingsSubobjectOffset) return nullptr;
+    return reinterpret_cast<const void*>(address - kMenuSettingsSubobjectOffset);
+}
+
+// Bitmap-font layout cache. Each loaded bitmapfont object (vtable
+// base+0x10597A8, or the base class base+0x10E6288) stores the logical screen
+// size as two ints at object+0x48, copied from Graphics+0x1e0 when the font is
+// constructed, and registers a resource node at object+0x38 (node vtable
+// base+0x1059880) in the Graphics+0x620 vector. The text draw
+// (FUN_140CCDE10) uses that cached size for its 2D ortho scale and for
+// screen-anchored centering, so a UI rebuild at a new logical size must
+// refresh it or every text element stays laid out against the startup logical
+// screen.
+inline constexpr std::uintptr_t kFontRendererVtableRva = 0x10597A8;
+inline constexpr std::uintptr_t kFontRendererBaseVtableRva = 0x10E6288;
+inline constexpr std::uintptr_t kFontResourceNodeVtableRva = 0x1059880;
+inline constexpr std::size_t kFontResourceNodeOffset = 0x38;
+inline constexpr std::size_t kFontLogicalCacheOffset = 0x48;
+
+// Packs the logical size the way Graphics+0x1e0 stores it: width in the low
+// dword, height in the high dword.
+inline std::uint64_t PackFontLogicalCache(int width, int height) {
+    const std::uint32_t w = width > 0 ? static_cast<std::uint32_t>(width) : 0u;
+    const std::uint32_t h = height > 0 ? static_cast<std::uint32_t>(height) : 0u;
+    return (static_cast<std::uint64_t>(h) << 32) | static_cast<std::uint64_t>(w);
+}
+
+inline bool IsFontRendererVtable(std::uintptr_t moduleBase, std::uintptr_t vtable) {
+    if (moduleBase == 0 || vtable == 0) return false;
+    return vtable == moduleBase + kFontRendererVtableRva ||
+           vtable == moduleBase + kFontRendererBaseVtableRva;
+}
+
+inline bool IsFontResourceNodeVtable(std::uintptr_t moduleBase, std::uintptr_t vtable) {
+    return moduleBase != 0 && vtable != 0 && vtable == moduleBase + kFontResourceNodeVtableRva;
+}
+
+struct Size {
+    int width = 0;
+    int height = 0;
+};
+
+// Clamps a client size to the render floor; zero/negative (minimized) sizes
+// report 0x0 and are not valid targets.
+inline Size ClampRenderSize(int clientWidth, int clientHeight, int minWidth = kMinRenderWidth,
+                            int minHeight = kMinRenderHeight) {
+    Size out;
+    if (clientWidth <= 0 || clientHeight <= 0) return out;
+    out.width = clientWidth < minWidth ? minWidth : clientWidth;
+    out.height = clientHeight < minHeight ? minHeight : clientHeight;
+    return out;
+}
+
+// Coalesces client size samples from the pump into settled render targets.
+// Zero/negative samples (minimized) are ignored, a changed target restarts the
+// stability count, and a target that matches the applied target (size, DPI and
+// monitor identity) or the last failed target is not offered again. A monitor
+// move to a different monitor is a target change even when the client size and
+// DPI are unchanged, so it settles and refreshes the UI like a resize.
+struct ResizeCoordinator {
+    bool seeded = false;
+    int observedClientWidth = 0;
+    int observedClientHeight = 0;
+    int observedDpi = 0;
+    std::string observedMonitor;
+    int targetWidth = 0;
+    int targetHeight = 0;
+    int targetDpi = 0;
+    std::string targetMonitor;
+    int stableSamples = 0;
+    bool hasApplied = false;
+    int appliedWidth = 0;
+    int appliedHeight = 0;
+    int appliedDpi = 0;
+    std::string appliedMonitor;
+    bool hasFailed = false;
+    int failedWidth = 0;
+    int failedHeight = 0;
+    int failedDpi = 0;
+    std::string failedMonitor;
+
+    static bool DpiMatches(int target, int compared) {
+        return target == 0 || compared == 0 || target == compared;
+    }
+
+    // An empty monitor identity on either side is unknown and matches.
+    static bool MonitorMatches(const std::string& target, const std::string& compared) {
+        return target.empty() || compared.empty() || target == compared;
+    }
+
+    // Returns true when a non-zero client sample was accepted. A non-zero dpi
+    // change or a monitor identity change counts as a change of the target just
+    // like a size change.
+    bool Observe(int clientWidth, int clientHeight, int minWidth = kMinRenderWidth,
+                 int minHeight = kMinRenderHeight, int dpi = 0,
+                 const char* monitorName = nullptr) {
+        const std::string monitor = monitorName != nullptr ? monitorName : "";
+        const Size target = ClampRenderSize(clientWidth, clientHeight, minWidth, minHeight);
+        if (target.width <= 0 || target.height <= 0) return false;
+        const int normalizedDpi = dpi > 0 ? dpi : 0;
+        observedClientWidth = clientWidth;
+        observedClientHeight = clientHeight;
+        if (normalizedDpi > 0) observedDpi = normalizedDpi;
+        if (!monitor.empty()) observedMonitor = monitor;
+        if (!seeded) {
+            seeded = true;
+            targetWidth = target.width;
+            targetHeight = target.height;
+            targetDpi = normalizedDpi;
+            targetMonitor = monitor;
+            stableSamples = 1;
+            return true;
+        }
+        const bool sameSize = target.width == targetWidth && target.height == targetHeight;
+        const bool sameDpi = normalizedDpi == 0 || targetDpi == 0 || normalizedDpi == targetDpi;
+        const bool sameMonitor = MonitorMatches(targetMonitor, monitor);
+        if (sameSize && sameDpi && sameMonitor) {
+            if (normalizedDpi > 0 && targetDpi == 0) targetDpi = normalizedDpi;
+            if (!monitor.empty() && targetMonitor.empty()) targetMonitor = monitor;
+            if (stableSamples < 1000000) ++stableSamples;
+            return true;
+        }
+        targetWidth = target.width;
+        targetHeight = target.height;
+        if (normalizedDpi > 0) targetDpi = normalizedDpi;
+        if (!monitor.empty()) targetMonitor = monitor;
+        stableSamples = 1;
+        if (hasFailed && (target.width != failedWidth || target.height != failedHeight ||
+                          (targetDpi != 0 && failedDpi != 0 && targetDpi != failedDpi) ||
+                          IsMonitorChange(failedMonitor, targetMonitor))) {
+            hasFailed = false;
+        }
+        return true;
+    }
+
+    // True when the latest target is stable and is neither the applied target
+    // nor the target of a previous failed reset.
+    bool Ready(int requiredSamples = kResizeStableSamples) const {
+        if (!seeded || stableSamples < requiredSamples) return false;
+        if (hasApplied && targetWidth == appliedWidth && targetHeight == appliedHeight &&
+            DpiMatches(targetDpi, appliedDpi) && MonitorMatches(targetMonitor, appliedMonitor)) {
+            return false;
+        }
+        if (hasFailed && targetWidth == failedWidth && targetHeight == failedHeight &&
+            DpiMatches(targetDpi, failedDpi) && MonitorMatches(targetMonitor, failedMonitor)) {
+            return false;
+        }
+        return true;
+    }
+
+    void MarkApplied(int width, int height, int dpi = 0,
+                     const std::string& monitor = std::string()) {
+        hasApplied = true;
+        appliedWidth = width;
+        appliedHeight = height;
+        appliedDpi = dpi > 0 ? dpi : targetDpi;
+        appliedMonitor = monitor.empty() ? targetMonitor : monitor;
+        hasFailed = false;
+    }
+
+    void MarkFailed(int width, int height, int dpi = 0,
+                    const std::string& monitor = std::string()) {
+        hasFailed = true;
+        failedWidth = width;
+        failedHeight = height;
+        failedDpi = dpi > 0 ? dpi : targetDpi;
+        failedMonitor = monitor.empty() ? targetMonitor : monitor;
+    }
+
+    // Re-checks the live client size, DPI and monitor at apply time without
+    // advancing the pump-driven stability count. A different window (launcher
+    // -> game) resets the coordinator and seeds it from the new window; a
+    // sample that moved since the last pump sample restarts the stability
+    // count. Every case where the sample moved returns false so a pending
+    // target sampled from another window, monitor, size or DPI is never
+    // applied.
+    bool Revalidate(bool sameWindow, int clientWidth, int clientHeight,
+                    int minWidth = kMinRenderWidth, int minHeight = kMinRenderHeight,
+                    int dpi = 0, const char* monitorName = nullptr) {
+        const std::string monitor = monitorName != nullptr ? monitorName : "";
+        const int normalizedDpi = dpi > 0 ? dpi : 0;
+        if (!sameWindow) {
+            Reset();
+            Observe(clientWidth, clientHeight, minWidth, minHeight, normalizedDpi,
+                    monitorName);
+            return false;
+        }
+        if (clientWidth <= 0 || clientHeight <= 0) return false;
+        if (!seeded) {
+            Observe(clientWidth, clientHeight, minWidth, minHeight, normalizedDpi,
+                    monitorName);
+            return false;
+        }
+        const bool dpiMoved = normalizedDpi > 0 && observedDpi != normalizedDpi;
+        const bool monitorMoved = IsMonitorChange(observedMonitor, monitor);
+        if (clientWidth != observedClientWidth || clientHeight != observedClientHeight ||
+            dpiMoved || monitorMoved) {
+            Observe(clientWidth, clientHeight, minWidth, minHeight, normalizedDpi,
+                    monitorName);
+            stableSamples = 1;
+            return false;
+        }
+        if (!monitor.empty()) {
+            observedMonitor = monitor;
+            if (targetMonitor.empty()) targetMonitor = monitor;
+        }
+        return true;
+    }
+
+    void Reset() { *this = ResizeCoordinator{}; }
+};
+
+// Derives the render/logical sizes and translation offsets exactly as
+// Graphics::Init does: logical = (int)(render / scale), and the transform
+// offsets are (renderWidth - logicalWidth) * 0.5 and
+// (logicalHeight - renderHeight) * 0.5.
+struct ResizeLayout {
+    bool valid = false;
+    int renderWidth = 0;
+    int renderHeight = 0;
+    int logicalWidth = 0;
+    int logicalHeight = 0;
+    float offsetX = 0.0f;
+    float offsetY = 0.0f;
+};
+
+inline ResizeLayout ComputeResizeLayout(int renderWidth, int renderHeight, float scale) {
+    ResizeLayout out;
+    if (renderWidth <= 0 || renderHeight <= 0) return out;
+    if (!std::isfinite(scale) || scale <= 0.0f) return out;
+    out.renderWidth = renderWidth;
+    out.renderHeight = renderHeight;
+    out.logicalWidth = static_cast<int>(static_cast<float>(renderWidth) / scale);
+    out.logicalHeight = static_cast<int>(static_cast<float>(renderHeight) / scale);
+    if (out.logicalWidth <= 0 || out.logicalHeight <= 0) return ResizeLayout{};
+    out.offsetX = static_cast<float>(renderWidth - out.logicalWidth) * 0.5f;
+    out.offsetY = static_cast<float>(out.logicalHeight - renderHeight) * 0.5f;
+    out.valid = true;
+    return out;
+}
+
+// The 32 floats written at Graphics+0x1ec..+0x268: the view translation matrix
+// (offsets in row 1 columns 3/4 of the DirectX row-major layout) followed by
+// the projection scale matrix diag(scale, scale, 1, 1).
+struct TransformBlock {
+    float values[32] = {};
+};
+
+inline TransformBlock BuildTransformBlock(const ResizeLayout& layout, float scale) {
+    TransformBlock out{};
+    out.values[0] = 1.0f;
+    out.values[3] = layout.offsetX;
+    out.values[5] = 1.0f;
+    out.values[7] = layout.offsetY;
+    out.values[10] = 1.0f;
+    out.values[15] = 1.0f;
+    out.values[16] = scale;
+    out.values[21] = scale;
+    out.values[26] = 1.0f;
+    out.values[31] = 1.0f;
+    return out;
+}
+
+// Viewport fields built from the new render size: the six dwords in the
+// Graphics+0x608 viewport object (+0x00..+0x14) and the D3DVIEWPORT9 layout
+// copied to the renderer (+0x70..+0x84). Raw 32-bit words keep the float bit
+// pattern exact.
+struct ViewportFields {
+    std::uint32_t object[6] = {};
+    std::uint32_t renderer[6] = {};
+};
+
+inline ViewportFields BuildViewportFields(int width, int height) {
+    ViewportFields out{};
+    if (width <= 0 || height <= 0) return out;
+    out.object[0] = static_cast<std::uint32_t>(height);
+    out.object[1] = static_cast<std::uint32_t>(width);
+    out.object[2] = 0x3f800000u;
+    out.renderer[2] = static_cast<std::uint32_t>(width);
+    out.renderer[3] = static_cast<std::uint32_t>(height);
+    out.renderer[5] = 0x3f800000u;
+    return out;
+}
+
+// A registered render view's pixel rect (the first six dwords of the 0x418
+// view object: height, width, MaxZ bits, MinZ bits, x, y). The engine builds
+// it from the Graphics render size when a screen creates its view and never
+// rescales it, so the plugin maps it to the new render size.
+struct ViewRect {
+    int x = 0;
+    int y = 0;
+    int width = 0;
+    int height = 0;
+};
+
+inline int ScaleViewExtent(int value, int oldExtent, int newExtent) {
+    if (value <= 0 || oldExtent <= 0 || newExtent <= 0) return 0;
+    const long long scaled =
+        (static_cast<long long>(value) * newExtent + oldExtent / 2) / oldExtent;
+    return scaled < 1 ? 1 : static_cast<int>(scaled);
+}
+
+// Maps a view rect from the old render size to the new render size. A view
+// covering the full old render rect covers the full new render rect; sub-rects
+// keep their proportion and offset.
+inline ViewRect ScaleViewRect(const ViewRect& rect, int oldRenderWidth, int oldRenderHeight,
+                              int newRenderWidth, int newRenderHeight) {
+    ViewRect out;
+    if (oldRenderWidth <= 0 || oldRenderHeight <= 0 || newRenderWidth <= 0 ||
+        newRenderHeight <= 0) {
+        return out;
+    }
+    out.width = ScaleViewExtent(rect.width, oldRenderWidth, newRenderWidth);
+    out.height = ScaleViewExtent(rect.height, oldRenderHeight, newRenderHeight);
+    const long long scaledX = static_cast<long long>(rect.x) * newRenderWidth / oldRenderWidth;
+    const long long scaledY = static_cast<long long>(rect.y) * newRenderHeight / oldRenderHeight;
+    out.x = scaledX < 0 ? 0 : static_cast<int>(scaledX);
+    out.y = scaledY < 0 ? 0 : static_cast<int>(scaledY);
+    return out;
+}
+
+// Every engine view creator passes renderWidth/renderHeight as the camera
+// aspect stored at view+0x1a0, and the per-frame camera update rebuilds the
+// projection from it.
+inline float ComputeViewAspect(int renderWidth, int renderHeight) {
+    if (renderWidth <= 0 || renderHeight <= 0) return 0.0f;
+    return static_cast<float>(renderWidth) / static_cast<float>(renderHeight);
+}
+
+// A camera controller's embedded base camera keeps the aspect it projects
+// with; the engine copies that camera into the live view every frame, so the
+// controller aspect and its projection matrix must follow the render size.
+struct CameraAspectUpdate {
+    bool valid = false;
+    bool changed = false;
+    float aspect = 0.0f;
+};
+
+inline CameraAspectUpdate ComputeCameraAspectUpdate(int renderWidth, int renderHeight,
+                                                    float currentAspect) {
+    CameraAspectUpdate out;
+    const float aspect = ComputeViewAspect(renderWidth, renderHeight);
+    if (!(aspect > 0.0f) || !std::isfinite(aspect)) return out;
+    out.valid = true;
+    out.aspect = aspect;
+    out.changed = !(std::isfinite(currentAspect) && currentAspect == aspect);
+    return out;
+}
+
+}  // namespace enginefixes

@@ -17,12 +17,12 @@ public static class StartRules
         string bin = Path.Combine(repoRoot, "build", "bin", config);
         string managed = Path.Combine(bin, "plugins", "managed");
         return File.Exists(LauncherPath(repoRoot, config)) &&
-               File.Exists(Path.Combine(bin, "CK2SE.dll")) &&
+               File.Exists(Path.Combine(bin, "ck2se.dll")) &&
                File.Exists(Path.Combine(bin, "ck2al-3-3-3-0.bin")) &&
-               File.Exists(Path.Combine(managed, "Ck2Net.Api.dll")) &&
-               File.Exists(Path.Combine(managed, "CK2NET.Host.dll")) &&
-               File.Exists(Path.Combine(managed, "CK2NET.Host.deps.json")) &&
-               File.Exists(Path.Combine(managed, "CK2NET.Host.runtimeconfig.json"));
+               File.Exists(Path.Combine(managed, "ck2net.api.dll")) &&
+               File.Exists(Path.Combine(managed, "ck2net.host.dll")) &&
+               File.Exists(Path.Combine(managed, "ck2net.host.deps.json")) &&
+               File.Exists(Path.Combine(managed, "ck2net.host.runtimeconfig.json"));
     }
 
     public static IReadOnlyList<string> LauncherArguments(string game, IReadOnlyList<string> gameArguments,
@@ -116,7 +116,7 @@ public sealed partial class BuildContext
         if (DryRun)
         {
             WriteLine($"[build] dry-run start: launch {command}");
-            WriteLine($"[build] dry-run start: launcher from build\\bin\\{Config} with its own CK2SE.dll and plugins; nothing was launched");
+            WriteLine($"[build] dry-run start: launcher from build\\bin\\{Config} with its own ck2se.dll and plugins; nothing was launched");
             return 0;
         }
 

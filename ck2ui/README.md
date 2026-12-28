@@ -1,7 +1,7 @@
 # CK2UI
 
-`CK2UI.dll` is the native CK2SE plugin behind the web UI (`docs/ck2net-webui.md`).
-It is loaded through normal plugin discovery beside `CK2NET.dll` and exposes the
+`ck2ui.dll` is the native CK2SE plugin behind the web UI (`docs/ck2net-webui.md`).
+It is loaded through normal plugin discovery beside `ck2net.dll` and exposes the
 flat C ABI the CK2NET host binds to. The module is game-free to build and test;
 the WebView2 Runtime is needed only when the browser UI actually starts.
 
@@ -23,7 +23,7 @@ the WebView2 Runtime is needed only when the browser UI actually starts.
 ## Build and dependencies
 
 - C++20, x64, `/W4`, static CRT (`/MT`), compiling against `ck2se/include/ck2se_plugin_api.h`.
-- Target `CK2UI` writes `build/bin/<Config>/plugins/CK2UI.dll` with the release version
+- Target `CK2UI` writes `build/bin/<Config>/plugins/ck2ui.dll` with the release version
   resource generated from `ck2se/version.rc.in`.
 - **WebView2 SDK**: pinned to NuGet `Microsoft.Web.WebView2` `1.0.4402.50`
   (SHA-256 `ce932a5fc2e49a050839434eec3d31f8ff0b7cb8e2ffcc79cb541b256f4b1f2b`).
@@ -53,8 +53,8 @@ the runtime is missing the plugin still loads and reports unavailable. Missing i
 hooks are logged and leave the rest of the plugin working.
 
 The browser runtime starts lazily when the host supplies its loopback origin through
-`SetOrigin`. The WebView2 user data folder is `<CK2 user directory>\ck2net\ui-cache\webview2`
-(or under `%LOCALAPPDATA%\CK2UI` when no user directory resolves). A dedicated STA thread initializes the
+`SetOrigin`. The WebView2 user data folder is `<CK2 user directory>\ck2se\cache\webview2`
+(or `%LOCALAPPDATA%\CK2SE\cache\webview2` when no user directory resolves). A dedicated STA thread initializes the
 dispatcher queue, a D3D11 capture device, the WebView2 environment and its hidden
 view hosts. Availability moves from `Starting` to `Available` once the environment
 exists, or to `Unavailable` with one logged reason when Windows is older than 10
@@ -167,7 +167,7 @@ from explicit geometry, and `SetAnchors(None, None)` keeping the current rect.
 
 ## Test
 
-`ck2se build` builds `CK2UI.dll` and copies it to `build/bin/<Config>/tests/abi/CK2UI.dll`
+`ck2se build` builds `ck2ui.dll` and copies it to `build/bin/<Config>/tests/abi/ck2ui.dll`
 for the plugin ABI harness. `ck2se test` runs `ck2ui_plugin_test` (loads the DLL,
 checks `Ck2sePlugin_Version` is data, exercises load refusals/readiness, the ABI table
 under a disabled runtime, and pure geometry/anchor/stack/URL/hit-test/keyboard/

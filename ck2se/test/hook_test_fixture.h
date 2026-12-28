@@ -87,6 +87,7 @@ void run_original_fault_test();
 void run_single_listener_fault_test();
 void run_lone_deep_guard_test();
 void run_guard_budget_test();
+void run_gate_drain_test();
 void run_concurrency_test();
 void run_concurrency_fault_test();
 void run_dispatch_cost_benchmark();

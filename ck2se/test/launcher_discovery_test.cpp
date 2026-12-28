@@ -15,11 +15,15 @@ using ck2se::launcher::GameCandidateInSteamLibrary;
 using ck2se::launcher::GamePathOrigin;
 using ck2se::launcher::GamePathResolution;
 using ck2se::launcher::JoinWinPath;
+using ck2se::launcher::LogDirectoryForUserDir;
 using ck2se::launcher::ParentWinDir;
 using ck2se::launcher::ParseSteamLibraryFoldersVdf;
+using ck2se::launcher::ParseUserDirFileText;
 using ck2se::launcher::PathDirName;
 using ck2se::launcher::ReadConfigGameExe;
 using ck2se::launcher::ResolveGamePath;
+using ck2se::launcher::ResolveWinPathAgainst;
+using ck2se::launcher::UserDirFromTokens;
 using ck2se::launcher::SetConfigGameExe;
 using ck2se::launcher::StripUtf8Bom;
 using ck2se::launcher::Utf8FromWide;
@@ -372,6 +376,25 @@ void TestPathAndTextHelpers() {
           "UTF-8 and UTF-16 conversion round-trip a game path");
     Check(StripUtf8Bom("\xEF\xBB\xBF{}") == "{}", "a UTF-8 BOM is stripped");
     Check(StripUtf8Bom("{}") == "{}", "text without a BOM is unchanged");
+
+    Check(UserDirFromTokens({L"-mod", L"mymod", L"-userdir=C:\\Profiles\\me\\CK2"}) ==
+              L"C:\\Profiles\\me\\CK2",
+          "-userdir= is read from the forwarded game arguments");
+    Check(UserDirFromTokens({L"userdir", L"D:\\Profile"}) == L"D:\\Profile",
+          "the bare userdir switch takes the next token");
+    Check(UserDirFromTokens({L"-mod", L"mymod"}).empty(),
+          "no userdir token yields an empty value");
+    Check(ParseUserDirFileText("  \"D:\\Profile\\CK2\"  \r\nignored\n") ==
+              L"D:\\Profile\\CK2",
+          "userdir.txt first line is trimmed and unquoted");
+    Check(ParseUserDirFileText("\xEF\xBB\xBFrelative\\user\r\n") == L"relative\\user",
+          "userdir.txt accepts a UTF-8 BOM");
+    Check(ResolveWinPathAgainst(L"C:\\Games\\CK2", L"relative\\user").find(
+              L"C:\\Games\\CK2\\relative\\user") != std::wstring::npos,
+          "a relative user directory resolves against the game folder");
+    Check(LogDirectoryForUserDir(L"D:\\CK2 User") ==
+              L"D:\\CK2 User\\ck2se\\logs",
+          "the core log directory is <user dir>\\ck2se\\logs");
 }
 
 }  // namespace

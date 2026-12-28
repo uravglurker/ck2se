@@ -76,7 +76,7 @@ inline Refusal RunningGameRefusal(const RunningGame& game, const std::wstring& g
     refusal.title += L") - refusing to start a second game";
     if (game.state == RunningGameState::AlreadyInjected) {
         refusal.detail =
-            L"that process already has CK2SE.dll loaded; a second launch would inject it again and "
+            L"that process already has ck2se.dll loaded; a second launch would inject it again and "
             L"truncate the running core's log";
     } else {
         refusal.detail =

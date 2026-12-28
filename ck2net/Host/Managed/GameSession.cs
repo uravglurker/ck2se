@@ -95,7 +95,9 @@ namespace Ck2Net.Host
     {
         // The engine tears the session down on the next idler frame and builds a fresh main-menu
         // frontend; the deadline matches POST /game/load's launch wait.
-        private static readonly TimeSpan TransitionWait = TimeSpan.FromSeconds(20);
+        private const int TransitionWaitSeconds = 20;
+        private static readonly TimeSpan TransitionWait =
+            TestTimeoutScale.Scale(TimeSpan.FromSeconds(TransitionWaitSeconds));
         private static readonly TimeSpan PollInterval = TimeSpan.FromMilliseconds(15);
 
         private sealed class ReturnReply
@@ -141,7 +143,7 @@ namespace Ck2Net.Host
                     // stalled by the session teardown and frontend rebuild.
                     snapshot = await request
                         .OnGameThread(GameStatusEndpoint.ReadAndPublishOnGameThread,
-                            TimeSpan.FromMilliseconds(250))
+                            TestTimeoutScale.Scale(TimeSpan.FromMilliseconds(250)))
                         .ConfigureAwait(false);
                 }
                 catch (GameThreadUnavailableException)
@@ -149,7 +151,7 @@ namespace Ck2Net.Host
                     // A slow teardown frame can miss one 250 ms read; keep polling until the deadline.
                     if (Environment.TickCount64 >= deadline)
                         return HttpResult.Unavailable(
-                            $"the session did not return to the main menu within {(int)TransitionWait.TotalSeconds} s");
+                            $"the session did not return to the main menu within {TransitionWaitSeconds} s");
                     await Task.Delay(PollInterval).ConfigureAwait(false);
                     continue;
                 }
@@ -157,7 +159,7 @@ namespace Ck2Net.Host
                     return HttpResult.Ok(new ReturnReply { Ok = true, Phase = "mainMenu" });
                 if (Environment.TickCount64 >= deadline)
                     return HttpResult.Unavailable(
-                        $"the session did not return to the main menu within {(int)TransitionWait.TotalSeconds} s");
+                        $"the session did not return to the main menu within {TransitionWaitSeconds} s");
                 await Task.Delay(PollInterval).ConfigureAwait(false);
             }
         }

@@ -29,8 +29,8 @@ The vtable census the generator reads is the shared engine census
 
 `ck2al-generate` reads `ck2al/gen/function-index.csv` (91,616 functions),
 `ck2net/gen/census/vtable-classes.csv` (2,245 distinct vtables),
-`ck2al/gen/globals.csv` (25 globals and one `code` body), `ck2al/gen/ledger.csv`,
-`ck2al/gen/names.csv` (12,805 documented ids) and the CK2 3.3.3 `CK2game.exe`
+`ck2al/gen/globals.csv` (29 globals and one `code` body), `ck2al/gen/ledger.csv`,
+`ck2al/gen/names.csv` (12,809 documented ids) and the CK2 3.3.3 `CK2game.exe`
 (`--exe` or `CK2_GAME_EXE`, read-only) for the PE header, image base, SHA-256 and
 PE fingerprint. It writes `ck2al/dist/ck2al-3-3-3-0.bin`, the three CSV views
 and `ck2al-index.md` under `ck2al/gen/out`, and the rewritten ledger (six outputs
@@ -97,7 +97,7 @@ Little-endian; the header is exactly **102 bytes**, records start at offset 102.
 | 10 | 16 | game version, four `uint32`: `3, 3, 3, 0` |
 | 26 | 4 | pointer size, `8` |
 | 30 | 8 | image base `0x140000000` (read from the PE header) |
-| 38 | 4 | address count `93887` (91,616 functions + 2,271 data symbols) |
+| 38 | 4 | address count `93891` (91,616 functions + 2,275 data symbols) |
 | 42 | 32 | SHA-256 of the host executable's bytes |
 | 74 | 4 | host executable size `24236024` |
 | 78 | 24 | PE build fingerprint, six `uint32`: machine `0x8664`, link timestamp `1632246590`, image size `0x1918000`, checksum `0x1721B89`, entry RVA `0xDC4990`, 10 sections |
@@ -109,9 +109,9 @@ by band: a **function id** (`id < 200000`) followed by an unsigned LEB128
 **data id** (`id >= 200000`) followed by the absolute RVA as a little-endian
 `uint32` (data RVAs may descend). LEB128 is 7 value bits per byte, high bit set
 when another byte follows. Ids strictly ascend and the record stream must consume
-the file exactly. For the pinned build: 93,887 records, 216,621 record bytes
-packed from 1,502,192 bytes of raw 16-byte pairs, binary length 216,723 bytes,
-SHA-256 `3937b8ba295ffb4f0877d203819bca6658edb024a7381ae7933060336a1a21b9`.
+the file exactly. For the pinned build: 93,891 records, 216,641 record bytes
+packed from 1,502,256 bytes of raw 16-byte pairs, binary length 216,743 bytes,
+SHA-256 `5837f4af15d87cb01791f028b84483fe4093933c5a60466825ba4354d9fbb3ef`.
 
 ## Ids and policy
 
@@ -120,7 +120,7 @@ An id is a permanent name for a symbol at an address. The ledger is append-only:
 - Function ids (`1..199999`) were assigned once by ascending entry address of
   the first publication and are appended only above the highest function id
   issued (this build `1..91616`). Data ids start at `200000` and cover vtables,
-  globals and the one `code` row (`200000..202270`).
+  globals and the one `code` row (`200000..202274`).
 - An existing id keeps its address and band. A symbol or kind at a frozen
   address may be corrected in place (better name or reclassification); the
   generator rewrites that row and reports `rename` / `rekind`.
@@ -151,7 +151,7 @@ Every row of `ck2al/gen/function-index.csv`, stubs included. `kind` order: a nam
 starting `Unwind@` is `seh_unwind`; else an external import is `import_stub`;
 else a thunk is `thunk`; else `function`. Counts: `function` 30,704, `thunk` 127,
 `import_stub` 37, `seh_unwind` 60,748. Data ids (`>= 200000`) cover `vtable` 2,245
-(from the shared census), `global` 25 and `code` 1.
+(from the shared census), `global` 29 and `code` 1.
 
 A vtable row compares an object's vtable pointer or hooks a slot by
 `table + offset`; a global row reads or patches engine state. A data id resolves
