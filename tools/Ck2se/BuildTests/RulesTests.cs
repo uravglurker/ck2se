@@ -439,6 +439,9 @@ internal static class PackagingRuleTests
             Check.Equal("renamed", PackagingRules.ZipPrefixFromArchivePath("renamed.zip", "fallback"));
             Check.Equal("UPPER", PackagingRules.ZipPrefixFromArchivePath("UPPER.ZIP", "fallback"));
             Check.Equal("fallback", PackagingRules.ZipPrefixFromArchivePath("noext", "fallback"));
+            Check.Equal("ck2se-0.2.0-rc1", PackagingRules.ZipPrefix("0.2.0-rc1"));
+            Check.True(PackagingRules.IsPackageOutput("ck2se-0.2.0-rc1.zip", "0.2.0-rc1"));
+            Check.False(PackagingRules.IsPackageOutput("ck2se-0.2.0.zip", "0.2.0-rc1"));
         });
 
         runner.Add("packaging: package output names are recognised", () =>
