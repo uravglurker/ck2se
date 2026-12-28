@@ -3545,13 +3545,15 @@ RebuildOutcome RebuildInGame(void* view, const enginefixes::ResizeLayout& layout
     }
 
     // The map icon renderer (FUN_14093f070) opens unit_mapicon windows lazily
-    // through the store opener and keeps up to four handles per map element
-    // (the icon zoom modes at element+0x428..+0x440). Those windows survive
-    // leave/enter; each window draw object (window+0x870) caches the render
-    // size at +0x148/+0x14a from open time, so the per-frame position update
-    // adds the live render half size but the draw subtracts the old one. Hide
-    // and kill the open unit_mapicon windows and clear their element cells so
-    // the next render reopens them with draw objects built at the new size.
+    // through the store opener and keeps one handle in each of the six
+    // unit_mapicon cells at element+0x438, +0x440, +0x450, +0x458, +0x460 and
+    // +0x498 (the unit_mapicon categories of DAT_140ff3550, i.e. 0x420+cat*8
+    // minus the combat cell +0x448). Those windows survive leave/enter; each
+    // window draw object (window+0x870) caches the render size at
+    // +0x148/+0x14a from open time, so the per-frame position update adds the
+    // live render half size but the draw subtracts the old one. Hide and kill
+    // the open unit_mapicon windows and clear their element cells so the next
+    // render reopens them with draw objects built at the new size.
     void* mapContext = nullptr;
     if (!SafeReadPointer(app, kAppMapContext, &mapContext)) {
         enginefixes::Log(kLogLevel_Error,
