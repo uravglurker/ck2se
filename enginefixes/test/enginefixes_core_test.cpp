@@ -72,7 +72,7 @@ void TestParse() {
     {
         const Config config = ParseConfigText("", false, false);
         Check(config.highDpi && config.resizableWindow && config.windowRebuild &&
-                  config.edgePanFocus && g_logs.empty(),
+                  config.edgePanFocus && !config.disableEdgePanning && g_logs.empty(),
               "parse: a missing config file is defaults without a warning");
     }
     {
@@ -157,6 +157,43 @@ void TestParse() {
         Check(!config.highDpi && !config.resizableWindow && !config.edgePanFocus &&
                   g_logs.empty(),
               "parse: edge_pan_focus is independent of the other feature keys");
+    }
+    {
+        ClearLogs();
+        const Config config = ParseConfigText("{\"edge_pan_focus\":true}", true, false);
+        Check(config.edgePanFocus && !config.disableEdgePanning && g_logs.empty(),
+              "parse: disable_edge_panning defaults false when absent");
+    }
+    {
+        ClearLogs();
+        const Config config = ParseConfigText("{\"disable_edge_panning\":true}", true, false);
+        Check(config.disableEdgePanning && config.edgePanFocus && config.highDpi &&
+                  config.autoScale && config.resizableWindow && config.windowRebuild &&
+                  g_logs.empty(),
+              "parse: disable_edge_panning=true disables edge panning without touching other "
+              "keys");
+    }
+    {
+        ClearLogs();
+        const Config config = ParseConfigText("{\"disable_edge_panning\":false}", true, false);
+        Check(!config.disableEdgePanning && config.edgePanFocus && g_logs.empty(),
+              "parse: disable_edge_panning=false keeps edge panning enabled without a warning");
+    }
+    {
+        ClearLogs();
+        const Config config = ParseConfigText("{\"disable_edge_panning\":1}", true, false);
+        Check(!config.disableEdgePanning && CountLevelLogs(kLogWarn) == 1 &&
+                  HasLog("disable_edge_panning") && HasLog("using default false"),
+              "parse: non-boolean disable_edge_panning falls back to false with one warning");
+    }
+    {
+        ClearLogs();
+        const Config config = ParseConfigText(
+            "{\"disable_edge_panning\":true,\"edge_pan_focus\":false,\"high_dpi\":false}", true,
+            false);
+        Check(config.disableEdgePanning && !config.edgePanFocus && !config.highDpi &&
+                  g_logs.empty(),
+              "parse: disable_edge_panning is independent of edge_pan_focus and high_dpi");
     }
     {
         ClearLogs();
@@ -587,6 +624,24 @@ void TestLauncherScale() {
     }
     {
         const LauncherScaleResult r =
+            ComputeLauncherScale(192, 125, kLauncherMaxScaleDefault, 1000, 600, 3840, 2096);
+        Check(r.raw == 2.5f && r.scale == 2.5f && r.percent == 125 &&
+                  r.physicalWidth == 2500 && r.physicalHeight == 1500 && r.apply &&
+                  !r.maxClamped && !r.fitClamped,
+              "launcher scale: 192 dpi with dpi_scale_percent 125 gives 2.5 (2500x1500)");
+    }
+    {
+        const LauncherScaleResult low =
+            ComputeLauncherScale(192, 25, kLauncherMaxScaleDefault, 1000, 600, 3840, 2096);
+        const LauncherScaleResult high =
+            ComputeLauncherScale(96, 400, kLauncherMaxScaleDefault, 1000, 600, 3840, 2096);
+        Check(low.raw == 0.5f && low.scale == 1.0f && !low.apply &&
+                  high.raw == 4.0f && high.scale == 3.0f && high.maxClamped &&
+                  high.physicalWidth == 3000 && high.physicalHeight == 1800,
+              "launcher scale: percent 25 stays at 1.0 and percent 400 clamps to 3.0");
+    }
+    {
+        const LauncherScaleResult r =
             ComputeLauncherScale(240, 200, kLauncherMaxScaleDefault, 1000, 600, 3840, 2096);
         Check(r.scale == 3.0f && r.maxClamped && r.physicalWidth == 3000 &&
                   r.physicalHeight == 1800 && r.apply,
@@ -702,6 +757,35 @@ void TestAutoScaleDecision() {
             ComputeGuiScale(1.0f, 144, 150, 1.0f, 3.0f, 1024, 720, 3840, 2160);
         Check(user.scale == 1.875f && percent.scale == 2.25f,
               "auto_scale: the user slider and dpi_scale_percent multiply the monitor factor");
+    }
+    {
+        // Worked example: 192 DPI (200%) with dpi_scale_percent 125 gives
+        // 1.0 * 2.0 * 1.25 = 2.5.
+        const GuiScaleResult example =
+            ComputeGuiScale(1.0f, 192, 125, 1.0f, 3.0f, 1024, 720, 3840, 2160);
+        Check(example.raw == 2.5f && example.scale == 2.5f && example.percent == 125 &&
+                  !example.capApplied && !example.maxClamped,
+              "auto_scale: 192 dpi with dpi_scale_percent 125 gives 2.5");
+        // The manual percent multiplies the OS factor on every monitor: the
+        // same 125% window is 1.25 at 96 DPI and 2.5 at 192 DPI (monitor move).
+        const GuiScaleResult at96 =
+            ComputeGuiScale(1.0f, 96, 125, 1.0f, 3.0f, 1024, 720, 3840, 2160);
+        const GuiScaleResult at192 =
+            ComputeGuiScale(1.0f, 192, 125, 1.0f, 3.0f, 1024, 720, 3840, 2160);
+        Check(at96.scale == 1.25f && at192.scale == 2.5f && !at192.capApplied,
+              "auto_scale: dpi_scale_percent multiplies each monitor's factor across a move");
+        // Boundaries 25..400 and composition with the user slider.
+        const GuiScaleResult low =
+            ComputeGuiScale(1.0f, 192, 25, 1.0f, 3.0f, 1024, 720, 3840, 2160);
+        const GuiScaleResult high =
+            ComputeGuiScale(1.0f, 96, 400, 1.0f, 3.0f, 1024, 720, 3840, 2160);
+        const GuiScaleResult combined =
+            ComputeGuiScale(1.2f, 192, 125, 1.0f, 3.0f, 1024, 720, 3840, 2160);
+        Check(low.raw == 0.5f && low.scale == 1.0f && low.minClamped &&
+                  high.raw == 4.0f && high.scale == 3.0f && high.maxClamped &&
+                  combined.raw == 3.0f && combined.scale == 3.0f,
+              "auto_scale: the percent bounds 25 and 400 clamp and compose with the user "
+              "slider");
     }
 }
 
@@ -1954,6 +2038,42 @@ void TestEdgePanGate() {
         const EdgePanGateDecision d = DecideEdgePanGate(true, true, false);
         Check(!d.suppressEdges && !d.setActiveFlag && !d.restoreActiveFlag,
               "edge pan: a focused window with a clear flag stays untouched");
+    }
+    {
+        // disable_edge_panning: cursor edge pan is suppressed in every state,
+        // focused or unfocused, with the focus gate on or off; the flag stays
+        // set for keyboard pan and is raised/restored only when clear.
+        const EdgePanGateDecision focusedSet = DecideEdgePanGate(true, true, true, true);
+        Check(focusedSet.suppressEdges && !focusedSet.setActiveFlag &&
+                  !focusedSet.restoreActiveFlag,
+              "edge pan: disable_edge_panning suppresses a focused window with the flag set "
+              "and keeps the flag for keyboard pan");
+        const EdgePanGateDecision focusedClear = DecideEdgePanGate(true, true, false, true);
+        Check(focusedClear.suppressEdges && focusedClear.setActiveFlag &&
+                  focusedClear.restoreActiveFlag,
+              "edge pan: disable_edge_panning suppresses a focused window with a clear flag "
+              "and raises/restores it for keyboard pan");
+        const EdgePanGateDecision unfocusedSet = DecideEdgePanGate(true, false, true, true);
+        Check(unfocusedSet.suppressEdges && !unfocusedSet.setActiveFlag &&
+                  !unfocusedSet.restoreActiveFlag,
+              "edge pan: disable_edge_panning suppresses an unfocused window with the flag set");
+        const EdgePanGateDecision unfocusedClear = DecideEdgePanGate(true, false, false, true);
+        Check(unfocusedClear.suppressEdges && unfocusedClear.setActiveFlag &&
+                  unfocusedClear.restoreActiveFlag,
+              "edge pan: disable_edge_panning suppresses an unfocused window with a clear flag "
+              "and raises/restores it for keyboard pan");
+        const EdgePanGateDecision gateOff = DecideEdgePanGate(false, true, true, true);
+        Check(gateOff.suppressEdges && !gateOff.setActiveFlag && !gateOff.restoreActiveFlag,
+              "edge pan: disable_edge_panning suppresses even when edge_pan_focus is off");
+        const EdgePanGateDecision gateOffUnfocused =
+            DecideEdgePanGate(false, false, false, true);
+        Check(gateOffUnfocused.suppressEdges && gateOffUnfocused.setActiveFlag &&
+                  gateOffUnfocused.restoreActiveFlag,
+              "edge pan: disable_edge_panning with edge_pan_focus off still suppresses and "
+              "keeps keyboard pan");
+        const EdgePanGateDecision disabledVanilla = DecideEdgePanGate(false, true, true, false);
+        Check(!disabledVanilla.suppressEdges,
+              "edge pan: disable_edge_panning=false with edge_pan_focus off stays untouched");
     }
 }
 

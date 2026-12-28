@@ -31,6 +31,7 @@ struct Config {
     bool resizableWindow = true;
     bool windowRebuild = true;
     bool edgePanFocus = true;
+    bool disableEdgePanning = false;
 };
 
 Config DefaultConfig();

@@ -96,6 +96,7 @@ Config ParseConfigText(const std::string& text, bool exists, bool oversize) {
     readBool("resizable_window", &config.resizableWindow);
     readBool("window_rebuild", &config.windowRebuild);
     readBool("edge_pan_focus", &config.edgePanFocus);
+    readBool("disable_edge_panning", &config.disableEdgePanning);
     return config;
 }
 

@@ -26,12 +26,17 @@ struct EdgePanGateDecision {
     bool restoreActiveFlag = false; // write the saved clear byte back after the call
 };
 
-// Unfocused: gate only the cursor edge pan. The camera update applies the
-// keyboard arrow pan inside the same window_active_flag branch as the cursor
-// edge pan, so clearing the flag also kills keyboard pan. Keep it set for the
-// call (writing 1 when the engine byte is clear) and suppress edge pan by
-// widening the camera edge rect instead.
-inline EdgePanGateDecision DecideEdgePanGate(bool enabled, bool focused, bool activeFlagSet) {
+// disableEdgePanning (disable_edge_panning=true) suppresses the cursor edge
+// pan in every window state, focused or not, and regardless of the focus gate;
+// keyboard pan still applies. Otherwise the focus gate suppresses only while
+// unfocused: the camera update applies the keyboard arrow pan inside the same
+// window_active_flag branch as the cursor edge pan, so clearing the flag also
+// kills keyboard pan. Keep the flag set for the call (writing 1 when the
+// engine byte is clear) and suppress edge pan by widening the camera edge
+// rect instead.
+inline EdgePanGateDecision DecideEdgePanGate(bool enabled, bool focused, bool activeFlagSet,
+                                             bool disableEdgePanning = false) {
+    if (disableEdgePanning) return EdgePanGateDecision{true, !activeFlagSet, !activeFlagSet};
     if (!enabled || focused) return EdgePanGateDecision{};
     return EdgePanGateDecision{true, !activeFlagSet, !activeFlagSet};
 }

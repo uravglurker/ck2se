@@ -2566,6 +2566,7 @@ int main(int argc, char** argv) {
                   HasLog("auto_scale=on") && HasLog("auto_refresh_rate=on") &&
                   HasLog("dpi_scale_percent=100") && HasLog("resizable_window=on") &&
                   HasLog("window_rebuild=on") && HasLog("edge_pan_focus=on") &&
+                  HasLog("disable_edge_panning=off") &&
                   !HasLog("window_mouse_remap") && HasLog("hooked: camera update") &&
                   HasLog("edge_pan: armed") && HasLog("refresh: armed") &&
                   CountLevelLogs(kLogLevel_Warn) == 0 && CountLevelLogs(kLogLevel_Error) == 0,
@@ -2724,6 +2725,172 @@ int main(int argc, char** argv) {
             }
             g_cameraCaptureBounds = false;
         }
+    }
+
+    {
+        // disable_edge_panning=true: cursor edge pan is disabled in every
+        // window state with only the camera update hook (no resizable window
+        // or focus gate needed); the widened edge rect keeps keyboard pan live.
+        WriteFileText(activeConfig,
+                      "{\"version\": 1, \"high_dpi\": false, \"resizable_window\": false, "
+                      "\"edge_pan_focus\": false, \"disable_edge_panning\": true}\n");
+        ResetFeatureFakes();
+        ClearLogs();
+        Ck2seInterface apiIn = MakeInterface();
+        Check(load(&apiIn), "Load succeeds with disable_edge_panning=true");
+        Check(HasLog("disable_edge_panning=on") && HasLog("edge_pan_focus=off"),
+              "disable_edge_panning=on is logged with the effective config state");
+        Check(g_installByIdCalls == 1 && g_installedIds.size() == 1 &&
+                  g_installedIds[0] == kIdCameraUpdate && g_installByAddressCalls == 0 &&
+                  g_lookupByIdCalls == 1 && g_lookupIds.size() == 1 &&
+                  g_lookupIds[0] == kIdWindowActiveFlag,
+              "disable_edge_panning=on installs only the camera update hook and resolves "
+              "window_active_flag even with edge_pan_focus and resizable_window off");
+        Check(HasLog("hooked: camera update (id 11749)") &&
+                  HasLog("edge_pan: armed - disable_edge_panning=on") &&
+                  HasLog("keyboard pan stays active") &&
+                  !HasLog("hooked: mouse getter") &&
+                  CountLevelLogs(kLogLevel_Warn) == 0 &&
+                  CountLevelLogs(kLogLevel_Error) == 0,
+              "disable_edge_panning=on logs its armed line and installs no pointer hook");
+        Check(g_capturedCameraDetour != nullptr && g_capturedMouseGetterDetour == nullptr,
+              "disable_edge_panning=on captures only the camera update detour");
+        if (g_capturedCameraDetour != nullptr) {
+            using CameraDetourFn = void (*)(void*, void*, void*, void*, float);
+            const auto detour = reinterpret_cast<CameraDetourFn>(g_capturedCameraDetour);
+            const HWND foreground = GetForegroundWindow();
+            DWORD foregroundPid = 0;
+            const bool testProcessForeground =
+                foreground != nullptr &&
+                GetWindowThreadProcessId(foreground, &foregroundPid) != 0 &&
+                foregroundPid == GetCurrentProcessId();
+            alignas(8) unsigned char graphics[0x200] = {};
+            alignas(16) unsigned char validCamera[0xae0] = {};
+            PutPtr(validCamera, 0x00, graphics);
+            PutInt(graphics, 0x1d8, 2560);
+            PutInt(graphics, 0x1dc, 1440);
+            PutInt(validCamera, 0xac4, 0);
+            PutInt(validCamera, 0xac8, 0);
+            PutInt(validCamera, 0xacc, 2560);
+            PutInt(validCamera, 0xad0, 1440);
+            g_cameraCaptureBounds = true;
+
+            // Flag set: focused or unfocused, the edge rect is widened for the
+            // call so the cursor edge tests cannot fire, the flag stays set
+            // for keyboard pan and the bounds are restored afterwards.
+            g_fakeActiveFlagStorage[0] = 1;
+            g_cameraTrampolineCalls = 0;
+            g_cameraTrampolineFlag = 0xFF;
+            g_cameraTrampolineBounds[0] = g_cameraTrampolineBounds[1] = 0;
+            g_cameraTrampolineBounds[2] = g_cameraTrampolineBounds[3] = 0;
+            detour(validCamera, nullptr, nullptr, nullptr, 4.0f);
+            Check(g_cameraTrampolineCalls == 1 && g_cameraTrampolineFlag == 1 &&
+                      g_fakeActiveFlagStorage[0] == 1 &&
+                      g_cameraTrampolineBounds[0] < -65536 &&
+                      g_cameraTrampolineBounds[1] < -65536 &&
+                      g_cameraTrampolineBounds[2] > 65536 &&
+                      g_cameraTrampolineBounds[3] > 65536 &&
+                      GetInt(validCamera, 0xac4) == 0 &&
+                      GetInt(validCamera, 0xac8) == 0 &&
+                      GetInt(validCamera, 0xacc) == 2560 &&
+                      GetInt(validCamera, 0xad0) == 1440,
+                  testProcessForeground
+                      ? "disable_edge_panning: a focused window with the flag set gets the "
+                        "widened edge rect, keeps the flag and restores the bounds"
+                      : "disable_edge_panning: an unfocused window with the flag set gets "
+                        "the widened edge rect, keeps the flag and restores the bounds");
+
+            // Flag clear: the detour still suppresses the edge rect and raises
+            // the flag for the call so keyboard pan applies, then restores both.
+            g_fakeActiveFlagStorage[0] = 0;
+            g_cameraTrampolineCalls = 0;
+            g_cameraTrampolineFlag = 0xFF;
+            detour(validCamera, nullptr, nullptr, nullptr, 4.5f);
+            Check(g_cameraTrampolineCalls == 1 && g_cameraTrampolineFlag == 1 &&
+                      g_fakeActiveFlagStorage[0] == 0 &&
+                      g_cameraTrampolineBounds[0] < -65536 &&
+                      g_cameraTrampolineBounds[2] > 65536 &&
+                      GetInt(validCamera, 0xacc) == 2560 &&
+                      GetInt(validCamera, 0xad0) == 1440,
+                  "disable_edge_panning: a clear flag is raised for the camera call so "
+                  "keyboard pan applies, the edge rect is suppressed and both are restored");
+
+            // No writable edge rect: the fallback clears the engine flag for
+            // the call and restores it afterwards.
+            g_fakeActiveFlagStorage[0] = 1;
+            g_cameraTrampolineCalls = 0;
+            g_cameraTrampolineFlag = 0xFF;
+            alignas(8) int plainCamera = 0;
+            detour(&plainCamera, nullptr, nullptr, nullptr, 5.0f);
+            Check(g_cameraTrampolineCalls == 1 && g_cameraTrampolineFlag == 0 &&
+                      g_fakeActiveFlagStorage[0] == 1,
+                  "disable_edge_panning: without a writable edge rect the flag is cleared "
+                  "for the call and restored");
+            g_cameraCaptureBounds = false;
+        }
+    }
+
+    {
+        // disable_edge_panning with an unreadable window_active_flag: the edge
+        // rect is still suppressed for the call (fail-closed on edge pan) and
+        // the flag state is left untouched; one warning is logged.
+        WriteFileText(activeConfig,
+                      "{\"version\": 1, \"high_dpi\": false, \"resizable_window\": false, "
+                      "\"edge_pan_focus\": false, \"disable_edge_panning\": true}\n");
+        ResetFeatureFakes();
+        g_badActiveFlagAddress = true;
+        ClearLogs();
+        Ck2seInterface apiIn = MakeInterface();
+        Check(load(&apiIn), "Load succeeds with disable_edge_panning=true and an unreadable "
+                            "window_active_flag");
+        Check(g_capturedCameraDetour != nullptr,
+              "disable_edge_panning fault: the camera detour is captured with an unreadable "
+              "flag");
+        if (g_capturedCameraDetour != nullptr) {
+            using CameraDetourFn = void (*)(void*, void*, void*, void*, float);
+            const auto detour = reinterpret_cast<CameraDetourFn>(g_capturedCameraDetour);
+            g_cameraFlagAddress = nullptr;
+            alignas(8) unsigned char graphics[0x200] = {};
+            alignas(16) unsigned char validCamera[0xae0] = {};
+            PutPtr(validCamera, 0x00, graphics);
+            PutInt(graphics, 0x1d8, 2560);
+            PutInt(graphics, 0x1dc, 1440);
+            g_cameraCaptureBounds = true;
+            g_cameraTrampolineCalls = 0;
+            g_cameraTrampolineFlag = 0xEE;
+            g_cameraTrampolineBounds[0] = g_cameraTrampolineBounds[1] = 0;
+            g_cameraTrampolineBounds[2] = g_cameraTrampolineBounds[3] = 0;
+            detour(validCamera, nullptr, nullptr, nullptr, 6.0f);
+            Check(g_cameraTrampolineCalls == 1 && g_cameraTrampolineFlag == 0xFF &&
+                      g_cameraTrampolineBounds[0] < -65536 &&
+                      g_cameraTrampolineBounds[2] > 65536 &&
+                      GetInt(validCamera, 0xacc) == 2560 &&
+                      GetInt(validCamera, 0xad0) == 1440,
+                  "disable_edge_panning fault: an unreadable flag still suppresses the edge "
+                  "rect for the call (fail-closed)");
+            detour(validCamera, nullptr, nullptr, nullptr, 6.5f);
+            Check(g_cameraTrampolineCalls == 2 && CountLevelLogs(kLogLevel_Warn) == 1 &&
+                      HasLog("window_active_flag is unreadable"),
+                  "disable_edge_panning fault: the unreadable flag warns once while the edge "
+                  "rect stays suppressed");
+            g_cameraCaptureBounds = false;
+        }
+        g_badActiveFlagAddress = false;
+    }
+
+    {
+        WriteFileText(activeConfig,
+                      "{\"version\": 1, \"high_dpi\": false, \"resizable_window\": false, "
+                      "\"edge_pan_focus\": false, \"disable_edge_panning\": \"yes\"}\n");
+        ResetFeatureFakes();
+        ClearLogs();
+        Ck2seInterface apiIn = MakeInterface();
+        Check(load(&apiIn), "Load succeeds with a non-boolean disable_edge_panning");
+        Check(HasLog("disable_edge_panning=off") && CountLevelLogs(kLogLevel_Warn) == 1 &&
+                  HasLog("disable_edge_panning") && HasLog("not a boolean") &&
+                  HasLog("using default false") && g_installByIdCalls == 0,
+              "a non-boolean disable_edge_panning falls back to false with one warning and "
+              "installs no edge-pan hook");
     }
 
     {
@@ -3383,10 +3550,11 @@ int main(int argc, char** argv) {
             // effective scale from the game window's monitor DPI and every
             // settled resize re-derives it from the current monitor (same
             // formula: user * dpi/96 * percent/100, clamps and the 1024x720
-            // logical floor).
+            // logical floor), with dpi_scale_percent multiplying on top of the
+            // OS factor on every path.
             WriteFileText(activeConfig,
                           "{\"version\": 1, \"high_dpi\": true, \"auto_scale\": true, "
-                          "\"dpi_scale_percent\": 100, \"resizable_window\": true, "
+                          "\"dpi_scale_percent\": 125, \"resizable_window\": true, "
                           "\"window_rebuild\": true, \"edge_pan_focus\": false}\n");
             ResetFeatureFakes();
             ClearLogs();
@@ -3403,7 +3571,7 @@ int main(int argc, char** argv) {
             const HWND desktop = GetDesktopWindow();
             const int hostDpi = QueryTestDpi(desktop);
             const enginefixes::GuiScaleResult bootExpected = enginefixes::ComputeGuiScale(
-                1.0f, hostDpi, 100, 1.0f, 3.0f, enginefixes::kMinLogicalWidth,
+                1.0f, hostDpi, 125, 1.0f, 3.0f, enginefixes::kMinLogicalWidth,
                 enginefixes::kMinLogicalHeight, 3840, 2160);
             using DetourFn = void* (*)(void*, std::uintptr_t, void*, void*);
             const auto detour = reinterpret_cast<DetourFn>(g_capturedGraphicsCtorDetour);
@@ -3416,9 +3584,10 @@ int main(int argc, char** argv) {
                 Check(g_gfxTrampolineCalls == 1 &&
                           g_gfxTrampolineScale == bootExpected.scale &&
                           GetFloat(h.settings, 0x70) == 1.0f &&
-                          HasLog("dpi: gui_scale user=1.000"),
-                      "auto_scale: boot derives the effective scale from the window monitor "
-                      "and restores the user value");
+                          HasLog("dpi: gui_scale user=1.000") && HasLog("percent=125"),
+                      "auto_scale: boot derives the effective scale including "
+                      "dpi_scale_percent 125 from the window monitor and restores the user "
+                      "value");
             }
 
             // The startup size does not trigger a resize.
@@ -3430,7 +3599,7 @@ int main(int argc, char** argv) {
             // A settled resize re-derives the scale from the current monitor
             // even though the sampled DPI did not change.
             const enginefixes::GuiScaleResult wideExpected = enginefixes::ComputeGuiScale(
-                1.0f, hostDpi, 100, 1.0f, 3.0f, enginefixes::kMinLogicalWidth,
+                1.0f, hostDpi, 125, 1.0f, 3.0f, enginefixes::kMinLogicalWidth,
                 enginefixes::kMinLogicalHeight, 3440, 1385);
             ClearLogs();
             ResizeTo(h, 3440, 1385);
@@ -3440,14 +3609,16 @@ int main(int argc, char** argv) {
                           static_cast<int>(3440.0f / wideExpected.scale) &&
                       GetInt(h.graphics, 0x1e4) ==
                           static_cast<int>(1385.0f / wideExpected.scale),
-                  "auto_scale: a resize re-derives the effective scale and logical size from "
-                  "the monitor DPI");
-            Check(HasLog("dpi: gui_scale user=1.000") && HasLog("window: resized to 3440x1385") &&
+                  "auto_scale: a resize re-derives the effective scale including "
+                  "dpi_scale_percent 125 and the logical size from the monitor DPI");
+            Check(HasLog("dpi: gui_scale user=1.000") && HasLog("percent=125") &&
+                      HasLog("window: resized to 3440x1385") &&
                       HasLog("window: ui rebuild frontend"),
-                  "auto_scale: the resize logs the re-derived scale line, resize and rebuild");
+                  "auto_scale: the resize logs the re-derived percent scale line, resize and "
+                  "rebuild");
 
             const enginefixes::GuiScaleResult backExpected = enginefixes::ComputeGuiScale(
-                1.0f, hostDpi, 100, 1.0f, 3.0f, enginefixes::kMinLogicalWidth,
+                1.0f, hostDpi, 125, 1.0f, 3.0f, enginefixes::kMinLogicalWidth,
                 enginefixes::kMinLogicalHeight, 2560, 1080);
             ClearLogs();
             ResizeTo(h, 2560, 1080);

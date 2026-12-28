@@ -4,7 +4,7 @@
 beside `CK2NET.dll` and `CK2UI.dll`, resolves its interfaces and reads a per-user
 JSON config. This page documents the high-DPI display mode (automatic UI scale
 and automatic refresh rate), the resizable windowed window feature and the
-edge-pan bounds, pointer mapping and focus gate.
+edge-pan bounds, pointer mapping, focus gate and full disable option.
 
 ## Load and interfaces
 
@@ -22,7 +22,8 @@ silent interface logs one warning and falls back to `%LOCALAPPDATA%\CK2SE`.
 Load reads the config, logs one line naming the path and each effective feature
 state (`load: enginefixes config '<path>' (high_dpi=on, auto_scale=on,
 auto_refresh_rate=on, dpi_scale_percent=100, resizable_window=on,
-window_rebuild=on, edge_pan_focus=on)`), then applies each enabled feature. A missing CK2AL id,
+window_rebuild=on, edge_pan_focus=on, disable_edge_panning=off)`), then applies
+each enabled feature. A missing CK2AL id,
 refused hook or missing trampoline inside a feature logs one refusal line and
 leaves that feature inert; it never fails `Load`, which ends with
 `load: enginefixes ready`. With every feature off `Load` installs nothing
@@ -40,10 +41,18 @@ writes it).
 | `high_dpi` | boolean | `true` | Enable the high-DPI display mode: process per-monitor DPI awareness and the `Graphics` constructor hook (automatic UI scale when `auto_scale` is on, launcher window scaling when `auto_scale` is on, plus game-window capture for resize/monitor sampling). |
 | `auto_scale` | boolean | `true` | Automatically set the effective UI scale from the OS display scaling of the monitor the game window is on, on boot, on every committed resize and on a monitor move (requires `high_dpi=true`; `false` leaves the user `gui_scale` untouched). |
 | `auto_refresh_rate` | boolean | `true` | Automatically set the game `refreshRate` (`GraphicsSettings+0x54`) to the current refresh rate of the monitor the game window is on, on boot, on every committed resize/monitor move and when the display mode changes (requires `high_dpi=true`; `false` leaves the game refresh rate untouched). |
-| `dpi_scale_percent` | integer | `100` | Multiplier in percent on top of the display DPI factor for the automatic UI scale (`25..400`). |
+| `dpi_scale_percent` | integer | `100` | Manual multiplier in percent applied on top of the OS display DPI factor (`dpi/96`) for the automatic UI scale on every path (boot, resize settlement/monitor move, launcher); `25..400`, e.g. `125` = x1.25. |
 | `resizable_window` | boolean | `true` | Enable true render resize for the plain windowed window (windowed, not fullscreen or borderless). |
 | `window_rebuild` | boolean | `true` | Rebuild the main-menu frontend and the in-game HUD in place at the new logical size after a committed resize/DPI/monitor change, and suppress the main-menu Steam promo browser (`rtt_view`) so the menu stays static and the rebuild is safe; when off the resize keeps the current UI and the vanilla promo browser stays. |
 | `edge_pan_focus` | boolean | `true` | Only allow map cursor edge pan while the game window is focused (the foreground window belongs to the game process). With `resizable_window` on, the camera edge-bounds sync and client-pointer mapping stay active when this is off; only the focus gate is disabled. |
+| `disable_edge_panning` | boolean | `false` | Disable cursor edge pan on the map entirely: the camera edge-pan rect is widened on every camera update so the cursor never pans the map, focused or unfocused; keyboard pan (arrows/WASD) stays active. Overrides `edge_pan_focus` (which becomes redundant when this is on). |
+
+No `enginefixes.json` is shipped in the repository: the file is read from the
+user directory and an absent file (or absent keys) means the defaults above
+(`disable_edge_panning=false`, `edge_pan_focus=true`, etc.). The
+`disable_edge_panning` key follows the same tolerant parsing as the other
+booleans: absent/false keeps cursor edge pan, true disables it, and a
+non-boolean value logs one warning and falls back to `false`.
 
 The stretch-mode `window_mouse_remap` key is removed; a file that still has it
 is accepted and the key is ignored like any other unknown key, without a
@@ -143,6 +152,23 @@ With `high_dpi=true` (default):
   restores the user value so the in-game slider and `settings.txt` keep it and
   the DPI scale does not compound across restarts. A failed read or write leaves
   the constructor untouched and calls the trampoline directly.
+
+  **`dpi_scale_percent` is the manual multiplier on top of the OS scale.** It
+  multiplies the monitor factor `dpi/96` on every automatic UI scale path: the
+  boot `Graphics` constructor (game and launcher), every committed resize
+  settlement, a monitor move, and the in-game rebuild re-derive (the same
+  settlement path). The game's own `gui_scale` slider (`settings.txt`) also
+  multiplies (`user * dpi/96 * dpi_scale_percent/100`). Worked example: a 192
+  DPI monitor (200%) with `dpi_scale_percent`, `125` gives
+  `1.0 * 2.0 * 1.25 = 2.5` (the launcher likewise becomes 2500x1500 at scale
+  2.5); at 144 DPI (150%) with `150` it gives `2.25`. The value is accepted as
+  an integer `25..400` (default `100`); a non-integral, non-numeric or
+  out-of-range value falls back to `100` with one warning. The percent still
+  passes through `gui_scale_min`/`gui_scale_max` and the 1024x720 logical floor:
+  `25` at 192 DPI is a raw 0.5 clamped up to the minimum, `400` at 96 DPI is a
+  raw 4.0 clamped to the maximum (3.0 by default). With `auto_scale=false` or
+  `high_dpi=false` the automatic scale (and with it `dpi_scale_percent`) is
+  inactive and the user scale stays untouched.
 - **Launcher window scaling.** CK2 3.3.3 creates the launcher window before the
   game window: 1000x600, `SDL_WINDOW_SHOWN` only (not resizable, centered on the
   display), with a stack-local `GraphicsSettings` whose size is 1000x600 and
@@ -150,7 +176,8 @@ With `high_dpi=true` (default):
   object, same constructor hook. With `high_dpi=true` and `auto_scale=true` the
   hook recognises the non-game settings object and applies the launcher scale:
   `scale = clamp(dpi/96 * dpi_scale_percent/100, 1.0, gui_scale_max)` rounded
-  down to 0.001 (never below 1.0, so a 100% display is vanilla), further capped
+  down to 0.001 (never below 1.0, so a 100% display is vanilla; 192 DPI with
+  `dpi_scale_percent` `125` gives 2.5), further capped
   so `1000x600 * scale` fits inside the launcher monitor's work area
   (`GetMonitorInfoA` work rect of `MonitorFromWindow`; primary-screen
   `GetSystemMetrics` fallback). The render size is
@@ -248,9 +275,11 @@ With `high_dpi=true` (default):
   change, so a move to another monitor refreshes the UI even when the client
   size and DPI are unchanged. When a settled target applies, with auto_scale
   active the plugin re-derives the effective `gui_scale` from the current user
-  `gui_scale`, the sampled monitor DPI, `dpi_scale_percent`,
-  `gui_scale_min/max` and the 1024x720 logical floor (on every committed resize
-  settlement, not only when the sampled DPI changed), writes `Graphics+0x1e8`
+  `gui_scale`, the sampled monitor DPI, `dpi_scale_percent` (the manual
+  multiplier on top of the monitor factor on every settlement, including
+  monitor moves), `gui_scale_min/max` and the 1024x720 logical floor (on every
+  committed resize settlement, not only when the sampled DPI changed), writes
+  `Graphics+0x1e8`
   (and the font flag `Graphics+0x26c`), resets the device and rebuilds the
   main-menu frontend or the in-game HUD at the new logical size (see below). It
   logs the `dpi: gui_scale ...` line, for a monitor move `window: monitor moved
@@ -511,7 +540,8 @@ the new size, so the picture stays at native pixels.
 - **DPI scale recompute.** With `high_dpi=true` and `auto_scale=true`, every
   committed resize settlement (a size change, a DPI change or a monitor move)
   re-derives the effective `gui_scale` from the user value, the sampled monitor
-  DPI, `dpi_scale_percent`, `gui_scale_min/max` and the 1024x720 logical floor
+  DPI, `dpi_scale_percent` (the manual multiplier still composes with each
+  monitor's OS factor), `gui_scale_min/max` and the 1024x720 logical floor
   (same formula as startup). It writes `Graphics+0x1e8` (and the font flag
   `Graphics+0x26c` when the threshold result changes), logs the `dpi: gui_scale
   ...` line, then uses the new scale for the logical size, transform block and
@@ -898,15 +928,35 @@ flag for the call and restoring it afterwards, so the cursor gate still holds
 in that degraded path. The focus gate runs on the camera update detour
 regardless of whether the viewer is the in-game map or a menu view.
 
+With `disable_edge_panning=true` the camera update detour disables cursor edge
+pan entirely: the edge-rect suppression above runs on every call, focused and
+unfocused alike, so the cursor can never pan the map from the screen edge. The
+keyboard arrow/WASD pan stays live: the flag is kept set for the call (raised
+when the engine byte is clear and restored afterwards) and only the camera edge
+rect is widened and restored. `disable_edge_panning` overrides `edge_pan_focus`
+(the focus gate is redundant when cursor edge pan is always disabled); the
+camera update hook installs when `disable_edge_panning` is on even with
+`edge_pan_focus=false` and `resizable_window=false`, and with `resizable_window`
+on the mouse getter hook still installs as usual. The gate is fail-closed: if
+`window_active_flag` is unreadable it still widens the camera edge rect for the
+call (warning once, flag untouched), and without a writable edge rect it falls
+back to clearing the flag for the call and restoring it. With
+`disable_edge_panning=false` (default) the behavior is exactly the
+`edge_pan_focus` gate above.
+
 - **Logging and refusals.** A successful install logs `hooked: camera update
   (id 11749) at <target>, trampoline <trampoline>`, and with an armed
   resizable window `hooked: mouse getter (id 23031) at <target>, trampoline
-  <trampoline>`. With `edge_pan_focus=true` it logs `edge_pan: armed - cursor
-  edge pan is gated while the game window is not the foreground window`; with
-  `edge_pan_focus=false` and an armed resizable window it logs `edge_pan:
-  edge_pan_focus is off - focus gating disabled; edge-pan bounds and pointer
-  mapping stay active with resizable_window`. Only when `edge_pan_focus` is
-  off and no resizable window is armed does it log `edge_pan: edge_pan_focus
+  <trampoline>`. With `disable_edge_panning=true` it logs `edge_pan: armed -
+  disable_edge_panning=on, cursor edge pan is disabled in every window state
+  (edge_pan_focus=on|off), keyboard pan stays active`. With
+  `disable_edge_panning=false` and `edge_pan_focus=true` it logs `edge_pan:
+  armed - cursor edge pan is gated while the game window is not the foreground
+  window`; with `disable_edge_panning=false` and `edge_pan_focus=false` and an
+  armed resizable window it logs `edge_pan: edge_pan_focus is off - focus
+  gating disabled; edge-pan bounds and pointer mapping stay active with
+  resizable_window`. Only when `edge_pan_focus` is off, `disable_edge_panning`
+  is off and no resizable window is armed does it log `edge_pan: edge_pan_focus
   is off - no edge-pan hook installed` and install nothing. A missing CK2AL
   data id 202271 logs `edge_pan: CK2AL data id 202271 (window_active_flag) is
   missing - edge-pan support stays inert`; a refused camera hook or missing
@@ -918,15 +968,20 @@ regardless of whether the viewer is the in-game map or a menu view.
   and keeps the camera bounds hook installed. `Load` still succeeds. If the
   flag byte is unreadable or not writable at run time the focus gate is
   skipped for that call and one warning `edge_pan: window_active_flag is
-  unreadable - skipping the focus gate` (or `is not writable`) is logged.
+  unreadable - skipping the focus gate` (or `is not writable`) is logged; with
+  `disable_edge_panning=true` the unreadable flag still suppresses the edge
+  rect for the call (only the flag raise/restore is skipped) and the same
+  warning is logged once.
 - **Limits.** The focus gate covers only cursor edge pan; with
   `edge_pan_focus=false` the engine focus behavior is vanilla while the bounds
-  and client-pointer mapping hooks stay active with `resizable_window`. The
-  engine's `window_active_flag` is restored after every unfocused call that
-  raised it, and the camera edge rect is restored to the synced render rect
-  after every unfocused call, so other readers see the unmodified values. The
-  mouse getter override maps the hardware cursor only; synthetic CK2KEYBIND
-  input and the unfocused SDL mouse path are unchanged.
+  and client-pointer mapping hooks stay active with `resizable_window`.
+  `disable_edge_panning=true` disables only the cursor edge pan, not keyboard
+  pan, and the launcher/menu views are covered too because the hook is on the
+  shared camera update. The engine's `window_active_flag` is restored after
+  every call that raised it, and the camera edge rect is restored to the synced
+  render rect after every suppressed call, so other readers see the unmodified
+  values. The mouse getter override maps the hardware cursor only; synthetic
+  CK2KEYBIND input and the unfocused SDL mouse path are unchanged.
 
 ## Build and test
 
@@ -946,9 +1001,12 @@ ctest --preset release -R enginefixes   # just the two enginefixes suites
 ```
 
 `enginefixes_core_test` covers the config parser and tolerance rules
-(including `auto_scale`, `auto_refresh_rate`, `window_rebuild` and
-`edge_pan_focus`), the auto_scale decision helper (`high_dpi`/`auto_scale`
-combinations) and monitor display factor, the refresh-rate helpers (rate range,
+(including `auto_scale`, `auto_refresh_rate`, `window_rebuild`,
+`edge_pan_focus` and `disable_edge_panning` default/true/false/non-boolean/
+independence), the auto_scale decision helper (`high_dpi`/`auto_scale`
+combinations) and monitor display factor, the manual `dpi_scale_percent`
+multiplier across monitor factors and its 25/400 bounds (192 DPI + 125 = 2.5,
+user slider composition), the refresh-rate helpers (rate range,
 rational rounding, candidate priority, fullscreen mode-list decision, runtime
 fullscreen gate/keep decision, post-init keep/re-apply decision), the
 monitor-change helper and the resize coordinator's monitor target
@@ -957,21 +1015,27 @@ matcher (`rtt_view` exact 8-byte match), the bitmap-font layout cache helpers
 (logical size packing and the pinned node/object vtable checks), the
 windowElement/window-definition vtable matchers, the dying-flag threshold and
 the menu_settings controller-entry adjustment, the edge-pan focus gate and
-foreground-process predicates, the camera edge bounds rect and client-pointer
+foreground-process predicates, the `disable_edge_panning` gate matrix
+(disable on/off x focused/unfocused x flag set/clear x focus gate on/off),
+the camera edge bounds rect and client-pointer
 mapping decision, DPI scale math (including DPI-change recompute
-and the logical floor), launcher scale and work-area fit math, awareness
+and the logical floor), launcher scale (including 192 DPI + 125 = 2.5 and the
+percent bounds) and work-area fit math, awareness
 fallback policy, verified-awareness outcome classification, compat-layer
 flag/path matching and the awareness log lines,
 bounded config read, resize clamp, resize coordinator with DPI targets,
 non-16:9/scale layouts, view reflow, transform block and viewport fields;
 `enginefixes_plugin_test` covers the shipped DLL's exports, load refusals,
-config log lines, the real process DPI awareness transition, launcher window
+config log lines (including `disable_edge_panning=off|on`), the real process
+DPI awareness transition, launcher window
 scaling (window resized and centered in the work area, scaled render size and
-scale seen by the trampoline, stack settings restored, launcher log line, the
+scale seen by the trampoline including `dpi_scale_percent`, stack settings
+restored, launcher log line, the
 forced 1.0 work-area fallback) and its `auto_scale=false` vanilla path, hook
 install/refusal/off/rollback paths, `auto_scale` off at boot (hook kept, user
 scale untouched) and active (boot scale from the window monitor DPI plus
-re-derivation on every settled resize), `auto_refresh_rate` on (windowed boot
+re-derivation on every settled resize, both multiplied by
+`dpi_scale_percent` 125), `auto_refresh_rate` on (windowed boot
 apply/restore, fullscreen mode-list check and resolved-rate keep, runtime rate
 change on a settled resize, and the fullscreen + `resizable_window=true` cases
 where the pump poll keeps a refused-mode engine value and an engine-resolved
@@ -983,7 +1047,12 @@ the trampoline, other windows forwarded, the extend handler skipped while
 rtt_view is null and forwarded when present), the edge-pan gate
 install/off/refusal/fallback paths and its detour suppressing the edge rect
 and keeping or raising/restoring a clear engine flag between focused and
-unfocused states, the camera detour syncing the edge bounds from the live
+unfocused states, the `disable_edge_panning=true` load path (hook install with
+focus gate and resizable window off, `disable_edge_panning=on` log line), its
+detour suppressing the edge rect in every state while keeping/raising the
+flag for keyboard pan, the no-edge-rect flag fallback, the fail-closed
+unreadable-flag path and the non-boolean fallback, the camera detour syncing
+the edge bounds from the live
 render size and leaving invalid cameras untouched, the mouse getter detour
 fallbacks and its refusal/no-trampoline
 paths, a fake

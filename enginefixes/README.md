@@ -9,14 +9,14 @@ focus gate hooks. The module is game-free to build and test.
 
 | Path | Purpose |
 | --- | --- |
-| `src/enginefixes_config.h`, `src/enginefixes_config.cpp` | Pure core: version-1 JSON config model (`high_dpi`, `auto_scale`, `auto_refresh_rate`, `dpi_scale_percent`, `resizable_window`, `window_rebuild`, `edge_pan_focus`), tolerant parser, logging sink, user-dir path helper and bounded `enginefixes.json` read. |
+| `src/enginefixes_config.h`, `src/enginefixes_config.cpp` | Pure core: version-1 JSON config model (`high_dpi`, `auto_scale`, `auto_refresh_rate`, `dpi_scale_percent`, `resizable_window`, `window_rebuild`, `edge_pan_focus`, `disable_edge_panning`), tolerant parser, logging sink, user-dir path helper and bounded `enginefixes.json` read. |
 | `src/enginefixes_dpi.h` | Pure high-DPI helpers: `ComputeGuiScale` (DPI factor, percent, clamp, 1024x720 logical cap, rounding), `ComputeLauncherScale` (launcher 1000x600 logical size, DPI factor, percent, max-scale clamp, work-area fit cap, physical window size), `DisplayScaleFactor` (monitor DPI / 96), `IsAutoScaleActive` (`high_dpi` + `auto_scale` decision), `ChooseDpi` fallback selection, the DPI-awareness fallback policy, the verified-awareness query/classification and compat-layer matching/log-text builders with injectable function pointers. |
 | `src/enginefixes_refresh.h` | Pure refresh-rate helpers: rate range (`1..1000` Hz), rational-to-Hz rounding, candidate priority/selection (`QueryDisplayConfig` path/mode rationals, `EnumDisplaySettings` integer, test override), the boot apply decision (windowed/borderless vs fullscreen mode-list check) and the post-init keep/re-apply decision. |
 | `src/enginefixes_window.h` | Pure true-resize helpers: client size clamp, monitor-change predicate, coalesced resize coordinator with optional DPI and monitor targets, render/logical size and transform offset derivation, the 32-float transform block, view reflow math, the viewport field builders, the bitmap-font layout cache helpers (logical size packing, pinned font node/object vtable checks) and the window/menu_settings helpers (pinned windowType element and window definition vtables, dying-element flag, menu_settings controller entry adjustment). |
-| `src/enginefixes_edgepan.h` | Pure edge-pan helpers: foreground-process predicate and decision to suppress cursor edge pan and raise/restore `window_active_flag` around an unfocused camera update, the camera edge bounding rect (`ComputeEdgeBounds`: 0,0-anchored render W/H with plausibility limits; `SuppressedEdgeBounds`: +/-`kEdgeSuppressExtent` for a gated call) and the client-pointer mapping decision (`ShouldUseClientPointer`). |
-| `src/enginefixes_plugin.cpp` | CK2SE plugin exports (`Ck2sePlugin_Version` data, `Ck2sePlugin_Load`), interface checks, user-dir resolution, config load, DPI awareness in `Load`, the `Graphics` constructor hook (DPI scale when `auto_scale` is on, monitor refresh rate when `auto_refresh_rate` is on, HWND capture, and the launcher window scaling path for the launcher's stack-local settings), the monitor refresh-rate query/apply path (DisplayConfig rationals / `EnumDisplaySettingsExW` fallback, boot apply, settled resize/monitor-move apply and 1 s pump poll), the resizable window hooks (pump size/DPI/monitor sampling plus the frame-ready resize/device-reset path with the menu settle wait), main-menu Steam promo browser (`rtt_view`) suppression through the store window opener and its `extend_browser_window` handler with the browser guard kept as fallback, frontend rebuild on the committed change (teardown, engine layout-cache and bitmap-font cache refreshes, controller clear, build, stale menu_settings window cleanup in the store registry), the in-game HUD rebuild on the committed change (definition-map/bitmap-font/topbar-cache refresh, old top-level window cleanup, leave/enter with the constructor-owned pointers preserved, gates and completion marker), the camera update hook that syncs the camera edge bounding rect from the live render size on every call and gates cursor edge pan on the game window being focused, and the mouse getter hook that maps the hardware cursor through `ScreenToClient` on the game window (client coordinates after maximize/restore/monitor moves). |
-| `test/enginefixes_core_test.cpp` | Game-free CTest suite for config defaults, tolerance rules (`auto_scale`, `auto_refresh_rate`, `window_rebuild` and `edge_pan_focus` included), parse, the auto_scale decision helper and display scale factor, the refresh-rate helpers (range, rational rounding, candidate priority, fullscreen mode-list decision, runtime fullscreen gate/keep decision, post-init keep/re-apply), the edge-pan focus gate predicates and decision, the camera edge bounds rect and client-pointer decision, DPI scale math and DPI-change recompute, launcher scale and work-area fit math, awareness policy with fake function pointers, verified-awareness outcomes, compat-layer matching, awareness log text, the bounded store read path, resize clamp, coordinator coalescing/failure/DPI/monitor state, the monitor-change predicate, non-16:9 resize layout, view reflow, transform block and viewport fields, the bitmap-font and window/menu_settings vtable matchers. |
-| `test/enginefixes_plugin_test.cpp`, `test/fake_sdl2.cpp` | Game-free CTest harness for the shipped DLL and a tiny fake `SDL2.dll`: exports, data-version shape, load refusals, load against a fake interface host, DPI/awareness, `auto_scale` off at boot and active resize re-derivation, `auto_refresh_rate` on (windowed boot apply/restore, fullscreen mode-list check and resolved-rate keep, runtime rate change on a settled resize, and the fullscreen + `resizable_window=true` pump-poll cases keeping a refused-mode engine value and an engine-resolved keep value), off (vanilla setting untouched) and refusals, edge-pan gate and resize hook install/refusal/off/rollback paths, the edge-pan detour suppressing the edge rect and keeping or raising/restoring a clear engine flag for unfocused calls while focused calls stay untouched, the camera detour syncing the edge bounds from the live render size and leaving invalid cameras untouched, the mouse getter detour fallbacks and its install/refusal/no-trampoline paths, `window_rebuild` off (install and resize paths), promo browser suppression hook install/refusal/trampoline paths (rtt_view refused, other windows forwarded, extend handler skipped while rtt_view is null), and a fake Graphics/device harness for frontend rebuild success, vtable/precondition refusal, pending-launch/swap deferral, Steam-browser deferral, menu settle wait/release, the rebuild-unavailable resize path, the fullscreen/borderless skip, teardown/build fault containment and log lines, the stale menu_settings window cleanup and its refusals, plus an in-game idler harness for the HUD rebuild success/gate/refusal/fault paths. |
+| `src/enginefixes_edgepan.h` | Pure edge-pan helpers: foreground-process predicate and decision to suppress cursor edge pan and raise/restore `window_active_flag` around an unfocused camera update (`DecideEdgePanGate`, with `disable_edge_panning` suppressing in every focus state), the camera edge bounding rect (`ComputeEdgeBounds`: 0,0-anchored render W/H with plausibility limits; `SuppressedEdgeBounds`: +/-`kEdgeSuppressExtent` for a gated call) and the client-pointer mapping decision (`ShouldUseClientPointer`). |
+| `src/enginefixes_plugin.cpp` | CK2SE plugin exports (`Ck2sePlugin_Version` data, `Ck2sePlugin_Load`), interface checks, user-dir resolution, config load, DPI awareness in `Load`, the `Graphics` constructor hook (DPI scale when `auto_scale` is on, monitor refresh rate when `auto_refresh_rate` is on, HWND capture, and the launcher window scaling path for the launcher's stack-local settings), the monitor refresh-rate query/apply path (DisplayConfig rationals / `EnumDisplaySettingsExW` fallback, boot apply, settled resize/monitor-move apply and 1 s pump poll), the resizable window hooks (pump size/DPI/monitor sampling plus the frame-ready resize/device-reset path with the menu settle wait), main-menu Steam promo browser (`rtt_view`) suppression through the store window opener and its `extend_browser_window` handler with the browser guard kept as fallback, frontend rebuild on the committed change (teardown, engine layout-cache and bitmap-font cache refreshes, controller clear, build, stale menu_settings window cleanup in the store registry), the in-game HUD rebuild on the committed change (definition-map/bitmap-font/topbar-cache refresh, old top-level window cleanup, leave/enter with the constructor-owned pointers preserved, gates and completion marker), the camera update hook that syncs the camera edge bounding rect from the live render size on every call and gates cursor edge pan on the game window being focused (or suppresses it in every state with `disable_edge_panning`), and the mouse getter hook that maps the hardware cursor through `ScreenToClient` on the game window (client coordinates after maximize/restore/monitor moves). |
+| `test/enginefixes_core_test.cpp` | Game-free CTest suite for config defaults, tolerance rules (`auto_scale`, `auto_refresh_rate`, `window_rebuild`, `edge_pan_focus` and `disable_edge_panning` included), parse, the auto_scale decision helper and display scale factor, the `dpi_scale_percent` manual multiplier on top of the monitor factor (192 DPI + 125 = 2.5, bounds and user slider), the refresh-rate helpers (range, rational rounding, candidate priority, fullscreen mode-list decision, runtime fullscreen gate/keep decision, post-init keep/re-apply), the edge-pan focus gate predicates and decision (including the `disable_edge_panning` on/off x focused/unfocused gate matrix), the camera edge bounds rect and client-pointer decision, DPI scale math and DPI-change recompute, launcher scale and work-area fit math, awareness policy with fake function pointers, verified-awareness outcomes, compat-layer matching, awareness log text, the bounded store read path, resize clamp, coordinator coalescing/failure/DPI/monitor state, the monitor-change predicate, non-16:9 resize layout, view reflow, transform block and viewport fields, the bitmap-font and window/menu_settings vtable matchers. |
+| `test/enginefixes_plugin_test.cpp`, `test/fake_sdl2.cpp` | Game-free CTest harness for the shipped DLL and a tiny fake `SDL2.dll`: exports, data-version shape, load refusals, load against a fake interface host, DPI/awareness, `auto_scale` off at boot and active boot/resize re-derivation with `dpi_scale_percent` 125 (and launcher 150), `disable_edge_panning` load/log/hook paths, its detour suppressing the edge rect in every state while keeping/raising the flag for keyboard pan, its no-edge-rect fallback and fail-closed unreadable-flag path, `auto_refresh_rate` on (windowed boot apply/restore, fullscreen mode-list check and resolved-rate keep, runtime rate change on a settled resize, and the fullscreen + `resizable_window=true` pump-poll cases keeping a refused-mode engine value and an engine-resolved keep value), off (vanilla setting untouched) and refusals, edge-pan gate and resize hook install/refusal/off/rollback paths, the edge-pan detour suppressing the edge rect and keeping or raising/restoring a clear engine flag for unfocused calls while focused calls stay untouched, the camera detour syncing the edge bounds from the live render size and leaving invalid cameras untouched, the mouse getter detour fallbacks and its install/refusal/no-trampoline paths, `window_rebuild` off (install and resize paths), promo browser suppression hook install/refusal/trampoline paths (rtt_view refused, other windows forwarded, extend handler skipped while rtt_view is null), and a fake Graphics/device harness for frontend rebuild success, vtable/precondition refusal, pending-launch/swap deferral, Steam-browser deferral, menu settle wait/release, the rebuild-unavailable resize path, the fullscreen/borderless skip, teardown/build fault containment and log lines, the stale menu_settings window cleanup and its refusals, plus an in-game idler harness for the HUD rebuild success/gate/refusal/fault paths. |
 | `CMakeLists.txt` | `ENGINEFIXES` target, `tests/abi/enginefixes.dll` copy and both CTest executables. |
 
 ## Build and load
@@ -37,8 +37,9 @@ focus gate hooks. The module is game-free to build and test.
   path and each feature's effective `on`/`off` state and scale percent, applies
   the high-DPI mode when `high_dpi` is on, installs the resize hooks when
   `resizable_window` is on, installs the edge-pan support (camera update and,
-  with an armed resizable window, mouse getter) when `resizable_window` or
-  `edge_pan_focus` is on, and ends with `load: enginefixes ready`.
+  with an armed resizable window, mouse getter) when `resizable_window`,
+  `edge_pan_focus` or `disable_edge_panning` is on, and ends with
+  `load: enginefixes ready`.
 - **Edge-pan bounds and pointer.**
 
   CK2 3.3.3's camera update (CK2AL id 11749) tests the pointer against four
@@ -100,6 +101,16 @@ focus gate hooks. The module is game-free to build and test.
   is armed does it log `edge_pan: edge_pan_focus is off - no edge-pan hook
   installed` and install nothing. A missing data id 202271 logs `edge-pan
   support stays inert`.
+- With `disable_edge_panning=true` cursor edge pan is disabled entirely:
+  focused and unfocused, the camera detour widens the edge rect on every call
+  (the same suppression) and raises/restores `window_active_flag` when clear so
+  keyboard arrow/WASD pan stays live. It overrides `edge_pan_focus` (the focus
+  gate is redundant), installs the camera hook even with `edge_pan_focus=false`
+  and `resizable_window=false`, and fails closed when the flag byte is
+  unreadable (the edge rect is still suppressed, warning once). It logs
+  `edge_pan: armed - disable_edge_panning=on, cursor edge pan is disabled in
+  every window state (edge_pan_focus=on|off), keyboard pan stays active`.
+  `disable_edge_panning=false` (default) keeps the `edge_pan_focus` behavior.
 - With `high_dpi=true` the plugin calls `SetProcessDpiAwarenessContext` for
   per-monitor v2 awareness with `SetProcessDpiAwareness` and
   `SetProcessDPIAware` fallbacks while the game is still suspended, then reads
@@ -121,7 +132,13 @@ focus gate hooks. The module is game-free to build and test.
   the detour writes `clamp(user * dpi/96 * dpi_scale_percent/100,
   gui_scale_min, gui_scale_max)` capped so the logical size stays at least
   1024x720, calls the trampoline and restores the user value at
-  `settings+0x70`. DPI comes from `GetDpiForWindow`, then the window monitor's
+  `settings+0x70`. `dpi_scale_percent` is the manual multiplier applied on top
+  of the OS factor `dpi/96` on every automatic UI scale path (this boot
+  constructor, every committed resize settlement/monitor move re-derive and
+  the launcher); e.g. 192 DPI with `dpi_scale_percent` 125 gives `2.0 * 1.25 =
+  2.5`, and the percent is accepted as an integer `25..400` (default `100`,
+  out-of-range or non-integral falls back to `100` with one warning). DPI comes
+  from `GetDpiForWindow`, then the window monitor's
   DPI, then the primary monitor DPI, then 96. With `auto_scale=false` the
   awareness call and the constructor hook (window capture) still run but the
   user `gui_scale` is never overridden. `high_dpi=false` makes no awareness
@@ -295,12 +312,16 @@ BOM, LF or CRLF, at most 64 KiB. It is read-only for now.
 | `high_dpi` | boolean | `true` | Enable the high-DPI display mode: process per-monitor DPI awareness and the `Graphics` constructor hook (automatic UI scale when `auto_scale` is on, plus game-window capture for resize/monitor sampling). |
 | `auto_scale` | boolean | `true` | Automatically set the effective UI scale from the OS display scaling of the monitor the game window is on (boot, every committed resize and monitor move); requires `high_dpi=true`, `false` leaves the user `gui_scale` untouched. |
 | `auto_refresh_rate` | boolean | `true` | Automatically set the game `refreshRate` (`GraphicsSettings+0x54`) to the current refresh rate of the monitor the game window is on (boot, every committed resize/monitor move and display-mode change); requires `high_dpi=true`, `false` leaves the game refresh rate untouched. |
-| `dpi_scale_percent` | integer | `100` | Multiplier in percent on top of the display DPI factor for the automatic UI scale (`25..400`). |
+| `dpi_scale_percent` | integer | `100` | Manual multiplier in percent applied on top of the OS display DPI factor (`dpi/96`) for the automatic UI scale on every path (boot, resize settlement/monitor move, launcher); `25..400`, e.g. `125` = x1.25 (192 DPI + 125 -> 2.5). |
 | `resizable_window` | boolean | `true` | Enable true render resize for the plain windowed window. |
 | `window_rebuild` | boolean | `true` | Rebuild the main-menu frontend and the in-game HUD at the new logical size after a committed resize/DPI/monitor change and suppress the main-menu Steam promo browser (`rtt_view`); when off the resize keeps the current UI and the vanilla promo browser stays. |
 | `edge_pan_focus` | boolean | `true` | Only allow map cursor edge pan while the game window is focused (the foreground window belongs to the game process). With `resizable_window` on, the camera edge bounds sync and client-pointer mapping hooks stay installed when this is off; only the focus gate is disabled. |
+| `disable_edge_panning` | boolean | `false` | Disable cursor edge pan entirely, focused and unfocused: the camera edge-pan rect is widened on every camera update while keyboard pan (arrows/WASD) stays active. Overrides `edge_pan_focus`; a non-boolean value warns and falls back to `false`. |
 
-The old stretch-mode `window_mouse_remap` key is removed and ignored like any
+No `enginefixes.json` is shipped in the repository: it is read from the user
+directory and an absent file (or absent keys) uses the defaults above
+(`disable_edge_panning=false`). The old stretch-mode `window_mouse_remap` key
+is removed and ignored like any
 other unknown key. A missing file is the defaults. Malformed, oversize or
 unreadable content falls back to defaults with one warning line naming the
 reason. Unknown keys are ignored. A non-boolean value for a known boolean key
@@ -312,14 +333,18 @@ out-of-range `dpi_scale_percent` uses `100` with one warning.
 `ck2se build` builds `enginefixes.dll` and copies it to
 `build/bin/<Config>/tests/abi/enginefixes.dll`. `ck2se test` runs
 `enginefixes_core_test` (defaults, parse tolerance including `auto_scale`,
-`auto_refresh_rate`, `window_rebuild` and `edge_pan_focus`, the auto_scale
-decision helper and display scale factor, the refresh-rate helpers (range,
+`auto_refresh_rate`, `window_rebuild`, `edge_pan_focus` and
+`disable_edge_panning`, the auto_scale decision helper and display scale
+factor, the `dpi_scale_percent` manual multiplier across monitor factors and
+bounds, the refresh-rate helpers (range,
 rational rounding, candidate priority, fullscreen mode-list, runtime
 fullscreen gate/keep and post-init decisions), the promo window name matcher
 (`rtt_view` exact 8-byte),
-BOM/CRLF, edge-pan focus predicates and decision, camera edge bounds rect and
+BOM/CRLF, edge-pan focus predicates and decision (including the
+`disable_edge_panning` gate matrix), camera edge bounds rect and
 client-pointer decision, DPI
-scale math and DPI-change recompute, launcher scale and work-area fit math,
+scale math and DPI-change recompute, launcher scale (including 192 DPI + 125)
+and work-area fit math,
 awareness fallback policy, verified-awareness classification, compat-layer
 matching, awareness log text,
 bounded store read, resize clamp, coordinator coalescing/failure/DPI/monitor
@@ -332,7 +357,11 @@ refusals, config path and state log lines, real process DPI awareness
 transition and verified log, user-dir fallbacks, high-DPI, launcher window
 scaling (recenter in the work area, stack settings restored, logs, forced
 1.0 work-area fallback) and its `auto_scale=false` vanilla path, `auto_scale`
-off at boot and active resize re-derivation, `auto_refresh_rate` on/off/refusals,
+off at boot and active boot/resize re-derivation with `dpi_scale_percent` 125,
+`disable_edge_panning` load/log/hook paths (detour suppressing the edge rect
+in every state, keeping/raising the flag for keyboard pan, no-edge-rect
+fallback, fail-closed unreadable flag, non-boolean fallback),
+`auto_refresh_rate` on/off/refusals,
 the runtime rate change on a settled resize and the fullscreen +
 `resizable_window=true` pump-poll cases keeping a refused-mode engine value
 and an engine-resolved keep value, edge-pan and resize

@@ -380,6 +380,7 @@ ck2se::HookHandle g_mouseGetterHook{};
 MouseGetterFn g_mouseGetterOriginal = nullptr;
 std::uintptr_t g_windowActiveFlag = 0;
 bool g_edgePanFocusArmed = false;
+bool g_disableEdgePanningArmed = false;
 bool g_edgePanPointerArmed = false;
 bool g_loggedEdgePanFault = false;
 bool g_resizableWindowArmed = false;
@@ -4793,31 +4794,44 @@ int* MouseGetterDetour(int* out) {
 // edge pan also kills keyboard pan while unfocused, so instead keep the flag set
 // for the call (raising a clear flag) and widen the camera's edge rect for the
 // call: the engine's edge tests can never fire, its keyboard pan still runs.
+// disable_edge_panning=true applies the same edge-rect suppression in every
+// window state, focused or unfocused, and fails closed when the flag byte is
+// unreadable (the edge rect is still suppressed for the call).
 // The bounds sync runs on every camera update, focused or not.
 void CameraUpdateDetour(void* camera, void* keyboard, void* mouse, void* events, float delta) {
     const CameraUpdateFn original = g_cameraOriginal;
     if (original == nullptr) return;
     const bool boundsSynced = SyncCameraEdgeBounds(camera);
-    if (!g_edgePanFocusArmed) {
+    if (!g_edgePanFocusArmed && !g_disableEdgePanningArmed) {
         original(camera, keyboard, mouse, events, delta);
         return;
     }
     unsigned char activeFlag = 0;
-    if (!ReadWindowActiveFlag(&activeFlag)) {
+    const bool flagReadable = ReadWindowActiveFlag(&activeFlag);
+    if (!flagReadable) {
         LogEdgePanFaultOnce("is unreadable");
-        original(camera, keyboard, mouse, events, delta);
-        return;
+        if (!g_disableEdgePanningArmed) {
+            original(camera, keyboard, mouse, events, delta);
+            return;
+        }
     }
-    const enginefixes::EdgePanGateDecision gate =
-        enginefixes::DecideEdgePanGate(true, GameWindowFocused(), activeFlag != 0);
+    enginefixes::EdgePanGateDecision gate{};
+    if (flagReadable) {
+        gate = enginefixes::DecideEdgePanGate(g_edgePanFocusArmed, GameWindowFocused(),
+                                              activeFlag != 0, g_disableEdgePanningArmed);
+    } else {
+        // disable_edge_panning with an unreadable flag: suppress the edge rect
+        // without touching the flag state (fail-closed on cursor edge pan).
+        gate.suppressEdges = true;
+    }
     if (!gate.suppressEdges) {
         original(camera, keyboard, mouse, events, delta);
         return;
     }
     if (!boundsSynced) {
         // No writable camera edge rect: fall back to clearing the stale flag so
-        // the focused-state gate still suppresses cursor edge pan.
-        if (activeFlag == 0) {
+        // the gate still suppresses cursor edge pan.
+        if (!flagReadable || activeFlag == 0) {
             original(camera, keyboard, mouse, events, delta);
             return;
         }
@@ -4880,13 +4894,15 @@ void ResetEdgePanState() {
     g_mouseGetterOriginal = nullptr;
     g_windowActiveFlag = 0;
     g_edgePanFocusArmed = false;
+    g_disableEdgePanningArmed = false;
     g_edgePanPointerArmed = false;
     g_loggedEdgePanFault = false;
 }
 
 void InstallEdgePanSupport(const Ck2seTrampolineInterface* trampoline,
                            const Ck2seAddressLibraryInterface* addressLibrary,
-                           bool edgePanFocus, bool windowResizeActive) {
+                           bool edgePanFocus, bool disableEdgePanning,
+                           bool windowResizeActive) {
     ResetEdgePanState();
     const PluginHandle handle = g_handle.load(std::memory_order_relaxed);
     g_windowActiveFlag = addressLibrary->LookupByID(kIdWindowActiveFlag);
@@ -4917,6 +4933,7 @@ void InstallEdgePanSupport(const Ck2seTrampolineInterface* trampoline,
         return;
     }
     g_edgePanFocusArmed = edgePanFocus;
+    g_disableEdgePanningArmed = disableEdgePanning;
     enginefixes::Log(kLogLevel_Info, "hooked: camera update (id %llu) at %p, trampoline %p",
                      static_cast<unsigned long long>(kIdCameraUpdate), g_cameraHook.target,
                      g_cameraHook.trampoline);
@@ -4948,7 +4965,13 @@ void InstallEdgePanSupport(const Ck2seTrampolineInterface* trampoline,
             }
         }
     }
-    if (g_edgePanFocusArmed) {
+    if (g_disableEdgePanningArmed) {
+        enginefixes::Log(kLogLevel_Info,
+                         "edge_pan: armed - disable_edge_panning=on, cursor edge pan is "
+                         "disabled in every window state (edge_pan_focus=%s), keyboard pan "
+                         "stays active",
+                         g_edgePanFocusArmed ? "on" : "off");
+    } else if (g_edgePanFocusArmed) {
         enginefixes::Log(kLogLevel_Info,
                          "edge_pan: armed - cursor edge pan is gated while the game window is "
                          "not the foreground window");
@@ -5051,13 +5074,14 @@ CK2SE_PLUGIN_EXPORT bool Ck2sePlugin_Load(const Ck2seInterface* ck2se) {
         enginefixes::Log(kLogLevel_Info,
                          "load: enginefixes config '%s' (high_dpi=%s, auto_scale=%s, "
                          "auto_refresh_rate=%s, dpi_scale_percent=%d, resizable_window=%s, "
-                         "window_rebuild=%s, edge_pan_focus=%s)",
+                         "window_rebuild=%s, edge_pan_focus=%s, disable_edge_panning=%s)",
                          enginefixes::store::Utf8FromWide(configPath).c_str(),
                          config.highDpi ? "on" : "off", config.autoScale ? "on" : "off",
                          config.autoRefreshRate ? "on" : "off", config.dpiScalePercent,
                          config.resizableWindow ? "on" : "off",
                          config.windowRebuild ? "on" : "off",
-                         config.edgePanFocus ? "on" : "off");
+                         config.edgePanFocus ? "on" : "off",
+                         config.disableEdgePanning ? "on" : "off");
         if (config.highDpi) {
             ApplyProcessDpiAwareness();
             InstallHighDpiScaleHook(trampoline, addressLibrary, config.dpiScalePercent,
@@ -5091,9 +5115,9 @@ CK2SE_PLUGIN_EXPORT bool Ck2sePlugin_Load(const Ck2seInterface* ck2se) {
                              "window: resizable_window is off - no resize hooks installed");
         }
         const bool windowResizeActive = config.resizableWindow && g_resizableWindowArmed;
-        if (windowResizeActive || config.edgePanFocus) {
+        if (windowResizeActive || config.edgePanFocus || config.disableEdgePanning) {
             InstallEdgePanSupport(trampoline, addressLibrary, config.edgePanFocus,
-                                  windowResizeActive);
+                                  config.disableEdgePanning, windowResizeActive);
         } else {
             ResetEdgePanState();
             enginefixes::Log(kLogLevel_Info,
