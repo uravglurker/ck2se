@@ -10,6 +10,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <limits>
 #include <string>
 #include <system_error>
 #include <utility>
@@ -1861,6 +1862,29 @@ void TestViewReflow() {
               "view: aspect is render width over height");
         Check(ComputeViewAspect(0, 1080) == 0.0f && ComputeViewAspect(2560, 0) == 0.0f,
               "view: an invalid render size has no aspect");
+    }
+    {
+        const float wide = ComputeViewAspect(2560, 1080);
+        const float narrow = ComputeViewAspect(1439, 1155);
+        const CameraAspectUpdate down = ComputeCameraAspectUpdate(1439, 1155, wide);
+        Check(down.valid && down.changed && down.aspect == narrow,
+              "camera aspect: 21:9 -> 4:3 updates the stored aspect");
+        const CameraAspectUpdate up = ComputeCameraAspectUpdate(2560, 1080, narrow);
+        Check(up.valid && up.changed && up.aspect == wide,
+              "camera aspect: 4:3 -> 21:9 updates the stored aspect");
+        const CameraAspectUpdate same = ComputeCameraAspectUpdate(2560, 1080, wide);
+        Check(same.valid && !same.changed && same.aspect == wide,
+              "camera aspect: an unchanged render size needs no update");
+        const CameraAspectUpdate scaled = ComputeCameraAspectUpdate(1280, 540, wide);
+        Check(scaled.valid && !scaled.changed && scaled.aspect == wide,
+              "camera aspect: a same-aspect resize needs no update");
+        const CameraAspectUpdate invalid = ComputeCameraAspectUpdate(0, 1080, wide);
+        Check(!invalid.valid && !invalid.changed,
+              "camera aspect: an invalid render size leaves the aspect untouched");
+        const CameraAspectUpdate nan =
+            ComputeCameraAspectUpdate(2560, 1080, std::numeric_limits<float>::quiet_NaN());
+        Check(nan.valid && nan.changed && nan.aspect == wide,
+              "camera aspect: a non-finite stored aspect is repaired");
     }
 }
 

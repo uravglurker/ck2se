@@ -74,9 +74,13 @@ constexpr std::uint64_t kIdSystemSettings = 202274ull;  // system settings point
 // FOCUS_LOST, so the byte stays set and the camera reads the global cursor
 // while the game is unfocused.
 constexpr std::uint64_t kIdCameraUpdate = 11749ull;       // map camera update + edge pan
+constexpr std::uint64_t kIdCameraProjection = 23891ull;   // base camera projection rebuild
 constexpr std::uint64_t kIdMouseGetter = 23031ull;        // hardware mouse position getter
 constexpr std::uint64_t kIdWindowActiveFlag = 202271ull;  // window_active_flag byte
 constexpr std::size_t kCameraGraphics = 0x00;             // camera owns its Graphics*
+constexpr std::size_t kCameraBaseCamera = 0x10;           // embedded base camera subobject
+constexpr std::size_t kCameraAspect = 0x190;              // base+0x180: projection aspect
+constexpr std::size_t kCameraOrtho = 0x1a0;               // base+0x190: ortho mode flag
 constexpr std::size_t kCameraEdgeBounds = 0xac4;          // 4 int32: left, top, right, bottom
 
 constexpr std::size_t kSystemSettingsGraphicsSettings = 0x10;
@@ -340,6 +344,7 @@ using ProjectionMatrixFn = float* (*)(float*, float, float, float, float);
 using GfxSpriteDrawFn = void (*)(void*, void*, void*, void*, unsigned int);
 using SpriteDrawFn = void (*)(void*, void*, void*, void*, unsigned int, unsigned short, void*, int);
 using CameraUpdateFn = void (*)(void*, void*, void*, void*, float);
+using CameraProjectionFn = void (*)(void*, char, float, float);
 
 
 std::uintptr_t g_sdlWindowSlot = 0;
@@ -376,6 +381,7 @@ SpriteDrawFn g_spriteDrawOriginal = nullptr;
 using MouseGetterFn = int* (*)(int*);
 ck2se::HookHandle g_cameraHook{};
 CameraUpdateFn g_cameraOriginal = nullptr;
+CameraProjectionFn g_cameraProjection = nullptr;
 ck2se::HookHandle g_mouseGetterHook{};
 MouseGetterFn g_mouseGetterOriginal = nullptr;
 std::uintptr_t g_windowActiveFlag = 0;
@@ -4758,6 +4764,78 @@ bool SyncCameraEdgeBounds(void* camera) {
     return written;
 }
 
+// The engine initialises a camera controller's base camera aspect once at
+// construction (FUN_140620170 from Graphics+0x1d8/+0x1dc) and never refreshes
+// it; each frame the controller camera is copied into the live view camera
+// (FUN_140cd8fc0), so a resize leaves the map projection on the startup aspect
+// even after the view is recreated at the new size. Before each camera update,
+// align the controller base camera aspect with the Graphics render size and
+// rebuild its projection matrix through the CK2AL projection builder. Every
+// failure leaves the camera fields untouched.
+bool SyncCameraAspect(void* camera) {
+    if (camera == nullptr) return false;
+    auto* bytes = static_cast<unsigned char*>(camera);
+    if (!IsMemoryAccessible(bytes, kCameraGraphics + sizeof(void*), false)) return false;
+    void* graphics = nullptr;
+    __try {
+        graphics = *reinterpret_cast<void* const*>(bytes + kCameraGraphics);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+    if (graphics == nullptr) return false;
+    const auto* graphicsBytes = static_cast<const unsigned char*>(graphics);
+    if (!IsMemoryAccessible(graphicsBytes + kGraphicsRenderWidth, 8, false)) return false;
+    int width = 0;
+    int height = 0;
+    __try {
+        width = *reinterpret_cast<const int*>(graphicsBytes + kGraphicsRenderWidth);
+        height = *reinterpret_cast<const int*>(graphicsBytes + kGraphicsRenderHeight);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+    if (!IsMemoryAccessible(bytes + kCameraAspect, sizeof(float), true) ||
+        !IsMemoryAccessible(bytes + kCameraOrtho, 1, false)) {
+        return false;
+    }
+    float current = 0.0f;
+    unsigned char ortho = 0;
+    __try {
+        current = *reinterpret_cast<const float*>(bytes + kCameraAspect);
+        ortho = bytes[kCameraOrtho];
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+    const enginefixes::CameraAspectUpdate update =
+        enginefixes::ComputeCameraAspectUpdate(width, height, current);
+    if (!update.valid) return false;
+    if (!update.changed) return true;
+    if (ortho != 0) return false;
+    __try {
+        *reinterpret_cast<float*>(bytes + kCameraAspect) = update.aspect;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+    if (g_cameraProjection == nullptr) return true;
+    void* baseCamera = bytes + kCameraBaseCamera;
+    bool rebuilt = false;
+    __try {
+        g_cameraProjection(baseCamera, 0, 0.0f, 0.0f);
+        rebuilt = true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        rebuilt = false;
+    }
+    if (!rebuilt) {
+        __try {
+            *reinterpret_cast<float*>(bytes + kCameraAspect) = current;
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+        }
+        return false;
+    }
+    enginefixes::Log(kLogLevel_Info, "window: camera aspect synced to render %dx%d (%.6f)",
+                     width, height, static_cast<double>(update.aspect));
+    return true;
+}
+
 // The engine's windowed mouse getter subtracts GetWindowRect(GetActiveWindow)
 // with hard-coded decoration offsets; a maximized window's rect starts off
 // screen, so the left screen edge never reaches the camera's left threshold.
@@ -4802,6 +4880,7 @@ void CameraUpdateDetour(void* camera, void* keyboard, void* mouse, void* events,
     const CameraUpdateFn original = g_cameraOriginal;
     if (original == nullptr) return;
     const bool boundsSynced = SyncCameraEdgeBounds(camera);
+    SyncCameraAspect(camera);
     if (!g_edgePanFocusArmed && !g_disableEdgePanningArmed) {
         original(camera, keyboard, mouse, events, delta);
         return;
@@ -4890,6 +4969,7 @@ void CameraUpdateDetour(void* camera, void* keyboard, void* mouse, void* events,
 void ResetEdgePanState() {
     g_cameraHook = ck2se::HookHandle{};
     g_cameraOriginal = nullptr;
+    g_cameraProjection = nullptr;
     g_mouseGetterHook = ck2se::HookHandle{};
     g_mouseGetterOriginal = nullptr;
     g_windowActiveFlag = 0;
@@ -4905,6 +4985,14 @@ void InstallEdgePanSupport(const Ck2seTrampolineInterface* trampoline,
                            bool windowResizeActive) {
     ResetEdgePanState();
     const PluginHandle handle = g_handle.load(std::memory_order_relaxed);
+    g_cameraProjection = reinterpret_cast<CameraProjectionFn>(
+        addressLibrary->LookupByID(kIdCameraProjection));
+    if (g_cameraProjection == nullptr) {
+        enginefixes::Log(kLogLevel_Warn,
+                         "edge_pan: CK2AL id %llu (camera_projection) is missing - camera "
+                         "aspect stays synced without a projection rebuild",
+                         static_cast<unsigned long long>(kIdCameraProjection));
+    }
     g_windowActiveFlag = addressLibrary->LookupByID(kIdWindowActiveFlag);
     if (g_windowActiveFlag == 0) {
         enginefixes::Log(kLogLevel_Error,

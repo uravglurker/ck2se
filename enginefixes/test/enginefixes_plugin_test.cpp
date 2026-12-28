@@ -169,6 +169,7 @@ constexpr std::uint64_t kIdGraphicsCtor = 22291ull;
 constexpr std::uint64_t kIdSdlWindow = 202273ull;
 constexpr std::uint64_t kIdSystemSettings = 202274ull;
 constexpr std::uint64_t kIdCameraUpdate = 11749ull;
+constexpr std::uint64_t kIdCameraProjection = 23891ull;
 constexpr std::uint64_t kIdMouseGetter = 23031ull;
 constexpr std::uint64_t kIdWindowActiveFlag = 202271ull;
 constexpr std::uint64_t kIdResetEngineId = 25029ull;
@@ -254,6 +255,15 @@ unsigned char g_cameraTrampolineFlag = 0xFF;
 unsigned char* g_cameraFlagAddress = nullptr;
 bool g_cameraCaptureBounds = false;
 int g_cameraTrampolineBounds[4] = {0, 0, 0, 0};
+int g_cameraProjectionCalls = 0;
+void* g_cameraProjectionCamera = nullptr;
+int g_cameraProjectionOrtho = -1;
+
+void FakeCameraProjectionOp(void* camera, char ortho, float, float) {
+    ++g_cameraProjectionCalls;
+    g_cameraProjectionCamera = camera;
+    g_cameraProjectionOrtho = static_cast<int>(ortho);
+}
 
 void FakeCameraUpdateTrampoline(void* camera, void* keyboard, void* mouse, void* events,
                                 float delta) {
@@ -438,6 +448,9 @@ void ResetFeatureFakes() {
     g_cameraCaptureBounds = false;
     g_cameraTrampolineBounds[0] = g_cameraTrampolineBounds[1] = 0;
     g_cameraTrampolineBounds[2] = g_cameraTrampolineBounds[3] = 0;
+    g_cameraProjectionCalls = 0;
+    g_cameraProjectionCamera = nullptr;
+    g_cameraProjectionOrtho = -1;
     g_cameraFlagAddress = &g_fakeActiveFlagStorage[0];
     std::memset(g_fakeActiveFlagStorage, 0, sizeof(g_fakeActiveFlagStorage));
     g_capturedMouseGetterDetour = nullptr;
@@ -567,6 +580,9 @@ std::uintptr_t FakeLookupById(std::uint64_t id) {
     if (id == kIdlerIds[1]) return g_mainModuleBase + 0x667DD0;
     if (id == 7558ull) {
         return reinterpret_cast<std::uintptr_t>(&FakeProjectionMatrixOp);
+    }
+    if (id == kIdCameraProjection) {
+        return reinterpret_cast<std::uintptr_t>(&FakeCameraProjectionOp);
     }
     for (int i = 0; i < kResizeEngineIdCount; ++i) {
         if (id == kResizeEngineIds[i]) {
@@ -1849,7 +1865,7 @@ int main(int argc, char** argv) {
               "CK2AL id");
         Check(g_installByAddressCalls == 0, "the resize feature installs no by-address hooks");
         const int expectedLookups =
-            2 + kResizeEngineIdCount + kRebuildIdCount + kIdlerIdCount;
+            3 + kResizeEngineIdCount + kRebuildIdCount + kIdlerIdCount;
         Check(g_lookupByIdCalls == expectedLookups &&
                   g_lookupIds.size() == static_cast<std::size_t>(expectedLookups) &&
                   g_lookupIds[0] == kIdSdlWindow &&
@@ -1969,7 +1985,7 @@ int main(int argc, char** argv) {
                   g_installedIds[5] == kIdMouseGetter,
               "window_rebuild=false still installs the four resize hooks plus the edge-pan "
               "bounds and pointer hooks");
-        Check(g_lookupByIdCalls == 2 + kResizeEngineIdCount &&
+        Check(g_lookupByIdCalls == 3 + kResizeEngineIdCount &&
                   g_lookupIds.back() == kIdWindowActiveFlag,
               "window_rebuild=false skips the frontend rebuild id lookups and resolves the "
               "edge-pan flag after the resize ids");
@@ -2580,7 +2596,7 @@ int main(int argc, char** argv) {
                   g_installedIds[6] == kIdExtendBrowserWindow &&
                   g_installedIds[7] == kIdCameraUpdate &&
                   g_installedIds[8] == kIdMouseGetter &&
-                  g_lookupByIdCalls == 4 + kResizeEngineIdCount + kRebuildIdCount +
+                  g_lookupByIdCalls == 5 + kResizeEngineIdCount + kRebuildIdCount +
                                              kIdlerIdCount,
               "the default config enables the high-DPI, resizable window, promo suppression "
               "and edge-pan hooks");
@@ -2617,9 +2633,10 @@ int main(int argc, char** argv) {
         Check(g_installByIdCalls == 1 && g_installedIds.size() == 1 &&
                   g_installedIds[0] == kIdCameraUpdate && g_installByAddressCalls == 0,
               "edge_pan_focus=on installs the camera update hook by CK2AL id");
-        Check(g_lookupByIdCalls == 1 && g_lookupIds.size() == 1 &&
-                  g_lookupIds[0] == kIdWindowActiveFlag,
-              "edge_pan_focus=on resolves the window_active_flag data id");
+        Check(g_lookupByIdCalls == 2 && g_lookupIds.size() == 2 &&
+                  g_lookupIds[0] == kIdCameraProjection &&
+                  g_lookupIds[1] == kIdWindowActiveFlag,
+              "edge_pan_focus=on resolves the camera projection and window_active_flag ids");
         Check(HasLog("edge_pan_focus=on") && HasLog("hooked: camera update (id 11749)") &&
                   HasLog("edge_pan: armed") && !HasLog("window: armed") &&
                   CountLevelLogs(kLogLevel_Warn) == 0 && CountLevelLogs(kLogLevel_Error) == 0,
@@ -2724,6 +2741,50 @@ int main(int argc, char** argv) {
                       "edge pan: unfocused raises a clear flag for the camera call, suppresses "
                       "the edge rect and restores both afterwards");
             }
+
+            // Camera aspect sync: the controller base camera aspect follows the
+            // render size, the projection rebuild runs only on a change, and
+            // an unchanged render aspect leaves the camera untouched.
+            alignas(8) unsigned char aspectGraphics[0x200] = {};
+            alignas(16) unsigned char aspectCamera[0xae0] = {};
+            PutPtr(aspectCamera, 0x00, aspectGraphics);
+            PutByte(aspectCamera, 0x1a0, 0);
+            PutInt(aspectGraphics, 0x1d8, 2560);
+            PutInt(aspectGraphics, 0x1dc, 1080);
+            const float wide = 2560.0f / 1080.0f;
+            const float narrow = 1439.0f / 1155.0f;
+            PutFloat(aspectCamera, 0x190, wide);
+            g_cameraProjectionCalls = 0;
+            g_cameraProjectionCamera = nullptr;
+            g_cameraProjectionOrtho = -1;
+            g_cameraTrampolineCalls = 0;
+            detour(aspectCamera, nullptr, nullptr, nullptr, 6.0f);
+            Check(g_cameraTrampolineCalls == 1 && GetFloat(aspectCamera, 0x190) == wide &&
+                      g_cameraProjectionCalls == 0,
+                  "camera aspect: an unchanged render aspect leaves the camera untouched");
+            PutInt(aspectGraphics, 0x1d8, 1439);
+            PutInt(aspectGraphics, 0x1dc, 1155);
+            g_cameraTrampolineCalls = 0;
+            detour(aspectCamera, nullptr, nullptr, nullptr, 6.5f);
+            Check(g_cameraTrampolineCalls == 1 && GetFloat(aspectCamera, 0x190) == narrow &&
+                      g_cameraProjectionCalls == 1 &&
+                      g_cameraProjectionCamera == aspectCamera + 0x10 &&
+                      g_cameraProjectionOrtho == 0,
+                  "camera aspect: 21:9 -> 4:3 syncs the camera and rebuilds its projection");
+            PutInt(aspectGraphics, 0x1d8, 2560);
+            PutInt(aspectGraphics, 0x1dc, 1080);
+            g_cameraTrampolineCalls = 0;
+            detour(aspectCamera, nullptr, nullptr, nullptr, 7.0f);
+            Check(g_cameraTrampolineCalls == 1 && GetFloat(aspectCamera, 0x190) == wide &&
+                      g_cameraProjectionCalls == 2,
+                  "camera aspect: 4:3 -> 21:9 restores the aspect and rebuilds its projection");
+            PutInt(aspectGraphics, 0x1d8, 1280);
+            PutInt(aspectGraphics, 0x1dc, 540);
+            g_cameraTrampolineCalls = 0;
+            detour(aspectCamera, nullptr, nullptr, nullptr, 7.5f);
+            Check(g_cameraTrampolineCalls == 1 && GetFloat(aspectCamera, 0x190) == wide &&
+                      g_cameraProjectionCalls == 2,
+                  "camera aspect: a same-aspect resize rebuilds nothing");
             g_cameraCaptureBounds = false;
         }
     }
@@ -2743,10 +2804,12 @@ int main(int argc, char** argv) {
               "disable_edge_panning=on is logged with the effective config state");
         Check(g_installByIdCalls == 1 && g_installedIds.size() == 1 &&
                   g_installedIds[0] == kIdCameraUpdate && g_installByAddressCalls == 0 &&
-                  g_lookupByIdCalls == 1 && g_lookupIds.size() == 1 &&
-                  g_lookupIds[0] == kIdWindowActiveFlag,
+                  g_lookupByIdCalls == 2 && g_lookupIds.size() == 2 &&
+                  g_lookupIds[0] == kIdCameraProjection &&
+                  g_lookupIds[1] == kIdWindowActiveFlag,
               "disable_edge_panning=on installs only the camera update hook and resolves "
-              "window_active_flag even with edge_pan_focus and resizable_window off");
+              "the camera projection and window_active_flag ids even with edge_pan_focus "
+              "and resizable_window off");
         Check(HasLog("hooked: camera update (id 11749)") &&
                   HasLog("edge_pan: armed - disable_edge_panning=on") &&
                   HasLog("keyboard pan stays active") &&
@@ -2951,8 +3014,9 @@ int main(int argc, char** argv) {
         ClearLogs();
         Ck2seInterface apiIn = MakeInterface();
         Check(load(&apiIn), "Load still succeeds when the window_active_flag id is missing");
-        Check(g_lookupByIdCalls == 1 && g_installByIdCalls == 0 &&
-                  g_lookupIds[0] == kIdWindowActiveFlag,
+        Check(g_lookupByIdCalls == 2 && g_installByIdCalls == 0 &&
+                  g_lookupIds.size() == 2 && g_lookupIds[0] == kIdCameraProjection &&
+                  g_lookupIds[1] == kIdWindowActiveFlag,
               "a missing window_active_flag id stops the gate before any hook request");
         Check(CountLevelLogs(kLogLevel_Error) == 1 && HasLog("window_active_flag") &&
                   HasLog("inert") && !HasLog("hooked: camera update") &&

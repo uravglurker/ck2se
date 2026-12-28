@@ -426,4 +426,24 @@ inline float ComputeViewAspect(int renderWidth, int renderHeight) {
     return static_cast<float>(renderWidth) / static_cast<float>(renderHeight);
 }
 
+// A camera controller's embedded base camera keeps the aspect it projects
+// with; the engine copies that camera into the live view every frame, so the
+// controller aspect and its projection matrix must follow the render size.
+struct CameraAspectUpdate {
+    bool valid = false;
+    bool changed = false;
+    float aspect = 0.0f;
+};
+
+inline CameraAspectUpdate ComputeCameraAspectUpdate(int renderWidth, int renderHeight,
+                                                    float currentAspect) {
+    CameraAspectUpdate out;
+    const float aspect = ComputeViewAspect(renderWidth, renderHeight);
+    if (!(aspect > 0.0f) || !std::isfinite(aspect)) return out;
+    out.valid = true;
+    out.aspect = aspect;
+    out.changed = !(std::isfinite(currentAspect) && currentAspect == aspect);
+    return out;
+}
+
 }  // namespace enginefixes
