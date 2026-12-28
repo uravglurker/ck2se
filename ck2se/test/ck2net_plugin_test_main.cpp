@@ -7,7 +7,7 @@ int wmain(int argc, wchar_t** argv) {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     if (argc < 6) {
         std::printf(
-            "usage: ck2net_plugin_test.exe <CK2NET.dll> <plugin dir> <good net dir> <bad net dir> "
+            "usage: ck2net_plugin_test.exe <ck2net.dll> <plugin dir> <good net dir> <bad net dir> "
             "<ck2al-manifest.csv> [--skip-image | <CK2game.exe>]\n"
             "  game-free by default: the image gate and real-evaluator proof are skipped unless a "
             "CK2 3.3.3 CK2game.exe is passed as the last argument\n");

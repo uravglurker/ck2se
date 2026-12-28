@@ -437,7 +437,7 @@ void RunPureCoreChecks() {
 
 int main(int argc, char** argv) {
     if (argc < 2) {
-        std::printf("usage: ck2ui_plugin_test.exe <CK2UI.dll>\n");
+        std::printf("usage: ck2ui_plugin_test.exe <ck2ui.dll>\n");
         return 2;
     }
 
@@ -456,7 +456,7 @@ int main(int argc, char** argv) {
     RunPureCoreChecks();
 
     HMODULE module = LoadLibraryW(dllPath.c_str());
-    Check(module != nullptr, "CK2UI.dll loads without the WebView2 runtime");
+    Check(module != nullptr, "ck2ui.dll loads without the WebView2 runtime");
     if (module == nullptr) {
         std::printf("       LoadLibraryW failed: win32 %lu\n",
                     static_cast<unsigned long>(GetLastError()));

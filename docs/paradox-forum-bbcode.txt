@@ -91,7 +91,7 @@ ck2se start             # launch the built launcher (build\bin\Release\CK2SE.exe
 ck2se test              # build, then run every game-free test suite
 ck2se release           # build, test, then write the zip and checksums under dist\[/code]
 
-[b]ck2se start[/b] runs from the build tree, so the game loads the built [b]CK2SE.dll[/b] and plugins; it skips the build when the [b]build\bin\<Config>\[/b] runtime already exists (run [b]ck2se build[/b] to refresh it). The launcher itself stays open, prints new [b]CK2SE.log[/b] lines as they arrive, and exits with the game's exit code when the game exits ([b]ck2se start[/b] returns then).
+[b]ck2se start[/b] runs from the build tree, so the game loads the built [b]ck2se.dll[/b] and plugins; it skips the build when the [b]build\bin\<Config>\[/b] runtime already exists (run [b]ck2se build[/b] to refresh it). The launcher itself stays open, prints new [b]CK2SE.log[/b] lines as they arrive, and exits with the game's exit code when the game exits ([b]ck2se start[/b] returns then).
 
 The launcher console is colorized on a terminal (plain when redirected or [b]NO_COLOR[/b] is set), shows plugin loading as a compact status report separated by blank lines, and prints just the message (no [b]info[/b]/[b]warn[/b]/[b]error[/b] label) unless [b]CK2SE.exe --timestamps[/b] (alias [b]-ts[/b]) or [b]ck2se start --timestamps[/b] is used, which adds the timestamp and level label; [b]CK2SE.log[/b] keeps its timestamped raw lines.
 

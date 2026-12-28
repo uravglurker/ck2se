@@ -9,7 +9,7 @@ using Ck2Net.Api;
 
 namespace Ck2Net.Host
 {
-    /// <summary>The managed IKeybindBackend over CK2KEYBIND.dll's flat C ABI.</summary>
+    /// <summary>The managed IKeybindBackend over ck2keybind.dll's flat C ABI.</summary>
     internal sealed unsafe class NativeKeybindBackend : IKeybindBackend, IKeybindInputBackend
     {
         private readonly NativeKeybindAbi.NativeKeybindApi _api;
@@ -87,7 +87,7 @@ namespace Ck2Net.Host
             }
             catch (Exception exception)
             {
-                error = "CK2KEYBIND.dll could not be loaded: " +
+                error = "ck2keybind.dll could not be loaded: " +
                     exception.GetType().Name + ": " + exception.Message;
                 return false;
             }
@@ -108,13 +108,13 @@ namespace Ck2Net.Host
             if (!NativeLibrary.TryGetExport(library, "Ck2keybind_AbiVersion", out nint versionPointer) ||
                 versionPointer == 0)
             {
-                error = "CK2KEYBIND.dll is missing export Ck2keybind_AbiVersion";
+                error = "ck2keybind.dll is missing export Ck2keybind_AbiVersion";
                 return false;
             }
             if (!NativeLibrary.TryGetExport(library, "Ck2keybind_GetApi", out nint getApiPointer) ||
                 getApiPointer == 0)
             {
-                error = "CK2KEYBIND.dll is missing export Ck2keybind_GetApi";
+                error = "ck2keybind.dll is missing export Ck2keybind_GetApi";
                 return false;
             }
 
@@ -122,7 +122,7 @@ namespace Ck2Net.Host
             uint version = exportedVersion();
             if (version != NativeKeybindAbi.AbiVersion)
             {
-                error = $"CK2KEYBIND.dll speaks ABI {version}; this host needs ABI {NativeKeybindAbi.AbiVersion}";
+                error = $"ck2keybind.dll speaks ABI {version}; this host needs ABI {NativeKeybindAbi.AbiVersion}";
                 return false;
             }
 
@@ -130,31 +130,31 @@ namespace Ck2Net.Host
             nint tablePointer = getApi();
             if (tablePointer == 0)
             {
-                error = "CK2KEYBIND.dll returned no ABI table";
+                error = "ck2keybind.dll returned no ABI table";
                 return false;
             }
             NativeKeybindAbi.NativeKeybindApi* raw = (NativeKeybindAbi.NativeKeybindApi*)tablePointer;
             if (raw->AbiVersion != NativeKeybindAbi.AbiVersion)
             {
-                error = $"CK2KEYBIND.dll table ABI {raw->AbiVersion} is not compatible with ABI {NativeKeybindAbi.AbiVersion}";
+                error = $"ck2keybind.dll table ABI {raw->AbiVersion} is not compatible with ABI {NativeKeybindAbi.AbiVersion}";
                 return false;
             }
             if (raw->StructSize < NativeKeybindAbi.ApiSize)
             {
-                error = $"CK2KEYBIND.dll table size {raw->StructSize} is smaller than ABI {NativeKeybindAbi.AbiVersion} ({NativeKeybindAbi.ApiSize} bytes)";
+                error = $"ck2keybind.dll table size {raw->StructSize} is smaller than ABI {NativeKeybindAbi.AbiVersion} ({NativeKeybindAbi.ApiSize} bytes)";
                 return false;
             }
             NativeKeybindAbi.NativeKeybindApi table = *raw;
             if (!table.HasAllEntries())
             {
-                error = "CK2KEYBIND.dll ABI table has null entries";
+                error = "ck2keybind.dll ABI table has null entries";
                 return false;
             }
 
             var instance = new NativeKeybindBackend(table);
             if (!instance.Initialize())
             {
-                error = instance._initError ?? "CK2KEYBIND.dll refused the host setup";
+                error = instance._initError ?? "ck2keybind.dll refused the host setup";
                 return false;
             }
             backend = instance;
@@ -169,10 +169,10 @@ namespace Ck2Net.Host
             {
                 string path = configured.Trim();
                 if (Directory.Exists(path))
-                    path = Path.Combine(path, "CK2KEYBIND.dll");
+                    path = Path.Combine(path, "ck2keybind.dll");
                 if (File.Exists(path))
                     return Path.GetFullPath(path);
-                error = "CK2KEYBIND.dll was not found at CK2NET_KEYBIND_PLUGIN";
+                error = "ck2keybind.dll was not found at CK2NET_KEYBIND_PLUGIN";
                 return null;
             }
 
@@ -180,18 +180,18 @@ namespace Ck2Net.Host
                 string.Empty;
             if (assemblyDir.Length != 0)
             {
-                string same = Path.Combine(assemblyDir, "CK2KEYBIND.dll");
+                string same = Path.Combine(assemblyDir, "ck2keybind.dll");
                 if (File.Exists(same))
                     return same;
                 string? parent = Path.GetDirectoryName(assemblyDir);
                 if (!string.IsNullOrEmpty(parent))
                 {
-                    string beside = Path.Combine(parent, "CK2KEYBIND.dll");
+                    string beside = Path.Combine(parent, "ck2keybind.dll");
                     if (File.Exists(beside))
                         return beside;
                 }
             }
-            error = "CK2KEYBIND.dll was not found in the host plugin directory";
+            error = "ck2keybind.dll was not found in the host plugin directory";
             return null;
         }
 
@@ -212,7 +212,7 @@ namespace Ck2Net.Host
             if (accepted != 1)
             {
                 _callbacksHandle.Free();
-                _initError = "CK2KEYBIND.dll refused the host callbacks";
+                _initError = "ck2keybind.dll refused the host callbacks";
                 return false;
             }
             RefreshActions();

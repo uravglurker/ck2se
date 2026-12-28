@@ -32,10 +32,10 @@
              folder. CheckApi stops the build and names the fix. -->
         <Ck2NetRepoRoot>$([MSBuild]::GetDirectoryNameOfFileAbove('$(MSBuildProjectDirectory)', 'ck2se.cmd'))</Ck2NetRepoRoot>
         <Ck2NetInRepo Condition="'$(Ck2NetRepoRoot)' != '' and Exists('$(Ck2NetRepoRoot)\ck2net\gen')">true</Ck2NetInRepo>
-        <Ck2NetApiDir Condition="'$(Ck2NetApiDir)' == '' and '$(CK2SE_DIR)' != '' and Exists('$(CK2SE_DIR)\Ck2Net.Api.dll')">$(CK2SE_DIR)</Ck2NetApiDir>
+        <Ck2NetApiDir Condition="'$(Ck2NetApiDir)' == '' and '$(CK2SE_DIR)' != '' and Exists('$(CK2SE_DIR)\ck2net.api.dll')">$(CK2SE_DIR)</Ck2NetApiDir>
         <Ck2NetApiDir Condition="'$(Ck2NetApiDir)' == '' and '$(_Ck2NetConfigApiDir)' != ''">$(_Ck2NetConfigApiDir)</Ck2NetApiDir>
-        <Ck2NetApiDir Condition="'$(Ck2NetApiDir)' == '' and '$(Ck2NetInRepo)' == 'true' and Exists('$(Ck2NetRepoRoot)\build\bin\Release\ck2net\managed\Ck2Net.Api.dll')">$(Ck2NetRepoRoot)\build\bin\Release\ck2net\managed</Ck2NetApiDir>
-        <Ck2NetApiDir Condition="'$(Ck2NetApiDir)' == '' and '$(Ck2NetInRepo)' == 'true' and Exists('$(Ck2NetRepoRoot)\build\bin\Debug\ck2net\managed\Ck2Net.Api.dll')">$(Ck2NetRepoRoot)\build\bin\Debug\ck2net\managed</Ck2NetApiDir>
+        <Ck2NetApiDir Condition="'$(Ck2NetApiDir)' == '' and '$(Ck2NetInRepo)' == 'true' and Exists('$(Ck2NetRepoRoot)\build\bin\Release\ck2net\managed\ck2net.api.dll')">$(Ck2NetRepoRoot)\build\bin\Release\ck2net\managed</Ck2NetApiDir>
+        <Ck2NetApiDir Condition="'$(Ck2NetApiDir)' == '' and '$(Ck2NetInRepo)' == 'true' and Exists('$(Ck2NetRepoRoot)\build\bin\Debug\ck2net\managed\ck2net.api.dll')">$(Ck2NetRepoRoot)\build\bin\Debug\ck2net\managed</Ck2NetApiDir>
         <Ck2NetApiDir Condition="'$(Ck2NetApiDir)' == '' and '$(Ck2NetInRepo)' == 'true'">$(Ck2NetRepoRoot)\build\bin\Release\ck2net\managed</Ck2NetApiDir>
 
         <!-- Where CK2 looks for mods: the launcher lists every .mod file in this folder and
@@ -50,18 +50,18 @@
 
     <ItemGroup>
         <!-- Private=false: the mod folder ships no copy of the Api; the host provides it. -->
-        <Reference Include="Ck2Net.Api">
-            <HintPath>$(Ck2NetApiDir)\Ck2Net.Api.dll</HintPath>
+        <Reference Include="ck2net.api">
+            <HintPath>$(Ck2NetApiDir)\ck2net.api.dll</HintPath>
             <Private>false</Private>
         </Reference>
     </ItemGroup>
 
     <Target Name="CheckApi" BeforeTargets="ResolveAssemblyReferences"
-            Condition="'$(Ck2NetApiDir)' == '' or !Exists('$(Ck2NetApiDir)\Ck2Net.Api.dll')">
+            Condition="'$(Ck2NetApiDir)' == '' or !Exists('$(Ck2NetApiDir)\ck2net.api.dll')">
         <Error Condition="'$(Ck2NetApiDir)' == ''"
-               Text="Ck2Net.Api.dll was not found. Run 'mod.cmd configure' in this project, pass -p:Ck2NetApiDir=&lt;folder holding Ck2Net.Api.dll&gt;, set CK2SE_DIR to that folder, or scaffold the mod with ck2se new-mod." />
+               Text="ck2net.api.dll was not found. Run 'mod.cmd configure' in this project, pass -p:Ck2NetApiDir=&lt;folder holding ck2net.api.dll&gt;, set CK2SE_DIR to that folder, or scaffold the mod with ck2se new-mod." />
         <Error Condition="'$(Ck2NetApiDir)' != ''"
-               Text="Ck2Net.Api.dll was not found in '$(Ck2NetApiDir)'. Run 'mod.cmd configure' to update the machine paths, or pass -p:Ck2NetApiDir=&lt;folder holding Ck2Net.Api.dll&gt; or set CK2SE_DIR to that folder." />
+               Text="ck2net.api.dll was not found in '$(Ck2NetApiDir)'. Run 'mod.cmd configure' to update the machine paths, or pass -p:Ck2NetApiDir=&lt;folder holding ck2net.api.dll&gt; or set CK2SE_DIR to that folder." />
     </Target>
 
     <!-- Opt-in deploy: dotnet build -p:DeployMod=true (or mod.cmd deploy) puts the mod

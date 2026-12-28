@@ -1,6 +1,6 @@
 # CK2NET: writing a C# mod
 
-CK2NET is the C# mod layer for Crusader Kings II 3.3.3. A mod is one C# class library compiled against the host's `Ck2Net.Api.dll` and loaded by the CK2NET core plugin. It registers script triggers and effects, defines decisions, events and content (buildings, minor titles, opinion and event modifiers, nicknames, game rules and `defined_text` providers), listens to on_actions, can override or wrap existing script keys, and can serve its own HTTP routes. A `.txt` file then uses a registered key the way it uses a shipped one. The author writes no offset, pointer cast or `ck2se` header unless they opt into Tier 3 (`Pointer`).
+CK2NET is the C# mod layer for Crusader Kings II 3.3.3. A mod is one C# class library compiled against the host's `ck2net.api.dll` and loaded by the CK2NET core plugin. It registers script triggers and effects, defines decisions, events and content (buildings, minor titles, opinion and event modifiers, nicknames, game rules and `defined_text` providers), listens to on_actions, can override or wrap existing script keys, and can serve its own HTTP routes. A `.txt` file then uses a registered key the way it uses a shipped one. The author writes no offset, pointer cast or `ck2se` header unless they opt into Tier 3 (`Pointer`).
 
 Related documents: [ck2net-templates.md](ck2net-templates.md) (scaffold, project layout, build, deploy - start here), [samples/hearthlight.md](samples/hearthlight.md) (worked sample), [ck2net-http.md](ck2net-http.md) (HTTP API and routes), [ck2net-webui.md](ck2net-webui.md) (web UI API contract), [testing.md](testing.md) and [build.md](build.md) (running a game, build verbs, test tiers), [ABI.md](ABI.md) (native host table; maintainers only), [README.md](../README.md), [ck2se.md](ck2se.md), [plugins/wasd-pan.md](plugins/wasd-pan.md).
 
@@ -60,13 +60,13 @@ Related documents: [ck2net-templates.md](ck2net-templates.md) (scaffold, project
    CK2SE.exe -mod example
    ```
 
-   Tick `example` in the CK2 launcher's mod list too, so the game mounts its localisation and script files. `CK2NET` is a core plugin beside `CK2SE.dll`; there is no `ck2net` mod to enable.
+   Tick `example` in the CK2 launcher's mod list too, so the game mounts its localisation and script files. `CK2NET` is a core plugin beside `ck2se.dll`; there is no `ck2net` mod to enable.
 
 The compiled assembly, its `.deps.json` and `mod.json` (`{"entry": "Example.dll"}`) live in the mod folder under `ck2se\net`; without `mod.json` the host tries every DLL there in name order.
 
 ### Compatibility
 
-Compile against the host's own `Ck2Net.Api.dll`. A mod whose load fails because it references a retired `Ck2Net.Api` type is logged with one line naming the retired type and its replacement, then `ck2net: mod '<id>' was rejected: ...` and `skipped`, and the loader moves on. Other load failures log the raw rejection.
+Compile against the host's own `ck2net.api.dll`. A mod whose load fails because it references a retired `Ck2Net.Api` type is logged with one line naming the retired type and its replacement, then `ck2net: mod '<id>' was rejected: ...` and `skipped`, and the loader moves on. Other load failures log the raw rejection.
 
 ### Native dependencies
 
@@ -943,7 +943,7 @@ The route reference, the built-in `/game/*` routes, the port and bind rules and 
 
 ## Keybinds
 
-`net.Keybinds` is the keybind surface backed by `CK2KEYBIND.dll`. It lists the GUI, engine and mod actions, reads and changes chord overrides, drives native chord capture, and lets a mod register its own actions. Chords use the canonical grammar `CTRL+ALT+SHIFT+KEY`; `""` is unbound, `SHIFT+V` and `V` are different chords, and the reserved toggle chord (`F10` by default) cannot be assigned to an action.
+`net.Keybinds` is the keybind surface backed by `ck2keybind.dll`. It lists the GUI, engine and mod actions, reads and changes chord overrides, drives native chord capture, and lets a mod register its own actions. Chords use the canonical grammar `CTRL+ALT+SHIFT+KEY`; `""` is unbound, `SHIFT+V` and `V` are different chords, and the reserved toggle chord (`F10` by default) cannot be assigned to an action.
 
 ```csharp
 using Ck2Net.Api;

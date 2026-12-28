@@ -152,7 +152,7 @@ public sealed partial class BuildContext
 
             if (interesting.Count == 0)
             {
-                WriteLine($"  pid {p.Id}: CK2SE.dll NOT loaded - {modules.Count} modules, none of ours");
+                WriteLine($"  pid {p.Id}: ck2se.dll NOT loaded - {modules.Count} modules, none of ours");
                 continue;
             }
 
@@ -255,7 +255,7 @@ public sealed partial class BuildContext
             bool hasCore = false;
             foreach (ProcessModule module in modules)
             {
-                if (string.Equals(module.ModuleName, "CK2SE.dll", StringComparison.OrdinalIgnoreCase))
+                if (string.Equals(module.ModuleName, "ck2se.dll", StringComparison.OrdinalIgnoreCase))
                 {
                     hasCore = true;
                     break;
@@ -264,7 +264,7 @@ public sealed partial class BuildContext
 
             if (!hasCore)
             {
-                WriteLine($"pid {p.Id}: CK2SE.dll is not loaded in this process");
+                WriteLine($"pid {p.Id}: ck2se.dll is not loaded in this process");
                 continue;
             }
 

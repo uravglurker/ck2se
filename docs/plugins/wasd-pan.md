@@ -181,14 +181,11 @@ user or mod directory.
 
 ### Build in a checkout
 
-```
-ck2se build     # compiles the core, plugins and native test executables
-ck2se test      # builds and runs Tier A, including wasd_pan_test and the plugin loader suites
-```
-
-`wasd_pan.dll` lands in `build\bin\<Config>\plugins` beside the core; it is
-built locally for development and not staged into `dist\`. The offline test
-alone: `ctest --preset release -R wasd_pan_test`.
+The example is source-only: `ck2se build` does not compile `wasd_pan.cpp`, and
+no build output or `dist\` stage ships it. Compile it like any plugin (see
+[Manual build](#manual-build)) and copy `wasd_pan.dll` into `<InstallDir>\plugins\`.
+`wasd_pan_test` still runs offline under `ck2se test` (or alone:
+`ctest --preset release -R wasd_pan_test`) to cover `arrow_events.h`.
 
 ### Build your own plugin
 
@@ -242,13 +239,13 @@ cl /nologo /LD /std:c++20 /MT /EHsc /W4 /I ck2se\include MyPlugin.cpp /Fe:MyPlug
 
 In CMake use C++20, `/MT`, `/W4 /EHsc` and that include folder;
 `CK2SE_PLUGIN_EXPORT` is `extern "C" __declspec(dllexport)`. To test inside a
-checkout, add a CMake target next to `wasd_pan` in `ck2se/CMakeLists.txt`
+checkout, add a CMake target in `ck2se/CMakeLists.txt`
 (`ck2se_add_plugin(MyPlugin "${CK2SE_PLUGIN_OUT_DIR}" path/to/MyPlugin.cpp)`) and
 put its pure logic test under `ck2se/test/`.
 
 ### Load and verify
 
-Put the DLL in `<InstallDir>\plugins\` beside `CK2SE.dll` (no descriptor needed;
+Put the DLL in `<InstallDir>\plugins\` beside `ck2se.dll` (no descriptor needed;
 a sibling `<name>.json` config is optional). The core reads
 `Ck2sePlugin_Version`, resolves the exports and checks the version fields; no
 signature or archive stamp is checked at load. Start the game through

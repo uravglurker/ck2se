@@ -78,12 +78,12 @@ Enable the assembly when launching through CK2SE with `-mod hearthlight` (bare
 mod name, last on the command line), and tick Hearthlight in the launcher's
 Mods tab so the game mounts its localisation. Enabled only by `-mod`, the CK2NET
 content runs but event and decision text shows raw localisation keys. `CK2NET`
-is a core plugin beside `CK2SE.dll`; there is no separate `ck2net` mod.
+is a core plugin beside `ck2se.dll`; there is no separate `ck2net` mod.
 
 Overriding the Api folder for a build:
 
 ```
-dotnet build samples\Hearthlight\Hearthlight.csproj -p:Ck2NetApiDir="<folder holding Ck2Net.Api.dll>"
+dotnet build samples\Hearthlight\Hearthlight.csproj -p:Ck2NetApiDir="<folder holding ck2net.api.dll>"
 ```
 
 `CK2SE_DIR` is accepted too; `CheckApi` stops the build with that instruction

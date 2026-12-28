@@ -88,9 +88,9 @@ public sealed partial class BuildContext
             CopyFileChecked(path, Path.Combine(target, file), $"expected dependency '{path}' is missing.");
         }
 
-        if (File.Exists(Path.Combine(target, "Ck2Net.Api.dll")))
+        if (File.Exists(Path.Combine(target, "ck2net.api.dll")))
         {
-            throw new BuildException($"fixture '{fixture.Name}' ships Ck2Net.Api.dll; the host provides it.");
+            throw new BuildException($"fixture '{fixture.Name}' ships ck2net.api.dll; the host provides it.");
         }
     }
 
@@ -195,7 +195,7 @@ public sealed partial class BuildContext
 
     private void AssertManagedPayload(string managedDir)
     {
-        foreach (string name in new[] { "CK2NET.Host.dll", "CK2NET.Host.deps.json", "CK2NET.Host.runtimeconfig.json", "Ck2Net.Api.dll" })
+        foreach (string name in new[] { "ck2net.host.dll", "ck2net.host.deps.json", "ck2net.host.runtimeconfig.json", "ck2net.api.dll" })
         {
             string path = Path.Combine(managedDir, name);
             if (!File.Exists(path))
@@ -204,7 +204,7 @@ public sealed partial class BuildContext
             }
         }
 
-        string runtimeConfig = Path.Combine(managedDir, "CK2NET.Host.runtimeconfig.json");
+        string runtimeConfig = Path.Combine(managedDir, "ck2net.host.runtimeconfig.json");
         if (File.ReadAllText(runtimeConfig).IndexOf("Microsoft.AspNetCore.App", StringComparison.Ordinal) < 0)
         {
             throw new BuildException($"managed runtimeconfig does not name Microsoft.AspNetCore.App: {runtimeConfig}");
@@ -366,7 +366,7 @@ public sealed partial class BuildContext
 
     private int RunUiFixtures(string harness, string fixturesDir, string managedDir)
     {
-        string pluginPath = Path.Combine(managedDir, "CK2UI.dll");
+        string pluginPath = Path.Combine(managedDir, "ck2ui.dll");
         string uiStandin = Path.Combine(managedDir, "ck2ui_standin.dll");
         string uiNoGetApi = Path.Combine(managedDir, "ck2ui_standin_nogetapi.dll");
         string standin = Path.Combine(managedDir, "ck2net_standin.dll");
@@ -466,7 +466,7 @@ public sealed partial class BuildContext
 
     private int RunKeybindFixtures(string harness, string fixturesDir, string managedDir)
     {
-        string pluginPath = Path.Combine(managedDir, "CK2KEYBIND.dll");
+        string pluginPath = Path.Combine(managedDir, "ck2keybind.dll");
         string keybindStandin = Path.Combine(managedDir, "ck2keybind_standin.dll");
         string keybindNoGetApi = Path.Combine(managedDir, "ck2keybind_standin_nogetapi.dll");
         string standin = Path.Combine(managedDir, "ck2net_standin.dll");

@@ -1,6 +1,6 @@
 # CK2SE and CK2AL
 
-**CK2SE** is a script extender for **Crusader Kings II 3.3.3**. `CK2SE.exe` starts the game suspended, injects the core DLL `CK2SE.dll`, verifies the game build, resolves engine addresses through **CK2AL**, installs hooks, and loads native plugin DLLs through a C ABI. **CK2AL** is the CK2 address library: a frozen `id -> offset` database for one pinned game build, resolved at runtime. CK2NET, the C# mod layer, is itself a core plugin.
+**CK2SE** is a script extender for **Crusader Kings II 3.3.3**. `CK2SE.exe` starts the game suspended, injects the core DLL `ck2se.dll`, verifies the game build, resolves engine addresses through **CK2AL**, installs hooks, and loads native plugin DLLs through a C ABI. **CK2AL** is the CK2 address library: a frozen `id -> offset` database for one pinned game build, resolved at runtime. CK2NET, the C# mod layer, is itself a core plugin.
 
 Related documents:
 
@@ -26,7 +26,7 @@ A different size or hash is refused: the reason is logged to `CK2SE.log` and the
 | Path | Contents |
 | --- | --- |
 | `ck2se/loader/` | `CK2SE.exe`: argument parsing, PE checks, injection, init handshake (`main.cpp`, `game_discovery.h`) |
-| `ck2se/core/` | `CK2SE.dll`: init order, host/AL probe, hook engine, plugin loader, event bus, save hooks, user directory, config, registry gate |
+| `ck2se/core/` | `ck2se.dll`: init order, host/AL probe, hook engine, plugin loader, event bus, save hooks, user directory, config, registry gate |
 | `ck2se/include/` | plugin ABI (`ck2se_plugin_api.h`), hook API (`ck2se_hook.h`), game event payloads (`ck2se_game_events.h`) and engine layout mirrors; a release install ships the two plugin ABI headers under `include/` |
 | `ck2se/templates/ck2plugin/` | native plugin project template (`ck2se new-plugin`): source skeleton, `plugin.cmd`/`plugin.ps1`, descriptors, README |
 | `ck2se/test/` | game-free tests and fixture plugins (`plugin_abi_test.cpp`, `mod_plugins_test.cpp`, `plugins/abi_fixture.cpp`, `plugins/broken_plugin.cpp`) |
@@ -37,9 +37,9 @@ A different size or hash is refused: the reason is logged to `CK2SE.log` and the
 | `ck2al/dist/ck2al-3-3-3-0.bin` | shipped address library, committed |
 | `ck2al/gen/test/` | native resolver test and runner |
 | `ck2net/` | CK2NET scripting layer and its native plugin |
-| `ck2ui/` | Native web UI plugin (`CK2UI.dll`): flat host ABI, view engine, WebView2 capture and D3D9 render, module notes |
+| `ck2ui/` | Native web UI plugin (`ck2ui.dll`): flat host ABI, view engine, WebView2 capture and D3D9 render, module notes |
 | `enginefixes/` | Native engine fixes plugin (`enginefixes.dll`): high-DPI mode, resizable windowed window, edge-pan focus gate, module notes |
-| `ck2keybind/` | Native keybind plugin (`CK2KEYBIND.dll`): action table, chord grammar, overrides and persistence, flat host ABI, module notes |
+| `ck2keybind/` | Native keybind plugin (`ck2keybind.dll`): action table, chord grammar, overrides and persistence, flat host ABI, module notes |
 | `tools/Ck2se/Tools/` | generator tools: `ck2al-generate`, `ck2al-ledger-test` and the CK2NET generators |
 | `tools/publication-gate/` | tracked-file and artifact content scan |
 
@@ -49,7 +49,7 @@ Build commands, requirements and output layout are in [build.md](build.md); rele
 
 ### Launcher
 
-`CK2SE.exe` (`ck2se/loader/main.cpp`) starts `CK2game.exe` suspended, injects `CK2SE.dll`, waits for the core handshake, resumes the game, then stays open printing new `CK2SE.log` lines as they arrive until the game exits, returning the game's exit code. Started directly (no terminal), it owns a console window for the game's lifetime.
+`CK2SE.exe` (`ck2se/loader/main.cpp`) starts `CK2game.exe` suspended, injects `ck2se.dll`, waits for the core handshake, resumes the game, then stays open printing new `CK2SE.log` lines as they arrive until the game exits, returning the game's exit code. Started directly (no terminal), it owns a console window for the game's lifetime.
 
 Options: `--game <path>` (or `--game=<path>`), `--dll <path>` (or `--dll=<path>`), `--dry-run`, `--wait` (accepted for compatibility; waiting is the default), `--timestamps` (alias `-ts`; show the `CK2SE.log` timestamp and level label on each console log line), `--no-messagebox`, `-h` / `--help` (or `/?`), and an optional positional game path. `-mod` takes the next argument as its name and forwards both tokens; every other argument is passed to `CK2game.exe` unchanged and in order (`CK2game.exe` reads the bare `-mod <name>` form, last on the command line). `--timestamps` is consumed by the launcher and never forwarded to the game.
 
@@ -75,12 +75,12 @@ The launcher waits up to 60 s for the module and up to 30 s for `Ready` or `Fail
 
 ### Core initialisation
 
-`CK2SE.dll` (`ck2se/core/init.cpp`) initialises on a detached thread created from `DLL_PROCESS_ATTACH`; the loader thread is never blocked, and `DLL_PROCESS_DETACH` writes one log line. A process-wide instance guard allows one core per process: a second initialisation is refused and an already running, enabled core stays enabled.
+`ck2se.dll` (`ck2se/core/init.cpp`) initialises on a detached thread created from `DLL_PROCESS_ATTACH`; the loader thread is never blocked, and `DLL_PROCESS_DETACH` writes one log line. A process-wide instance guard allows one core per process: a second initialisation is refused and an already running, enabled core stays enabled.
 
 1. Open `CK2SE.log` next to the core DLL, falling back to `%TEMP%\CK2SE.log`. If neither location is writable, the core disables itself.
 2. Read the host image path with `QueryFullProcessImageNameW`, its size and its streaming SHA-256 (`BCrypt`, the Windows hashing library), and compare with the compiled-in CK2 3.3.3 stamp. A mismatch logs both expected and actual size and hash and disables the core.
-3. Probe for `ck2al-3-3-3-0.bin`, first beside `CK2game.exe` then beside `CK2SE.dll`, and load it with the runtime module base. CK2AL re-hashes the host itself. A refused file logs the reason and both build stamps and disables the core; an absent file leaves the core enabled in **log-only mode** (plugins load, no id lookup and no install-by-id). An accepted library must declare game version `3.3.3.0`; a PE-fingerprint difference is a warning because the SHA-256 already matched.
-4. Mark the core enabled, publish the address lookup for plugins, register the hook engine's id resolver, install the core's save/load hooks, and load **core plugins** from `plugins\*.dll` next to `CK2SE.dll`, sorted by case-insensitive filename.
+3. Probe for `ck2al-3-3-3-0.bin`, first beside `CK2game.exe` then beside `ck2se.dll`, and load it with the runtime module base. CK2AL re-hashes the host itself. A refused file logs the reason and both build stamps and disables the core; an absent file leaves the core enabled in **log-only mode** (plugins load, no id lookup and no install-by-id). An accepted library must declare game version `3.3.3.0`; a PE-fingerprint difference is a warning because the SHA-256 already matched.
+4. Mark the core enabled, publish the address lookup for plugins, register the hook engine's id resolver, install the core's save/load hooks, and load **core plugins** from `plugins\*.dll` next to `ck2se.dll`, sorted by case-insensitive filename.
 5. Signal `Ready`. The launcher resumes the game.
 6. Wait up to 3 s after the signal for the game to publish its user directory, resolve it, read the engine registry-table readiness signal used by CK2NET content registration, and load **mod plugins** from enabled mods. A mod plugin whose declared name matches a loaded core plugin is refused (`rejected - a core plugin with this name is already loaded - mod copy refused`) so a stale mod-shipped copy cannot run beside the core plugin. Then dispatch `PostLoad` and `PostPostLoad`.
 
@@ -247,7 +247,7 @@ The hooks read the world pointer from the global at relative address (RVA) `0x16
 
 ### Plugin discovery
 
-Core plugins are `plugins\*.dll` next to `CK2SE.dll`, loaded in case-insensitive filename order; a non-PE, a missing export or any rejection above is logged and skipped. Mod plugins live at `<mod>\ck2se\plugins\*.dll`. The core scans every `*.mod` descriptor directly in the resolved mod directory and reads its `name` and `path` keys. A relative `path` resolves against the parent of the mod directory (normally the user directory, hence `path = "mod/MyMod"`); an absolute `path` is used as-is. Descriptors follow CK2's format: UTF-8 with an optional BOM, falling back to the system code page when the bytes are not UTF-8; `#` comments, optional quotes, trimmed whitespace, last repeated key wins; line endings LF or CRLF; files over 1 MiB are skipped. Mods are ordered by folder name and files by filename, both case-insensitively. Every mod-plugin log line names the mod.
+Core plugins are `plugins\*.dll` next to `ck2se.dll`, loaded in case-insensitive filename order; a non-PE, a missing export or any rejection above is logged and skipped. Mod plugins live at `<mod>\ck2se\plugins\*.dll`. The core scans every `*.mod` descriptor directly in the resolved mod directory and reads its `name` and `path` keys. A relative `path` resolves against the parent of the mod directory (normally the user directory, hence `path = "mod/MyMod"`); an absolute `path` is used as-is. Descriptors follow CK2's format: UTF-8 with an optional BOM, falling back to the system code page when the bytes are not UTF-8; `#` comments, optional quotes, trimmed whitespace, last repeated key wins; line endings LF or CRLF; files over 1 MiB are skipped. Mods are ordered by folder name and files by filename, both case-insensitively. Every mod-plugin log line names the mod.
 
 The enabled set comes from the first source present:
 
@@ -259,21 +259,20 @@ Entries match a descriptor by resolved path, file name or bare mod name (the des
 
 `CK2SE_MOD_DIR` overrides the mod directory (not the base user directory); `CK2SE_MODS` overrides the enabled set above `-mod` and `settings.txt`. Both are logged. Descriptor and matching edge cases are covered by `ck2se/test/mod_plugins_test.cpp`.
 
-CK2NET mods are not CK2SE core plugins: they live under `<mod>\ck2se\net` and are loaded by the CK2NET plugin, itself a core plugin `plugins\CK2NET.dll` (see [ck2net.md](ck2net.md)).
+CK2NET mods are not CK2SE core plugins: they live under `<mod>\ck2se\net` and are loaded by the CK2NET plugin, itself a core plugin `plugins\ck2net.dll` (see [ck2net.md](ck2net.md)).
 
 ### Installed plugins
 
 | Plugin | What it does | Config |
 | --- | --- | --- |
-| `wasd_pan` | Example plugin and plugin-author tutorial (not shipped). Turns held W/A/S/D into arrow-key pan events and clears the four borrowed map-mode shortcuts at the property applier (CK2AL id 24217). | none |
 | `CK2NET` | Native host of the CK2NET scripting layer; loads the managed host and mod plugins. | none |
 | `CK2UI` | Native web UI host (WebView2 composition capture, D3D9 draw, JS bridge, pointer/keyboard input, active/keyboard ownership, tooltip suppression, view table/anchors/client area): flat C ABI for CK2NET, lazy runtime startup, reports `Unavailable` with one logged reason when Windows or the WebView2 Runtime is unsuitable. | none |
 | `enginefixes` | Native engine fixes: high-DPI mode with automatic gui_scale, resizable windowed window in stretch mode with mouse remap and frontend rebuild, cursor edge-pan focus gate ([plugins/enginefixes.md](plugins/enginefixes.md)). | `ck2options\enginefixes.json` |
 | `CK2KEYBIND` | Native keybind engine: action table (101 GUI + 6 engine actions), chord grammar and validation, conflicts, `keybinds.json` overrides under the active user dir, mod-defined custom action registry and flat C ABI for CK2NET; SDL input front end, toggle/menu/capture gates, camera pan, engine taps and live matcher dispatch (guiButton/checkbox detours, carrier F12). | none |
 
-The native build puts `wasd_pan` in `build\bin\<Config>\plugins` for local development only; its source and tutorial are in `examples/wasd_pan/` and [plugins/wasd-pan.md](plugins/wasd-pan.md), and it is not staged into `dist\` or shipped. `CK2NET.dll`, `CK2UI.dll`, `enginefixes.dll` and `CK2KEYBIND.dll` are built to the same directory and ship.
+`ck2net.dll`, `ck2ui.dll`, `enginefixes.dll` and `ck2keybind.dll` are built into `build\bin\<Config>\plugins` and ship. The `wasd_pan` example is source-only under `examples/wasd_pan/` (tutorial in [plugins/wasd-pan.md](plugins/wasd-pan.md)); it is not built, staged or shipped.
 
-Every plugin logs through the core's Logging interface into `CK2SE.log` next to `CK2SE.dll` (`%TEMP%\CK2SE.log` fallback), which also names every load and rejection. The core also exports `CK2SE_Initialize()` and `CK2SE_IsEnabled()`.
+Every plugin logs through the core's Logging interface into `CK2SE.log` next to `ck2se.dll` (`%TEMP%\CK2SE.log` fallback), which also names every load and rejection. The core also exports `CK2SE_Initialize()` and `CK2SE_IsEnabled()`.
 
 ## Extension surfaces
 
@@ -289,8 +288,8 @@ Every plugin logs through the core's Logging interface into `CK2SE.log` next to 
 
 CK2SE never modifies, moves or patches game files, mod files or `settings.txt`. It reads `.mod` descriptors, `settings.txt`, `<mod>\ck2se\plugins` DLLs and plugin `<name>.json` files. The only files it writes:
 
-- `CK2SE.log` next to `CK2SE.dll`, falling back to `%TEMP%\CK2SE.log`; if neither is writable the core disables itself.
-- `CK2SE.refused.log` next to `CK2SE.dll` (or `%TEMP%` when the folder is unknown): one line when the instance guard refuses a second core initialisation.
+- `CK2SE.log` next to `ck2se.dll`, falling back to `%TEMP%\CK2SE.log`; if neither is writable the core disables itself.
+- `CK2SE.refused.log` next to `ck2se.dll` (or `%TEMP%` when the folder is unknown): one line when the instance guard refuses a second core initialisation.
 - `gameExe` in `%LOCALAPPDATA%\CK2SE\config.json` (override with `CK2SE_CONFIG`; the same per-user JSON config the `ck2se` CLI uses), saved when the launcher's file picker resolves the game.
 
 It may live in the game folder, the folder holding `CK2game.exe`.

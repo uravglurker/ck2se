@@ -68,7 +68,7 @@ const std::initializer_list<const wchar_t*> kSample = {
     L"[2026-12-24T14:33:47.308Z] WARN  address library not found - log-only mode",
     L"[2026-12-24T14:33:47.309Z] ERROR save hooks: declined - id 22048 (save serialiser) refused: RefusedNoResolver; the game runs normally and no save event is emitted",
     L"[2026-12-24T14:33:47.310Z] INFO  plugins: core phase: scanning C:\\CK2SE\\plugins (loads and installs hooks before any user-directory wait)",
-    L"[2026-12-24T14:33:47.310Z] INFO  plugin 'CK2NET': loading C:\\CK2SE\\plugins\\CK2NET.dll",
+    L"[2026-12-24T14:33:47.310Z] INFO  plugin 'CK2NET': loading C:\\CK2SE\\plugins\\ck2net.dll",
     L"[2026-12-24T14:33:47.311Z] INFO  plugin 'CK2NET': handle 1, version 0.1.0.0 by CK2SE contributors",
     L"[2026-12-24T14:33:47.314Z] ERROR plugin 'CK2NET': rejected - Load returned false",
     L"[2026-12-24T14:33:47.315Z] INFO  plugin 'wasd_pan': loading C:\\CK2SE\\plugins\\wasd_pan.dll",
@@ -147,7 +147,7 @@ void TestTimestamps() {
     LogPresenter presenter(Theme(false), true);
     const std::wstring text = Join(FeedAll(presenter, {
         L"[2026-12-24T14:33:47.291Z] INFO  log opened: C:\\CK2SE\\CK2SE.log",
-        L"[2026-12-24T14:33:47.310Z] INFO  plugin 'CK2NET': loading C:\\CK2SE\\plugins\\CK2NET.dll",
+        L"[2026-12-24T14:33:47.310Z] INFO  plugin 'CK2NET': loading C:\\CK2SE\\plugins\\ck2net.dll",
         L"[2026-12-24T14:33:47.311Z] INFO  plugin 'CK2NET': handle 1, version 0.1.0.0 by CK2SE contributors",
         L"[2026-12-24T14:33:47.314Z] ERROR plugin 'CK2NET': rejected - Load returned false",
     }));
@@ -189,7 +189,7 @@ void TestLiveAndGrouping() {
     LogPresenter presenter(Theme(false), false);
 
     const std::vector<std::wstring> start = presenter.Feed(
-        L"[2026-12-24T14:33:47.310Z] INFO  plugin 'CK2NET': loading C:\\CK2SE\\plugins\\CK2NET.dll");
+        L"[2026-12-24T14:33:47.310Z] INFO  plugin 'CK2NET': loading C:\\CK2SE\\plugins\\ck2net.dll");
     Check(start.empty(), "a plugin entry waits for its outcome rather than printing a loading stub");
     const std::vector<std::wstring> meta = presenter.Feed(
         L"[2026-12-24T14:33:47.311Z] INFO  plugin 'CK2NET': handle 1, version 0.1.0.0 by CK2SE contributors");
@@ -267,7 +267,7 @@ void TestInterleavedPluginLoad() {
 void TestPendingFlush() {
     LogPresenter presenter(Theme(false), false);
     presenter.Feed(
-        L"[2026-12-24T14:33:47.310Z] INFO  plugin 'CK2NET': loading C:\\CK2SE\\plugins\\CK2NET.dll");
+        L"[2026-12-24T14:33:47.310Z] INFO  plugin 'CK2NET': loading C:\\CK2SE\\plugins\\ck2net.dll");
     presenter.Feed(
         L"[2026-12-24T14:33:47.311Z] INFO  plugin 'CK2NET': handle 1, version 0.1.0.0 by CK2SE contributors");
     const std::wstring tail = Join(presenter.Finish());

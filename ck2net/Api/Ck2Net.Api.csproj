@@ -2,7 +2,7 @@
 
     <PropertyGroup>
         <TargetFramework>net10.0</TargetFramework>
-        <AssemblyName>Ck2Net.Api</AssemblyName>
+        <AssemblyName>ck2net.api</AssemblyName>
         <RootNamespace>Ck2Net.Api</RootNamespace>
         <Nullable>enable</Nullable>
         <TreatWarningsAsErrors>true</TreatWarningsAsErrors>

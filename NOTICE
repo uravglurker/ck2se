@@ -19,7 +19,7 @@ Third-party components:
 - Microsoft WebView2 SDK (Microsoft.Web.WebView2 1.0.4402.50), Copyright (C)
   Microsoft Corporation. All rights reserved.
   The pinned package is fetched from NuGet at configure time (`ck2ui/CMakeLists.txt`);
-  `WebView2LoaderStatic.lib` is statically linked into `CK2UI.dll`, which ships
+  `WebView2LoaderStatic.lib` is statically linked into `ck2ui.dll`, which ships
   in the release. Licence text from the package's `LICENSE.txt`:
 
 Copyright (C) Microsoft Corporation. All rights reserved.

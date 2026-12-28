@@ -4,11 +4,11 @@ Contract between the native host and the managed host, versioned by `Ck2NetHost_
 The table version is independent of the CK2SE release version (`VERSION`): it moves only when a
 row is appended to `abi.csv` and `gen-abi` regenerates the mirrors (see `docs/releasing.md`).
 
-The process holds exactly one `Ck2Net.Api`: it comes with `CK2NET.Host.dll` as a dependency, never as a
+The process holds exactly one `ck2net.api.dll`: it comes with `ck2net.host.dll` as a dependency, never as a
 component of its own, because the Api holds process state (the bound table, one registry).
 
 The CK2KEYBIND bridge is managed-side and not part of this table: the managed host loads
-`CK2KEYBIND.dll` directly and binds the plugin's own flat C ABI
+`ck2keybind.dll` directly and binds the plugin's own flat C ABI
 (`ck2keybind/include/ck2keybind_abi.h`), so it adds no row to `ck2net/gen/abi.csv`.
 
 ## Source and generated mirrors
@@ -277,5 +277,5 @@ fails; not implemented yet.
 
 ## InternalsVisibleTo
 
-`CK2NET.Host` may touch `Ck2NetRuntime.Bind`, `Ck2NetRuntime.Registry` and the internal constructor of
+`ck2net.host` may touch `Ck2NetRuntime.Bind`, `Ck2NetRuntime.Registry` and the internal constructor of
 `Ck2NetRegistry`; nothing else is internal API.

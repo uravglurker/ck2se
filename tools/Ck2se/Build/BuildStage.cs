@@ -162,7 +162,7 @@ public sealed partial class BuildContext
     }
 
     // Stages the runtime files the build tree needs for `ck2se start` to work like an
-    // install: the address library and managed host payload beside CK2SE.dll/plugins.
+    // install: the address library and managed host payload beside ck2se.dll/plugins.
     private void InvokeStageStartRuntime()
     {
         string binRoot = PathOf("build", "bin", Config);
@@ -171,8 +171,8 @@ public sealed partial class BuildContext
         string managedTarget = Path.Combine(binRoot, "plugins", "managed");
         string[] managedFiles =
         {
-            "Ck2Net.Api.dll", "CK2NET.Host.dll", "CK2NET.Host.deps.json",
-            "CK2NET.Host.runtimeconfig.json",
+            "ck2net.api.dll", "ck2net.host.dll", "ck2net.host.deps.json",
+            "ck2net.host.runtimeconfig.json",
         };
         if (DryRun)
         {
@@ -220,8 +220,8 @@ public sealed partial class BuildContext
         string plugins = Path.Combine(testDir, "ck2net");
         string[] managedFiles =
         {
-            "CK2NET.Host.dll", "CK2NET.Host.deps.json",
-            "CK2NET.Host.runtimeconfig.json", "Ck2Net.Api.dll",
+            "ck2net.host.dll", "ck2net.host.deps.json",
+            "ck2net.host.runtimeconfig.json", "ck2net.api.dll",
         };
         foreach (string name in managedFiles)
         {
@@ -277,9 +277,9 @@ public sealed partial class BuildContext
                 File.Copy(source, Path.Combine(target, file), true);
             }
 
-            if (File.Exists(Path.Combine(target, "Ck2Net.Api.dll")))
+            if (File.Exists(Path.Combine(target, "ck2net.api.dll")))
             {
-                throw new BuildException($"fixture '{assembly}' ships Ck2Net.Api.dll; the host provides it.");
+                throw new BuildException($"fixture '{assembly}' ships ck2net.api.dll; the host provides it.");
             }
         }
     }
@@ -294,7 +294,7 @@ public sealed partial class BuildContext
         string badNet = Path.Combine(testDir, "mods", "rejected", "ck2se", "net");
         string manifest = PathOf("ck2al", "gen", "out", "ck2al-manifest.csv");
         string harness = Path.Combine(testDir, "ck2net_plugin_test.exe");
-        string pluginDll = Path.Combine(plugins, "CK2NET.dll");
+        string pluginDll = Path.Combine(plugins, "ck2net.dll");
         string gate = Path.Combine(testDir, "registry_gate_test.exe");
         if (!DryRun)
         {
@@ -310,7 +310,7 @@ public sealed partial class BuildContext
 
             if (!File.Exists(pluginDll))
             {
-                throw new BuildException($"CK2NET.dll harness build not found at '{pluginDll}'. {BuiltArtifactMissingHint}");
+                throw new BuildException($"ck2net.dll harness build not found at '{pluginDll}'. {BuiltArtifactMissingHint}");
             }
 
             if (!File.Exists(gate))
@@ -442,7 +442,7 @@ public sealed partial class BuildContext
 
             destination = CopyTemplateCheckSource();
             Directory.CreateDirectory(apiDir);
-            File.Copy(Path.Combine(Toolchain.ManagedDir, "Ck2Net.Api.dll"), Path.Combine(apiDir, "Ck2Net.Api.dll"), true);
+            File.Copy(Path.Combine(Toolchain.ManagedDir, "ck2net.api.dll"), Path.Combine(apiDir, "ck2net.api.dll"), true);
             if (!File.Exists(Path.Combine(destination, ".gitignore")))
             {
                 throw new BuildException("template build check: the copied template has no .gitignore.");

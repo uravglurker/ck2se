@@ -739,11 +739,11 @@ int main(int argc, char** argv) {
 
     std::printf("\n--- the version export: data, not code ---\n");
     CheckPluginVersionShape(pluginDirectory + L"\\zabi_fixture.dll", "zabi_fixture.dll", "AbiFixture");
-    CheckPluginVersionShape(directory + L"\\abi\\CK2NET.dll", "CK2NET.dll", "CK2NET");
-    CheckPluginVersionShape(directory + L"\\abi\\CK2UI.dll", "CK2UI.dll", "CK2UI");
+    CheckPluginVersionShape(directory + L"\\abi\\ck2net.dll", "ck2net.dll", "CK2NET");
+    CheckPluginVersionShape(directory + L"\\abi\\ck2ui.dll", "ck2ui.dll", "CK2UI");
     CheckPluginVersionShape(directory + L"\\abi\\enginefixes.dll", "enginefixes.dll",
                             "EngineFixes");
-    CheckPluginVersionShape(directory + L"\\abi\\CK2KEYBIND.dll", "CK2KEYBIND.dll", "CK2Keybind");
+    CheckPluginVersionShape(directory + L"\\abi\\ck2keybind.dll", "ck2keybind.dll", "CK2Keybind");
     CheckFunctionExportIsCaught(directory + L"\\abi\\BrokenFunctionVersion.dll",
                                 "BrokenFunctionVersion.dll");
 

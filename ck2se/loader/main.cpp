@@ -23,7 +23,7 @@ namespace {
 #endif
 constexpr const wchar_t* kLauncherVersion = CK2SE_VERSION_WSTR;
 constexpr const wchar_t* kGameExeName = L"CK2game.exe";
-constexpr const wchar_t* kCoreDllName = L"CK2SE.dll";
+constexpr const wchar_t* kCoreDllName = L"ck2se.dll";
 constexpr DWORD kLoadTimeoutMs = 60'000;
 
 enum ExitCode {
@@ -600,13 +600,13 @@ void PrintUsage() {
     std::fwprintf(stdout, L"%ls\n", g_theme.Paint(title, L"1;36").c_str());
     std::fwprintf(stdout,
         L"\n"
-        L"Launches CK2game.exe suspended, loads CK2SE.dll into it, then resumes the game.\n"
+        L"Launches CK2game.exe suspended, loads ck2se.dll into it, then resumes the game.\n"
         L"CK2SE never modifies game files and may live inside the game folder.\n"
         L"\n"
         L"usage: CK2SE.exe [options] [game-exe-or-dir] [game arguments...]\n"
         L"\n"
         L"  --game <path>    game executable or its directory (default: discover)\n"
-        L"  --dll <path>     core DLL (default: CK2SE.dll next to this launcher)\n"
+        L"  --dll <path>     core DLL (default: ck2se.dll next to this launcher)\n"
         L"  --dry-run        run every check and print the plan, launch nothing;\n"
         L"                   never opens the game picker\n"
         L"  --wait           accepted for compatibility; waiting is the default\n"
@@ -625,7 +625,7 @@ void PrintUsage() {
         L"Precedence: --game > remembered choice > folder holding CK2SE.exe > its\n"
         L"parent folder > Steam libraries > file picker.\n"
         L"\n"
-        L"The game stays suspended until CK2SE.dll has loaded its core plugins (at\n"
+        L"The game stays suspended until ck2se.dll has loaded its core plugins (at\n"
         L"most 30 s); then it is resumed, also when the core reports failure.\n"
         L"After resuming, the launcher stays open, prints new CK2SE.log lines as they\n"
         L"arrive, and closes with the game's exit code when CK2game.exe exits.\n"

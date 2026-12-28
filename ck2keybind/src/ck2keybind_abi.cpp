@@ -1,4 +1,4 @@
-// Flat C ABI entry points and process-wide runtime state for CK2KEYBIND.dll.
+// Flat C ABI entry points and process-wide runtime state for ck2keybind.dll.
 #include "ck2keybind_abi.h"
 #include "ck2keybind_hooks.h"
 #include "ck2keybind_internal.h"

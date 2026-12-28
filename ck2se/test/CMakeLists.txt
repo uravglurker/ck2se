@@ -387,7 +387,7 @@ if(CK2SE_NETHOST_DIR)
     ${CK2SE_NETHOST_DIR}
   )
   set_target_properties(CK2NET_TestSeams PROPERTIES
-    OUTPUT_NAME CK2NET
+    OUTPUT_NAME ck2net
     RUNTIME_OUTPUT_DIRECTORY "${CK2SE_CK2NET_TEST_DIR}")
   target_link_libraries(CK2NET_TestSeams PRIVATE windowscodecs ole32)
 endif()

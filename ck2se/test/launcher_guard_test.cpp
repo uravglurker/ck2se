@@ -109,7 +109,7 @@ int main() {
 
     Check(FindRunningGame(kGame, game, &EveryProcessHasCore).state ==
               RunningGameState::AlreadyInjected,
-          "a running game that already holds CK2SE.dll is reported as already injected");
+          "a running game that already holds ck2se.dll is reported as already injected");
     Check(FindRunningGame(kGame, game, nullptr).state == RunningGameState::Running,
           "without a core probe the game is reported as merely running");
 
@@ -123,7 +123,7 @@ int main() {
     Check(Contains(refusal.detail, kGame), "the refusal names the game path");
 
     const auto injected = RunningGameRefusal(FindRunningGame(kGame, game, &EveryProcessHasCore), kGame);
-    Check(Contains(injected.detail, L"already has CK2SE.dll loaded"),
+    Check(Contains(injected.detail, L"already has ck2se.dll loaded"),
           "an already injected game says so instead of hiding it");
     Check(Contains(injected.detail, L"truncate"), "an already injected game names the log loss");
 

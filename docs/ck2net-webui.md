@@ -1077,12 +1077,12 @@ Section 4). It is loaded through normal CK2SE plugin loading, not a game install
 
 | Part | Owns |
 | --- | --- |
-| CK2SE web UI plugin DLL (`plugins/CK2UI.dll`, `ck2ui/`) | Engine and platform work: frame/Present hooks, D3D9 texture upload and compositing, WebView2 composition/capture and WinRT/D3D11, input gating and keyboard focus, tooltip suppression, view table, z-rank, bounceoff solver, anchor layout and client-area reporting. It exports a flat C ABI of POD structs and UTF-8 strings (`ck2ui/include/ck2ui_abi.h`, `Ck2ui_GetApi`/`Ck2ui_AbiVersion`, append-only table with `SetOrigin` last); no C++ STL types cross the DLL boundary, matching CK2SE plugin rules. The module builds and loads game-free with the pinned WebView2 SDK; the runtime starts lazily when the host origin is set and reports `Unavailable` (with one logged reason) when Windows 10 2004+ or the WebView2 Runtime is missing. |
+| CK2SE web UI plugin DLL (`plugins/ck2ui.dll`, `ck2ui/`) | Engine and platform work: frame/Present hooks, D3D9 texture upload and compositing, WebView2 composition/capture and WinRT/D3D11, input gating and keyboard focus, tooltip suppression, view table, z-rank, bounceoff solver, anchor layout and client-area reporting. It exports a flat C ABI of POD structs and UTF-8 strings (`ck2ui/include/ck2ui_abi.h`, `Ck2ui_GetApi`/`Ck2ui_AbiVersion`, append-only table with `SetOrigin` last); no C++ STL types cross the DLL boundary, matching CK2SE plugin rules. The module builds and loads game-free with the pinned WebView2 SDK; the runtime starts lazily when the host origin is set and reports `Unavailable` (with one logged reason) when Windows 10 2004+ or the WebView2 Runtime is missing. |
 | CK2NET managed host | The mod-facing managed API (`UiApi`, `UiView`, `UiLayout`, anchors/configuration), HTTP listener routes (`/ui/<mod>/...`, `/game/assets/...`, dev shim), image conversion cache, the CK2UI bridge over the flat C ABI, geometry persistence, and delivery of plugin events and messages to mod callbacks on the game thread. |
 
 - `UiApi.Availability` reports `Unavailable` with one log line when the plugin DLL or the browser
   runtime is missing; the game keeps running and `Show()` remains refused. The host loads
-  `CK2UI.dll` from the plugin directory beside the managed host (`CK2NET_UI_PLUGIN` overrides the
+  `ck2ui.dll` from the plugin directory beside the managed host (`CK2NET_UI_PLUGIN` overrides the
   path as operator/test configuration), resolves and checks the ABI and callback versions, and
   attaches the bridge before mod `Configure` runs; registered views are synced when the plugin
   later becomes `Available`.

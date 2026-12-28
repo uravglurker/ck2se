@@ -1,14 +1,14 @@
-// CK2NET.dll under a stub interface, the manifest ids and the modifiers.
+// ck2net.dll under a stub interface, the manifest ids and the modifiers.
 #include "ck2net_plugin_test_fixture.h"
 
 namespace ck2net_test {
 
 void RunPluginLoadTests(const wchar_t* pluginPath, HMODULE& module) {
-    std::printf("\n[plugin: CK2NET.dll with a stub interface]\n");
+    std::printf("\n[plugin: ck2net.dll with a stub interface]\n");
 
     module = LoadLibraryW(pluginPath);
     char what[MAX_PATH * 4];
-    std::snprintf(what, sizeof(what), "CK2NET.dll loads from %ls", pluginPath);
+    std::snprintf(what, sizeof(what), "ck2net.dll loads from %ls", pluginPath);
     Check(module != nullptr, what);
     if (module == nullptr) {
         std::printf("  (LoadLibraryW failed: %lu)\n", GetLastError());

@@ -250,7 +250,7 @@ typedef struct Ck2KeybindApi {
                                             Ck2KeybindMouseInfo* info);
 } Ck2KeybindApi;
 
-// Exported by CK2KEYBIND.dll. Ck2keybind_GetApi returns the process-wide table; the
+// Exported by ck2keybind.dll. Ck2keybind_GetApi returns the process-wide table; the
 // host checks abiVersion and structSize before calling members it knows.
 CK2KEYBIND_API uint32_t CK2KEYBIND_CALL Ck2keybind_AbiVersion(void);
 CK2KEYBIND_API const Ck2KeybindApi* CK2KEYBIND_CALL Ck2keybind_GetApi(void);

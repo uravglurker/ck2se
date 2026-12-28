@@ -360,15 +360,15 @@ internal static class VerbCommandTests
                 string launcher = StartRules.LauncherPath(root, "Release");
                 Directory.CreateDirectory(Path.GetDirectoryName(launcher)!);
                 File.WriteAllText(launcher, "");
-                File.WriteAllText(Path.Combine(bin, "CK2SE.dll"), "");
+                File.WriteAllText(Path.Combine(bin, "ck2se.dll"), "");
                 File.WriteAllText(Path.Combine(bin, "ck2al-3-3-3-0.bin"), "");
                 Check.False(StartRules.HasLauncher(root, "Release"));
                 string managed = Path.Combine(bin, "plugins", "managed");
                 Directory.CreateDirectory(managed);
                 foreach (string name in new[]
                          {
-                             "Ck2Net.Api.dll", "CK2NET.Host.dll", "CK2NET.Host.deps.json",
-                             "CK2NET.Host.runtimeconfig.json",
+                             "ck2net.api.dll", "ck2net.host.dll", "ck2net.host.deps.json",
+                             "ck2net.host.runtimeconfig.json",
                          })
                 {
                     File.WriteAllText(Path.Combine(managed, name), "");

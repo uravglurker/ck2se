@@ -135,10 +135,10 @@ public static class CliParser
         "  build       build the generator tools, run the generator --check gates, build\n" +
         "              the native CMake targets, the managed ck2net projects and the\n" +
         "              mod template build check, then stage the release layout under\n" +
-        "              dist/ (CK2SE.exe, CK2SE.dll, ck2al-3-3-3-0.bin, plugins/,\n" +
+        "              dist/ (CK2SE.exe, ck2se.dll, ck2al-3-3-3-0.bin, plugins/,\n" +
         "              include/, README.md, LICENSE, NOTICE)\n" +
         "  start       launch the launcher build\\bin\\<Config>\\CK2SE.exe (Release, or\n" +
-        "              Debug with --preset debug) with the build tree's own CK2SE.dll\n" +
+        "              Debug with --preset debug) with the build tree's own ck2se.dll\n" +
         "              and plugins, not dist/ or an installed copy. Runs the build stage\n" +
         "              first when the build-tree runtime is incomplete. A resolved --game / CK2_GAME_EXE /\n" +
         "              saved game.exe is passed to the launcher as --game <path>;\n" +
@@ -168,7 +168,7 @@ public static class CliParser
         "              test or all; refuses the game installation and settings.txt\n" +
         "  package     build, then write dist\\ck2se-<version>.zip and\n" +
         "              dist\\ck2se-<version>.zip.sha256 with the documented release\n" +
-        "              layout (CK2SE.exe, CK2SE.dll, ck2al-3-3-3-0.bin, plugins/,\n" +
+        "              layout (CK2SE.exe, ck2se.dll, ck2al-3-3-3-0.bin, plugins/,\n" +
         "              include/, README.md, LICENSE, NOTICE, plus SHA256SUMS inside the archive)\n" +
         "  release     the one-command releasable build from a clean checkout: runs\n" +
         "              build, then the full game-free test stage, then package (zip +\n" +
@@ -278,7 +278,7 @@ public static class CliParser
         "  --path <dir>             new-mod/new-plugin: project folder, same as the positional\n" +
         "                           <folder> (absolute or relative; any folder, including\n" +
         "                           outside the repository)\n" +
-        "  --api-dir <dir>          new-mod: folder holding Ck2Net.Api.dll (alias\n" +
+        "  --api-dir <dir>          new-mod: folder holding ck2net.api.dll (alias\n" +
         "                           --ck2net-api-dir)\n" +
         "  --ck2se <dir>            new-plugin: CK2SE checkout or install folder holding the\n" +
         "                           plugin headers (ck2se\\include in a checkout, include in\n" +

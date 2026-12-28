@@ -54,7 +54,7 @@ Requirements:
 - Windows x64.
 - [Visual Studio 2022 Community](https://visualstudio.microsoft.com/vs/community/)
   with the C++ toolset (MSVC v143, C++20), the "C++ CMake tools for Windows"
-  component and the Windows SDK with the C++/WinRT headers (for `CK2UI.dll`).
+  component and the Windows SDK with the C++/WinRT headers (for `ck2ui.dll`).
 - [CMake](https://cmake.org/download/) 3.21 or newer (the Visual Studio component
   installs it too).
 - [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0).
@@ -94,7 +94,7 @@ ck2se test              # build, then run every game-free test suite
 ck2se release           # build, test, then write the zip and checksums under dist\
 ```
 
-`ck2se start` runs from the build tree, so the game loads the built `CK2SE.dll` and plugins; it skips the
+`ck2se start` runs from the build tree, so the game loads the built `ck2se.dll` and plugins; it skips the
 build when the `build\bin\<Config>\` runtime already exists (run `ck2se build` to refresh it). The launcher itself
 stays open, prints new `CK2SE.log` lines as they arrive, and exits with the game's exit code when the game exits
 (`ck2se start` returns then).

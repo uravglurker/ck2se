@@ -1,7 +1,7 @@
 # CK2NET HTTP API
 
 CK2NET hosts a local HTTP API inside the game process on **127.0.0.1:1066** (loopback only, never `0.0.0.0`). The
-listener starts once when `CK2NET.Host` initializes, on the first pump tick, launcher phase included, so `/game/*`
+listener starts once when `ck2net.host` initializes, on the first pump tick, launcher phase included, so `/game/*`
 routes answer before the launcher's Play button is pressed. If the port is busy or the listener fails to start, the
 host writes one log line naming the port and error (`ck2net: HTTP API failed to start on 127.0.0.1:<port>: ...`) and
 the game keeps running. Tests can set `CK2NET_HTTP_PORT` to another port (1..65535; absent or invalid uses 1066). A
@@ -105,7 +105,7 @@ Append-only table words 159-192 cover the HTTP/control surface; full signatures 
 Dispatch 159-160; status/time/session 161, 163, 164, 166, 167, 168, 171, 172, 190, 191; events/choices 169, 186, 170,
 192; decisions 173, 189, 174; characters/titles/data 175, 176, 177, 178, 179, 181, 182, 183, 184, 185, 187. Words 188
 (SetDecisionHighPriority), 193 (SetDecisionConditionTooltip), 194 (PushCharacterScope) and 195 (PopCharacterScope) are
-managed API only, not routes; legacy words 162, 165 and 180 are retained (routes use 192, 172 and 192). `CK2NET.Host`
+managed API only, not routes; legacy words 162, 165 and 180 are retained (routes use 192, 172 and 192). `ck2net.host`
 registers the executor thunk at initialize and clears it on shutdown.
 
 ## Where the pump ticks

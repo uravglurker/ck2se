@@ -2780,7 +2780,7 @@ namespace
                            const std::wstring& hostAssembly, const wchar_t* name)
     {
         void* pointer = nullptr;
-        int rc = load(hostAssembly.c_str(), L"Ck2Net.Host.HostEntry, CK2NET.Host", name,
+        int rc = load(hostAssembly.c_str(), L"Ck2Net.Host.HostEntry, ck2net.host", name,
                       UNMANAGEDCALLERSONLY_METHOD, nullptr, &pointer);
         if (rc != 0 || pointer == nullptr)
         {
@@ -2793,8 +2793,8 @@ namespace
     int OpenHttpHostRuntime(std::wstring& exeDir, HttpHostRuntime& runtime)
     {
         exeDir = ExeDirectory();
-        std::wstring runtimeConfig = exeDir + L"\\managed\\CK2NET.Host.runtimeconfig.json";
-        std::wstring hostAssembly = exeDir + L"\\managed\\CK2NET.Host.dll";
+        std::wstring runtimeConfig = exeDir + L"\\managed\\ck2net.host.runtimeconfig.json";
+        std::wstring hostAssembly = exeDir + L"\\managed\\ck2net.host.dll";
         std::wstring nativeDir = exeDir + L"\\managed";
         if (!SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_DEFAULT_DIRS))
             return Fail("SetDefaultDllDirectories failed (%lu)", GetLastError());
@@ -8475,7 +8475,7 @@ namespace
         UiStandinControl control;
         if (good)
         {
-            const std::wstring pluginPath = exeDir + L"\\managed\\CK2UI.dll";
+            const std::wstring pluginPath = exeDir + L"\\managed\\ck2ui.dll";
             if (!control.Load(pluginPath))
                 return Fail("the UI stand-in did not load from %ls", pluginPath.c_str());
             control.reset(starting ? kCk2UiAvailability_Starting
@@ -8623,7 +8623,7 @@ namespace
                 if (!LogHasLineContaining("error=the HTTP listener is not available"))
                     return Fail("busy-listener fallback did not name the listener failure");
             }
-            else if (!LogHasLineContaining("error=CK2UI.dll"))
+            else if (!LogHasLineContaining("error=ck2ui.dll"))
             {
                 return Fail("the unavailable fallback LastError does not name the plugin failure");
             }
@@ -9142,7 +9142,7 @@ namespace
 
         KeybindStandinControl control;
         const std::wstring pluginPath = exeDir + L"\\managed\\" +
-            (std::strcmp(mode, "env") == 0 ? L"ck2keybind_standin.dll" : L"CK2KEYBIND.dll");
+            (std::strcmp(mode, "env") == 0 ? L"ck2keybind_standin.dll" : L"ck2keybind.dll");
         if (active)
         {
             if (!control.Load(pluginPath))
@@ -9901,8 +9901,8 @@ int wmain(int argc, wchar_t** argv)
         return Fail("the modifier fixture left no character");
 
     std::wstring exeDir = ExeDirectory();
-    std::wstring runtimeConfig = exeDir + L"\\managed\\CK2NET.Host.runtimeconfig.json";
-    std::wstring hostAssembly = exeDir + L"\\managed\\CK2NET.Host.dll";
+    std::wstring runtimeConfig = exeDir + L"\\managed\\ck2net.host.runtimeconfig.json";
+    std::wstring hostAssembly = exeDir + L"\\managed\\ck2net.host.dll";
 
     std::wstring nativeDir = exeDir + L"\\managed";
     if (!SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_DEFAULT_DIRS))
@@ -9960,28 +9960,28 @@ int wmain(int argc, wchar_t** argv)
     void* sizePointer = nullptr;
     void* initializeHostPointer = nullptr;
     void* loadModPointer = nullptr;
-    rc = load(hostAssembly.c_str(), L"Ck2Net.Host.HostEntry, CK2NET.Host",
+    rc = load(hostAssembly.c_str(), L"Ck2Net.Host.HostEntry, ck2net.host",
               L"Ck2NetHost_Version", UNMANAGEDCALLERSONLY_METHOD, nullptr, &versionPointer);
     if (rc != 0)
     {
         Say("[test-host] fatal: Ck2NetHost_Version -> 0x%08x\n", static_cast<unsigned>(rc));
         return 4;
     }
-    rc = load(hostAssembly.c_str(), L"Ck2Net.Host.HostEntry, CK2NET.Host",
+    rc = load(hostAssembly.c_str(), L"Ck2Net.Host.HostEntry, ck2net.host",
               L"Ck2NetHost_SizeOfTable", UNMANAGEDCALLERSONLY_METHOD, nullptr, &sizePointer);
     if (rc != 0)
     {
         Say("[test-host] fatal: Ck2NetHost_SizeOfTable -> 0x%08x\n", static_cast<unsigned>(rc));
         return 4;
     }
-    rc = load(hostAssembly.c_str(), L"Ck2Net.Host.HostEntry, CK2NET.Host",
+    rc = load(hostAssembly.c_str(), L"Ck2Net.Host.HostEntry, ck2net.host",
               L"Ck2NetHost_Initialize", UNMANAGEDCALLERSONLY_METHOD, nullptr, &initializeHostPointer);
     if (rc != 0)
     {
         Say("[test-host] fatal: Ck2NetHost_Initialize -> 0x%08x\n", static_cast<unsigned>(rc));
         return 4;
     }
-    rc = load(hostAssembly.c_str(), L"Ck2Net.Host.HostEntry, CK2NET.Host",
+    rc = load(hostAssembly.c_str(), L"Ck2Net.Host.HostEntry, ck2net.host",
               L"Ck2NetHost_LoadMod", UNMANAGEDCALLERSONLY_METHOD, nullptr, &loadModPointer);
     if (rc != 0)
     {
@@ -10064,7 +10064,7 @@ int wmain(int argc, wchar_t** argv)
         return Fail("a second Ck2NetHost_Initialize returned %d, expected 0", hostResultAgain);
 
     void* verifyPointer = nullptr;
-    rc = load(hostAssembly.c_str(), L"Ck2Net.Host.ClauseSelfTest, CK2NET.Host",
+    rc = load(hostAssembly.c_str(), L"Ck2Net.Host.ClauseSelfTest, ck2net.host",
               L"Ck2NetHost_VerifyClause", UNMANAGEDCALLERSONLY_METHOD, nullptr, &verifyPointer);
     if (rc != 0 || verifyPointer == nullptr)
     {

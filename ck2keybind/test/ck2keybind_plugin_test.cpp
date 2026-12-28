@@ -1,4 +1,4 @@
-// Game-free harness for CK2KEYBIND.dll: exports, load refusal, flat ABI table, chord and
+// Game-free harness for ck2keybind.dll: exports, load refusal, flat ABI table, chord and
 // persistence calls through the ABI, callbacks validation and custom action registration.
 #include "ck2se_plugin_api.h"
 #include "ck2keybind_abi.h"
@@ -308,7 +308,7 @@ std::uint32_t FindActionById(const Ck2KeybindApi* api, const char* id) {
 
 int main(int argc, char** argv) {
     if (argc < 2) {
-        std::printf("usage: ck2keybind_plugin_test.exe <CK2KEYBIND.dll>\n");
+        std::printf("usage: ck2keybind_plugin_test.exe <ck2keybind.dll>\n");
         return 2;
     }
     const std::wstring dllPath = FromUtf8(argv[1]);
@@ -363,7 +363,7 @@ int main(int argc, char** argv) {
     g_activeUserDirUtf8 = ToUtf8(activeDir.wstring());
 
     HMODULE module = LoadLibraryW(dllPath.c_str());
-    Check(module != nullptr, "CK2KEYBIND.dll loads");
+    Check(module != nullptr, "ck2keybind.dll loads");
     if (module == nullptr) {
         std::printf("       LoadLibraryW failed: win32 %lu\n",
                     static_cast<unsigned long>(GetLastError()));

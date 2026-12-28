@@ -2,7 +2,7 @@
 
 A Crusader Kings II mod whose script triggers, effects, decisions and events are
 C# compiled against `Ck2Net.Api` and loaded by the `CK2NET` plugin. `CK2NET` is a
-core plugin beside `CK2SE.dll`; there is no separate `ck2net` mod to enable.
+core plugin beside `ck2se.dll`; there is no separate `ck2net` mod to enable.
 
 - id: `modid` - the mod folder under the CK2 mod directory and the `[Ck2NetMod]` id
 - assembly: `Foo.dll`
@@ -29,7 +29,7 @@ deploy:
 ```
 mod.cmd configure
 mod.cmd configure --yes --ck2se "<CK2SE checkout or install folder>" --mods-root "<CK2 mod folder>"
-mod.cmd configure --api-dir "<folder holding Ck2Net.Api.dll>" --mods-root "<CK2 mod folder>"
+mod.cmd configure --api-dir "<folder holding ck2net.api.dll>" --mods-root "<CK2 mod folder>"
 mod.cmd configure --config "<another config file path>"
 mod.cmd build
 mod.cmd deploy
@@ -42,7 +42,7 @@ mod.cmd deploy
 | Key | Meaning | Sources in order |
 | --- | --- | --- |
 | `ck2seDir` | CK2SE checkout or install folder | `--ck2se`, `CK2SE_INSTALL_DIR`, saved, a CK2SE checkout above this folder, the CK2SE user config `installDir`, then `<Documents>\...\Crusader Kings II\ck2se` |
-| `apiDir` | folder holding `Ck2Net.Api.dll` | `--api-dir`, a valid `CK2SE_DIR`, saved when valid, then the CK2SE folder itself when it holds `Ck2Net.Api.dll`, `plugins\managed`, `build\bin\Release\ck2net\managed`, `build\bin\Debug\ck2net\managed` |
+| `apiDir` | folder holding `ck2net.api.dll` | `--api-dir`, a valid `CK2SE_DIR`, saved when valid, then the CK2SE folder itself when it holds `ck2net.api.dll`, `plugins\managed`, `build\bin\Release\ck2net\managed`, `build\bin\Debug\ck2net\managed` |
 | `modsRoot` | the CK2 mod folder | `--mods-root`, `CK2SE_MODS_ROOT`, saved, the CK2SE user config `modsRoot`, then `<Documents>\...\Crusader Kings II\mod` |
 | `dotnet` | the .NET 10 SDK executable | `--dotnet`, `CK2SE_DOTNET`, saved, the CK2SE user config, `PATH`, `%DOTNET_ROOT%`, then `%ProgramFiles%\dotnet` |
 
@@ -90,7 +90,7 @@ on the command line) so CK2NET loads its assembly. Nothing else needs enabling:
 Precedence, highest first:
 
 - `Ck2NetApiDir`: `-p:Ck2NetApiDir=<folder>`, a `CK2SE_DIR` folder that holds
-  `Ck2Net.Api.dll`, the build config `apiDir`, then the host build of a CK2SE
+  `ck2net.api.dll`, the build config `apiDir`, then the host build of a CK2SE
   checkout above this folder (`build\bin\Release\ck2net\managed`, then `Debug`).
   A checkout with no host build yet needs `ck2se build` (or `ck2se host`) once.
   `CheckApi` stops the build with that instruction when no candidate resolves.
@@ -101,12 +101,12 @@ Precedence, highest first:
 - Build config file: `-p:Ck2NetBuildConfig=<file>`, `CK2SE_BUILD_CONFIG`, then
   `%LOCALAPPDATA%\CK2SE\modid.build.json`.
 
-The project compiles against the host's exact `Ck2Net.Api.dll` by HintPath. In an
+The project compiles against the host's exact `ck2net.api.dll` by HintPath. In an
 installed CK2SE release the host copy is `<InstallDir>\plugins\managed\`; point
 `mod.cmd configure --ck2se` or `--api-dir` at it. Without a config file:
 
 ```
-dotnet build -p:Ck2NetApiDir="<folder holding Ck2Net.Api.dll>"
+dotnet build -p:Ck2NetApiDir="<folder holding ck2net.api.dll>"
 dotnet build -p:DeployMod=true -p:ModsRoot="<your CK2 mod folder>"
 ```
 

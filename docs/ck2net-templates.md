@@ -23,7 +23,7 @@ ck2se new-mod D:\Mods\my-long-folder-name --id example
 
 The positional argument is the project folder (`--path` names it instead).
 `ck2se new-mod` builds the CK2NET host when
-`build\bin\<Config>\ck2net\managed\Ck2Net.Api.dll` is missing, creates the
+`build\bin\<Config>\ck2net\managed\ck2net.api.dll` is missing, creates the
 project in that folder from the local template, writes the build config (CK2SE
 folder, resolved `Ck2NetApiDir`, `ModsRoot`, `dotnet.exe`) and compiles it; the
 project folder holds source and `mod.cmd` only. With `--deploy` it adds
@@ -46,7 +46,7 @@ Options:
   clears an existing output folder (keeping `.git`) and scaffolds fresh.
 - `--mods-root <dir>`: deploy target (default `CK2SE_MODS_ROOT`, a saved
   `mods.root`, then `<Documents>\...\Crusader Kings II\mod`).
-- `--api-dir <dir>`: another `Ck2Net.Api.dll` folder (default: this checkout's
+- `--api-dir <dir>`: another `ck2net.api.dll` folder (default: this checkout's
   host build; installed release: `<InstallDir>\plugins\managed`).
 - `--dotnet <dotnet.exe>`: the .NET 10 SDK executable when not on `PATH`.
 - `CK2SE_BUILD_CONFIG=<file>`: use another build config file.
@@ -73,7 +73,7 @@ once, then build or deploy. It prompts with discovered defaults or takes flags:
 ```
 mod.cmd configure
 mod.cmd configure --yes --ck2se "<CK2SE folder>" --mods-root "<CK2 mod folder>"
-mod.cmd configure --api-dir "<folder holding Ck2Net.Api.dll>" --config "<file>"
+mod.cmd configure --api-dir "<folder holding ck2net.api.dll>" --config "<file>"
 ```
 
 Discovery order per key (`flag > environment > saved config > discovery`):
@@ -81,7 +81,7 @@ Discovery order per key (`flag > environment > saved config > discovery`):
 - `ck2seDir`: `--ck2se`, `CK2SE_INSTALL_DIR`, saved value, a CK2SE checkout above
   the project, the user config `installDir`, then `<Documents>\...\ck2se`.
 - `apiDir`: `--api-dir`, a valid `CK2SE_DIR`, saved value, then the CK2SE
-  folder itself when it holds `Ck2Net.Api.dll`, its `plugins\managed`, or
+  folder itself when it holds `ck2net.api.dll`, its `plugins\managed`, or
   `build\bin\<Release|Debug>\ck2net\managed`.
 - `modsRoot`: `--mods-root`, `CK2SE_MODS_ROOT`, saved value, the user config,
   then `<Documents>\...\Crusader Kings II\mod`.
@@ -96,7 +96,7 @@ tolerated and overwritten. The config is plain JSON: `version` (1), `modId`,
 Tick `example` in the launcher's mod list so the game mounts its localisation,
 and start through `CK2SE.exe -mod example` (bare mod name, last on the command
 line) so CK2NET loads the assembly. `CK2NET` is a core plugin beside
-`CK2SE.dll`; there is no separate `ck2net` mod.
+`ck2se.dll`; there is no separate `ck2net` mod.
 
 ## Plain `dotnet build` and precedence
 
@@ -107,7 +107,7 @@ scaffolding machine with no flags. Precedence, highest first:
 
 | Setting | Order |
 | --- | --- |
-| `Ck2NetApiDir` | `-p:Ck2NetApiDir=<dir>` > `CK2SE_DIR` (when it holds `Ck2Net.Api.dll`) > build config `apiDir` > CK2SE checkout above the project (`build\bin\Release\ck2net\managed`, then `Debug`) |
+| `Ck2NetApiDir` | `-p:Ck2NetApiDir=<dir>` > `CK2SE_DIR` (when it holds `ck2net.api.dll`) > build config `apiDir` > CK2SE checkout above the project (`build\bin\Release\ck2net\managed`, then `Debug`) |
 | `ModsRoot` | `-p:ModsRoot=<dir>` > `CK2SE_MODS_ROOT` > build config `modsRoot` > `%USERPROFILE%\Documents\Paradox Interactive\Crusader Kings II\mod` |
 | Build config | `-p:Ck2NetBuildConfig=<file>` > `CK2SE_BUILD_CONFIG` > `%LOCALAPPDATA%\CK2SE\<modid>.build.json` |
 
@@ -122,7 +122,7 @@ the project has none. See [ck2net-webui.md](ck2net-webui.md).
 ```
 dotnet build
 dotnet build -p:DeployMod=true -p:ModsRoot="<your CK2 mod folder>"
-dotnet build -p:Ck2NetApiDir="<folder holding Ck2Net.Api.dll>"
+dotnet build -p:Ck2NetApiDir="<folder holding ck2net.api.dll>"
 ```
 
 In an installed release or extracted `ck2se-<version>` folder the host Api is

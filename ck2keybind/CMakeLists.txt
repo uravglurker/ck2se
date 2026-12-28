@@ -23,15 +23,17 @@ target_include_directories(CK2KEYBIND PRIVATE
   "${CMAKE_CURRENT_SOURCE_DIR}/include"
   "${CMAKE_CURRENT_SOURCE_DIR}/src"
 )
-set_target_properties(CK2KEYBIND PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CK2SE_PLUGIN_OUT_DIR}")
+set_target_properties(CK2KEYBIND PROPERTIES
+  OUTPUT_NAME ck2keybind
+  RUNTIME_OUTPUT_DIRECTORY "${CK2SE_PLUGIN_OUT_DIR}")
 
 # The plugin ABI harness checks the shipped DLL's version export is DATA; keep a copy
 # of the exact shipped binary in the test tree, like CK2UI and CK2NET.
 add_custom_command(TARGET CK2KEYBIND POST_BUILD
   COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_BINARY_DIR}/bin/$<CONFIG>/tests/abi"
   COMMAND ${CMAKE_COMMAND} -E copy_if_different
-    "$<TARGET_FILE:CK2KEYBIND>" "${CMAKE_BINARY_DIR}/bin/$<CONFIG>/tests/abi/CK2KEYBIND.dll"
-  COMMENT "Copying the shipped CK2KEYBIND.dll to the ABI fixture directory")
+    "$<TARGET_FILE:CK2KEYBIND>" "${CMAKE_BINARY_DIR}/bin/$<CONFIG>/tests/abi/ck2keybind.dll"
+  COMMENT "Copying the shipped ck2keybind.dll to the ABI fixture directory")
 
 add_executable(ck2keybind_core_test
   test/ck2keybind_core_test.cpp

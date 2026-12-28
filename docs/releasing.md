@@ -13,7 +13,7 @@ first moves when releasing.
 
 | Value | Source | Notes |
 | --- | --- | --- |
-| Release version | `VERSION` at the repository root, one non-empty line (`major.minor.patch` with optional `.tweak`, `-prerelease` or `+build`) | Stamped into `CK2SE.exe` (launcher string, `FileVersion`/`ProductVersion`), `CK2SE.dll`, `CK2NET.dll`, `CK2UI.dll`, `enginefixes.dll` and `CK2KEYBIND.dll` resources, the core startup log line, managed and tool assembly versions, `CK2NET`, `CK2UI`, `EngineFixes` and `CK2Keybind` plugin versions, and archive/checksum names. Read by `ck2se`, `CMakeLists.txt` and `Directory.Build.props`; `--version` overrides it for a preview (reaches CMake and .NET as `-DCK2SE_VERSION` / `CK2SE_VERSION_OVERRIDE`) |
+| Release version | `VERSION` at the repository root, one non-empty line (`major.minor.patch` with optional `.tweak`, `-prerelease` or `+build`) | Stamped into `CK2SE.exe` (launcher string, `FileVersion`/`ProductVersion`), `ck2se.dll`, `ck2net.dll`, `ck2ui.dll`, `enginefixes.dll` and `ck2keybind.dll` resources, the core startup log line, managed and tool assembly versions, `CK2NET`, `CK2UI`, `EngineFixes` and `CK2Keybind` plugin versions, and archive/checksum names. Read by `ck2se`, `CMakeLists.txt` and `Directory.Build.props`; `--version` overrides it for a preview (reaches CMake and .NET as `-DCK2SE_VERSION` / `CK2SE_VERSION_OVERRIDE`) |
 | CK2SE plugin ABI version | `kCk2seVersion` in `ck2se/include/ck2se_plugin_api.h` | Separate interface contract; move only on a plugin ABI change |
 | CK2NET host ABI table version | generated `kAbiTableVersion` from `ck2net/gen/abi.csv` (`gen-abi`) | Moves only when a row is appended to `abi.csv` ([ABI.md](ABI.md)) |
 | Example and sample versions | `examples/wasd_pan/wasd_pan.cpp`, `samples/Hearthlight/descriptor.mod` and `launcher.mod` | Not in the release; `wasd_pan` owns its plugin version; `supported_version` is CK2 compatibility, not the release version |
@@ -72,15 +72,15 @@ push, pull request and manual dispatch.
 ## Artifact content rules
 
 The release archive holds exactly the layout in
-`tools/Ck2se/Build/DistLayout.cs`: `CK2SE.exe`, `CK2SE.dll`,
-`ck2al-3-3-3-0.bin`, `plugins/CK2NET.dll`, `plugins/CK2UI.dll`, `plugins/enginefixes.dll`,
-`plugins/CK2KEYBIND.dll`,
-`plugins/managed/` (`Ck2Net.Api.dll`,
-`CK2NET.Host.dll`, `.deps.json`, `.runtimeconfig.json`), `include/`
+`tools/Ck2se/Build/DistLayout.cs`: `CK2SE.exe`, `ck2se.dll`,
+`ck2al-3-3-3-0.bin`, `plugins/ck2net.dll`, `plugins/ck2ui.dll`, `plugins/enginefixes.dll`,
+`plugins/ck2keybind.dll`,
+`plugins/managed/` (`ck2net.api.dll`,
+`ck2net.host.dll`, `.deps.json`, `.runtimeconfig.json`), `include/`
 (`ck2se_plugin_api.h`, `ck2se_hook.h`), `README.md`, `LICENSE`, `NOTICE` - 16 files -
 under one `ck2se-<version>/` prefix, plus `SHA256SUMS`. `NOTICE` carries the
 third-party notices, including the Microsoft WebView2 SDK licence for the
-`WebView2LoaderStatic.lib` statically linked into `CK2UI.dll`. There is no `runtime/`
+`WebView2LoaderStatic.lib` statically linked into `ck2ui.dll`. There is no `runtime/`
 or `mods/` folder: Hearthlight (`samples/Hearthlight`) and `wasd_pan`
 (`examples/wasd_pan`) are developer material and are never staged. The archive
 never holds game files, decompiled content, private data or build intermediates.

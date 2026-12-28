@@ -1,7 +1,7 @@
 # EngineFixes
 
 `enginefixes.dll` is the native CK2SE plugin for engine display fixes. It loads
-beside `CK2NET.dll` and `CK2UI.dll`, resolves its interfaces and reads a per-user
+beside `ck2net.dll` and `ck2ui.dll`, resolves its interfaces and reads a per-user
 JSON config. This page documents the high-DPI display mode (automatic UI scale
 and automatic refresh rate), the resizable windowed window feature and the
 edge-pan bounds, pointer mapping, focus gate and full disable option.

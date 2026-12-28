@@ -24,7 +24,7 @@ target_include_directories(ck2se_core_base PUBLIC
   ${CK2AL_INCLUDE_DIR}
 )
 
-# CK2SE.dll: the injected core.
+# ck2se.dll: the injected core.
 add_library(CK2SE SHARED
   core/dllmain.cpp
   core/init.cpp
@@ -33,6 +33,7 @@ add_library(CK2SE SHARED
   "${CK2SE_GENERATED_DIR}/version-core.rc"
 )
 ck2se_target_defaults(CK2SE)
+set_target_properties(CK2SE PROPERTIES OUTPUT_NAME ck2se)
 target_compile_definitions(CK2SE PRIVATE "CK2SE_VERSION_STR=\"${CK2SE_VERSION}\"")
 target_link_libraries(CK2SE PRIVATE ck2se_core_base bcrypt kernel32 user32 shell32)
 
@@ -62,7 +63,5 @@ function(ck2se_add_plugin target out_dir)
   )
   set_target_properties(${target} PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${out_dir}")
 endfunction()
-
-ck2se_add_plugin(wasd_pan "${CK2SE_PLUGIN_OUT_DIR}" "${CK2SE_EXAMPLES_DIR}/wasd_pan/wasd_pan.cpp" "${CK2SE_GENERATED_DIR}/version-wasd_pan.rc")
 
 add_subdirectory(test)

@@ -1,7 +1,7 @@
 # CK2KEYBIND
 
-`CK2KEYBIND.dll` is the native keybind plugin loaded by CK2SE beside `CK2NET.dll`
-and `CK2UI.dll`. It owns the action table, chord grammar, user overrides and the
+`ck2keybind.dll` is the native keybind plugin loaded by CK2SE beside `ck2net.dll`
+and `ck2ui.dll`. It owns the action table, chord grammar, user overrides and the
 flat C ABI the CK2NET host binds to. The module is game-free to build and test.
 
 ## Files
@@ -19,12 +19,12 @@ flat C ABI the CK2NET host binds to. The module is game-free to build and test.
 | `src/ck2keybind_action_table.h` | Generated action table (`ck2keybind/gen/` inputs, `gen-keybind-actions`); do not edit by hand. |
 | `test/ck2keybind_core_test.cpp` | Game-free CTest suite for the pure core, input front end, persistence model and store. |
 | `test/ck2keybind_plugin_test.cpp` | Game-free CTest harness for the shipped DLL: exports, load refusal, ABI table, calls and custom actions. |
-| `CMakeLists.txt` | `CK2KEYBIND` target, `tests/abi/CK2KEYBIND.dll` copy and both CTest executables. |
+| `CMakeLists.txt` | `CK2KEYBIND` target, `tests/abi/ck2keybind.dll` copy and both CTest executables. |
 
 ## Build and load
 
 - C++20, x64, `/W4`, static CRT (`/MT`), compiling against `ck2se/include/ck2se_plugin_api.h` and the vendored `nlohmann/json`.
-- Target `CK2KEYBIND` writes `build/bin/<Config>/plugins/CK2KEYBIND.dll` with the release version resource generated from `ck2se/version.rc.in`.
+- Target `CK2KEYBIND` writes `build/bin/<Config>/plugins/ck2keybind.dll` with the release version resource generated from `ck2se/version.rc.in`.
 - `Ck2sePlugin_Version` declares name `CK2Keybind`, author `CK2SE contributors`, CK2 3.3.3.0 compatibility and the release `VERSION`.
 - `Ck2sePlugin_Load` requires the Logging, Trampoline (v2) and AddressLibrary interfaces. The UserDirectory interface is queried: the active user directory (`GetActiveUserDirectory` on v2, else `GetUserDirectory`) selects the config path and the base user directory is checked for a legacy `keybind.txt`, which is only reported as ignored. Missing UserDirectory logs a warning and falls back to `%LOCALAPPDATA%\CK2SE`. When the active directory changes after the mod mount, the first pump ticks re-probe it, reload `keybinds.json` from the new path and fire `bindingsChanged` so the host refreshes its action snapshot.
 - The config file is `<user dir>\ck2options\keybinds.json`; the chosen path is logged once. Load then installs the input hooks and logs one `hooked:` line per installed hook, a `refusal:` line per refused hook and one `armed:` summary. A refused hook leaves that feature inert without failing the load, so the game-free harness and a partial chain still answer the ABI.
@@ -58,7 +58,7 @@ flat C ABI the CK2NET host binds to. The module is game-free to build and test.
 
 `include/ck2keybind_abi.h` is versioned (`CK2KEYBIND_ABI_VERSION` 1, `CK2KEYBIND_CALLBACKS_VERSION` 3). Every struct is standard-layout and trivially copyable with pinned sizes and offsets: `Ck2KeybindActionInfo` 520 bytes (`source` appended at 488), `Ck2KeybindCustomAction` 40 bytes, `Ck2KeybindCallbacks` 48 bytes (`actionTriggered` appended at 32 in callbacks version 2, `bindingsChanged` at 40 in callbacks version 3), `Ck2KeybindInjectInfo` 28 bytes (`isCharacter` at 24), `Ck2KeybindMouseInfo` 32 bytes (`structSize` 0, `x` 4, `y` 8, `renderWidth` 12, `renderHeight` 16, `events` 20, `scheduled` 24, `pointerActive` 28), `Ck2KeybindApi` 144 bytes (`RegisterCustomAction` at 112, `InjectKey` appended at 120, `InjectText` at 128, `InjectMouse` at 136). Within ABI 1 the function table is append-only and the ABI version stays 1; an older host with a 120-byte table still calls the members it knows, and the new host requires the 144-byte table. All strings are NUL-terminated UTF-8 borrowed only for the call; all functions run on the game thread.
 
-This table is loaded by the managed CK2NET host directly (`NativeLibrary.Load` on `CK2KEYBIND.dll`, then `Ck2keybind_AbiVersion` and `Ck2keybind_GetApi`); it is not part of the CK2NET native/managed host table (`ck2net/gen/abi.csv`, [docs/ABI.md](../docs/ABI.md)). The host mirror pins the sizes above and rejects a mismatched version or short table by logging one reason and answering `Unavailable`.
+This table is loaded by the managed CK2NET host directly (`NativeLibrary.Load` on `ck2keybind.dll`, then `Ck2keybind_AbiVersion` and `Ck2keybind_GetApi`); it is not part of the CK2NET native/managed host table (`ck2net/gen/abi.csv`, [docs/ABI.md](../docs/ABI.md)). The host mirror pins the sizes above and rejects a mismatched version or short table by logging one reason and answering `Unavailable`.
 
 Exports: `Ck2keybind_AbiVersion()` returns 1; `Ck2keybind_GetApi()` returns the process-wide `const Ck2KeybindApi*`. Members: `SetCallbacks`, `Availability`, `LastError`, `ActionCount`, `ActionAt`, `SetChord`, `ResetChord`, `ResetAll`, `MenuOpen`, `SetMenuOpen`, `BeginCapture`, `CancelCapture`, `ToggleChord`, `RegisterCustomAction`, `InjectKey`, `InjectText`, `InjectMouse`. `Availability` is `0` before `Load` and `1` after; operations before `Load` return `Unavailable` with `CK2KEYBIND is not available`.
 
@@ -74,4 +74,4 @@ Callbacks run on the game thread with no plugin lock held. `SetCallbacks` accept
 
 ## Test
 
-`ck2se build` builds `CK2KEYBIND.dll` and copies it to `build/bin/<Config>/tests/abi/CK2KEYBIND.dll` for the shared plugin ABI check. `ck2se test` runs `ck2keybind_core_test` (grammar matrix, action table shape, effective chords, override merge/reset, JSON round-trip and tolerance, store atomic replace with an injected failure, conflicts, callback versions, custom registry, capture and dispatch, descriptor/chord mapping, matcher decisions, front-end gates, pan planner, carrier queue, synthetic key names/text/UTF-8 split, synthetic hold/tap state view and release timing, synthetic mouse validation/bounds/button masks/event plans) and `ck2keybind_plugin_test` (loads the DLL, checks exports and load refusals, hook requests and refusal logging, ABI layout including `InjectKey`/`InjectText`/`InjectMouse`, chord/reset/menu/capture calls, callbacks versions, the active-directory reload and its `bindingsChanged` callback, custom registration, synthetic input refusals with `SDL_PushEvent` unresolved, the mouse getter/Present hook detours and `InjectMouse` validation/bounds/refusal), plus `plugin_abi_test`'s version-shape check.
+`ck2se build` builds `ck2keybind.dll` and copies it to `build/bin/<Config>/tests/abi/ck2keybind.dll` for the shared plugin ABI check. `ck2se test` runs `ck2keybind_core_test` (grammar matrix, action table shape, effective chords, override merge/reset, JSON round-trip and tolerance, store atomic replace with an injected failure, conflicts, callback versions, custom registry, capture and dispatch, descriptor/chord mapping, matcher decisions, front-end gates, pan planner, carrier queue, synthetic key names/text/UTF-8 split, synthetic hold/tap state view and release timing, synthetic mouse validation/bounds/button masks/event plans) and `ck2keybind_plugin_test` (loads the DLL, checks exports and load refusals, hook requests and refusal logging, ABI layout including `InjectKey`/`InjectText`/`InjectMouse`, chord/reset/menu/capture calls, callbacks versions, the active-directory reload and its `bindingsChanged` callback, custom registration, synthetic input refusals with `SDL_PushEvent` unresolved, the mouse getter/Present hook detours and `InjectMouse` validation/bounds/refusal), plus `plugin_abi_test`'s version-shape check.

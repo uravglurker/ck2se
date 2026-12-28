@@ -1,7 +1,7 @@
 # ENGINEFIXES
 
 `enginefixes.dll` is the native engine fixes plugin loaded by CK2SE beside
-`CK2NET.dll` and `CK2UI.dll`. This module resolves its interfaces, reads the user
+`ck2net.dll` and `ck2ui.dll`. This module resolves its interfaces, reads the user
 config and installs the high-DPI mode, resizable windowed window and edge-pan
 focus gate hooks. The module is game-free to build and test.
 
