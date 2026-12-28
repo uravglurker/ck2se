@@ -262,6 +262,21 @@ void TestParse() {
                   !enginefixes::IsWarOverviewVtable(base, 0) &&
                   !enginefixes::IsWarOverviewVtable(0, base + 0x10D84B0),
               "war icons: only the pinned war overview controller vtable matches");
+        Check(enginefixes::IsValidAlertCount(0) && enginefixes::IsValidAlertCount(1) &&
+                  enginefixes::IsValidAlertCount(
+                      static_cast<int>(enginefixes::kAlertEntryCount)) &&
+                  !enginefixes::IsValidAlertCount(-1) &&
+                  !enginefixes::IsValidAlertCount(
+                      static_cast<int>(enginefixes::kAlertEntryCount) + 1) &&
+                  enginefixes::AlertEntryWindowOffset(0) == 0x28 &&
+                  enginefixes::AlertEntryWindowOffset(1) == 0x530 &&
+                  enginefixes::AlertEntryWindowOffset(
+                      enginefixes::kAlertEntryCount - 1) ==
+                      0x28 + (enginefixes::kAlertEntryCount - 1) * 0x508 &&
+                  enginefixes::kAlertControllerCountOffset == 0x04 &&
+                  enginefixes::kAlertControllerStepOffset == 0x08,
+              "alert icons: the alert count bound and entry window offsets match the controller "
+              "layout");
         Check(!enginefixes::IsDyingElementFlag(0x00) &&
                   !enginefixes::IsDyingElementFlag(0x7f) &&
                   enginefixes::IsDyingElementFlag(0x80) &&

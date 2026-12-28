@@ -94,6 +94,32 @@ inline bool IsWarOverviewVtable(std::uintptr_t moduleBase, std::uintptr_t vtable
     return moduleBase != 0 && vtable != 0 && vtable == moduleBase + kWarOverviewVtableRva;
 }
 
+// In-game alert icon controller (idler+0xce1, FUN_14013b5e0). Unlike the war
+// icon controller it is constructed with the idler, not in the enter slot, so
+// it and its open alerticon_window entries survive the in-game HUD rebuild.
+// The controller holds 0x45 alert entries (stride 0x508) with the open
+// alerticon_window at entry+0x28, the active count at controller+0x04, the
+// horizontal start/step at +0x00/+0x08 and the per-row modulus the per-frame
+// tick recomputes from the render width. The tick keeps repositioning the
+// windows, but each window's draw object caches the render size from open time
+// (object+0x148/+0x14a), so a persisted alerticon window stays at the old
+// layout. The rebuild hides and kills the open alerticon windows and clears
+// the active count so the next tick reopens the active alerts with draw
+// objects built at the new logical/render size.
+inline constexpr std::size_t kAlertControllerCountOffset = 0x04;
+inline constexpr std::size_t kAlertControllerStepOffset = 0x08;
+inline constexpr std::size_t kAlertEntryFirstWindow = 0x28;
+inline constexpr std::size_t kAlertEntryStride = 0x508;
+inline constexpr std::size_t kAlertEntryCount = 0x45;
+
+inline bool IsValidAlertCount(int count) {
+    return count >= 0 && static_cast<std::size_t>(count) <= kAlertEntryCount;
+}
+
+inline std::size_t AlertEntryWindowOffset(std::size_t index) {
+    return kAlertEntryFirstWindow + index * kAlertEntryStride;
+}
+
 inline const void* MenuSettingsControllerBase(const void* vectorEntry) {
     if (vectorEntry == nullptr) return nullptr;
     const auto address = reinterpret_cast<std::uintptr_t>(vectorEntry);

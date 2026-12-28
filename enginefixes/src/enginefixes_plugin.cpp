@@ -251,6 +251,14 @@ constexpr std::size_t kWarIconEntryEnd = 0xa0;
 constexpr std::size_t kWarIconEntryOverview = 0x10;
 constexpr std::size_t kWarIconEntrySize = 0x50;
 constexpr std::size_t kMaxWarIconEntries = 64;
+constexpr std::size_t kIdlerAlerts = 0x6708;          // idler+0xce1: alert icon controller
+// The alert icon controller (FUN_14013b5e0) is constructed with the idler and
+// survives leave/enter; each of its 0x45 entries (stride 0x508) holds one
+// alerticon_window at entry+0x28. The window draw objects cache the render
+// size from open time, so a persisted window stays at the old layout even
+// though the controller's per-frame tick repositions it; the rebuild kills the
+// open alerticon windows and resets the active count so the tick reopens the
+// active alerts at the new layout.
 constexpr std::uintptr_t kIdlerSuccessionViewVtableRva = 0x108D470;
 constexpr std::size_t kSuccessionViewGuiWindow = 0x138;
 constexpr std::size_t kGuiWindowElementVisible = 0x28 + 0x5d;
@@ -3432,6 +3440,103 @@ RebuildOutcome RebuildInGame(void* view, const enginefixes::ResizeLayout& layout
             enginefixes::Log(kLogLevel_Error,
                              "window: in-game HUD rebuild failed at teardown - war icon state "
                              "could not be cleared");
+            g_rebuildDisabled = true;
+            outcome.status = RebuildStatus::FailedTeardown;
+            return outcome;
+        }
+    }
+
+    // The alert icon controller at idler+0x6708 is constructed with the idler
+    // and survives leave/enter; its open alerticon_window entries keep draw
+    // objects built at the old render/logical size, so their per-frame tick
+    // leaves them at the pre-resize anchor. Hide and kill the open alerticon
+    // windows, validate each window's element class, clear the entry pointers
+    // and reset the active count so the next tick reopens the active alerts
+    // with windows built at the rebuilt layout.
+    void* alerts = nullptr;
+    if (!SafeReadPointer(view, kIdlerAlerts, &alerts)) {
+        enginefixes::Log(kLogLevel_Error,
+                         "window: in-game HUD rebuild refused - alert icon state is unreadable");
+        g_rebuildDisabled = true;
+        outcome.status = RebuildStatus::Refused;
+        return outcome;
+    }
+    if (alerts != nullptr) {
+        int alertCount = 0;
+        int alertStep = 0;
+        if (!SafeReadInt32(alerts, enginefixes::kAlertControllerCountOffset, &alertCount) ||
+            !SafeReadInt32(alerts, enginefixes::kAlertControllerStepOffset, &alertStep)) {
+            enginefixes::Log(kLogLevel_Error,
+                             "window: in-game HUD rebuild refused - alert icon state is unreadable");
+            g_rebuildDisabled = true;
+            outcome.status = RebuildStatus::Refused;
+            return outcome;
+        }
+        if (!enginefixes::IsValidAlertCount(alertCount) || alertStep <= 0) {
+            enginefixes::Log(
+                kLogLevel_Error,
+                "window: in-game HUD rebuild refused - alert icon controller layout mismatch");
+            g_rebuildDisabled = true;
+            outcome.status = RebuildStatus::Refused;
+            return outcome;
+        }
+        for (std::size_t i = 0; i < enginefixes::kAlertEntryCount; ++i) {
+            const std::size_t windowOffset = enginefixes::AlertEntryWindowOffset(i);
+            void* alertWindow = nullptr;
+            if (!SafeReadPointer(alerts, windowOffset, &alertWindow)) {
+                enginefixes::Log(
+                    kLogLevel_Error,
+                    "window: in-game HUD rebuild refused - alert icon state is unreadable");
+                g_rebuildDisabled = true;
+                outcome.status = RebuildStatus::Refused;
+                return outcome;
+            }
+            if (alertWindow == nullptr) continue;
+            void* elementVtable = nullptr;
+            if (!SafeReadPointer(static_cast<unsigned char*>(alertWindow) + kWindowElementOffset,
+                                 0, &elementVtable)) {
+                enginefixes::Log(
+                    kLogLevel_Error,
+                    "window: in-game HUD rebuild refused - alert icon state is unreadable");
+                g_rebuildDisabled = true;
+                outcome.status = RebuildStatus::Refused;
+                return outcome;
+            }
+            if (!enginefixes::IsWindowElementVtable(
+                    imageBase, reinterpret_cast<std::uintptr_t>(elementVtable))) {
+                enginefixes::Log(
+                    kLogLevel_Error,
+                    "window: in-game HUD rebuild refused - alert icon window layout mismatch");
+                g_rebuildDisabled = true;
+                outcome.status = RebuildStatus::Refused;
+                return outcome;
+            }
+            if (!HideAndKillWindow(alertWindow)) {
+                enginefixes::Log(
+                    kLogLevel_Error,
+                    "window: in-game HUD rebuild failed at teardown - alert icon window could "
+                    "not be closed");
+                g_rebuildDisabled = true;
+                outcome.status = RebuildStatus::FailedTeardown;
+                return outcome;
+            }
+            if (!SafeWritePointer(alerts, windowOffset, nullptr)) {
+                enginefixes::Log(
+                    kLogLevel_Error,
+                    "window: in-game HUD rebuild failed at teardown - alert icon state could not "
+                    "be cleared");
+                g_rebuildDisabled = true;
+                outcome.status = RebuildStatus::FailedTeardown;
+                return outcome;
+            }
+        }
+        const int noAlerts = 0;
+        if (!WriteBytes(alerts, enginefixes::kAlertControllerCountOffset, &noAlerts,
+                        sizeof(noAlerts))) {
+            enginefixes::Log(
+                kLogLevel_Error,
+                "window: in-game HUD rebuild failed at teardown - alert icon state could not be "
+                "cleared");
             g_rebuildDisabled = true;
             outcome.status = RebuildStatus::FailedTeardown;
             return outcome;

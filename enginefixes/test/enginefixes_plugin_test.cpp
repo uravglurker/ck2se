@@ -203,6 +203,12 @@ constexpr std::size_t kWarOverviewWindowOffset = 0x48;
 constexpr std::size_t kWarIconEntryBegin = 0x98;
 constexpr std::size_t kWarIconEntryEnd = 0xa0;
 constexpr std::size_t kWarIconEntryOverview = 0x10;
+constexpr std::size_t kIdlerAlerts = 0x6708;
+constexpr std::size_t kAlertControllerCountOffset = 0x04;
+constexpr std::size_t kAlertControllerStepOffset = 0x08;
+constexpr std::size_t kAlertEntryFirstWindow = 0x28;
+constexpr std::size_t kAlertEntryStride = 0x508;
+constexpr std::size_t kAlertEntryCount = 0x45;
 
 struct FakeResizeHarness;
 FakeResizeHarness* g_activeResizeHarness = nullptr;
@@ -318,9 +324,9 @@ int g_callSequence[32] = {};
 int g_callSequenceCount = 0;
 void* g_lastHiddenElement = nullptr;
 void* g_lastKilledWindow = nullptr;
-void* g_killedWindows[16] = {};
+void* g_killedWindows[32] = {};
 int g_killedWindowCount = 0;
-void* g_hiddenElements[16] = {};
+void* g_hiddenElements[32] = {};
 int g_hiddenElementCount = 0;
 bool g_teardownRaises = false;
 bool g_buildRaises = false;
@@ -378,7 +384,7 @@ void FakeFrontendBuildOp(void* view) {
 void FakeHideElementOp(void* element) {
     ++g_hideCalls;
     g_lastHiddenElement = element;
-    if (g_hiddenElementCount < 16) g_hiddenElements[g_hiddenElementCount++] = element;
+    if (g_hiddenElementCount < 32) g_hiddenElements[g_hiddenElementCount++] = element;
     RecordCall(0);
     if (g_hideRaises) RaiseException(0xC0000005u, 0, 0, nullptr);
 }
@@ -386,7 +392,7 @@ void FakeHideElementOp(void* element) {
 void FakeKillWindowOp(void* window) {
     ++g_killCalls;
     g_lastKilledWindow = window;
-    if (g_killedWindowCount < 16) g_killedWindows[g_killedWindowCount++] = window;
+    if (g_killedWindowCount < 32) g_killedWindows[g_killedWindowCount++] = window;
     RecordCall(1);
     // The engine window kill marks the embedded element dying (window+0x84).
     if (window != nullptr) static_cast<unsigned char*>(window)[0x84] |= 0x80;
@@ -772,6 +778,11 @@ alignas(8) unsigned char g_fakeWarIconBox[0x100] = {};
 alignas(8) unsigned char g_fakeWarIconEntries[0x50] = {};
 alignas(8) unsigned char g_fakeWarOverviewController[0x80] = {};
 alignas(8) unsigned char g_fakeWarOverviewWindow[0x100] = {};
+// Alert icon controller (idler+0x6708) with its open alerticon windows.
+alignas(8) unsigned char g_fakeAlertController[0x16108] = {};
+alignas(8) unsigned char g_fakeAlertWindow0[0x100] = {};
+alignas(8) unsigned char g_fakeAlertWindow1[0x100] = {};
+alignas(8) unsigned char g_fakeAlertWindow2[0x100] = {};
 
 // Each harness is tens of KB, so every case keeps its instance in static
 // storage; a stack frame of these would consume most of the 1 MB thread stack.
@@ -812,6 +823,29 @@ void SetupFakeMenuSettingsWindow(void* window, void* definition) {
     PutPtr(window, 0x28,
            reinterpret_cast<void*>(g_mainModuleBase + kWindowElementVtableRva));
     PutPtr(window, 0xc8, definition);
+}
+
+void SetupFakeAlertWindow(void* window, std::size_t bytes) {
+    SetupFakeWindow(window, bytes);
+    PutPtr(window, 0x28,
+           reinterpret_cast<void*>(g_mainModuleBase + kWindowElementVtableRva));
+}
+
+void PopulateFakeAlerts(int count) {
+    std::memset(g_fakeAlertController, 0, sizeof(g_fakeAlertController));
+    PutInt(g_fakeAlertController, 0x00, 552);
+    PutInt(g_fakeAlertController, kAlertControllerCountOffset, count);
+    PutInt(g_fakeAlertController, kAlertControllerStepOffset, 54);
+    PutInt(g_fakeAlertController, 0x0c, 31);
+    void* windows[3] = {g_fakeAlertWindow0, g_fakeAlertWindow1, g_fakeAlertWindow2};
+    for (int i = 0; i < 3; ++i) {
+        SetupFakeAlertWindow(windows[i], 0x100);
+        if (i < count) {
+            PutPtr(g_fakeAlertController,
+                   kAlertEntryFirstWindow + static_cast<std::size_t>(i) * kAlertEntryStride,
+                   windows[i]);
+        }
+    }
 }
 
 void SetStoreRegistry(void* store, void** entries, int count) {
@@ -1133,6 +1167,11 @@ void SetupFakeInGameHarness(FakeInGameHarness* h, int renderWidth, int renderHei
     PutPtr(h->idler, 0x59f8, h->dragged);
     PutPtr(h->idler, 0x6738, h->diploIcons);
     PutPtr(h->idler, 0x53c8, g_fakeWarIconController);
+    PopulateFakeAlerts(3);
+    PutPtr(h->idler, kIdlerAlerts, g_fakeAlertController);
+    // Trap at the old wrong longlong index (byte offset 0xce1 must never be
+    // read as the alert controller pointer).
+    PutPtr(h->idler, 0xce1, reinterpret_cast<void*>(0x10));
     // Trap at the old wrong longlong index (byte offset 0xa79 must never be
     // read as the war icon controller pointer).
     PutPtr(h->idler, 0xa79, reinterpret_cast<void*>(0x10));
@@ -1549,7 +1588,7 @@ void RunWarIconCleanupTests(PluginLoadFn load) {
         ClearLogs();
         ResizeInGameTo(h, 3440, 1080);
         Check(GetInt(h.graphics, 0x1d8) == 3440 && g_idlerLeaveCalls == 1 &&
-                  g_idlerEnterCalls == 1 && g_hideCalls == 5 && g_killCalls == 5 &&
+                  g_idlerEnterCalls == 1 && g_hideCalls == 8 && g_killCalls == 8 &&
                   HasLog("window: in-game HUD rebuilt at the new logical size") &&
                   CountLevelLogs(kLogLevel_Error) == 0,
               "in-game war icons: a null war icon controller skips the waricon_box kill and "
@@ -1640,7 +1679,7 @@ void RunWarIconCleanupTests(PluginLoadFn load) {
         ClearLogs();
         ResizeInGameTo(h, 3440, 1080);
         Check(GetInt(h.graphics, 0x1d8) == 3440 && g_idlerLeaveCalls == 1 &&
-                  g_idlerEnterCalls == 1 && g_hideCalls == 7 && g_killCalls == 7 &&
+                  g_idlerEnterCalls == 1 && g_hideCalls == 10 && g_killCalls == 10 &&
                   g_killedWindows[5] == g_fakeWarOverviewWindow &&
                   g_hiddenElements[5] == g_fakeWarOverviewWindow + 0x28 &&
                   g_killedWindows[6] == g_fakeWarIconBox &&
@@ -1713,6 +1752,204 @@ void RunWarIconCleanupTests(PluginLoadFn load) {
                   CountLevelLogs(kLogLevel_Error) == 1,
               "in-game war overview: a waroverview window that cannot be closed fails the "
               "teardown before leave and keeps the controller pointer");
+    }
+}
+
+// Alert icon cleanup scenarios, sharing one static harness off the test
+// thread stack.
+void RunAlertCleanupTests(PluginLoadFn load) {
+    static FakeInGameHarness h;
+    {
+        // Badge relocation across aspect changes: 21:9 -> 4:3 kills the stale
+        // alerticon windows and resets the controller so the alert tick reopens
+        // them at the new top-bar anchor; 4:3 -> 21:9 behaves the same.
+        ResetFeatureFakes();
+        ClearLogs();
+        Ck2seInterface apiIn = MakeInterface();
+        Check(load(&apiIn), "alert badges: Load succeeds for the aspect round-trip test");
+        SetupFakeInGameHarness(&h, 2560, 1080, 2560, 1080);
+        ResizeInGameTo(h, 2560, 1080);
+        ClearLogs();
+        ResizeInGameTo(h, 1024, 768);
+        Check(GetInt(h.graphics, 0x1d8) == 1024 && GetInt(h.graphics, 0x1dc) == 768 &&
+                  GetInt(h.graphics, 0x1e0) == 1024 && GetInt(h.graphics, 0x1e4) == 768 &&
+                  g_idlerLeaveCalls == 1 && g_idlerEnterCalls == 1 && g_hideCalls == 9 &&
+                  g_killCalls == 9 && g_killedWindows[6] == g_fakeAlertWindow0 &&
+                  g_hiddenElements[6] == g_fakeAlertWindow0 + 0x28 &&
+                  g_killedWindows[7] == g_fakeAlertWindow1 &&
+                  g_killedWindows[8] == g_fakeAlertWindow2 &&
+                  g_lastKilledWindow == g_fakeAlertWindow2 &&
+                  GetInt(g_fakeAlertController, kAlertControllerCountOffset) == 0 &&
+                  GetPtr(g_fakeAlertController, kAlertEntryFirstWindow) == nullptr &&
+                  GetPtr(g_fakeAlertController,
+                         kAlertEntryFirstWindow + kAlertEntryStride) == nullptr &&
+                  GetPtr(g_fakeAlertController,
+                         kAlertEntryFirstWindow + 2 * kAlertEntryStride) == nullptr &&
+                  HasLog("window: resized to 1024x768 (logical 1024x768") &&
+                  HasLog("window: in-game HUD rebuilt at the new logical size") &&
+                  CountLevelLogs(kLogLevel_Error) == 0,
+              "alert badges 21:9 -> 4:3: the open alerticon windows are hidden and killed and "
+              "the alert controller count is cleared so the tick reopens them at the new "
+              "layout");
+        // The alert tick reopens the active badges at the 4:3 layout, then the
+        // window returns to 21:9 and the fresh windows are torn down again.
+        PopulateFakeAlerts(3);
+        PutPtr(h.idler, 0x53c8, g_fakeWarIconController);
+        PutPtr(h.idler, 0x5388, h.rootWindow);
+        PutPtr(h.idler, 0x57d0, h.mapView);
+        ClearLogs();
+        ResizeInGameTo(h, 2560, 1080);
+        Check(GetInt(h.graphics, 0x1d8) == 2560 && GetInt(h.graphics, 0x1dc) == 1080 &&
+                  GetInt(h.graphics, 0x1e0) == 2560 && GetInt(h.graphics, 0x1e4) == 1080 &&
+                  g_idlerLeaveCalls == 2 && g_idlerEnterCalls == 2 && g_hideCalls == 18 &&
+                  g_killCalls == 18 && g_killedWindows[15] == g_fakeAlertWindow0 &&
+                  g_killedWindows[16] == g_fakeAlertWindow1 &&
+                  g_killedWindows[17] == g_fakeAlertWindow2 &&
+                  GetInt(g_fakeAlertController, kAlertControllerCountOffset) == 0 &&
+                  GetPtr(g_fakeAlertController, kAlertEntryFirstWindow) == nullptr &&
+                  HasLog("window: resized to 2560x1080 (logical 2560x1080") &&
+                  HasLog("window: in-game HUD rebuilt at the new logical size") &&
+                  CountLevelLogs(kLogLevel_Error) == 0,
+              "alert badges 4:3 -> 21:9: the reopened alerticon windows are torn down again "
+              "and the controller count is cleared for the new layout");
+    }
+    {
+        ResetFeatureFakes();
+        ClearLogs();
+        Ck2seInterface apiIn = MakeInterface();
+        Check(load(&apiIn), "alert badges: Load succeeds for the null controller test");
+        SetupFakeInGameHarness(&h, 2560, 1080, 2560, 1080);
+        ResizeInGameTo(h, 2560, 1080);
+        PopulateFakeAlerts(3);
+        PutPtr(h.idler, kIdlerAlerts, nullptr);
+        ClearLogs();
+        ResizeInGameTo(h, 3440, 1080);
+        Check(GetInt(h.graphics, 0x1d8) == 3440 && g_idlerLeaveCalls == 1 &&
+                  g_idlerEnterCalls == 1 && g_hideCalls == 6 && g_killCalls == 6 &&
+                  GetInt(g_fakeAlertController, kAlertControllerCountOffset) == 3 &&
+                  HasLog("window: in-game HUD rebuilt at the new logical size") &&
+                  CountLevelLogs(kLogLevel_Error) == 0,
+              "alert badges: a null alert controller skips the alert cleanup and rebuilds "
+              "normally");
+    }
+    {
+        ResetFeatureFakes();
+        ClearLogs();
+        Ck2seInterface apiIn = MakeInterface();
+        Check(load(&apiIn), "alert badges: Load succeeds for the unreadable state test");
+        SetupFakeInGameHarness(&h, 2560, 1080, 2560, 1080);
+        ResizeInGameTo(h, 2560, 1080);
+        PutPtr(h.idler, kIdlerAlerts, reinterpret_cast<void*>(0x10));
+        ClearLogs();
+        ResizeInGameTo(h, 3440, 1080);
+        Check(GetInt(h.graphics, 0x1d8) == 3440 && g_idlerLeaveCalls == 0 &&
+                  g_idlerEnterCalls == 0 && g_hideCalls == 6 && g_killCalls == 6 &&
+                  HasLog("window: in-game HUD rebuild refused - alert icon state is "
+                         "unreadable") &&
+                  HasLog("window: ui rebuild refused render 3440x1080") &&
+                  CountLevelLogs(kLogLevel_Error) == 1,
+              "alert badges: an unreadable alert controller refuses the HUD rebuild before "
+              "leave");
+        ClearLogs();
+        ResizeInGameTo(h, 3200, 1080);
+        Check(GetInt(h.graphics, 0x1d8) == 3200 &&
+                  HasLog("window: ui rebuild disabled render 3200x1080") &&
+                  CountLevelLogs(kLogLevel_Error) == 0,
+              "alert badges: the rebuild stays disabled without retrying");
+    }
+    {
+        ResetFeatureFakes();
+        ClearLogs();
+        Ck2seInterface apiIn = MakeInterface();
+        Check(load(&apiIn), "alert badges: Load succeeds for the layout refusal test");
+        SetupFakeInGameHarness(&h, 2560, 1080, 2560, 1080);
+        ResizeInGameTo(h, 2560, 1080);
+        PutInt(g_fakeAlertController, kAlertControllerStepOffset, 0);
+        ClearLogs();
+        ResizeInGameTo(h, 3440, 1080);
+        Check(GetInt(h.graphics, 0x1d8) == 3440 && g_idlerLeaveCalls == 0 &&
+                  g_idlerEnterCalls == 0 && g_hideCalls == 6 && g_killCalls == 6 &&
+                  GetInt(g_fakeAlertController, kAlertControllerCountOffset) == 3 &&
+                  HasLog("window: in-game HUD rebuild refused - alert icon controller layout "
+                         "mismatch") &&
+                  HasLog("window: ui rebuild refused render 3440x1080") &&
+                  CountLevelLogs(kLogLevel_Error) == 1,
+              "alert badges: an alert controller step of zero refuses the HUD rebuild before "
+              "leave");
+    }
+    {
+        ResetFeatureFakes();
+        ClearLogs();
+        Ck2seInterface apiIn = MakeInterface();
+        Check(load(&apiIn), "alert badges: Load succeeds for the invalid count test");
+        SetupFakeInGameHarness(&h, 2560, 1080, 2560, 1080);
+        ResizeInGameTo(h, 2560, 1080);
+        PutInt(g_fakeAlertController, kAlertControllerCountOffset,
+               static_cast<int>(kAlertEntryCount) + 1);
+        ClearLogs();
+        ResizeInGameTo(h, 3440, 1080);
+        Check(GetInt(h.graphics, 0x1d8) == 3440 && g_idlerLeaveCalls == 0 &&
+                  g_idlerEnterCalls == 0 && g_hideCalls == 6 && g_killCalls == 6 &&
+                  HasLog("window: in-game HUD rebuild refused - alert icon controller layout "
+                         "mismatch") &&
+                  CountLevelLogs(kLogLevel_Error) == 1,
+              "alert badges: an alert count above the entry table refuses the HUD rebuild "
+              "before leave");
+    }
+    {
+        ResetFeatureFakes();
+        ClearLogs();
+        Ck2seInterface apiIn = MakeInterface();
+        Check(load(&apiIn), "alert badges: Load succeeds for the window vtable test");
+        SetupFakeInGameHarness(&h, 2560, 1080, 2560, 1080);
+        ResizeInGameTo(h, 2560, 1080);
+        PutPtr(g_fakeAlertWindow0, 0x28, reinterpret_cast<void*>(0x10));
+        ClearLogs();
+        ResizeInGameTo(h, 3440, 1080);
+        Check(GetInt(h.graphics, 0x1d8) == 3440 && g_idlerLeaveCalls == 0 &&
+                  g_idlerEnterCalls == 0 && g_hideCalls == 6 && g_killCalls == 6 &&
+                  GetInt(g_fakeAlertController, kAlertControllerCountOffset) == 3 &&
+                  HasLog("window: in-game HUD rebuild refused - alert icon window layout "
+                         "mismatch") &&
+                  HasLog("window: ui rebuild refused render 3440x1080") &&
+                  CountLevelLogs(kLogLevel_Error) == 1,
+              "alert badges: an alerticon window whose element class is not the pinned window "
+              "element refuses the HUD rebuild before leave");
+    }
+    {
+        // Only the alert windows are present so the first kill failure is the
+        // alert one.
+        ResetFeatureFakes();
+        ClearLogs();
+        Ck2seInterface apiIn = MakeInterface();
+        Check(load(&apiIn), "alert badges: Load succeeds for the kill failure test");
+        SetupFakeInGameHarness(&h, 2560, 1080, 2560, 1080);
+        ResizeInGameTo(h, 2560, 1080);
+        PutPtr(h.idler, 0x6748, nullptr);
+        PutPtr(h.idler, 0x5400, nullptr);
+        PutPtr(h.idler, 0x59f8, nullptr);
+        PutPtr(h.idler, 0x6738, nullptr);
+        PutPtr(h.idler, 0x53c8, nullptr);
+        g_killRaises = true;
+        ClearLogs();
+        ResizeInGameTo(h, 3440, 1080);
+        Check(GetInt(h.graphics, 0x1d8) == 3440 && g_idlerLeaveCalls == 0 &&
+                  g_idlerEnterCalls == 0 && g_hideCalls == 1 && GetInt(g_fakeAlertController,
+                                                                        kAlertControllerCountOffset) ==
+                                                                        3 &&
+                  HasLog("window: in-game HUD rebuild failed at teardown - alert icon window "
+                         "could not be closed") &&
+                  HasLog("window: ui rebuild failed-teardown render 3440x1080") &&
+                  CountLevelLogs(kLogLevel_Error) == 1,
+              "alert badges: an alerticon window that cannot be closed fails the teardown "
+              "before leave and keeps the controller state");
+        ClearLogs();
+        ResizeInGameTo(h, 3200, 1080);
+        Check(GetInt(h.graphics, 0x1d8) == 3200 && g_idlerLeaveCalls == 0 &&
+                  HasLog("window: ui rebuild disabled render 3200x1080") &&
+                  CountLevelLogs(kLogLevel_Error) == 0,
+              "alert badges: the rebuild stays disabled after an alert kill failure without "
+              "retrying");
     }
 }
 
@@ -4573,22 +4810,35 @@ int main(int argc, char** argv) {
                       (GetInt(h.graphics, 0x638) & 0xffff) == 0x0101,
                   "in-game: the committed layout writes the render/logical/device fields");
             Check(g_idlerLeaveCalls == 1 && g_idlerEnterCalls == 1 &&
-                      g_callSequenceCount == 14 && g_callSequence[0] == 0 &&
+                      g_callSequenceCount == 20 && g_callSequence[0] == 0 &&
                       g_callSequence[1] == 1 && g_callSequence[2] == 0 &&
                       g_callSequence[3] == 1 && g_callSequence[4] == 0 &&
                       g_callSequence[5] == 1 && g_callSequence[6] == 0 &&
                       g_callSequence[7] == 1 && g_callSequence[8] == 0 &&
                       g_callSequence[9] == 1 && g_callSequence[10] == 0 &&
-                      g_callSequence[11] == 1 && g_callSequence[12] == 6 &&
-                      g_callSequence[13] == 7,
-                  "in-game: outliner/config/multi-unit/dragged/diplomacy/war-icon windows "
-                  "hide+kill, then idler leave, then idler enter");
-            Check(g_hideCalls == 6 && g_killCalls == 6 &&
+                      g_callSequence[11] == 1 && g_callSequence[12] == 0 &&
+                      g_callSequence[13] == 1 && g_callSequence[14] == 0 &&
+                      g_callSequence[15] == 1 && g_callSequence[16] == 0 &&
+                      g_callSequence[17] == 1 && g_callSequence[18] == 6 &&
+                      g_callSequence[19] == 7,
+                  "in-game: outliner/config/multi-unit/dragged/diplomacy/war-icon and alert "
+                  "windows hide+kill, then idler leave, then idler enter");
+            Check(g_hideCalls == 9 && g_killCalls == 9 &&
                       g_killedWindows[4] == h.diploIcons &&
                       g_killedWindows[5] == g_fakeWarIconBox &&
                       g_hiddenElements[5] == g_fakeWarIconBox + 0x28 &&
-                      g_lastKilledWindow == g_fakeWarIconBox &&
-                      GetPtr(h.idler, 0x53c8) == nullptr,
+                      g_killedWindows[6] == g_fakeAlertWindow0 &&
+                      g_hiddenElements[6] == g_fakeAlertWindow0 + 0x28 &&
+                      g_killedWindows[7] == g_fakeAlertWindow1 &&
+                      g_killedWindows[8] == g_fakeAlertWindow2 &&
+                      g_lastKilledWindow == g_fakeAlertWindow2 &&
+                      GetPtr(h.idler, 0x53c8) == nullptr &&
+                      GetInt(g_fakeAlertController, kAlertControllerCountOffset) == 0 &&
+                      GetPtr(g_fakeAlertController, kAlertEntryFirstWindow) == nullptr &&
+                      GetPtr(g_fakeAlertController,
+                             kAlertEntryFirstWindow + kAlertEntryStride) == nullptr &&
+                      GetPtr(g_fakeAlertController,
+                             kAlertEntryFirstWindow + 2 * kAlertEntryStride) == nullptr,
                   "in-game: the owned windows at idler+0x5400/0x59f8/0x6738, the outliner "
                   "windows and the waricon_box window (idler+0x53c8 controller+0x88) are "
                   "hidden and killed, and the war icon controller field is cleared");
@@ -4794,6 +5044,7 @@ int main(int argc, char** argv) {
         }
 
         RunWarIconCleanupTests(load);
+        RunAlertCleanupTests(load);
 
         {
             ResetFeatureFakes();
