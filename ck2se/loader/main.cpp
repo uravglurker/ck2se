@@ -1,6 +1,7 @@
 #include <windows.h>
 #include <commdlg.h>
 #include <tlhelp32.h>
+#include <urlmon.h>
 
 #include <cstddef>
 #include <cstdio>
@@ -15,6 +16,7 @@
 #include "game_discovery.h"
 #include "log_presentation.h"
 #include "running_game.h"
+#include "runtime_prerequisites.h"
 
 namespace {
 
@@ -42,6 +44,7 @@ enum ExitCode {
     kLoadFailed = 12,
     kResumeFailed = 13,
     kAlreadyRunning = 14,
+    kPrerequisiteMissing = 15,
 };
 
 bool g_ownConsole = false;
@@ -547,6 +550,86 @@ bool SaveRememberedGame(const std::wstring& configPath, const std::wstring& game
     return true;
 }
 
+std::wstring ReadRegistryTextValue(HKEY root, const wchar_t* subKey, const wchar_t* valueName) {
+    HKEY key = nullptr;
+    if (RegOpenKeyExW(root, subKey, 0, KEY_READ, &key) != ERROR_SUCCESS) return std::wstring();
+    wchar_t buffer[128] = {};
+    DWORD type = 0;
+    DWORD bytes = sizeof(buffer) - sizeof(wchar_t);
+    const LONG result = RegQueryValueExW(key, valueName, nullptr, &type,
+                                         reinterpret_cast<LPBYTE>(buffer), &bytes);
+    RegCloseKey(key);
+    if (result != ERROR_SUCCESS || (type != REG_SZ && type != REG_EXPAND_SZ)) {
+        return std::wstring();
+    }
+    buffer[bytes / sizeof(wchar_t)] = L'\0';
+    return std::wstring(buffer);
+}
+
+std::wstring TempInstallerPath(const wchar_t* fileName) {
+    wchar_t dir[MAX_PATH] = {};
+    const DWORD length = GetTempPathW(MAX_PATH, dir);
+    if (length == 0 || length >= MAX_PATH) return std::wstring();
+    return JoinPath(std::wstring(dir, length), fileName);
+}
+
+bool DownloadPrerequisiteInstaller(const wchar_t* url, const std::wstring& path,
+                                   std::wstring& error) {
+    if (path.empty()) {
+        error = L"no writable temporary folder (GetTempPathW failed)";
+        return false;
+    }
+    DeleteFileW(path.c_str());
+    const HRESULT hr = URLDownloadToFileW(nullptr, url, path.c_str(), 0, nullptr);
+    WIN32_FILE_ATTRIBUTE_DATA data = {};
+    const bool downloaded =
+        SUCCEEDED(hr) &&
+        GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &data) != FALSE &&
+        data.nFileSizeHigh == 0 && data.nFileSizeLow >= 1024;
+    if (!downloaded) {
+        error = FormatW(L"the download of %ls failed (HRESULT 0x%08lx)", url,
+                        static_cast<unsigned long>(hr));
+        DeleteFileW(path.c_str());
+        return false;
+    }
+    return true;
+}
+
+ck2se::launcher::InstallerLaunch RunPrerequisiteInstaller(const std::wstring& path,
+                                                          std::wstring& error) {
+    ck2se::launcher::InstallerLaunch launch;
+    if (path.empty()) {
+        error = L"no writable temporary folder (GetTempPathW failed)";
+        return launch;
+    }
+    SHELLEXECUTEINFOW info = {};
+    info.cbSize = sizeof(info);
+    info.fMask = SEE_MASK_NOCLOSEPROCESS | SEE_MASK_FLAG_NO_UI;
+    info.lpVerb = L"open";
+    info.lpFile = path.c_str();
+    info.nShow = SW_SHOWNORMAL;
+    if (!ShellExecuteExW(&info)) {
+        error = FormatW(L"could not start %ls: %ls", path.c_str(),
+                        FormatError(GetLastError()).c_str());
+        return launch;
+    }
+    launch.launched = true;
+    if (!info.hProcess) {
+        launch.completed = true;
+        return launch;
+    }
+    const DWORD wait = WaitForSingleObject(info.hProcess, 15 * 60 * 1000);
+    if (wait == WAIT_OBJECT_0) {
+        DWORD exitCode = 0;
+        if (GetExitCodeProcess(info.hProcess, &exitCode)) {
+            launch.exitCode = exitCode;
+            launch.completed = true;
+        }
+    }
+    CloseHandle(info.hProcess);
+    return launch;
+}
+
 bool InspectPe(const std::wstring& path, PeInfo& info, std::wstring& error) {
     HANDLE file = CreateFileW(path.c_str(), GENERIC_READ,
                               FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
@@ -789,7 +872,13 @@ void PrintUsage() {
         L"  CK2SE.exe -mod MyMod\n"
         L"\n"
         L"A second launch is refused (exit 14) while a game for this install is\n"
-        L"running or another launcher is still injecting.\n");
+        L"running or another launcher is still injecting.\n"
+        L"\n"
+        L"At boot the launcher checks the .NET 10 ASP.NET Core runtime and the\n"
+        L"WebView2 Runtime. When either is missing it offers to download and run the\n"
+        L"official installer, then re-checks; declining or a failed install refuses\n"
+        L"to start the game (exit 15). --dry-run only reports the checks and\n"
+        L"--no-messagebox refuses without a prompt.\n");
 }
 
 bool ParseArgs(int argc, wchar_t** argv, Options& options, std::wstring& error) {
@@ -1027,6 +1116,99 @@ int WINAPI wWinMain(HINSTANCE /*instance*/, HINSTANCE /*previous*/, LPWSTR /*com
             PrintWarn(refusal.title + L"; a real launch would refuse");
         } else {
             return Fail(kAlreadyRunning, refusal.title, refusal.detail, !options.noMessageBox);
+        }
+    }
+
+    const ck2se::launcher::PrerequisiteFileSystem prerequisiteFs =
+        ck2se::launcher::Win32PrerequisiteFileSystem();
+    const ck2se::launcher::EnvironmentReader readEnvironment =
+        ck2se::launcher::Win32EnvironmentReader();
+    const ck2se::launcher::RegistryValueReader readRegistry = &ReadRegistryTextValue;
+
+    if (g_dryRun) {
+        const ck2se::launcher::DotnetRuntimeCheck dotnet =
+            ck2se::launcher::CheckDotnetRuntime(prerequisiteFs, readEnvironment);
+        if (dotnet.present) {
+            PrintField(L"runtime: ", dotnet.Summary());
+        } else {
+            PrintWarn(L"the .NET 10 runtime is missing: " + dotnet.reason +
+                      L"; a real launch would offer to install it from " +
+                      ck2se::launcher::kDotnetInstallerUrl + L" and refuse to start without it");
+        }
+        const ck2se::launcher::WebView2RuntimeCheck webview2 =
+            ck2se::launcher::CheckWebView2Runtime(readRegistry);
+        if (webview2.present) {
+            PrintField(L"webview: ", webview2.Summary());
+        } else {
+            PrintWarn(L"the WebView2 Runtime is missing: " + webview2.reason +
+                      L"; a real launch would offer to install it from " +
+                      ck2se::launcher::kWebView2BootstrapperUrl +
+                      L" and refuse to start without it");
+        }
+    } else {
+        const bool canPrompt = g_ownConsole && !options.noMessageBox;
+        auto askYesNo = [](const std::wstring& prompt) {
+            return MessageBoxW(nullptr, prompt.c_str(), L"CK2SE launcher",
+                               MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON1) == IDYES;
+        };
+        auto downloadInstaller = [](const wchar_t* url, const wchar_t* fileName,
+                                    std::wstring& error) {
+            const std::wstring path = TempInstallerPath(fileName);
+            PrintField(L"install: ", std::wstring(L"downloading ") + url);
+            return DownloadPrerequisiteInstaller(url, path, error);
+        };
+        auto runInstaller = [](const wchar_t* fileName, std::wstring& error) {
+            const std::wstring path = TempInstallerPath(fileName);
+            PrintField(L"install: ", L"running " + path);
+            return RunPrerequisiteInstaller(path, error);
+        };
+        auto cleanupInstaller = [](const wchar_t* fileName) {
+            const std::wstring path = TempInstallerPath(fileName);
+            if (!path.empty()) DeleteFileW(path.c_str());
+        };
+
+        ck2se::launcher::PrerequisiteCallbacks dotnetCallbacks;
+        dotnetCallbacks.check = [&](std::wstring& reason) {
+            const ck2se::launcher::DotnetRuntimeCheck check =
+                ck2se::launcher::CheckDotnetRuntime(prerequisiteFs, readEnvironment);
+            if (!check.present) {
+                reason = check.reason;
+                return false;
+            }
+            PrintField(L"runtime: ", check.Summary());
+            return true;
+        };
+        if (canPrompt) dotnetCallbacks.ask = askYesNo;
+        dotnetCallbacks.download = downloadInstaller;
+        dotnetCallbacks.runInstaller = runInstaller;
+        dotnetCallbacks.cleanup = cleanupInstaller;
+        const ck2se::launcher::PrerequisiteOutcome dotnet = ck2se::launcher::RunPrerequisiteFlow(
+            ck2se::launcher::DotnetFlow(), dotnetCallbacks);
+        if (!dotnet.present) {
+            return Fail(kPrerequisiteMissing, dotnet.what, dotnet.detail, !options.noMessageBox);
+        }
+
+        ck2se::launcher::PrerequisiteCallbacks webview2Callbacks;
+        webview2Callbacks.check = [&](std::wstring& reason) {
+            const ck2se::launcher::WebView2RuntimeCheck check =
+                ck2se::launcher::CheckWebView2Runtime(readRegistry);
+            if (!check.present) {
+                reason = check.reason;
+                return false;
+            }
+            PrintField(L"webview: ", check.Summary());
+            return true;
+        };
+        if (canPrompt) webview2Callbacks.ask = askYesNo;
+        webview2Callbacks.download = downloadInstaller;
+        webview2Callbacks.runInstaller = runInstaller;
+        webview2Callbacks.cleanup = cleanupInstaller;
+        const ck2se::launcher::PrerequisiteOutcome webview2 =
+            ck2se::launcher::RunPrerequisiteFlow(ck2se::launcher::WebView2Flow(),
+                                                 webview2Callbacks);
+        if (!webview2.present) {
+            return Fail(kPrerequisiteMissing, webview2.what, webview2.detail,
+                        !options.noMessageBox);
         }
     }
 

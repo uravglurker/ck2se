@@ -17,7 +17,9 @@ CK2SE is a script extender for Crusader Kings 2. If you've ever used the Skyrim 
 
 ## Install
 
-What you need: Windows x64 and Crusader Kings II Steam Version.
+What you need: Windows x64, Crusader Kings II Steam Version, the .NET 10 ASP.NET Core Runtime (x64) and the Microsoft Edge WebView2 Runtime.
+
+CK2SE checks both runtimes every time it starts. If either is missing, it asks whether to download and run the official installer for you; install both to run CK2SE. Saying No, or an install that does not complete, stops CK2SE from starting. The .NET 10 runtime is required by CK2NET (C# mods); the WebView2 Runtime is required by CK2UI (web-UI mods).
 
 1. Download `ck2se-<version>.zip` from [the GitHub releases page](https://github.com/uravglurker/ck2se/releases).
 2. Extract it and copy the contents of its `ck2se-<version>/` folder (`CK2SE.exe` and the other runtime files) into the game folder, the folder that holds `CK2game.exe` (for example `<SteamLibrary>\steamapps\common\Crusader Kings II`).

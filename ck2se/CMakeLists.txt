@@ -52,7 +52,7 @@ target_include_directories(CK2SE_Loader PRIVATE
   ${CK2SE_THIRD_PARTY_DIR}
 )
 target_link_options(CK2SE_Loader PRIVATE /ENTRY:wWinMainCRTStartup)
-target_link_libraries(CK2SE_Loader PRIVATE user32 shell32 comdlg32 advapi32)
+target_link_libraries(CK2SE_Loader PRIVATE user32 shell32 comdlg32 advapi32 urlmon)
 
 function(ck2se_add_plugin target out_dir)
   add_library(${target} SHARED ${ARGN})

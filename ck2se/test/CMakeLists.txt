@@ -119,7 +119,7 @@ ck2se_target_defaults(launcher_guard_test)
 target_compile_definitions(launcher_guard_test PRIVATE "CK2SE_VERSION_WSTR=L\"${CK2SE_VERSION}\"")
 target_include_directories(launcher_guard_test PRIVATE
   ${CK2SE_INCLUDE_DIR} ${CK2SE_CORE_DIR} ${CK2SE_THIRD_PARTY_DIR})
-target_link_libraries(launcher_guard_test PRIVATE user32 shell32 comdlg32 advapi32)
+target_link_libraries(launcher_guard_test PRIVATE user32 shell32 comdlg32 advapi32 urlmon)
 ck2se_add_test(launcher_guard_test launcher_guard_test)
 
 ck2se_test_exe(launcher_discovery_test launcher_discovery_test.cpp)
@@ -173,7 +173,7 @@ target_compile_definitions(ck2se_launcher_test PRIVATE "CK2SE_VERSION_WSTR=L\"${
 target_include_directories(ck2se_launcher_test PRIVATE
   ${CK2SE_INCLUDE_DIR} ${CK2SE_CORE_DIR} ${CK2SE_THIRD_PARTY_DIR})
 target_link_options(ck2se_launcher_test PRIVATE /ENTRY:wWinMainCRTStartup)
-target_link_libraries(ck2se_launcher_test PRIVATE user32 shell32 comdlg32 advapi32)
+target_link_libraries(ck2se_launcher_test PRIVATE user32 shell32 comdlg32 advapi32 urlmon)
 
 ck2se_test_exe(sleeper sleeper.cpp)
 ck2se_target_defaults(sleeper)

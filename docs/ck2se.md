@@ -25,7 +25,7 @@ A different size or hash is refused: the reason is logged to the dated core log 
 
 | Path | Contents |
 | --- | --- |
-| `ck2se/loader/` | `CK2SE.exe`: argument parsing, PE checks, injection, init handshake (`main.cpp`, `game_discovery.h`) |
+| `ck2se/loader/` | `CK2SE.exe`: argument parsing, PE checks, runtime prerequisite checks, injection, init handshake (`main.cpp`, `game_discovery.h`, `runtime_prerequisites.h`) |
 | `ck2se/core/` | `ck2se.dll`: init order, host/AL probe, hook engine, plugin loader, event bus, save hooks, user directory, config, registry gate |
 | `ck2se/include/` | plugin ABI (`ck2se_plugin_api.h`), hook API (`ck2se_hook.h`), game event payloads (`ck2se_game_events.h`) and engine layout mirrors; a release install ships the two plugin ABI headers under `include/` |
 | `ck2se/templates/ck2plugin/` | native plugin project template (`ck2se new-plugin`): source skeleton, `plugin.cmd`/`plugin.ps1`, descriptors, README |
@@ -64,6 +64,10 @@ Without `--game` or a positional path, the launcher resolves `CK2game.exe` in th
 5. A `GetOpenFileNameW` file picker; the chosen `CK2game.exe` is saved as `gameExe` in that config for later runs.
 
 `--game` overrides every source. `--dry-run` and `--no-messagebox` never open the picker.
+
+Before launching, the launcher requires the .NET 10 ASP.NET Core Runtime (x64) and the Microsoft Edge WebView2 Runtime. The .NET check mirrors CK2NET's hostfxr resolution: `DOTNET_ROOT` when non-empty, otherwise `%ProgramFiles%\dotnet`, with a versioned `hostfxr.dll` under `host\fxr` and a 10.x `Microsoft.NETCore.App` and 10.x `Microsoft.AspNetCore.App` under `shared`. Any 10.x.y satisfies the runtimeconfig's 10.0.0 `LatestMinor` requirement and the highest version is picked; another major (9.x), a missing marker assembly (`System.Private.CoreLib.dll`, `Microsoft.AspNetCore.dll`) or the missing ASP.NET Core framework fails the check. The WebView2 check reads `pv` for client `{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}` under `HKCU\Software\Microsoft\EdgeUpdate\Clients`, `HKLM\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients` and `HKLM\SOFTWARE\Microsoft\EdgeUpdate\Clients`; an absent, empty or `0.0.0.0` value counts as not installed. When both are present the check is local, fast and silent.
+
+When either is missing, a launcher started in its own console asks with a Yes/No dialog naming the missing-reason: `You need .NET 10 runtime installed in order to start CK2SE. Would you like to install it?` or `You need the WebView2 Runtime installed in order to start CK2SE. Would you like to install it?` (.NET first, then WebView2). Yes downloads the official installer into `%TEMP%` (`aspnetcore-runtime-10.0.16-win-x64.exe` from `builds.dotnet.microsoft.com`, or the WebView2 Evergreen Bootstrapper from `https://go.microsoft.com/fwlink/p/?LinkId=2124703`), runs it with `ShellExecuteExW` (the installer raises its own UAC prompt), waits for it to exit, deletes the download and re-checks. If the runtime is present the launch continues; No, a failed download or start, or a re-check that still misses refuses to start with exit code 15 and a dialog or stderr error naming the reason and the manual download URL. Started from an existing console or with `--no-messagebox` the launcher refuses without a dialog. `--dry-run` prints both checks as fields or would-refuse warnings and launches nothing.
 
 Before launching, the launcher checks the game executable and core DLL: both must exist and be valid x64 PE images (Windows executables), and the core must be a DLL. A second launch is refused with exit code 14 while a game from the same install is running or another launcher is injecting.
 
@@ -292,6 +296,7 @@ CK2SE never modifies, moves or patches game files, mod files or `settings.txt`. 
 - `<CK2 user dir>\ck2se\logs\CK2SE-refused-<YYYY-MM-DD-HHMMSS>.log`: one line when the instance guard refuses a second core initialisation.
 - Plugin configs under `<CK2 user dir>\ck2se\config` (`enginefixes.json`, `keybinds.json`, `plugins\<plugin>.json`), CK2NET caches under `<active user dir>\ck2se\cache`, and the CK2UI WebView2 profile under `<CK2 user dir>\ck2se\cache\webview2`; see [user-data.md](user-data.md).
 - `gameExe` in `%LOCALAPPDATA%\CK2SE\config.json` (override with `CK2SE_CONFIG`; the same per-user JSON config the `ck2se` CLI uses), saved when the launcher's file picker resolves the game.
+- `%TEMP%\ck2se-dotnet10-aspnetcore-runtime.exe` and `%TEMP%\ck2se-webview2-bootstrapper.exe` while a first-run prerequisite install runs; the launcher deletes them afterwards.
 
 It may live in the game folder, the folder holding `CK2game.exe`.
 
