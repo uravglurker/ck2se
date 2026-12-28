@@ -263,6 +263,8 @@ namespace {
 using NtGetNextThreadFn = LONG(NTAPI*)(HANDLE, HANDLE, ACCESS_MASK, ULONG, ULONG,
                                       PHANDLE);
 
+constexpr LONG kStatusNoMoreEntries = static_cast<LONG>(0x8000001A);
+
 NtGetNextThreadFn resolve_next_thread() {
     static NtGetNextThreadFn fn = []() -> NtGetNextThreadFn {
         HMODULE ntdll = GetModuleHandleW(L"ntdll.dll");
@@ -278,6 +280,7 @@ NtGetNextThreadFn resolve_next_thread() {
 bool suspend_handle(SuspendedSet* set, HANDLE thread) {
     if (set->count >= kMaxSuspendedThreads) {
         set->overflow = true;
+        CloseHandle(thread);
         return false;
     }
     if (SuspendThread(thread) == static_cast<DWORD>(-1)) {
@@ -288,16 +291,24 @@ bool suspend_handle(SuspendedSet* set, HANDLE thread) {
     return true;
 }
 
+bool freeze_snapshot_threads(SuspendedSet* set);
+
 bool freeze_process_threads(SuspendedSet* set, NtGetNextThreadFn next_thread) {
     const DWORD self = GetCurrentThreadId();
     HANDLE process = GetCurrentProcess();
     HANDLE cursor = nullptr;
+    bool failed = false;
     while (true) {
         HANDLE next = nullptr;
-        if (next_thread(process, cursor, THREAD_QUERY_LIMITED_INFORMATION, 0, 0,
-                        &next) < 0) {
+        const LONG status = next_thread(process, cursor,
+                                        THREAD_QUERY_LIMITED_INFORMATION, 0, 0,
+                                        &next);
+        if (status < 0) {
             if (cursor != nullptr) {
                 CloseHandle(cursor);
+            }
+            if (status != kStatusNoMoreEntries) {
+                failed = true;
             }
             break;
         }
@@ -317,6 +328,11 @@ bool freeze_process_threads(SuspendedSet* set, NtGetNextThreadFn next_thread) {
             CloseHandle(cursor);
             break;
         }
+    }
+    if (failed) {
+        thaw_threads(set);
+        set->overflow = false;
+        return freeze_snapshot_threads(set);
     }
     return !set->overflow;
 }
@@ -364,10 +380,13 @@ bool freeze_other_threads(SuspendedSet* set) {
     set->count = 0;
     set->overflow = false;
     const NtGetNextThreadFn next_thread = resolve_next_thread();
-    if (next_thread != nullptr) {
-        return freeze_process_threads(set, next_thread);
+    const bool frozen = next_thread != nullptr
+                            ? freeze_process_threads(set, next_thread)
+                            : freeze_snapshot_threads(set);
+    if (!frozen) {
+        thaw_threads(set);
     }
-    return freeze_snapshot_threads(set);
+    return frozen;
 }
 
 void thaw_threads(SuspendedSet* set) {

@@ -8352,7 +8352,7 @@ namespace
                 if (std::strncmp(text, "127.", 4) == 0) continue;
                 ++nonLoopbackProbed;
                 SOCKET socketHandle = INVALID_SOCKET;
-                if (ConnectWithTimeout(text, port, 50, socketHandle))
+                if (ConnectWithTimeout(text, port, 400, socketHandle))
                 {
                     closesocket(socketHandle);
                     return Fail("the HTTP listener accepted a connection on non-loopback %s:%d",

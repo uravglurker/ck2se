@@ -171,13 +171,7 @@ public sealed partial class BuildContext
     private void InvokeNativeBuild()
     {
         string fingerprint = NativeFingerprint();
-        string[] nativeOutputs =
-        {
-            PathOf("build", "bin", Config, "CK2SE.exe"),
-            PathOf("build", "bin", Config, "ck2se.dll"),
-            PathOf("build", "bin", Config, "tests", "hook_test.exe"),
-            PathOf("build", "bin", Config, "ck2net", "test-host.exe"),
-        };
+        string[] nativeOutputs = NativeOutputs();
         if (Options.Targets.Count == 0 && !Options.Configure && !DryRun &&
             TryUseStamp("native-" + Config, fingerprint, nativeOutputs))
         {
@@ -357,7 +351,7 @@ public sealed partial class BuildContext
                 if (!expected.Contains(Path.GetFileName(existing)) &&
                     !string.Equals(Path.GetFileName(existing), "ck2net.api.dll", StringComparison.OrdinalIgnoreCase))
                 {
-                    SyncDeleteIfUnlocked(existing);
+                    SyncDeleteIfUnlocked(existing, testDir);
                 }
             }
 
@@ -433,8 +427,7 @@ public sealed partial class BuildContext
         InvokeTool(
             label,
             harness,
-            new[] { pluginDll, testDir, goodNet, badNet, manifest, imageArgument },
-            environment: new Dictionary<string, string?> { ["CK2NET_HTTP_PORT"] = "16066" });
+            new[] { pluginDll, testDir, goodNet, badNet, manifest, imageArgument });
         if (!DryRun)
         {
             Match? match = LastOutputMatch(@"^(\d+) check\(s\), (\d+) failure\(s\)\s*$");
@@ -1120,7 +1113,41 @@ public sealed partial class BuildContext
             string relative = Path.GetRelativePath(dist, existing).Replace('\\', '/');
             if (!layoutPaths.Contains(relative))
             {
-                SyncDeleteIfUnlocked(existing);
+                SyncDeleteIfUnlocked(existing, dist);
+            }
+        }
+
+        var layoutDirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (DistEntry entry in layout)
+        {
+            string? dir = Path.GetDirectoryName(entry.Path.Replace('/', '\\'));
+            while (!string.IsNullOrEmpty(dir))
+            {
+                layoutDirs.Add(dir.Replace('\\', '/'));
+                dir = Path.GetDirectoryName(dir);
+            }
+        }
+
+        foreach (string existingDir in Directory.EnumerateDirectories(dist, "*", SearchOption.AllDirectories)
+                     .OrderByDescending(path => path.Length))
+        {
+            string relative = Path.GetRelativePath(dist, existingDir).Replace('\\', '/');
+            if (layoutDirs.Contains(relative) ||
+                Directory.EnumerateFileSystemEntries(existingDir).Any())
+            {
+                continue;
+            }
+
+            try
+            {
+                Directory.Delete(existingDir, false);
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                string processes = DescribeProcessesUsing(dist);
+                string owner = processes.Length > 0 ? $" (process: {processes})" : "";
+                throw new BuildException(
+                    $"dist staging: stale directory dist\\{relative.Replace('/', '\\')} is locked{owner}; close the program using dist\\ and rerun: {ex.Message}");
             }
         }
 

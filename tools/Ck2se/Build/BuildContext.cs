@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
@@ -7,6 +8,7 @@ using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
+using System.Threading.Tasks;
 
 namespace Ck2se.Build;
 
@@ -133,8 +135,10 @@ public sealed partial class BuildContext
             FileName = filePath,
             UseShellExecute = false,
             RedirectStandardOutput = true,
+            RedirectStandardError = true,
             WorkingDirectory = string.IsNullOrEmpty(workingDirectory) ? RepoRoot : workingDirectory,
             StandardOutputEncoding = Encoding.UTF8,
+            StandardErrorEncoding = Encoding.UTF8,
         };
         foreach (string argument in arguments)
         {
@@ -159,15 +163,39 @@ public sealed partial class BuildContext
         int code;
         using (var process = new Process { StartInfo = startInfo })
         {
+            var lines = new BlockingCollection<(bool IsError, string Line)>();
+            process.OutputDataReceived += (_, e) =>
+            {
+                if (e.Data is not null)
+                {
+                    lines.Add((false, e.Data));
+                }
+            };
+            process.ErrorDataReceived += (_, e) =>
+            {
+                if (e.Data is not null)
+                {
+                    lines.Add((true, e.Data));
+                }
+            };
             process.Start();
-            string? line;
-            while ((line = process.StandardOutput.ReadLine()) is not null)
+            process.BeginOutputReadLine();
+            process.BeginErrorReadLine();
+            Task completion = Task.Run(() =>
+            {
+                process.WaitForExit();
+                lines.CompleteAdding();
+            });
+            foreach ((bool isError, string line) in lines.GetConsumingEnumerable())
             {
                 WriteLine(line);
-                captured.Add(line);
+                if (!isError)
+                {
+                    captured.Add(line);
+                }
             }
 
-            process.WaitForExit();
+            completion.Wait();
             code = process.ExitCode;
         }
 

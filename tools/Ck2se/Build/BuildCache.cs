@@ -180,7 +180,69 @@ public sealed partial class BuildContext
             },
             new[] { ".cpp", ".c", ".h", ".hpp", ".inc", ".in", ".rc", ".def", ".txt", ".cmake" },
             new[] { "CMakeLists.txt", "CMakePresets.json", "VERSION", "Directory.Build.props" },
-            "config=" + Config);
+            "dotnet=" + Toolchain.DotnetVersion +
+            ";nethost=" + Toolchain.HostPackNativeDir +
+            ";cmake=" + Toolchain.CMakeVersion +
+            ";config=" + Config);
+    }
+
+    private string[] NativeOutputs()
+    {
+        string bin = PathOf("build", "bin", Config);
+        string tests = Path.Combine(bin, "tests");
+        string plugins = Path.Combine(bin, "plugins");
+        string managed = Path.Combine(bin, "ck2net", "managed");
+        var outputs = new List<string>
+        {
+            Path.Combine(bin, "CK2SE.exe"),
+            Path.Combine(bin, "ck2se.dll"),
+            Path.Combine(plugins, "ck2net.dll"),
+            Path.Combine(plugins, "ck2ui.dll"),
+            Path.Combine(plugins, "enginefixes.dll"),
+            Path.Combine(plugins, "ck2keybind.dll"),
+            Path.Combine(bin, "ck2net", "test-host.exe"),
+            Path.Combine(bin, "ck2net", "nethost.dll"),
+            Path.Combine(managed, "ck2net_standin.dll"),
+            Path.Combine(managed, "ck2ui_standin.dll"),
+            Path.Combine(managed, "ck2ui_standin_nogetapi.dll"),
+            Path.Combine(managed, "ck2keybind_standin.dll"),
+            Path.Combine(managed, "ck2keybind_standin_nogetapi.dll"),
+            Path.Combine(tests, "SDL2.dll"),
+        };
+        foreach (string name in new[]
+        {
+            "config_test.exe", "wasd_pan_test.exe", "headers_test.exe", "hook_test.exe",
+            "hook_bench.exe", "save_hook_test.exe", "init_signal_test.exe",
+            "launcher_guard_test.exe", "launcher_discovery_test.exe",
+            "log_presentation_test.exe", "user_directory_test.exe", "init_instance_test.exe",
+            "ck2se-launcher-test.exe", "sleeper.exe", "plugin_abi_test.exe",
+            "mod_plugins_test.exe", "registry_gate_test.exe", "ck2net_plugin_test.exe",
+            "ck2al_resolve_test.exe", "enginefixes_core_test.exe",
+            "enginefixes_plugin_test.exe", "ck2ui_plugin_test.exe",
+            "ck2keybind_core_test.exe", "ck2keybind_plugin_test.exe",
+        })
+        {
+            outputs.Add(Path.Combine(tests, name));
+        }
+
+        foreach (string relative in new[]
+        {
+            "abi/BrokenFunctionVersion.dll", "abi/ck2net.dll", "abi/ck2ui.dll",
+            "abi/enginefixes.dll", "abi/ck2keybind.dll", "ck2net/ck2net.dll",
+            "hookfail/broken-hookthenfail.dll", "modplugins/zmod_fixture.dll",
+            "plugins/broken-badbuild.dll", "plugins/broken-crash.dll",
+            "plugins/broken-loadfalse.dll", "plugins/broken-missingload.dll",
+            "plugins/broken-missingversion.dll", "plugins/broken-newdataversion.dll",
+            "plugins/broken-newextender.dll", "plugins/broken-nobuilds.dll",
+            "plugins/broken-throw.dll", "plugins/zabi_fixture.dll",
+            "plugins/zconfig.dll", "plugins/zhook.dll", "plugins/zshare-a.dll",
+            "plugins/zshare-b.dll", "plugins/zshare-cfail.dll",
+        })
+        {
+            outputs.Add(Path.Combine(tests, relative.Replace('/', Path.DirectorySeparatorChar)));
+        }
+
+        return outputs.ToArray();
     }
 
     private void PrintCapturedTool(string label, int code, string output, string hint = "")

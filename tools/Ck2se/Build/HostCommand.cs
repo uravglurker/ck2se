@@ -291,6 +291,7 @@ public sealed partial class BuildContext
         string[] nativeTargetOutputs =
         {
             Path.Combine(buildDir, "test-host.exe"),
+            Path.Combine(buildDir, "nethost.dll"),
             Path.Combine(managedDir, "ck2net_standin.dll"),
             Path.Combine(managedDir, "ck2ui_standin.dll"),
             Path.Combine(managedDir, "ck2ui_standin_nogetapi.dll"),
@@ -384,13 +385,21 @@ public sealed partial class BuildContext
             new[] { "Directory.Build.props", "global.json", "VERSION" },
             "dotnet=" + Toolchain.DotnetVersion);
         var fixtureOutputs = new List<string> { helperDll };
+        string helperDir = Path.GetDirectoryName(helperDll) ?? "";
+        fixtureOutputs.Add(Path.Combine(helperDir, "Helper.pdb"));
+        fixtureOutputs.Add(Path.Combine(helperDir, "Helper.deps.json"));
         foreach (HostFixture fixture in fixtures)
         {
             string outputDir = Path.Combine(Path.GetDirectoryName(fixture.Project) ?? "", "bin", "Release", "net10.0");
-            fixtureOutputs.Add(Path.Combine(outputDir, fixture.Assembly + ".dll"));
+            foreach (string suffix in new[] { ".dll", ".pdb", ".deps.json", ".runtimeconfig.json" })
+            {
+                fixtureOutputs.Add(Path.Combine(outputDir, fixture.Assembly + suffix));
+            }
+
             foreach (string extra in fixture.Extra)
             {
                 fixtureOutputs.Add(Path.Combine(outputDir, extra));
+                fixtureOutputs.Add(Path.Combine(outputDir, Path.ChangeExtension(extra, ".pdb")));
             }
         }
 
@@ -575,7 +584,7 @@ public sealed partial class BuildContext
         File.Copy(source, destination, true);
     }
 
-    private static void SyncDeleteIfUnlocked(string path)
+    private void SyncDeleteIfUnlocked(string path, string rootDirectory)
     {
         try
         {
@@ -585,11 +594,12 @@ public sealed partial class BuildContext
                 File.Delete(path);
             }
         }
-        catch (IOException)
+        catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
         {
-        }
-        catch (UnauthorizedAccessException)
-        {
+            string processes = DescribeProcessesUsing(rootDirectory);
+            string owner = processes.Length > 0 ? $" (process: {processes})" : "";
+            throw new BuildException(
+                $"could not remove stale file '{path}'{owner}; close the program using it and rerun: {ex.Message}");
         }
     }
 
@@ -620,8 +630,10 @@ public sealed partial class BuildContext
             FileName = exe,
             UseShellExecute = false,
             RedirectStandardOutput = true,
+            RedirectStandardError = true,
             WorkingDirectory = workingDirectory,
             StandardOutputEncoding = Encoding.UTF8,
+            StandardErrorEncoding = Encoding.UTF8,
         };
         foreach (string argument in arguments)
         {
@@ -645,8 +657,21 @@ public sealed partial class BuildContext
 
         using var process = new Process { StartInfo = startInfo };
         process.Start();
-        string output = process.StandardOutput.ReadToEnd();
+        Task<string> outputTask = process.StandardOutput.ReadToEndAsync();
+        Task<string> errorTask = process.StandardError.ReadToEndAsync();
         process.WaitForExit();
+        string output = outputTask.GetAwaiter().GetResult();
+        string error = errorTask.GetAwaiter().GetResult();
+        if (error.Length > 0)
+        {
+            if (output.Length > 0 && output[^1] != '\n')
+            {
+                output += "\n";
+            }
+
+            output += error;
+        }
+
         if (logPath != null)
         {
             File.WriteAllText(logPath, output, new UTF8Encoding(false));
