@@ -298,6 +298,26 @@ void TestParse() {
               "map icons: only the pinned map icon context vtable matches and the cell offsets "
               "are the six unit_mapicon cells plus combat_mapicon, combat_incoming_icon and "
               "trade_center_icon");
+        Check(enginefixes::IsCombatControllerVtable(base, base + 0x1022068) &&
+                  !enginefixes::IsCombatControllerVtable(base, base + 0x1022070) &&
+                  !enginefixes::IsCombatControllerVtable(base, base + 0x10D69C8) &&
+                  !enginefixes::IsCombatControllerVtable(base, 0) &&
+                  !enginefixes::IsCombatControllerVtable(0, base + 0x1022068) &&
+                  enginefixes::IsFlankControllerVtable(base, base + 0x10D69C8) &&
+                  !enginefixes::IsFlankControllerVtable(base, base + 0x10D69D0) &&
+                  !enginefixes::IsFlankControllerVtable(base, base + 0x1022068) &&
+                  !enginefixes::IsFlankControllerVtable(base, 0) &&
+                  !enginefixes::IsFlankControllerVtable(0, base + 0x10D69C8) &&
+                  enginefixes::kCombatControllerVtableRva == 0x1022068 &&
+                  enginefixes::kFlankControllerVtableRva == 0x10D69C8 &&
+                  enginefixes::kCombatFlankLeftOffset == 0x278 &&
+                  enginefixes::kCombatFlankRightOffset == 0x280 &&
+                  enginefixes::kFlankWindowOffset == 0x38 &&
+                  enginefixes::kCombatFlankCount == 2 &&
+                  enginefixes::CombatFlankOffset(0) == 0x278 &&
+                  enginefixes::CombatFlankOffset(1) == 0x280,
+              "flank designer: only the pinned combat and flank controller vtables match and "
+              "the sub-controller and window offsets match the controller layout");
         Check(!enginefixes::IsDyingElementFlag(0x00) &&
                   !enginefixes::IsDyingElementFlag(0x7f) &&
                   enginefixes::IsDyingElementFlag(0x80) &&

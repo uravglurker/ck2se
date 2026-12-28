@@ -203,6 +203,12 @@ constexpr std::size_t kWarOverviewWindowOffset = 0x48;
 constexpr std::size_t kWarIconEntryBegin = 0x98;
 constexpr std::size_t kWarIconEntryEnd = 0xa0;
 constexpr std::size_t kWarIconEntryOverview = 0x10;
+constexpr std::size_t kIdlerCombatController = 0x53f8;
+constexpr std::uintptr_t kCombatControllerVtableRva = 0x1022068;
+constexpr std::uintptr_t kFlankControllerVtableRva = 0x10D69C8;
+constexpr std::size_t kCombatFlankLeftOffset = 0x278;
+constexpr std::size_t kCombatFlankRightOffset = 0x280;
+constexpr std::size_t kFlankWindowOffset = 0x38;
 constexpr std::size_t kIdlerAlerts = 0x6708;
 constexpr std::size_t kAlertControllerCountOffset = 0x04;
 constexpr std::size_t kAlertControllerStepOffset = 0x08;
@@ -688,6 +694,8 @@ void FakeIdlerEnterOp(void* idler) {
     if (idler != nullptr) {
         PutPtr(idler, 0x57d0, g_idlerNewMapView);
         PutPtr(idler, 0x5388, g_idlerNewRoot);
+        // The engine's enter clears the lazily created combat controller slot.
+        PutPtr(idler, kIdlerCombatController, nullptr);
     }
 }
 
@@ -792,6 +800,13 @@ alignas(8) unsigned char g_fakeAlertController[0x16108] = {};
 alignas(8) unsigned char g_fakeAlertWindow0[0x100] = {};
 alignas(8) unsigned char g_fakeAlertWindow1[0x100] = {};
 alignas(8) unsigned char g_fakeAlertWindow2[0x100] = {};
+// Combat controller (idler+0x53f8): its two flank controllers and their open
+// flank_designer_window windows.
+alignas(8) unsigned char g_fakeCombatController[0x308] = {};
+alignas(8) unsigned char g_fakeFlankControllerLeft[0x3b0] = {};
+alignas(8) unsigned char g_fakeFlankControllerRight[0x3b0] = {};
+alignas(8) unsigned char g_fakeFlankWindowLeft[0x100] = {};
+alignas(8) unsigned char g_fakeFlankWindowRight[0x100] = {};
 
 // Each harness is tens of KB, so every case keeps its instance in static
 // storage; a stack frame of these would consume most of the 1 MB thread stack.
@@ -838,6 +853,36 @@ void SetupFakeAlertWindow(void* window, std::size_t bytes) {
     SetupFakeWindow(window, bytes);
     PutPtr(window, 0x28,
            reinterpret_cast<void*>(g_mainModuleBase + kWindowElementVtableRva));
+}
+
+void SetupFakeFlankWindow(void* window, std::size_t bytes) {
+    SetupFakeWindow(window, bytes);
+    PutPtr(window, 0x28,
+           reinterpret_cast<void*>(g_mainModuleBase + kWindowElementVtableRva));
+}
+
+// Populates the lazily created combat controller with its flank sub-controllers
+// and open flank_designer_window windows (count 1 = left only, 2 = both).
+void PopulateFakeCombat(int count) {
+    std::memset(g_fakeCombatController, 0, sizeof(g_fakeCombatController));
+    std::memset(g_fakeFlankControllerLeft, 0, sizeof(g_fakeFlankControllerLeft));
+    std::memset(g_fakeFlankControllerRight, 0, sizeof(g_fakeFlankControllerRight));
+    PutPtr(g_fakeCombatController, 0,
+           reinterpret_cast<void*>(g_mainModuleBase + kCombatControllerVtableRva));
+    PutPtr(g_fakeFlankControllerLeft, 0,
+           reinterpret_cast<void*>(g_mainModuleBase + kFlankControllerVtableRva));
+    PutPtr(g_fakeFlankControllerRight, 0,
+           reinterpret_cast<void*>(g_mainModuleBase + kFlankControllerVtableRva));
+    SetupFakeFlankWindow(g_fakeFlankWindowLeft, sizeof(g_fakeFlankWindowLeft));
+    SetupFakeFlankWindow(g_fakeFlankWindowRight, sizeof(g_fakeFlankWindowRight));
+    if (count >= 1) {
+        PutPtr(g_fakeCombatController, kCombatFlankLeftOffset, g_fakeFlankControllerLeft);
+        PutPtr(g_fakeFlankControllerLeft, kFlankWindowOffset, g_fakeFlankWindowLeft);
+    }
+    if (count >= 2) {
+        PutPtr(g_fakeCombatController, kCombatFlankRightOffset, g_fakeFlankControllerRight);
+        PutPtr(g_fakeFlankControllerRight, kFlankWindowOffset, g_fakeFlankWindowRight);
+    }
 }
 
 void PopulateFakeAlerts(int count) {
@@ -2266,6 +2311,285 @@ void RunMapIconCleanupTests(PluginLoadFn load) {
                   CountLevelLogs(kLogLevel_Error) == 1,
               "map icons: a trade_center_icon window that cannot be closed fails the teardown "
               "before leave and keeps the element cell");
+    }
+}
+
+// Army formation (flank_designer_window) cleanup scenarios, sharing one static
+// harness off the test thread stack.
+void RunFlankDesignerCleanupTests(PluginLoadFn load) {
+    static FakeInGameHarness h;
+    {
+        // Formation menu across aspect changes: 21:9 -> 4:3 kills the stale
+        // flank_designer_window windows and clears the handles so the next open
+        // builds them at the new layout; 4:3 -> 21:9 behaves the same.
+        ResetFeatureFakes();
+        ClearLogs();
+        Ck2seInterface apiIn = MakeInterface();
+        Check(load(&apiIn), "flank designer: Load succeeds for the aspect round-trip test");
+        SetupFakeInGameHarness(&h, 2560, 1080, 2560, 1080);
+        ResizeInGameTo(h, 2560, 1080);
+        PopulateFakeCombat(2);
+        PutPtr(h.idler, kIdlerCombatController, g_fakeCombatController);
+        ClearLogs();
+        ResizeInGameTo(h, 1024, 768);
+        Check(GetInt(h.graphics, 0x1d8) == 1024 && GetInt(h.graphics, 0x1dc) == 768 &&
+                  GetInt(h.graphics, 0x1e0) == 1024 && GetInt(h.graphics, 0x1e4) == 768 &&
+                  g_idlerLeaveCalls == 1 && g_idlerEnterCalls == 1 && g_hideCalls == 11 &&
+                  g_killCalls == 11 && g_killedWindows[9] == g_fakeFlankWindowLeft &&
+                  g_hiddenElements[9] ==
+                      static_cast<void*>(static_cast<unsigned char*>(g_fakeFlankWindowLeft) +
+                                         0x28) &&
+                  g_killedWindows[10] == g_fakeFlankWindowRight &&
+                  g_hiddenElements[10] ==
+                      static_cast<void*>(static_cast<unsigned char*>(g_fakeFlankWindowRight) +
+                                         0x28) &&
+                  g_lastKilledWindow == g_fakeFlankWindowRight &&
+                  GetPtr(g_fakeFlankControllerLeft, kFlankWindowOffset) == nullptr &&
+                  GetPtr(g_fakeFlankControllerRight, kFlankWindowOffset) == nullptr &&
+                  GetPtr(g_fakeCombatController, kCombatFlankLeftOffset) == nullptr &&
+                  GetPtr(g_fakeCombatController, kCombatFlankRightOffset) == nullptr &&
+                  GetPtr(h.idler, kIdlerCombatController) == nullptr &&
+                  HasLog("window: resized to 1024x768 (logical 1024x768") &&
+                  HasLog("window: in-game HUD rebuilt at the new logical size") &&
+                  CountLevelLogs(kLogLevel_Error) == 0,
+              "flank designer 21:9 -> 4:3: the open flank_designer_window windows are hidden "
+              "and killed and the controller handles are cleared so the next open builds them "
+              "at the new layout");
+        // The next unit-panel tick creates a fresh combat controller and opens
+        // the formation menu at the 4:3 layout; the window returns to 21:9 and
+        // the fresh windows are torn down again.
+        PopulateFakeCombat(2);
+        PutPtr(h.idler, kIdlerCombatController, g_fakeCombatController);
+        PopulateFakeAlerts(3);
+        PutPtr(h.idler, kIdlerAlerts, g_fakeAlertController);
+        PutPtr(h.idler, 0x53c8, g_fakeWarIconController);
+        PutPtr(h.idler, 0x5388, h.rootWindow);
+        PutPtr(h.idler, 0x57d0, h.mapView);
+        ClearLogs();
+        ResizeInGameTo(h, 2560, 1080);
+        Check(GetInt(h.graphics, 0x1d8) == 2560 && GetInt(h.graphics, 0x1dc) == 1080 &&
+                  GetInt(h.graphics, 0x1e0) == 2560 && GetInt(h.graphics, 0x1e4) == 1080 &&
+                  g_idlerLeaveCalls == 2 && g_idlerEnterCalls == 2 && g_hideCalls == 22 &&
+                  g_killCalls == 22 && g_killedWindows[20] == g_fakeFlankWindowLeft &&
+                  g_killedWindows[21] == g_fakeFlankWindowRight &&
+                  g_lastKilledWindow == g_fakeFlankWindowRight &&
+                  GetPtr(g_fakeFlankControllerLeft, kFlankWindowOffset) == nullptr &&
+                  GetPtr(g_fakeFlankControllerRight, kFlankWindowOffset) == nullptr &&
+                  GetPtr(g_fakeCombatController, kCombatFlankLeftOffset) == nullptr &&
+                  GetPtr(g_fakeCombatController, kCombatFlankRightOffset) == nullptr &&
+                  HasLog("window: resized to 2560x1080 (logical 2560x1080") &&
+                  HasLog("window: in-game HUD rebuilt at the new logical size") &&
+                  CountLevelLogs(kLogLevel_Error) == 0,
+              "flank designer 4:3 -> 21:9: the reopened flank_designer_window windows are torn "
+              "down again and the handles cleared for the new layout");
+    }
+    {
+        ResetFeatureFakes();
+        ClearLogs();
+        Ck2seInterface apiIn = MakeInterface();
+        Check(load(&apiIn), "flank designer: Load succeeds for the null controller test");
+        SetupFakeInGameHarness(&h, 2560, 1080, 2560, 1080);
+        ResizeInGameTo(h, 2560, 1080);
+        PopulateFakeCombat(2);
+        PutPtr(h.idler, kIdlerCombatController, nullptr);
+        ClearLogs();
+        ResizeInGameTo(h, 3440, 1080);
+        Check(GetInt(h.graphics, 0x1d8) == 3440 && g_idlerLeaveCalls == 1 &&
+                  g_idlerEnterCalls == 1 && g_hideCalls == 9 && g_killCalls == 9 &&
+                  GetPtr(g_fakeFlankControllerLeft, kFlankWindowOffset) ==
+                      g_fakeFlankWindowLeft &&
+                  GetPtr(g_fakeFlankControllerRight, kFlankWindowOffset) ==
+                      g_fakeFlankWindowRight &&
+                  HasLog("window: in-game HUD rebuilt at the new logical size") &&
+                  CountLevelLogs(kLogLevel_Error) == 0,
+              "flank designer: a null combat controller skips the formation cleanup and "
+              "rebuilds normally");
+    }
+    {
+        ResetFeatureFakes();
+        ClearLogs();
+        Ck2seInterface apiIn = MakeInterface();
+        Check(load(&apiIn), "flank designer: Load succeeds for the right flank only test");
+        SetupFakeInGameHarness(&h, 2560, 1080, 2560, 1080);
+        ResizeInGameTo(h, 2560, 1080);
+        PopulateFakeCombat(2);
+        PutPtr(g_fakeCombatController, kCombatFlankLeftOffset, nullptr);
+        PutPtr(h.idler, kIdlerCombatController, g_fakeCombatController);
+        ClearLogs();
+        ResizeInGameTo(h, 3440, 1080);
+        Check(GetInt(h.graphics, 0x1d8) == 3440 && g_idlerLeaveCalls == 1 &&
+                  g_idlerEnterCalls == 1 && g_hideCalls == 10 && g_killCalls == 10 &&
+                  g_killedWindows[9] == g_fakeFlankWindowRight &&
+                  g_lastKilledWindow == g_fakeFlankWindowRight &&
+                  GetPtr(g_fakeFlankControllerLeft, kFlankWindowOffset) ==
+                      g_fakeFlankWindowLeft &&
+                  GetPtr(g_fakeFlankControllerRight, kFlankWindowOffset) == nullptr &&
+                  GetPtr(g_fakeCombatController, kCombatFlankRightOffset) == nullptr &&
+                  HasLog("window: in-game HUD rebuilt at the new logical size") &&
+                  CountLevelLogs(kLogLevel_Error) == 0,
+              "flank designer: a null left flank controller is skipped and only the right "
+              "flank_designer_window is hidden and killed");
+    }
+    {
+        ResetFeatureFakes();
+        ClearLogs();
+        Ck2seInterface apiIn = MakeInterface();
+        Check(load(&apiIn), "flank designer: Load succeeds for the unreadable state test");
+        SetupFakeInGameHarness(&h, 2560, 1080, 2560, 1080);
+        ResizeInGameTo(h, 2560, 1080);
+        PutPtr(h.idler, kIdlerCombatController, reinterpret_cast<void*>(0x10));
+        ClearLogs();
+        ResizeInGameTo(h, 3440, 1080);
+        Check(GetInt(h.graphics, 0x1d8) == 3440 && g_idlerLeaveCalls == 0 &&
+                  g_idlerEnterCalls == 0 && g_hideCalls == 9 && g_killCalls == 9 &&
+                  HasLog("window: in-game HUD rebuild refused - combat controller state is "
+                         "unreadable") &&
+                  HasLog("window: ui rebuild refused render 3440x1080") &&
+                  CountLevelLogs(kLogLevel_Error) == 1,
+              "flank designer: an unreadable combat controller refuses the HUD rebuild before "
+              "leave");
+        ClearLogs();
+        ResizeInGameTo(h, 3200, 1080);
+        Check(GetInt(h.graphics, 0x1d8) == 3200 &&
+                  HasLog("window: ui rebuild disabled render 3200x1080") &&
+                  CountLevelLogs(kLogLevel_Error) == 0,
+              "flank designer: the rebuild stays disabled without retrying");
+    }
+    {
+        ResetFeatureFakes();
+        ClearLogs();
+        Ck2seInterface apiIn = MakeInterface();
+        Check(load(&apiIn), "flank designer: Load succeeds for the vtable refusal test");
+        SetupFakeInGameHarness(&h, 2560, 1080, 2560, 1080);
+        ResizeInGameTo(h, 2560, 1080);
+        PopulateFakeCombat(2);
+        PutPtr(h.idler, kIdlerCombatController, g_fakeCombatController);
+        PutPtr(g_fakeCombatController, 0, reinterpret_cast<void*>(0x10));
+        ClearLogs();
+        ResizeInGameTo(h, 3440, 1080);
+        Check(GetInt(h.graphics, 0x1d8) == 3440 && g_idlerLeaveCalls == 0 &&
+                  g_idlerEnterCalls == 0 && g_hideCalls == 9 && g_killCalls == 9 &&
+                  GetPtr(g_fakeFlankControllerLeft, kFlankWindowOffset) ==
+                      g_fakeFlankWindowLeft &&
+                  HasLog("window: in-game HUD rebuild refused - combat controller layout "
+                         "mismatch") &&
+                  HasLog("window: ui rebuild refused render 3440x1080") &&
+                  CountLevelLogs(kLogLevel_Error) == 1,
+              "flank designer: a combat controller vtable mismatch refuses the HUD rebuild "
+              "before leave");
+    }
+    {
+        ResetFeatureFakes();
+        ClearLogs();
+        Ck2seInterface apiIn = MakeInterface();
+        Check(load(&apiIn), "flank designer: Load succeeds for the flank refusal test");
+        SetupFakeInGameHarness(&h, 2560, 1080, 2560, 1080);
+        ResizeInGameTo(h, 2560, 1080);
+        PopulateFakeCombat(2);
+        PutPtr(h.idler, kIdlerCombatController, g_fakeCombatController);
+        PutPtr(g_fakeCombatController, kCombatFlankLeftOffset, reinterpret_cast<void*>(0x10));
+        ClearLogs();
+        ResizeInGameTo(h, 3440, 1080);
+        Check(GetInt(h.graphics, 0x1d8) == 3440 && g_idlerLeaveCalls == 0 &&
+                  g_idlerEnterCalls == 0 && g_hideCalls == 9 && g_killCalls == 9 &&
+                  GetPtr(g_fakeFlankControllerRight, kFlankWindowOffset) ==
+                      g_fakeFlankWindowRight &&
+                  HasLog("window: in-game HUD rebuild refused - flank controller state is "
+                         "unreadable") &&
+                  HasLog("window: ui rebuild refused render 3440x1080") &&
+                  CountLevelLogs(kLogLevel_Error) == 1,
+              "flank designer: an unreadable flank sub-controller refuses the HUD rebuild "
+              "before leave");
+    }
+    {
+        ResetFeatureFakes();
+        ClearLogs();
+        Ck2seInterface apiIn = MakeInterface();
+        Check(load(&apiIn), "flank designer: Load succeeds for the flank vtable test");
+        SetupFakeInGameHarness(&h, 2560, 1080, 2560, 1080);
+        ResizeInGameTo(h, 2560, 1080);
+        PopulateFakeCombat(2);
+        PutPtr(h.idler, kIdlerCombatController, g_fakeCombatController);
+        PutPtr(g_fakeFlankControllerLeft, 0, reinterpret_cast<void*>(0x10));
+        ClearLogs();
+        ResizeInGameTo(h, 3440, 1080);
+        Check(GetInt(h.graphics, 0x1d8) == 3440 && g_idlerLeaveCalls == 0 &&
+                  g_idlerEnterCalls == 0 && g_hideCalls == 9 && g_killCalls == 9 &&
+                  GetPtr(g_fakeFlankControllerLeft, kFlankWindowOffset) ==
+                      g_fakeFlankWindowLeft &&
+                  HasLog("window: in-game HUD rebuild refused - flank controller layout "
+                         "mismatch") &&
+                  HasLog("window: ui rebuild refused render 3440x1080") &&
+                  CountLevelLogs(kLogLevel_Error) == 1,
+              "flank designer: a flank controller vtable mismatch refuses the HUD rebuild "
+              "before leave");
+    }
+    {
+        ResetFeatureFakes();
+        ClearLogs();
+        Ck2seInterface apiIn = MakeInterface();
+        Check(load(&apiIn), "flank designer: Load succeeds for the window vtable test");
+        SetupFakeInGameHarness(&h, 2560, 1080, 2560, 1080);
+        ResizeInGameTo(h, 2560, 1080);
+        PopulateFakeCombat(2);
+        PutPtr(h.idler, kIdlerCombatController, g_fakeCombatController);
+        PutPtr(g_fakeFlankWindowRight, 0x28, reinterpret_cast<void*>(0x10));
+        ClearLogs();
+        ResizeInGameTo(h, 3440, 1080);
+        Check(GetInt(h.graphics, 0x1d8) == 3440 && g_idlerLeaveCalls == 0 &&
+                  g_idlerEnterCalls == 0 && g_hideCalls == 10 && g_killCalls == 10 &&
+                  g_killedWindows[9] == g_fakeFlankWindowLeft &&
+                  GetPtr(g_fakeFlankControllerLeft, kFlankWindowOffset) == nullptr &&
+                  GetPtr(g_fakeFlankControllerRight, kFlankWindowOffset) ==
+                      g_fakeFlankWindowRight &&
+                  HasLog("window: in-game HUD rebuild refused - flank designer window layout "
+                         "mismatch") &&
+                  HasLog("window: ui rebuild refused render 3440x1080") &&
+                  CountLevelLogs(kLogLevel_Error) == 1,
+              "flank designer: a flank_designer_window whose element class is not the pinned "
+              "window element refuses the HUD rebuild before leave");
+    }
+    {
+        // Only the flank windows are present so the first kill failure is the
+        // flank designer one.
+        ResetFeatureFakes();
+        ClearLogs();
+        Ck2seInterface apiIn = MakeInterface();
+        Check(load(&apiIn), "flank designer: Load succeeds for the kill failure test");
+        SetupFakeInGameHarness(&h, 2560, 1080, 2560, 1080);
+        ResizeInGameTo(h, 2560, 1080);
+        PutPtr(h.idler, 0x6748, nullptr);
+        PutPtr(h.idler, 0x5400, nullptr);
+        PutPtr(h.idler, 0x59f8, nullptr);
+        PutPtr(h.idler, 0x6738, nullptr);
+        PutPtr(h.idler, 0x53c8, nullptr);
+        PutPtr(h.idler, kIdlerAlerts, nullptr);
+        PopulateFakeCombat(2);
+        PutPtr(h.idler, kIdlerCombatController, g_fakeCombatController);
+        g_killRaises = true;
+        ClearLogs();
+        ResizeInGameTo(h, 3440, 1080);
+        Check(GetInt(h.graphics, 0x1d8) == 3440 && g_idlerLeaveCalls == 0 &&
+                  g_idlerEnterCalls == 0 && g_hideCalls == 1 && g_killCalls == 1 &&
+                  GetPtr(g_fakeFlankControllerLeft, kFlankWindowOffset) ==
+                      g_fakeFlankWindowLeft &&
+                  GetPtr(g_fakeCombatController, kCombatFlankLeftOffset) ==
+                      g_fakeFlankControllerLeft &&
+                  GetPtr(g_fakeFlankControllerRight, kFlankWindowOffset) ==
+                      g_fakeFlankWindowRight &&
+                  HasLog("window: in-game HUD rebuild failed at teardown - flank designer "
+                         "window could not be closed") &&
+                  HasLog("window: ui rebuild failed-teardown render 3440x1080") &&
+                  CountLevelLogs(kLogLevel_Error) == 1,
+              "flank designer: a flank_designer_window that cannot be closed fails the teardown "
+              "before leave and keeps the controller handles");
+        ClearLogs();
+        ResizeInGameTo(h, 3200, 1080);
+        Check(GetInt(h.graphics, 0x1d8) == 3200 && g_idlerLeaveCalls == 0 &&
+                  HasLog("window: ui rebuild disabled render 3200x1080") &&
+                  CountLevelLogs(kLogLevel_Error) == 0,
+              "flank designer: the rebuild stays disabled after a flank kill failure without "
+              "retrying");
     }
 }
 
@@ -5362,6 +5686,7 @@ int main(int argc, char** argv) {
         RunWarIconCleanupTests(load);
         RunAlertCleanupTests(load);
         RunMapIconCleanupTests(load);
+        RunFlankDesignerCleanupTests(load);
 
         {
             ResetFeatureFakes();

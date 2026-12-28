@@ -152,6 +152,40 @@ inline std::size_t MapIconCellOffset(std::size_t index) {
     return kMapIconCellOffsets[index];
 }
 
+// In-game army formation (flank designer) windows. The unit-panel tick
+// FUN_14066f180 lazily creates the combat controller (FUN_1403c1680) at
+// idler+0x53f8; it owns two flank sub-controllers (FUN_1403c79a0 at +0x278 and
+// FUN_1403c7b90 at +0x280, both FUN_140bc9290 objects) that each open a
+// top-level flank_designer_window into the flank controller at +0x38 via
+// FUN_140bcdd10. Leave never kills the old combat controller or its windows and
+// enter clears idler+0x53f8, so an open flank_designer_window survives the
+// rebuild with draw objects that cached the render/logical size from open
+// time. The rebuild validates the combat and flank controllers, hides and
+// kills each open flank_designer_window, clears the window handle at flank
+// controller+0x38 and the sub-controller handles at combat controller+0x278 and
+// +0x280 so the next open builds a fresh window at the rebuilt layout.
+inline constexpr std::uintptr_t kCombatControllerVtableRva = 0x1022068;
+inline constexpr std::uintptr_t kFlankControllerVtableRva = 0x10D69C8;
+inline constexpr std::size_t kCombatFlankLeftOffset = 0x278;
+inline constexpr std::size_t kCombatFlankRightOffset = 0x280;
+inline constexpr std::size_t kFlankWindowOffset = 0x38;
+inline constexpr std::size_t kCombatFlankOffsets[] = {kCombatFlankLeftOffset,
+                                                      kCombatFlankRightOffset};
+inline constexpr std::size_t kCombatFlankCount =
+    sizeof(kCombatFlankOffsets) / sizeof(kCombatFlankOffsets[0]);
+
+inline bool IsCombatControllerVtable(std::uintptr_t moduleBase, std::uintptr_t vtable) {
+    return moduleBase != 0 && vtable != 0 && vtable == moduleBase + kCombatControllerVtableRva;
+}
+
+inline bool IsFlankControllerVtable(std::uintptr_t moduleBase, std::uintptr_t vtable) {
+    return moduleBase != 0 && vtable != 0 && vtable == moduleBase + kFlankControllerVtableRva;
+}
+
+inline std::size_t CombatFlankOffset(std::size_t index) {
+    return kCombatFlankOffsets[index];
+}
+
 inline const void* MenuSettingsControllerBase(const void* vectorEntry) {
     if (vectorEntry == nullptr) return nullptr;
     const auto address = reinterpret_cast<std::uintptr_t>(vectorEntry);

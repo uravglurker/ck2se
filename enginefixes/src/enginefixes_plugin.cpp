@@ -252,6 +252,14 @@ constexpr std::size_t kWarIconEntryEnd = 0xa0;
 constexpr std::size_t kWarIconEntryOverview = 0x10;
 constexpr std::size_t kWarIconEntrySize = 0x50;
 constexpr std::size_t kMaxWarIconEntries = 64;
+constexpr std::size_t kIdlerCombatController = 0x53f8;  // <0xa7f> combat controller
+// The unit-panel tick FUN_14066f180 lazily creates the combat controller
+// (FUN_1403c1680) at idler+0x53f8; its flank sub-controllers at +0x278/+0x280
+// open flank_designer_window top-level windows into flank controller+0x38.
+// Leave never kills the old controller or its windows and enter zeroes
+// idler+0x53f8, so an open formation menu stays visible at the old layout.
+// Kill the open flank_designer_window windows and clear the handles so the next
+// open builds fresh ones at the rebuilt layout.
 constexpr std::size_t kIdlerAlerts = 0x6708;          // idler+0xce1: alert icon controller
 // The alert icon controller (FUN_14013b5e0) is constructed with the idler and
 // survives leave/enter; each of its 0x45 entries (stride 0x508) holds one
@@ -3670,6 +3678,139 @@ RebuildOutcome RebuildInGame(void* view, const enginefixes::ResizeLayout& layout
                         return outcome;
                     }
                 }
+            }
+        }
+    }
+
+    // The unit-panel tick lazily creates the combat controller at idler+0x53f8
+    // and its two flank sub-controllers (+0x278/+0x280); each flank controller
+    // opens a top-level flank_designer_window into flank controller+0x38. Leave
+    // never kills the old controller or its windows and enter zeroes
+    // idler+0x53f8, so an open formation menu survives the resize with draw
+    // objects that cached the old render/logical size. Validate the
+    // controllers, hide and kill each open flank_designer_window, and clear the
+    // window and sub-controller handles so the next open builds a fresh window
+    // at the rebuilt layout.
+    void* combatController = nullptr;
+    if (!SafeReadPointer(view, kIdlerCombatController, &combatController)) {
+        enginefixes::Log(kLogLevel_Error,
+                         "window: in-game HUD rebuild refused - combat controller state is "
+                         "unreadable");
+        g_rebuildDisabled = true;
+        outcome.status = RebuildStatus::Refused;
+        return outcome;
+    }
+    if (combatController != nullptr) {
+        void* combatVtable = nullptr;
+        if (!SafeReadPointer(combatController, 0, &combatVtable)) {
+            enginefixes::Log(kLogLevel_Error,
+                             "window: in-game HUD rebuild refused - combat controller state is "
+                             "unreadable");
+            g_rebuildDisabled = true;
+            outcome.status = RebuildStatus::Refused;
+            return outcome;
+        }
+        if (!enginefixes::IsCombatControllerVtable(
+                imageBase, reinterpret_cast<std::uintptr_t>(combatVtable))) {
+            enginefixes::Log(kLogLevel_Error,
+                             "window: in-game HUD rebuild refused - combat controller layout "
+                             "mismatch");
+            g_rebuildDisabled = true;
+            outcome.status = RebuildStatus::Refused;
+            return outcome;
+        }
+        for (std::size_t i = 0; i < enginefixes::kCombatFlankCount; ++i) {
+            const std::size_t flankOffset = enginefixes::CombatFlankOffset(i);
+            void* flankController = nullptr;
+            if (!SafeReadPointer(combatController, flankOffset, &flankController)) {
+                enginefixes::Log(
+                    kLogLevel_Error,
+                    "window: in-game HUD rebuild refused - flank controller state is unreadable");
+                g_rebuildDisabled = true;
+                outcome.status = RebuildStatus::Refused;
+                return outcome;
+            }
+            if (flankController != nullptr) {
+                void* flankVtable = nullptr;
+                if (!SafeReadPointer(flankController, 0, &flankVtable)) {
+                    enginefixes::Log(
+                        kLogLevel_Error,
+                        "window: in-game HUD rebuild refused - flank controller state is "
+                        "unreadable");
+                    g_rebuildDisabled = true;
+                    outcome.status = RebuildStatus::Refused;
+                    return outcome;
+                }
+                if (!enginefixes::IsFlankControllerVtable(
+                        imageBase, reinterpret_cast<std::uintptr_t>(flankVtable))) {
+                    enginefixes::Log(kLogLevel_Error,
+                                     "window: in-game HUD rebuild refused - flank controller "
+                                     "layout mismatch");
+                    g_rebuildDisabled = true;
+                    outcome.status = RebuildStatus::Refused;
+                    return outcome;
+                }
+                void* flankWindow = nullptr;
+                if (!SafeReadPointer(flankController, enginefixes::kFlankWindowOffset,
+                                     &flankWindow)) {
+                    enginefixes::Log(
+                        kLogLevel_Error,
+                        "window: in-game HUD rebuild refused - flank designer window state is "
+                        "unreadable");
+                    g_rebuildDisabled = true;
+                    outcome.status = RebuildStatus::Refused;
+                    return outcome;
+                }
+                if (flankWindow != nullptr) {
+                    void* elementVtable = nullptr;
+                    if (!SafeReadPointer(
+                            static_cast<unsigned char*>(flankWindow) + kWindowElementOffset, 0,
+                            &elementVtable)) {
+                        enginefixes::Log(
+                            kLogLevel_Error,
+                            "window: in-game HUD rebuild refused - flank designer window state "
+                            "is unreadable");
+                        g_rebuildDisabled = true;
+                        outcome.status = RebuildStatus::Refused;
+                        return outcome;
+                    }
+                    if (!enginefixes::IsWindowElementVtable(
+                            imageBase, reinterpret_cast<std::uintptr_t>(elementVtable))) {
+                        enginefixes::Log(kLogLevel_Error,
+                                         "window: in-game HUD rebuild refused - flank designer "
+                                         "window layout mismatch");
+                        g_rebuildDisabled = true;
+                        outcome.status = RebuildStatus::Refused;
+                        return outcome;
+                    }
+                    if (!HideAndKillWindow(flankWindow)) {
+                        enginefixes::Log(
+                            kLogLevel_Error,
+                            "window: in-game HUD rebuild failed at teardown - flank designer "
+                            "window could not be closed");
+                        g_rebuildDisabled = true;
+                        outcome.status = RebuildStatus::FailedTeardown;
+                        return outcome;
+                    }
+                    if (!SafeWritePointer(flankController, enginefixes::kFlankWindowOffset,
+                                          nullptr)) {
+                        enginefixes::Log(
+                            kLogLevel_Error,
+                            "window: in-game HUD rebuild failed at teardown - flank controller "
+                            "state could not be cleared");
+                        g_rebuildDisabled = true;
+                        outcome.status = RebuildStatus::FailedTeardown;
+                        return outcome;
+                    }
+                }
+            }
+            if (!SafeWritePointer(combatController, flankOffset, nullptr)) {
+                enginefixes::Log(kLogLevel_Error,
+                                 "window: in-game HUD rebuild failed at teardown - flank "
+                                 "controller state could not be cleared");
+                g_rebuildDisabled = true;
+                outcome.status = RebuildStatus::FailedTeardown;
+                return outcome;
             }
         }
     }
