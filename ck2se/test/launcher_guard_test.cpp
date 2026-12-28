@@ -21,7 +21,6 @@ using ck2se::launcher::FindRunningGame;
 using ck2se::launcher::InstallerLaunch;
 using ck2se::launcher::OtherLauncherRefusal;
 using ck2se::launcher::PrerequisiteCallbacks;
-using ck2se::launcher::ParseSimulatedMissing;
 using ck2se::launcher::PrerequisiteFileSystem;
 using ck2se::launcher::PrerequisiteFlow;
 using ck2se::launcher::PrerequisiteOutcome;
@@ -29,11 +28,8 @@ using ck2se::launcher::ProcessImage;
 using ck2se::launcher::RegistryValueReader;
 using ck2se::launcher::RunningGameRefusal;
 using ck2se::launcher::RunningGameState;
+using ck2se::launcher::RunDependencyDryRun;
 using ck2se::launcher::RunPrerequisiteFlow;
-using ck2se::launcher::SimulatedMissing;
-using ck2se::launcher::SimulatedMissingDryRunLines;
-using ck2se::launcher::SimulatesDotnetMissing;
-using ck2se::launcher::SimulatesWebView2Missing;
 using ck2se::launcher::WebView2Flow;
 using ck2se::launcher::WebView2MissingPrompt;
 using ck2se::launcher::WebView2RuntimeCheck;
@@ -64,6 +60,112 @@ bool EveryProcessHasCore(unsigned long) { return true; }
 
 bool Contains(const std::wstring& text, const wchar_t* needle) {
     return text.find(needle) != std::wstring::npos;
+}
+
+std::string Ascii(const std::wstring& text) {
+    std::string out;
+    out.reserve(text.size());
+    for (const wchar_t ch : text) out.push_back(ch < 128 ? static_cast<char>(ch) : '?');
+    return out;
+}
+
+bool ContainsBytes(const std::string& text, const std::string& needle) {
+    return text.find(needle) != std::string::npos;
+}
+
+std::string ReadFileBytes(const std::wstring& path) {
+    HANDLE file = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                              nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file == INVALID_HANDLE_VALUE) return std::string();
+    std::string bytes;
+    char buffer[4096];
+    DWORD read = 0;
+    while (ReadFile(file, buffer, sizeof(buffer), &read, nullptr) && read > 0) {
+        for (DWORD i = 0; i < read; ++i) {
+            if (buffer[i] != '\r') bytes.push_back(buffer[i]);
+        }
+    }
+    CloseHandle(file);
+    return bytes;
+}
+
+struct LauncherRun {
+    bool ran = false;
+    unsigned long exitCode = 0;
+    std::string out;
+    std::string err;
+};
+
+LauncherRun RunSiblingLauncher(const std::vector<std::wstring>& args) {
+    LauncherRun run;
+    const std::wstring launcher = JoinPath(DirName(SelfPath()), L"ck2se-launcher-test.exe");
+    if (GetFileAttributesW(launcher.c_str()) == INVALID_FILE_ATTRIBUTES) return run;
+
+    wchar_t tempDir[MAX_PATH + 1] = {};
+    if (GetTempPathW(MAX_PATH, tempDir) == 0) return run;
+    const std::wstring stem = std::wstring(tempDir) + L"ck2se-launcher-guard-" +
+                              std::to_wstring(GetCurrentProcessId());
+    const std::wstring outPath = stem + L"-out.txt";
+    const std::wstring errPath = stem + L"-err.txt";
+    DeleteFileW(outPath.c_str());
+    DeleteFileW(errPath.c_str());
+
+    SECURITY_ATTRIBUTES sa = {};
+    sa.nLength = sizeof(sa);
+    sa.bInheritHandle = TRUE;
+    HANDLE out = CreateFileW(outPath.c_str(), GENERIC_READ | GENERIC_WRITE,
+                             FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, &sa,
+                             CREATE_ALWAYS, FILE_ATTRIBUTE_TEMPORARY, nullptr);
+    HANDLE err = CreateFileW(errPath.c_str(), GENERIC_READ | GENERIC_WRITE,
+                             FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, &sa,
+                             CREATE_ALWAYS, FILE_ATTRIBUTE_TEMPORARY, nullptr);
+    HANDLE in = CreateFileW(L"NUL", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, &sa,
+                            OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (out == INVALID_HANDLE_VALUE || err == INVALID_HANDLE_VALUE ||
+        in == INVALID_HANDLE_VALUE) {
+        if (out != INVALID_HANDLE_VALUE) CloseHandle(out);
+        if (err != INVALID_HANDLE_VALUE) CloseHandle(err);
+        if (in != INVALID_HANDLE_VALUE) CloseHandle(in);
+        DeleteFileW(outPath.c_str());
+        DeleteFileW(errPath.c_str());
+        return run;
+    }
+
+    std::wstring command = QuoteArgument(launcher);
+    for (const std::wstring& arg : args) {
+        command += L" ";
+        command += QuoteArgument(arg);
+    }
+    STARTUPINFOW si = {};
+    si.cb = sizeof(si);
+    si.dwFlags = STARTF_USESTDHANDLES | STARTF_USESHOWWINDOW;
+    si.wShowWindow = SW_HIDE;
+    si.hStdInput = in;
+    si.hStdOutput = out;
+    si.hStdError = err;
+    PROCESS_INFORMATION pi = {};
+    if (CreateProcessW(nullptr, command.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW, nullptr,
+                       nullptr, &si, &pi)) {
+        run.ran = true;
+        if (WaitForSingleObject(pi.hProcess, 15000) == WAIT_TIMEOUT) {
+            TerminateProcess(pi.hProcess, 1);
+            WaitForSingleObject(pi.hProcess, 2000);
+            run.ran = false;
+        } else {
+            DWORD code = 0;
+            if (GetExitCodeProcess(pi.hProcess, &code)) run.exitCode = code;
+        }
+        CloseHandle(pi.hThread);
+        CloseHandle(pi.hProcess);
+    }
+    CloseHandle(in);
+    CloseHandle(out);
+    CloseHandle(err);
+    run.out = ReadFileBytes(outPath);
+    run.err = ReadFileBytes(errPath);
+    DeleteFileW(outPath.c_str());
+    DeleteFileW(errPath.c_str());
+    return run;
 }
 
 struct Parsed {
@@ -333,53 +435,37 @@ int main() {
     }
 
     {
-        const Parsed p =
-            Parse({L"CK2SE.exe", L"--simulate-missing", L"dotnet", kGame, L"-mod", L"MyMod"});
-        Check(p.ok && p.options.simulateMissing == SimulatedMissing::Dotnet,
-              "--simulate-missing dotnet parses");
+        const Parsed p = Parse({L"CK2SE.exe", L"--dep-dry-run", kGame, L"-mod", L"MyMod"});
+        Check(p.ok && p.options.depDryRun, "--dep-dry-run parses");
         Check(ArgsAre(p.options.gameArguments, {L"-mod", L"MyMod"}),
-              "--simulate-missing is consumed and not forwarded to the game");
+              "--dep-dry-run is consumed and not forwarded to the game");
     }
 
     {
-        const Parsed p = Parse({L"CK2SE.exe", L"--simulate-missing", L"webview2"});
-        Check(p.ok && p.options.simulateMissing == SimulatedMissing::WebView2,
-              "--simulate-missing webview2 parses");
+        const Parsed p = Parse({L"CK2SE.exe", L"--dry-run", L"--dep-dry-run",
+                                L"--no-messagebox", L"--game", kGame});
+        Check(p.ok && p.options.dryRun && p.options.depDryRun && p.options.noMessageBox &&
+                  p.options.gamePath == kGame,
+              "--dep-dry-run composes with --dry-run, --no-messagebox and --game");
+    }
+
+    {
+        const Parsed p = Parse({L"CK2SE.exe", L"--simulate-missing", L"dotnet"});
+        Check(!p.ok, "--simulate-missing is rejected");
+        Check(Contains(p.error, L"unknown option") && Contains(p.error, L"--dep-dry-run"),
+              "the --simulate-missing error calls it an unknown option and names --dep-dry-run");
     }
 
     {
         const Parsed p = Parse({L"CK2SE.exe", L"--simulate-missing=both"});
-        Check(p.ok && p.options.simulateMissing == SimulatedMissing::Both,
-              "--simulate-missing=both parses");
-    }
-
-    {
-        const Parsed p = Parse({L"CK2SE.exe", L"--dry-run", L"--simulate-missing", L"dotnet",
-                                L"--no-messagebox", L"--game", kGame});
-        Check(p.ok && p.options.dryRun && p.options.noMessageBox &&
-                  p.options.gamePath == kGame &&
-                  p.options.simulateMissing == SimulatedMissing::Dotnet,
-              "--simulate-missing composes with --dry-run, --no-messagebox and --game");
-    }
-
-    {
-        const Parsed p = Parse({L"CK2SE.exe", L"--simulate-missing", L"dotnet-only"});
-        Check(!p.ok, "an unknown --simulate-missing value is refused");
-        Check(Contains(p.error, L"dotnet, webview2 or both"),
-              "the --simulate-missing error lists the accepted values");
-    }
-
-    {
-        const Parsed p = Parse({L"CK2SE.exe", L"--simulate-missing"});
-        Check(!p.ok, "--simulate-missing without a value is refused");
-        Check(p.error == L"--simulate-missing needs dotnet, webview2 or both",
-              "the missing --simulate-missing value error names the values");
+        Check(!p.ok, "--simulate-missing=<value> is rejected");
+        Check(Contains(p.error, L"unknown option"),
+              "the --simulate-missing=<value> error is an unknown option error");
     }
 
     {
         const Parsed p = Parse({L"CK2SE.exe", kGame});
-        Check(p.ok && p.options.simulateMissing == SimulatedMissing::None,
-              "runtime simulation is off by default");
+        Check(p.ok && !p.options.depDryRun, "dependency dry run is off by default");
     }
 
     {
@@ -714,119 +800,78 @@ int main() {
               "the WebView2 refusal names the bootstrapper URL");
     }
     {
-        SimulatedMissing parsed = SimulatedMissing::Both;
-        Check(ParseSimulatedMissing(L"dotnet", parsed) && parsed == SimulatedMissing::Dotnet,
-              "ParseSimulatedMissing accepts dotnet");
-        Check(ParseSimulatedMissing(L"webview2", parsed) && parsed == SimulatedMissing::WebView2,
-              "ParseSimulatedMissing accepts webview2");
-        Check(ParseSimulatedMissing(L"both", parsed) && parsed == SimulatedMissing::Both,
-              "ParseSimulatedMissing accepts both");
-        Check(!ParseSimulatedMissing(L"nope", parsed),
-              "ParseSimulatedMissing rejects an unknown value");
-        Check(SimulatesDotnetMissing(SimulatedMissing::Dotnet) &&
-                  !SimulatesWebView2Missing(SimulatedMissing::Dotnet),
-              "--simulate-missing dotnet selects only the .NET check");
-        Check(!SimulatesDotnetMissing(SimulatedMissing::WebView2) &&
-                  SimulatesWebView2Missing(SimulatedMissing::WebView2),
-              "--simulate-missing webview2 selects only the WebView2 check");
-        Check(SimulatesDotnetMissing(SimulatedMissing::Both) &&
-                  SimulatesWebView2Missing(SimulatedMissing::Both),
-              "--simulate-missing both selects both checks");
-        Check(!SimulatesDotnetMissing(SimulatedMissing::None) &&
-                  !SimulatesWebView2Missing(SimulatedMissing::None),
-              "no simulation selects neither check");
+        DialogAccess access;
+        access.interactive = true;
+        Check(DialogsAllowed(access),
+              "an interactive launch allows the prerequisite prompt and dialogs");
+        access.noMessageBox = true;
+        Check(!DialogsAllowed(access),
+              "--no-messagebox keeps an interactive launch dialog-free");
+        access.noMessageBox = false;
+        access.dryRun = true;
+        Check(!DialogsAllowed(access),
+              "--dry-run keeps an interactive launch dialog-free");
+        access.dryRun = false;
+        access.interactive = false;
+        Check(!DialogsAllowed(access),
+              "a non-interactive session never allows dialogs");
+        access.noMessageBox = true;
+        access.dryRun = true;
+        Check(!DialogsAllowed(access),
+              "a non-interactive session with suppression stays dialog-free");
     }
     {
-        const PrerequisiteFlow dotnetFlow = DotnetFlow();
-        const std::vector<std::wstring> lines = SimulatedMissingDryRunLines(dotnetFlow);
-        std::wstring joined;
-        for (const std::wstring& line : lines) joined += line + L"\n";
-        Check(Contains(joined, ck2se::launcher::kLauncherDialogTitle),
-              "the dry-run preview prints the dialog title");
-        Check(Contains(joined, DotnetMissingPrompt(ck2se::launcher::kSimulatedMissingReason).c_str()),
-              "the dry-run preview prints the exact .NET prompt text");
-        Check(Contains(joined, ck2se::launcher::kDotnetInstallerUrl),
-              "the dry-run preview prints the .NET would-install URL");
-        Check(Contains(joined, dotnetFlow.refusedWhat),
-              "the dry-run preview prints the .NET would-refuse line");
+        std::vector<std::wstring> prompts;
+        bool answer = false;
+        RunDependencyDryRun([&](const std::wstring& prompt) {
+            prompts.push_back(prompt);
+            answer = !answer;
+            return answer;
+        });
+        Check(prompts.size() == 2, "dependency dry run shows both prompts regardless of answers");
+        if (prompts.size() == 2) {
+            Check(prompts[0] ==
+                      DotnetMissingPrompt(ck2se::launcher::kDependencyDryRunReason),
+                  "dependency dry run shows the exact .NET prompt first");
+            Check(prompts[1] ==
+                      WebView2MissingPrompt(ck2se::launcher::kDependencyDryRunReason),
+                  "dependency dry run shows the exact WebView2 prompt second");
+        }
+    }
+    {
+        const LauncherRun dep = RunSiblingLauncher({L"--dep-dry-run", L"--no-messagebox"});
+        Check(dep.ran && dep.exitCode == 0,
+              "--dep-dry-run with --no-messagebox exits 0");
+        Check(ContainsBytes(dep.out, Ascii(ck2se::launcher::kDependencyDryRunNote)),
+              "--dep-dry-run prints the dependency dry run note");
+        Check(ContainsBytes(dep.err, "dependency dry run dialog title: CK2SE launcher"),
+              "--dep-dry-run --no-messagebox prints the dialog title to stderr");
+        Check(ContainsBytes(dep.err,
+                            Ascii(DotnetMissingPrompt(ck2se::launcher::kDependencyDryRunReason))),
+              "--dep-dry-run --no-messagebox prints the .NET prompt text to stderr");
+        Check(ContainsBytes(
+                  dep.err,
+                  Ascii(WebView2MissingPrompt(ck2se::launcher::kDependencyDryRunReason))),
+              "--dep-dry-run --no-messagebox prints the WebView2 prompt text to stderr");
+        Check(!ContainsBytes(dep.out, "install: ") && !ContainsBytes(dep.out, "launch: "),
+              "--dep-dry-run --no-messagebox installs and launches nothing");
 
-        const PrerequisiteFlow webviewFlow = WebView2Flow();
-        const std::vector<std::wstring> webviewLines = SimulatedMissingDryRunLines(webviewFlow);
-        std::wstring webviewJoined;
-        for (const std::wstring& line : webviewLines) webviewJoined += line + L"\n";
-        Check(Contains(webviewJoined,
-                       WebView2MissingPrompt(ck2se::launcher::kSimulatedMissingReason).c_str()),
-              "the dry-run preview prints the exact WebView2 prompt text");
-        Check(Contains(webviewJoined, ck2se::launcher::kWebView2BootstrapperUrl),
-              "the dry-run preview prints the WebView2 would-install URL");
-        Check(Contains(webviewJoined, webviewFlow.refusedWhat),
-              "the dry-run preview prints the WebView2 would-refuse line");
-    }
-    {
-        const PrerequisiteFlow dotnetFlow = DotnetFlow();
-        bool downloaded = false;
-        bool ranInstaller = false;
-        std::wstring askedPrompt;
-        PrerequisiteCallbacks simulatedYes;
-        simulatedYes.simulated = true;
-        simulatedYes.check = [](std::wstring& reason) {
-            reason = ck2se::launcher::kSimulatedMissingReason;
-            return false;
-        };
-        simulatedYes.ask = [&askedPrompt](const std::wstring& prompt) {
-            askedPrompt = prompt;
-            return true;
-        };
-        simulatedYes.download = [&downloaded](const wchar_t*, const wchar_t*, std::wstring&) {
-            downloaded = true;
-            return true;
-        };
-        simulatedYes.runInstaller = [&ranInstaller](const wchar_t*, std::wstring&) {
-            ranInstaller = true;
-            return InstallerLaunch{};
-        };
-        const PrerequisiteOutcome ok = RunPrerequisiteFlow(dotnetFlow, simulatedYes);
-        Check(!ok.present && ok.prompted && !ok.installAttempted && !downloaded && !ranInstaller,
-              "a simulated Yes never downloads or runs the installer");
-        Check(Contains(askedPrompt, ck2se::launcher::kSimulatedMissingReason),
-              "the simulated Yes prompt carries the simulated reason");
-        Check(ok.what == std::wstring(dotnetFlow.refusedWhat) &&
-                  Contains(ok.detail, L"not downloaded or run") &&
-                  Contains(ok.detail, ck2se::launcher::kDotnetInstallerUrl),
-              "a simulated Yes refuses with the simulated note and manual URL");
-    }
-    {
-        const PrerequisiteFlow dotnetFlow = DotnetFlow();
-        bool downloaded = false;
-        PrerequisiteCallbacks simulatedNo;
-        simulatedNo.simulated = true;
-        simulatedNo.check = [](std::wstring& reason) {
-            reason = ck2se::launcher::kSimulatedMissingReason;
-            return false;
-        };
-        simulatedNo.ask = [](const std::wstring&) { return false; };
-        simulatedNo.download = [&downloaded](const wchar_t*, const wchar_t*, std::wstring&) {
-            downloaded = true;
-            return true;
-        };
-        const PrerequisiteOutcome no = RunPrerequisiteFlow(dotnetFlow, simulatedNo);
-        Check(!no.present && no.prompted && !no.installAttempted && !downloaded,
-              "a simulated No refuses without downloading");
-        Check(no.what == std::wstring(dotnetFlow.refusedWhat) &&
-                  Contains(no.detail, ck2se::launcher::kSimulatedMissingReason) &&
-                  Contains(no.detail, ck2se::launcher::kDotnetInstallerUrl),
-              "a simulated No refusal carries the simulated reason and manual URL");
-    }
-    {
-        const FakeDotnet fake = FullDotnet(fakeRoot, L"10.0.15", L"10.0.15");
-        const DotnetRuntimeCheck dotnet =
-            CheckDotnetRuntime(MakeFs(fake.dirs, fake.files), EnvFor(fakeRoot, fakeProgramFiles));
-        const WebView2RuntimeCheck webview =
-            CheckWebView2Runtime(FakeWebView2Registry(L"159.0.4402.78", L"", L""));
-        Check(dotnet.present && !SimulatesDotnetMissing(SimulatedMissing::WebView2),
-              "simulating WebView2 missing leaves the real .NET check present");
-        Check(webview.present && !SimulatesWebView2Missing(SimulatedMissing::Dotnet),
-              "simulating .NET missing leaves the real WebView2 check present");
+        const LauncherRun combined =
+            RunSiblingLauncher({L"--dry-run", L"--dep-dry-run", L"--no-messagebox"});
+        Check(combined.ran && combined.exitCode == 0,
+              "--dep-dry-run with --dry-run exits 0");
+        Check(ContainsBytes(combined.err,
+                            Ascii(DotnetMissingPrompt(ck2se::launcher::kDependencyDryRunReason))),
+              "--dep-dry-run prompts win over --dry-run");
+
+        const LauncherRun removed =
+            RunSiblingLauncher({L"--no-messagebox", L"--simulate-missing", L"dotnet"});
+        Check(removed.ran && removed.exitCode == kBadArgs,
+              "--simulate-missing exits with the bad-arguments code");
+        Check(ContainsBytes(removed.err, "unknown option: --simulate-missing"),
+              "--simulate-missing reports an unknown option");
+        Check(!ContainsBytes(removed.out, "install: ") && !ContainsBytes(removed.out, "launch: "),
+              "a rejected --simulate-missing installs and launches nothing");
     }
 
     std::printf("\n%d/%d checks passed\n", g_checks - g_failures, g_checks);

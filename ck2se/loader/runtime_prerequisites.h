@@ -27,30 +27,10 @@ constexpr const wchar_t* kDotnetInstallerFileName = L"ck2se-dotnet10-aspnetcore-
 constexpr const wchar_t* kWebView2InstallerFileName = L"ck2se-webview2-bootstrapper.exe";
 
 constexpr const wchar_t* kLauncherDialogTitle = L"CK2SE launcher";
-constexpr const wchar_t* kSimulatedMissingReason = L"simulated missing for preview";
-
-enum class SimulatedMissing { None, Dotnet, WebView2, Both };
-
-inline bool ParseSimulatedMissing(const std::wstring& text, SimulatedMissing& simulated) {
-    if (text == L"dotnet") {
-        simulated = SimulatedMissing::Dotnet;
-    } else if (text == L"webview2") {
-        simulated = SimulatedMissing::WebView2;
-    } else if (text == L"both") {
-        simulated = SimulatedMissing::Both;
-    } else {
-        return false;
-    }
-    return true;
-}
-
-inline bool SimulatesDotnetMissing(SimulatedMissing simulated) {
-    return simulated == SimulatedMissing::Dotnet || simulated == SimulatedMissing::Both;
-}
-
-inline bool SimulatesWebView2Missing(SimulatedMissing simulated) {
-    return simulated == SimulatedMissing::WebView2 || simulated == SimulatedMissing::Both;
-}
+constexpr const wchar_t* kDependencyDryRunReason =
+    L"simulated missing for dependency dry run";
+constexpr const wchar_t* kDependencyDryRunNote =
+    L"dependency dry run: prompts shown, nothing installed or launched";
 
 constexpr const wchar_t* kWebView2ClientKey =
     L"Software\\Microsoft\\EdgeUpdate\\Clients\\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}";
@@ -375,19 +355,19 @@ inline PrerequisiteFlow WebView2Flow() {
     return flow;
 }
 
-inline std::vector<std::wstring> SimulatedMissingDryRunLines(const PrerequisiteFlow& flow) {
-    const std::wstring reason = kSimulatedMissingReason;
-    return {
-        L"dialog title: " + std::wstring(kLauncherDialogTitle),
-        L"dialog text: " + flow.prompt(reason),
-        L"would install: " + std::wstring(flow.url),
-        L"would refuse: " + std::wstring(flow.refusedWhat),
-        L"refusal detail: " + flow.manualDetail(reason),
-    };
+// --dep-dry-run shows the missing-dependency prompts in order (.NET first,
+// then WebView2) and discards the answers; nothing is checked, downloaded,
+// run, installed or refused.
+inline void RunDependencyDryRun(const std::function<bool(const std::wstring& prompt)>& ask) {
+    if (!ask) return;
+    const PrerequisiteFlow dotnet = DotnetFlow();
+    const PrerequisiteFlow webview2 = WebView2Flow();
+    for (const PrerequisiteFlow* flow : {&dotnet, &webview2}) {
+        ask(flow->prompt(kDependencyDryRunReason));
+    }
 }
 
 struct PrerequisiteCallbacks {
-    bool simulated = false;
     std::function<bool(std::wstring& reason)> check;
     std::function<bool(const std::wstring& prompt)> ask;
     std::function<bool(const wchar_t* url, const wchar_t* fileName, std::wstring& error)> download;
@@ -429,12 +409,6 @@ inline PrerequisiteOutcome RunPrerequisiteFlow(const PrerequisiteFlow& flow,
     if (!callbacks.ask(flow.prompt(outcome.reason))) {
         outcome.what = flow.refusedWhat;
         outcome.detail = flow.manualDetail(outcome.reason);
-        return outcome;
-    }
-    if (callbacks.simulated) {
-        outcome.what = flow.refusedWhat;
-        outcome.detail = flow.manualDetail(std::wstring(kSimulatedMissingReason) +
-                                           L"; the installer was not downloaded or run");
         return outcome;
     }
     outcome.installAttempted = true;
