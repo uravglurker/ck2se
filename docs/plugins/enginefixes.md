@@ -765,6 +765,14 @@ the new size, so the picture stays at native pixels.
   the `window: ui rebuild` line); the resize still applies and a later resize
   retries once the gate clears. The other precondition mismatches are
   refusals and disable the rebuild for the session.
+  Every engine window caches the size it was opened at: the window's draw
+  object (`window+0x870`) stores the render size at `+0x148/+0x14a`, the
+  window stores the logical/reference size at `window+0x8b8/+0x8bc` (copied at
+  open from `Graphics+0x1e0`), and base text display objects snapshot the
+  logical size at construction (`object+0x148`, `FUN_140D204F0`). A window
+  that survives leave/enter therefore keeps its pre-resize layout, so the
+  rebuild kills and reopens the persisted families below (or refreshes their
+  caches).
   Before the teardown it refreshes every fullscreen window definition's cached
   logical size (`def+0xd8/+0xdc`): the instantiated window tree and the store's
   named GUI definition tree (`store+0x58`, a ternary search tree of named
@@ -799,6 +807,79 @@ the new size, so the picture stays at native pixels.
   `idler+0x53c8`; an unreadable field/entry vector, a box or war overview
   controller vtable mismatch or a failed kill refuses/fails the rebuild
   before leave.
+  It also kills the alert icon windows: the alert icon controller
+  (`idler+0x6708`) is constructed with the idler and survives leave/enter, so
+  the rebuild validates the controller layout (`+0x04` active count `0..0x45`,
+  positive step `+0x08`) and each window's element class, hides + kills the
+  open `alerticon_window` entries (0x45 entries stride 0x508, window at entry
+  `+0x28`), clears the entry pointers and resets the active count so the next
+  tick reopens the active alerts at the new render/logical size.
+  It kills the open map icon windows too: the map icon context (`app+0x208`,
+  vtable `base+0x105A0C0`, element vector `+0x258/+0x260`, bounded to 16384
+  elements) keeps one window per icon category in nine cells of each map
+  element: the six `unit_mapicon` cells at `+0x438`, `+0x440`, `+0x450`,
+  `+0x458`, `+0x460` and `+0x498`, `combat_mapicon` at `+0x448`,
+  `combat_incoming_icon` at `+0x4a8` and `trade_center_icon` at `+0x4b0`.
+  Each open window is validated, hidden + killed and its cell cleared so the
+  next render reopens it with draw objects built at the new size.
+  The combat controller (`idler+0x53f8`, vtable `base+0x1022068`) and its two
+  flank sub-controllers (`+0x278/+0x280`, vtable `base+0x10D69C8`) open
+  top-level `flank_designer_window`s at flank controller `+0x38`; the rebuild
+  validates the controller classes, hides + kills every open flank designer
+  window and clears the window and sub-controller handles so the next open
+  builds fresh windows.
+  The persistent constructor-owned windows are killed and reopened through
+  the store openers with the same context and child bindings the idler
+  constructor uses, keeping the owner handle valid (per-frame code
+  dereferences it without a null check): `rightClickMenu` (`idler+0x67b0`,
+  reopened through the named opener slot `+0x50`, hidden), `browser_window`
+  (`idler+0x53b8`, reopened through the context opener slot `+0x58` with the
+  idler window context at `idler+0x57e8`, its `back`/`forward`/`reload`/
+  `close` buttons rebound to the idler delegates
+  `+0x1448/+0x14e8/+0x1588/+0x1628`), the `goto_box` controller
+  (`idler+0x6758`, vtable `base+0x106B488`, window at controller `+0x140`;
+  reopened through the context opener, its `goto`/`cancel`/`goto_edit` buttons
+  rebound to controller delegates `+0x10/+0x68/+0xc0`, its `provinces` child
+  enabled (`+0x1e9`) and its subobject (`+0x168`, slot `+0x70`) refreshed,
+  hidden) and the ledger controller (`idler+0x6978`, vtable `base+0x106FE78`,
+  window at controller `+0x40`; reopened through the context opener, its
+  `prev`/`next`/`close` buttons rebound to controller delegates
+  `+0x120/+0x178/+0x1d0`, hidden, ready byte `+0x51` set). The replacement is
+  opened, validated, rebound and hidden where the constructor keeps it hidden
+  before the old window is hidden + killed; a failed rebind, hide or state
+  write kills the replacement and fails closed.
+  The old enter-created unit-panel (`idler+0x53f0`, vtable `base+0x10D6C28`,
+  window `+0x38`, three entry lists at heads `+0x48/+0x78/+0x60` with counts
+  `+0x58/+0x88/+0x70`, list nodes holding the entry at `+0x00` and next at
+  `+0x10`; each subunit entry, vtable `base+0x10D69D8`, owns a
+  `subunit_entry` window at `+0x38`) and reorg (`idler+0x53e8`, vtable
+  `base+0x10D6C98`, window `+0x30`)
+  controller windows are hidden + killed and their handles cleared, because
+  enter replaces both controller pointers without destroying the old
+  controllers or their windows.
+  The in-game Options (`menu_settings`) controller at `idler+0x6710` (vtable
+  `base+0x1066168`) owns its window at controller `+0x990`: the rebuild hides
+  the live window before leave (leave destroys the controller and kills the
+  window) and kills stale same-definition `menu_settings` windows in the store
+  registry (the same bounded, validated sweep as the frontend cleanup), logging
+  `window: in-game HUD rebuild closed N stale menu_settings window(s)` when it
+  closes any.
+  After the explicit teardown cleanups the rebuild snapshots the alive
+  registered old-generation windows; after enter it retires the old copies
+  whose shared definition was reopened fresh during the rebuild by hiding +
+  killing them and leaving unrelated, dying and non-window registry entries
+  alone. It handles both the base window class (element vtable
+  `base+0x10E7D80`, definition `base+0x10E0750`) and the special full-screen
+  view subclass (`base+0x10599D0` / `base+0x1059DC0`), and walks the subwindow
+  vector (`+0x780/+0x788`, 0x28-byte entries with the child at `+0x20`,
+  bounded) so descendants owned by a killed parent are not killed twice. This
+  keeps the store registry count flat across resizes (the old enter-owned
+  controller windows would otherwise accumulate); it logs `window: in-game
+  HUD rebuild closed N stale old-generation window(s)` when it retires any. An
+  unreadable registry, definition or subwindow vector or a failed kill fails
+  cleanup with `window: in-game HUD rebuild failed at cleanup - old-generation
+  window state is unreadable or could not be closed` (status `failed-cleanup`)
+  and disables the rebuild.
   Leave frees the constructor-owned menu banner handle (`idler+0x6620`) and
   far object (`idler+0x2600`) that enter reads again, so the rebuild hides
   those two pointers from leave and restores them right after. After leave it
@@ -817,11 +898,17 @@ the new size, so the picture stays at native pixels.
   returns to its default position.
   Pointer fields and writes in this path are validated with `VirtualQuery`
   before access (`Safe*` helpers, `WriteBytes` and the vtable calls), so an
-  invalid pointer is a clean refusal (invalid pointers,
-  unreadable gate state, font layout cache, war icon state or war icon entry
-  vector, mismatched vtable and war icon or war overview controller class and
-  a missing definition map log one refusal line and disable the
-  rebuild for the session without retry; the resize itself still applies). A
+  invalid pointer is a clean refusal: an invalid pointer, unreadable state
+  (gate state, font layout cache, definition map, store registry, outliner,
+  war/alert/map icon or flank/combat controller state, persistent window,
+  unit-panel/reorg controller, menu settings, idler fields), a class/vtable
+  mismatch or a failed reopen logs one `window: in-game HUD rebuild refused -
+  <family> ...` line and disables the rebuild for the session; a failed
+  hide/kill of a teardown target logs `window: in-game HUD rebuild failed at
+  teardown - <family> ...` (status `failed-teardown`); a failed old-generation
+  cleanup logs `window: in-game HUD rebuild failed at cleanup - ...` (status
+  `failed-cleanup`). All three fail closed and disable the rebuild for the
+  session without retry; the resize itself still applies. A
   fault raised inside an engine call is contained by the core hook guard's
   first-chance VEH, which
   logs `detour at <target> faulted ...; call skipped, chain continued` and
@@ -838,11 +925,12 @@ the new size, so the picture stays at native pixels.
   out against the new logical size.
   Limits: each rebuild leaves the leaked objects below; a reload at the new
   size stays exact.
-  Leave does not free the enter-created controller objects, the succession
-  view and other enter-opened windows, so each rebuild leaks a bounded set of
-  objects (measured about 7 MB working set per resize cycle over 10 cycles;
-  the old top-level HUD windows listed above are killed); avoid repeated
-  resizes in long sessions. Live verification ran at 192 DPI (scale 1.5)
+  Leave does not free the enter-created controller objects or the succession
+  view, so each rebuild still leaks those controller objects; the old
+  top-level HUD windows (the explicit families above and the retired
+  old-generation copies) are hidden + killed and the store registry count
+  stays flat across resizes. Avoid repeated resizes in long sessions. Live
+  verification ran at 192 DPI (scale 1.5)
   only: the scale 1.0 path, a resize with the unit panel open and the
   succession-dialog gate (covered by the game-free harness only) were not
   exercised live.
@@ -923,9 +1011,10 @@ the new size, so the picture stays at native pixels.
   restart at the new size remains exact. One per-element cache is not
   refreshed: base text display objects snapshot the logical size at
   `object+0x148` when they are constructed (`FUN_140D204F0`), so a text element
-  created before a rebuild and surviving it (for example a constructor-owned
-  idler window or alert icon) can keep the old logical layout; dialogs and the
-  rebuilt HUD/menu elements are created after the rebuild and are exact.
+  created before a rebuild and surviving it in a window that was neither
+  rebuilt nor reopened can keep the old logical layout; dialogs and the
+  rebuilt HUD/menu elements (and the reopened persistent windows and
+  alert/map icon windows) are created after the rebuild and are exact.
 - **Modes.** Fullscreen and borderless are never modified: their settings bytes
   or present `Windowed` flag make the plugin skip the target, and the window
   flags stay vanilla. With `resizable_window=false` the plugin logs `window:
@@ -1178,6 +1267,14 @@ old outliner/config/owned windows, the waricon_box window and an open
 waroverview window at their byte offsets, the war icon controller field
 cleared, null war icon controller skip, war icon state/entry-vector/controller
 vtable and war overview controller refusals and kill failures,
+alert icon window cleanup and its refusals, the map icon context nine-cell
+cleanup and its refusals, flank designer window cleanup and its refusals,
+persistent rightClickMenu/browser_window/goto_box/ledger reopen (delegate
+rebind, hidden state, refusals and kill failures), unit-panel/reorg controller
+window cleanup and entry-list validation, the in-game menu_settings window hide
+and stale registry cleanup, the old-generation retire pass (base and special
+window classes, subwindow descendants not killed twice, 21:9 -> 4:3 -> 21:9
+round trip, registry/definition/tree refusals and kill failures),
 menu banner/far object preservation, root/controller clearing, fullscreen
 definition map refresh, the bitmap-font layout cache refresh (both font
 vtables, a non-font resource node skipped, unreadable vector refusal on both

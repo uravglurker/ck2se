@@ -12,11 +12,11 @@ focus gate hooks. The module is game-free to build and test.
 | `src/enginefixes_config.h`, `src/enginefixes_config.cpp` | Pure core: version-1 JSON config model (`high_dpi`, `auto_scale`, `auto_refresh_rate`, `dpi_scale_percent`, `resizable_window`, `window_rebuild`, `edge_pan_focus`, `disable_edge_panning`), tolerant parser, logging sink, user-dir path helper and bounded `enginefixes.json` read. |
 | `src/enginefixes_dpi.h` | Pure high-DPI helpers: `ComputeGuiScale` (DPI factor, percent, clamp, 1024x720 logical cap, rounding), `ComputeLauncherScale` (launcher 1000x600 logical size, DPI factor, percent, max-scale clamp, work-area fit cap, physical window size), `DisplayScaleFactor` (monitor DPI / 96), `IsAutoScaleActive` (`high_dpi` + `auto_scale` decision), `ChooseDpi` fallback selection, the DPI-awareness fallback policy, the verified-awareness query/classification and compat-layer matching/log-text builders with injectable function pointers. |
 | `src/enginefixes_refresh.h` | Pure refresh-rate helpers: rate range (`1..1000` Hz), rational-to-Hz rounding, candidate priority/selection (`QueryDisplayConfig` path/mode rationals, `EnumDisplaySettings` integer, test override), the boot apply decision (windowed/borderless vs fullscreen mode-list check) and the post-init keep/re-apply decision. |
-| `src/enginefixes_window.h` | Pure true-resize helpers: client size clamp, monitor-change predicate, coalesced resize coordinator with optional DPI and monitor targets, render/logical size and transform offset derivation, the 32-float transform block, view reflow math, the viewport field builders, the bitmap-font layout cache helpers (logical size packing, pinned font node/object vtable checks) and the window/menu_settings helpers (pinned windowType element and window definition vtables, dying-element flag, menu_settings controller entry adjustment). |
+| `src/enginefixes_window.h` | Pure true-resize helpers: client size clamp, monitor-change predicate, coalesced resize coordinator with optional DPI and monitor targets, render/logical size and transform offset derivation, the 32-float transform block, view reflow math, the viewport field builders, the bitmap-font layout cache helpers (logical size packing, pinned font node/object vtable checks) and the window/menu_settings helpers (pinned windowType element and window definition vtables, dying-element flag, menu_settings controller entry adjustment, alert icon entry layout, map icon context/cell offsets and vtable, combat/flank controller and unit-panel/subunit-entry layouts, persistent rightClickMenu/browser_window/goto_box/ledger controller and delegate offsets, retired window class and subwindow walk limits). |
 | `src/enginefixes_edgepan.h` | Pure edge-pan helpers: foreground-process predicate and decision to suppress cursor edge pan and raise/restore `window_active_flag` around an unfocused camera update (`DecideEdgePanGate`, with `disable_edge_panning` suppressing in every focus state), the camera edge bounding rect (`ComputeEdgeBounds`: 0,0-anchored render W/H with plausibility limits; `SuppressedEdgeBounds`: +/-`kEdgeSuppressExtent` for a gated call) and the client-pointer mapping decision (`ShouldUseClientPointer`). |
-| `src/enginefixes_plugin.cpp` | CK2SE plugin exports (`Ck2sePlugin_Version` data, `Ck2sePlugin_Load`), interface checks, user-dir resolution, config load, DPI awareness in `Load`, the `Graphics` constructor hook (DPI scale when `auto_scale` is on, monitor refresh rate when `auto_refresh_rate` is on, HWND capture, and the launcher window scaling path for the launcher's stack-local settings), the monitor refresh-rate query/apply path (DisplayConfig rationals / `EnumDisplaySettingsExW` fallback, boot apply, settled resize/monitor-move apply and 1 s pump poll), the resizable window hooks (pump size/DPI/monitor sampling plus the frame-ready resize/device-reset path with the menu settle wait), main-menu Steam promo browser (`rtt_view`) suppression through the store window opener and its `extend_browser_window` handler with the browser guard kept as fallback, frontend rebuild on the committed change (teardown, engine layout-cache and bitmap-font cache refreshes, controller clear, build, stale menu_settings window cleanup in the store registry), the in-game HUD rebuild on the committed change (definition-map/bitmap-font/topbar-cache refresh, old top-level window cleanup, leave/enter with the constructor-owned pointers preserved, gates and completion marker), the camera update hook that syncs the camera edge bounding rect from the live render size on every call and gates cursor edge pan on the game window being focused (or suppresses it in every state with `disable_edge_panning`), and the mouse getter hook that maps the hardware cursor through `ScreenToClient` on the game window (client coordinates after maximize/restore/monitor moves). |
+| `src/enginefixes_plugin.cpp` | CK2SE plugin exports (`Ck2sePlugin_Version` data, `Ck2sePlugin_Load`), interface checks, user-dir resolution, config load, DPI awareness in `Load`, the `Graphics` constructor hook (DPI scale when `auto_scale` is on, monitor refresh rate when `auto_refresh_rate` is on, HWND capture, and the launcher window scaling path for the launcher's stack-local settings), the monitor refresh-rate query/apply path (DisplayConfig rationals / `EnumDisplaySettingsExW` fallback, boot apply, settled resize/monitor-move apply and 1 s pump poll), the resizable window hooks (pump size/DPI/monitor sampling plus the frame-ready resize/device-reset path with the menu settle wait), main-menu Steam promo browser (`rtt_view`) suppression through the store window opener and its `extend_browser_window` handler with the browser guard kept as fallback, frontend rebuild on the committed change (teardown, engine layout-cache and bitmap-font cache refreshes, controller clear, build, stale menu_settings window cleanup in the store registry), the in-game HUD rebuild on the committed change (definition-map/bitmap-font/topbar-cache refresh, old top-level window cleanup including alert icons, the map icon context cells, flank designer windows, persistent rightClickMenu/browser_window/goto_box/ledger reopen, the old unit-panel/reorg controllers, in-game menu_settings and the old-generation window retire pass, leave/enter with the constructor-owned pointers preserved, gates and completion marker), the camera update hook that syncs the camera edge bounding rect from the live render size on every call and gates cursor edge pan on the game window being focused (or suppresses it in every state with `disable_edge_panning`), and the mouse getter hook that maps the hardware cursor through `ScreenToClient` on the game window (client coordinates after maximize/restore/monitor moves). |
 | `test/enginefixes_core_test.cpp` | Game-free CTest suite for config defaults, tolerance rules (`auto_scale`, `auto_refresh_rate`, `window_rebuild`, `edge_pan_focus` and `disable_edge_panning` included), parse, the auto_scale decision helper and display scale factor, the `dpi_scale_percent` manual multiplier on top of the monitor factor (192 DPI + 125 = 2.5, bounds and user slider), the refresh-rate helpers (range, rational rounding, candidate priority, fullscreen mode-list decision, runtime fullscreen gate/keep decision, post-init keep/re-apply), the edge-pan focus gate predicates and decision (including the `disable_edge_panning` on/off x focused/unfocused gate matrix), the camera edge bounds rect and client-pointer decision, DPI scale math and DPI-change recompute, launcher scale and work-area fit math, awareness policy with fake function pointers, verified-awareness outcomes, compat-layer matching, awareness log text, the bounded store read path, resize clamp, coordinator coalescing/failure/DPI/monitor state, the monitor-change predicate, non-16:9 resize layout, view reflow, transform block and viewport fields, the bitmap-font and window/menu_settings vtable matchers. |
-| `test/enginefixes_plugin_test.cpp`, `test/fake_sdl2.cpp` | Game-free CTest harness for the shipped DLL and a tiny fake `SDL2.dll`: exports, data-version shape, load refusals, load against a fake interface host, DPI/awareness, `auto_scale` off at boot and active boot/resize re-derivation with `dpi_scale_percent` 125 (and launcher 150), `disable_edge_panning` load/log/hook paths, its detour suppressing the edge rect in every state while keeping/raising the flag for keyboard pan, its no-edge-rect fallback and fail-closed unreadable-flag path, `auto_refresh_rate` on (windowed boot apply/restore, fullscreen mode-list check and resolved-rate keep, runtime rate change on a settled resize, and the fullscreen + `resizable_window=true` pump-poll cases keeping a refused-mode engine value and an engine-resolved keep value), off (vanilla setting untouched) and refusals, edge-pan gate and resize hook install/refusal/off/rollback paths, the edge-pan detour suppressing the edge rect and keeping or raising/restoring a clear engine flag for unfocused calls while focused calls stay untouched, the camera detour syncing the edge bounds from the live render size and leaving invalid cameras untouched, the mouse getter detour fallbacks and its install/refusal/no-trampoline paths, `window_rebuild` off (install and resize paths), promo browser suppression hook install/refusal/trampoline paths (rtt_view refused, other windows forwarded, extend handler skipped while rtt_view is null), and a fake Graphics/device harness for frontend rebuild success, vtable/precondition refusal, pending-launch/swap deferral, Steam-browser deferral, menu settle wait/release, the rebuild-unavailable resize path, the fullscreen/borderless skip, teardown/build fault containment and log lines, the stale menu_settings window cleanup and its refusals, plus an in-game idler harness for the HUD rebuild success/gate/refusal/fault paths. |
+| `test/enginefixes_plugin_test.cpp`, `test/fake_sdl2.cpp` | Game-free CTest harness for the shipped DLL and a tiny fake `SDL2.dll`: exports, data-version shape, load refusals, load against a fake interface host, DPI/awareness, `auto_scale` off at boot and active boot/resize re-derivation with `dpi_scale_percent` 125 (and launcher 150), `disable_edge_panning` load/log/hook paths, its detour suppressing the edge rect in every state while keeping/raising the flag for keyboard pan, its no-edge-rect fallback and fail-closed unreadable-flag path, `auto_refresh_rate` on (windowed boot apply/restore, fullscreen mode-list check and resolved-rate keep, runtime rate change on a settled resize, and the fullscreen + `resizable_window=true` pump-poll cases keeping a refused-mode engine value and an engine-resolved keep value), off (vanilla setting untouched) and refusals, edge-pan gate and resize hook install/refusal/off/rollback paths, the edge-pan detour suppressing the edge rect and keeping or raising/restoring a clear engine flag for unfocused calls while focused calls stay untouched, the camera detour syncing the edge bounds from the live render size and leaving invalid cameras untouched, the mouse getter detour fallbacks and its install/refusal/no-trampoline paths, `window_rebuild` off (install and resize paths), promo browser suppression hook install/refusal/trampoline paths (rtt_view refused, other windows forwarded, extend handler skipped while rtt_view is null), and a fake Graphics/device harness for frontend rebuild success, vtable/precondition refusal, pending-launch/swap deferral, Steam-browser deferral, menu settle wait/release, the rebuild-unavailable resize path, the fullscreen/borderless skip, teardown/build fault containment and log lines, the stale menu_settings window cleanup and its refusals, plus an in-game idler harness for the HUD rebuild success/gate/refusal/fault paths, including alert icon, map icon cell, flank designer, persistent window reopen, unit-panel/reorg, in-game menu_settings and old-generation retire cleanup and their refusals. |
 | `CMakeLists.txt` | `ENGINEFIXES` target, `tests/abi/enginefixes.dll` copy and both CTest executables. |
 
 ## Build and load
@@ -263,37 +263,65 @@ focus gate hooks. The module is game-free to build and test.
   slots and HUD builder subobject, gates on single-player, no waiting event
   and a hidden succession dialog (deferred, not disabled: the resize applies
   and a later resize retries), refreshes every fullscreen window
-  definition's cached logical size in the store's named definition tree,
+  definition's cached logical size in the store's named definition tree and
+  the bitmap-font layout caches, and kills and reopens whatever survives
+  leave/enter because every window caches the size it was opened at (the
+  draw object at `window+0x870` keeps the render size at `+0x148/+0x14a`,
+  the window keeps the logical/reference size at `window+0x8b8/+0x8bc`, and
+  text display objects snapshot the logical size at construction). It
   hides+kills the old outliner/outliner-configuration/multi_unitpanel/
   dragged_window/diplomacy-icons windows, the waricon_box window of the war
   icon box controller (idler+0x53c8, controller+0x88, which owns the per-war
   warscore labels) and any open waroverview windows of its validated per-war
-  entries, clears the controller field afterwards, preserves the menu banner
-  and far object across leave, empties the controller vector and zeroes the dead root
-  and controller slots, calls enter, verifies the rebuilt map view/root,
-  resets the date text cache and the top-bar layout state so the per-tick
-  resource-row layout re-applies, refreshes the embedded window context
-  logical size and the bitmap-font layout caches. Plugin-side reads/writes are VirtualQuery-validated;
-  a live fault inside an engine call is contained by the core hook guard (the
-  plugin's `__try/__except` does not run inside detoured calls live), and an
-  in-progress marker detects an aborted attempt on the next pump tick and
-  disables resizing/rebuild for the session without retry. Limits: the camera
-  resets to its default position and each rebuild leaks enter-created
-  controller objects/windows (measured about 7 MB working set per resize cycle
-  over 10 cycles; old top-level HUD windows listed above are killed); the
-  font cache refresh keeps dialog labels, the top-bar text and the version
-  label laid out at the new logical size, and a reload stays exact. Each
-  frontend build still leaks the orphaned first `menu_settings` controller
-  object (0xcd8 bytes) because the engine build overwrites controller-vector
-  entry 3 without destroying it; the stale Options windows are closed by the
-  rebuild cleanup instead of accumulating. Base text
-  display objects also snapshot the logical size at creation (`object+0x148`,
-  `FUN_140D204F0`) and are not refreshed, so only text elements created before
-  a rebuild and surviving it (for example constructor-owned idler windows or
-  alert icons) can keep the old layout. Live
-  checks ran at 192 DPI (scale 1.5) only; the
-  scale 1.0 path, a unit-panel-open resize and the succession-dialog gate are
-  harness-covered only. Registered render
+  entries, the open alerticon windows of the alert icon controller
+  (idler+0x6708; entry windows cleared and the active count reset so the tick
+  reopens them), the open map icon windows in the nine cells of the map icon
+  context (app+0x208: six unit_mapicon cells plus combat_mapicon,
+  combat_incoming_icon and trade_center_icon), and the flank_designer_window
+  windows of the combat controller's flank sub-controllers (idler+0x53f8 ->
+  +0x278/+0x280, window at +0x38). It kills and reopens the persistent
+  constructor-owned windows through the store openers keeping the owner
+  handle valid: rightClickMenu (idler+0x67b0), browser_window (idler+0x53b8,
+  back/forward/reload/close buttons rebound to the idler delegates), goto_box
+  (controller idler+0x6758, window +0x140, goto/cancel/goto_edit buttons and
+  the provinces state rebound) and ledger (controller idler+0x6978, window
+  +0x40, prev/next/close buttons rebound); kills the old enter-created
+  unit-panel (idler+0x53f0) and reorg (idler+0x53e8) controller windows and
+  clears their handles; hides the in-game menu_settings window (controller
+  idler+0x6710, window +0x990) before leave and closes stale same-definition
+  menu_settings windows in the store registry; snapshots the alive
+  old-generation windows before leave and, after enter, retires (hides+kills)
+  the old copies whose definition was reopened fresh (base window class and
+  the special full-screen view subclass, subwindow descendants not killed
+  twice), keeping the store registry count flat across resizes. It clears
+  the war icon controller field, preserves the menu banner and far object
+  across leave, empties the controller vector and zeroes the dead root and
+  controller slots, calls enter, verifies the rebuilt map view/root, resets
+  the date text cache and the top-bar layout state so the per-tick
+  resource-row layout re-applies, and refreshes the embedded window context
+  logical size. Any refusal (unreadable state, class/vtable mismatch or
+  failed reopen), teardown failure or cleanup failure fails closed (status
+  refused, failed-teardown or failed-cleanup) and disables the rebuild for
+  the session without retry; the resize itself still applies. Plugin-side
+  reads/writes are VirtualQuery-validated; a live fault inside an engine call
+  is contained by the core hook guard (the plugin's `__try/__except` does not
+  run inside detoured calls live), and an in-progress marker detects an
+  aborted attempt on the next pump tick and disables resizing/rebuild for the
+  session without retry. Limits: the camera resets to its default position
+  and each rebuild still leaks the enter-created controller objects (the old
+  top-level HUD windows, including the retired old generation, are killed so
+  the store registry stays flat); the font cache refresh keeps dialog labels,
+  the top-bar text and the version label laid out at the new logical size,
+  and a reload stays exact. Each frontend build still leaks the orphaned
+  first `menu_settings` controller object (0xcd8 bytes) because the engine
+  build overwrites controller-vector entry 3 without destroying it; the stale
+  Options windows are closed by the rebuild cleanup instead of accumulating.
+  Base text display objects also snapshot the logical size at creation
+  (`object+0x148`, `FUN_140D204F0`) and are not refreshed, so only text
+  elements created before a rebuild and surviving it in a window that was
+  neither rebuilt nor reopened can keep the old layout. Live checks ran at
+  192 DPI (scale 1.5) only; the scale 1.0 path, a unit-panel-open resize and
+  the succession-dialog gate are harness-covered only. Registered render
   views are rescaled to the new render size and both sprite draw paths (CK2AL
   ids 24907 and 23207) refresh their cached 2D ortho scale from the live
   `Graphics` render size as a safety net. Missing data/function ids, refused hooks or
