@@ -196,6 +196,7 @@ constexpr std::size_t kFrontendLastTickTime = 0x1428;
 constexpr std::size_t kFrontendElapsedTime = 0x1430;
 constexpr std::size_t kFrontendControllerCount = 8;
 constexpr std::size_t kAppViewSwapPending = 0xe0;
+constexpr std::size_t kAppMapContext = 0x208;  // persistent map icon context
 constexpr std::size_t kWindowDefinition = 0xc8;
 constexpr std::size_t kWindowSubwindowsBegin = 0x780;
 constexpr std::size_t kWindowSubwindowsEnd = 0x788;
@@ -3540,6 +3541,132 @@ RebuildOutcome RebuildInGame(void* view, const enginefixes::ResizeLayout& layout
             g_rebuildDisabled = true;
             outcome.status = RebuildStatus::FailedTeardown;
             return outcome;
+        }
+    }
+
+    // The map icon renderer (FUN_14093f070) opens unit_mapicon windows lazily
+    // through the store opener and keeps up to four handles per map element
+    // (the icon zoom modes at element+0x428..+0x440). Those windows survive
+    // leave/enter; each window draw object (window+0x870) caches the render
+    // size at +0x148/+0x14a from open time, so the per-frame position update
+    // adds the live render half size but the draw subtracts the old one. Hide
+    // and kill the open unit_mapicon windows and clear their element cells so
+    // the next render reopens them with draw objects built at the new size.
+    void* mapContext = nullptr;
+    if (!SafeReadPointer(app, kAppMapContext, &mapContext)) {
+        enginefixes::Log(kLogLevel_Error,
+                         "window: in-game HUD rebuild refused - map icon state is unreadable");
+        g_rebuildDisabled = true;
+        outcome.status = RebuildStatus::Refused;
+        return outcome;
+    }
+    if (mapContext != nullptr) {
+        void* mapVtable = nullptr;
+        if (!SafeReadPointer(mapContext, 0, &mapVtable)) {
+            enginefixes::Log(kLogLevel_Error,
+                             "window: in-game HUD rebuild refused - map icon state is unreadable");
+            g_rebuildDisabled = true;
+            outcome.status = RebuildStatus::Refused;
+            return outcome;
+        }
+        if (!enginefixes::IsMapIconContextVtable(
+                imageBase, reinterpret_cast<std::uintptr_t>(mapVtable))) {
+            enginefixes::Log(kLogLevel_Error,
+                             "window: in-game HUD rebuild refused - map icon context layout "
+                             "mismatch");
+            g_rebuildDisabled = true;
+            outcome.status = RebuildStatus::Refused;
+            return outcome;
+        }
+        void* elementsBegin = nullptr;
+        void* elementsEnd = nullptr;
+        if (!SafeReadPointer(mapContext, enginefixes::kMapIconContextVectorBegin, &elementsBegin) ||
+            !SafeReadPointer(mapContext, enginefixes::kMapIconContextVectorEnd, &elementsEnd) ||
+            (elementsBegin == nullptr) != (elementsEnd == nullptr)) {
+            enginefixes::Log(kLogLevel_Error,
+                             "window: in-game HUD rebuild refused - map icon state is unreadable");
+            g_rebuildDisabled = true;
+            outcome.status = RebuildStatus::Refused;
+            return outcome;
+        }
+        if (elementsBegin != nullptr) {
+            const auto beginAddress = reinterpret_cast<std::uintptr_t>(elementsBegin);
+            const auto endAddress = reinterpret_cast<std::uintptr_t>(elementsEnd);
+            const std::uintptr_t span = endAddress >= beginAddress ? endAddress - beginAddress : 0;
+            if (endAddress < beginAddress || (span % sizeof(void*)) != 0 ||
+                span / sizeof(void*) > enginefixes::kMaxMapIconElements) {
+                enginefixes::Log(kLogLevel_Error,
+                                 "window: in-game HUD rebuild refused - map icon state is "
+                                 "unreadable");
+                g_rebuildDisabled = true;
+                outcome.status = RebuildStatus::Refused;
+                return outcome;
+            }
+            const std::size_t elementCount = static_cast<std::size_t>(span / sizeof(void*));
+            for (std::size_t i = 0; i < elementCount; ++i) {
+                void* mapElement = nullptr;
+                if (!SafeReadPointer(elementsBegin, i * sizeof(void*), &mapElement)) {
+                    enginefixes::Log(
+                        kLogLevel_Error,
+                        "window: in-game HUD rebuild refused - map icon state is unreadable");
+                    g_rebuildDisabled = true;
+                    outcome.status = RebuildStatus::Refused;
+                    return outcome;
+                }
+                if (mapElement == nullptr) continue;
+                for (std::size_t cell = 0; cell < enginefixes::kMapIconCellCount; ++cell) {
+                    const std::size_t cellOffset = enginefixes::MapIconCellOffset(cell);
+                    void* counterWindow = nullptr;
+                    if (!SafeReadPointer(mapElement, cellOffset, &counterWindow)) {
+                        enginefixes::Log(
+                            kLogLevel_Error,
+                            "window: in-game HUD rebuild refused - map icon state is unreadable");
+                        g_rebuildDisabled = true;
+                        outcome.status = RebuildStatus::Refused;
+                        return outcome;
+                    }
+                    if (counterWindow == nullptr) continue;
+                    void* elementVtable = nullptr;
+                    if (!SafeReadPointer(
+                            static_cast<unsigned char*>(counterWindow) + kWindowElementOffset, 0,
+                            &elementVtable)) {
+                        enginefixes::Log(
+                            kLogLevel_Error,
+                            "window: in-game HUD rebuild refused - map icon state is unreadable");
+                        g_rebuildDisabled = true;
+                        outcome.status = RebuildStatus::Refused;
+                        return outcome;
+                    }
+                    if (!enginefixes::IsWindowElementVtable(
+                            imageBase, reinterpret_cast<std::uintptr_t>(elementVtable))) {
+                        enginefixes::Log(
+                            kLogLevel_Error,
+                            "window: in-game HUD rebuild refused - map icon window layout "
+                            "mismatch");
+                        g_rebuildDisabled = true;
+                        outcome.status = RebuildStatus::Refused;
+                        return outcome;
+                    }
+                    if (!HideAndKillWindow(counterWindow)) {
+                        enginefixes::Log(
+                            kLogLevel_Error,
+                            "window: in-game HUD rebuild failed at teardown - map icon window "
+                            "could not be closed");
+                        g_rebuildDisabled = true;
+                        outcome.status = RebuildStatus::FailedTeardown;
+                        return outcome;
+                    }
+                    if (!SafeWritePointer(mapElement, cellOffset, nullptr)) {
+                        enginefixes::Log(
+                            kLogLevel_Error,
+                            "window: in-game HUD rebuild failed at teardown - map icon state "
+                            "could not be cleared");
+                        g_rebuildDisabled = true;
+                        outcome.status = RebuildStatus::FailedTeardown;
+                        return outcome;
+                    }
+                }
+            }
         }
     }
 

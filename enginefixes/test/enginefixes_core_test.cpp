@@ -277,6 +277,23 @@ void TestParse() {
                   enginefixes::kAlertControllerStepOffset == 0x08,
               "alert icons: the alert count bound and entry window offsets match the controller "
               "layout");
+        Check(enginefixes::IsMapIconContextVtable(base, base + 0x105A0C0) &&
+                  !enginefixes::IsMapIconContextVtable(base, base + 0x105A0C8) &&
+                  !enginefixes::IsMapIconContextVtable(base, base + 0x10E7D80) &&
+                  !enginefixes::IsMapIconContextVtable(base, 0) &&
+                  !enginefixes::IsMapIconContextVtable(0, base + 0x105A0C0) &&
+                  enginefixes::kMapIconContextVectorBegin == 0x258 &&
+                  enginefixes::kMapIconContextVectorEnd == 0x260 &&
+                  enginefixes::kMapIconCellCount == 6 &&
+                  enginefixes::MapIconCellOffset(0) == 0x438 &&
+                  enginefixes::MapIconCellOffset(1) == 0x440 &&
+                  enginefixes::MapIconCellOffset(2) == 0x450 &&
+                  enginefixes::MapIconCellOffset(3) == 0x458 &&
+                  enginefixes::MapIconCellOffset(4) == 0x460 &&
+                  enginefixes::MapIconCellOffset(5) == 0x498 &&
+                  enginefixes::kMaxMapIconElements == 16384,
+              "map icons: only the pinned map icon context vtable matches and the unit counter "
+              "cell offsets are the six unit_mapicon category cells");
         Check(!enginefixes::IsDyingElementFlag(0x00) &&
                   !enginefixes::IsDyingElementFlag(0x7f) &&
                   enginefixes::IsDyingElementFlag(0x80) &&

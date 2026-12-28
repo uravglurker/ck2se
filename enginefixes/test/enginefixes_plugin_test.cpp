@@ -209,6 +209,13 @@ constexpr std::size_t kAlertControllerStepOffset = 0x08;
 constexpr std::size_t kAlertEntryFirstWindow = 0x28;
 constexpr std::size_t kAlertEntryStride = 0x508;
 constexpr std::size_t kAlertEntryCount = 0x45;
+constexpr std::size_t kAppMapContext = 0x208;
+constexpr std::uintptr_t kMapIconContextVtableRva = 0x105A0C0;
+constexpr std::size_t kMapIconVectorBegin = 0x258;
+constexpr std::size_t kMapIconVectorEnd = 0x260;
+constexpr std::size_t kMapIconCellOffsets[] = {0x438, 0x440, 0x450, 0x458, 0x460, 0x498};
+constexpr int kMapIconCellCount =
+    static_cast<int>(sizeof(kMapIconCellOffsets) / sizeof(kMapIconCellOffsets[0]));
 
 struct FakeResizeHarness;
 FakeResizeHarness* g_activeResizeHarness = nullptr;
@@ -1046,6 +1053,15 @@ struct FakeInGameHarness {
     alignas(8) unsigned char store[0x100] = {};
     alignas(8) unsigned char mapView[0x80] = {};
     alignas(8) unsigned char newMapView[0x80] = {};
+    alignas(8) unsigned char mapContext[0x280] = {};
+    alignas(8) unsigned char mapElements[2][0x4a0] = {};
+    alignas(8) void* mapElementPointers[2] = {};
+    alignas(8) unsigned char mapIconWindow0[0x100] = {};
+    alignas(8) unsigned char mapIconWindow1[0x100] = {};
+    alignas(8) unsigned char mapIconWindow2[0x100] = {};
+    alignas(8) unsigned char mapIconWindow3[0x100] = {};
+    alignas(8) unsigned char mapIconWindow4[0x100] = {};
+    alignas(8) unsigned char mapIconWindow5[0x100] = {};
     alignas(8) unsigned char rootWindow[0x800] = {};
     alignas(8) unsigned char newRootWindow[0x800] = {};
     alignas(8) unsigned char definition[0x400] = {};
@@ -1129,6 +1145,13 @@ void SetupFakeInGameHarness(FakeInGameHarness* h, int renderWidth, int renderHei
     PutPtr(h->idler, 0, reinterpret_cast<void*>(g_mainModuleBase + 0x105AA20));
     PutPtr(h->idler, 0x310, h->store);
     PutPtr(h->idler, 0x368, h->app);
+    PutPtr(h->mapContext, 0,
+           reinterpret_cast<void*>(g_mainModuleBase + kMapIconContextVtableRva));
+    h->mapElementPointers[0] = h->mapElements[0];
+    h->mapElementPointers[1] = h->mapElements[1];
+    PutPtr(h->mapContext, kMapIconVectorBegin, h->mapElementPointers);
+    PutPtr(h->mapContext, kMapIconVectorEnd, &h->mapElementPointers[2]);
+    PutPtr(h->app, kAppMapContext, h->mapContext);
     SetupFakeFonts(h->graphics, h->fontObject, h->baseFontObject, h->otherResourceNode,
                    h->graphicsVector, logicalWidth, logicalHeight);
     PutPtr(h->idler, 0x57e0, h->graphics);
@@ -1206,6 +1229,21 @@ void ResizeInGameTo(FakeInGameHarness& h, int width, int height) {
     RunPumpOnce(h.idler);
     RunPumpOnce(h.idler);
     RunFrameReadyOnce(h.graphics);
+}
+
+void PopulateFakeMapIcons(FakeInGameHarness& h) {
+    std::memset(h.mapElements, 0, sizeof(h.mapElements));
+    void* windows[6] = {h.mapIconWindow0, h.mapIconWindow1, h.mapIconWindow2,
+                        h.mapIconWindow3, h.mapIconWindow4, h.mapIconWindow5};
+    for (int i = 0; i < 6; ++i) {
+        SetupFakeWindow(windows[i], sizeof(h.mapIconWindow0));
+        PutPtr(windows[i], 0x28,
+               reinterpret_cast<void*>(g_mainModuleBase + kWindowElementVtableRva));
+    }
+    for (int i = 0; i < 3; ++i) {
+        PutPtr(h.mapElements[0], kMapIconCellOffsets[i], windows[i]);
+        PutPtr(h.mapElements[1], kMapIconCellOffsets[i + 3], windows[i + 3]);
+    }
 }
 
 using GetThreadDpiAwarenessContextFn = void* (*)();
@@ -1949,6 +1987,219 @@ void RunAlertCleanupTests(PluginLoadFn load) {
                   HasLog("window: ui rebuild disabled render 3200x1080") &&
                   CountLevelLogs(kLogLevel_Error) == 0,
               "alert badges: the rebuild stays disabled after an alert kill failure without "
+              "retrying");
+    }
+}
+
+// Map icon (army counter) cleanup scenarios, sharing one static harness off the
+// test thread stack.
+void RunMapIconCleanupTests(PluginLoadFn load) {
+    static FakeInGameHarness h;
+    auto checkAllCellsCleared = [&]() {
+        for (int i = 0; i < 3; ++i) {
+            if (GetPtr(h.mapElements[0], kMapIconCellOffsets[i]) != nullptr) return false;
+            if (GetPtr(h.mapElements[1], kMapIconCellOffsets[i + 3]) != nullptr) return false;
+        }
+        return true;
+    };
+    {
+        // Army counters across aspect changes: 21:9 -> 4:3 hides and kills the
+        // persisted unit_mapicon windows and clears their element cells so the
+        // map icon renderer reopens them at the new render size; 4:3 -> 21:9
+        // does the same for the reopened windows.
+        ResetFeatureFakes();
+        ClearLogs();
+        Ck2seInterface apiIn = MakeInterface();
+        Check(load(&apiIn), "army badges: Load succeeds for the aspect round-trip test");
+        SetupFakeInGameHarness(&h, 2560, 1080, 2560, 1080);
+        ResizeInGameTo(h, 2560, 1080);
+        PopulateFakeMapIcons(h);
+        ClearLogs();
+        ResizeInGameTo(h, 1024, 768);
+        void* expected[6] = {h.mapIconWindow0, h.mapIconWindow1, h.mapIconWindow2,
+                             h.mapIconWindow3, h.mapIconWindow4, h.mapIconWindow5};
+        bool killedInOrder = true;
+        bool hiddenInOrder = true;
+        for (int i = 0; i < 6; ++i) {
+            if (g_killedWindows[9 + i] != expected[i]) killedInOrder = false;
+            if (g_hiddenElements[9 + i] !=
+                static_cast<void*>(static_cast<unsigned char*>(expected[i]) + 0x28)) {
+                hiddenInOrder = false;
+            }
+        }
+        Check(GetInt(h.graphics, 0x1d8) == 1024 && GetInt(h.graphics, 0x1dc) == 768 &&
+                  GetInt(h.graphics, 0x1e0) == 1024 && GetInt(h.graphics, 0x1e4) == 768 &&
+                  g_idlerLeaveCalls == 1 && g_idlerEnterCalls == 1 && g_hideCalls == 15 &&
+                  g_killCalls == 15 && killedInOrder && hiddenInOrder &&
+                  g_lastKilledWindow == h.mapIconWindow5 && checkAllCellsCleared() &&
+                  HasLog("window: resized to 1024x768 (logical 1024x768") &&
+                  HasLog("window: in-game HUD rebuilt at the new logical size") &&
+                  CountLevelLogs(kLogLevel_Error) == 0,
+              "army badges 21:9 -> 4:3: the open unit_mapicon windows are hidden and killed and "
+              "their element cells are cleared so the map icon renderer reopens them at the new "
+              "render size");
+        // The renderer reopens the counters at the 4:3 layout, then the window
+        // returns to 21:9 and the fresh windows are torn down again.
+        PopulateFakeAlerts(3);
+        PopulateFakeMapIcons(h);
+        PutPtr(h.idler, 0x53c8, g_fakeWarIconController);
+        PutPtr(h.idler, 0x5388, h.rootWindow);
+        PutPtr(h.idler, 0x57d0, h.mapView);
+        ClearLogs();
+        ResizeInGameTo(h, 2560, 1080);
+        bool killedBack = true;
+        for (int i = 0; i < 6; ++i) {
+            if (g_killedWindows[24 + i] != expected[i]) killedBack = false;
+        }
+        Check(GetInt(h.graphics, 0x1d8) == 2560 && GetInt(h.graphics, 0x1dc) == 1080 &&
+                  GetInt(h.graphics, 0x1e0) == 2560 && GetInt(h.graphics, 0x1e4) == 1080 &&
+                  g_idlerLeaveCalls == 2 && g_idlerEnterCalls == 2 && g_hideCalls == 30 &&
+                  g_killCalls == 30 && killedBack && g_lastKilledWindow == h.mapIconWindow5 &&
+                  checkAllCellsCleared() &&
+                  HasLog("window: resized to 2560x1080 (logical 2560x1080") &&
+                  HasLog("window: in-game HUD rebuilt at the new logical size") &&
+                  CountLevelLogs(kLogLevel_Error) == 0,
+              "army badges 4:3 -> 21:9: the reopened unit_mapicon windows are torn down again "
+              "and their cells cleared for the new render size");
+    }
+    {
+        ResetFeatureFakes();
+        ClearLogs();
+        Ck2seInterface apiIn = MakeInterface();
+        Check(load(&apiIn), "army badges: Load succeeds for the null context test");
+        SetupFakeInGameHarness(&h, 2560, 1080, 2560, 1080);
+        ResizeInGameTo(h, 2560, 1080);
+        PopulateFakeMapIcons(h);
+        PutPtr(h.app, kAppMapContext, nullptr);
+        ClearLogs();
+        ResizeInGameTo(h, 3440, 1080);
+        Check(GetInt(h.graphics, 0x1d8) == 3440 && g_idlerLeaveCalls == 1 &&
+                  g_idlerEnterCalls == 1 && g_hideCalls == 9 && g_killCalls == 9 &&
+                  GetPtr(h.mapElements[0], kMapIconCellOffsets[0]) == h.mapIconWindow0 &&
+                  HasLog("window: in-game HUD rebuilt at the new logical size") &&
+                  CountLevelLogs(kLogLevel_Error) == 0,
+              "army badges: a null map icon context skips the map icon cleanup and rebuilds "
+              "normally");
+    }
+    {
+        ResetFeatureFakes();
+        ClearLogs();
+        Ck2seInterface apiIn = MakeInterface();
+        Check(load(&apiIn), "army badges: Load succeeds for the unreadable context test");
+        SetupFakeInGameHarness(&h, 2560, 1080, 2560, 1080);
+        ResizeInGameTo(h, 2560, 1080);
+        PutPtr(h.app, kAppMapContext, reinterpret_cast<void*>(0x10));
+        ClearLogs();
+        ResizeInGameTo(h, 3440, 1080);
+        Check(GetInt(h.graphics, 0x1d8) == 3440 && g_idlerLeaveCalls == 0 &&
+                  g_idlerEnterCalls == 0 && g_hideCalls == 9 && g_killCalls == 9 &&
+                  HasLog("window: in-game HUD rebuild refused - map icon state is unreadable") &&
+                  HasLog("window: ui rebuild refused render 3440x1080") &&
+                  CountLevelLogs(kLogLevel_Error) == 1,
+              "army badges: an unreadable map icon context refuses the HUD rebuild before "
+              "leave");
+        ClearLogs();
+        ResizeInGameTo(h, 3200, 1080);
+        Check(GetInt(h.graphics, 0x1d8) == 3200 &&
+                  HasLog("window: ui rebuild disabled render 3200x1080") &&
+                  CountLevelLogs(kLogLevel_Error) == 0,
+              "army badges: the rebuild stays disabled without retrying");
+    }
+    {
+        ResetFeatureFakes();
+        ClearLogs();
+        Ck2seInterface apiIn = MakeInterface();
+        Check(load(&apiIn), "army badges: Load succeeds for the context vtable test");
+        SetupFakeInGameHarness(&h, 2560, 1080, 2560, 1080);
+        ResizeInGameTo(h, 2560, 1080);
+        PutPtr(h.mapContext, 0, reinterpret_cast<void*>(0x10));
+        ClearLogs();
+        ResizeInGameTo(h, 3440, 1080);
+        Check(GetInt(h.graphics, 0x1d8) == 3440 && g_idlerLeaveCalls == 0 &&
+                  g_idlerEnterCalls == 0 && g_hideCalls == 9 && g_killCalls == 9 &&
+                  HasLog("window: in-game HUD rebuild refused - map icon context layout "
+                         "mismatch") &&
+                  HasLog("window: ui rebuild refused render 3440x1080") &&
+                  CountLevelLogs(kLogLevel_Error) == 1,
+              "army badges: a map icon context with another vtable refuses the HUD rebuild "
+              "before leave");
+    }
+    {
+        ResetFeatureFakes();
+        ClearLogs();
+        Ck2seInterface apiIn = MakeInterface();
+        Check(load(&apiIn), "army badges: Load succeeds for the malformed vector test");
+        SetupFakeInGameHarness(&h, 2560, 1080, 2560, 1080);
+        ResizeInGameTo(h, 2560, 1080);
+        PopulateFakeMapIcons(h);
+        const std::uintptr_t bogusEnd =
+            reinterpret_cast<std::uintptr_t>(h.mapElementPointers) + 16385ull * sizeof(void*);
+        PutPtr(h.mapContext, kMapIconVectorEnd, reinterpret_cast<void*>(bogusEnd));
+        ClearLogs();
+        ResizeInGameTo(h, 3440, 1080);
+        Check(GetInt(h.graphics, 0x1d8) == 3440 && g_idlerLeaveCalls == 0 &&
+                  g_idlerEnterCalls == 0 && g_hideCalls == 9 && g_killCalls == 9 &&
+                  GetPtr(h.mapElements[0], kMapIconCellOffsets[0]) == h.mapIconWindow0 &&
+                  HasLog("window: in-game HUD rebuild refused - map icon state is unreadable") &&
+                  CountLevelLogs(kLogLevel_Error) == 1,
+              "army badges: a map icon element vector above the bound refuses the HUD rebuild "
+              "before leave");
+    }
+    {
+        ResetFeatureFakes();
+        ClearLogs();
+        Ck2seInterface apiIn = MakeInterface();
+        Check(load(&apiIn), "army badges: Load succeeds for the window vtable test");
+        SetupFakeInGameHarness(&h, 2560, 1080, 2560, 1080);
+        ResizeInGameTo(h, 2560, 1080);
+        PopulateFakeMapIcons(h);
+        PutPtr(h.mapIconWindow0, 0x28, reinterpret_cast<void*>(0x10));
+        ClearLogs();
+        ResizeInGameTo(h, 3440, 1080);
+        Check(GetInt(h.graphics, 0x1d8) == 3440 && g_idlerLeaveCalls == 0 &&
+                  g_idlerEnterCalls == 0 && g_hideCalls == 9 && g_killCalls == 9 &&
+                  GetPtr(h.mapElements[0], kMapIconCellOffsets[0]) == h.mapIconWindow0 &&
+                  HasLog("window: in-game HUD rebuild refused - map icon window layout "
+                         "mismatch") &&
+                  HasLog("window: ui rebuild refused render 3440x1080") &&
+                  CountLevelLogs(kLogLevel_Error) == 1,
+              "army badges: a unit_mapicon window whose element class is not the pinned window "
+              "element refuses the HUD rebuild before leave");
+    }
+    {
+        // Only the map icon windows are present so the first kill failure is
+        // the unit_mapicon one.
+        ResetFeatureFakes();
+        ClearLogs();
+        Ck2seInterface apiIn = MakeInterface();
+        Check(load(&apiIn), "army badges: Load succeeds for the kill failure test");
+        SetupFakeInGameHarness(&h, 2560, 1080, 2560, 1080);
+        ResizeInGameTo(h, 2560, 1080);
+        PutPtr(h.idler, 0x6748, nullptr);
+        PutPtr(h.idler, 0x5400, nullptr);
+        PutPtr(h.idler, 0x59f8, nullptr);
+        PutPtr(h.idler, 0x6738, nullptr);
+        PutPtr(h.idler, 0x53c8, nullptr);
+        PutPtr(h.idler, kIdlerAlerts, nullptr);
+        PopulateFakeMapIcons(h);
+        g_killRaises = true;
+        ClearLogs();
+        ResizeInGameTo(h, 3440, 1080);
+        Check(GetInt(h.graphics, 0x1d8) == 3440 && g_idlerLeaveCalls == 0 &&
+                  g_idlerEnterCalls == 0 && g_hideCalls == 1 &&
+                  GetPtr(h.mapElements[0], kMapIconCellOffsets[0]) == h.mapIconWindow0 &&
+                  HasLog("window: in-game HUD rebuild failed at teardown - map icon window "
+                         "could not be closed") &&
+                  HasLog("window: ui rebuild failed-teardown render 3440x1080") &&
+                  CountLevelLogs(kLogLevel_Error) == 1,
+              "army badges: a unit_mapicon window that cannot be closed fails the teardown "
+              "before leave and keeps the element cell");
+        ClearLogs();
+        ResizeInGameTo(h, 3200, 1080);
+        Check(GetInt(h.graphics, 0x1d8) == 3200 && g_idlerLeaveCalls == 0 &&
+                  HasLog("window: ui rebuild disabled render 3200x1080") &&
+                  CountLevelLogs(kLogLevel_Error) == 0,
+              "army badges: the rebuild stays disabled after a map icon kill failure without "
               "retrying");
     }
 }
@@ -5045,6 +5296,7 @@ int main(int argc, char** argv) {
 
         RunWarIconCleanupTests(load);
         RunAlertCleanupTests(load);
+        RunMapIconCleanupTests(load);
 
         {
             ResetFeatureFakes();

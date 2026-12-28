@@ -120,6 +120,35 @@ inline std::size_t AlertEntryWindowOffset(std::size_t index) {
     return kAlertEntryFirstWindow + index * kAlertEntryStride;
 }
 
+// In-game map icon context (app+0x208, vtable base+0x105A0C0). The renderer
+// FUN_14093f070 walks the vector of map element objects at context+0x258/+0x260
+// and opens unit_mapicon windows lazily through the store opener, keeping one
+// window handle per icon category in the cells at element+0x438, +0x440,
+// +0x450, +0x458, +0x460 and +0x498 (the category cells of DAT_140ff3550 minus
+// the combat_mapicon cell +0x448). The windows survive leave/enter; each window
+// draw object (window+0x870) caches the render size at +0x148/+0x14a from open
+// time, so a resize leaves the army counter offset from its unit until the
+// window is reopened with draw objects built at the new render size. The
+// rebuild hides and kills the open windows and clears the element cells so the
+// next render reopens them at the rebuilt layout.
+inline constexpr std::uintptr_t kMapIconContextVtableRva = 0x105A0C0;
+inline constexpr std::size_t kMapIconContextVectorBegin = 0x258;
+inline constexpr std::size_t kMapIconContextVectorEnd = 0x260;
+inline constexpr std::size_t kMapIconCellOffsets[] = {0x438, 0x440, 0x450,
+                                                      0x458, 0x460, 0x498};
+inline constexpr std::size_t kMapIconCellCount =
+    sizeof(kMapIconCellOffsets) / sizeof(kMapIconCellOffsets[0]);
+inline constexpr std::size_t kMaxMapIconElements = 16384;
+
+inline bool IsMapIconContextVtable(std::uintptr_t moduleBase, std::uintptr_t vtable) {
+    return moduleBase != 0 && vtable != 0 &&
+           vtable == moduleBase + kMapIconContextVtableRva;
+}
+
+inline std::size_t MapIconCellOffset(std::size_t index) {
+    return kMapIconCellOffsets[index];
+}
+
 inline const void* MenuSettingsControllerBase(const void* vectorEntry) {
     if (vectorEntry == nullptr) return nullptr;
     const auto address = reinterpret_cast<std::uintptr_t>(vectorEntry);
