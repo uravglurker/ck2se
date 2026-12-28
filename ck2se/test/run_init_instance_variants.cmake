@@ -5,9 +5,6 @@ if(NOT DEFINED TEST_EXE OR NOT DEFINED TEST_DIR)
   message(FATAL_ERROR "TEST_EXE and TEST_DIR are required")
 endif()
 
-file(REMOVE
-  "${TEST_DIR}/CK2SE.log"
-  "${TEST_DIR}/CK2SE.refused.log")
 file(REMOVE_RECURSE
   "${TEST_DIR}/init_instance_user_refused"
   "${TEST_DIR}/init_instance_user_livecore")

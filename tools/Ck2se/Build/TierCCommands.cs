@@ -79,19 +79,36 @@ public sealed partial class BuildContext
         return name.Length == 0 ? fallback : name;
     }
 
+    private (string Log, string LogsDirectory, bool Default) ResolveCheckLoadedLog(string? runningGamePath)
+    {
+        if (!string.IsNullOrEmpty(Options.Log))
+        {
+            return (ResolveTierCPath(Options.Log), "", false);
+        }
+
+        string? gamePath = TierCLogPaths.GameDirectory(Options.Game) is not null ? Options.Game : runningGamePath;
+        string userDir = TierCLogPaths.ResolveUserDirectory(gamePath);
+        IReadOnlyList<string> dirs = TierCLogPaths.CandidateLogDirectories(
+            userDir,
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData));
+        string logsDir = dirs.Count > 0 ? dirs[0] : "";
+        string newest = TierCLogPaths.NewestCoreLog(dirs);
+        return (newest, logsDir, true);
+    }
+
     public void CheckLoadedVerb()
     {
         string gameName = ProcessNameFromGame(Options.Game, "CK2game");
-        string log = string.IsNullOrEmpty(Options.Log)
-            ? PathOf("dist", "CK2SE.log")
-            : ResolveTierCPath(Options.Log);
+        (string log, string logsDir, bool defaultLog) = ResolveCheckLoadedLog(null);
         if (DryRun)
         {
-            WriteLine($"[build] dry-run check-loaded: process {gameName}, log {log}");
+            string shown = log.Length > 0 ? log : Path.Combine(logsDir, "CK2SE-*.log");
+            WriteLine($"[build] dry-run check-loaded: process {gameName}, log {shown}");
             return;
         }
 
         WriteLine("=== process ===");
+        string? runningGamePath = null;
         Process[] procs = Process.GetProcessesByName(gameName);
         if (procs.Length == 0)
         {
@@ -138,6 +155,17 @@ public sealed partial class BuildContext
                 continue;
             }
 
+            if (runningGamePath is null)
+            {
+                try
+                {
+                    runningGamePath = p.MainModule?.FileName;
+                }
+                catch (Exception)
+                {
+                }
+            }
+
             var interesting = new List<ProcessModule>();
             foreach (ProcessModule module in modules)
             {
@@ -176,7 +204,24 @@ public sealed partial class BuildContext
             WriteLine("  Start it with:  .\\dist\\CK2SE.exe --wait");
         }
 
+        if (defaultLog && !string.IsNullOrEmpty(runningGamePath))
+        {
+            (log, logsDir, _) = ResolveCheckLoadedLog(runningGamePath);
+        }
+
         WriteLine("");
+        if (defaultLog && log.Length == 0)
+        {
+            WriteLine($"=== log: {Path.Combine(logsDir, "CK2SE-*.log")} ===");
+            WriteLine($"  no dated core log under {logsDir} - the core never ran in this directory");
+            foreach (Process p in procs)
+            {
+                p.Dispose();
+            }
+
+            return;
+        }
+
         WriteLine($"=== log: {log} ===");
         if (!File.Exists(log))
         {
@@ -615,7 +660,10 @@ public sealed partial class BuildContext
 
         string build = PathOf("dist");
         string exe = Path.Combine(build, "CK2SE.exe");
-        string log = Path.Combine(build, "CK2SE.log");
+        IReadOnlyList<string> logDirs = TierCLogPaths.CandidateLogDirectories(
+            TierCLogPaths.ResolveUserDirectory(game),
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData));
+        string logsDisplay = logDirs.Count > 0 ? logDirs[0] : Path.Combine("ck2se", "logs");
         string shot = string.IsNullOrEmpty(Options.Shot)
             ? Path.Combine(build, "smoke.png")
             : ResolveTierCPath(Options.Shot);
@@ -632,14 +680,13 @@ public sealed partial class BuildContext
         {
             WriteLine($"[build] dry-run smoke: launcher {exe} --wait --game {game}");
             WriteLine($"[build] dry-run smoke: wait {Options.MenuWaitSeconds}s, capture {shot} (shot mode {Options.ShotMode}), post WM_CLOSE{(Options.NoClose ? " (no-close set: skipped)" : "")}");
-            WriteLine($"[build] dry-run smoke: log tail {logTail}; nothing was launched");
+            WriteLine($"[build] dry-run smoke: log tail {logTail} from the newest CK2SE-*.log under {logsDisplay}; nothing was launched");
             return 0;
         }
 
-        if (File.Exists(log))
-        {
-            File.Delete(log);
-        }
+        var existingLogs = new HashSet<string>(
+            TierCLogPaths.ListCoreLogs(logDirs),
+            StringComparer.OrdinalIgnoreCase);
 
         string stdoutPath = Path.Combine(build, "launcher.out.txt");
         string stderrPath = Path.Combine(build, "launcher.err.txt");
@@ -934,9 +981,10 @@ public sealed partial class BuildContext
             gameProcess?.Dispose();
         }
 
-        WriteLine("--- CK2SE.log ---");
-        if (File.Exists(log))
+        string log = TierCLogPaths.NewestCoreLog(logDirs, existingLogs);
+        if (log.Length > 0)
         {
+            WriteLine($"--- core log: {log} ---");
             string logText = ReadTextShared(log);
             string normalized = logText.Replace("\r\n", "\n");
             if (normalized.EndsWith("\n", StringComparison.Ordinal))
@@ -956,7 +1004,8 @@ public sealed partial class BuildContext
         }
         else
         {
-            WriteLine($"(no log at {log})");
+            WriteLine("--- core log ---");
+            WriteLine($"(no new CK2SE-*.log under {(logDirs.Count > 0 ? string.Join(", ", logDirs) : "ck2se\\logs")})");
         }
 
         WriteLine("--- launcher stdout ---");
@@ -964,5 +1013,214 @@ public sealed partial class BuildContext
         WriteLine("--- launcher stderr ---");
         PrintFileOrEmpty(stderrPath);
         return 0;
+    }
+}
+
+// Resolves the dated core log under <CK2 user dir>\ck2se\logs (with the
+// %LOCALAPPDATA%\ck2se\logs fallback) the same way the launcher and core do.
+public static class TierCLogPaths
+{
+    public const string CorePrefix = "CK2SE-";
+    public const string RefusedPrefix = "CK2SE-refused-";
+
+    public static string LogDirectoryForUserDir(string userDir)
+    {
+        return Path.Combine(userDir, "ck2se", "logs");
+    }
+
+    public static string ParseUserDirFile(string text)
+    {
+        if (string.IsNullOrEmpty(text))
+        {
+            return "";
+        }
+
+        if (text[0] == '\uFEFF')
+        {
+            text = text.Substring(1);
+        }
+
+        int newline = text.IndexOf('\n');
+        string line = newline >= 0 ? text.Substring(0, newline) : text;
+        line = line.Trim();
+        if (line.Length >= 2 && line[0] == '"' && line[line.Length - 1] == '"')
+        {
+            line = line.Substring(1, line.Length - 2).Trim();
+        }
+
+        return line;
+    }
+
+    public static string? GameDirectory(string? gameOption)
+    {
+        if (string.IsNullOrWhiteSpace(gameOption))
+        {
+            return null;
+        }
+
+        string expanded = ConfigPaths.Expand(gameOption);
+        if (!Path.IsPathFullyQualified(expanded) &&
+            expanded.IndexOfAny(new[] { '\\', '/' }) < 0 &&
+            !File.Exists(expanded))
+        {
+            return null;
+        }
+
+        string full;
+        try
+        {
+            full = Path.GetFullPath(expanded);
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+
+        return Path.GetDirectoryName(full);
+    }
+
+    public static string ResolveUserDirectory(string? gameOption, string? documentsDirectory = null,
+        Func<string, string?>? readText = null)
+    {
+        string? gameDir = GameDirectory(gameOption);
+        if (gameDir is not null)
+        {
+            string userDirFile = Path.Combine(gameDir, "userdir.txt");
+            string? text = null;
+            if (readText is not null)
+            {
+                text = readText(userDirFile);
+            }
+            else if (File.Exists(userDirFile))
+            {
+                try
+                {
+                    text = File.ReadAllText(userDirFile, Encoding.UTF8);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                }
+            }
+
+            string parsed = text is null ? "" : ParseUserDirFile(text);
+            if (parsed.Length > 0)
+            {
+                return Path.IsPathFullyQualified(parsed)
+                    ? Path.GetFullPath(parsed)
+                    : Path.GetFullPath(Path.Combine(gameDir, parsed));
+            }
+        }
+
+        string? docs = documentsDirectory;
+        if (string.IsNullOrWhiteSpace(docs))
+        {
+            try
+            {
+                docs = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+            }
+            catch (Exception)
+            {
+                docs = null;
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(docs))
+        {
+            return Path.Combine(docs, "Paradox Interactive", "Crusader Kings II");
+        }
+
+        return "";
+    }
+
+    public static IReadOnlyList<string> CandidateLogDirectories(string? userDir, string? localAppData)
+    {
+        var dirs = new List<string>();
+        void Add(string? baseDir)
+        {
+            if (string.IsNullOrWhiteSpace(baseDir))
+            {
+                return;
+            }
+
+            string full = LogDirectoryForUserDir(baseDir);
+            if (dirs.Any(existing => string.Equals(existing, full, StringComparison.OrdinalIgnoreCase)))
+            {
+                return;
+            }
+
+            dirs.Add(full);
+        }
+
+        Add(userDir);
+        Add(localAppData);
+        return dirs;
+    }
+
+    public static bool IsCoreLogName(string name)
+    {
+        return name.StartsWith(CorePrefix, StringComparison.OrdinalIgnoreCase) &&
+               !name.StartsWith(RefusedPrefix, StringComparison.OrdinalIgnoreCase) &&
+               name.EndsWith(".log", StringComparison.OrdinalIgnoreCase);
+    }
+
+    public static IReadOnlyList<string> ListCoreLogs(IEnumerable<string> directories)
+    {
+        var logs = new List<string>();
+        foreach (string dir in directories)
+        {
+            if (string.IsNullOrWhiteSpace(dir) || !Directory.Exists(dir))
+            {
+                continue;
+            }
+
+            try
+            {
+                foreach (string file in Directory.EnumerateFiles(dir))
+                {
+                    if (IsCoreLogName(Path.GetFileName(file)))
+                    {
+                        logs.Add(file);
+                    }
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+            }
+        }
+
+        return logs;
+    }
+
+    public static string NewestCoreLog(IEnumerable<string> directories, ISet<string>? exclude = null)
+    {
+        string best = "";
+        DateTime bestTime = DateTime.MinValue;
+        bool found = false;
+        foreach (string file in ListCoreLogs(directories))
+        {
+            if (exclude is not null && exclude.Contains(file))
+            {
+                continue;
+            }
+
+            DateTime time;
+            try
+            {
+                time = File.GetLastWriteTimeUtc(file);
+            }
+            catch (Exception)
+            {
+                continue;
+            }
+
+            if (!found || time >= bestTime)
+            {
+                best = file;
+                bestTime = time;
+                found = true;
+            }
+        }
+
+        return best;
     }
 }

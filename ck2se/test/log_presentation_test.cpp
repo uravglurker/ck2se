@@ -64,7 +64,7 @@ std::vector<std::wstring> FeedAll(LogPresenter& presenter,
 }
 
 const std::initializer_list<const wchar_t*> kSample = {
-    L"[2026-12-24T14:33:47.291Z] INFO  log opened: C:\\CK2SE\\CK2SE.log",
+    L"[2026-12-24T14:33:47.291Z] INFO  log opened: C:\\CK2SE\\ck2se\\logs\\CK2SE-2026-12-24-143347.log",
     L"[2026-12-24T14:33:47.308Z] WARN  address library not found - log-only mode",
     L"[2026-12-24T14:33:47.309Z] ERROR save hooks: declined - id 22048 (save serialiser) refused: RefusedNoResolver; the game runs normally and no save event is emitted",
     L"[2026-12-24T14:33:47.310Z] INFO  plugins: core phase: scanning C:\\CK2SE\\plugins (loads and installs hooks before any user-directory wait)",
@@ -94,7 +94,7 @@ void TestPlainSample() {
     const std::wstring text = Join(FeedAll(presenter, kSample));
 
     Check(text.find(L"\x1b") == std::wstring::npos, "plain output has no escape sequences");
-    Check(Contains(text, L"  log opened: C:\\CK2SE\\CK2SE.log"),
+    Check(Contains(text, L"  log opened: C:\\CK2SE\\ck2se\\logs\\CK2SE-2026-12-24-143347.log"),
           "info lines carry the message without a level label");
     Check(Contains(text, L"  address library not found - log-only mode"),
           "warn lines carry the message without a level label");
@@ -146,7 +146,7 @@ void TestPlainSample() {
 void TestTimestamps() {
     LogPresenter presenter(Theme(false), true);
     const std::wstring text = Join(FeedAll(presenter, {
-        L"[2026-12-24T14:33:47.291Z] INFO  log opened: C:\\CK2SE\\CK2SE.log",
+        L"[2026-12-24T14:33:47.291Z] INFO  log opened: C:\\CK2SE\\ck2se\\logs\\CK2SE-2026-12-24-143347.log",
         L"[2026-12-24T14:33:47.310Z] INFO  plugin 'CK2NET': loading C:\\CK2SE\\plugins\\ck2net.dll",
         L"[2026-12-24T14:33:47.311Z] INFO  plugin 'CK2NET': handle 1, version 0.1.0.0 by CK2SE contributors",
         L"[2026-12-24T14:33:47.314Z] ERROR plugin 'CK2NET': rejected - Load returned false",

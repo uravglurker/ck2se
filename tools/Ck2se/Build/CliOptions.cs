@@ -144,7 +144,7 @@ public static class CliParser
         "              saved game.exe is passed to the launcher as --game <path>;\n" +
         "              when empty the launcher finds the game itself. Arguments after\n" +
         "              -- go to the launcher and game (ck2se start -- -mod mymod). The\n" +
-        "              launcher stays open, prints new CK2SE.log lines as they arrive\n" +
+        "              launcher stays open, prints new dated log lines as they arrive\n" +
         "              and exits when the game exits; the command returns then with\n" +
         "              the game's exit code. --timestamps (alias -ts) shows the\n" +
         "              [timestamp] and level label on each followed line by\n" +
@@ -221,7 +221,8 @@ public static class CliParser
         "              --dest)\n" +
         "  check-loaded\n" +
         "              Tier C live diagnostic: running CK2game.exe, loaded CK2SE modules and\n" +
-        "              the dist\\CK2SE.log tail (--game, --log)\n" +
+        "              the newest dated log tail under <CK2 user dir>\\ck2se\\logs\n" +
+        "              (--game, --log)\n" +
         "  wasd-read-table\n" +
         "              Tier C live diagnostic: read the WASD input table from a running game\n" +
         "              (--game, --table-rva, --flag-rva)\n" +
@@ -311,8 +312,8 @@ public static class CliParser
         "                           ck2al\\dist\\ck2al-3-3-3-0.bin)\n" +
         "  --dest <path>            tamper-al: staged copy to write (default\n" +
         "                           dist\\ck2al-3-3-3-0.bin)\n" +
-        "  --log <path>             check-loaded: log file (default\n" +
-        "                           dist\\CK2SE.log)\n" +
+        "  --log <path>             check-loaded: log file (default: newest\n" +
+        "                           CK2SE-*.log under <CK2 user dir>\\ck2se\\logs)\n" +
         "  --table-rva <addr>       wasd-read-table: input table RVA (decimal or 0x hex;\n" +
         "                           default 0x1768810)\n" +
         "  --flag-rva <addr>        wasd-read-table: initialised flag RVA (decimal or 0x\n" +
@@ -332,7 +333,7 @@ public static class CliParser
         "                           staged dist\\ck2se-<version>.zip; keep the\n" +
         "                           ck2se-<version>.zip basename and the staged dist\\ tree\n" +
         "  --timestamps, -ts        start: show the [timestamp] and level label from\n" +
-        "                           each followed CK2SE.log line in the launcher console\n" +
+        "                           each followed dated log line in the launcher console\n" +
         "                           (default: hidden); forwarded to the launcher as\n" +
         "                           --timestamps\n" +
         "  --dry-run                print planned commands only: build/test print the\n" +
