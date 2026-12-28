@@ -386,9 +386,13 @@ if(CK2SE_NETHOST_DIR)
     ${CK2NET_NATIVE_DIR}/gen
     ${CK2SE_NETHOST_DIR}
   )
+  # Same DLL name as the shipped CK2NET plugin, so keep its import library and
+  # export file out of build/lib or parallel linkers race on ck2net.lib/.exp.
   set_target_properties(CK2NET_TestSeams PROPERTIES
     OUTPUT_NAME ck2net
-    RUNTIME_OUTPUT_DIRECTORY "${CK2SE_CK2NET_TEST_DIR}")
+    RUNTIME_OUTPUT_DIRECTORY "${CK2SE_CK2NET_TEST_DIR}"
+    ARCHIVE_OUTPUT_DIRECTORY "${CK2SE_CK2NET_TEST_DIR}"
+    IMPORT_LIBRARY_OUTPUT_DIRECTORY "${CK2SE_CK2NET_TEST_DIR}")
   target_link_libraries(CK2NET_TestSeams PRIVATE windowscodecs ole32)
 endif()
 
