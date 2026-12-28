@@ -38,17 +38,21 @@ constexpr std::uint32_t kMaxTargets = 64;  // patched addresses
 constexpr std::uint32_t kMaxListenersPerTarget = 32;
 constexpr std::uint32_t kMaxGuardDepth = 512;
 
-constexpr std::uint32_t kSlotSize = 64;
-constexpr std::uint32_t kSlotsPerChunk = 1024;  // 64 KiB, one allocation granule
+constexpr std::uint32_t kSlotSize = 256;
+constexpr std::uint32_t kSlotsPerChunk = 256;  // 64 KiB, one allocation granule
 constexpr std::uint32_t kChunkSize = kSlotSize * kSlotsPerChunk;
 constexpr std::uint32_t kMaxChunks = 16;
 constexpr std::uint32_t kBitmapWords = kSlotsPerChunk / 64;
 
 constexpr std::uint32_t kRelayOffset = 0;
-constexpr std::uint32_t kRelaySlotOffset = 8;
-constexpr std::uint32_t kTrampolineOffset = 16;
+constexpr std::uint32_t kRelayDisabledOffset = 64;
+constexpr std::uint32_t kRelayHeadOffset = 128;
+constexpr std::uint32_t kRelayTargetOffset = 136;
+constexpr std::uint32_t kRelayGateOffset = 144;
+constexpr std::uint32_t kTrampolineOffset = 160;
 
-constexpr std::uint32_t kTrampolineStubSize = 16;  // jmp qword [rip+2] + qword
+constexpr std::uint32_t kTrampolineStubSize = 32;
+constexpr std::uint32_t kTrampolineSlotOffset = 16;
 constexpr std::uint32_t kLinkStubSize = 0x500;
 constexpr std::uint32_t kLinkStubDataOffset = 0x400;
 constexpr std::uint32_t kLinkDataNext = 0;     // void*
@@ -56,6 +60,9 @@ constexpr std::uint32_t kLinkDataRecover = 8;  // void*
 constexpr std::uint32_t kLinkDataTarget = 16;  // void*
 constexpr std::uint32_t kLinkDataToken = 24;   // uint32_t (8-byte aligned slot)
 constexpr std::uint32_t kLinkDataFaultContext = 32;  // void* - the listener's own
+constexpr std::uint32_t kGateWriter = 0x80000000u;
+constexpr std::uint64_t kGateMarker = 0x9E3779B97F4A7C15ull;
+
 constexpr std::uint32_t kStubKindTrampoline = 1;
 constexpr std::uint32_t kStubKindLink = 2;
 constexpr std::uint32_t kStubKindTail = 3;   // last listener's disarm-then-original stub
@@ -155,6 +162,9 @@ struct alignas(16) DispatchGuard {
     std::uint32_t depth;
 // Set when a deeper hop ran unguarded; the VEH must not contain a fault under this guard.
     std::uint32_t unguarded_below;
+// Non-null on the hop that entered through the relay: its release opens the call gate.
+    void* call_gate;
+    std::uint64_t reserved;
 };
 
 static_assert(sizeof(DispatchGuard) % 16 == 0,
@@ -226,7 +236,8 @@ bool freeze_other_threads(SuspendedSet* set);
 void thaw_threads(SuspendedSet* set);
 bool make_writable(void* address, std::size_t size, PageProtection* saved);
 void restore_protection(const PageProtection* saved);
-__declspec(noinline) DispatchGuard* acquire_guard() noexcept;
+__declspec(noinline) DispatchGuard* acquire_guard(void* gate,
+                                                  std::uint64_t marker) noexcept;
 __declspec(noinline) void release_guard(DispatchGuard* guard) noexcept;
 __declspec(noinline) void disarm_guard() noexcept;
 // Disarms the current thread's top guard and returns its previous armed state (0 when no
@@ -251,9 +262,18 @@ bool publish_body(std::uint8_t* destination, const std::uint8_t* body,
                   std::uint32_t size);
 void write_destination_stub(std::uint8_t* stub, void* destination);
 void set_destination(std::uint8_t* stub, void* destination);
+void set_relay_head(std::uint8_t* relay, void* head);
+void set_relay_target(std::uint8_t* relay, void* target);
+bool build_relay_stub(std::uint8_t* destination);
 void set_link_data(std::uint8_t* stub, void* next, void* recover_call,
                    void* target, std::uint32_t token, void* fault_context);
 bool build_link_stub(std::uint8_t* destination);
+inline volatile LONG* relay_gate_ptr(std::uint8_t* relay) noexcept {
+    return reinterpret_cast<volatile LONG*>(relay + kRelayGateOffset);
+}
+void gate_begin_write(volatile LONG* gate);
+void gate_end_write(volatile LONG* gate);
+void gate_leave(void* gate);
 
 struct StubWriter {
     std::uint8_t* code;

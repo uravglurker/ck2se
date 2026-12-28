@@ -172,7 +172,7 @@ void pool_retire(std::uint32_t chunk, std::uint32_t slot) {
 
 std::uint32_t stub_slot_count(std::uint32_t kind) noexcept {
     return (kind == kStubKindTrampoline)
-               ? kStubUnits
+               ? static_cast<std::uint32_t>(kStubPageSize / kTrampolineStubSize)
                : static_cast<std::uint32_t>(kStubPageSize / kLinkStubSize);
 }
 

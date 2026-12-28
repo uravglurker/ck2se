@@ -3,9 +3,40 @@
 namespace ck2se {
 namespace hook_detail {
 
-__declspec(noinline) DispatchGuard* acquire_guard() noexcept {
+void gate_begin_write(volatile LONG* gate) {
+    InterlockedOr(gate, static_cast<LONG>(kGateWriter));
+    std::uint32_t spins = 0;
+    for (;;) {
+        const LONG state = InterlockedCompareExchange(
+            gate, static_cast<LONG>(kGateWriter), static_cast<LONG>(kGateWriter));
+        if ((state & static_cast<LONG>(~kGateWriter)) == 0) {
+            return;
+        }
+        if (++spins >= 1024) {
+            SwitchToThread();
+            spins = 0;
+        } else {
+            YieldProcessor();
+        }
+    }
+}
+
+void gate_end_write(volatile LONG* gate) {
+    InterlockedAnd(gate, static_cast<LONG>(~kGateWriter));
+}
+
+void gate_leave(void* gate) {
+    InterlockedDecrement(static_cast<volatile LONG*>(gate));
+}
+
+__declspec(noinline) DispatchGuard* acquire_guard(void* gate,
+                                                  std::uint64_t marker) noexcept {
+    void* call_gate = (marker == kGateMarker) ? gate : nullptr;
     const std::uint32_t depth = g_guard_depth;
     if (depth >= kMaxGuardDepth) {
+        if (call_gate != nullptr) {
+            gate_leave(call_gate);
+        }
         if (depth > 0) {
             g_guards[depth - 1].unguarded_below = 1;
         }
@@ -20,6 +51,8 @@ __declspec(noinline) DispatchGuard* acquire_guard() noexcept {
     guard->depth = depth;
     guard->armed = 0;
     guard->unguarded_below = 0;
+    guard->call_gate = call_gate;
+    guard->reserved = 0;
     ++g_guard_depth;
     return guard;
 }
@@ -27,6 +60,11 @@ __declspec(noinline) DispatchGuard* acquire_guard() noexcept {
 __declspec(noinline) void release_guard(DispatchGuard* guard) noexcept {
     if (guard == nullptr) {
         return;
+    }
+    if (guard->call_gate != nullptr) {
+        void* gate = guard->call_gate;
+        guard->call_gate = nullptr;
+        gate_leave(gate);
     }
     if (guard->depth < kMaxGuardDepth) {
         g_guard_depth = guard->depth;
@@ -349,8 +387,12 @@ bool publish_body(std::uint8_t* destination, const std::uint8_t* body,
 }
 
 void write_destination_stub(std::uint8_t* stub, void* destination) {
-    constexpr std::uint8_t kShape[8] = {0xFF, 0x25, 0x02, 0x00,
-                                        0x00, 0x00, 0xCC, 0xCC};
+    constexpr std::uint8_t kShape[16] = {
+        0x45, 0x31, 0xD2,                          // xor r10d, r10d
+        0x45, 0x31, 0xDB,                          // xor r11d, r11d
+        0xFF, 0x25, 0x04, 0x00, 0x00, 0x00,        // jmp qword [rip+4]
+        0xCC, 0xCC, 0xCC, 0xCC,
+    };
     constexpr std::uint32_t kShapeSize = sizeof(kShape);
     bool fresh = true;
     for (std::uint32_t i = 0; i < kShapeSize; ++i) {
@@ -370,14 +412,90 @@ void write_destination_stub(std::uint8_t* stub, void* destination) {
         }
     }
     InterlockedExchange64(
-        reinterpret_cast<volatile LONG64*>(stub + kRelaySlotOffset),
+        reinterpret_cast<volatile LONG64*>(stub + kTrampolineSlotOffset),
         static_cast<LONG64>(reinterpret_cast<std::uintptr_t>(destination)));
 }
 
 void set_destination(std::uint8_t* stub, void* destination) {
-    InterlockedExchange64(reinterpret_cast<volatile LONG64*>(stub + kRelaySlotOffset),
-                          static_cast<LONG64>(reinterpret_cast<std::uintptr_t>(
-                              destination)));
+    InterlockedExchange64(
+        reinterpret_cast<volatile LONG64*>(stub + kTrampolineSlotOffset),
+        static_cast<LONG64>(reinterpret_cast<std::uintptr_t>(destination)));
+}
+
+void set_relay_head(std::uint8_t* relay, void* head) {
+    InterlockedExchange64(
+        reinterpret_cast<volatile LONG64*>(relay + kRelayHeadOffset),
+        static_cast<LONG64>(reinterpret_cast<std::uintptr_t>(head)));
+}
+
+void set_relay_target(std::uint8_t* relay, void* target) {
+    InterlockedExchange64(
+        reinterpret_cast<volatile LONG64*>(relay + kRelayTargetOffset),
+        static_cast<LONG64>(reinterpret_cast<std::uintptr_t>(target)));
+}
+
+bool build_relay_stub(std::uint8_t* destination) {
+    std::uint8_t body[kRelayHeadOffset];
+    std::memset(body, 0, sizeof(body));
+    StubWriter w{body, 0, kRelayHeadOffset};
+
+    auto rel8 = [&w, &body](std::uint32_t at, std::uint32_t target) {
+        if (at + 1 < w.size) {
+            body[at + 1] = static_cast<std::uint8_t>(
+                static_cast<std::int64_t>(target) -
+                static_cast<std::int64_t>(at + 2));
+        }
+    };
+
+    w.put(0x4C); w.put(0x8B); w.put(0xD8);  // mov r11, rax
+    w.put(0x48); w.put(0x8D); w.put(0x05);  // lea rax, [rip+gate]
+    {
+        const std::uint32_t at = w.mark();
+        w.put32(0);
+        w.patch32(at, static_cast<std::int32_t>(
+                          static_cast<std::int64_t>(kRelayGateOffset) -
+                          static_cast<std::int64_t>(at + 4)));
+    }
+    const std::uint32_t retry = w.mark();
+    w.put(0x83); w.put(0x38); w.put(0x00);  // cmp dword [rax], 0
+    const std::uint32_t js_pause = w.mark();
+    w.put(0x78); w.put(0x00);               // js .pause
+    w.put(0xF0); w.put(0xFF); w.put(0x00);  // lock inc dword [rax]
+    const std::uint32_t js_undo = w.mark();
+    w.put(0x78); w.put(0x00);               // js .undo
+    w.put(0x4C); w.put(0x8B); w.put(0xD0);  // mov r10, rax
+    w.put(0x4C); w.put(0x89); w.put(0xD8);  // mov rax, r11
+    w.put(0x49); w.put(0xBB); w.put64(kGateMarker);  // mov r11, imm64
+    w.put(0xFF); w.put(0x25);               // jmp qword [rip+head]
+    {
+        const std::uint32_t at = w.mark();
+        w.put32(0);
+        w.patch32(at, static_cast<std::int32_t>(
+                          static_cast<std::int64_t>(kRelayHeadOffset) -
+                          static_cast<std::int64_t>(at + 4)));
+    }
+    const std::uint32_t undo = w.mark();
+    w.put(0xF0); w.put(0xFF); w.put(0x08);  // lock dec dword [rax]
+    const std::uint32_t pause = w.mark();
+    w.put(0xF3); w.put(0x90);               // pause
+    const std::uint32_t jump_retry = w.mark();
+    w.put(0xEB); w.put(0x00);               // jmp .retry
+    rel8(js_pause, pause);
+    rel8(js_undo, undo);
+    rel8(jump_retry, retry);
+
+    w.size = kRelayDisabledOffset;
+    w.put(0xF0); w.put(0x41); w.put(0xFF); w.put(0x0A);  // lock dec dword [r10]
+    w.put(0xFF); w.put(0x25);                             // jmp qword [rip+target]
+    {
+        const std::uint32_t at = w.mark();
+        w.put32(0);
+        w.patch32(at, static_cast<std::int32_t>(
+                          static_cast<std::int64_t>(kRelayTargetOffset) -
+                          static_cast<std::int64_t>(at + 4)));
+    }
+
+    return publish_body(destination, body, kRelayHeadOffset);
 }
 
 void set_link_data(std::uint8_t* stub, void* next, void* recover_call,
@@ -467,10 +585,14 @@ bool build_link_stub(std::uint8_t* destination) {
 
 // 0x20 shadow space per call: without it the callee's home slots land on the saved arguments.
     w.put(0x48); w.put(0x83); w.put(0xEC); w.put(0x20);  // sub rsp,0x20
-    w.put(0x49); w.put(0xBA);
+    w.put(0x4C); w.put(0x89); w.put(0xD1);  // mov rcx, r10 (gate)
+    w.put(0x4C); w.put(0x89); w.put(0xDA);  // mov rdx, r11 (marker)
+    w.put(0x48); w.put(0xB8);
     w.put64(reinterpret_cast<std::uint64_t>(&acquire_guard));
-    w.put(0x41); w.put(0xFF); w.put(0xD2);
+    w.put(0xFF); w.put(0xD0);
     w.put(0x48); w.put(0x83); w.put(0xC4); w.put(0x20);  // add rsp,0x20
+    w.put(0x45); w.put(0x31); w.put(0xD2);  // xor r10d, r10d
+    w.put(0x45); w.put(0x31); w.put(0xDB);  // xor r11d, r11d
     w.put(0x48); w.put(0x89); w.put(0xC3);  // mov rbx, rax   (the guard)
     w.put(0x48); w.put(0x85); w.put(0xDB);  // test rbx, rbx
     const std::uint32_t jump_to_unguarded = w.mark();

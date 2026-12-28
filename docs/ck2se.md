@@ -115,19 +115,19 @@ The hook engine (`ck2se/core/hook.cpp`, `hook_pool.cpp`, `hook_guard.cpp`, `hook
 
 A target is patched once with a 5-byte `jmp rel32` (a relative jump) to a relay inside a branch pool allocated within reach of the target. The trampoline copies the displaced target instructions, relocates RIP-relative and rel32 operands, and ends with a `jmp rel32` back to `target + displaced`. Refusals: unknown instruction encoding, an unrelocatable one-byte `rel8` operand, no fall-through within the minimum displaced length, displaced length over 24 bytes or 12 instructions, a branch pool out of range, a protection change failure, or a thread-freeze failure. Patching and restoring freeze the other threads and flush the instruction cache.
 
-Pool chunks are 64 KiB (1024 slots of 64 bytes), allocated near the target (within `0x7FFF0000`), up to 16 chunks; stub pages hold 16-byte trampoline stubs and 0x500-byte link stubs. A slot is reused only for the target it was built for; uninstalling a target retires its slot because the trampoline bytes depend on the target.
+Pool chunks are 64 KiB (256 slots of 256 bytes), allocated near the target (within `0x7FFF0000`), up to 16 chunks; stub pages hold 32-byte trampoline stubs and 0x500-byte link stubs. A slot is reused only for the target it was built for; uninstalling a target retires its slot because the trampoline bytes depend on the target.
 
 A hook calls the trampoline, never the target. `hook_original<Fn>(handle)` returns the handle's trampoline typed as the caller's function pointer; it runs the rest of the chain (later listeners, then the original). Calling the hooked target directly re-enters the patch.
 
 ### Sharing and ownership
 
-One address is patched once; each additional install adds a listener in registration order. The relay always lands on the first listener's link stub; each listener's trampoline continues to the next listener's link stub and the last falls through a tail stub to the real trampoline and the original. The same detour on the same target is refused (`RefusedAlreadyHooked`). Uninstall removes one listener; the target is restored only when the last listener leaves. The engine returns and logs a reason for refusals: invalid arguments, unknown encodings, too-short or too-long displaced instruction ranges, out-of-range pool chunks, no free listener or target slot, pool exhaustion, protection or thread-freeze failures, an unresolved id, or a missing id resolver.
+One address is patched once; each additional install adds a listener in registration order. The relay always lands on the first listener's link stub; each listener's trampoline continues to the next listener's link stub and the last falls through a tail stub to the real trampoline and the original. The relay admits each call through a per-target call gate, and relinking or restoring the chain runs only while that gate has no call in flight, so a concurrent call traverses one stable chain and never visits a reinstalled listener twice. The same detour on the same target is refused (`RefusedAlreadyHooked`). Uninstall removes one listener; the target is restored only when the last listener leaves. The engine returns and logs a reason for refusals: invalid arguments, unknown encodings, too-short or too-long displaced instruction ranges, out-of-range pool chunks, no free listener or target slot, pool exhaustion, protection or thread-freeze failures, an unresolved id, or a missing id resolver.
 
 Through `Ck2seTrampolineInterface`, every install and uninstall is bound to the calling plugin handle (`GetPluginHandle` must equal the handle passed in, and the plugin must be loaded). A plugin can uninstall only its own listeners. If a plugin's `Load` fails, the core uninstalls the hooks it installed and drops its messaging and save-event listeners.
 
 ### Fault containment
 
-Every listener hop is guarded, even when it is the only listener on the target: the link stub saves the integer and XMM registers, arms a per-thread dispatch guard, and calls the detour. Guard state is per thread: 512 nested guarded hops, 416 bytes per slot (about 208 KiB of thread-local storage, TLS). Beyond 512 hops the hop runs unguarded, faults there are not contained, and `OutputDebugStringA` reports the exhaustion once.
+Every listener hop is guarded, even when it is the only listener on the target: the link stub saves the integer and XMM registers, arms a per-thread dispatch guard, and calls the detour. Guard state is per thread: 512 nested guarded hops, 432 bytes per slot (about 216 KiB of thread-local storage, TLS). Beyond 512 hops the hop runs unguarded, faults there are not contained, and `OutputDebugStringA` reports the exhaustion once.
 
 A vectored exception handler, installed once and never removed, runs before SEH (structured exception handling, the Windows `__try`/`__except` mechanism; a plugin's own handler does not see a contained fault). It logs the fault, skips the faulting listener and continues the chain for:
 
@@ -157,7 +157,7 @@ detour at 0x7ff648f937f0 faulted: access violation (0xc0000005) writing 0x0 at m
 
 ### Hook sharing and its cost
 
-Each listener adds one guarded hop; plan with that ratio. Over 2,000,000 calls (`hook_bench`), release was ~13.5-16 ns/call with one listener and ~38-42 ns/call with three (~12-14 ns per extra hop); debug (`/Od`) was ~19-23 ns/call and ~63-73 ns/call. The absolute numbers include the harness's synchronization, so quote the delta, not the absolute. Reproduce with `ctest --preset release -R hook_bench`.
+Each listener adds one guarded hop; plan with that ratio. Over 2,000,000 calls (`hook_bench`), release measured ~43-50 ns/call with one listener and ~43-55 ns/call with three; the per-call gate's atomic operations dominate short chains. The absolute numbers include the harness's synchronization, so quote the delta, not the absolute. Reproduce with `ctest --preset release -R hook_bench`.
 
 ## Plugin ABI
 
