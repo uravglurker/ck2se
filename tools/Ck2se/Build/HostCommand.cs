@@ -344,20 +344,36 @@ public sealed partial class BuildContext
         WriteLine("[ck2net] test mods");
         string helperProject = PathOf("ck2net", "Host", "test-mods", "Helper", "Helper.csproj");
         string helperDll = PathOf("ck2net", "Host", "test-mods", "Helper", "bin", "Release", "net10.0", "Helper.dll");
+        // Fixtures share Ck2Net.Api and StandinWrapper project references; build those once
+        // before the parallel pass, which uses --no-dependencies, so two dotnet builds never
+        // write the same project output at once.
+        var sharedBuilds = new (string Label, string Project)[]
+        {
+            ("dotnet build ck2net api", PathOf("ck2net", "Api", "Ck2Net.Api.csproj")),
+            ("dotnet build fixture standin wrapper", PathOf("ck2net", "Host", "test-mods", "StandinWrapper", "StandinWrapper.csproj")),
+        };
         if (DryRun)
         {
+            foreach ((string label, string project) in sharedBuilds)
+            {
+                InvokeTool(
+                    label,
+                    Toolchain.DotnetExe,
+                    new[] { "build", project, "-c", "Release", "--nologo" });
+            }
+
             foreach (HostFixture fixture in fixtures)
             {
                 InvokeTool(
                     $"dotnet build fixture {fixture.Name}",
                     Toolchain.DotnetExe,
-                    new[] { "build", fixture.Project, "-c", "Release", "--nologo" });
+                    new[] { "build", fixture.Project, "-c", "Release", "--nologo", "--no-dependencies" });
             }
 
             InvokeTool(
                 "dotnet build fixture helper",
                 Toolchain.DotnetExe,
-                new[] { "build", helperProject, "-c", "Release", "--nologo" });
+                new[] { "build", helperProject, "-c", "Release", "--nologo", "--no-dependencies" });
             WriteLine("[ck2net] dry-run: fixture copies, managed payload check and fixture runs skipped");
             return;
         }
@@ -384,6 +400,15 @@ public sealed partial class BuildContext
         }
         else
         {
+            foreach ((string label, string project) in sharedBuilds)
+            {
+                (int code, string output) = RunCapturedTool(
+                    Toolchain.DotnetExe,
+                    new[] { "build", project, "-c", "Release", "--nologo" },
+                    RepoRoot);
+                PrintCapturedTool(label, code, output);
+            }
+
             var fixtureBuilds = fixtures
                 .Select(fixture => ($"dotnet build fixture {fixture.Name}", fixture.Project))
                 .Append(("dotnet build fixture helper", helperProject))
@@ -391,7 +416,7 @@ public sealed partial class BuildContext
             Task<(int Code, string Output)>[] fixtureTasks = fixtureBuilds
                 .Select(build => Task.Run(() => RunCapturedTool(
                     Toolchain.DotnetExe,
-                    new[] { "build", build.Item2, "-c", "Release", "--nologo" },
+                    new[] { "build", build.Item2, "-c", "Release", "--nologo", "--no-dependencies" },
                     RepoRoot)))
                 .ToArray();
             Task.WaitAll(fixtureTasks);
