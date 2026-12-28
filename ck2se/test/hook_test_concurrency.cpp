@@ -1,5 +1,7 @@
 #include "hook_test_fixture.h"
 
+#include "hook_internal.h"
+
 volatile LONG g_nest_rbx_mismatch = 0;
 void* volatile g_nest_mid_next = nullptr;
 volatile int g_nest_remaining = 0;
@@ -120,6 +122,237 @@ void run_guard_budget_test() {
           "guard budget test left no listeners behind");
     check(after.trampolines_in_use == before.trampolines_in_use,
           "guard budget test left no trampoline slot behind");
+}
+
+namespace {
+
+volatile LONG g_drain_entered = 0;
+volatile LONG g_drain_release = 0;
+volatile LONG g_drain_original_calls = 0;
+
+__declspec(noinline) int drain_target(int x) {
+    InterlockedIncrement(&g_drain_original_calls);
+    return x + 1;
+}
+
+__declspec(noinline) int drain_detour(int x) {
+    InterlockedExchange(&g_drain_entered, 1);
+    while (InterlockedCompareExchange(&g_drain_release, 1, 1) == 0) {
+        Sleep(0);
+    }
+    return x + 100;
+}
+
+struct DrainCallArgs {
+    int x;
+    int result;
+};
+
+DWORD WINAPI drain_caller_thread(void* param) {
+    DrainCallArgs* args = static_cast<DrainCallArgs*>(param);
+    volatile IntFn fn = &drain_target;
+    args->result = fn(args->x);
+    return 0;
+}
+
+struct DrainUninstallArgs {
+    HookHandle handle;
+    HookResult result;
+};
+
+DWORD WINAPI drain_uninstall_thread(void* param) {
+    DrainUninstallArgs* args = static_cast<DrainUninstallArgs*>(param);
+    args->result = ck2se::hook_uninstall(&args->handle);
+    return 0;
+}
+
+ck2se::hook_detail::TargetRecord* find_active_target(void* target) {
+    for (ck2se::hook_detail::TargetRecord& record :
+         ck2se::hook_detail::g_targets) {
+        if (record.active && record.target == target) {
+            return &record;
+        }
+    }
+    return nullptr;
+}
+
+bool thread_observed_in_range(HANDLE thread, std::uintptr_t begin,
+                              std::uintptr_t end, DWORD timeout_ms) {
+    const ULONGLONG start = GetTickCount64();
+    while (GetTickCount64() - start < timeout_ms) {
+        if (SuspendThread(thread) == static_cast<DWORD>(-1)) {
+            return false;
+        }
+        CONTEXT context{};
+        context.ContextFlags = CONTEXT_CONTROL;
+        const bool read = GetThreadContext(thread, &context) != FALSE;
+        ResumeThread(thread);
+        if (read && context.Rip >= begin && context.Rip < end) {
+            return true;
+        }
+        Sleep(1);
+    }
+    return false;
+}
+
+}  // namespace
+
+void run_gate_drain_test() {
+    std::printf("\n[call gate: writer drains a live reader; "
+                "waiting caller exits via the disabled stub]\n");
+
+    HookStats before{};
+    ck2se::hook_query_stats(&before);
+
+    InterlockedExchange(&g_drain_entered, 0);
+    InterlockedExchange(&g_drain_release, 0);
+    InterlockedExchange(&g_drain_original_calls, 0);
+
+    HookHandle handle{};
+    check_result(ck2se::hook_install(reinterpret_cast<void*>(&drain_target),
+                                     reinterpret_cast<void*>(&drain_detour), &handle),
+                 HookResult::Ok, "the gate listener installs");
+    if (handle.token == 0) {
+        return;
+    }
+
+    ck2se::hook_detail::TargetRecord* record =
+        find_active_target(reinterpret_cast<void*>(&drain_target));
+    check(record != nullptr, "the target record is published for the gate test");
+    if (record == nullptr || record->relay == nullptr || record->count == 0) {
+        ck2se::hook_uninstall(&handle);
+        return;
+    }
+    std::uint8_t* const relay = record->relay;
+    std::uint8_t* const link_stub =
+        ck2se::hook_detail::g_listeners[record->listeners[0]].link_stub;
+    check(link_stub != nullptr, "the listener's link stub is allocated");
+    if (link_stub == nullptr) {
+        ck2se::hook_uninstall(&handle);
+        return;
+    }
+    volatile LONG* const gate = ck2se::hook_detail::relay_gate_ptr(relay);
+    const std::uint64_t link_hash =
+        fnv1a(link_stub, ck2se::hook_detail::kLinkStubSize);
+
+    DrainCallArgs caller_args{5, 0};
+    HANDLE caller = CreateThread(nullptr, 0, &drain_caller_thread,
+                                 &caller_args, 0, nullptr);
+    check(caller != nullptr, "the blocking caller thread was created");
+    if (caller == nullptr) {
+        ck2se::hook_uninstall(&handle);
+        return;
+    }
+    const ULONGLONG enter_deadline = GetTickCount64() + 5000;
+    while (InterlockedCompareExchange(&g_drain_entered, 1, 1) == 0 &&
+           GetTickCount64() < enter_deadline) {
+        Sleep(1);
+    }
+    check(InterlockedCompareExchange(&g_drain_entered, 1, 1) == 1,
+          "the detour is running inside a guarded hop");
+    check(InterlockedCompareExchange(gate, 0, 0) == 1,
+          "the hop holds one call-gate reader count while its detour runs");
+
+    DrainUninstallArgs uninstall_args{handle, HookResult::Ok};
+    HANDLE uninstaller = CreateThread(nullptr, 0, &drain_uninstall_thread,
+                                      &uninstall_args, 0, nullptr);
+    check(uninstaller != nullptr, "the uninstall thread was created");
+    if (uninstaller == nullptr) {
+        InterlockedExchange(&g_drain_release, 1);
+        WaitForSingleObject(caller, INFINITE);
+        CloseHandle(caller);
+        ck2se::hook_uninstall(&handle);
+        return;
+    }
+
+    bool writer_seen = false;
+    const ULONGLONG writer_deadline = GetTickCount64() + 5000;
+    while (GetTickCount64() < writer_deadline) {
+        const LONG state = InterlockedCompareExchange(gate, 0, 0);
+        if ((state & static_cast<LONG>(ck2se::hook_detail::kGateWriter)) != 0) {
+            writer_seen = true;
+            break;
+        }
+        Sleep(1);
+    }
+    check(writer_seen, "the uninstall writer holds the gate while waiting");
+    const DWORD early = WaitForSingleObject(uninstaller, 100);
+    check(early == WAIT_TIMEOUT, "the writer blocks while the reader is live");
+    if (early == WAIT_OBJECT_0) {
+        InterlockedExchange(&g_drain_release, 1);
+        WaitForSingleObject(caller, INFINITE);
+        WaitForSingleObject(uninstaller, INFINITE);
+        CloseHandle(caller);
+        CloseHandle(uninstaller);
+        return;
+    }
+
+    DrainCallArgs waiter_args{7, 0};
+    HANDLE waiter = CreateThread(nullptr, 0, &drain_caller_thread,
+                                 &waiter_args, 0, nullptr);
+    check(waiter != nullptr, "the second caller thread was created");
+    bool waiter_in_relay = false;
+    if (waiter != nullptr) {
+        waiter_in_relay = thread_observed_in_range(
+            waiter, reinterpret_cast<std::uintptr_t>(relay),
+            reinterpret_cast<std::uintptr_t>(relay) +
+                ck2se::hook_detail::kRelayHeadOffset,
+            5000);
+    }
+    check(waiter_in_relay, "the second caller is spinning in the relay's gate loop");
+
+    InterlockedExchange(&g_drain_release, 1);
+    const DWORD caller_done = WaitForSingleObject(caller, 5000);
+    check(caller_done == WAIT_OBJECT_0,
+          "the in-flight caller finishes after release");
+    const DWORD uninstall_done = WaitForSingleObject(uninstaller, 5000);
+    check(uninstall_done == WAIT_OBJECT_0,
+          "the uninstall finishes once the reader drains");
+    if (waiter != nullptr) {
+        const DWORD waiter_done = WaitForSingleObject(waiter, 5000);
+        check(waiter_done == WAIT_OBJECT_0,
+              "the waiting caller finishes after the uninstall");
+    }
+    CloseHandle(caller);
+    CloseHandle(uninstaller);
+    if (waiter != nullptr) {
+        CloseHandle(waiter);
+    }
+
+    check_result(uninstall_args.result, HookResult::Ok,
+                 "the last uninstall reports Ok");
+    check(caller_args.result == 105,
+          "the blocked hop returns its detour's value");
+    if (waiter != nullptr) {
+        check(waiter_args.result == 8,
+              "the relay-waiting caller returns the restored original's value");
+    }
+    check(InterlockedCompareExchange(&g_drain_original_calls, 0, 0) == 1,
+          "the original ran exactly once (only for the disabled-stub caller)");
+
+    void* head = nullptr;
+    std::memcpy(&head, relay + ck2se::hook_detail::kRelayHeadOffset,
+                sizeof(head));
+    check(head == static_cast<void*>(relay + ck2se::hook_detail::kRelayDisabledOffset),
+          "the relay head points at the disabled stub after the last uninstall");
+    check(InterlockedCompareExchange(gate, 0, 0) == 0,
+          "the call gate is balanced back to zero");
+    check(fnv1a(link_stub, ck2se::hook_detail::kLinkStubSize) == link_hash,
+          "the freed link stub's bytes are unchanged (stub pages stay mapped)");
+    MEMORY_BASIC_INFORMATION memory{};
+    check(VirtualQuery(link_stub, &memory, sizeof(memory)) == sizeof(memory) &&
+              memory.State == MEM_COMMIT,
+          "the stub page stays committed after the uninstall");
+
+    volatile IntFn fn = &drain_target;
+    check(fn(7) == 8, "the target answers with its original code after the uninstall");
+
+    HookStats after{};
+    ck2se::hook_query_stats(&after);
+    check(after.active_hooks == before.active_hooks,
+          "the gate drain test left no listeners behind");
+    check(after.trampolines_in_use == before.trampolines_in_use,
+          "the gate drain test left no trampoline slot behind");
 }
 
 void run_concurrency_test() {

@@ -696,6 +696,7 @@ int main() {
     run_single_listener_fault_test();
     run_lone_deep_guard_test();
     run_guard_budget_test();
+    run_gate_drain_test();
     run_concurrency_test();
     run_concurrency_fault_test();
     run_dispatch_cost_benchmark();

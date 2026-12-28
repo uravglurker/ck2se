@@ -413,6 +413,9 @@ HookResult install_locked(void* target, void* detour, std::uint64_t id,
         if (patched != HookResult::Ok) {
             --record->count;
             --g_active_hooks;
+            // A stale relay reader must land on the disabled stub, not a freed link stub.
+            set_relay_head(record->relay,
+                           static_cast<void*>(record->relay + kRelayDisabledOffset));
             release_listener_stubs(listener);
             reset_listener(listener);
             stub_free(record->tail_stub, kStubKindTail);
