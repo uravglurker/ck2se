@@ -1006,17 +1006,42 @@ public sealed partial class BuildContext
 
     private void InvokeSampleBuild()
     {
+        // Surface and CompatHarness share Ck2Net.Api and CK2NET.Host project references,
+        // and HearthlightTests references Hearthlight; build the shared projects and
+        // restore the roots once before the parallel pass, which uses --no-dependencies,
+        // so two dotnet builds never write the same project output at once.
+        string surface = PathOf("ck2net", "Surface", "Ck2Net.Surface.csproj");
+        string hearthlightTests = PathOf("samples", "HearthlightTests", "HearthlightTests.csproj");
+        string compatHarness = PathOf("ck2net", "test", "compat", "CompatHarness", "CompatHarness.csproj");
+        var sharedBuilds = new (string Label, string Project)[]
+        {
+            ("dotnet build ck2net api", PathOf("ck2net", "Api", "Ck2Net.Api.csproj")),
+            ("dotnet build ck2net host", PathOf("ck2net", "Host", "Managed", "CK2NET.Host.csproj")),
+            ("dotnet build CompatHarness legacy mod", PathOf("ck2net", "test", "compat", "LegacyV1", "LegacyV1.csproj")),
+            ("dotnet build Hearthlight sample", PathOf("samples", "Hearthlight", "Hearthlight.csproj")),
+        };
         var builds = new (string Label, string[] Args)[]
         {
             ("dotnet build Ck2Net.Surface",
-                new[] { "build", PathOf("ck2net", "Surface", "Ck2Net.Surface.csproj"), "-c", Toolchain.DotnetConfig, "--nologo" }),
+                new[] { "build", surface, "-c", Toolchain.DotnetConfig, "--nologo", "--no-dependencies", "--no-restore" }),
             ("dotnet build HearthlightTests",
-                new[] { "build", PathOf("samples", "HearthlightTests", "HearthlightTests.csproj"), "-c", Toolchain.DotnetConfig, "--nologo" }),
+                new[] { "build", hearthlightTests, "-c", Toolchain.DotnetConfig, "--nologo", "--no-dependencies", "--no-restore" }),
             ("dotnet build CompatHarness",
-                new[] { "build", PathOf("ck2net", "test", "compat", "CompatHarness", "CompatHarness.csproj"), "-c", Toolchain.DotnetConfig, "--nologo" }),
+                new[] { "build", compatHarness, "-c", Toolchain.DotnetConfig, "--nologo", "--no-dependencies", "--no-restore" }),
         };
         if (DryRun)
         {
+            foreach ((string label, string project) in sharedBuilds)
+            {
+                InvokeTool(label, Toolchain.DotnetExe, new[] { "build", project, "-c", Toolchain.DotnetConfig, "--nologo" });
+            }
+
+            foreach (string project in new[] { surface, hearthlightTests, compatHarness })
+            {
+                InvokeTool("dotnet restore " + Path.GetFileNameWithoutExtension(project), Toolchain.DotnetExe,
+                    new[] { "restore", project });
+            }
+
             foreach ((string label, string[] arguments) in builds)
             {
                 InvokeTool(label, Toolchain.DotnetExe, arguments);
@@ -1049,6 +1074,24 @@ public sealed partial class BuildContext
         }
         else
         {
+            foreach ((string label, string project) in sharedBuilds)
+            {
+                (int code, string output) = RunCapturedTool(
+                    Toolchain.DotnetExe,
+                    new[] { "build", project, "-c", Toolchain.DotnetConfig, "--nologo" },
+                    RepoRoot);
+                PrintCapturedTool(label, code, output);
+            }
+
+            foreach (string project in new[] { surface, hearthlightTests, compatHarness })
+            {
+                (int code, string output) = RunCapturedTool(
+                    Toolchain.DotnetExe,
+                    new[] { "restore", project },
+                    RepoRoot);
+                PrintCapturedTool("dotnet restore " + Path.GetFileNameWithoutExtension(project), code, output);
+            }
+
             Task<(int Code, string Output)>[] tasks = builds
                 .Select(build => Task.Run(() => RunCapturedTool(Toolchain.DotnetExe, build.Args, RepoRoot)))
                 .ToArray();

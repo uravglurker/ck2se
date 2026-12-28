@@ -20,7 +20,21 @@ if(NOT CK2SE_VERSION_NUMERIC)
     "CK2SE_VERSION '${CK2SE_VERSION}' must start with a numeric major[.minor[.patch[.tweak]]] version.")
 endif()
 
+# project() sets the project-name_VERSION variable to the numeric VERSION
+# argument, clobbering the full release string. Hold it aside and restore it,
+# and fail if the two ever drift apart.
+set(_CK2SE_RELEASE_VERSION "${CK2SE_VERSION}")
 project(CK2SE VERSION ${CK2SE_VERSION_NUMERIC} LANGUAGES CXX)
+if(NOT CK2SE_VERSION STREQUAL PROJECT_VERSION OR NOT PROJECT_VERSION STREQUAL CK2SE_VERSION_NUMERIC)
+  message(FATAL_ERROR
+    "CK2SE_VERSION '${CK2SE_VERSION}' after project() is not the numeric project version '${PROJECT_VERSION}'.")
+endif()
+set(CK2SE_VERSION "${_CK2SE_RELEASE_VERSION}")
+string(FIND "${CK2SE_VERSION}" "${CK2SE_VERSION_NUMERIC}" _ck2se_numeric_pos)
+if(NOT _ck2se_numeric_pos EQUAL 0 OR NOT CK2SE_VERSION STREQUAL _CK2SE_RELEASE_VERSION)
+  message(FATAL_ERROR
+    "CK2SE_VERSION '${CK2SE_VERSION}' drifted from the release version '${_CK2SE_RELEASE_VERSION}'.")
+endif()
 
 if(NOT MSVC)
   message(FATAL_ERROR "CK2SE builds with MSVC only (Windows x64, C++20, static CRT).")

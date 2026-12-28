@@ -196,6 +196,7 @@ constexpr std::size_t kFrontendLastTickTime = 0x1428;
 constexpr std::size_t kFrontendElapsedTime = 0x1430;
 constexpr std::size_t kFrontendControllerCount = 8;
 constexpr std::size_t kAppViewSwapPending = 0xe0;
+constexpr std::size_t kAppMapContext = 0x208;  // persistent map icon context
 constexpr std::size_t kWindowDefinition = 0xc8;
 constexpr std::size_t kWindowSubwindowsBegin = 0x780;
 constexpr std::size_t kWindowSubwindowsEnd = 0x788;
@@ -251,6 +252,22 @@ constexpr std::size_t kWarIconEntryEnd = 0xa0;
 constexpr std::size_t kWarIconEntryOverview = 0x10;
 constexpr std::size_t kWarIconEntrySize = 0x50;
 constexpr std::size_t kMaxWarIconEntries = 64;
+constexpr std::size_t kIdlerCombatController = 0x53f8;  // <0xa7f> combat controller
+// The unit-panel tick FUN_14066f180 lazily creates the combat controller
+// (FUN_1403c1680) at idler+0x53f8; its flank sub-controllers at +0x278/+0x280
+// open flank_designer_window top-level windows into flank controller+0x38.
+// Leave never kills the old controller or its windows and enter zeroes
+// idler+0x53f8, so an open formation menu stays visible at the old layout.
+// Kill the open flank_designer_window windows and clear the handles so the next
+// open builds fresh ones at the rebuilt layout.
+constexpr std::size_t kIdlerAlerts = 0x6708;          // idler+0xce1: alert icon controller
+// The alert icon controller (FUN_14013b5e0) is constructed with the idler and
+// survives leave/enter; each of its 0x45 entries (stride 0x508) holds one
+// alerticon_window at entry+0x28. The window draw objects cache the render
+// size from open time, so a persisted window stays at the old layout even
+// though the controller's per-frame tick repositions it; the rebuild kills the
+// open alerticon windows and resets the active count so the tick reopens the
+// active alerts at the new layout.
 constexpr std::uintptr_t kIdlerSuccessionViewVtableRva = 0x108D470;
 constexpr std::size_t kSuccessionViewGuiWindow = 0x138;
 constexpr std::size_t kGuiWindowElementVisible = 0x28 + 0x5d;
@@ -2554,14 +2571,133 @@ bool SafeCallNoArg(void* function) {
     return ok;
 }
 
+// Hides the window's embedded element (the hide-only half of the window
+// teardown, used when a freshly reopened window must start hidden).
+bool HideWindowElement(void* window) {
+    if (window == nullptr) return false;
+    void* element = static_cast<unsigned char*>(window) + kWindowElementOffset;
+    return SafeCallVtable(element, kElementHideSlot, element);
+}
+
 // Hides the window's embedded element and kills the window (the same pair the
 // frontend teardown uses on its root window). SEH-guarded; false when a call
 // could not be made.
 bool HideAndKillWindow(void* window) {
     if (window == nullptr) return true;
-    void* element = static_cast<unsigned char*>(window) + kWindowElementOffset;
-    if (!SafeCallVtable(element, kElementHideSlot, element)) return false;
+    if (!HideWindowElement(window)) return false;
     return SafeCallVtable(window, kWindowKillSlot, window);
+}
+
+// MSVC std::string layout the engine store openers and window child lookups
+// take by pointer: inline buffer (16 bytes), size at +0x10, capacity at +0x18.
+// The opener reads the inline buffer when capacity < 16; every window name used
+// here fits the inline buffer.
+struct EngineString {
+    char buffer[16];
+    std::uint64_t size;
+    std::uint64_t capacity;
+};
+static_assert(sizeof(EngineString) == 32, "EngineString must match the MSVC string layout");
+
+bool BuildEngineString(EngineString* out, const char* text) {
+    if (out == nullptr || text == nullptr) return false;
+    std::memset(out, 0, sizeof(*out));
+    const std::size_t length = std::strlen(text);
+    if (length > 15) return false;
+    std::memcpy(out->buffer, text, length);
+    out->buffer[length] = '\0';
+    out->size = length;
+    out->capacity = 15;
+    return true;
+}
+
+// Calls a two-argument virtual method (this + one explicit argument), the
+// shape of the store window openers with no context, the window child lookups
+// and the button delegate bind. SEH-guarded.
+bool SafeCallVtableMethod(void* object, std::size_t slotOffset, void* argument,
+                          void** resultOut) {
+    if (resultOut != nullptr) *resultOut = nullptr;
+    void* vtable = nullptr;
+    void* slot = nullptr;
+    if (!SafeReadPointer(object, 0, &vtable) || vtable == nullptr) return false;
+    if (!SafeReadPointer(vtable, slotOffset, &slot) || slot == nullptr) return false;
+    void* result = nullptr;
+    bool ok = false;
+    __try {
+        result = reinterpret_cast<void* (*)(void*, void*)>(slot)(object, argument);
+        ok = true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        ok = false;
+    }
+    if (ok && resultOut != nullptr) *resultOut = result;
+    return ok;
+}
+
+// Calls a three-argument virtual method (this + two explicit arguments), the
+// shape of the context store opener. SEH-guarded.
+bool SafeCallVtableMethod2(void* object, std::size_t slotOffset, void* argument1,
+                           void* argument2, void** resultOut) {
+    if (resultOut != nullptr) *resultOut = nullptr;
+    void* vtable = nullptr;
+    void* slot = nullptr;
+    if (!SafeReadPointer(object, 0, &vtable) || vtable == nullptr) return false;
+    if (!SafeReadPointer(vtable, slotOffset, &slot) || slot == nullptr) return false;
+    void* result = nullptr;
+    bool ok = false;
+    __try {
+        result = reinterpret_cast<void* (*)(void*, void*, void*)>(slot)(object, argument1,
+                                                                        argument2);
+        ok = true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        ok = false;
+    }
+    if (ok && resultOut != nullptr) *resultOut = result;
+    return ok;
+}
+
+enum class WindowElementCheck { Ok, Unreadable, Mismatch };
+
+// Validates that a window pointer addresses a window whose embedded element
+// carries the pinned windowType element vtable.
+WindowElementCheck CheckWindowElement(void* window, std::uintptr_t imageBase) {
+    if (window == nullptr) return WindowElementCheck::Unreadable;
+    void* elementVtable = nullptr;
+    if (!SafeReadPointer(static_cast<unsigned char*>(window) + kWindowElementOffset, 0,
+                         &elementVtable)) {
+        return WindowElementCheck::Unreadable;
+    }
+    if (!enginefixes::IsWindowElementVtable(imageBase,
+                                            reinterpret_cast<std::uintptr_t>(elementVtable))) {
+        return WindowElementCheck::Mismatch;
+    }
+    return WindowElementCheck::Ok;
+}
+
+bool OpenStoreWindow(void* store, std::size_t slotOffset, const char* name, void* context,
+                     bool hasContext, void** outWindow) {
+    if (outWindow != nullptr) *outWindow = nullptr;
+    if (store == nullptr || outWindow == nullptr) return false;
+    EngineString nameString{};
+    if (!BuildEngineString(&nameString, name)) return false;
+    if (hasContext) {
+        return SafeCallVtableMethod2(store, slotOffset, &nameString, context, outWindow);
+    }
+    return SafeCallVtableMethod(store, slotOffset, &nameString, outWindow);
+}
+
+bool LookupWindowChild(void* window, std::size_t slotOffset, const char* name, void** outChild) {
+    if (outChild != nullptr) *outChild = nullptr;
+    if (window == nullptr || outChild == nullptr) return false;
+    EngineString nameString{};
+    if (!BuildEngineString(&nameString, name)) return false;
+    return SafeCallVtableMethod(window, slotOffset, &nameString, outChild);
+}
+
+bool BindButtonDelegate(void* child, void* delegate) {
+    if (child == nullptr) return false;
+    void* subobject = static_cast<unsigned char*>(child) + enginefixes::kButtonDelegateOffset;
+    return SafeCallVtableMethod(subobject, enginefixes::kButtonDelegateBindSlot, delegate,
+                               nullptr);
 }
 
 // Fullscreen window definitions cache the logical screen size at +0xd8; child
@@ -2960,25 +3096,10 @@ bool CleanupFrontendTopLevelWindows(void* view) {
 // is not already dying is hidden and killed (the manager walk frees it).
 // Returns false when the live controller/window, its definition or the
 // registry is unreadable or a kill fails (fail closed).
-bool CleanupStaleMenuSettingsWindows(void* view, void* store, std::uintptr_t imageBase,
-                                     int* closedOut) {
+bool CleanupStaleMenuSettingsWindowsForLive(void* liveWindow, void* store,
+                                            std::uintptr_t imageBase, int* closedOut) {
     if (closedOut != nullptr) *closedOut = 0;
-    if (view == nullptr || store == nullptr || imageBase == 0) return false;
-    void* controllers = nullptr;
-    if (!SafeReadPointer(view, kFrontendControllers, &controllers) || controllers == nullptr) {
-        return false;
-    }
-    void* entry = nullptr;
-    if (!SafeReadPointer(controllers, kMenuSettingsControllerEntry, &entry) || entry == nullptr) {
-        return false;
-    }
-    const void* controller = enginefixes::MenuSettingsControllerBase(entry);
-    if (controller == nullptr) return false;
-    void* liveWindow = nullptr;
-    if (!SafeReadPointer(controller, enginefixes::kMenuSettingsWindowOffset, &liveWindow) ||
-        liveWindow == nullptr) {
-        return false;
-    }
+    if (liveWindow == nullptr || store == nullptr || imageBase == 0) return false;
     void* liveElementVtable = nullptr;
     if (!SafeReadPointer(static_cast<unsigned char*>(liveWindow) + kWindowElementOffset, 0,
                          &liveElementVtable) ||
@@ -3050,6 +3171,295 @@ bool CleanupStaleMenuSettingsWindows(void* view, void* store, std::uintptr_t ima
         ++closed;
     }
     if (closedOut != nullptr) *closedOut = closed;
+    return true;
+}
+
+bool CleanupStaleMenuSettingsWindows(void* view, void* store, std::uintptr_t imageBase,
+                                     int* closedOut) {
+    if (closedOut != nullptr) *closedOut = 0;
+    if (view == nullptr || store == nullptr || imageBase == 0) return false;
+    void* controllers = nullptr;
+    if (!SafeReadPointer(view, kFrontendControllers, &controllers) || controllers == nullptr) {
+        return false;
+    }
+    void* entry = nullptr;
+    if (!SafeReadPointer(controllers, kMenuSettingsControllerEntry, &entry) || entry == nullptr) {
+        return false;
+    }
+    const void* controller = enginefixes::MenuSettingsControllerBase(entry);
+    if (controller == nullptr) return false;
+    void* liveWindow = nullptr;
+    if (!SafeReadPointer(controller, enginefixes::kMenuSettingsWindowOffset, &liveWindow) ||
+        liveWindow == nullptr) {
+        return false;
+    }
+    return CleanupStaleMenuSettingsWindowsForLive(liveWindow, store, imageBase, closedOut);
+}
+
+enum class WindowDefinitionCheck { Ok, Unreadable, Mismatch };
+
+// Validates that a window's embedded element is the pinned windowType class
+// and that its definition (window+0xc8) carries the pinned definition vtable.
+WindowDefinitionCheck CheckWindowDefinition(void* window, std::uintptr_t imageBase,
+                                            void** definitionOut) {
+    if (definitionOut != nullptr) *definitionOut = nullptr;
+    if (window == nullptr) return WindowDefinitionCheck::Unreadable;
+    void* elementVtable = nullptr;
+    if (!SafeReadPointer(static_cast<unsigned char*>(window) + kWindowElementOffset, 0,
+                         &elementVtable)) {
+        return WindowDefinitionCheck::Unreadable;
+    }
+    if (!enginefixes::IsRetiredWindowElementVtable(
+            imageBase, reinterpret_cast<std::uintptr_t>(elementVtable))) {
+        return WindowDefinitionCheck::Mismatch;
+    }
+    void* definition = nullptr;
+    if (!SafeReadPointer(window, kWindowDefinition, &definition)) {
+        return WindowDefinitionCheck::Unreadable;
+    }
+    if (definition == nullptr) return WindowDefinitionCheck::Mismatch;
+    void* definitionVtable = nullptr;
+    if (!SafeReadPointer(definition, 0, &definitionVtable)) {
+        return WindowDefinitionCheck::Unreadable;
+    }
+    if (!enginefixes::IsRetiredWindowClass(imageBase,
+                                           reinterpret_cast<std::uintptr_t>(elementVtable),
+                                           reinterpret_cast<std::uintptr_t>(definitionVtable))) {
+        return WindowDefinitionCheck::Mismatch;
+    }
+    if (definitionOut != nullptr) *definitionOut = definition;
+    return WindowDefinitionCheck::Ok;
+}
+
+bool ReadStoreRegistrySpan(void* store, void** beginOut, void** endOut,
+                           std::size_t* countOut) {
+    if (beginOut != nullptr) *beginOut = nullptr;
+    if (endOut != nullptr) *endOut = nullptr;
+    if (countOut != nullptr) *countOut = 0;
+    if (store == nullptr || beginOut == nullptr || endOut == nullptr || countOut == nullptr) {
+        return false;
+    }
+    void* begin = nullptr;
+    void* end = nullptr;
+    if (!SafeReadPointer(store, kStoreRegistryBegin, &begin) ||
+        !SafeReadPointer(store, kStoreRegistryEnd, &end)) {
+        return false;
+    }
+    if (begin == nullptr) return end == nullptr;
+    if (end == nullptr) return false;
+    const auto beginAddress = reinterpret_cast<std::uintptr_t>(begin);
+    const auto endAddress = reinterpret_cast<std::uintptr_t>(end);
+    if (endAddress < beginAddress) return false;
+    const std::uintptr_t span = endAddress - beginAddress;
+    if ((span % sizeof(void*)) != 0) return false;
+    const std::size_t count = static_cast<std::size_t>(span / sizeof(void*));
+    if (count > kMaxStoreRegistryEntries) return false;
+    *beginOut = begin;
+    *endOut = end;
+    *countOut = count;
+    return true;
+}
+
+bool WindowPointerListed(void* const* windows, int count, void* window) {
+    if (windows == nullptr || window == nullptr) return false;
+    for (int i = 0; i < count; ++i) {
+        if (windows[i] == window) return true;
+    }
+    return false;
+}
+
+// Records the alive registered window pointers that survive teardown (old
+// generation). Dying entries are skipped; the manager walk frees them.
+bool SnapshotRegistryWindows(void* store, std::uintptr_t imageBase, void** outWindows,
+                             int maxWindows, int* countOut) {
+    if (countOut != nullptr) *countOut = 0;
+    if (store == nullptr || imageBase == 0 || outWindows == nullptr || maxWindows < 0 ||
+        countOut == nullptr) {
+        return false;
+    }
+    void* begin = nullptr;
+    void* end = nullptr;
+    std::size_t count = 0;
+    if (!ReadStoreRegistrySpan(store, &begin, &end, &count)) return false;
+    if (begin == nullptr) return true;
+    int windows = 0;
+    for (std::size_t i = 0; i < count; ++i) {
+        void* element = nullptr;
+        if (!SafeReadPointer(begin, i * sizeof(void*), &element)) return false;
+        if (element == nullptr) continue;
+        void* elementVtable = nullptr;
+        if (!SafeReadPointer(element, 0, &elementVtable)) return false;
+        if (!enginefixes::IsRetiredWindowElementVtable(
+                imageBase, reinterpret_cast<std::uintptr_t>(elementVtable))) {
+            continue;
+        }
+        unsigned char flags = 0;
+        if (!SafeReadByte(element, kElementFlags, &flags)) return false;
+        if (enginefixes::IsDyingElementFlag(flags)) continue;
+        const auto elementAddress = reinterpret_cast<std::uintptr_t>(element);
+        if (elementAddress <= kWindowElementOffset) return false;
+        void* window = reinterpret_cast<void*>(elementAddress - kWindowElementOffset);
+        if (WindowPointerListed(outWindows, windows, window)) continue;
+        if (windows >= maxWindows) return false;
+        outWindows[windows++] = window;
+    }
+    *countOut = windows;
+    return true;
+}
+
+// Marks candidates that are reachable as a subwindow of another candidate; the
+// engine window kill walks +0x780 and kills its subwindows recursively, so
+// only the outermost old-generation windows may be killed directly.
+bool MarkCandidateDescendants(void* root, void* const* candidates, int candidateCount,
+                              bool* nonRoot) {
+    if (root == nullptr || candidates == nullptr || candidateCount < 0 || nonRoot == nullptr) {
+        return false;
+    }
+    const std::size_t maxNodes = enginefixes::kMaxRetiredWindowTreeNodes;
+    void* stack[enginefixes::kMaxRetiredWindowTreeNodes] = {};
+    void* visited[enginefixes::kMaxRetiredWindowTreeNodes] = {};
+    int top = 0;
+    int visitedCount = 0;
+    stack[top++] = root;
+    while (top > 0) {
+        void* window = stack[--top];
+        bool seen = false;
+        for (int i = 0; i < visitedCount; ++i) {
+            if (visited[i] == window) {
+                seen = true;
+                break;
+            }
+        }
+        if (seen) continue;
+        if (static_cast<std::size_t>(visitedCount) >= maxNodes) return false;
+        visited[visitedCount++] = window;
+        void* begin = nullptr;
+        void* end = nullptr;
+        if (!SafeReadPointer(window, kWindowSubwindowsBegin, &begin) ||
+            !SafeReadPointer(window, kWindowSubwindowsEnd, &end)) {
+            return false;
+        }
+        if (begin == nullptr) {
+            if (end != nullptr) return false;
+            continue;
+        }
+        if (end == nullptr) return false;
+        const auto beginAddress = reinterpret_cast<std::uintptr_t>(begin);
+        const auto endAddress = reinterpret_cast<std::uintptr_t>(end);
+        if (endAddress < beginAddress) return false;
+        const std::uintptr_t span = endAddress - beginAddress;
+        if ((span % kWindowSubwindowEntrySize) != 0) return false;
+        const std::size_t childCount = static_cast<std::size_t>(span / kWindowSubwindowEntrySize);
+        if (!enginefixes::IsValidRetiredWindowTreeCount(childCount)) return false;
+        for (std::size_t i = 0; i < childCount; ++i) {
+            void* child = nullptr;
+            if (!SafeReadPointer(begin,
+                                 i * kWindowSubwindowEntrySize + kWindowSubwindowChild,
+                                 &child)) {
+                return false;
+            }
+            if (child == nullptr) continue;
+            for (int c = 0; c < candidateCount; ++c) {
+                if (candidates[c] == child) nonRoot[c] = true;
+            }
+            if (static_cast<std::size_t>(top) >= maxNodes) return false;
+            stack[top++] = child;
+        }
+    }
+    return true;
+}
+
+// Retires old-generation windows that were reopened fresh during the rebuild:
+// an old window is killed only when it was alive before leave, is still alive
+// and registered after enter, and its shared definition pointer matches a
+// fresh alive window registered after leave. Returns false when the registry,
+// a definition or a subwindow vector is unreadable or a kill fails.
+bool RetireOldGenerationWindows(void* store, std::uintptr_t imageBase,
+                                void* const* oldWindows, int oldCount, int* retiredOut) {
+    if (retiredOut != nullptr) *retiredOut = 0;
+    if (store == nullptr || imageBase == 0 || oldCount < 0 ||
+        (oldCount > 0 && oldWindows == nullptr)) {
+        return false;
+    }
+    void* begin = nullptr;
+    void* end = nullptr;
+    std::size_t count = 0;
+    if (!ReadStoreRegistrySpan(store, &begin, &end, &count)) return false;
+    if (begin == nullptr) return true;
+    const int maxWindows = static_cast<int>(enginefixes::kMaxRetiredWindows);
+
+    void* freshDefinitions[enginefixes::kMaxRetiredWindows] = {};
+    int freshDefinitionCount = 0;
+    for (std::size_t i = 0; i < count; ++i) {
+        void* element = nullptr;
+        if (!SafeReadPointer(begin, i * sizeof(void*), &element)) return false;
+        if (element == nullptr) continue;
+        void* elementVtable = nullptr;
+        if (!SafeReadPointer(element, 0, &elementVtable)) return false;
+        if (!enginefixes::IsRetiredWindowElementVtable(
+                imageBase, reinterpret_cast<std::uintptr_t>(elementVtable))) {
+            continue;
+        }
+        const auto elementAddress = reinterpret_cast<std::uintptr_t>(element);
+        if (elementAddress <= kWindowElementOffset) return false;
+        void* window = reinterpret_cast<void*>(elementAddress - kWindowElementOffset);
+        if (WindowPointerListed(oldWindows, oldCount, window)) continue;
+        unsigned char flags = 0;
+        if (!SafeReadByte(element, kElementFlags, &flags)) return false;
+        if (enginefixes::IsDyingElementFlag(flags)) continue;
+        void* definition = nullptr;
+        const WindowDefinitionCheck check = CheckWindowDefinition(window, imageBase, &definition);
+        if (check == WindowDefinitionCheck::Unreadable) return false;
+        if (check != WindowDefinitionCheck::Ok) continue;
+        if (WindowPointerListed(freshDefinitions, freshDefinitionCount, definition)) continue;
+        if (freshDefinitionCount >= maxWindows) return false;
+        freshDefinitions[freshDefinitionCount++] = definition;
+    }
+    if (freshDefinitionCount == 0) return true;
+
+    void* candidates[enginefixes::kMaxRetiredWindows] = {};
+    int candidateCount = 0;
+    for (std::size_t i = 0; i < count; ++i) {
+        void* element = nullptr;
+        if (!SafeReadPointer(begin, i * sizeof(void*), &element)) return false;
+        if (element == nullptr) continue;
+        void* elementVtable = nullptr;
+        if (!SafeReadPointer(element, 0, &elementVtable)) return false;
+        if (!enginefixes::IsRetiredWindowElementVtable(
+                imageBase, reinterpret_cast<std::uintptr_t>(elementVtable))) {
+            continue;
+        }
+        const auto elementAddress = reinterpret_cast<std::uintptr_t>(element);
+        if (elementAddress <= kWindowElementOffset) return false;
+        void* window = reinterpret_cast<void*>(elementAddress - kWindowElementOffset);
+        if (!WindowPointerListed(oldWindows, oldCount, window)) continue;
+        unsigned char flags = 0;
+        if (!SafeReadByte(element, kElementFlags, &flags)) return false;
+        if (enginefixes::IsDyingElementFlag(flags)) continue;
+        if (WindowPointerListed(candidates, candidateCount, window)) continue;
+        void* definition = nullptr;
+        const WindowDefinitionCheck check = CheckWindowDefinition(window, imageBase, &definition);
+        if (check == WindowDefinitionCheck::Unreadable) return false;
+        if (check != WindowDefinitionCheck::Ok) continue;
+        if (!WindowPointerListed(freshDefinitions, freshDefinitionCount, definition)) continue;
+        if (candidateCount >= maxWindows) return false;
+        candidates[candidateCount++] = window;
+    }
+    if (candidateCount == 0) return true;
+
+    bool nonRoot[enginefixes::kMaxRetiredWindows] = {};
+    for (int i = 0; i < candidateCount; ++i) {
+        if (!MarkCandidateDescendants(candidates[i], candidates, candidateCount, nonRoot)) {
+            return false;
+        }
+    }
+    int retired = 0;
+    for (int i = 0; i < candidateCount; ++i) {
+        if (nonRoot[i]) continue;
+        if (!HideAndKillWindow(candidates[i])) return false;
+        ++retired;
+    }
+    if (retiredOut != nullptr) *retiredOut = retired;
     return true;
 }
 
@@ -3438,6 +3848,1220 @@ RebuildOutcome RebuildInGame(void* view, const enginefixes::ResizeLayout& layout
         }
     }
 
+    // The alert icon controller at idler+0x6708 is constructed with the idler
+    // and survives leave/enter; its open alerticon_window entries keep draw
+    // objects built at the old render/logical size, so their per-frame tick
+    // leaves them at the pre-resize anchor. Hide and kill the open alerticon
+    // windows, validate each window's element class, clear the entry pointers
+    // and reset the active count so the next tick reopens the active alerts
+    // with windows built at the rebuilt layout.
+    void* alerts = nullptr;
+    if (!SafeReadPointer(view, kIdlerAlerts, &alerts)) {
+        enginefixes::Log(kLogLevel_Error,
+                         "window: in-game HUD rebuild refused - alert icon state is unreadable");
+        g_rebuildDisabled = true;
+        outcome.status = RebuildStatus::Refused;
+        return outcome;
+    }
+    if (alerts != nullptr) {
+        int alertCount = 0;
+        int alertStep = 0;
+        if (!SafeReadInt32(alerts, enginefixes::kAlertControllerCountOffset, &alertCount) ||
+            !SafeReadInt32(alerts, enginefixes::kAlertControllerStepOffset, &alertStep)) {
+            enginefixes::Log(kLogLevel_Error,
+                             "window: in-game HUD rebuild refused - alert icon state is unreadable");
+            g_rebuildDisabled = true;
+            outcome.status = RebuildStatus::Refused;
+            return outcome;
+        }
+        if (!enginefixes::IsValidAlertCount(alertCount) || alertStep <= 0) {
+            enginefixes::Log(
+                kLogLevel_Error,
+                "window: in-game HUD rebuild refused - alert icon controller layout mismatch");
+            g_rebuildDisabled = true;
+            outcome.status = RebuildStatus::Refused;
+            return outcome;
+        }
+        for (std::size_t i = 0; i < enginefixes::kAlertEntryCount; ++i) {
+            const std::size_t windowOffset = enginefixes::AlertEntryWindowOffset(i);
+            void* alertWindow = nullptr;
+            if (!SafeReadPointer(alerts, windowOffset, &alertWindow)) {
+                enginefixes::Log(
+                    kLogLevel_Error,
+                    "window: in-game HUD rebuild refused - alert icon state is unreadable");
+                g_rebuildDisabled = true;
+                outcome.status = RebuildStatus::Refused;
+                return outcome;
+            }
+            if (alertWindow == nullptr) continue;
+            void* elementVtable = nullptr;
+            if (!SafeReadPointer(static_cast<unsigned char*>(alertWindow) + kWindowElementOffset,
+                                 0, &elementVtable)) {
+                enginefixes::Log(
+                    kLogLevel_Error,
+                    "window: in-game HUD rebuild refused - alert icon state is unreadable");
+                g_rebuildDisabled = true;
+                outcome.status = RebuildStatus::Refused;
+                return outcome;
+            }
+            if (!enginefixes::IsWindowElementVtable(
+                    imageBase, reinterpret_cast<std::uintptr_t>(elementVtable))) {
+                enginefixes::Log(
+                    kLogLevel_Error,
+                    "window: in-game HUD rebuild refused - alert icon window layout mismatch");
+                g_rebuildDisabled = true;
+                outcome.status = RebuildStatus::Refused;
+                return outcome;
+            }
+            if (!HideAndKillWindow(alertWindow)) {
+                enginefixes::Log(
+                    kLogLevel_Error,
+                    "window: in-game HUD rebuild failed at teardown - alert icon window could "
+                    "not be closed");
+                g_rebuildDisabled = true;
+                outcome.status = RebuildStatus::FailedTeardown;
+                return outcome;
+            }
+            if (!SafeWritePointer(alerts, windowOffset, nullptr)) {
+                enginefixes::Log(
+                    kLogLevel_Error,
+                    "window: in-game HUD rebuild failed at teardown - alert icon state could not "
+                    "be cleared");
+                g_rebuildDisabled = true;
+                outcome.status = RebuildStatus::FailedTeardown;
+                return outcome;
+            }
+        }
+        const int noAlerts = 0;
+        if (!WriteBytes(alerts, enginefixes::kAlertControllerCountOffset, &noAlerts,
+                        sizeof(noAlerts))) {
+            enginefixes::Log(
+                kLogLevel_Error,
+                "window: in-game HUD rebuild failed at teardown - alert icon state could not be "
+                "cleared");
+            g_rebuildDisabled = true;
+            outcome.status = RebuildStatus::FailedTeardown;
+            return outcome;
+        }
+    }
+
+    // The map icon renderer (FUN_14093f070) opens map icon windows lazily
+    // through the store opener and keeps one handle in each of the nine
+    // category cells of DAT_140ff3550: the six unit_mapicon cells at
+    // element+0x438, +0x440, +0x450, +0x458, +0x460 and +0x498, the
+    // combat_mapicon cell +0x448 (FUN_1409499c0), the combat_incoming_icon
+    // cell +0x4a8 and the trade_center_icon cell +0x4b0 (both via
+    // FUN_140945420). Those windows survive leave/enter; each window draw
+    // object (window+0x870) caches the render size at +0x148/+0x14a from open
+    // time, so the per-frame position update adds the live render half size
+    // but the draw subtracts the old one. Hide and kill the open map icon
+    // windows and clear their element cells so the next render reopens them
+    // with draw objects built at the new size.
+    void* mapContext = nullptr;
+    if (!SafeReadPointer(app, kAppMapContext, &mapContext)) {
+        enginefixes::Log(kLogLevel_Error,
+                         "window: in-game HUD rebuild refused - map icon state is unreadable");
+        g_rebuildDisabled = true;
+        outcome.status = RebuildStatus::Refused;
+        return outcome;
+    }
+    if (mapContext != nullptr) {
+        void* mapVtable = nullptr;
+        if (!SafeReadPointer(mapContext, 0, &mapVtable)) {
+            enginefixes::Log(kLogLevel_Error,
+                             "window: in-game HUD rebuild refused - map icon state is unreadable");
+            g_rebuildDisabled = true;
+            outcome.status = RebuildStatus::Refused;
+            return outcome;
+        }
+        if (!enginefixes::IsMapIconContextVtable(
+                imageBase, reinterpret_cast<std::uintptr_t>(mapVtable))) {
+            enginefixes::Log(kLogLevel_Error,
+                             "window: in-game HUD rebuild refused - map icon context layout "
+                             "mismatch");
+            g_rebuildDisabled = true;
+            outcome.status = RebuildStatus::Refused;
+            return outcome;
+        }
+        void* elementsBegin = nullptr;
+        void* elementsEnd = nullptr;
+        if (!SafeReadPointer(mapContext, enginefixes::kMapIconContextVectorBegin, &elementsBegin) ||
+            !SafeReadPointer(mapContext, enginefixes::kMapIconContextVectorEnd, &elementsEnd) ||
+            (elementsBegin == nullptr) != (elementsEnd == nullptr)) {
+            enginefixes::Log(kLogLevel_Error,
+                             "window: in-game HUD rebuild refused - map icon state is unreadable");
+            g_rebuildDisabled = true;
+            outcome.status = RebuildStatus::Refused;
+            return outcome;
+        }
+        if (elementsBegin != nullptr) {
+            const auto beginAddress = reinterpret_cast<std::uintptr_t>(elementsBegin);
+            const auto endAddress = reinterpret_cast<std::uintptr_t>(elementsEnd);
+            const std::uintptr_t span = endAddress >= beginAddress ? endAddress - beginAddress : 0;
+            if (endAddress < beginAddress || (span % sizeof(void*)) != 0 ||
+                span / sizeof(void*) > enginefixes::kMaxMapIconElements) {
+                enginefixes::Log(kLogLevel_Error,
+                                 "window: in-game HUD rebuild refused - map icon state is "
+                                 "unreadable");
+                g_rebuildDisabled = true;
+                outcome.status = RebuildStatus::Refused;
+                return outcome;
+            }
+            const std::size_t elementCount = static_cast<std::size_t>(span / sizeof(void*));
+            for (std::size_t i = 0; i < elementCount; ++i) {
+                void* mapElement = nullptr;
+                if (!SafeReadPointer(elementsBegin, i * sizeof(void*), &mapElement)) {
+                    enginefixes::Log(
+                        kLogLevel_Error,
+                        "window: in-game HUD rebuild refused - map icon state is unreadable");
+                    g_rebuildDisabled = true;
+                    outcome.status = RebuildStatus::Refused;
+                    return outcome;
+                }
+                if (mapElement == nullptr) continue;
+                for (std::size_t cell = 0; cell < enginefixes::kMapIconCellCount; ++cell) {
+                    const std::size_t cellOffset = enginefixes::MapIconCellOffset(cell);
+                    void* counterWindow = nullptr;
+                    if (!SafeReadPointer(mapElement, cellOffset, &counterWindow)) {
+                        enginefixes::Log(
+                            kLogLevel_Error,
+                            "window: in-game HUD rebuild refused - map icon state is unreadable");
+                        g_rebuildDisabled = true;
+                        outcome.status = RebuildStatus::Refused;
+                        return outcome;
+                    }
+                    if (counterWindow == nullptr) continue;
+                    void* elementVtable = nullptr;
+                    if (!SafeReadPointer(
+                            static_cast<unsigned char*>(counterWindow) + kWindowElementOffset, 0,
+                            &elementVtable)) {
+                        enginefixes::Log(
+                            kLogLevel_Error,
+                            "window: in-game HUD rebuild refused - map icon state is unreadable");
+                        g_rebuildDisabled = true;
+                        outcome.status = RebuildStatus::Refused;
+                        return outcome;
+                    }
+                    if (!enginefixes::IsWindowElementVtable(
+                            imageBase, reinterpret_cast<std::uintptr_t>(elementVtable))) {
+                        enginefixes::Log(
+                            kLogLevel_Error,
+                            "window: in-game HUD rebuild refused - map icon window layout "
+                            "mismatch");
+                        g_rebuildDisabled = true;
+                        outcome.status = RebuildStatus::Refused;
+                        return outcome;
+                    }
+                    if (!HideAndKillWindow(counterWindow)) {
+                        enginefixes::Log(
+                            kLogLevel_Error,
+                            "window: in-game HUD rebuild failed at teardown - map icon window "
+                            "could not be closed");
+                        g_rebuildDisabled = true;
+                        outcome.status = RebuildStatus::FailedTeardown;
+                        return outcome;
+                    }
+                    if (!SafeWritePointer(mapElement, cellOffset, nullptr)) {
+                        enginefixes::Log(
+                            kLogLevel_Error,
+                            "window: in-game HUD rebuild failed at teardown - map icon state "
+                            "could not be cleared");
+                        g_rebuildDisabled = true;
+                        outcome.status = RebuildStatus::FailedTeardown;
+                        return outcome;
+                    }
+                }
+            }
+        }
+    }
+
+    // The unit-panel tick lazily creates the combat controller at idler+0x53f8
+    // and its two flank sub-controllers (+0x278/+0x280); each flank controller
+    // opens a top-level flank_designer_window into flank controller+0x38. Leave
+    // never kills the old controller or its windows and enter zeroes
+    // idler+0x53f8, so an open formation menu survives the resize with draw
+    // objects that cached the old render/logical size. Validate the
+    // controllers, hide and kill each open flank_designer_window, and clear the
+    // window and sub-controller handles so the next open builds a fresh window
+    // at the rebuilt layout.
+    void* combatController = nullptr;
+    if (!SafeReadPointer(view, kIdlerCombatController, &combatController)) {
+        enginefixes::Log(kLogLevel_Error,
+                         "window: in-game HUD rebuild refused - combat controller state is "
+                         "unreadable");
+        g_rebuildDisabled = true;
+        outcome.status = RebuildStatus::Refused;
+        return outcome;
+    }
+    if (combatController != nullptr) {
+        void* combatVtable = nullptr;
+        if (!SafeReadPointer(combatController, 0, &combatVtable)) {
+            enginefixes::Log(kLogLevel_Error,
+                             "window: in-game HUD rebuild refused - combat controller state is "
+                             "unreadable");
+            g_rebuildDisabled = true;
+            outcome.status = RebuildStatus::Refused;
+            return outcome;
+        }
+        if (!enginefixes::IsCombatControllerVtable(
+                imageBase, reinterpret_cast<std::uintptr_t>(combatVtable))) {
+            enginefixes::Log(kLogLevel_Error,
+                             "window: in-game HUD rebuild refused - combat controller layout "
+                             "mismatch");
+            g_rebuildDisabled = true;
+            outcome.status = RebuildStatus::Refused;
+            return outcome;
+        }
+        for (std::size_t i = 0; i < enginefixes::kCombatFlankCount; ++i) {
+            const std::size_t flankOffset = enginefixes::CombatFlankOffset(i);
+            void* flankController = nullptr;
+            if (!SafeReadPointer(combatController, flankOffset, &flankController)) {
+                enginefixes::Log(
+                    kLogLevel_Error,
+                    "window: in-game HUD rebuild refused - flank controller state is unreadable");
+                g_rebuildDisabled = true;
+                outcome.status = RebuildStatus::Refused;
+                return outcome;
+            }
+            if (flankController != nullptr) {
+                void* flankVtable = nullptr;
+                if (!SafeReadPointer(flankController, 0, &flankVtable)) {
+                    enginefixes::Log(
+                        kLogLevel_Error,
+                        "window: in-game HUD rebuild refused - flank controller state is "
+                        "unreadable");
+                    g_rebuildDisabled = true;
+                    outcome.status = RebuildStatus::Refused;
+                    return outcome;
+                }
+                if (!enginefixes::IsFlankControllerVtable(
+                        imageBase, reinterpret_cast<std::uintptr_t>(flankVtable))) {
+                    enginefixes::Log(kLogLevel_Error,
+                                     "window: in-game HUD rebuild refused - flank controller "
+                                     "layout mismatch");
+                    g_rebuildDisabled = true;
+                    outcome.status = RebuildStatus::Refused;
+                    return outcome;
+                }
+                void* flankWindow = nullptr;
+                if (!SafeReadPointer(flankController, enginefixes::kFlankWindowOffset,
+                                     &flankWindow)) {
+                    enginefixes::Log(
+                        kLogLevel_Error,
+                        "window: in-game HUD rebuild refused - flank designer window state is "
+                        "unreadable");
+                    g_rebuildDisabled = true;
+                    outcome.status = RebuildStatus::Refused;
+                    return outcome;
+                }
+                if (flankWindow != nullptr) {
+                    void* elementVtable = nullptr;
+                    if (!SafeReadPointer(
+                            static_cast<unsigned char*>(flankWindow) + kWindowElementOffset, 0,
+                            &elementVtable)) {
+                        enginefixes::Log(
+                            kLogLevel_Error,
+                            "window: in-game HUD rebuild refused - flank designer window state "
+                            "is unreadable");
+                        g_rebuildDisabled = true;
+                        outcome.status = RebuildStatus::Refused;
+                        return outcome;
+                    }
+                    if (!enginefixes::IsWindowElementVtable(
+                            imageBase, reinterpret_cast<std::uintptr_t>(elementVtable))) {
+                        enginefixes::Log(kLogLevel_Error,
+                                         "window: in-game HUD rebuild refused - flank designer "
+                                         "window layout mismatch");
+                        g_rebuildDisabled = true;
+                        outcome.status = RebuildStatus::Refused;
+                        return outcome;
+                    }
+                    if (!HideAndKillWindow(flankWindow)) {
+                        enginefixes::Log(
+                            kLogLevel_Error,
+                            "window: in-game HUD rebuild failed at teardown - flank designer "
+                            "window could not be closed");
+                        g_rebuildDisabled = true;
+                        outcome.status = RebuildStatus::FailedTeardown;
+                        return outcome;
+                    }
+                    if (!SafeWritePointer(flankController, enginefixes::kFlankWindowOffset,
+                                          nullptr)) {
+                        enginefixes::Log(
+                            kLogLevel_Error,
+                            "window: in-game HUD rebuild failed at teardown - flank controller "
+                            "state could not be cleared");
+                        g_rebuildDisabled = true;
+                        outcome.status = RebuildStatus::FailedTeardown;
+                        return outcome;
+                    }
+                }
+            }
+            if (!SafeWritePointer(combatController, flankOffset, nullptr)) {
+                enginefixes::Log(kLogLevel_Error,
+                                 "window: in-game HUD rebuild failed at teardown - flank "
+                                 "controller state could not be cleared");
+                g_rebuildDisabled = true;
+                outcome.status = RebuildStatus::FailedTeardown;
+                return outcome;
+            }
+        }
+    }
+
+    // Persistent windows opened once by the idler constructor cache the
+    // render/logical size at open time and survive leave/enter. Kill and reopen
+    // each through the store opener with the same context and child bindings
+    // the constructor uses, and keep the owner handle valid (per-frame code
+    // dereferences it without a null check).
+    void* rightClickMenu = nullptr;
+    if (!SafeReadPointer(view, enginefixes::kIdlerRightClickMenu, &rightClickMenu)) {
+        enginefixes::Log(kLogLevel_Error,
+                         "window: in-game HUD rebuild refused - right-click menu state is "
+                         "unreadable");
+        g_rebuildDisabled = true;
+        outcome.status = RebuildStatus::Refused;
+        return outcome;
+    }
+    if (rightClickMenu != nullptr) {
+        const WindowElementCheck check = CheckWindowElement(rightClickMenu, imageBase);
+        if (check != WindowElementCheck::Ok) {
+            enginefixes::Log(kLogLevel_Error,
+                             check == WindowElementCheck::Unreadable
+                                 ? "window: in-game HUD rebuild refused - right-click menu "
+                                   "window state is unreadable"
+                                 : "window: in-game HUD rebuild refused - right-click menu "
+                                   "window layout mismatch");
+            g_rebuildDisabled = true;
+            outcome.status = RebuildStatus::Refused;
+            return outcome;
+        }
+        void* replacement = nullptr;
+        if (!OpenStoreWindow(store, enginefixes::kStoreNamedWindowOpenSlot, "rightClickMenu",
+                             nullptr, false, &replacement) ||
+            replacement == nullptr) {
+            enginefixes::Log(kLogLevel_Error,
+                             "window: in-game HUD rebuild refused - right-click menu could not "
+                             "be reopened");
+            g_rebuildDisabled = true;
+            outcome.status = RebuildStatus::Refused;
+            return outcome;
+        }
+        const WindowElementCheck replacementCheck = CheckWindowElement(replacement, imageBase);
+        if (replacementCheck != WindowElementCheck::Ok) {
+            enginefixes::Log(kLogLevel_Error,
+                             replacementCheck == WindowElementCheck::Unreadable
+                                 ? "window: in-game HUD rebuild refused - reopened right-click "
+                                   "menu window state is unreadable"
+                                 : "window: in-game HUD rebuild refused - reopened right-click "
+                                   "menu window layout mismatch");
+            g_rebuildDisabled = true;
+            outcome.status = RebuildStatus::Refused;
+            return outcome;
+        }
+        if (!HideWindowElement(replacement)) {
+            HideAndKillWindow(replacement);
+            enginefixes::Log(kLogLevel_Error,
+                             "window: in-game HUD rebuild refused - reopened right-click menu "
+                             "could not be hidden");
+            g_rebuildDisabled = true;
+            outcome.status = RebuildStatus::Refused;
+            return outcome;
+        }
+        if (!HideAndKillWindow(rightClickMenu)) {
+            HideAndKillWindow(replacement);
+            enginefixes::Log(kLogLevel_Error,
+                             "window: in-game HUD rebuild failed at teardown - right-click menu "
+                             "window could not be closed");
+            g_rebuildDisabled = true;
+            outcome.status = RebuildStatus::FailedTeardown;
+            return outcome;
+        }
+        if (!SafeWritePointer(view, enginefixes::kIdlerRightClickMenu, replacement)) {
+            enginefixes::Log(kLogLevel_Error,
+                             "window: in-game HUD rebuild failed at teardown - right-click menu "
+                             "state could not be cleared");
+            g_rebuildDisabled = true;
+            outcome.status = RebuildStatus::FailedTeardown;
+            return outcome;
+        }
+    }
+
+    void* browserWindow = nullptr;
+    if (!SafeReadPointer(view, enginefixes::kIdlerBrowserWindow, &browserWindow)) {
+        enginefixes::Log(kLogLevel_Error,
+                         "window: in-game HUD rebuild refused - browser window state is "
+                         "unreadable");
+        g_rebuildDisabled = true;
+        outcome.status = RebuildStatus::Refused;
+        return outcome;
+    }
+    if (browserWindow != nullptr) {
+        const WindowElementCheck check = CheckWindowElement(browserWindow, imageBase);
+        if (check != WindowElementCheck::Ok) {
+            enginefixes::Log(kLogLevel_Error,
+                             check == WindowElementCheck::Unreadable
+                                 ? "window: in-game HUD rebuild refused - browser window state "
+                                   "is unreadable"
+                                 : "window: in-game HUD rebuild refused - browser window layout "
+                                   "mismatch");
+            g_rebuildDisabled = true;
+            outcome.status = RebuildStatus::Refused;
+            return outcome;
+        }
+        void* replacement = nullptr;
+        void* windowContext = static_cast<unsigned char*>(view) + kIdlerWindowContext;
+        if (!OpenStoreWindow(store, enginefixes::kStoreContextWindowOpenSlot, "browser_window",
+                             windowContext, true, &replacement) ||
+            replacement == nullptr) {
+            enginefixes::Log(kLogLevel_Error,
+                             "window: in-game HUD rebuild refused - browser window could not be "
+                             "reopened");
+            g_rebuildDisabled = true;
+            outcome.status = RebuildStatus::Refused;
+            return outcome;
+        }
+        const WindowElementCheck replacementCheck = CheckWindowElement(replacement, imageBase);
+        if (replacementCheck != WindowElementCheck::Ok) {
+            enginefixes::Log(kLogLevel_Error,
+                             replacementCheck == WindowElementCheck::Unreadable
+                                 ? "window: in-game HUD rebuild refused - reopened browser window "
+                                   "state is unreadable"
+                                 : "window: in-game HUD rebuild refused - reopened browser window "
+                                   "layout mismatch");
+            g_rebuildDisabled = true;
+            outcome.status = RebuildStatus::Refused;
+            return outcome;
+        }
+        bool browserBound = true;
+        for (std::size_t i = 0; i < enginefixes::kBrowserDelegateCount; ++i) {
+            void* child = nullptr;
+            if (!LookupWindowChild(replacement, enginefixes::kWindowChildByNameSlot,
+                                   enginefixes::kBrowserDelegateNames[i], &child) ||
+                child == nullptr ||
+                !BindButtonDelegate(child, static_cast<unsigned char*>(view) +
+                                             enginefixes::kBrowserDelegateOffsets[i])) {
+                browserBound = false;
+                break;
+            }
+        }
+        if (!browserBound) {
+            HideAndKillWindow(replacement);
+            enginefixes::Log(kLogLevel_Error,
+                             "window: in-game HUD rebuild refused - browser window buttons could "
+                             "not be rebound");
+            g_rebuildDisabled = true;
+            outcome.status = RebuildStatus::Refused;
+            return outcome;
+        }
+        if (!HideAndKillWindow(browserWindow)) {
+            HideAndKillWindow(replacement);
+            enginefixes::Log(kLogLevel_Error,
+                             "window: in-game HUD rebuild failed at teardown - browser window "
+                             "could not be closed");
+            g_rebuildDisabled = true;
+            outcome.status = RebuildStatus::FailedTeardown;
+            return outcome;
+        }
+        if (!SafeWritePointer(view, enginefixes::kIdlerBrowserWindow, replacement)) {
+            enginefixes::Log(kLogLevel_Error,
+                             "window: in-game HUD rebuild failed at teardown - browser window "
+                             "state could not be cleared");
+            g_rebuildDisabled = true;
+            outcome.status = RebuildStatus::FailedTeardown;
+            return outcome;
+        }
+    }
+
+    void* gotoBox = nullptr;
+    if (!SafeReadPointer(view, enginefixes::kIdlerGotoBoxController, &gotoBox)) {
+        enginefixes::Log(kLogLevel_Error,
+                         "window: in-game HUD rebuild refused - goto box controller state is "
+                         "unreadable");
+        g_rebuildDisabled = true;
+        outcome.status = RebuildStatus::Refused;
+        return outcome;
+    }
+    if (gotoBox != nullptr) {
+        void* gotoVtable = nullptr;
+        if (!SafeReadPointer(gotoBox, 0, &gotoVtable)) {
+            enginefixes::Log(kLogLevel_Error,
+                             "window: in-game HUD rebuild refused - goto box controller state is "
+                             "unreadable");
+            g_rebuildDisabled = true;
+            outcome.status = RebuildStatus::Refused;
+            return outcome;
+        }
+        if (!enginefixes::IsGotoBoxControllerVtable(
+                imageBase, reinterpret_cast<std::uintptr_t>(gotoVtable))) {
+            enginefixes::Log(kLogLevel_Error,
+                             "window: in-game HUD rebuild refused - goto box controller layout "
+                             "mismatch");
+            g_rebuildDisabled = true;
+            outcome.status = RebuildStatus::Refused;
+            return outcome;
+        }
+        void* gotoWindow = nullptr;
+        if (!SafeReadPointer(gotoBox, enginefixes::kGotoBoxWindowOffset, &gotoWindow)) {
+            enginefixes::Log(kLogLevel_Error,
+                             "window: in-game HUD rebuild refused - goto box window state is "
+                             "unreadable");
+            g_rebuildDisabled = true;
+            outcome.status = RebuildStatus::Refused;
+            return outcome;
+        }
+        if (gotoWindow != nullptr) {
+            const WindowElementCheck check = CheckWindowElement(gotoWindow, imageBase);
+            if (check != WindowElementCheck::Ok) {
+                enginefixes::Log(kLogLevel_Error,
+                                 check == WindowElementCheck::Unreadable
+                                     ? "window: in-game HUD rebuild refused - goto box window "
+                                       "state is unreadable"
+                                     : "window: in-game HUD rebuild refused - goto box window "
+                                       "layout mismatch");
+                g_rebuildDisabled = true;
+                outcome.status = RebuildStatus::Refused;
+                return outcome;
+            }
+            void* replacement = nullptr;
+            void* windowContext = static_cast<unsigned char*>(view) + kIdlerWindowContext;
+            if (!OpenStoreWindow(store, enginefixes::kStoreContextWindowOpenSlot, "goto_box",
+                                 windowContext, true, &replacement) ||
+                replacement == nullptr) {
+                enginefixes::Log(kLogLevel_Error,
+                                 "window: in-game HUD rebuild refused - goto box window could not "
+                                 "be reopened");
+                g_rebuildDisabled = true;
+                outcome.status = RebuildStatus::Refused;
+                return outcome;
+            }
+            const WindowElementCheck replacementCheck =
+                CheckWindowElement(replacement, imageBase);
+            if (replacementCheck != WindowElementCheck::Ok) {
+                enginefixes::Log(kLogLevel_Error,
+                                 replacementCheck == WindowElementCheck::Unreadable
+                                     ? "window: in-game HUD rebuild refused - reopened goto box "
+                                       "window state is unreadable"
+                                     : "window: in-game HUD rebuild refused - reopened goto box "
+                                       "window layout mismatch");
+                g_rebuildDisabled = true;
+                outcome.status = RebuildStatus::Refused;
+                return outcome;
+            }
+            bool gotoBound = true;
+            for (std::size_t i = 0; i < enginefixes::kGotoBoxDelegateCount; ++i) {
+                void* child = nullptr;
+                if (!LookupWindowChild(replacement, enginefixes::kGotoBoxDelegateSlots[i],
+                                       enginefixes::kGotoBoxDelegateNames[i], &child) ||
+                    child == nullptr ||
+                    !BindButtonDelegate(child, static_cast<unsigned char*>(gotoBox) +
+                                                 enginefixes::kGotoBoxDelegateOffsets[i])) {
+                    gotoBound = false;
+                    break;
+                }
+            }
+            if (!gotoBound) {
+                HideAndKillWindow(replacement);
+                enginefixes::Log(kLogLevel_Error,
+                                 "window: in-game HUD rebuild refused - goto box buttons could "
+                                 "not be rebound");
+                g_rebuildDisabled = true;
+                outcome.status = RebuildStatus::Refused;
+                return outcome;
+            }
+            void* provinces = nullptr;
+            if (!LookupWindowChild(replacement, enginefixes::kWindowChildListSlot, "provinces",
+                                   &provinces) ||
+                provinces == nullptr) {
+                HideAndKillWindow(replacement);
+                enginefixes::Log(kLogLevel_Error,
+                                 "window: in-game HUD rebuild refused - goto box provinces "
+                                 "element is missing");
+                g_rebuildDisabled = true;
+                outcome.status = RebuildStatus::Refused;
+                return outcome;
+            }
+            const unsigned char provincesEnabled = 1;
+            if (!WriteBytes(provinces, enginefixes::kGotoBoxProvincesFlagsOffset,
+                            &provincesEnabled, sizeof(provincesEnabled))) {
+                HideAndKillWindow(replacement);
+                enginefixes::Log(kLogLevel_Error,
+                                 "window: in-game HUD rebuild refused - goto box provinces state "
+                                 "is unreadable");
+                g_rebuildDisabled = true;
+                outcome.status = RebuildStatus::Refused;
+                return outcome;
+            }
+            void* provincesSubobject = nullptr;
+            if (!SafeReadPointer(provinces, enginefixes::kGotoBoxProvincesSubobject,
+                                 &provincesSubobject)) {
+                HideAndKillWindow(replacement);
+                enginefixes::Log(kLogLevel_Error,
+                                 "window: in-game HUD rebuild refused - goto box provinces state "
+                                 "is unreadable");
+                g_rebuildDisabled = true;
+                outcome.status = RebuildStatus::Refused;
+                return outcome;
+            }
+            if (provincesSubobject != nullptr &&
+                !SafeCallVtable(provincesSubobject, 0x70, provincesSubobject)) {
+                HideAndKillWindow(replacement);
+                enginefixes::Log(kLogLevel_Error,
+                                 "window: in-game HUD rebuild refused - goto box provinces could "
+                                 "not be refreshed");
+                g_rebuildDisabled = true;
+                outcome.status = RebuildStatus::Refused;
+                return outcome;
+            }
+            if (!HideWindowElement(replacement)) {
+                HideAndKillWindow(replacement);
+                enginefixes::Log(kLogLevel_Error,
+                                 "window: in-game HUD rebuild refused - reopened goto box window "
+                                 "could not be hidden");
+                g_rebuildDisabled = true;
+                outcome.status = RebuildStatus::Refused;
+                return outcome;
+            }
+            if (!HideAndKillWindow(gotoWindow)) {
+                HideAndKillWindow(replacement);
+                enginefixes::Log(kLogLevel_Error,
+                                 "window: in-game HUD rebuild failed at teardown - goto box window "
+                                 "could not be closed");
+                g_rebuildDisabled = true;
+                outcome.status = RebuildStatus::FailedTeardown;
+                return outcome;
+            }
+            if (!SafeWritePointer(gotoBox, enginefixes::kGotoBoxWindowOffset, replacement)) {
+                enginefixes::Log(kLogLevel_Error,
+                                 "window: in-game HUD rebuild failed at teardown - goto box window "
+                                 "state could not be cleared");
+                g_rebuildDisabled = true;
+                outcome.status = RebuildStatus::FailedTeardown;
+                return outcome;
+            }
+        }
+    }
+
+    void* ledgerController = nullptr;
+    if (!SafeReadPointer(view, enginefixes::kIdlerLedgerController, &ledgerController)) {
+        enginefixes::Log(kLogLevel_Error,
+                         "window: in-game HUD rebuild refused - ledger controller state is "
+                         "unreadable");
+        g_rebuildDisabled = true;
+        outcome.status = RebuildStatus::Refused;
+        return outcome;
+    }
+    if (ledgerController != nullptr) {
+        void* ledgerVtable = nullptr;
+        if (!SafeReadPointer(ledgerController, 0, &ledgerVtable)) {
+            enginefixes::Log(kLogLevel_Error,
+                             "window: in-game HUD rebuild refused - ledger controller state is "
+                             "unreadable");
+            g_rebuildDisabled = true;
+            outcome.status = RebuildStatus::Refused;
+            return outcome;
+        }
+        if (!enginefixes::IsLedgerControllerVtable(
+                imageBase, reinterpret_cast<std::uintptr_t>(ledgerVtable))) {
+            enginefixes::Log(kLogLevel_Error,
+                             "window: in-game HUD rebuild refused - ledger controller layout "
+                             "mismatch");
+            g_rebuildDisabled = true;
+            outcome.status = RebuildStatus::Refused;
+            return outcome;
+        }
+        void* ledgerWindow = nullptr;
+        if (!SafeReadPointer(ledgerController, enginefixes::kLedgerWindowOffset, &ledgerWindow)) {
+            enginefixes::Log(kLogLevel_Error,
+                             "window: in-game HUD rebuild refused - ledger window state is "
+                             "unreadable");
+            g_rebuildDisabled = true;
+            outcome.status = RebuildStatus::Refused;
+            return outcome;
+        }
+        if (ledgerWindow != nullptr) {
+            const WindowElementCheck check = CheckWindowElement(ledgerWindow, imageBase);
+            if (check != WindowElementCheck::Ok) {
+                enginefixes::Log(kLogLevel_Error,
+                                 check == WindowElementCheck::Unreadable
+                                     ? "window: in-game HUD rebuild refused - ledger window state "
+                                       "is unreadable"
+                                     : "window: in-game HUD rebuild refused - ledger window layout "
+                                       "mismatch");
+                g_rebuildDisabled = true;
+                outcome.status = RebuildStatus::Refused;
+                return outcome;
+            }
+            void* replacement = nullptr;
+            void* windowContext = static_cast<unsigned char*>(view) + kIdlerWindowContext;
+            if (!OpenStoreWindow(store, enginefixes::kStoreContextWindowOpenSlot, "ledger",
+                                 windowContext, true, &replacement) ||
+                replacement == nullptr) {
+                enginefixes::Log(kLogLevel_Error,
+                                 "window: in-game HUD rebuild refused - ledger window could not be "
+                                 "reopened");
+                g_rebuildDisabled = true;
+                outcome.status = RebuildStatus::Refused;
+                return outcome;
+            }
+            const WindowElementCheck replacementCheck =
+                CheckWindowElement(replacement, imageBase);
+            if (replacementCheck != WindowElementCheck::Ok) {
+                enginefixes::Log(kLogLevel_Error,
+                                 replacementCheck == WindowElementCheck::Unreadable
+                                     ? "window: in-game HUD rebuild refused - reopened ledger "
+                                       "window state is unreadable"
+                                     : "window: in-game HUD rebuild refused - reopened ledger "
+                                       "window layout mismatch");
+                g_rebuildDisabled = true;
+                outcome.status = RebuildStatus::Refused;
+                return outcome;
+            }
+            bool ledgerBound = true;
+            for (std::size_t i = 0; i < enginefixes::kLedgerDelegateCount; ++i) {
+                void* child = nullptr;
+                if (!LookupWindowChild(replacement, enginefixes::kWindowChildByNameSlot,
+                                       enginefixes::kLedgerDelegateNames[i], &child) ||
+                    child == nullptr ||
+                    !BindButtonDelegate(child, static_cast<unsigned char*>(ledgerController) +
+                                                 enginefixes::kLedgerDelegateOffsets[i])) {
+                    ledgerBound = false;
+                    break;
+                }
+            }
+            if (!ledgerBound) {
+                HideAndKillWindow(replacement);
+                enginefixes::Log(kLogLevel_Error,
+                                 "window: in-game HUD rebuild refused - ledger buttons could not "
+                                 "be rebound");
+                g_rebuildDisabled = true;
+                outcome.status = RebuildStatus::Refused;
+                return outcome;
+            }
+            if (!HideWindowElement(replacement)) {
+                HideAndKillWindow(replacement);
+                enginefixes::Log(kLogLevel_Error,
+                                 "window: in-game HUD rebuild refused - reopened ledger window "
+                                 "could not be hidden");
+                g_rebuildDisabled = true;
+                outcome.status = RebuildStatus::Refused;
+                return outcome;
+            }
+            const unsigned char ledgerReady = 1;
+            if (!WriteBytes(ledgerController, enginefixes::kLedgerReadyOffset, &ledgerReady,
+                            sizeof(ledgerReady))) {
+                HideAndKillWindow(replacement);
+                enginefixes::Log(kLogLevel_Error,
+                                 "window: in-game HUD rebuild refused - ledger state is "
+                                 "unreadable");
+                g_rebuildDisabled = true;
+                outcome.status = RebuildStatus::Refused;
+                return outcome;
+            }
+            if (!HideAndKillWindow(ledgerWindow)) {
+                HideAndKillWindow(replacement);
+                enginefixes::Log(kLogLevel_Error,
+                                 "window: in-game HUD rebuild failed at teardown - ledger window "
+                                 "could not be closed");
+                g_rebuildDisabled = true;
+                outcome.status = RebuildStatus::FailedTeardown;
+                return outcome;
+            }
+            if (!SafeWritePointer(ledgerController, enginefixes::kLedgerWindowOffset, replacement)) {
+                enginefixes::Log(kLogLevel_Error,
+                                 "window: in-game HUD rebuild failed at teardown - ledger window "
+                                 "state could not be cleared");
+                g_rebuildDisabled = true;
+                outcome.status = RebuildStatus::FailedTeardown;
+                return outcome;
+            }
+        }
+    }
+
+    // Idler enter creates fresh unit-panel and reorg controllers at
+    // idler+0x53f0 / +0x53e8 without destroying the old controllers or their
+    // top-level windows (single_unitpanel/navy_window, reorg_window/
+    // navy_window_reorg and every subunit_entry window owned by the unit-panel
+    // entry lists). Hide and kill those old-generation windows before leave and
+    // clear the handles so enter builds fresh controllers and windows at the
+    // rebuilt layout.
+    void* unitPanelController = nullptr;
+    if (!SafeReadPointer(view, enginefixes::kIdlerUnitPanelController, &unitPanelController)) {
+        enginefixes::Log(kLogLevel_Error,
+                         "window: in-game HUD rebuild refused - unit-panel controller state is "
+                         "unreadable");
+        g_rebuildDisabled = true;
+        outcome.status = RebuildStatus::Refused;
+        return outcome;
+    }
+    if (unitPanelController != nullptr) {
+        void* unitPanelVtable = nullptr;
+        if (!SafeReadPointer(unitPanelController, 0, &unitPanelVtable)) {
+            enginefixes::Log(kLogLevel_Error,
+                             "window: in-game HUD rebuild refused - unit-panel controller state "
+                             "is unreadable");
+            g_rebuildDisabled = true;
+            outcome.status = RebuildStatus::Refused;
+            return outcome;
+        }
+        if (!enginefixes::IsUnitPanelControllerVtable(
+                imageBase, reinterpret_cast<std::uintptr_t>(unitPanelVtable))) {
+            enginefixes::Log(kLogLevel_Error,
+                             "window: in-game HUD rebuild refused - unit-panel controller layout "
+                             "mismatch");
+            g_rebuildDisabled = true;
+            outcome.status = RebuildStatus::Refused;
+            return outcome;
+        }
+        void* unitPanelWindow = nullptr;
+        if (!SafeReadPointer(unitPanelController, enginefixes::kUnitPanelWindowOffset,
+                             &unitPanelWindow)) {
+            enginefixes::Log(kLogLevel_Error,
+                             "window: in-game HUD rebuild refused - unit-panel window state is "
+                             "unreadable");
+            g_rebuildDisabled = true;
+            outcome.status = RebuildStatus::Refused;
+            return outcome;
+        }
+        if (unitPanelWindow != nullptr) {
+            const WindowElementCheck check = CheckWindowElement(unitPanelWindow, imageBase);
+            if (check != WindowElementCheck::Ok) {
+                enginefixes::Log(kLogLevel_Error,
+                                 check == WindowElementCheck::Unreadable
+                                     ? "window: in-game HUD rebuild refused - unit-panel window "
+                                       "state is unreadable"
+                                     : "window: in-game HUD rebuild refused - unit-panel window "
+                                       "layout mismatch");
+                g_rebuildDisabled = true;
+                outcome.status = RebuildStatus::Refused;
+                return outcome;
+            }
+            if (!HideAndKillWindow(unitPanelWindow)) {
+                enginefixes::Log(kLogLevel_Error,
+                                 "window: in-game HUD rebuild failed at teardown - unit-panel "
+                                 "window could not be closed");
+                g_rebuildDisabled = true;
+                outcome.status = RebuildStatus::FailedTeardown;
+                return outcome;
+            }
+            if (!SafeWritePointer(unitPanelController, enginefixes::kUnitPanelWindowOffset,
+                                  nullptr)) {
+                enginefixes::Log(kLogLevel_Error,
+                                 "window: in-game HUD rebuild failed at teardown - unit-panel "
+                                 "window state could not be cleared");
+                g_rebuildDisabled = true;
+                outcome.status = RebuildStatus::FailedTeardown;
+                return outcome;
+            }
+        }
+        for (std::size_t list = 0; list < enginefixes::kUnitPanelEntryListCount; ++list) {
+            const std::size_t countOffset = enginefixes::UnitPanelEntryListCountOffset(list);
+            int entryCount = 0;
+            if (!SafeReadInt32(unitPanelController, countOffset, &entryCount) ||
+                !enginefixes::IsValidUnitPanelEntryCount(entryCount)) {
+                enginefixes::Log(kLogLevel_Error,
+                                 "window: in-game HUD rebuild refused - unit-panel entry list "
+                                 "layout mismatch");
+                g_rebuildDisabled = true;
+                outcome.status = RebuildStatus::Refused;
+                return outcome;
+            }
+            void* node = nullptr;
+            if (!SafeReadPointer(unitPanelController, enginefixes::UnitPanelEntryListHead(list),
+                                 &node)) {
+                enginefixes::Log(kLogLevel_Error,
+                                 "window: in-game HUD rebuild refused - unit-panel entry list "
+                                 "state is unreadable");
+                g_rebuildDisabled = true;
+                outcome.status = RebuildStatus::Refused;
+                return outcome;
+            }
+            for (int i = 0; i < entryCount; ++i) {
+                if (node == nullptr) {
+                    enginefixes::Log(kLogLevel_Error,
+                                     "window: in-game HUD rebuild refused - unit-panel entry list "
+                                     "layout mismatch");
+                    g_rebuildDisabled = true;
+                    outcome.status = RebuildStatus::Refused;
+                    return outcome;
+                }
+                void* entry = nullptr;
+                void* next = nullptr;
+                if (!SafeReadPointer(node, 0, &entry) ||
+                    !SafeReadPointer(node, enginefixes::kUnitPanelEntryNodeNext, &next)) {
+                    enginefixes::Log(kLogLevel_Error,
+                                     "window: in-game HUD rebuild refused - unit-panel entry list "
+                                     "state is unreadable");
+                    g_rebuildDisabled = true;
+                    outcome.status = RebuildStatus::Refused;
+                    return outcome;
+                }
+                if (entry == nullptr) {
+                    enginefixes::Log(kLogLevel_Error,
+                                     "window: in-game HUD rebuild refused - unit-panel entry list "
+                                     "layout mismatch");
+                    g_rebuildDisabled = true;
+                    outcome.status = RebuildStatus::Refused;
+                    return outcome;
+                }
+                void* entryVtable = nullptr;
+                if (!SafeReadPointer(entry, 0, &entryVtable)) {
+                    enginefixes::Log(kLogLevel_Error,
+                                     "window: in-game HUD rebuild refused - subunit entry state is "
+                                     "unreadable");
+                    g_rebuildDisabled = true;
+                    outcome.status = RebuildStatus::Refused;
+                    return outcome;
+                }
+                if (!enginefixes::IsSubunitEntryVtable(
+                        imageBase, reinterpret_cast<std::uintptr_t>(entryVtable))) {
+                    enginefixes::Log(kLogLevel_Error,
+                                     "window: in-game HUD rebuild refused - subunit entry layout "
+                                     "mismatch");
+                    g_rebuildDisabled = true;
+                    outcome.status = RebuildStatus::Refused;
+                    return outcome;
+                }
+                void* entryWindow = nullptr;
+                if (!SafeReadPointer(entry, enginefixes::kSubunitEntryWindowOffset,
+                                     &entryWindow)) {
+                    enginefixes::Log(kLogLevel_Error,
+                                     "window: in-game HUD rebuild refused - subunit entry window "
+                                     "state is unreadable");
+                    g_rebuildDisabled = true;
+                    outcome.status = RebuildStatus::Refused;
+                    return outcome;
+                }
+                if (entryWindow != nullptr) {
+                    const WindowElementCheck check =
+                        CheckWindowElement(entryWindow, imageBase);
+                    if (check != WindowElementCheck::Ok) {
+                        enginefixes::Log(kLogLevel_Error,
+                                         check == WindowElementCheck::Unreadable
+                                             ? "window: in-game HUD rebuild refused - subunit entry "
+                                               "window state is unreadable"
+                                             : "window: in-game HUD rebuild refused - subunit entry "
+                                               "window layout mismatch");
+                        g_rebuildDisabled = true;
+                        outcome.status = RebuildStatus::Refused;
+                        return outcome;
+                    }
+                    if (!HideAndKillWindow(entryWindow)) {
+                        enginefixes::Log(kLogLevel_Error,
+                                         "window: in-game HUD rebuild failed at teardown - subunit "
+                                         "entry window could not be closed");
+                        g_rebuildDisabled = true;
+                        outcome.status = RebuildStatus::FailedTeardown;
+                        return outcome;
+                    }
+                    if (!SafeWritePointer(entry, enginefixes::kSubunitEntryWindowOffset,
+                                          nullptr)) {
+                        enginefixes::Log(kLogLevel_Error,
+                                         "window: in-game HUD rebuild failed at teardown - subunit "
+                                         "entry window state could not be cleared");
+                        g_rebuildDisabled = true;
+                        outcome.status = RebuildStatus::FailedTeardown;
+                        return outcome;
+                    }
+                }
+                node = next;
+            }
+            if (node != nullptr) {
+                enginefixes::Log(kLogLevel_Error,
+                                 "window: in-game HUD rebuild refused - unit-panel entry list "
+                                 "layout mismatch");
+                g_rebuildDisabled = true;
+                outcome.status = RebuildStatus::Refused;
+                return outcome;
+            }
+        }
+        if (!SafeWritePointer(view, enginefixes::kIdlerUnitPanelController, nullptr)) {
+            enginefixes::Log(kLogLevel_Error,
+                             "window: in-game HUD rebuild failed at teardown - unit-panel "
+                             "controller state could not be cleared");
+            g_rebuildDisabled = true;
+            outcome.status = RebuildStatus::FailedTeardown;
+            return outcome;
+        }
+    }
+
+    void* reorgController = nullptr;
+    if (!SafeReadPointer(view, enginefixes::kIdlerReorgController, &reorgController)) {
+        enginefixes::Log(kLogLevel_Error,
+                         "window: in-game HUD rebuild refused - reorg controller state is "
+                         "unreadable");
+        g_rebuildDisabled = true;
+        outcome.status = RebuildStatus::Refused;
+        return outcome;
+    }
+    if (reorgController != nullptr) {
+        void* reorgVtable = nullptr;
+        if (!SafeReadPointer(reorgController, 0, &reorgVtable)) {
+            enginefixes::Log(kLogLevel_Error,
+                             "window: in-game HUD rebuild refused - reorg controller state is "
+                             "unreadable");
+            g_rebuildDisabled = true;
+            outcome.status = RebuildStatus::Refused;
+            return outcome;
+        }
+        if (!enginefixes::IsReorgControllerVtable(
+                imageBase, reinterpret_cast<std::uintptr_t>(reorgVtable))) {
+            enginefixes::Log(kLogLevel_Error,
+                             "window: in-game HUD rebuild refused - reorg controller layout "
+                             "mismatch");
+            g_rebuildDisabled = true;
+            outcome.status = RebuildStatus::Refused;
+            return outcome;
+        }
+        void* reorgWindow = nullptr;
+        if (!SafeReadPointer(reorgController, enginefixes::kReorgWindowOffset, &reorgWindow)) {
+            enginefixes::Log(kLogLevel_Error,
+                             "window: in-game HUD rebuild refused - reorg window state is "
+                             "unreadable");
+            g_rebuildDisabled = true;
+            outcome.status = RebuildStatus::Refused;
+            return outcome;
+        }
+        if (reorgWindow != nullptr) {
+            const WindowElementCheck check = CheckWindowElement(reorgWindow, imageBase);
+            if (check != WindowElementCheck::Ok) {
+                enginefixes::Log(kLogLevel_Error,
+                                 check == WindowElementCheck::Unreadable
+                                     ? "window: in-game HUD rebuild refused - reorg window state "
+                                       "is unreadable"
+                                     : "window: in-game HUD rebuild refused - reorg window layout "
+                                       "mismatch");
+                g_rebuildDisabled = true;
+                outcome.status = RebuildStatus::Refused;
+                return outcome;
+            }
+            if (!HideAndKillWindow(reorgWindow)) {
+                enginefixes::Log(kLogLevel_Error,
+                                 "window: in-game HUD rebuild failed at teardown - reorg window "
+                                 "could not be closed");
+                g_rebuildDisabled = true;
+                outcome.status = RebuildStatus::FailedTeardown;
+                return outcome;
+            }
+            if (!SafeWritePointer(reorgController, enginefixes::kReorgWindowOffset, nullptr)) {
+                enginefixes::Log(kLogLevel_Error,
+                                 "window: in-game HUD rebuild failed at teardown - reorg window "
+                                 "state could not be cleared");
+                g_rebuildDisabled = true;
+                outcome.status = RebuildStatus::FailedTeardown;
+                return outcome;
+            }
+        }
+        if (!SafeWritePointer(view, enginefixes::kIdlerReorgController, nullptr)) {
+            enginefixes::Log(kLogLevel_Error,
+                             "window: in-game HUD rebuild failed at teardown - reorg controller "
+                             "state could not be cleared");
+            g_rebuildDisabled = true;
+            outcome.status = RebuildStatus::FailedTeardown;
+            return outcome;
+        }
+    }
+
+    // The in-game Options (menu_settings) controller at idler+0x6710 opens its
+    // window at controller+0x990, which leave destroys and enter recreates.
+    // Hide the live window before leave so the destructor's kill cannot leave a
+    // visible ghost, and kill stale same-definition menu_settings windows from
+    // earlier frontend builds in the store registry.
+    void* menuSettingsController = nullptr;
+    if (!SafeReadPointer(view, enginefixes::kIdlerMenuSettingsController,
+                         &menuSettingsController)) {
+        enginefixes::Log(kLogLevel_Error,
+                         "window: in-game HUD rebuild refused - menu settings controller state "
+                         "is unreadable");
+        g_rebuildDisabled = true;
+        outcome.status = RebuildStatus::Refused;
+        return outcome;
+    }
+    if (menuSettingsController != nullptr) {
+        void* menuSettingsVtable = nullptr;
+        if (!SafeReadPointer(menuSettingsController, 0, &menuSettingsVtable)) {
+            enginefixes::Log(kLogLevel_Error,
+                             "window: in-game HUD rebuild refused - menu settings controller state "
+                             "is unreadable");
+            g_rebuildDisabled = true;
+            outcome.status = RebuildStatus::Refused;
+            return outcome;
+        }
+        if (!enginefixes::IsInGameMenuSettingsControllerVtable(
+                imageBase, reinterpret_cast<std::uintptr_t>(menuSettingsVtable))) {
+            enginefixes::Log(kLogLevel_Error,
+                             "window: in-game HUD rebuild refused - menu settings controller "
+                             "layout mismatch");
+            g_rebuildDisabled = true;
+            outcome.status = RebuildStatus::Refused;
+            return outcome;
+        }
+        void* menuSettingsWindow = nullptr;
+        if (!SafeReadPointer(menuSettingsController, enginefixes::kMenuSettingsWindowOffset,
+                             &menuSettingsWindow)) {
+            enginefixes::Log(kLogLevel_Error,
+                             "window: in-game HUD rebuild refused - menu settings window state is "
+                             "unreadable");
+            g_rebuildDisabled = true;
+            outcome.status = RebuildStatus::Refused;
+            return outcome;
+        }
+        if (menuSettingsWindow != nullptr) {
+            const WindowElementCheck check = CheckWindowElement(menuSettingsWindow, imageBase);
+            if (check != WindowElementCheck::Ok) {
+                enginefixes::Log(kLogLevel_Error,
+                                 check == WindowElementCheck::Unreadable
+                                     ? "window: in-game HUD rebuild refused - menu settings window "
+                                       "state is unreadable"
+                                     : "window: in-game HUD rebuild refused - menu settings window "
+                                       "layout mismatch");
+                g_rebuildDisabled = true;
+                outcome.status = RebuildStatus::Refused;
+                return outcome;
+            }
+            if (!HideWindowElement(menuSettingsWindow)) {
+                enginefixes::Log(kLogLevel_Error,
+                                 "window: in-game HUD rebuild failed at teardown - menu settings "
+                                 "window could not be hidden");
+                g_rebuildDisabled = true;
+                outcome.status = RebuildStatus::FailedTeardown;
+                return outcome;
+            }
+            int staleMenuSettingsClosed = 0;
+            if (!CleanupStaleMenuSettingsWindowsForLive(
+                    menuSettingsWindow, store, imageBase, &staleMenuSettingsClosed)) {
+                enginefixes::Log(kLogLevel_Error,
+                                 "window: in-game HUD rebuild failed at teardown - stale menu "
+                                 "settings window state is unreadable or could not be closed");
+                g_rebuildDisabled = true;
+                outcome.status = RebuildStatus::FailedTeardown;
+                return outcome;
+            }
+            if (staleMenuSettingsClosed > 0) {
+                enginefixes::Log(kLogLevel_Info,
+                                 "window: in-game HUD rebuild closed %d stale menu_settings "
+                                 "window(s)",
+                                 staleMenuSettingsClosed);
+            }
+        }
+    }
+
+    // Record the alive old-generation windows that survive the explicit
+    // teardown cleanups; enter re-creates the enter-owned controllers and
+    // opens fresh same-definition windows, and the post-enter pass retires the
+    // old copies so they do not accumulate in the store registry per resize.
+    void* oldGenerationWindows[enginefixes::kMaxRetiredWindows] = {};
+    int oldGenerationWindowCount = 0;
+    if (!SnapshotRegistryWindows(store, imageBase, oldGenerationWindows,
+                                 static_cast<int>(enginefixes::kMaxRetiredWindows),
+                                 &oldGenerationWindowCount)) {
+        enginefixes::Log(kLogLevel_Error,
+                         "window: in-game HUD rebuild refused - store registry state is "
+                         "unreadable");
+        g_rebuildDisabled = true;
+        outcome.status = RebuildStatus::Refused;
+        return outcome;
+    }
+
     void* menuBanner = nullptr;
     void* farObject = nullptr;
     void* controllersBegin = nullptr;
@@ -3513,6 +5137,21 @@ RebuildOutcome RebuildInGame(void* view, const enginefixes::ResizeLayout& layout
         g_rebuildDisabled = true;
         outcome.status = RebuildStatus::FailedBuild;
         return outcome;
+    }
+    int retiredOldWindows = 0;
+    if (!RetireOldGenerationWindows(store, imageBase, oldGenerationWindows,
+                                    oldGenerationWindowCount, &retiredOldWindows)) {
+        enginefixes::Log(kLogLevel_Error,
+                         "window: in-game HUD rebuild failed at cleanup - old-generation window "
+                         "state is unreadable or could not be closed");
+        g_rebuildDisabled = true;
+        outcome.status = RebuildStatus::FailedCleanup;
+        return outcome;
+    }
+    if (retiredOldWindows > 0) {
+        enginefixes::Log(kLogLevel_Info,
+                         "window: in-game HUD rebuild closed %d stale old-generation window(s)",
+                         retiredOldWindows);
     }
     // The rebuilt topbar elements need the per-tick topbar layout
     // (FUN_14066b170) to run its repositioning pass once; schedule the state
