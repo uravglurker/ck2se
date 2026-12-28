@@ -11,7 +11,7 @@
 #include <utility>
 #include <vector>
 
-// Console presentation for the launcher and the followed CK2SE.log lines.
+// Console presentation for the launcher and the followed core log lines.
 // Everything here is pure formatting over log lines so the rules can be tested
 // without a console; the launcher only supplies the terminal color decision.
 namespace ck2se {
@@ -617,7 +617,7 @@ private:
             text += theme_.Paint(std::to_wstring(skipCount_), L"1;33");
             text += L" mod(s) skipped: ";
             text += skipReason_;
-            text += L" (details in CK2SE.log)";
+            text += L" (details in the CK2SE log)";
             PushLine(out, text, true);
         }
         hasSkipGroup_ = false;

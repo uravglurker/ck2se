@@ -1939,11 +1939,11 @@ void TestStore() {
     fs::remove_all(root, ec);
     const fs::path userDir = root / L"user";
     const std::wstring configPath = store::ConfigPathForUserDir(userDir.wstring());
-    const std::wstring expectedSuffix = L"ck2options\\enginefixes.json";
+    const std::wstring expectedSuffix = L"ck2se\\config\\enginefixes.json";
     Check(configPath.size() >= expectedSuffix.size() &&
               configPath.compare(configPath.size() - expectedSuffix.size(),
                                  expectedSuffix.size(), expectedSuffix) == 0,
-          "store: config path ends in ck2options\\enginefixes.json");
+          "store: config path ends in ck2se\\config\\enginefixes.json");
     Check(store::ConfigPathForUserDir(userDir.wstring() + L"\\\\") == configPath,
           "store: trailing separators are trimmed from the user directory");
 
@@ -1962,7 +1962,7 @@ void TestStore() {
               "store: loading a missing file returns defaults silently");
     }
 
-    fs::create_directories(userDir / L"ck2options", ec);
+    fs::create_directories(userDir / L"ck2se" / L"config", ec);
     const std::string valid = "{\"version\":1,\"high_dpi\":false,\"resizable_window\":true}\n";
     Check(WriteFileText(configPath, valid), "store: valid fixture written");
     contents.clear();

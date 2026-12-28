@@ -1,10 +1,15 @@
 #include "init.h"
 
+#include "log.h"
+#include "user_directory.h"
+
 #include <windows.h>
 
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
 #include <string>
+#include <system_error>
 #include <vector>
 
 extern "C" int CK2SE_TestInstanceGuard(int action);
@@ -81,15 +86,64 @@ int CountOccurrences(const std::string& text, const std::string& needle) {
     return count;
 }
 
+std::wstring FindLog(const std::wstring& userDirectory, const wchar_t* prefix,
+                     bool newest = true) {
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    const fs::path logs = fs::path(userDirectory) / L"ck2se" / L"logs";
+    fs::path best;
+    fs::file_time_type bestTime{};
+    bool found = false;
+    const std::wstring prefixText = prefix;
+    for (const auto& entry : fs::directory_iterator(logs, ec)) {
+        if (!entry.is_regular_file(ec)) continue;
+        const std::wstring name = entry.path().filename().wstring();
+        if (name.rfind(prefixText, 0) != 0) continue;
+        if (prefixText == L"CK2SE-" && name.rfind(L"CK2SE-refused-", 0) == 0) continue;
+        const fs::file_time_type time = entry.last_write_time(ec);
+        if (!found || (newest ? time >= bestTime : time < bestTime)) {
+            best = entry.path();
+            bestTime = time;
+            found = true;
+        }
+    }
+    return found ? best.wstring() : std::wstring();
+}
+
+std::wstring SetupUserDirectory(const wchar_t* tag) {
+    namespace fs = std::filesystem;
+    const std::wstring userDirectory =
+        DirName(ModulePath()) + L"\\init_instance_user_" + tag;
+    std::error_code ec;
+    fs::remove_all(userDirectory, ec);
+    ck2se::SetUserDirectoryTestGameDirectory(DirName(ModulePath()));
+    ck2se::SetUserDirectoryTestCommandLine(L"-userdir \"" + userDirectory + L"\"");
+    return userDirectory;
+}
+
 int Summary() {
     std::printf("\n%d/%d checks passed\n", g_checks - g_failures, g_checks);
     return g_failures == 0 ? 0 : 1;
 }
 
-int RefusedBeforeLog(const std::wstring& modulePath) {
-    const std::wstring dir = DirName(modulePath);
-    const std::wstring logPath = dir + L"\\CK2SE.log";
-    const std::wstring refusalPath = dir + L"\\CK2SE.refused.log";
+int RefusedBeforeLog() {
+    const std::wstring userDirectory = SetupUserDirectory(L"refused");
+    std::error_code ec;
+    const std::wstring logsDir = userDirectory + L"\\ck2se\\logs";
+    std::filesystem::create_directories(logsDir, ec);
+    const std::wstring logPath = logsDir + L"\\CK2SE-2000-01-01-000000.log";
+    {
+        HANDLE file = CreateFileW(logPath.c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                                  nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (file == INVALID_HANDLE_VALUE) {
+            std::printf("FAIL cannot seed the live log under %ls\n", logsDir.c_str());
+            return 2;
+        }
+        const char* evidence = "evidence: the live core wrote this line\r\n";
+        DWORD written = 0;
+        WriteFile(file, evidence, static_cast<DWORD>(std::strlen(evidence)), &written, nullptr);
+        CloseHandle(file);
+    }
 
     const std::string before = ReadFileUtf8(logPath);
     Check(!before.empty(), "setup: the shared log has content before the refused Init");
@@ -100,18 +154,20 @@ int RefusedBeforeLog(const std::wstring& modulePath) {
     CheckReason(kInstanceReason, "a refused Init reports the instance reason");
     Check(ck2se::IsEnabled() == false, "a refused Init leaves the core disabled");
     Check(ReadFileUtf8(logPath) == before,
-          "the refused Init did not open or truncate CK2SE.log");
+          "the refused Init did not open or truncate the live log");
     Check(CK2SE_TestInstanceGuard(0) == 1, "the refusal left the live claim alone");
 
+    const std::wstring refusalPath = FindLog(userDirectory, L"CK2SE-refused-");
+    Check(refusalPath.find(L"ck2se\\logs\\CK2SE-refused-") != std::wstring::npos,
+          "the refusal was written as a dated file under ck2se\\logs");
     const std::string refusal = ReadFileUtf8(refusalPath);
     Check(refusal.find(kInstanceReason) != std::string::npos,
-          "the refusal was appended to CK2SE.refused.log");
+          "the refusal names the instance reason");
     return Summary();
 }
 
-int LiveCoreRefusal(const std::wstring& modulePath) {
-    const std::wstring refusalPath = DirName(modulePath) + L"\\CK2SE.refused.log";
-
+int LiveCoreRefusal() {
+    const std::wstring userDirectory = SetupUserDirectory(L"livecore");
     Check(CK2SE_TestInstanceGuard(1) == 1, "setup: a live core holds the instance claim");
     Check(CK2SE_TestInstanceGuard(3) == 1, "setup: the core is enabled");
     const char* const liveReason = ck2se::DisabledReason();
@@ -123,6 +179,9 @@ int LiveCoreRefusal(const std::wstring& modulePath) {
           "a refused duplicate Init does not replace the live core's reason");
     Check(CK2SE_TestInstanceGuard(0) == 1, "the live claim is still held");
 
+    const std::wstring refusalPath = FindLog(userDirectory, L"CK2SE-refused-");
+    Check(refusalPath.find(L"ck2se\\logs\\CK2SE-refused-") != std::wstring::npos,
+          "the duplicate refusal wrote a dated file under ck2se\\logs");
     const std::string refusal = ReadFileUtf8(refusalPath);
     Check(refusal.find("left enabled") != std::string::npos,
           "the refusal names the live core as left enabled");
@@ -138,12 +197,12 @@ int main(int argc, char** argv) {
         return 2;
     }
     if (argc > 1 && std::strcmp(argv[1], "--refused-before-log") == 0) {
-        return RefusedBeforeLog(modulePath);
+        return RefusedBeforeLog();
     }
     if (argc > 1 && std::strcmp(argv[1], "--live-core") == 0) {
-        return LiveCoreRefusal(modulePath);
+        return LiveCoreRefusal();
     }
-    const std::wstring logPath = DirName(modulePath) + L"\\CK2SE.log";
+    const std::wstring userDirectory = SetupUserDirectory(L"main");
 
     HANDLE staleObject = CreateMutexW(nullptr, FALSE, L"Local\\CK2SE.Core.Instance");
     Check(staleObject != nullptr,
@@ -168,6 +227,9 @@ int main(int argc, char** argv) {
     CheckReason(kHostReason, "Init is accepted once the claim is free");
     Check(CK2SE_TestInstanceGuard(0) == 0, "a failed Init leaves the guard free for a later Init");
 
+    const std::wstring logPath = FindLog(userDirectory, L"CK2SE-");
+    Check(logPath.find(L"ck2se\\logs\\CK2SE-") != std::wstring::npos,
+          "Init wrote one dated log under the user directory's ck2se\\logs");
     const std::string log = ReadFileUtf8(logPath);
     if (log.empty()) {
         std::printf("FAIL cannot read %ls\n", logPath.c_str());

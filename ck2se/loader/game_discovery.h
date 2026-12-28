@@ -5,6 +5,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <cwctype>
 #include <functional>
 #include <iterator>
 #include <optional>
@@ -331,6 +332,71 @@ inline std::string StripUtf8Bom(std::string text) {
         return text.substr(3);
     }
     return text;
+}
+
+// --- User data layout: <CK2 user dir>\ck2se\{config,logs,cache} -----------------
+
+inline std::wstring UserDirFromTokens(const std::vector<std::wstring>& tokens) {
+    for (size_t index = 0; index < tokens.size(); ++index) {
+        const std::wstring& token = tokens[index];
+        if (token.size() > 9 && _wcsnicmp(token.c_str(), L"-userdir=", 9) == 0) {
+            const std::wstring value = token.substr(9);
+            if (!value.empty()) return value;
+        } else if (token.size() > 8 && _wcsnicmp(token.c_str(), L"userdir=", 8) == 0) {
+            const std::wstring value = token.substr(8);
+            if (!value.empty()) return value;
+        } else if (_wcsicmp(token.c_str(), L"-userdir") == 0 ||
+                   _wcsicmp(token.c_str(), L"userdir") == 0) {
+            if (index + 1 < tokens.size()) return tokens[index + 1];
+        }
+    }
+    return std::wstring();
+}
+
+inline std::wstring ParseUserDirFileText(const std::string& rawText) {
+    const std::string text = StripUtf8Bom(rawText);
+    if (text.empty()) return std::wstring();
+    const size_t newline = text.find('\n');
+    std::string line = newline == std::string::npos ? text : text.substr(0, newline);
+    std::wstring wide = WideFromUtf8(line);
+    if (wide.empty()) return std::wstring();
+    const wchar_t* whitespace = L" \t\r\n";
+    const size_t first = wide.find_first_not_of(whitespace);
+    if (first == std::wstring::npos) return std::wstring();
+    const size_t last = wide.find_last_not_of(whitespace);
+    wide = wide.substr(first, last - first + 1);
+    if (wide.size() >= 2 && wide.front() == L'"' && wide.back() == L'"') {
+        wide = wide.substr(1, wide.size() - 2);
+        const size_t quoteFirst = wide.find_first_not_of(whitespace);
+        if (quoteFirst == std::wstring::npos) return std::wstring();
+        const size_t quoteLast = wide.find_last_not_of(whitespace);
+        wide = wide.substr(quoteFirst, quoteLast - quoteFirst + 1);
+    }
+    return wide;
+}
+
+inline bool IsAbsoluteWinPath(const std::wstring& path) {
+    if (path.size() >= 3 && iswalpha(path[0]) && path[1] == L':' &&
+        (path[2] == L'\\' || path[2] == L'/')) {
+        return true;
+    }
+    return path.size() >= 2 && path[0] == L'\\' && path[1] == L'\\';
+}
+
+inline std::wstring ResolveWinPathAgainst(const std::wstring& baseDirectory,
+                                          const std::wstring& path) {
+    std::wstring full = IsAbsoluteWinPath(path) ? path : JoinWinPath(baseDirectory, path.c_str());
+    const DWORD needed = GetFullPathNameW(full.c_str(), 0, nullptr, nullptr);
+    if (needed == 0) return full;
+    std::vector<wchar_t> buffer(needed + 1);
+    const DWORD written =
+        GetFullPathNameW(full.c_str(), static_cast<DWORD>(buffer.size()), buffer.data(), nullptr);
+    if (written == 0 || written >= buffer.size()) return full;
+    return std::wstring(buffer.data(), written);
+}
+
+inline std::wstring LogDirectoryForUserDir(const std::wstring& userDir) {
+    return JoinWinPath(JoinWinPath(userDir, L"ck2se"), L"logs");
 }
 
 // --- Small JSON object reader/writer for %LOCALAPPDATA%\CK2SE\config.json ---

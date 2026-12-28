@@ -105,8 +105,8 @@ namespace store {
 std::wstring ConfigPathForUserDir(const std::wstring& userDir) {
     std::wstring base = userDir;
     while (!base.empty() && (base.back() == L'\\' || base.back() == L'/')) base.pop_back();
-    if (base.empty()) return L"ck2options\\enginefixes.json";
-    return base + L"\\ck2options\\enginefixes.json";
+    if (base.empty()) return L"ck2se\\config\\enginefixes.json";
+    return base + L"\\ck2se\\config\\enginefixes.json";
 }
 
 bool FileExists(const std::wstring& path) {

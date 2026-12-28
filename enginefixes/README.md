@@ -303,7 +303,7 @@ focus gate hooks. The module is game-free to build and test.
 
 ## Config
 
-`<user dir>\ck2options\enginefixes.json` is versioned JSON, UTF-8 with optional
+`<user dir>\ck2se\config\enginefixes.json` is versioned JSON, UTF-8 with optional
 BOM, LF or CRLF, at most 64 KiB. It is read-only for now.
 
 | Key | Type | Default | Meaning |

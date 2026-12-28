@@ -31,6 +31,7 @@ Reading path for a new reader:
 | Document | Contents |
 | --- | --- |
 | [ck2se.md](ck2se.md) | CK2SE core reference: launcher, hook engine, plugin ABI and discovery, diagnostics |
+| [user-data.md](user-data.md) | User data layout: `<CK2 user dir>\ck2se\{config,logs,cache}` and which component writes where |
 | [ck2al.md](ck2al.md) | CK2AL address library: files, byte layout, id policy, resolver contract, tests |
 | [ck2net-http.md](ck2net-http.md) | HTTP API contract: route registration, game-thread dispatch and the `/game/*` route reference |
 | [ck2net-webui.md](ck2net-webui.md) | Web UI API contract: views, placement helpers, anchors, z-order, input, bridge and assets |

@@ -805,11 +805,11 @@ void TestStore() {
     fs::remove_all(root, ec);
     const fs::path userDir = root / L"user";
     const std::wstring configPath = store::ConfigPathForUserDir(userDir.wstring());
-    const std::wstring expectedSuffix = L"ck2options\\keybinds.json";
+    const std::wstring expectedSuffix = L"ck2se\\config\\keybinds.json";
     Check(configPath.size() >= expectedSuffix.size() &&
               configPath.compare(configPath.size() - expectedSuffix.size(),
                                  expectedSuffix.size(), expectedSuffix) == 0,
-          "store: config path ends in ck2options\\keybinds.json");
+          "store: config path ends in ck2se\\config\\keybinds.json");
     Check(configPath.find(L"keybind.txt") == std::wstring::npos,
           "store: config path never resolves to keybind.txt");
     const std::wstring legacy = store::LegacyKeybindPathForUserDir(userDir.wstring());
@@ -829,7 +829,7 @@ void TestStore() {
 
     const std::string original = "{\"version\":1,\"overrides\":{}}\n";
     Check(store::WriteConfigFileAtomic(configPath, original, &error) && error.empty(),
-          "store: atomic write creates the ck2options directory and the config");
+          "store: atomic write creates the ck2se\\config directory and the config");
     const std::wstring tempPath = configPath + L".tmp";
     Check(!store::FileExists(tempPath), "store: the temp file is gone after a successful write");
     Check(store::ReadConfigFile(configPath, &contents, &exists, &oversize, &error) &&

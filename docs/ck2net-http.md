@@ -883,7 +883,7 @@ megapixels. Conversion holds the decoded RGBA buffer and encoded PNG in memory (
 256 MiB of RGBA, so two concurrent conversions can be memory-heavy even though source files are capped at 32 MiB).
 Converted responses use `image/png` and an `ETag` that includes the `png-v1` format; a matching
 `If-None-Match` answers `304` without converting. Corrupt or undecodable images answer `404` with one deduplicated
-log line per source. The PNG cache lives at `<active user dir>\ck2net\ui-cache\`, keyed by owner, root/path, source
+log line per source. The PNG cache lives at `<active user dir>\ck2se\cache\assets\`, keyed by owner, root/path, source
 size, source mtime and format, with a 128 MiB LRU limit; a request converts under a two-conversion concurrency limit
 and stores the result in the cache before returning it (best-effort if the disk write fails); if the active user
 directory does not resolve conversion answers `503` JSON (non-converted assets are unaffected). Tests can set

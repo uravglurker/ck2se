@@ -262,7 +262,7 @@ Resolution and rules:
   404. Every base path component under an owner root is checked for reparse points before it is
   used.
 - Read-only: the game install and mod folders are never written. Converted images are cached under
-  the CK2 user directory (`ck2net/ui-cache/`), never inside the game or mod folders.
+  the CK2 user directory (`ck2se/cache/assets/`), never inside the game or mod folders.
 - `X-Content-Type-Options: nosniff` is set on every response. Content types are fixed by extension,
   never guessed from page input.
 
@@ -599,7 +599,7 @@ geometry: rect changes only by mod/player actions and clamping). Each axis is in
   hidden but bounceoff only involves visible views; `Show()` resolves it against current
   obstacles as usual.
 - **Persistence.** Geometry persistence (Section 5) applies only when both anchors are `None`.
-  Anchored views ignore and do not write `ck2net/ui/<mod>.json`; their geometry is code-defined by
+  Anchored views ignore and do not write `ck2se/cache/ui/<mod>.json`; their geometry is code-defined by
   the anchors and margins. `SetAnchors(None, None)` makes the current rect ordinary and eligible
   for persistence from then on. Bounceoff pushes and player drags on anchored views persist only
   after anchors are disabled.
@@ -807,7 +807,7 @@ overlap a reserved rectangle.
 ### Persistence
 
 - Player move/resize results and mod `SetRect` results are saved per mod and view id under the
-  CK2 user directory in `ck2net/ui/<mod>.json` (`x`, `y`, `width`, `height`).
+  CK2 user directory in `ck2se/cache/ui/<mod>.json` (`x`, `y`, `width`, `height`).
 - On registration, a saved rectangle overrides the default `Rect` from `Configure`. Calling
   `SetRect` from the mod always wins over the saved value and updates it.
 - Anchored views (`HorizontalAnchor != None` or `VerticalAnchor != None`) are code-defined: saved
@@ -1089,7 +1089,7 @@ Section 4). It is loaded through normal CK2SE plugin loading, not a game install
 - `UiApi.ClientArea` and the anchor/bounceoff re-layout are owned by the plugin's view table and
   exposed through the host; the pure `UiLayout` math lives on the managed side so helpers work
   regardless of browser readiness.
-- Geometry persistence (`ck2net/ui/<mod>.json` in the active user directory) is host-side: the
+- Geometry persistence (`ck2se/cache/ui/<mod>.json` in the active user directory) is host-side: the
   bridge loads clamped saved rects for unanchored views, saves accepted mod/player/bounceoff
   geometry changes, and bypasses anchored views until `SetAnchors(None, None)`.
 - The `UiApi` surface is the only public contract between mods and the plugin; the plugin's flat
@@ -1435,7 +1435,7 @@ the contract leaves to the implementation; they do not change the API surface.
 | 13 | Bridge message API | `ck2ui.send(type, data)` and `view.Send(type, data)` with JSON text delivered in `UiMessage` (`Type`, `Json`); 64 KiB limit; `on`/`off` events; promise-based calls where a result is needed. | Accepted: raw JSON text, not typed generics. |
 | 14 | Dev workflow artifacts | Host serves `/game/ui-dev-shim.js` for browser testing and a developer flag gates `OpenDevTools()`. Pages use relative URLs so any listener port works. | Open detail: how the developer flag is configured. `OpenDevTools()` is per view. |
 | 15 | Resource limits | 16 views per mod, 48 global, 32-4096 px sides, 64 KiB messages, 256/128 queues, 30 fps per changing view, asset size/conversion caps in Section 3. | Accepted and tunable; exceeding a limit refuses the request and logs once. |
-| 16 | Geometry persistence | Saved per mod in the CK2 user directory under `ck2net/ui/<mod>.json`; saved rect overrides `Rect` on load; code `SetRect` wins and updates it; clamping on load. Anchored views (`HorizontalAnchor`/`VerticalAnchor` not both `None`) neither read nor write saved geometry; `SetAnchors(None, None)` makes the current rect ordinary and persistent from then on. | Accepted; there is no mod opt-out or reset verb in this contract. |
+| 16 | Geometry persistence | Saved per mod in the CK2 user directory under `ck2se/cache/ui/<mod>.json`; saved rect overrides `Rect` on load; code `SetRect` wins and updates it; clamping on load. Anchored views (`HorizontalAnchor`/`VerticalAnchor` not both `None`) neither read nor write saved geometry; `SetAnchors(None, None)` makes the current rect ordinary and persistent from then on. | Accepted; there is no mod opt-out or reset verb in this contract. |
 | 17 | Phase behavior | Views may show in launcher, main menu and in-game; no automatic hide on phase change; pages persist across save load/start; mods decide pause and phase policy. `UiApi.Phase` reuses the existing `GamePhase` enum, which is public in `Ck2Net.Api`. | Accepted; no phase-change callback in this contract. |
 | 18 | Mod unload and reload | Registrations are append-only for the process; `Close()` releases pages; host shutdown closes everything. | Accepted; hot-reload unregistration is not in this contract. |
 | 19 | Tooltip and cursor details | Tooltips suppressed while the pointer is over any non-click-through view, and while a view holds pointer capture (Section 6 covers that capture case); page CSS cursors shown over views; host sets move/resize cursors during host drags. | Accepted. |

@@ -51,7 +51,6 @@ std::wstring ResolveFallbackDirectory() {
     } else {
         base = L".";
     }
-    base += L"\\CK2SE";
     return base;
 }
 

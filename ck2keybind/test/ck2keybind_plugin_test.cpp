@@ -546,7 +546,7 @@ int main(int argc, char** argv) {
     }
     Check(ReadFileBytes(baseDir / L"keybind.txt") == "legacy content\n",
           "Load never touches legacy keybind.txt");
-    Check(!fs::exists(baseDir / L"ck2options"),
+    Check(!fs::exists(baseDir / L"ck2se"),
           "the config path uses the active directory, not the base directory");
 
     Check(api->Availability() == kCk2KeybindAvailability_Available,
@@ -695,7 +695,8 @@ int main(int argc, char** argv) {
         mouseInfo.structSize = sizeof(mouseInfo);
     }
 
-    const std::wstring configPath = activeDir.wstring() + L"\\ck2options\\keybinds.json";
+    const std::wstring configPath =
+        activeDir.wstring() + L"\\ck2se\\config\\keybinds.json";
     Check(api->SetChord("mapmode_realms.shortcut", "Y") == kCk2KeybindResult_Ok &&
               api->LastError()[0] == '\0',
           "SetChord accepts a valid override");
@@ -997,7 +998,7 @@ int main(int argc, char** argv) {
               "a v1 user directory falls back to GetUserDirectory");
         Check(api->SetChord("mapmode_realms.shortcut", "Y") == kCk2KeybindResult_Ok,
               "SetChord works with the v1 fallback path");
-        Check(fs::exists(baseDir / L"ck2options" / L"keybinds.json"),
+        Check(fs::exists(baseDir / L"ck2se" / L"config" / L"keybinds.json"),
               "the v1 fallback writes under the base user directory");
         Check(ReadFileBytes(baseDir / L"keybind.txt") == "legacy content\n",
               "the v1 fallback still leaves legacy keybind.txt alone");
@@ -1074,9 +1075,9 @@ int main(int argc, char** argv) {
         const fs::path reloadBase = root / L"reload_base";
         const fs::path reloadActive = root / L"reload_active";
         fs::create_directories(reloadBase, ec);
-        fs::create_directories(reloadActive / L"ck2options", ec);
+        fs::create_directories(reloadActive / L"ck2se" / L"config", ec);
         {
-            std::ofstream file(reloadActive / L"ck2options" / L"keybinds.json",
+            std::ofstream file(reloadActive / L"ck2se" / L"config" / L"keybinds.json",
                                std::ios::binary);
             file << "{\"version\": 1, \"toggle\": \"F10\", "
                     "\"overrides\": {\"mapmode_realms.shortcut\": \"Y\"}}\n";

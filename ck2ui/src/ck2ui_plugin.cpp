@@ -27,6 +27,16 @@ void ForwardLog(std::uint32_t level, const char* text) {
     logging->Log(g_handle.load(std::memory_order_relaxed), level, "%s", text);
 }
 
+std::string Utf8FromWide(const std::wstring& wide) {
+    if (wide.empty()) return std::string();
+    const int size =
+        WideCharToMultiByte(CP_UTF8, 0, wide.c_str(), -1, nullptr, 0, nullptr, nullptr);
+    if (size <= 1) return std::string();
+    std::string out(static_cast<std::size_t>(size - 1), '\0');
+    WideCharToMultiByte(CP_UTF8, 0, wide.c_str(), -1, out.data(), size, nullptr, nullptr);
+    return out;
+}
+
 std::wstring ResolveUserDataDirectory(const Ck2seInterface* ck2se) {
     std::wstring base;
     const auto* userDirectory = static_cast<const Ck2seUserDirectoryInterface*>(
@@ -54,9 +64,8 @@ std::wstring ResolveUserDataDirectory(const Ck2seInterface* ck2se) {
         } else {
             base = L".";
         }
-        base += L"\\CK2UI";
     }
-    base += L"\\ck2net\\ui-cache\\webview2";
+    base += L"\\ck2se\\cache\\webview2";
     return base;
 }
 
@@ -94,6 +103,8 @@ CK2SE_PLUGIN_EXPORT bool Ck2sePlugin_Load(const Ck2seInterface* ck2se) {
     g_logging.store(logging, std::memory_order_release);
     ck2ui::SetLogSink(&ForwardLog);
     ck2ui::engine::SetUserDataDirectory(ResolveUserDataDirectory(ck2se));
+    ck2ui::Log(kLogLevel_Info, "load: WebView2 user data '%s'",
+               Utf8FromWide(ck2ui::engine::UserDataDirectory()).c_str());
 
     const auto* trampoline =
         static_cast<const Ck2seTrampolineInterface*>(ck2se->QueryInterface(kInterface_Trampoline));

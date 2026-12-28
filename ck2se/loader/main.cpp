@@ -243,21 +243,14 @@ void DrainLogFile(const std::wstring& path, unsigned long long& offset,
     }
 }
 
-// Follows the core log from the start (a fresh log is truncated by the core at init)
-// and prints each new line as it arrives, until the game process exits.
-void FollowCoreLog(const std::wstring& logPath, const std::wstring& fallbackPath, HANDLE process,
+// Follows the dated core log created by this run and prints each new line as it
+// arrives, until the game process exits.
+void FollowCoreLog(const std::wstring& logPath, HANDLE process,
                    ck2se::launcher::LogPresenter& presenter) {
-    std::wstring path = logPath;
-    if (GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES &&
-        !fallbackPath.empty() &&
-        GetFileAttributesW(fallbackPath.c_str()) != INVALID_FILE_ATTRIBUTES) {
-        path = fallbackPath;
-    }
-
     unsigned long long offset = 0;
     std::vector<unsigned char> pending;
     for (;;) {
-        DrainLogFile(path, offset, pending, false, presenter);
+        if (!logPath.empty()) DrainLogFile(logPath, offset, pending, false, presenter);
         if (WaitForSingleObject(process, 0) == WAIT_OBJECT_0) {
             break;
         }
@@ -266,7 +259,7 @@ void FollowCoreLog(const std::wstring& logPath, const std::wstring& fallbackPath
     }
 
     // One last read after the game exits for lines written during shutdown.
-    DrainLogFile(path, offset, pending, true, presenter);
+    if (!logPath.empty()) DrainLogFile(logPath, offset, pending, true, presenter);
     PrintOutputLines(presenter.Finish());
 }
 
@@ -299,6 +292,115 @@ std::wstring JoinPath(const std::wstring& dir, const wchar_t* name) {
 bool FileExists(const std::wstring& path) {
     const DWORD attrs = GetFileAttributesW(path.c_str());
     return attrs != INVALID_FILE_ATTRIBUTES && (attrs & FILE_ATTRIBUTE_DIRECTORY) == 0;
+}
+
+std::vector<std::wstring> ListCoreLogFiles(const std::wstring& logDir) {
+    std::vector<std::wstring> files;
+    if (logDir.empty()) return files;
+    WIN32_FIND_DATAW item{};
+    const std::wstring pattern = JoinPath(logDir, L"CK2SE-*.log");
+    HANDLE find = FindFirstFileW(pattern.c_str(), &item);
+    if (find == INVALID_HANDLE_VALUE) return files;
+    do {
+        if (item.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue;
+        const std::wstring name(item.cFileName);
+        if (_wcsnicmp(name.c_str(), L"CK2SE-refused-", 14) == 0) continue;
+        files.push_back(JoinPath(logDir, item.cFileName));
+    } while (FindNextFileW(find, &item));
+    FindClose(find);
+    return files;
+}
+
+bool SamePathNoCase(const std::wstring& left, const std::wstring& right) {
+    return _wcsicmp(left.c_str(), right.c_str()) == 0;
+}
+
+std::wstring FindNewCoreLog(const std::vector<std::wstring>& logDirs,
+                            const std::vector<std::wstring>& existingFiles) {
+    std::wstring best;
+    ULARGE_INTEGER bestTime{};
+    for (const std::wstring& dir : logDirs) {
+        WIN32_FIND_DATAW item{};
+        const std::wstring pattern = JoinPath(dir, L"CK2SE-*.log");
+        HANDLE find = FindFirstFileW(pattern.c_str(), &item);
+        if (find == INVALID_HANDLE_VALUE) continue;
+        do {
+            if (item.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue;
+            const std::wstring name(item.cFileName);
+            if (_wcsnicmp(name.c_str(), L"CK2SE-refused-", 14) == 0) continue;
+            const std::wstring full = JoinPath(dir, item.cFileName);
+            bool seen = false;
+            for (const std::wstring& old : existingFiles) {
+                if (SamePathNoCase(old, full)) {
+                    seen = true;
+                    break;
+                }
+            }
+            if (seen) continue;
+            ULARGE_INTEGER stamp;
+            stamp.LowPart = item.ftLastWriteTime.dwLowDateTime;
+            stamp.HighPart = item.ftLastWriteTime.dwHighDateTime;
+            if (best.empty() || stamp.QuadPart >= bestTime.QuadPart) {
+                best = full;
+                bestTime = stamp;
+            }
+        } while (FindNextFileW(find, &item));
+        FindClose(find);
+    }
+    return best;
+}
+
+std::wstring WaitForNewCoreLog(const std::vector<std::wstring>& logDirs,
+                               const std::vector<std::wstring>& existingFiles, HANDLE process,
+                               DWORD timeoutMs) {
+    const ULONGLONG deadline = GetTickCount64() + timeoutMs;
+    for (;;) {
+        const std::wstring found = FindNewCoreLog(logDirs, existingFiles);
+        if (!found.empty()) return found;
+        if (GetTickCount64() >= deadline) return std::wstring();
+        if (WaitForSingleObject(process, 0) == WAIT_OBJECT_0) {
+            return FindNewCoreLog(logDirs, existingFiles);
+        }
+        Sleep(50);
+    }
+}
+
+std::wstring ResolveLauncherUserDirectory(const std::wstring& gameDir,
+                                          const std::vector<std::wstring>& gameArguments) {
+    std::wstring value = ck2se::launcher::UserDirFromTokens(gameArguments);
+    if (!value.empty()) return ck2se::launcher::ResolveWinPathAgainst(gameDir, value);
+
+    std::string userDirFile;
+    if (ck2se::launcher::ReadTextFileUtf8(JoinPath(gameDir, L"userdir.txt"), userDirFile)) {
+        value = ck2se::launcher::ParseUserDirFileText(userDirFile);
+        if (!value.empty()) return ck2se::launcher::ResolveWinPathAgainst(gameDir, value);
+    }
+
+    wchar_t documents[MAX_PATH] = {};
+    if (SUCCEEDED(SHGetFolderPathW(nullptr, CSIDL_PERSONAL, nullptr, SHGFP_TYPE_CURRENT,
+                                   documents)) &&
+        documents[0] != L'\0') {
+        return FullPath(JoinPath(JoinPath(std::wstring(documents), L"Paradox Interactive"),
+                                 L"Crusader Kings II"));
+    }
+    return std::wstring();
+}
+
+std::vector<std::wstring> LauncherLogDirectories(const std::wstring& userDir) {
+    std::vector<std::wstring> dirs;
+    if (!userDir.empty()) dirs.push_back(ck2se::launcher::LogDirectoryForUserDir(userDir));
+    wchar_t localAppData[MAX_PATH] = {};
+    const DWORD localLength = GetEnvironmentVariableW(L"LOCALAPPDATA", localAppData, MAX_PATH);
+    if (localLength > 0 && localLength < MAX_PATH) {
+        const std::wstring fallback =
+            JoinPath(JoinPath(std::wstring(localAppData, localLength), L"ck2se"), L"logs");
+        bool duplicate = false;
+        for (const std::wstring& dir : dirs) {
+            if (SamePathNoCase(dir, fallback)) duplicate = true;
+        }
+        if (!duplicate) dirs.push_back(fallback);
+    }
+    return dirs;
 }
 
 std::wstring NormalizeDirectoryPath(std::wstring path) {
@@ -611,7 +713,7 @@ void PrintUsage() {
         L"                   never opens the game picker\n"
         L"  --wait           accepted for compatibility; waiting is the default\n"
         L"  --timestamps     show [timestamp] and level labels on each followed\n"
-        L"                   CK2SE.log line (alias: -ts; hidden by default)\n"
+        L"                   core log line (alias: -ts; hidden by default)\n"
         L"  --no-messagebox  never show a modal error box or the game picker\n"
         L"  -h, --help       this text\n"
         L"\n"
@@ -627,8 +729,9 @@ void PrintUsage() {
         L"\n"
         L"The game stays suspended until ck2se.dll has loaded its core plugins (at\n"
         L"most 30 s); then it is resumed, also when the core reports failure.\n"
-        L"After resuming, the launcher stays open, prints new CK2SE.log lines as they\n"
-        L"arrive, and closes with the game's exit code when CK2game.exe exits.\n"
+        L"After resuming, the launcher stays open, prints new core log lines\n"
+        L"(<CK2 user dir>\\ck2se\\logs\\CK2SE-<date>-<time>.log) as they arrive,\n"
+        L"and closes with the game's exit code when CK2game.exe exits.\n"
         L"\n"
         L"Every other argument is passed to CK2game.exe unchanged and in order, so the\n"
         L"game's own switches work through this launcher. -mod takes the next argument\n"
@@ -845,9 +948,14 @@ int WINAPI wWinMain(HINSTANCE /*instance*/, HINSTANCE /*previous*/, LPWSTR /*com
     }
     PrintField(L"layout:  ",
                L"CK2SE may live inside the game folder; game files are never modified");
-    const std::wstring logPath = JoinPath(DirName(dllPath), L"CK2SE.log");
-    PrintField(L"log:     ", logPath);
-    PrintDetail(L"         (the core uses %TEMP%\\CK2SE.log if this directory is not writable)");
+    const std::wstring userDir = ResolveLauncherUserDirectory(gameDir, options.gameArguments);
+    const std::vector<std::wstring> logDirs = LauncherLogDirectories(userDir);
+    const std::wstring logDisplay =
+        logDirs.empty() ? std::wstring(L"ck2se\\logs\\CK2SE-<date>-<time>.log")
+                        : JoinPath(logDirs[0], L"CK2SE-<date>-<time>.log");
+    PrintField(L"log:     ", logDisplay);
+    PrintDetail(L"         (one dated file per run under <CK2 user dir>\\ck2se\\logs; "
+                L"%LOCALAPPDATA%\\ck2se\\logs fallback)");
 
     const std::vector<ck2se::launcher::ProcessImage> processes = SnapshotProcesses();
     const unsigned long selfPid = static_cast<unsigned long>(GetCurrentProcessId());
@@ -924,21 +1032,17 @@ int WINAPI wWinMain(HINSTANCE /*instance*/, HINSTANCE /*previous*/, LPWSTR /*com
         printDryRun(FormatW(
             L"would: wait up to %lu ms for Local\\CK2SE.Core.Ready.<pid> or Failed.<pid>,",
             static_cast<unsigned long>(ck2se::kInitSignalTimeoutMs)));
-        printDryRun(L"would: ResumeThread (also on failure or timeout), follow CK2SE.log and exit "
-                    L"with the game");
+        printDryRun(L"would: ResumeThread (also on failure or timeout), follow the dated core log "
+                    L"under ck2se\\logs and exit with the game");
         PrintOutputLine(g_theme.Paint(L"checks passed; nothing was launched", L"1;32"));
         return kOk;
     }
 
-    std::wstring tempLogPath;
-    {
-        wchar_t tempDir[MAX_PATH] = {};
-        const DWORD tempLen = GetTempPathW(MAX_PATH, tempDir);
-        if (tempLen > 0 && tempLen < MAX_PATH) {
-            tempLogPath = std::wstring(tempDir) + L"CK2SE.log";
-        }
+    std::vector<std::wstring> existingLogs;
+    for (const std::wstring& dir : logDirs) {
+        const std::vector<std::wstring> files = ListCoreLogFiles(dir);
+        existingLogs.insert(existingLogs.end(), files.begin(), files.end());
     }
-    DeleteFileW(logPath.c_str());
 
     STARTUPINFOW si = {};
     si.cb = sizeof(si);
@@ -959,6 +1063,7 @@ int WINAPI wWinMain(HINSTANCE /*instance*/, HINSTANCE /*previous*/, LPWSTR /*com
 
     ck2se::InitSignalHandles signals;
     int result = kOk;
+    std::wstring coreLogPath;
     try {
         const bool signalsCreated = ck2se::CreateInitSignalEvents(pi.dwProcessId, signals);
         if (!signalsCreated) {
@@ -1041,9 +1146,9 @@ int WINAPI wWinMain(HINSTANCE /*instance*/, HINSTANCE /*previous*/, LPWSTR /*com
                        static_cast<unsigned long>(exitCode));
             PrintField(L"inject:  ", line);
         }
-        PrintField(L"core:    ", FormatW(L"pid %lu, log %ls",
+        PrintField(L"core:    ", FormatW(L"pid %lu, log dir %ls",
                                           static_cast<unsigned long>(pi.dwProcessId),
-                                          logPath.c_str()));
+                                          logDirs.empty() ? L"(unresolved)" : logDirs[0].c_str()));
 
         if (signalsCreated) {
             const ULONGLONG signalStart = GetTickCount64();
@@ -1063,7 +1168,7 @@ int WINAPI wWinMain(HINSTANCE /*instance*/, HINSTANCE /*previous*/, LPWSTR /*com
                 case ck2se::InitSignalResult::Failed: {
                     wchar_t line[256] = {};
                     swprintf_s(line,
-                               L"core signaled failure after %llu ms (see CK2SE.log); "
+                               L"core signaled failure after %llu ms (see the core log); "
                                L"resuming the game anyway",
                                static_cast<unsigned long long>(signalMs));
                     PrintField(L"init:    ", line);
@@ -1080,6 +1185,12 @@ int WINAPI wWinMain(HINSTANCE /*instance*/, HINSTANCE /*previous*/, LPWSTR /*com
                 }
             }
             ck2se::CloseInitSignalEvents(signals);
+        }
+        coreLogPath = WaitForNewCoreLog(logDirs, existingLogs, pi.hProcess, 5000);
+        if (!coreLogPath.empty()) {
+            PrintField(L"core log:", coreLogPath);
+        } else {
+            PrintWarn(L"the dated core log under ck2se\\logs did not appear");
         }
 
         const DWORD previous = ResumeThread(pi.hThread);
@@ -1106,7 +1217,7 @@ int WINAPI wWinMain(HINSTANCE /*instance*/, HINSTANCE /*previous*/, LPWSTR /*com
     PrintField(L"wait:    ", L"the game is running; following the core log until it exits");
     PrintOutputLine(L"");
     ck2se::launcher::LogPresenter presenter(g_theme, options.timestamps);
-    FollowCoreLog(logPath, tempLogPath, pi.hProcess, presenter);
+    FollowCoreLog(coreLogPath, pi.hProcess, presenter);
     DWORD gameExit = 0;
     GetExitCodeProcess(pi.hProcess, &gameExit);
     const std::wstring exitLine =

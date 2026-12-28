@@ -70,8 +70,9 @@ void FakeLog(PluginHandle plugin, std::uint32_t level, const char* format, ...) 
     va_end(args);
     if (written < 0) return;
     buffer[sizeof(buffer) - 1] = '\0';
-    g_log = buffer;
-    if (level == kLogLevel_Error) g_log = std::string("ERR:") + g_log;
+    if (!g_log.empty()) g_log += "\n";
+    if (level == kLogLevel_Error) g_log += "ERR:";
+    g_log += buffer;
 }
 
 void FakePresentOriginal(void*) {}
@@ -106,6 +107,25 @@ const Ck2seAddressLibraryInterface g_addressLibraryInterface = {
     &FakeLookupById,
 };
 
+std::string g_fakeUserDir;
+
+std::uint32_t FakeGetUserDirectory(char* buffer, std::uint32_t capacity) {
+    if (g_fakeUserDir.empty() || buffer == nullptr || capacity <= g_fakeUserDir.size()) return 0;
+    std::memcpy(buffer, g_fakeUserDir.data(), g_fakeUserDir.size());
+    buffer[g_fakeUserDir.size()] = '\0';
+    return static_cast<std::uint32_t>(g_fakeUserDir.size());
+}
+
+std::uint32_t FakeGetModDirectory(char*, std::uint32_t) { return 0; }
+std::uint32_t FakeGetActiveUserDirectory(char*, std::uint32_t) { return 0; }
+
+const Ck2seUserDirectoryInterface g_userDirectoryInterface = {
+    kInterfaceVersion_UserDirectory,
+    &FakeGetUserDirectory,
+    &FakeGetModDirectory,
+    &FakeGetActiveUserDirectory,
+};
+
 void* FakeQueryInterface(std::uint32_t id) {
     if (g_missing == Missing::QueryInterface) return nullptr;
     if (id == kInterface_Logging && g_missing != Missing::Logging) {
@@ -116,6 +136,9 @@ void* FakeQueryInterface(std::uint32_t id) {
     }
     if (id == kInterface_AddressLibrary && g_missing != Missing::AddressLibrary) {
         return const_cast<Ck2seAddressLibraryInterface*>(&g_addressLibraryInterface);
+    }
+    if (id == kInterface_UserDirectory) {
+        return const_cast<Ck2seUserDirectoryInterface*>(&g_userDirectoryInterface);
     }
     return nullptr;
 }
@@ -453,6 +476,7 @@ int main(int argc, char** argv) {
     static_assert(sizeof(Ck2UiViewConfig) == 88, "Ck2UiViewConfig layout");
 
     SetEnvironmentVariableW(L"CK2UI_DISABLE_BROWSER", L"1");
+    g_fakeUserDir = "C:\\Fake CK2 User";
     RunPureCoreChecks();
 
     HMODULE module = LoadLibraryW(dllPath.c_str());
@@ -535,6 +559,8 @@ int main(int argc, char** argv) {
         Check(load(&api), "Load succeeds with Logging, Trampoline and AddressLibrary present");
         Check(LastLog().find("load: CK2UI ready") != std::string::npos,
               "Load logs readiness");
+        Check(LastLog().find("C:\\Fake CK2 User\\ck2se\\cache\\webview2") != std::string::npos,
+              "Load puts the WebView2 profile under <user dir>\\ck2se\\cache\\webview2");
         Check(GetModuleHandleW(L"WebView2Loader.dll") == nullptr,
               "Load does not initialize or load WebView2");
     }

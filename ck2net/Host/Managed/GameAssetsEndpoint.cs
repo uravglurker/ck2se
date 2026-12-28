@@ -217,7 +217,7 @@ namespace Ck2Net.Host
                 return null;
             try
             {
-                return Path.Combine(Path.GetFullPath(userDir), "ck2net", "ui-cache");
+                return Path.Combine(Path.GetFullPath(userDir), "ck2se", "cache", "assets");
             }
             catch (Exception)
             {

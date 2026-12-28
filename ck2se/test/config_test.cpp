@@ -136,7 +136,7 @@ void TestSearchOrder(const std::wstring& root) {
     std::printf("\n--- search order ---\n");
     const std::wstring plugins = root + L"\\plugins";
     const std::wstring user = root + L"\\user";
-    const std::wstring userPlugins = user + L"\\ck2se\\plugins";
+    const std::wstring userPlugins = user + L"\\ck2se\\config\\plugins";
     Check(MakeDirectory(plugins) && MakeDirectory(userPlugins), "test directories were created");
 
     const std::wstring dll = plugins + L"\\foo.dll";
@@ -149,8 +149,9 @@ void TestSearchOrder(const std::wstring& root) {
     std::string value;
     ck2se::ConfigLoadResult loaded = ck2se::LoadPluginConfig(dll, user);
     Check(loaded.status == ck2se::ConfigLoadStatus::Loaded, "a config file is found");
-    Check(loaded.path.find(L"user") != std::wstring::npos,
-          "the user-directory file is chosen first");
+    Check(loaded.path.find(L"user") != std::wstring::npos &&
+              loaded.path.find(L"ck2se\\config\\plugins") != std::wstring::npos,
+          "the user-directory file under ck2se\\config\\plugins is chosen first");
     Check(loaded.config.GetString("where", value) && value == "user",
           "the override's value is the one read");
 

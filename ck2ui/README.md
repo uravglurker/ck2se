@@ -53,8 +53,8 @@ the runtime is missing the plugin still loads and reports unavailable. Missing i
 hooks are logged and leave the rest of the plugin working.
 
 The browser runtime starts lazily when the host supplies its loopback origin through
-`SetOrigin`. The WebView2 user data folder is `<CK2 user directory>\ck2net\ui-cache\webview2`
-(or under `%LOCALAPPDATA%\CK2UI` when no user directory resolves). A dedicated STA thread initializes the
+`SetOrigin`. The WebView2 user data folder is `<CK2 user directory>\ck2se\cache\webview2`
+(or `%LOCALAPPDATA%\CK2SE\cache\webview2` when no user directory resolves). A dedicated STA thread initializes the
 dispatcher queue, a D3D11 capture device, the WebView2 environment and its hidden
 view hosts. Availability moves from `Starting` to `Available` once the environment
 exists, or to `Unavailable` with one logged reason when Windows is older than 10

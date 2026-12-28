@@ -17,7 +17,8 @@ missing Trampoline or AddressLibrary interface logs
 (or the address library equivalent) and returns `false`. UserDirectory is
 optional: the config path uses the active user directory
 (`GetActiveUserDirectory` on v2, else `GetUserDirectory`), and a missing or
-silent interface logs one warning and falls back to `%LOCALAPPDATA%\CK2SE`.
+silent interface logs one warning and falls back to the `%LOCALAPPDATA%\CK2SE`
+tree (the config path is then `%LOCALAPPDATA%\CK2SE\config\enginefixes.json`).
 
 Load reads the config, logs one line naming the path and each effective feature
 state (`load: enginefixes config '<path>' (high_dpi=on, auto_scale=on,
@@ -31,7 +32,7 @@ and the game stays vanilla.
 
 ## Config
 
-The config file is `<CK2 user directory>\ck2options\enginefixes.json`: UTF-8
+The config file is `<CK2 user directory>\ck2se\config\enginefixes.json`: UTF-8
 with optional BOM, LF or CRLF, at most 64 KiB, read-only (the plugin never
 writes it).
 

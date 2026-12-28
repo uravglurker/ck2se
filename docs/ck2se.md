@@ -19,7 +19,7 @@ Related documents:
 
 CK2SE supports one game build: **Crusader Kings II 3.3.3** (Steam app 203770), x64. `CK2game.exe` must be exactly **24,236,024 bytes** with SHA-256 `a0cc8e92287ac900b0552f5cca20df5acedf4773244923a77b15bcdbe143b13d`. The executable is PE32+ x64, image base `0x140000000`, entry RVA `0xDC4990`, 10 sections. The build stamp is compiled into the core (`ck2se/core/init.h`) and repeated in the CK2AL header with a 24-byte PE fingerprint: machine `0x8664`, link timestamp `1632246590`, size of image `0x1918000`, checksum `0x1721B89`, entry RVA `0xDC4990`, 10 sections.
 
-A different size or hash is refused: the reason is logged to `CK2SE.log` and the game runs without CK2SE. A Steam update can replace `CK2game.exe`, so the same applies after an update. See [What CK2SE writes](#what-ck2se-writes).
+A different size or hash is refused: the reason is logged to the dated core log and the game runs without CK2SE. A Steam update can replace `CK2game.exe`, so the same applies after an update. See [What CK2SE writes](#what-ck2se-writes).
 
 ## Repository layout
 
@@ -49,11 +49,11 @@ Build commands, requirements and output layout are in [build.md](build.md); rele
 
 ### Launcher
 
-`CK2SE.exe` (`ck2se/loader/main.cpp`) starts `CK2game.exe` suspended, injects `ck2se.dll`, waits for the core handshake, resumes the game, then stays open printing new `CK2SE.log` lines as they arrive until the game exits, returning the game's exit code. Started directly (no terminal), it owns a console window for the game's lifetime.
+`CK2SE.exe` (`ck2se/loader/main.cpp`) starts `CK2game.exe` suspended, injects `ck2se.dll`, waits for the core handshake, resumes the game, then stays open printing new core log lines as they arrive until the game exits, returning the game's exit code. Started directly (no terminal), it owns a console window for the game's lifetime.
 
-Options: `--game <path>` (or `--game=<path>`), `--dll <path>` (or `--dll=<path>`), `--dry-run`, `--wait` (accepted for compatibility; waiting is the default), `--timestamps` (alias `-ts`; show the `CK2SE.log` timestamp and level label on each console log line), `--no-messagebox`, `-h` / `--help` (or `/?`), and an optional positional game path. `-mod` takes the next argument as its name and forwards both tokens; every other argument is passed to `CK2game.exe` unchanged and in order (`CK2game.exe` reads the bare `-mod <name>` form, last on the command line). `--timestamps` is consumed by the launcher and never forwarded to the game.
+Options: `--game <path>` (or `--game=<path>`), `--dll <path>` (or `--dll=<path>`), `--dry-run`, `--wait` (accepted for compatibility; waiting is the default), `--timestamps` (alias `-ts`; show the core log timestamp and level label on each console log line), `--no-messagebox`, `-h` / `--help` (or `/?`), and an optional positional game path. `-mod` takes the next argument as its name and forwards both tokens; every other argument is passed to `CK2game.exe` unchanged and in order (`CK2game.exe` reads the bare `-mod <name>` form, last on the command line). `--timestamps` is consumed by the launcher and never forwarded to the game.
 
-The launcher console uses color (levels, plugin names and loaded/rejected status, section headers, launcher fields) when stdout is a terminal, including Windows Terminal, cmd, PowerShell and mintty/Git Bash; it stays plain when stdout is redirected or `NO_COLOR` is set. Log lines print just the message by default, with warn/error carried by color; timestamps and `info`/`warn`/`error` labels stay hidden unless `--timestamps`/`-ts` is given. Plugin loading is a compact status report (name, mod, version, author, loaded/rejected outcome and rejection reason, with summary counts), repeated mod-descriptor skip warnings collapse into one counted warning line, and blank lines separate section headers, plugin blocks and summary groups. `CK2SE.log` itself is unchanged: every raw line is still written there with its timestamp.
+The launcher console uses color (levels, plugin names and loaded/rejected status, section headers, launcher fields) when stdout is a terminal, including Windows Terminal, cmd, PowerShell and mintty/Git Bash; it stays plain when stdout is redirected or `NO_COLOR` is set. Log lines print just the message by default, with warn/error carried by color; timestamps and `info`/`warn`/`error` labels stay hidden unless `--timestamps`/`-ts` is given. Plugin loading is a compact status report (name, mod, version, author, loaded/rejected outcome and rejection reason, with summary counts), repeated mod-descriptor skip warnings collapse into one counted warning line, and blank lines separate section headers, plugin blocks and summary groups. The log file itself is unchanged: every raw line is still written there with its timestamp.
 
 Without `--game` or a positional path, the launcher resolves `CK2game.exe` in this order:
 
@@ -69,7 +69,7 @@ Before launching, the launcher checks the game executable and core DLL: both mus
 
 To start the game, the launcher starts `CK2game.exe` suspended (`CREATE_SUSPENDED | CREATE_UNICODE_ENVIRONMENT`, working directory = game folder), then creates the init signal events `Local\CK2SE.Core.Ready.<pid>` and `Local\CK2SE.Core.Failed.<pid>`. It injects the full core DLL path with `VirtualAllocEx` + `CreateRemoteThread(LoadLibraryW)`.
 
-The launcher waits up to 60 s for the module and up to 30 s for `Ready` or `Failed`. On ready, failed or timeout it logs the outcome and calls `ResumeThread` anyway, so a failed or silent core never strands the game. After resuming, the launcher follows `CK2SE.log` (or `%TEMP%\CK2SE.log` when the DLL folder is not writable), printing new lines as they arrive, and exits with the game's exit code when `CK2game.exe` exits.
+The launcher waits up to 60 s for the module and up to 30 s for `Ready` or `Failed`. On ready, failed or timeout it logs the outcome and calls `ResumeThread` anyway, so a failed or silent core never strands the game. After resuming, the launcher follows the run's dated core log (`<CK2 user dir>\ck2se\logs\CK2SE-<date>-<time>.log`, with `%LOCALAPPDATA%\CK2SE\logs` as fallback), printing new lines as they arrive, and exits with the game's exit code when `CK2game.exe` exits.
 
 `--dry-run` performs the file, PE and process checks, prints the resolved source and game path, and launches nothing.
 
@@ -77,7 +77,7 @@ The launcher waits up to 60 s for the module and up to 30 s for `Ready` or `Fail
 
 `ck2se.dll` (`ck2se/core/init.cpp`) initialises on a detached thread created from `DLL_PROCESS_ATTACH`; the loader thread is never blocked, and `DLL_PROCESS_DETACH` writes one log line. A process-wide instance guard allows one core per process: a second initialisation is refused and an already running, enabled core stays enabled.
 
-1. Open `CK2SE.log` next to the core DLL, falling back to `%TEMP%\CK2SE.log`. If neither location is writable, the core disables itself.
+1. Open a dated core log `CK2SE-<YYYY-MM-DD-HHMMSS>.log` under `<user directory>\ck2se\logs`, falling back to `%LOCALAPPDATA%\CK2SE\logs` and then `%TEMP%\ck2se\logs`. If none is writable, the core disables itself.
 2. Read the host image path with `QueryFullProcessImageNameW`, its size and its streaming SHA-256 (`BCrypt`, the Windows hashing library), and compare with the compiled-in CK2 3.3.3 stamp. A mismatch logs both expected and actual size and hash and disables the core.
 3. Probe for `ck2al-3-3-3-0.bin`, first beside `CK2game.exe` then beside `ck2se.dll`, and load it with the runtime module base. CK2AL re-hashes the host itself. A refused file logs the reason and both build stamps and disables the core; an absent file leaves the core enabled in **log-only mode** (plugins load, no id lookup and no install-by-id). An accepted library must declare game version `3.3.3.0`; a PE-fingerprint difference is a warning because the SHA-256 already matched.
 4. Mark the core enabled, publish the address lookup for plugins, register the hook engine's id resolver, install the core's save/load hooks, and load **core plugins** from `plugins\*.dll` next to `ck2se.dll`, sorted by case-insensitive filename.
@@ -86,7 +86,7 @@ The launcher waits up to 60 s for the module and up to 30 s for `Ready` or `Fail
 
 Any return path that does not reach `Ready` signals `Failed`. A disabled core patches nothing and loads no plugins; the game runs normally. Core hooks are installed before the game executes an instruction; the wait after `Ready` is only for mod plugin discovery.
 
-`CK2SE.log` is the diagnostic record: timestamped lines, UTF-8 paths written as UTF-8 text, and each plugin line prefixed with the plugin name (and mod name for mod plugins). The core version comes from the `VERSION` file through the build.
+The dated core log is the diagnostic record: timestamped lines, UTF-8 paths written as UTF-8 text, and each plugin line prefixed with the plugin name (and mod name for mod plugins). The core version comes from the `VERSION` file through the build. See [user-data.md](user-data.md) for the full `ck2se\{config,logs,cache}` layout.
 
 ### User directory and configuration
 
@@ -99,7 +99,7 @@ The source used is logged. The mod directory is `CK2SE_MOD_DIR` when set (logged
 
 `GetUserDirectory` and `GetModDirectory` answer the base user directory and mod directory. `GetActiveUserDirectory` (UserDirectory interface v2) reads the live published value fresh on the calling thread. Before the game mounts mods it equals the base directory; afterwards it includes the `user_dir` mount (the parent of the active save folder). It returns 0 unless the value is an existing directory. Path functions write UTF-8 into a caller buffer and use a two-call convention when the buffer is too small.
 
-A plugin named `<name>.dll` may ship `<name>.json` (UTF-8 JSON, at most 1 MiB). The first existing file wins: `<user directory>\ck2se\plugins\<name>.json` (the player's override), else `<name>.json` beside the DLL.
+A plugin named `<name>.dll` may ship `<name>.json` (UTF-8 JSON, at most 1 MiB). The first existing file wins: `<user directory>\ck2se\config\plugins\<name>.json` (the player's override), else `<name>.json` beside the DLL.
 
 A core plugin in `plugins\` ships `foo.json` in the same folder. A plugin a mod ships puts it in `<mod>\ck2se\plugins` beside the DLL. The user-directory copy is the player's override, not part of installing the plugin. A core plugin loads before the user directory is normally resolved, so it effectively reads the file beside the DLL; a mod plugin checks both.
 
@@ -195,7 +195,7 @@ Interface ids are permanent and never reused; `QueryInterface` returns `nullptr`
 
 | Id | Name | Version | Members | Notes |
 | ---: | --- | ---: | --- | --- |
-| 1 | Logging | 1 | `Log` | one line to `CK2SE.log`, prefixed with the plugin name, 2047 bytes maximum |
+| 1 | Logging | 1 | `Log` | one line to the dated core log, prefixed with the plugin name, 2047 bytes maximum |
 | 2 | Messaging | 1 | `RegisterListener`, `Dispatch` | the event bus; see [Messaging](#messaging) |
 | 3 | Trampoline | 2 | `InstallByID`, `Uninstall`, `InstallByAddress` | hook engine; per-plugin ownership; v2 appends `InstallByAddress` |
 | 4 | Script | - | - | reserved: answers `nullptr` until the script surface ships |
@@ -267,12 +267,12 @@ CK2NET mods are not CK2SE core plugins: they live under `<mod>\ck2se\net` and ar
 | --- | --- | --- |
 | `CK2NET` | Native host of the CK2NET scripting layer; loads the managed host and mod plugins. | none |
 | `CK2UI` | Native web UI host (WebView2 composition capture, D3D9 draw, JS bridge, pointer/keyboard input, active/keyboard ownership, tooltip suppression, view table/anchors/client area): flat C ABI for CK2NET, lazy runtime startup, reports `Unavailable` with one logged reason when Windows or the WebView2 Runtime is unsuitable. | none |
-| `enginefixes` | Native engine fixes: high-DPI mode with automatic gui_scale, resizable windowed window in stretch mode with mouse remap and frontend rebuild, cursor edge-pan focus gate ([plugins/enginefixes.md](plugins/enginefixes.md)). | `ck2options\enginefixes.json` |
+| `enginefixes` | Native engine fixes: high-DPI mode with automatic gui_scale, resizable windowed window in stretch mode with mouse remap and frontend rebuild, cursor edge-pan focus gate ([plugins/enginefixes.md](plugins/enginefixes.md)). | `ck2se\config\enginefixes.json` |
 | `CK2KEYBIND` | Native keybind engine: action table (101 GUI + 6 engine actions), chord grammar and validation, conflicts, `keybinds.json` overrides under the active user dir, mod-defined custom action registry and flat C ABI for CK2NET; SDL input front end, toggle/menu/capture gates, camera pan, engine taps and live matcher dispatch (guiButton/checkbox detours, carrier F12). | none |
 
 `ck2net.dll`, `ck2ui.dll`, `enginefixes.dll` and `ck2keybind.dll` are built into `build\bin\<Config>\plugins` and ship. The `wasd_pan` example is source-only under `examples/wasd_pan/` (tutorial in [plugins/wasd-pan.md](plugins/wasd-pan.md)); it is not built, staged or shipped.
 
-Every plugin logs through the core's Logging interface into `CK2SE.log` next to `ck2se.dll` (`%TEMP%\CK2SE.log` fallback), which also names every load and rejection. The core also exports `CK2SE_Initialize()` and `CK2SE_IsEnabled()`.
+Every plugin logs through the core's Logging interface into the run's dated log under `<user directory>\ck2se\logs`, which also names every load and rejection. The core also exports `CK2SE_Initialize()` and `CK2SE_IsEnabled()`.
 
 ## Extension surfaces
 
@@ -288,15 +288,16 @@ Every plugin logs through the core's Logging interface into `CK2SE.log` next to 
 
 CK2SE never modifies, moves or patches game files, mod files or `settings.txt`. It reads `.mod` descriptors, `settings.txt`, `<mod>\ck2se\plugins` DLLs and plugin `<name>.json` files. The only files it writes:
 
-- `CK2SE.log` next to `ck2se.dll`, falling back to `%TEMP%\CK2SE.log`; if neither is writable the core disables itself.
-- `CK2SE.refused.log` next to `ck2se.dll` (or `%TEMP%` when the folder is unknown): one line when the instance guard refuses a second core initialisation.
+- `<CK2 user dir>\ck2se\logs\CK2SE-<YYYY-MM-DD-HHMMSS>.log`: one dated log per run (fallbacks `%LOCALAPPDATA%\CK2SE\logs`, then `%TEMP%\ck2se\logs`); if none is writable the core disables itself.
+- `<CK2 user dir>\ck2se\logs\CK2SE-refused-<YYYY-MM-DD-HHMMSS>.log`: one line when the instance guard refuses a second core initialisation.
+- Plugin configs under `<CK2 user dir>\ck2se\config` (`enginefixes.json`, `keybinds.json`, `plugins\<plugin>.json`), CK2NET caches under `<active user dir>\ck2se\cache`, and the CK2UI WebView2 profile under `<CK2 user dir>\ck2se\cache\webview2`; see [user-data.md](user-data.md).
 - `gameExe` in `%LOCALAPPDATA%\CK2SE\config.json` (override with `CK2SE_CONFIG`; the same per-user JSON config the `ck2se` CLI uses), saved when the launcher's file picker resolves the game.
 
 It may live in the game folder, the folder holding `CK2game.exe`.
 
 ## Diagnostics
 
-`CK2SE.log` is the first place to look. If a run right after a regeneration logs `address library rejected: ...`, the bin is stale, not a broken build: the core reads the game exe's folder first and the DLL's folder second, so a hand-placed copy shadows the refreshed one, and an old format-1 bin logs `BadFormatVersion: unsupported CK2AL format version` and disables the core (`CK2SE disabled: address library does not describe this build`). `address library not found - log-only mode` means no bin was found. A rebuild refreshes `dist\` from the staged tree and a bin copied elsewhere is not refreshed: after a `dist` change, replace any hand-placed bin or delete it.
+The dated log under `<CK2 user dir>\ck2se\logs` is the first place to look. If a run right after a regeneration logs `address library rejected: ...`, the bin is stale, not a broken build: the core reads the game exe's folder first and the DLL's folder second, so a hand-placed copy shadows the refreshed one, and an old format-1 bin logs `BadFormatVersion: unsupported CK2AL format version` and disables the core (`CK2SE disabled: address library does not describe this build`). `address library not found - log-only mode` means no bin was found. A rebuild refreshes `dist\` from the staged tree and a bin copied elsewhere is not refreshed: after a `dist` change, replace any hand-placed bin or delete it.
 
 ## Tests
 

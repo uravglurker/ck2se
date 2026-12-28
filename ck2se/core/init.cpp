@@ -92,18 +92,50 @@ std::uintptr_t ResolveIdForHook(std::uint64_t id, void* /*context*/) noexcept {
     return LookupAlAddress(id, address) ? address : 0;
 }
 
-void AppendRefusal(const std::wstring& dir, DWORD pid, const char* reason) {
-    std::wstring path;
-    if (!dir.empty()) path = dir + L"\\CK2SE.refused.log";
-    if (path.empty()) {
-        wchar_t temp[MAX_PATH] = {};
-        const DWORD n = GetTempPathW(MAX_PATH, temp);
-        if (n > 0 && n < MAX_PATH) path = std::wstring(temp) + L"CK2SE.refused.log";
-    }
-    if (path.empty()) return;
+std::wstring JoinW(const std::wstring& directory, const wchar_t* leaf) {
+    if (directory.empty()) return leaf;
+    if (directory.back() == L'\\' || directory.back() == L'/') return directory + leaf;
+    return directory + L"\\" + leaf;
+}
 
-    HANDLE file = CreateFileW(path.c_str(), FILE_APPEND_DATA, FILE_SHARE_READ | FILE_SHARE_WRITE,
-                              nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+std::wstring RefusalLogsDirectory(const std::wstring& userDirectory) {
+    if (!userDirectory.empty()) {
+        return JoinW(JoinW(userDirectory, L"ck2se"), L"logs");
+    }
+    wchar_t localAppData[MAX_PATH] = {};
+    const DWORD localLength = GetEnvironmentVariableW(L"LOCALAPPDATA", localAppData, MAX_PATH);
+    if (localLength > 0 && localLength < MAX_PATH) {
+        return JoinW(JoinW(std::wstring(localAppData, localLength), L"ck2se"), L"logs");
+    }
+    wchar_t temp[MAX_PATH] = {};
+    const DWORD n = GetTempPathW(MAX_PATH, temp);
+    if (n > 0 && n < MAX_PATH) {
+        return JoinW(JoinW(std::wstring(temp, n), L"ck2se"), L"logs");
+    }
+    return std::wstring();
+}
+
+void AppendRefusal(const std::wstring& userDirectory, DWORD pid, const char* reason) {
+    const std::wstring logsDirectory = RefusalLogsDirectory(userDirectory);
+    if (logsDirectory.empty() || !EnsureDirectoryTree(logsDirectory)) return;
+
+    SYSTEMTIME local;
+    GetLocalTime(&local);
+    wchar_t stamp[32] = {};
+    swprintf_s(stamp, L"%04u-%02u-%02u-%02u%02u%02u", local.wYear, local.wMonth, local.wDay,
+               local.wHour, local.wMinute, local.wSecond);
+    const std::wstring base =
+        JoinW(logsDirectory, L"CK2SE-refused") + L"-" + stamp;
+
+    HANDLE file = INVALID_HANDLE_VALUE;
+    for (int suffix = 0; suffix < 1000 && file == INVALID_HANDLE_VALUE; ++suffix) {
+        std::wstring candidate = base;
+        if (suffix > 0) candidate += L"-" + std::to_wstring(suffix);
+        candidate += L".log";
+        file = CreateFileW(candidate.c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                           nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (file == INVALID_HANDLE_VALUE && GetLastError() != ERROR_FILE_EXISTS) return;
+    }
     if (file == INVALID_HANDLE_VALUE) return;
 
     SYSTEMTIME st;
@@ -130,6 +162,7 @@ void InitializeCore() {
     InitSignalScope initSignal(pid);
 
     StartGameUserDirectoryCapture();
+    const UserDirResolution userDirectory = PeekUserDirectory();
 
     HMODULE self = nullptr;
     if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,
@@ -144,7 +177,7 @@ void InitializeCore() {
     if (!ClaimInstance()) {
         const char* reason = "another CK2SE core is already initialized in this process";
         if (g_enabled.load()) {
-            AppendRefusal(dllDir, pid,
+            AppendRefusal(userDirectory.path, pid,
                           "another CK2SE core is initialized and enabled in this process; "
                           "the live core was left enabled");
             LogWrite(LogLevel::Warn,
@@ -152,14 +185,14 @@ void InitializeCore() {
             initSignal.Succeed();  // a live, enabled core means init is ready
             return;
         }
-        AppendRefusal(dllDir, pid, reason);
+        AppendRefusal(userDirectory.path, pid, reason);
         Disable(reason);
         return;
     }
     InstanceClaim instanceClaim(true);
 
-    if (!LogOpen(dllDir.c_str(), dllPath.c_str())) {
-        Disable("no writable log location (neither the DLL directory nor %TEMP%)");
+    if (!LogOpen(userDirectory.path.c_str(), dllPath.c_str())) {
+        Disable("no writable log location (user directory, LOCALAPPDATA and TEMP failed)");
         return;
     }
 

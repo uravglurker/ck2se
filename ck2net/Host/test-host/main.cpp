@@ -2139,7 +2139,7 @@ namespace
             return problem;
 
         // Image conversion: DDS/TGA/BMP become image/png with the source-sized ETag,
-        // 128 MiB cache under <user dir>\ck2net\ui-cache, 2 concurrent conversions.
+        // 128 MiB cache under <user dir>\ck2se\cache\assets, 2 concurrent conversions.
         struct ComInitGuard
         {
             HRESULT result;
@@ -3645,7 +3645,7 @@ namespace
             assetPump.Start();
             std::string assetProblem = RunAssetChecks(
                 port, gameRootW, assetModOneRootW, assetModTwoRootW, assetOutsideW,
-                saveRootW + L"\\ck2net\\ui-cache");
+                saveRootW + L"\\ck2se\\cache\\assets");
             assetPump.Stop();
             if (!assetProblem.empty()) return Fail("%s", assetProblem.c_str());
             Say("[test-host] http asset checks passed\n");
@@ -8535,7 +8535,7 @@ namespace
             tempRoot = root;
         }
         const std::wstring saveGamesW = tempRoot + L"\\save games";
-        const std::wstring geometryDirW = tempRoot + L"\\ck2net\\ui";
+        const std::wstring geometryDirW = tempRoot + L"\\ck2se\\cache\\ui";
         const std::wstring geometryPathW = geometryDirW + L"\\uitest.json";
         if (!EnsureTestDirectory(saveGamesW) || !EnsureTestDirectory(geometryDirW))
             return Fail("could not create the UI fixture user directory");

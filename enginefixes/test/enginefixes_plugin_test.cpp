@@ -1748,10 +1748,10 @@ int main(int argc, char** argv) {
     fs::remove_all(root, ec);
     const fs::path baseDir = root / L"user_base";
     const fs::path activeDir = root / L"user_active";
-    fs::create_directories(baseDir / L"ck2options", ec);
-    fs::create_directories(activeDir / L"ck2options", ec);
-    const fs::path activeConfig = activeDir / L"ck2options" / L"enginefixes.json";
-    const fs::path baseConfig = baseDir / L"ck2options" / L"enginefixes.json";
+    fs::create_directories(baseDir / L"ck2se" / L"config", ec);
+    fs::create_directories(activeDir / L"ck2se" / L"config", ec);
+    const fs::path activeConfig = activeDir / L"ck2se" / L"config" / L"enginefixes.json";
+    const fs::path baseConfig = baseDir / L"ck2se" / L"config" / L"enginefixes.json";
     WriteFileText(activeConfig, "{\"version\": 1, \"high_dpi\": false, \"resizable_window\": true, \"edge_pan_focus\": false}\n");
     WriteFileText(baseConfig, "{\"version\": 1, \"high_dpi\": true, \"resizable_window\": false, \"edge_pan_focus\": false}\n");
     g_baseUserDirUtf8 = ToUtf8(baseDir.wstring());
@@ -1891,7 +1891,7 @@ int main(int argc, char** argv) {
         Check(allEngineIds, "resizable_window=on resolves every reset-sequence helper id");
         Check(allRebuildIds, "window_rebuild=on resolves the frontend rebuild ids");
         Check(HasLog("load: enginefixes config") &&
-                  HasLog(ToUtf8(activeDir.wstring()) + "\\ck2options\\enginefixes.json"),
+                  HasLog(ToUtf8(activeDir.wstring()) + "\\ck2se\\config\\enginefixes.json"),
               "Load logs the active user directory config path");
         Check(HasLog("high_dpi=off") && HasLog("resizable_window=on") &&
                   HasLog("window_rebuild=on") && HasLog("edge_pan_focus=off") &&
@@ -3224,13 +3224,13 @@ int main(int argc, char** argv) {
         wchar_t localAppData[MAX_PATH] = {};
         const DWORD localAppDataLength =
             GetEnvironmentVariableW(L"LOCALAPPDATA", localAppData, MAX_PATH);
-        const std::wstring fallbackDir =
+        const std::wstring fallbackBase =
             (localAppDataLength > 0 && localAppDataLength < MAX_PATH)
-                ? std::wstring(localAppData, localAppDataLength) + L"\\CK2SE"
-                : L".\\CK2SE";
+                ? std::wstring(localAppData, localAppDataLength)
+                : L".";
         Check(HasLog("load: enginefixes config") &&
-                  HasLog(ToUtf8(fallbackDir) + "\\ck2options\\enginefixes.json"),
-              "the fallback config path lives under LOCALAPPDATA\\CK2SE");
+                  HasLog(ToUtf8(fallbackBase) + "\\ck2se\\config\\enginefixes.json"),
+              "the fallback config path lives under LOCALAPPDATA\\ck2se");
         Check(g_lastLog == "load: enginefixes ready",
               "the readiness line is last after the fallback");
         g_missing = Missing::None;

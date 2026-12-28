@@ -23,8 +23,8 @@ std::string Win32ErrorText(const char* what, DWORD code) {
 std::wstring ConfigPathForUserDir(const std::wstring& userDir) {
     std::wstring base = userDir;
     while (!base.empty() && (base.back() == L'\\' || base.back() == L'/')) base.pop_back();
-    if (base.empty()) return L"ck2options\\keybinds.json";
-    return base + L"\\ck2options\\keybinds.json";
+    if (base.empty()) return L"ck2se\\config\\keybinds.json";
+    return base + L"\\ck2se\\config\\keybinds.json";
 }
 
 std::wstring LegacyKeybindPathForUserDir(const std::wstring& userDir) {

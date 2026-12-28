@@ -101,7 +101,7 @@ interface is missing or an install fails, log why and return `false`.
 
 | Interface | Id | What it gives you |
 | --- | --- | --- |
-| Logging | `kInterface_Logging` | `Log(plugin, level, format, ...)` into `CK2SE.log` |
+| Logging | `kInterface_Logging` | `Log(plugin, level, format, ...)` into the dated core log |
 | Messaging | `kInterface_Messaging` | listen for and send messages between plugins |
 | Trampoline | `kInterface_Trampoline` | install/uninstall hooks by CK2AL id or raw address |
 | Script | `kInterface_Script` | reserved: answers `nullptr` until the script surface ships |
@@ -115,11 +115,11 @@ Unknown or reserved interfaces answer `nullptr`, never a guessed struct.
 ## Logging
 
 Ask for Logging first and keep it in a static (the skeleton above does). The
-core prefixes each line with your plugin name and writes it to `CK2SE.log` (or
-`%TEMP%\CK2SE.log` when the DLL folder is not writable). Levels are
+core prefixes each line with your plugin name and writes it to the run's dated log
+under `<CK2 user dir>\ck2se\logs` ([user-data.md](../user-data.md)). Levels are
 `kLogLevel_Info`, `kLogLevel_Warn`, `kLogLevel_Error`; a line is capped at 2047
 bytes. Log what you installed and what you refused (`load:`, `hooked:`,
-`armed:`), so a run is diagnosable from `CK2SE.log` alone.
+`armed:`), so a run is diagnosable from the core log alone.
 
 ## Hooks by CK2AL id
 
@@ -172,7 +172,7 @@ tests it offline.
 callback only. A callback's `Ck2seMessage` is valid only during the call
 (`ck2se/test/plugins/abi_fixture.cpp` exercises it). **Config**
 (`kInterface_Config`) reads JSON named after your DLL: `<user CK2
-dir>\ck2se\plugins\<name>.json` first, else `<name>.json` beside the DLL; dotted
+dir>\ck2se\config\plugins\<name>.json` first, else `<name>.json` beside the DLL; dotted
 keys (`my_plugin.model`) via `GetString`, `GetInt`, `GetBool`, `GetSourcePath`;
 a missing file is one log line and lookups miss. **UserDirectory** gives the CK2
 user or mod directory.
@@ -297,4 +297,4 @@ line) so CK2SE treats the mod as enabled.
 2. Take hooks with `InstallByID`, keep the `HookHandle` alive, call the
    trampoline from the detour.
 3. Test pure logic offline under `ck2se/test/`.
-4. Load it from a plugin folder and confirm `Load returned true` in `CK2SE.log`.
+4. Load it from a plugin folder and confirm `Load returned true` in the dated core log under `<CK2 user dir>\ck2se\logs`.

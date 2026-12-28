@@ -129,7 +129,7 @@ void TestPlainSample() {
           "mod plugin keeps its mod context");
     Check(Contains(text, L"reason: requires CK2SE 0.2.0, this core is 0.1.0"),
           "mod plugin rejection reason is shown");
-    Check(Contains(text, L"3 mod(s) skipped: descriptor has no path - skipped (details in CK2SE.log)"),
+    Check(Contains(text, L"3 mod(s) skipped: descriptor has no path - skipped (details in the CK2SE log)"),
           "repeated mod descriptors without a path collapse into one summary line");
     Check(text.find(L"Anime Portraits 2") == std::wstring::npos,
           "collapsed mod warnings do not repeat every mod name");

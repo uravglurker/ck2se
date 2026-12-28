@@ -1,5 +1,5 @@
 // Pure EngineFixes config core: the version-1 JSON model, tolerant parser,
-// config log sink and bounded read of <user dir>\ck2options\enginefixes.json.
+// config log sink and bounded read of <user dir>\ck2se\config\enginefixes.json.
 #pragma once
 
 #include <cstddef>

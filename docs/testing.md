@@ -6,7 +6,7 @@ How to launch CK2SE and drive a real game over the local HTTP API (`http://127.0
 
 What you need: Crusader Kings II 3.3.3 (`CK2game.exe` 24,236,024 bytes; another build is refused and the core logs why - see [ck2se.md](ck2se.md)), a build from `ck2se build` (see [build.md](build.md)), and `curl.exe` (not the PowerShell alias). Send `-H "Content-Type: application/json"` on POSTs that carry a body.
 
-1. **Build and deploy once.** `ck2se build` produces `dist\`; `ck2se deploy` copies it to `--install-dir`, or run `CK2SE.exe` straight from `dist\` (its log is then `dist\CK2SE.log`). `ck2se configure` saves the install folder and toolchain defaults. Requirements are in [build.md](build.md).
+1. **Build and deploy once.** `ck2se build` produces `dist\`; `ck2se deploy` copies it to `--install-dir`, or run `CK2SE.exe` straight from `dist\` (the dated core log and plugin files land under `<CK2 user dir>\ck2se\{logs,config,cache}`, see [user-data.md](user-data.md)). `ck2se configure` saves the install folder and toolchain defaults. Requirements are in [build.md](build.md).
 
    ```
    ck2se configure        # optional: save game path, mod folder, install folder
@@ -26,7 +26,7 @@ What you need: Crusader Kings II 3.3.3 (`CK2game.exe` 24,236,024 bytes; another 
    <InstallDir>\CK2SE.exe --dry-run
    ```
 
-   `CK2SE.exe` starts `CK2game.exe` suspended, injects `ck2se.dll`, waits for the core handshake (at most 30 s), resumes the game, then stays open printing new `CK2SE.log` lines as they arrive until the game exits (returning its exit code). The console colorizes levels, plugin status and section headers when attached to a terminal (plain when redirected or `NO_COLOR` is set), prints just the message by default (no `info`/`warn`/`error` labels) with blank lines separating sections and plugin blocks, formats plugin loading as a compact report with collapsed mod-skip warnings, and hides timestamps and level labels unless `--timestamps` / `-ts` is passed; `CK2SE.log` keeps the raw timestamped lines unchanged. A second launch from the same install is refused with exit code 14 while that game runs or another launcher is injecting. The game's first screen is the in-process launcher; `CK2game.exe` stays running.
+   `CK2SE.exe` starts `CK2game.exe` suspended, injects `ck2se.dll`, waits for the core handshake (at most 30 s), resumes the game, then stays open printing new core log lines as they arrive until the game exits (returning its exit code). The console colorizes levels, plugin status and section headers when attached to a terminal (plain when redirected or `NO_COLOR` is set), prints just the message by default (no `info`/`warn`/`error` labels) with blank lines separating sections and plugin blocks, formats plugin loading as a compact report with collapsed mod-skip warnings, and hides timestamps and level labels unless `--timestamps` / `-ts` is passed; the dated log file keeps the raw timestamped lines unchanged. A second launch from the same install is refused with exit code 14 while that game runs or another launcher is injecting. The game's first screen is the in-process launcher; `CK2game.exe` stays running.
 
 3. **Wait for the HTTP host.** The managed host and listener start on the first launcher pump tick, before Play. Poll until `/game/ping` answers:
 
@@ -65,7 +65,7 @@ What you need: Crusader Kings II 3.3.3 (`CK2game.exe` 24,236,024 bytes; another 
 
 - One `CK2game.exe` at a time. `CK2SE.exe` refuses a second launch from the same install (exit code 14) and port 1066 is exclusive.
 - Never touch a `CK2game.exe` session you did not start: do not kill it and do not launch a second. Before launching, run `tasklist /FI "IMAGENAME eq CK2game.exe"`. Close only the game you started.
-- Never modify a game installation file. CK2SE may live inside the game folder and writes only its own `CK2SE.log` (next to `ck2se.dll`, or `%TEMP%` as fallback) and the remembered `gameExe` in `%LOCALAPPDATA%\CK2SE\config.json`. `deploy` refuses a target inside a game installation.
+- Never modify a game installation file. CK2SE may live inside the game folder and writes only its own files under `<CK2 user dir>\ck2se\{config,logs,cache}` ([user-data.md](user-data.md)) and the remembered `gameExe` in `%LOCALAPPDATA%\CK2SE\config.json`. `deploy` refuses a target inside a game installation.
 - Never edit `settings.txt` by hand; the game writes it. Enable a mod with `-mod <name>` on the `CK2SE.exe` command line (last, bare mod name) and tick it in the launcher's Mods tab for the game's own localisation and script files. `CK2NET` is a core plugin in `<InstallDir>\plugins\`; there is no separate `ck2net` mod.
 - Use a save you can lose: the game writes its own autosaves, logs and settings while it runs. Never save over a save you care about.
 - Core `:1066` routes carry generic controls; a mod's own probes live under that mod's prefix. No engine call runs on an HTTP thread: use `request.OnGameThread(...)` and await it; copy only plain values across.
@@ -73,11 +73,11 @@ What you need: Crusader Kings II 3.3.3 (`CK2game.exe` 24,236,024 bytes; another 
 
 ## Build, deploy and test
 
-`ck2se build` builds everything and stages the install tree under `dist\`; it is game-free. `ck2se deploy` is a separate explicit verb. `ck2se start` runs the build tree's launcher (`build\bin\<Config>\CK2SE.exe` with its own `ck2se.dll` and plugins) without deploying (it runs from `build\bin`, not `dist\` or an installed copy); it builds first when the build-tree runtime (launcher, core, address library, `plugins\managed\`) is incomplete. The launcher stays open, prints new `CK2SE.log` lines as they arrive until the game exits:
+`ck2se build` builds everything and stages the install tree under `dist\`; it is game-free. `ck2se deploy` is a separate explicit verb. `ck2se start` runs the build tree's launcher (`build\bin\<Config>\CK2SE.exe` with its own `ck2se.dll` and plugins) without deploying (it runs from `build\bin`, not `dist\` or an installed copy); it builds first when the build-tree runtime (launcher, core, address library, `plugins\managed\`) is incomplete. The launcher stays open, prints new core log lines as they arrive until the game exits:
 
 ```
 ck2se build
-ck2se start                # launch the built launcher; stays open printing CK2SE.log until the game exits
+ck2se start                # launch the built launcher; stays open printing the core log until the game exits
 ck2se start --timestamps   # same, showing [timestamp] and level labels on each log line (alias: -ts)
 ck2se start --dry-run      # print the build + launcher plan, launch nothing
 ck2se start -- -mod mymod  # pass arguments through to the launcher/game
@@ -106,7 +106,7 @@ It writes only under `build\`, `dist\`, project `bin\`/`obj\` and `%TEMP%\hearth
 **Tier C** live diagnostics (all accept `--dry-run` to print their plan and change nothing):
 
 - `ck2se smoke --game <CK2game.exe>` starts `dist\CK2SE.exe --wait`, waits `--menu-wait-seconds` (default 45), captures the game window to `--shot` (default `dist\smoke.png`), copies the log tail to `--log-tail`, and posts `WM_CLOSE` unless `--no-close`. `--shot-mode window|screen|auto` (default `auto`): `window` uses `PrintWindow`, `screen` is the full desktop plus `<shot>-window.png`, `auto` falls back to screen only when no window can be captured. In a non-interactive session a screen capture shows the desktop, not the game.
-- `ck2se check-loaded` reports whether `CK2game.exe` is running, whether `ck2se.dll` and its plugins are in the process module list, and the tail of `dist\CK2SE.log` (`--game` names another process, `--log` another log).
+- `ck2se check-loaded` reports whether `CK2game.exe` is running, whether `ck2se.dll` and its plugins are in the process module list, and the tail of the core log (`--game` names another process, `--log` another log).
 - `ck2se tamper-al --mode badsha|badmagic|badsize|remove` copies or breaks the address library under `dist\` to prove the core's log-and-disable path; rebuild with `ck2se build` to restore it. `--source` and `--dest` override the library paths.
 - `ck2se wasd-read-table` reads the input scancode table and initialised flag from a running game (read-only; `--table-rva`/`--flag-rva` override the defaults). `wasd_pan` v3 pans by events and does not patch the table; the expected values are the vanilla arrow scancodes (80/79/82/81).
 
@@ -175,18 +175,18 @@ Start with the preflight: `/game/ping`, `/game/status`, and a paused loaded save
 - **Async console commands:** the engine's synced kind-2 commands (`event <ns>.<id> [charId]`, `decision`, `age`, stat setters, `cash`/`wealth <n>`, `kill`, ...) answer `"Command broadcasted"` and run on a later tick; re-read `/game/events/active` or `/game/character/{id}` after a tick. Synchronous commands (`play <id>`, `add_trait`, `charinfo`, `give_title`, `game_speed`, `game_paused`, ...) have taken effect when the reply arrives. `gold`, `add_gold` and `give_minor_title` are not commands in this build; `help` lists this build's real command names.
 - **Flags:** console `set_char_flag`/`clr_char_flag` write the stored engine key verbatim; script clauses and `SetFlag` store `<flag><charId>`, which is what `HasFlag`/triggers read. `GET /game/character/{id}?fields=flags` strips a trailing character id.
 
-**Capturing evidence:** capture status and body with `curl.exe -s -w "\nHTTP %{http_code}\n" ...` and paste the exact command (including the JSON body) and reply. Log lines carry `[YYYY-MM-DDTHH:MM:SS.mmmZ] LEVEL ...`; the log is rewritten at each launch, so copy it aside before relaunching. State what was verified live versus only in the game-free harness, and do not hide a failing response behind a later retry. A compact proof block:
+**Capturing evidence:** capture status and body with `curl.exe -s -w "\nHTTP %{http_code}\n" ...` and paste the exact command (including the JSON body) and reply. Log lines carry `[YYYY-MM-DDTHH:MM:SS.mmmZ] LEVEL ...`; each launch writes a new dated log file under `ck2se\logs`, leaving earlier ones in place. State what was verified live versus only in the game-free harness, and do not hide a failing response behind a later retry. A compact proof block:
 
 ```
 Changed: <files>
-Verified: curl.exe ... -> 200 {...}; CK2SE.log line <n> [<timestamp>] INFO ...
+Verified: curl.exe ... -> 200 {...}; <log> line <n> [<timestamp>] INFO ...
 Harness: ck2se test -> passed
 Risks/left stale: ...
 ```
 
 ## Read the logs
 
-`<InstallDir>\CK2SE.log` (next to `ck2se.dll`; `%TEMP%\CK2SE.log` is the fallback when that folder is not writable) holds core and plugin load, CK2NET lines, HTTP route warnings and the session/route lines. It is rewritten at each launch. The game's own logs are under the CK2 user directory `logs\` (`error.log`, `system.log`).
+`<CK2 user dir>\ck2se\logs\CK2SE-<YYYY-MM-DD-HHMMSS>.log` (one dated file per run; `%LOCALAPPDATA%\CK2SE\logs` is the fallback when the user directory is not writable) holds core and plugin load, CK2NET lines, HTTP route warnings and the session/route lines. See [user-data.md](user-data.md). The game's own logs are under the CK2 user directory `logs\` (`error.log`, `system.log`).
 
 Grep for the layer you are checking:
 
@@ -220,7 +220,7 @@ Wait up to about 10 s and check `tasklist /FI "IMAGENAME eq CK2game.exe"`: the p
 - **`POST /game/load` answers 404 for a real save:** check the active save folder `<active user dir>\save games`; with mods carrying `user_dir` it includes the combined mod folders. A 409 from `inGame` is the intentional refusal: use `POST /game/return-to-menu` first. A 202 means the menu frontend launch could not be armed; load it from the menu.
 - **`POST /game/screenshot` answers 503:** retry after the launcher or menu has drawn (or after alt-tabbing back from an exclusive-fullscreen device loss). A relative path that lands elsewhere means the active user dir differs - use the resolved `path` in the 200 body.
 - **A new mod or plugin change is not live:** files are read at process start - quit, relaunch, `/game/launch`, `/game/load`. Confirm the deployed files and that the mod is enabled (`-mod <name>` or the launcher list, recorded in `settings.txt` `last_mods=`); the log has `ck2net: mod '<id>' configured (...)` when it loaded.
-- **`CK2SE.log` missing:** it is next to `ck2se.dll`, with `%TEMP%\CK2SE.log` as the fallback when that folder is not writable.
+- **The core log is missing:** look under `<CK2 user dir>\ck2se\logs` for a dated `CK2SE-*.log`; `%LOCALAPPDATA%\CK2SE\logs` (and then `%TEMP%\ck2se\logs`) is the fallback when that folder is not writable.
 - **The launcher refuses to start:** run `<InstallDir>\CK2SE.exe --dry-run`; it prints the game path, size, PE checks, core DLL location, log path and any running game or launcher without launching anything.
 - **Known log noise with large mod sets:** `unknown word ...`. It is not caused by a test.
 
