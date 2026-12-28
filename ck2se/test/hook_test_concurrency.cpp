@@ -220,7 +220,9 @@ void run_concurrency_test() {
     bool loop_ok = true;
     int completed = 0;
     int cur = 0;
-    while (completed < kMaxCycles) {
+    // A fast churn can outrun the new worker's first call; keep the window
+    // open until a call lands in it (the deadline bounds a real stall).
+    while (completed < kMaxCycles || g_conc_calls == 0) {
         if ((completed & 0xFF) == 0 && GetTickCount64() >= deadline) {
             break;
         }
@@ -401,7 +403,9 @@ void run_concurrency_fault_test() {
     bool loop_ok = true;
     int completed = 0;
     int cur = 0;
-    while (completed < kMaxCycles) {
+    // A fast churn can outrun the new worker's first call; keep the window
+    // open until a call lands in it (the deadline bounds a real stall).
+    while (completed < kMaxCycles || g_conc_calls == 0) {
         if ((completed & 0xFF) == 0 && GetTickCount64() >= deadline) {
             break;
         }
