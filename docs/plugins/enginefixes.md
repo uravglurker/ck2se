@@ -981,10 +981,11 @@ inactive log, `window_rebuild` off, the promo browser
 suppression hooks and their refusals (the rtt_view definition refused without
 the trampoline, other windows forwarded, the extend handler skipped while
 rtt_view is null and forwarded when present), the edge-pan gate
-install/off/refusal/fallback paths and its detour clearing/restoring the
-engine flag between focused and unfocused states, the camera detour syncing
-the edge bounds from the live render size and leaving invalid cameras
-untouched, the mouse getter detour fallbacks and its refusal/no-trampoline
+install/off/refusal/fallback paths and its detour suppressing the edge rect
+and keeping or raising/restoring a clear engine flag between focused and
+unfocused states, the camera detour syncing the edge bounds from the live
+render size and leaving invalid cameras untouched, the mouse getter detour
+fallbacks and its refusal/no-trampoline
 paths, a fake
 SDL2/Graphics/device harness for frontend rebuild success (including the
 store definition-map refresh of fullscreen definitions outside the old window

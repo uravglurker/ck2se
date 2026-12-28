@@ -22,7 +22,7 @@ inline bool IsGameForeground(std::uint32_t foregroundProcessId, std::uint32_t ga
 
 struct EdgePanGateDecision {
     bool suppressEdges = false;     // widen the camera edge rect so cursor edge pan cannot fire
-    bool setActiveFlag = false;     // write 1 (clear byte) for the call so keyboard pan applies
+    bool setActiveFlag = false;     // write 1 when the engine byte is clear so keyboard pan applies
     bool restoreActiveFlag = false; // write the saved clear byte back after the call
 };
 
