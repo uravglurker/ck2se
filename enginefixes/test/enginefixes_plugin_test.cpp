@@ -213,7 +213,9 @@ constexpr std::size_t kAppMapContext = 0x208;
 constexpr std::uintptr_t kMapIconContextVtableRva = 0x105A0C0;
 constexpr std::size_t kMapIconVectorBegin = 0x258;
 constexpr std::size_t kMapIconVectorEnd = 0x260;
-constexpr std::size_t kMapIconCellOffsets[] = {0x438, 0x440, 0x450, 0x458, 0x460, 0x498};
+constexpr std::size_t kMapIconCellOffsets[] = {0x438, 0x440, 0x448, 0x450, 0x458,
+                                               0x460, 0x498, 0x4a8, 0x4b0};
+constexpr int kMapIconFirstElementCells = 5;
 constexpr int kMapIconCellCount =
     static_cast<int>(sizeof(kMapIconCellOffsets) / sizeof(kMapIconCellOffsets[0]));
 
@@ -331,9 +333,9 @@ int g_callSequence[32] = {};
 int g_callSequenceCount = 0;
 void* g_lastHiddenElement = nullptr;
 void* g_lastKilledWindow = nullptr;
-void* g_killedWindows[32] = {};
+void* g_killedWindows[48] = {};
 int g_killedWindowCount = 0;
-void* g_hiddenElements[32] = {};
+void* g_hiddenElements[48] = {};
 int g_hiddenElementCount = 0;
 bool g_teardownRaises = false;
 bool g_buildRaises = false;
@@ -391,7 +393,7 @@ void FakeFrontendBuildOp(void* view) {
 void FakeHideElementOp(void* element) {
     ++g_hideCalls;
     g_lastHiddenElement = element;
-    if (g_hiddenElementCount < 32) g_hiddenElements[g_hiddenElementCount++] = element;
+    if (g_hiddenElementCount < 48) g_hiddenElements[g_hiddenElementCount++] = element;
     RecordCall(0);
     if (g_hideRaises) RaiseException(0xC0000005u, 0, 0, nullptr);
 }
@@ -399,7 +401,7 @@ void FakeHideElementOp(void* element) {
 void FakeKillWindowOp(void* window) {
     ++g_killCalls;
     g_lastKilledWindow = window;
-    if (g_killedWindowCount < 32) g_killedWindows[g_killedWindowCount++] = window;
+    if (g_killedWindowCount < 48) g_killedWindows[g_killedWindowCount++] = window;
     RecordCall(1);
     // The engine window kill marks the embedded element dying (window+0x84).
     if (window != nullptr) static_cast<unsigned char*>(window)[0x84] |= 0x80;
@@ -1054,7 +1056,7 @@ struct FakeInGameHarness {
     alignas(8) unsigned char mapView[0x80] = {};
     alignas(8) unsigned char newMapView[0x80] = {};
     alignas(8) unsigned char mapContext[0x280] = {};
-    alignas(8) unsigned char mapElements[2][0x4a0] = {};
+    alignas(8) unsigned char mapElements[2][0x4c0] = {};
     alignas(8) void* mapElementPointers[2] = {};
     alignas(8) unsigned char mapIconWindow0[0x100] = {};
     alignas(8) unsigned char mapIconWindow1[0x100] = {};
@@ -1062,6 +1064,9 @@ struct FakeInGameHarness {
     alignas(8) unsigned char mapIconWindow3[0x100] = {};
     alignas(8) unsigned char mapIconWindow4[0x100] = {};
     alignas(8) unsigned char mapIconWindow5[0x100] = {};
+    alignas(8) unsigned char mapIconWindow6[0x100] = {};
+    alignas(8) unsigned char mapIconWindow7[0x100] = {};
+    alignas(8) unsigned char mapIconWindow8[0x100] = {};
     alignas(8) unsigned char rootWindow[0x800] = {};
     alignas(8) unsigned char newRootWindow[0x800] = {};
     alignas(8) unsigned char definition[0x400] = {};
@@ -1233,16 +1238,19 @@ void ResizeInGameTo(FakeInGameHarness& h, int width, int height) {
 
 void PopulateFakeMapIcons(FakeInGameHarness& h) {
     std::memset(h.mapElements, 0, sizeof(h.mapElements));
-    void* windows[6] = {h.mapIconWindow0, h.mapIconWindow1, h.mapIconWindow2,
-                        h.mapIconWindow3, h.mapIconWindow4, h.mapIconWindow5};
-    for (int i = 0; i < 6; ++i) {
+    void* windows[9] = {h.mapIconWindow0, h.mapIconWindow1, h.mapIconWindow2,
+                        h.mapIconWindow3, h.mapIconWindow4, h.mapIconWindow5,
+                        h.mapIconWindow6, h.mapIconWindow7, h.mapIconWindow8};
+    for (int i = 0; i < kMapIconCellCount; ++i) {
         SetupFakeWindow(windows[i], sizeof(h.mapIconWindow0));
         PutPtr(windows[i], 0x28,
                reinterpret_cast<void*>(g_mainModuleBase + kWindowElementVtableRva));
     }
-    for (int i = 0; i < 3; ++i) {
+    for (int i = 0; i < kMapIconFirstElementCells; ++i) {
         PutPtr(h.mapElements[0], kMapIconCellOffsets[i], windows[i]);
-        PutPtr(h.mapElements[1], kMapIconCellOffsets[i + 3], windows[i + 3]);
+    }
+    for (int i = kMapIconFirstElementCells; i < kMapIconCellCount; ++i) {
+        PutPtr(h.mapElements[1], kMapIconCellOffsets[i], windows[i]);
     }
 }
 
@@ -1991,36 +1999,42 @@ void RunAlertCleanupTests(PluginLoadFn load) {
     }
 }
 
-// Map icon (army counter) cleanup scenarios, sharing one static harness off the
-// test thread stack.
+// Map icon (unit counter, combat, incoming, trade center) cleanup scenarios,
+// sharing one static harness off the test thread stack.
 void RunMapIconCleanupTests(PluginLoadFn load) {
     static FakeInGameHarness h;
+    auto cell = [&](int i) -> void* {
+        if (i < kMapIconFirstElementCells) {
+            return GetPtr(h.mapElements[0], kMapIconCellOffsets[i]);
+        }
+        return GetPtr(h.mapElements[1], kMapIconCellOffsets[i]);
+    };
     auto checkAllCellsCleared = [&]() {
-        for (int i = 0; i < 3; ++i) {
-            if (GetPtr(h.mapElements[0], kMapIconCellOffsets[i]) != nullptr) return false;
-            if (GetPtr(h.mapElements[1], kMapIconCellOffsets[i + 3]) != nullptr) return false;
+        for (int i = 0; i < kMapIconCellCount; ++i) {
+            if (cell(i) != nullptr) return false;
         }
         return true;
     };
     {
-        // Army counters across aspect changes: 21:9 -> 4:3 hides and kills the
-        // persisted unit_mapicon windows and clears their element cells so the
+        // Map icon windows across aspect changes: 21:9 -> 4:3 hides and kills
+        // the persisted map icon windows and clears their element cells so the
         // map icon renderer reopens them at the new render size; 4:3 -> 21:9
         // does the same for the reopened windows.
         ResetFeatureFakes();
         ClearLogs();
         Ck2seInterface apiIn = MakeInterface();
-        Check(load(&apiIn), "army badges: Load succeeds for the aspect round-trip test");
+        Check(load(&apiIn), "map icons: Load succeeds for the aspect round-trip test");
         SetupFakeInGameHarness(&h, 2560, 1080, 2560, 1080);
         ResizeInGameTo(h, 2560, 1080);
         PopulateFakeMapIcons(h);
         ClearLogs();
         ResizeInGameTo(h, 1024, 768);
-        void* expected[6] = {h.mapIconWindow0, h.mapIconWindow1, h.mapIconWindow2,
-                             h.mapIconWindow3, h.mapIconWindow4, h.mapIconWindow5};
+        void* expected[9] = {h.mapIconWindow0, h.mapIconWindow1, h.mapIconWindow2,
+                             h.mapIconWindow3, h.mapIconWindow4, h.mapIconWindow5,
+                             h.mapIconWindow6, h.mapIconWindow7, h.mapIconWindow8};
         bool killedInOrder = true;
         bool hiddenInOrder = true;
-        for (int i = 0; i < 6; ++i) {
+        for (int i = 0; i < kMapIconCellCount; ++i) {
             if (g_killedWindows[9 + i] != expected[i]) killedInOrder = false;
             if (g_hiddenElements[9 + i] !=
                 static_cast<void*>(static_cast<unsigned char*>(expected[i]) + 0x28)) {
@@ -2029,16 +2043,16 @@ void RunMapIconCleanupTests(PluginLoadFn load) {
         }
         Check(GetInt(h.graphics, 0x1d8) == 1024 && GetInt(h.graphics, 0x1dc) == 768 &&
                   GetInt(h.graphics, 0x1e0) == 1024 && GetInt(h.graphics, 0x1e4) == 768 &&
-                  g_idlerLeaveCalls == 1 && g_idlerEnterCalls == 1 && g_hideCalls == 15 &&
-                  g_killCalls == 15 && killedInOrder && hiddenInOrder &&
-                  g_lastKilledWindow == h.mapIconWindow5 && checkAllCellsCleared() &&
+                  g_idlerLeaveCalls == 1 && g_idlerEnterCalls == 1 && g_hideCalls == 18 &&
+                  g_killCalls == 18 && killedInOrder && hiddenInOrder &&
+                  g_lastKilledWindow == h.mapIconWindow8 && checkAllCellsCleared() &&
                   HasLog("window: resized to 1024x768 (logical 1024x768") &&
                   HasLog("window: in-game HUD rebuilt at the new logical size") &&
                   CountLevelLogs(kLogLevel_Error) == 0,
-              "army badges 21:9 -> 4:3: the open unit_mapicon windows are hidden and killed and "
-              "their element cells are cleared so the map icon renderer reopens them at the new "
-              "render size");
-        // The renderer reopens the counters at the 4:3 layout, then the window
+              "map icons 21:9 -> 4:3: the nine open map icon windows (unit, combat, incoming and "
+              "trade center) are hidden and killed and their element cells are cleared so the "
+              "map icon renderer reopens them at the new render size");
+        // The renderer reopens the icons at the 4:3 layout, then the window
         // returns to 21:9 and the fresh windows are torn down again.
         PopulateFakeAlerts(3);
         PopulateFakeMapIcons(h);
@@ -2048,19 +2062,19 @@ void RunMapIconCleanupTests(PluginLoadFn load) {
         ClearLogs();
         ResizeInGameTo(h, 2560, 1080);
         bool killedBack = true;
-        for (int i = 0; i < 6; ++i) {
-            if (g_killedWindows[24 + i] != expected[i]) killedBack = false;
+        for (int i = 0; i < kMapIconCellCount; ++i) {
+            if (g_killedWindows[27 + i] != expected[i]) killedBack = false;
         }
         Check(GetInt(h.graphics, 0x1d8) == 2560 && GetInt(h.graphics, 0x1dc) == 1080 &&
                   GetInt(h.graphics, 0x1e0) == 2560 && GetInt(h.graphics, 0x1e4) == 1080 &&
-                  g_idlerLeaveCalls == 2 && g_idlerEnterCalls == 2 && g_hideCalls == 30 &&
-                  g_killCalls == 30 && killedBack && g_lastKilledWindow == h.mapIconWindow5 &&
+                  g_idlerLeaveCalls == 2 && g_idlerEnterCalls == 2 && g_hideCalls == 36 &&
+                  g_killCalls == 36 && killedBack && g_lastKilledWindow == h.mapIconWindow8 &&
                   checkAllCellsCleared() &&
                   HasLog("window: resized to 2560x1080 (logical 2560x1080") &&
                   HasLog("window: in-game HUD rebuilt at the new logical size") &&
                   CountLevelLogs(kLogLevel_Error) == 0,
-              "army badges 4:3 -> 21:9: the reopened unit_mapicon windows are torn down again "
-              "and their cells cleared for the new render size");
+              "map icons 4:3 -> 21:9: the reopened map icon windows are torn down again and "
+              "their cells cleared for the new render size");
     }
     {
         ResetFeatureFakes();
@@ -2167,6 +2181,27 @@ void RunMapIconCleanupTests(PluginLoadFn load) {
               "element refuses the HUD rebuild before leave");
     }
     {
+        ResetFeatureFakes();
+        ClearLogs();
+        Ck2seInterface apiIn = MakeInterface();
+        Check(load(&apiIn), "map icons: Load succeeds for the incoming window vtable test");
+        SetupFakeInGameHarness(&h, 2560, 1080, 2560, 1080);
+        ResizeInGameTo(h, 2560, 1080);
+        PopulateFakeMapIcons(h);
+        PutPtr(h.mapIconWindow7, 0x28, reinterpret_cast<void*>(0x10));
+        ClearLogs();
+        ResizeInGameTo(h, 3440, 1080);
+        Check(GetInt(h.graphics, 0x1d8) == 3440 && g_idlerLeaveCalls == 0 &&
+                  g_idlerEnterCalls == 0 && g_hideCalls == 16 && g_killCalls == 16 &&
+                  cell(7) == h.mapIconWindow7 && cell(6) == nullptr &&
+                  HasLog("window: in-game HUD rebuild refused - map icon window layout "
+                         "mismatch") &&
+                  HasLog("window: ui rebuild refused render 3440x1080") &&
+                  CountLevelLogs(kLogLevel_Error) == 1,
+              "map icons: a combat_incoming_icon window whose element class is not the pinned "
+              "window element refuses the HUD rebuild before leave");
+    }
+    {
         // Only the map icon windows are present so the first kill failure is
         // the unit_mapicon one.
         ResetFeatureFakes();
@@ -2201,6 +2236,36 @@ void RunMapIconCleanupTests(PluginLoadFn load) {
                   CountLevelLogs(kLogLevel_Error) == 0,
               "army badges: the rebuild stays disabled after a map icon kill failure without "
               "retrying");
+    }
+    {
+        // Only the trade_center_icon cell is populated so the first map window
+        // kill is the trade center one.
+        ResetFeatureFakes();
+        ClearLogs();
+        Ck2seInterface apiIn = MakeInterface();
+        Check(load(&apiIn), "map icons: Load succeeds for the trade center kill failure test");
+        SetupFakeInGameHarness(&h, 2560, 1080, 2560, 1080);
+        ResizeInGameTo(h, 2560, 1080);
+        PutPtr(h.idler, 0x6748, nullptr);
+        PutPtr(h.idler, 0x5400, nullptr);
+        PutPtr(h.idler, 0x59f8, nullptr);
+        PutPtr(h.idler, 0x6738, nullptr);
+        PutPtr(h.idler, 0x53c8, nullptr);
+        PutPtr(h.idler, kIdlerAlerts, nullptr);
+        PopulateFakeMapIcons(h);
+        std::memset(h.mapElements, 0, sizeof(h.mapElements));
+        PutPtr(h.mapElements[1], kMapIconCellOffsets[8], h.mapIconWindow8);
+        g_killRaises = true;
+        ClearLogs();
+        ResizeInGameTo(h, 3440, 1080);
+        Check(GetInt(h.graphics, 0x1d8) == 3440 && g_idlerLeaveCalls == 0 &&
+                  g_idlerEnterCalls == 0 && g_hideCalls == 1 && cell(8) == h.mapIconWindow8 &&
+                  HasLog("window: in-game HUD rebuild failed at teardown - map icon window "
+                         "could not be closed") &&
+                  HasLog("window: ui rebuild failed-teardown render 3440x1080") &&
+                  CountLevelLogs(kLogLevel_Error) == 1,
+              "map icons: a trade_center_icon window that cannot be closed fails the teardown "
+              "before leave and keeps the element cell");
     }
 }
 

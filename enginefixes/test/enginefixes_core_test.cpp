@@ -284,16 +284,20 @@ void TestParse() {
                   !enginefixes::IsMapIconContextVtable(0, base + 0x105A0C0) &&
                   enginefixes::kMapIconContextVectorBegin == 0x258 &&
                   enginefixes::kMapIconContextVectorEnd == 0x260 &&
-                  enginefixes::kMapIconCellCount == 6 &&
+                  enginefixes::kMapIconCellCount == 9 &&
                   enginefixes::MapIconCellOffset(0) == 0x438 &&
                   enginefixes::MapIconCellOffset(1) == 0x440 &&
-                  enginefixes::MapIconCellOffset(2) == 0x450 &&
-                  enginefixes::MapIconCellOffset(3) == 0x458 &&
-                  enginefixes::MapIconCellOffset(4) == 0x460 &&
-                  enginefixes::MapIconCellOffset(5) == 0x498 &&
+                  enginefixes::MapIconCellOffset(2) == 0x448 &&
+                  enginefixes::MapIconCellOffset(3) == 0x450 &&
+                  enginefixes::MapIconCellOffset(4) == 0x458 &&
+                  enginefixes::MapIconCellOffset(5) == 0x460 &&
+                  enginefixes::MapIconCellOffset(6) == 0x498 &&
+                  enginefixes::MapIconCellOffset(7) == 0x4a8 &&
+                  enginefixes::MapIconCellOffset(8) == 0x4b0 &&
                   enginefixes::kMaxMapIconElements == 16384,
-              "map icons: only the pinned map icon context vtable matches and the unit counter "
-              "cell offsets are the six unit_mapicon category cells");
+              "map icons: only the pinned map icon context vtable matches and the cell offsets "
+              "are the six unit_mapicon cells plus combat_mapicon, combat_incoming_icon and "
+              "trade_center_icon");
         Check(!enginefixes::IsDyingElementFlag(0x00) &&
                   !enginefixes::IsDyingElementFlag(0x7f) &&
                   enginefixes::IsDyingElementFlag(0x80) &&
