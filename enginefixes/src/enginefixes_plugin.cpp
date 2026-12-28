@@ -3196,6 +3196,273 @@ bool CleanupStaleMenuSettingsWindows(void* view, void* store, std::uintptr_t ima
     return CleanupStaleMenuSettingsWindowsForLive(liveWindow, store, imageBase, closedOut);
 }
 
+enum class WindowDefinitionCheck { Ok, Unreadable, Mismatch };
+
+// Validates that a window's embedded element is the pinned windowType class
+// and that its definition (window+0xc8) carries the pinned definition vtable.
+WindowDefinitionCheck CheckWindowDefinition(void* window, std::uintptr_t imageBase,
+                                            void** definitionOut) {
+    if (definitionOut != nullptr) *definitionOut = nullptr;
+    if (window == nullptr) return WindowDefinitionCheck::Unreadable;
+    void* elementVtable = nullptr;
+    if (!SafeReadPointer(static_cast<unsigned char*>(window) + kWindowElementOffset, 0,
+                         &elementVtable)) {
+        return WindowDefinitionCheck::Unreadable;
+    }
+    if (!enginefixes::IsRetiredWindowElementVtable(
+            imageBase, reinterpret_cast<std::uintptr_t>(elementVtable))) {
+        return WindowDefinitionCheck::Mismatch;
+    }
+    void* definition = nullptr;
+    if (!SafeReadPointer(window, kWindowDefinition, &definition)) {
+        return WindowDefinitionCheck::Unreadable;
+    }
+    if (definition == nullptr) return WindowDefinitionCheck::Mismatch;
+    void* definitionVtable = nullptr;
+    if (!SafeReadPointer(definition, 0, &definitionVtable)) {
+        return WindowDefinitionCheck::Unreadable;
+    }
+    if (!enginefixes::IsRetiredWindowClass(imageBase,
+                                           reinterpret_cast<std::uintptr_t>(elementVtable),
+                                           reinterpret_cast<std::uintptr_t>(definitionVtable))) {
+        return WindowDefinitionCheck::Mismatch;
+    }
+    if (definitionOut != nullptr) *definitionOut = definition;
+    return WindowDefinitionCheck::Ok;
+}
+
+bool ReadStoreRegistrySpan(void* store, void** beginOut, void** endOut,
+                           std::size_t* countOut) {
+    if (beginOut != nullptr) *beginOut = nullptr;
+    if (endOut != nullptr) *endOut = nullptr;
+    if (countOut != nullptr) *countOut = 0;
+    if (store == nullptr || beginOut == nullptr || endOut == nullptr || countOut == nullptr) {
+        return false;
+    }
+    void* begin = nullptr;
+    void* end = nullptr;
+    if (!SafeReadPointer(store, kStoreRegistryBegin, &begin) ||
+        !SafeReadPointer(store, kStoreRegistryEnd, &end)) {
+        return false;
+    }
+    if (begin == nullptr) return end == nullptr;
+    if (end == nullptr) return false;
+    const auto beginAddress = reinterpret_cast<std::uintptr_t>(begin);
+    const auto endAddress = reinterpret_cast<std::uintptr_t>(end);
+    if (endAddress < beginAddress) return false;
+    const std::uintptr_t span = endAddress - beginAddress;
+    if ((span % sizeof(void*)) != 0) return false;
+    const std::size_t count = static_cast<std::size_t>(span / sizeof(void*));
+    if (count > kMaxStoreRegistryEntries) return false;
+    *beginOut = begin;
+    *endOut = end;
+    *countOut = count;
+    return true;
+}
+
+bool WindowPointerListed(void* const* windows, int count, void* window) {
+    if (windows == nullptr || window == nullptr) return false;
+    for (int i = 0; i < count; ++i) {
+        if (windows[i] == window) return true;
+    }
+    return false;
+}
+
+// Records the alive registered window pointers that survive teardown (old
+// generation). Dying entries are skipped; the manager walk frees them.
+bool SnapshotRegistryWindows(void* store, std::uintptr_t imageBase, void** outWindows,
+                             int maxWindows, int* countOut) {
+    if (countOut != nullptr) *countOut = 0;
+    if (store == nullptr || imageBase == 0 || outWindows == nullptr || maxWindows < 0 ||
+        countOut == nullptr) {
+        return false;
+    }
+    void* begin = nullptr;
+    void* end = nullptr;
+    std::size_t count = 0;
+    if (!ReadStoreRegistrySpan(store, &begin, &end, &count)) return false;
+    if (begin == nullptr) return true;
+    int windows = 0;
+    for (std::size_t i = 0; i < count; ++i) {
+        void* element = nullptr;
+        if (!SafeReadPointer(begin, i * sizeof(void*), &element)) return false;
+        if (element == nullptr) continue;
+        void* elementVtable = nullptr;
+        if (!SafeReadPointer(element, 0, &elementVtable)) return false;
+        if (!enginefixes::IsRetiredWindowElementVtable(
+                imageBase, reinterpret_cast<std::uintptr_t>(elementVtable))) {
+            continue;
+        }
+        unsigned char flags = 0;
+        if (!SafeReadByte(element, kElementFlags, &flags)) return false;
+        if (enginefixes::IsDyingElementFlag(flags)) continue;
+        const auto elementAddress = reinterpret_cast<std::uintptr_t>(element);
+        if (elementAddress <= kWindowElementOffset) return false;
+        void* window = reinterpret_cast<void*>(elementAddress - kWindowElementOffset);
+        if (WindowPointerListed(outWindows, windows, window)) continue;
+        if (windows >= maxWindows) return false;
+        outWindows[windows++] = window;
+    }
+    *countOut = windows;
+    return true;
+}
+
+// Marks candidates that are reachable as a subwindow of another candidate; the
+// engine window kill walks +0x780 and kills its subwindows recursively, so
+// only the outermost old-generation windows may be killed directly.
+bool MarkCandidateDescendants(void* root, void* const* candidates, int candidateCount,
+                              bool* nonRoot) {
+    if (root == nullptr || candidates == nullptr || candidateCount < 0 || nonRoot == nullptr) {
+        return false;
+    }
+    const std::size_t maxNodes = enginefixes::kMaxRetiredWindowTreeNodes;
+    void* stack[enginefixes::kMaxRetiredWindowTreeNodes] = {};
+    void* visited[enginefixes::kMaxRetiredWindowTreeNodes] = {};
+    int top = 0;
+    int visitedCount = 0;
+    stack[top++] = root;
+    while (top > 0) {
+        void* window = stack[--top];
+        bool seen = false;
+        for (int i = 0; i < visitedCount; ++i) {
+            if (visited[i] == window) {
+                seen = true;
+                break;
+            }
+        }
+        if (seen) continue;
+        if (static_cast<std::size_t>(visitedCount) >= maxNodes) return false;
+        visited[visitedCount++] = window;
+        void* begin = nullptr;
+        void* end = nullptr;
+        if (!SafeReadPointer(window, kWindowSubwindowsBegin, &begin) ||
+            !SafeReadPointer(window, kWindowSubwindowsEnd, &end)) {
+            return false;
+        }
+        if (begin == nullptr) {
+            if (end != nullptr) return false;
+            continue;
+        }
+        if (end == nullptr) return false;
+        const auto beginAddress = reinterpret_cast<std::uintptr_t>(begin);
+        const auto endAddress = reinterpret_cast<std::uintptr_t>(end);
+        if (endAddress < beginAddress) return false;
+        const std::uintptr_t span = endAddress - beginAddress;
+        if ((span % kWindowSubwindowEntrySize) != 0) return false;
+        const std::size_t childCount = static_cast<std::size_t>(span / kWindowSubwindowEntrySize);
+        if (!enginefixes::IsValidRetiredWindowTreeCount(childCount)) return false;
+        for (std::size_t i = 0; i < childCount; ++i) {
+            void* child = nullptr;
+            if (!SafeReadPointer(begin,
+                                 i * kWindowSubwindowEntrySize + kWindowSubwindowChild,
+                                 &child)) {
+                return false;
+            }
+            if (child == nullptr) continue;
+            for (int c = 0; c < candidateCount; ++c) {
+                if (candidates[c] == child) nonRoot[c] = true;
+            }
+            if (static_cast<std::size_t>(top) >= maxNodes) return false;
+            stack[top++] = child;
+        }
+    }
+    return true;
+}
+
+// Retires old-generation windows that were reopened fresh during the rebuild:
+// an old window is killed only when it was alive before leave, is still alive
+// and registered after enter, and its shared definition pointer matches a
+// fresh alive window registered after leave. Returns false when the registry,
+// a definition or a subwindow vector is unreadable or a kill fails.
+bool RetireOldGenerationWindows(void* store, std::uintptr_t imageBase,
+                                void* const* oldWindows, int oldCount, int* retiredOut) {
+    if (retiredOut != nullptr) *retiredOut = 0;
+    if (store == nullptr || imageBase == 0 || oldCount < 0 ||
+        (oldCount > 0 && oldWindows == nullptr)) {
+        return false;
+    }
+    void* begin = nullptr;
+    void* end = nullptr;
+    std::size_t count = 0;
+    if (!ReadStoreRegistrySpan(store, &begin, &end, &count)) return false;
+    if (begin == nullptr) return true;
+    const int maxWindows = static_cast<int>(enginefixes::kMaxRetiredWindows);
+
+    void* freshDefinitions[enginefixes::kMaxRetiredWindows] = {};
+    int freshDefinitionCount = 0;
+    for (std::size_t i = 0; i < count; ++i) {
+        void* element = nullptr;
+        if (!SafeReadPointer(begin, i * sizeof(void*), &element)) return false;
+        if (element == nullptr) continue;
+        void* elementVtable = nullptr;
+        if (!SafeReadPointer(element, 0, &elementVtable)) return false;
+        if (!enginefixes::IsRetiredWindowElementVtable(
+                imageBase, reinterpret_cast<std::uintptr_t>(elementVtable))) {
+            continue;
+        }
+        const auto elementAddress = reinterpret_cast<std::uintptr_t>(element);
+        if (elementAddress <= kWindowElementOffset) return false;
+        void* window = reinterpret_cast<void*>(elementAddress - kWindowElementOffset);
+        if (WindowPointerListed(oldWindows, oldCount, window)) continue;
+        unsigned char flags = 0;
+        if (!SafeReadByte(element, kElementFlags, &flags)) return false;
+        if (enginefixes::IsDyingElementFlag(flags)) continue;
+        void* definition = nullptr;
+        const WindowDefinitionCheck check = CheckWindowDefinition(window, imageBase, &definition);
+        if (check == WindowDefinitionCheck::Unreadable) return false;
+        if (check != WindowDefinitionCheck::Ok) continue;
+        if (WindowPointerListed(freshDefinitions, freshDefinitionCount, definition)) continue;
+        if (freshDefinitionCount >= maxWindows) return false;
+        freshDefinitions[freshDefinitionCount++] = definition;
+    }
+    if (freshDefinitionCount == 0) return true;
+
+    void* candidates[enginefixes::kMaxRetiredWindows] = {};
+    int candidateCount = 0;
+    for (std::size_t i = 0; i < count; ++i) {
+        void* element = nullptr;
+        if (!SafeReadPointer(begin, i * sizeof(void*), &element)) return false;
+        if (element == nullptr) continue;
+        void* elementVtable = nullptr;
+        if (!SafeReadPointer(element, 0, &elementVtable)) return false;
+        if (!enginefixes::IsRetiredWindowElementVtable(
+                imageBase, reinterpret_cast<std::uintptr_t>(elementVtable))) {
+            continue;
+        }
+        const auto elementAddress = reinterpret_cast<std::uintptr_t>(element);
+        if (elementAddress <= kWindowElementOffset) return false;
+        void* window = reinterpret_cast<void*>(elementAddress - kWindowElementOffset);
+        if (!WindowPointerListed(oldWindows, oldCount, window)) continue;
+        unsigned char flags = 0;
+        if (!SafeReadByte(element, kElementFlags, &flags)) return false;
+        if (enginefixes::IsDyingElementFlag(flags)) continue;
+        if (WindowPointerListed(candidates, candidateCount, window)) continue;
+        void* definition = nullptr;
+        const WindowDefinitionCheck check = CheckWindowDefinition(window, imageBase, &definition);
+        if (check == WindowDefinitionCheck::Unreadable) return false;
+        if (check != WindowDefinitionCheck::Ok) continue;
+        if (!WindowPointerListed(freshDefinitions, freshDefinitionCount, definition)) continue;
+        if (candidateCount >= maxWindows) return false;
+        candidates[candidateCount++] = window;
+    }
+    if (candidateCount == 0) return true;
+
+    bool nonRoot[enginefixes::kMaxRetiredWindows] = {};
+    for (int i = 0; i < candidateCount; ++i) {
+        if (!MarkCandidateDescendants(candidates[i], candidates, candidateCount, nonRoot)) {
+            return false;
+        }
+    }
+    int retired = 0;
+    for (int i = 0; i < candidateCount; ++i) {
+        if (nonRoot[i]) continue;
+        if (!HideAndKillWindow(candidates[i])) return false;
+        ++retired;
+    }
+    if (retiredOut != nullptr) *retiredOut = retired;
+    return true;
+}
+
 // Verifies the pinned in-game idler vtable slots (+0x20 enter, +0x28 leave)
 // and the HUD builder subobject vtable before any live HUD rebuild call.
 bool VerifyPinnedIdlerVtable(std::uintptr_t imageBase) {
@@ -4778,6 +5045,23 @@ RebuildOutcome RebuildInGame(void* view, const enginefixes::ResizeLayout& layout
         }
     }
 
+    // Record the alive old-generation windows that survive the explicit
+    // teardown cleanups; enter re-creates the enter-owned controllers and
+    // opens fresh same-definition windows, and the post-enter pass retires the
+    // old copies so they do not accumulate in the store registry per resize.
+    void* oldGenerationWindows[enginefixes::kMaxRetiredWindows] = {};
+    int oldGenerationWindowCount = 0;
+    if (!SnapshotRegistryWindows(store, imageBase, oldGenerationWindows,
+                                 static_cast<int>(enginefixes::kMaxRetiredWindows),
+                                 &oldGenerationWindowCount)) {
+        enginefixes::Log(kLogLevel_Error,
+                         "window: in-game HUD rebuild refused - store registry state is "
+                         "unreadable");
+        g_rebuildDisabled = true;
+        outcome.status = RebuildStatus::Refused;
+        return outcome;
+    }
+
     void* menuBanner = nullptr;
     void* farObject = nullptr;
     void* controllersBegin = nullptr;
@@ -4853,6 +5137,21 @@ RebuildOutcome RebuildInGame(void* view, const enginefixes::ResizeLayout& layout
         g_rebuildDisabled = true;
         outcome.status = RebuildStatus::FailedBuild;
         return outcome;
+    }
+    int retiredOldWindows = 0;
+    if (!RetireOldGenerationWindows(store, imageBase, oldGenerationWindows,
+                                    oldGenerationWindowCount, &retiredOldWindows)) {
+        enginefixes::Log(kLogLevel_Error,
+                         "window: in-game HUD rebuild failed at cleanup - old-generation window "
+                         "state is unreadable or could not be closed");
+        g_rebuildDisabled = true;
+        outcome.status = RebuildStatus::FailedCleanup;
+        return outcome;
+    }
+    if (retiredOldWindows > 0) {
+        enginefixes::Log(kLogLevel_Info,
+                         "window: in-game HUD rebuild closed %d stale old-generation window(s)",
+                         retiredOldWindows);
     }
     // The rebuilt topbar elements need the per-tick topbar layout
     // (FUN_14066b170) to run its repositioning pass once; schedule the state

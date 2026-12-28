@@ -311,6 +311,44 @@ inline bool IsInGameMenuSettingsControllerVtable(std::uintptr_t moduleBase,
            vtable == moduleBase + kInGameMenuSettingsControllerVtableRva;
 }
 
+// Enter-owned controllers (domestic_* trees, council/diplomacy views,
+// ancestry/history/succession/building views, etc.) are rebuilt by idler enter
+// on every HUD rebuild, but the old controller windows are not killed by
+// leave. The old copies are hidden and their definitions are shared with the
+// fresh copies, so the rebuild snapshots the surviving store-registry windows
+// before leave and, after enter, retires old windows whose definition was
+// reopened fresh during the rebuild. Windows reachable through another retired
+// window's subwindow vector (+0x780..+0x788, 0x28-byte entries with the child
+// at +0x20) are killed by the parent window kill and are not killed twice.
+// Bounds keep the walk and traversal fail-closed.
+inline constexpr std::size_t kMaxRetiredWindows = 1024;
+inline constexpr std::size_t kMaxRetiredWindowTreeNodes = 512;
+// The special full-screen views (FamilyTree, RealmTree, DynastyTree,
+// ChronicleDialog, EndGameDialog, focus_view, MessageWindow) derive from the
+// window class with their own element and definition vtables while keeping the
+// same +0x28 embedded element, +0xc8 definition and +0x780 subwindow layout.
+inline constexpr std::uintptr_t kSpecialWindowElementVtableRva = 0x10599D0;
+inline constexpr std::uintptr_t kSpecialWindowDefinitionVtableRva = 0x1059DC0;
+
+inline bool IsValidRetiredWindowTreeCount(std::size_t count) {
+    return count <= kMaxRetiredWindowTreeNodes;
+}
+
+inline bool IsRetiredWindowElementVtable(std::uintptr_t moduleBase, std::uintptr_t vtable) {
+    if (moduleBase == 0 || vtable == 0) return false;
+    return vtable == moduleBase + kWindowElementVtableRva ||
+           vtable == moduleBase + kSpecialWindowElementVtableRva;
+}
+
+inline bool IsRetiredWindowClass(std::uintptr_t moduleBase, std::uintptr_t elementVtable,
+                                 std::uintptr_t definitionVtable) {
+    if (moduleBase == 0 || elementVtable == 0 || definitionVtable == 0) return false;
+    return (elementVtable == moduleBase + kWindowElementVtableRva &&
+            definitionVtable == moduleBase + kWindowDefinitionVtableRva) ||
+           (elementVtable == moduleBase + kSpecialWindowElementVtableRva &&
+            definitionVtable == moduleBase + kSpecialWindowDefinitionVtableRva);
+}
+
 inline const void* MenuSettingsControllerBase(const void* vectorEntry) {
     if (vectorEntry == nullptr) return nullptr;
     const auto address = reinterpret_cast<std::uintptr_t>(vectorEntry);

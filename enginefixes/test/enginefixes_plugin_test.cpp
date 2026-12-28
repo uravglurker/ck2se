@@ -196,6 +196,8 @@ constexpr int kIdlerIdCount = static_cast<int>(sizeof(kIdlerIds) / sizeof(kIdler
 constexpr std::uintptr_t kFrontendVtableRva = 0x1064B80;
 constexpr std::uintptr_t kWindowDefinitionVtableRva = 0x10E0750;
 constexpr std::uintptr_t kWindowElementVtableRva = 0x10E7D80;
+constexpr std::uintptr_t kSpecialWindowDefinitionVtableRva = 0x1059DC0;
+constexpr std::uintptr_t kSpecialWindowElementVtableRva = 0x10599D0;
 constexpr std::uintptr_t kWarIconBoxVtableRva = 0x10D84A0;
 constexpr std::size_t kWarIconBoxWindowOffset = 0x88;
 constexpr std::uintptr_t kWarOverviewVtableRva = 0x10D84B0;
@@ -567,6 +569,7 @@ bool g_idlerLeaveRaises = false;
 bool g_idlerEnterRaises = false;
 void* g_idlerNewRoot = nullptr;
 void* g_idlerNewMapView = nullptr;
+void (*g_fakeIdlerEnterExtra)(void* idler) = nullptr;
 void* g_leaveSawMenuBanner = reinterpret_cast<void*>(1);
 void* g_leaveSawFarObject = reinterpret_cast<void*>(1);
 void* g_enterSawRoot = reinterpret_cast<void*>(1);
@@ -658,6 +661,7 @@ void ResetFeatureFakes() {
     g_idlerEnterRaises = false;
     g_idlerNewRoot = nullptr;
     g_idlerNewMapView = nullptr;
+    g_fakeIdlerEnterExtra = nullptr;
     g_leaveSawMenuBanner = reinterpret_cast<void*>(1);
     g_leaveSawFarObject = reinterpret_cast<void*>(1);
     g_enterSawRoot = reinterpret_cast<void*>(1);
@@ -844,6 +848,7 @@ void FakeIdlerEnterOp(void* idler) {
         PutPtr(idler, 0x5388, g_idlerNewRoot);
         // The engine's enter clears the lazily created combat controller slot.
         PutPtr(idler, kIdlerCombatController, nullptr);
+        if (g_fakeIdlerEnterExtra != nullptr) g_fakeIdlerEnterExtra(idler);
     }
 }
 
@@ -933,6 +938,10 @@ void InitFakeEngineVtables() {
                          MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
         if (g_fakeWindowElementVtableMapping != nullptr) {
             WritePointerAt(elementVtable + 0x78, reinterpret_cast<void*>(&FakeHideElementOp));
+        }
+        if (g_fakeIdlerVtableMapping != nullptr) {
+            WritePointerAt(g_mainModuleBase + kSpecialWindowElementVtableRva + 0x78,
+                           reinterpret_cast<void*>(&FakeHideElementOp));
         }
     }
 }
@@ -1110,6 +1119,33 @@ alignas(8) unsigned char g_fakeStaleMenuSettingsB[0x100] = {};
 alignas(8) unsigned char g_fakeMenuSettingsController[0xa00] = {};
 alignas(8) unsigned char g_fakeMenuSettingsDefinition[0x20] = {};
 alignas(8) void* g_fakeMenuSettingsRegistry[4] = {};
+alignas(8) unsigned char g_fakeOldGenDefinitionA[0x20] = {};
+alignas(8) unsigned char g_fakeOldGenDefinitionB[0x20] = {};
+alignas(8) unsigned char g_fakeOldGenDefinitionC[0x20] = {};
+alignas(8) unsigned char g_fakeOldGenDefinitionU[0x20] = {};
+alignas(8) unsigned char g_fakeOldGenSpecialDefinition[0x20] = {};
+alignas(8) unsigned char g_fakeOldGenBadDefinition[0x20] = {};
+alignas(8) unsigned char g_fakeOldGenRoot[0x800] = {};
+alignas(8) unsigned char g_fakeOldGenChild[0x100] = {};
+alignas(8) unsigned char g_fakeOldGenStandalone[0x100] = {};
+alignas(8) unsigned char g_fakeOldGenSpecial[0x100] = {};
+alignas(8) unsigned char g_fakeOldGenFreshSpecial[0x100] = {};
+alignas(8) unsigned char g_fakeOldGenUnrelated[0x100] = {};
+alignas(8) unsigned char g_fakeOldGenDying[0x100] = {};
+alignas(8) unsigned char g_fakeOldGenBadDefWindow[0x100] = {};
+alignas(8) unsigned char g_fakeOldGenFreshRoot[0x100] = {};
+alignas(8) unsigned char g_fakeOldGenFreshChild[0x100] = {};
+alignas(8) unsigned char g_fakeOldGenFreshStandalone[0x100] = {};
+alignas(8) unsigned char g_fakeOldGenRoundTripOld[2][0x100] = {};
+alignas(8) unsigned char g_fakeOldGenRoundTripGen1[2][0x100] = {};
+alignas(8) unsigned char g_fakeOldGenRoundTripGen2[2][0x100] = {};
+alignas(8) unsigned char g_fakeOldGenTreeLink[0x28] = {};
+alignas(8) unsigned char g_fakeOldGenBadTreeLink[0x28] = {};
+alignas(8) unsigned char g_fakeOldGenNonWindow[0x40] = {};
+alignas(8) void* g_fakeOldGenRegistry[32] = {};
+alignas(8) void* g_fakeOldGenFreshList[8] = {};
+int g_fakeOldGenFreshCount = 0;
+int g_fakeOldGenRegistryCount = 0;
 
 void SetupFakeMenuSettingsWindowWithDefinition(void* window, void* definition) {
     SetupFakeValidatedWindow(window, 0x100);
@@ -1120,6 +1156,39 @@ void SetupFakeMenuSettingsDefinition() {
     std::memset(g_fakeMenuSettingsDefinition, 0, sizeof(g_fakeMenuSettingsDefinition));
     PutPtr(g_fakeMenuSettingsDefinition, 0,
            reinterpret_cast<void*>(g_mainModuleBase + kWindowDefinitionVtableRva));
+}
+
+void SetupFakeOldGenDefinition(unsigned char* definition, std::uintptr_t vtableRva) {
+    std::memset(definition, 0, 0x20);
+    PutPtr(definition, 0, reinterpret_cast<void*>(g_mainModuleBase + vtableRva));
+}
+
+void SetupFakeOldGenWindow(unsigned char* window, std::size_t bytes, void* definition) {
+    SetupFakeValidatedWindow(window, bytes);
+    PutPtr(window, 0xc8, definition);
+    PutPtr(window, 0x780, nullptr);
+    PutPtr(window, 0x788, nullptr);
+}
+
+void SetupFakeOldGenSpecialWindow(unsigned char* window, std::size_t bytes,
+                                  void* definition) {
+    SetupFakeOldGenWindow(window, bytes, definition);
+    PutPtr(window, 0x28,
+           reinterpret_cast<void*>(g_mainModuleBase + kSpecialWindowElementVtableRva));
+}
+
+void SetStoreRegistry(void* store, void** entries, int count);
+
+void FakeOldGenAppendFreshOnEnter(void* idler) {
+    if (idler == nullptr) return;
+    void* store = GetPtr(idler, 0x310);
+    if (store == nullptr) return;
+    for (int i = 0; i < g_fakeOldGenFreshCount; ++i) {
+        if (g_fakeOldGenRegistryCount >= 32) break;
+        g_fakeOldGenRegistry[g_fakeOldGenRegistryCount++] =
+            static_cast<unsigned char*>(g_fakeOldGenFreshList[i]) + 0x28;
+    }
+    SetStoreRegistry(store, g_fakeOldGenRegistry, g_fakeOldGenRegistryCount);
 }
 
 void SetupFakeMenuSettingsController(void* window) {
@@ -3919,6 +3988,301 @@ void RunMenuSettingsCleanupTests(PluginLoadFn load) {
                   CountLevelLogs(kLogLevel_Error) == 1,
               "menu settings: a stale menu_settings window that cannot be closed fails the "
               "teardown before leave");
+    }
+}
+
+void RunOldGenerationWindowCleanupTests(PluginLoadFn load) {
+    static FakeInGameHarness h;
+    {
+        ResetFeatureFakes();
+        ClearLogs();
+        Ck2seInterface apiIn = MakeInterface();
+        Check(load(&apiIn), "old-generation cleanup: Load succeeds for the retire test");
+        SetupFakeInGameHarness(&h, 2560, 1080, 2560, 1080);
+        ResizeInGameTo(h, 2560, 1080);
+        IsolatePersistentWindowCleanup(h);
+
+        SetupFakeOldGenDefinition(g_fakeOldGenDefinitionA, kWindowDefinitionVtableRva);
+        SetupFakeOldGenDefinition(g_fakeOldGenDefinitionB, kWindowDefinitionVtableRva);
+        SetupFakeOldGenDefinition(g_fakeOldGenDefinitionC, kWindowDefinitionVtableRva);
+        SetupFakeOldGenDefinition(g_fakeOldGenDefinitionU, kWindowDefinitionVtableRva);
+        SetupFakeOldGenDefinition(g_fakeOldGenSpecialDefinition,
+                                  kSpecialWindowDefinitionVtableRva);
+        SetupFakeOldGenDefinition(g_fakeOldGenBadDefinition, 0x10);
+        SetupFakeOldGenWindow(g_fakeOldGenRoot, sizeof(g_fakeOldGenRoot),
+                              g_fakeOldGenDefinitionA);
+        SetupFakeOldGenSpecialWindow(g_fakeOldGenSpecial, sizeof(g_fakeOldGenSpecial),
+                                     g_fakeOldGenSpecialDefinition);
+        SetupFakeOldGenSpecialWindow(g_fakeOldGenFreshSpecial,
+                                     sizeof(g_fakeOldGenFreshSpecial),
+                                     g_fakeOldGenSpecialDefinition);
+        SetupFakeOldGenWindow(g_fakeOldGenChild, sizeof(g_fakeOldGenChild),
+                              g_fakeOldGenDefinitionB);
+        SetupFakeOldGenWindow(g_fakeOldGenStandalone, sizeof(g_fakeOldGenStandalone),
+                              g_fakeOldGenDefinitionC);
+        SetupFakeOldGenWindow(g_fakeOldGenUnrelated, sizeof(g_fakeOldGenUnrelated),
+                              g_fakeOldGenDefinitionU);
+        SetupFakeOldGenWindow(g_fakeOldGenDying, sizeof(g_fakeOldGenDying),
+                              g_fakeOldGenDefinitionA);
+        PutByte(g_fakeOldGenDying, 0x84, 0x80);
+        SetupFakeOldGenWindow(g_fakeOldGenBadDefWindow, sizeof(g_fakeOldGenBadDefWindow),
+                              g_fakeOldGenBadDefinition);
+        SetupFakeOldGenWindow(g_fakeOldGenFreshRoot, sizeof(g_fakeOldGenFreshRoot),
+                              g_fakeOldGenDefinitionA);
+        SetupFakeOldGenWindow(g_fakeOldGenFreshChild, sizeof(g_fakeOldGenFreshChild),
+                              g_fakeOldGenDefinitionB);
+        SetupFakeOldGenWindow(g_fakeOldGenFreshStandalone, sizeof(g_fakeOldGenFreshStandalone),
+                              g_fakeOldGenDefinitionC);
+        std::memset(g_fakeOldGenTreeLink, 0, sizeof(g_fakeOldGenTreeLink));
+        PutPtr(g_fakeOldGenTreeLink, 0x20, g_fakeOldGenChild);
+        PutPtr(g_fakeOldGenRoot, 0x780, g_fakeOldGenTreeLink);
+        PutPtr(g_fakeOldGenRoot, 0x788,
+               g_fakeOldGenTreeLink + sizeof(g_fakeOldGenTreeLink));
+        std::memset(g_fakeOldGenNonWindow, 0, sizeof(g_fakeOldGenNonWindow));
+        PutPtr(g_fakeOldGenNonWindow, 0,
+               reinterpret_cast<void*>(g_mainModuleBase + 0x105AA20));
+
+        std::memset(g_fakeOldGenRegistry, 0, sizeof(g_fakeOldGenRegistry));
+        std::memset(g_fakeOldGenFreshList, 0, sizeof(g_fakeOldGenFreshList));
+        int n = 0;
+        g_fakeOldGenRegistry[n++] = g_fakeOldGenRoot + 0x28;
+        g_fakeOldGenRegistry[n++] = g_fakeOldGenChild + 0x28;
+        g_fakeOldGenRegistry[n++] = g_fakeOldGenStandalone + 0x28;
+        g_fakeOldGenRegistry[n++] = g_fakeOldGenSpecial + 0x28;
+        g_fakeOldGenRegistry[n++] = g_fakeOldGenUnrelated + 0x28;
+        g_fakeOldGenRegistry[n++] = g_fakeOldGenDying + 0x28;
+        g_fakeOldGenRegistry[n++] = g_fakeOldGenBadDefWindow + 0x28;
+        g_fakeOldGenRegistry[n++] = g_fakeOldGenNonWindow;
+        g_fakeOldGenRegistry[n++] = nullptr;
+        g_fakeOldGenRegistryCount = n;
+        SetStoreRegistry(h.store, g_fakeOldGenRegistry, n);
+        g_fakeOldGenFreshList[0] = g_fakeOldGenFreshRoot;
+        g_fakeOldGenFreshList[1] = g_fakeOldGenFreshChild;
+        g_fakeOldGenFreshList[2] = g_fakeOldGenFreshStandalone;
+        g_fakeOldGenFreshList[3] = g_fakeOldGenFreshSpecial;
+        g_fakeOldGenFreshCount = 4;
+        g_fakeIdlerEnterExtra = FakeOldGenAppendFreshOnEnter;
+        ClearLogs();
+        ResizeInGameTo(h, 3440, 1080);
+        Check(GetInt(h.graphics, 0x1d8) == 3440 && g_idlerLeaveCalls == 1 &&
+                  g_idlerEnterCalls == 1 && g_hideCalls == 3 && g_killCalls == 3 &&
+                  g_killedWindows[0] == g_fakeOldGenRoot &&
+                  g_killedWindows[1] == g_fakeOldGenStandalone &&
+                  g_killedWindows[2] == g_fakeOldGenSpecial &&
+                  g_hiddenElements[0] == g_fakeOldGenRoot + 0x28 &&
+                  g_hiddenElements[1] == g_fakeOldGenStandalone + 0x28 &&
+                  g_hiddenElements[2] == g_fakeOldGenSpecial + 0x28 &&
+                  GetByte(g_fakeOldGenRoot, 0x84) == 0x80 &&
+                  GetByte(g_fakeOldGenStandalone, 0x84) == 0x80 &&
+                  GetByte(g_fakeOldGenSpecial, 0x84) == 0x80 &&
+                  GetByte(g_fakeOldGenChild, 0x84) == 0x00 &&
+                  GetByte(g_fakeOldGenUnrelated, 0x84) == 0x00 &&
+                  GetByte(g_fakeOldGenDying, 0x84) == 0x80 &&
+                  GetByte(g_fakeOldGenBadDefWindow, 0x84) == 0x00 &&
+                  GetByte(g_fakeOldGenFreshRoot, 0x84) == 0x00 &&
+                  GetByte(g_fakeOldGenFreshSpecial, 0x84) == 0x00 &&
+                  HasLog("window: in-game HUD rebuild closed 3 stale old-generation window(s)") &&
+                  HasLog("window: in-game HUD rebuilt at the new logical size") &&
+                  CountLevelLogs(kLogLevel_Error) == 0,
+              "old-generation cleanup: old enter-owned windows with a fresh same-definition "
+              "copy (including the special full-screen window class) are retired, subwindow "
+              "descendants are not killed twice, and unrelated, dying, mismatched-definition "
+              "and non-window registry entries are left alone");
+    }
+    {
+        ResetFeatureFakes();
+        ClearLogs();
+        Ck2seInterface apiIn = MakeInterface();
+        Check(load(&apiIn), "old-generation cleanup: Load succeeds for the round-trip test");
+        SetupFakeInGameHarness(&h, 2560, 1080, 2560, 1080);
+        ResizeInGameTo(h, 2560, 1080);
+        IsolatePersistentWindowCleanup(h);
+
+        SetupFakeOldGenDefinition(g_fakeOldGenDefinitionA, kWindowDefinitionVtableRva);
+        SetupFakeOldGenDefinition(g_fakeOldGenDefinitionB, kWindowDefinitionVtableRva);
+        for (int i = 0; i < 2; ++i) {
+            void* def = i == 0 ? g_fakeOldGenDefinitionA : g_fakeOldGenDefinitionB;
+            SetupFakeOldGenWindow(g_fakeOldGenRoundTripOld[i], 0x100, def);
+            SetupFakeOldGenWindow(g_fakeOldGenRoundTripGen1[i], 0x100, def);
+            SetupFakeOldGenWindow(g_fakeOldGenRoundTripGen2[i], 0x100, def);
+        }
+        std::memset(g_fakeOldGenRegistry, 0, sizeof(g_fakeOldGenRegistry));
+        std::memset(g_fakeOldGenFreshList, 0, sizeof(g_fakeOldGenFreshList));
+        g_fakeOldGenRegistry[0] = g_fakeOldGenRoundTripOld[0] + 0x28;
+        g_fakeOldGenRegistry[1] = g_fakeOldGenRoundTripOld[1] + 0x28;
+        g_fakeOldGenRegistryCount = 2;
+        SetStoreRegistry(h.store, g_fakeOldGenRegistry, g_fakeOldGenRegistryCount);
+        g_fakeOldGenFreshList[0] = g_fakeOldGenRoundTripGen1[0];
+        g_fakeOldGenFreshList[1] = g_fakeOldGenRoundTripGen1[1];
+        g_fakeOldGenFreshCount = 2;
+        g_fakeIdlerEnterExtra = FakeOldGenAppendFreshOnEnter;
+        ClearLogs();
+        ResizeInGameTo(h, 1024, 768);
+        Check(GetInt(h.graphics, 0x1d8) == 1024 && g_idlerLeaveCalls == 1 &&
+                  g_idlerEnterCalls == 1 && g_killCalls == 2 &&
+                  g_killedWindows[0] == g_fakeOldGenRoundTripOld[0] &&
+                  g_killedWindows[1] == g_fakeOldGenRoundTripOld[1] &&
+                  GetByte(g_fakeOldGenRoundTripGen1[0], 0x84) == 0x00 &&
+                  GetByte(g_fakeOldGenRoundTripGen1[1], 0x84) == 0x00 &&
+                  HasLog("window: in-game HUD rebuild closed 2 stale old-generation window(s)") &&
+                  CountLevelLogs(kLogLevel_Error) == 0,
+              "old-generation cleanup 21:9 -> 4:3: the old generation is retired and the fresh "
+              "windows stay alive");
+        g_fakeOldGenFreshList[0] = g_fakeOldGenRoundTripGen2[0];
+        g_fakeOldGenFreshList[1] = g_fakeOldGenRoundTripGen2[1];
+        PutPtr(h.idler, 0x5388, h.rootWindow);
+        PutPtr(h.idler, 0x57d0, h.mapView);
+        ClearLogs();
+        ResizeInGameTo(h, 3440, 1080);
+        Check(GetInt(h.graphics, 0x1d8) == 3440 && g_idlerLeaveCalls == 2 &&
+                  g_idlerEnterCalls == 2 && g_killCalls == 4 &&
+                  g_killedWindows[2] == g_fakeOldGenRoundTripGen1[0] &&
+                  g_killedWindows[3] == g_fakeOldGenRoundTripGen1[1] &&
+                  GetByte(g_fakeOldGenRoundTripGen1[0], 0x84) == 0x80 &&
+                  GetByte(g_fakeOldGenRoundTripGen1[1], 0x84) == 0x80 &&
+                  GetByte(g_fakeOldGenRoundTripGen2[0], 0x84) == 0x00 &&
+                  GetByte(g_fakeOldGenRoundTripGen2[1], 0x84) == 0x00 &&
+                  HasLog("window: in-game HUD rebuild closed 2 stale old-generation window(s)") &&
+                  CountLevelLogs(kLogLevel_Error) == 0,
+              "old-generation cleanup 4:3 -> 21:9: the previous fresh generation becomes old "
+              "and is retired while the new generation stays alive");
+    }
+    {
+        ResetFeatureFakes();
+        ClearLogs();
+        Ck2seInterface apiIn = MakeInterface();
+        Check(load(&apiIn), "old-generation cleanup: Load succeeds for the registry refusal test");
+        SetupFakeInGameHarness(&h, 2560, 1080, 2560, 1080);
+        ResizeInGameTo(h, 2560, 1080);
+        IsolatePersistentWindowCleanup(h);
+        PutPtr(h.store, 0x98, reinterpret_cast<void*>(0x10));
+        ClearLogs();
+        ResizeInGameTo(h, 3440, 1080);
+        Check(GetInt(h.graphics, 0x1d8) == 3440 && g_idlerLeaveCalls == 0 &&
+                  g_idlerEnterCalls == 0 && g_hideCalls == 0 && g_killCalls == 0 &&
+                  HasLog("window: in-game HUD rebuild refused - store registry state is "
+                         "unreadable") &&
+                  HasLog("window: ui rebuild refused render 3440x1080") &&
+                  CountLevelLogs(kLogLevel_Error) == 1,
+              "old-generation cleanup refusal: an unreadable registry refuses the in-game "
+              "rebuild before leave");
+        ClearLogs();
+        ResizeInGameTo(h, 1600, 900);
+        Check(GetInt(h.graphics, 0x1d8) == 1600 && g_idlerLeaveCalls == 0 &&
+                  g_idlerEnterCalls == 0 &&
+                  HasLog("window: ui rebuild disabled render 1600x900") &&
+                  CountLevelLogs(kLogLevel_Error) == 0,
+              "old-generation cleanup refusal: the disabled rebuild is not retried");
+    }
+    {
+        ResetFeatureFakes();
+        ClearLogs();
+        Ck2seInterface apiIn = MakeInterface();
+        Check(load(&apiIn), "old-generation cleanup: Load succeeds for the bad tree test");
+        SetupFakeInGameHarness(&h, 2560, 1080, 2560, 1080);
+        ResizeInGameTo(h, 2560, 1080);
+        IsolatePersistentWindowCleanup(h);
+        SetupFakeOldGenDefinition(g_fakeOldGenDefinitionA, kWindowDefinitionVtableRva);
+        SetupFakeOldGenWindow(g_fakeOldGenRoot, sizeof(g_fakeOldGenRoot),
+                              g_fakeOldGenDefinitionA);
+        SetupFakeOldGenWindow(g_fakeOldGenFreshRoot, sizeof(g_fakeOldGenFreshRoot),
+                              g_fakeOldGenDefinitionA);
+        PutPtr(g_fakeOldGenRoot, 0x780, g_fakeOldGenBadTreeLink);
+        PutPtr(g_fakeOldGenRoot, 0x788,
+               g_fakeOldGenBadTreeLink + 0x10);
+        std::memset(g_fakeOldGenRegistry, 0, sizeof(g_fakeOldGenRegistry));
+        std::memset(g_fakeOldGenFreshList, 0, sizeof(g_fakeOldGenFreshList));
+        g_fakeOldGenRegistry[0] = g_fakeOldGenRoot + 0x28;
+        g_fakeOldGenRegistryCount = 1;
+        SetStoreRegistry(h.store, g_fakeOldGenRegistry, 1);
+        g_fakeOldGenFreshList[0] = g_fakeOldGenFreshRoot;
+        g_fakeOldGenFreshCount = 1;
+        g_fakeIdlerEnterExtra = FakeOldGenAppendFreshOnEnter;
+        ClearLogs();
+        ResizeInGameTo(h, 3440, 1080);
+        Check(GetInt(h.graphics, 0x1d8) == 3440 && g_idlerLeaveCalls == 1 &&
+                  g_idlerEnterCalls == 1 && g_hideCalls == 0 && g_killCalls == 0 &&
+                  GetByte(g_fakeOldGenRoot, 0x84) == 0x00 &&
+                  HasLog("window: in-game HUD rebuild failed at cleanup - old-generation window "
+                         "state is unreadable or could not be closed") &&
+                  HasLog("window: ui rebuild failed-cleanup render 3440x1080") &&
+                  CountLevelLogs(kLogLevel_Error) == 1,
+              "old-generation cleanup: a malformed subwindow vector fails the cleanup after "
+              "enter without killing the old window");
+        ClearLogs();
+        ResizeInGameTo(h, 1600, 900);
+        Check(GetInt(h.graphics, 0x1d8) == 1600 && g_idlerLeaveCalls == 1 &&
+                  g_idlerEnterCalls == 1 &&
+                  HasLog("window: ui rebuild disabled render 1600x900") &&
+                  CountLevelLogs(kLogLevel_Error) == 0,
+              "old-generation cleanup: the failed cleanup disables further rebuilds");
+    }
+    {
+        ResetFeatureFakes();
+        ClearLogs();
+        Ck2seInterface apiIn = MakeInterface();
+        Check(load(&apiIn), "old-generation cleanup: Load succeeds for the kill failure test");
+        SetupFakeInGameHarness(&h, 2560, 1080, 2560, 1080);
+        ResizeInGameTo(h, 2560, 1080);
+        IsolatePersistentWindowCleanup(h);
+        SetupFakeOldGenDefinition(g_fakeOldGenDefinitionA, kWindowDefinitionVtableRva);
+        SetupFakeOldGenWindow(g_fakeOldGenStandalone, sizeof(g_fakeOldGenStandalone),
+                              g_fakeOldGenDefinitionA);
+        SetupFakeOldGenWindow(g_fakeOldGenFreshRoot, sizeof(g_fakeOldGenFreshRoot),
+                              g_fakeOldGenDefinitionA);
+        std::memset(g_fakeOldGenRegistry, 0, sizeof(g_fakeOldGenRegistry));
+        std::memset(g_fakeOldGenFreshList, 0, sizeof(g_fakeOldGenFreshList));
+        g_fakeOldGenRegistry[0] = g_fakeOldGenStandalone + 0x28;
+        g_fakeOldGenRegistryCount = 1;
+        SetStoreRegistry(h.store, g_fakeOldGenRegistry, 1);
+        g_fakeOldGenFreshList[0] = g_fakeOldGenFreshRoot;
+        g_fakeOldGenFreshCount = 1;
+        g_fakeIdlerEnterExtra = FakeOldGenAppendFreshOnEnter;
+        g_killRaises = true;
+        ClearLogs();
+        ResizeInGameTo(h, 3440, 1080);
+        Check(GetInt(h.graphics, 0x1d8) == 3440 && g_idlerLeaveCalls == 1 &&
+                  g_idlerEnterCalls == 1 && g_hideCalls == 1 && g_killCalls == 1 &&
+                  HasLog("window: in-game HUD rebuild failed at cleanup - old-generation window "
+                         "state is unreadable or could not be closed") &&
+                  HasLog("window: ui rebuild failed-cleanup render 3440x1080") &&
+                  CountLevelLogs(kLogLevel_Error) == 1,
+              "old-generation cleanup: a stale old-generation window that cannot be closed "
+              "fails the cleanup after enter");
+    }
+    {
+        ResetFeatureFakes();
+        ClearLogs();
+        Ck2seInterface apiIn = MakeInterface();
+        Check(load(&apiIn), "old-generation cleanup: Load succeeds for the hide failure test");
+        SetupFakeInGameHarness(&h, 2560, 1080, 2560, 1080);
+        ResizeInGameTo(h, 2560, 1080);
+        IsolatePersistentWindowCleanup(h);
+        SetupFakeOldGenDefinition(g_fakeOldGenDefinitionA, kWindowDefinitionVtableRva);
+        SetupFakeOldGenWindow(g_fakeOldGenStandalone, sizeof(g_fakeOldGenStandalone),
+                              g_fakeOldGenDefinitionA);
+        SetupFakeOldGenWindow(g_fakeOldGenFreshRoot, sizeof(g_fakeOldGenFreshRoot),
+                              g_fakeOldGenDefinitionA);
+        std::memset(g_fakeOldGenRegistry, 0, sizeof(g_fakeOldGenRegistry));
+        std::memset(g_fakeOldGenFreshList, 0, sizeof(g_fakeOldGenFreshList));
+        g_fakeOldGenRegistry[0] = g_fakeOldGenStandalone + 0x28;
+        g_fakeOldGenRegistryCount = 1;
+        SetStoreRegistry(h.store, g_fakeOldGenRegistry, 1);
+        g_fakeOldGenFreshList[0] = g_fakeOldGenFreshRoot;
+        g_fakeOldGenFreshCount = 1;
+        g_fakeIdlerEnterExtra = FakeOldGenAppendFreshOnEnter;
+        g_hideRaises = true;
+        ClearLogs();
+        ResizeInGameTo(h, 3440, 1080);
+        Check(GetInt(h.graphics, 0x1d8) == 3440 && g_idlerLeaveCalls == 1 &&
+                  g_idlerEnterCalls == 1 && g_hideCalls == 1 && g_killCalls == 0 &&
+                  GetByte(g_fakeOldGenStandalone, 0x84) == 0x00 &&
+                  HasLog("window: in-game HUD rebuild failed at cleanup - old-generation window "
+                         "state is unreadable or could not be closed") &&
+                  HasLog("window: ui rebuild failed-cleanup render 3440x1080") &&
+                  CountLevelLogs(kLogLevel_Error) == 1,
+              "old-generation cleanup: an old-generation window that cannot be hidden fails the "
+              "cleanup after enter without killing it");
     }
 }
 
@@ -7022,6 +7386,7 @@ int main(int argc, char** argv) {
         RunLedgerCleanupTests(load);
         RunUnitPanelReorgCleanupTests(load);
         RunMenuSettingsCleanupTests(load);
+        RunOldGenerationWindowCleanupTests(load);
 
         {
             ResetFeatureFakes();

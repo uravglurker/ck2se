@@ -411,6 +411,30 @@ void TestParse() {
                   enginefixes::IsDyingElementFlag(0x84) &&
                   enginefixes::IsDyingElementFlag(0xff),
               "menu_settings: element flags of 0x80 and above are dying");
+        Check(enginefixes::kMaxRetiredWindows == 1024 &&
+                  enginefixes::kMaxRetiredWindowTreeNodes == 512 &&
+                  enginefixes::IsValidRetiredWindowTreeCount(0) &&
+                  enginefixes::IsValidRetiredWindowTreeCount(
+                      enginefixes::kMaxRetiredWindowTreeNodes) &&
+                  !enginefixes::IsValidRetiredWindowTreeCount(
+                      enginefixes::kMaxRetiredWindowTreeNodes + 1) &&
+                  enginefixes::kSpecialWindowElementVtableRva == 0x10599D0 &&
+                  enginefixes::kSpecialWindowDefinitionVtableRva == 0x1059DC0 &&
+                  enginefixes::IsRetiredWindowElementVtable(base, base + 0x10E7D80) &&
+                  enginefixes::IsRetiredWindowElementVtable(base, base + 0x10599D0) &&
+                  !enginefixes::IsRetiredWindowElementVtable(base, base + 0x1059DC0) &&
+                  !enginefixes::IsRetiredWindowElementVtable(base, 0) &&
+                  enginefixes::IsRetiredWindowClass(base, base + 0x10E7D80,
+                                                    base + 0x10E0750) &&
+                  enginefixes::IsRetiredWindowClass(base, base + 0x10599D0,
+                                                    base + 0x1059DC0) &&
+                  !enginefixes::IsRetiredWindowClass(base, base + 0x10E7D80,
+                                                     base + 0x1059DC0) &&
+                  !enginefixes::IsRetiredWindowClass(base, base + 0x10599D0,
+                                                     base + 0x10E0750) &&
+                  !enginefixes::IsRetiredWindowClass(base, 0, base + 0x10E0750),
+              "old-generation cleanup: the retirement bounds, window classes and subwindow "
+              "tree bound match the bounded registry walk");
         const std::uintptr_t controller = 0x000001A000001000ull;
         const void* entry =
             reinterpret_cast<const void*>(controller + enginefixes::kMenuSettingsSubobjectOffset);
