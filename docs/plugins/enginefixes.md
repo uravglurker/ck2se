@@ -4,7 +4,8 @@
 beside `ck2net.dll` and `ck2ui.dll`, resolves its interfaces and reads a per-user
 JSON config. This page documents the high-DPI display mode (automatic UI scale
 and automatic refresh rate), the resizable windowed window feature and the
-edge-pan bounds, pointer mapping, focus gate and full disable option.
+edge-pan bounds, pointer mapping, focus gate, camera aspect sync and full
+disable option.
 
 ## Load and interfaces
 
@@ -949,6 +950,29 @@ created after the resize. An invalid render size, a missing `Graphics*` or an
 unreadable camera leaves the engine bounds untouched; all accesses are
 `VirtualQuery`-checked and SEH-guarded.
 
+The same camera update detour syncs the camera controller's base camera
+aspect on every call. The engine initialises a controller's base camera
+(`camera+0x10`) aspect at `camera+0x190` once at construction from
+`Graphics+0x1d8/+0x1dc` and never refreshes it, while each frame the controller
+camera is copied into the live view camera, so a resize left the map
+projection on the startup aspect. Before the trampoline runs, when the camera
+is not in ortho mode (`camera+0x1a0 == 0`) and the stored aspect differs from
+the current render W/H aspect, the plugin writes the new aspect and rebuilds
+the projection matrix through `camera_projection`, CK2AL id 23891 (called on
+the embedded base camera with `ortho=0`). An unchanged render aspect is a
+no-op; each applied sync logs `window: camera aspect synced to render WxH
+(aspect)` (for example `window: camera aspect synced to render 2560x1080
+(2.370370)`). An invalid render size, unreadable camera fields or a missing
+`Graphics*` leaves the camera untouched. A fault in the projection call
+restores the previous aspect so the camera is never left half-synced, and a
+missing id 23891 logs one warning at install (`edge_pan: CK2AL id 23891
+(camera_projection) is missing - camera aspect stays synced without a
+projection rebuild`) while the aspect still follows the render size without a
+projection rebuild. Ortho-mode controllers are never aspect-synced (the shared
+ortho early return); the map and frontend controllers are perspective, so this
+only affects a controller that switches ortho mode at runtime, which would
+stay stale.
+
 The engine's mouse getter (CK2AL id 23031) maps `GetCursorPos` through
 `GetWindowRect(GetActiveWindow)` with hard-coded decoration offsets (left
 `+4`, top caption+frame). A maximized window's rect starts off screen (its
@@ -1030,6 +1054,9 @@ unreadable too, the call runs unchanged). With
   resizable_window`. Only when `edge_pan_focus` is off, `disable_edge_panning`
   is off and no resizable window is armed does it log `edge_pan: edge_pan_focus
   is off - no edge-pan hook installed` and install nothing. A missing CK2AL
+  function id 23891 logs one warning `edge_pan: CK2AL id 23891
+  (camera_projection) is missing - camera aspect stays synced without a
+  projection rebuild` and keeps the camera hook installing; a missing CK2AL
   data id 202271 logs `edge_pan: CK2AL data id 202271 (window_active_flag) is
   missing - edge-pan support stays inert`; a refused camera hook or missing
   trampoline logs `edge_pan: camera update hook (id 11749) was refused -
@@ -1053,7 +1080,11 @@ unreadable too, the call runs unchanged). With
   every call that raised it, and the camera edge rect is restored to the synced
   render rect after every suppressed call, so other readers see the unmodified
   values. The mouse getter override maps the hardware cursor only; synthetic
-  CK2KEYBIND input and the unfocused SDL mouse path are unchanged.
+  CK2KEYBIND input and the unfocused SDL mouse path are unchanged. Camera
+  aspect sync runs on every camera update hook install (`edge_pan_focus`,
+  `disable_edge_panning` or `resizable_window`), and ortho-mode controllers
+  are never aspect-synced, so a controller that switches ortho mode at runtime
+  would keep a stale aspect.
 
 ## Build and test
 
@@ -1125,7 +1156,11 @@ detour suppressing the edge rect in every state while keeping/raising the
 flag for keyboard pan, the no-edge-rect flag fallback, the fail-closed
 unreadable-flag path and the non-boolean fallback, the camera detour syncing
 the edge bounds from the live
-render size and leaving invalid cameras untouched, the mouse getter detour
+render size and leaving invalid cameras untouched, the camera aspect sync
+(unchanged/same-aspect no-op, 21:9 -> 4:3 and back with the projection rebuild
+and log line, ortho mode left untouched, projection-call fault restoring the
+old aspect, and the missing id 23891 warning with aspect-only sync), the
+mouse getter detour
 fallbacks and its refusal/no-trampoline
 paths, a fake
 SDL2/Graphics/device harness for frontend rebuild success (including the

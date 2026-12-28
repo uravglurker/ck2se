@@ -261,11 +261,13 @@ int g_cameraTrampolineBounds[4] = {0, 0, 0, 0};
 int g_cameraProjectionCalls = 0;
 void* g_cameraProjectionCamera = nullptr;
 int g_cameraProjectionOrtho = -1;
+bool g_cameraProjectionRaises = false;
 
 void FakeCameraProjectionOp(void* camera, char ortho, float, float) {
     ++g_cameraProjectionCalls;
     g_cameraProjectionCamera = camera;
     g_cameraProjectionOrtho = static_cast<int>(ortho);
+    if (g_cameraProjectionRaises) RaiseException(0xC0000005u, 0, 0, nullptr);
 }
 
 void FakeCameraUpdateTrampoline(void* camera, void* keyboard, void* mouse, void* events,
@@ -454,6 +456,7 @@ void ResetFeatureFakes() {
     g_cameraProjectionCalls = 0;
     g_cameraProjectionCamera = nullptr;
     g_cameraProjectionOrtho = -1;
+    g_cameraProjectionRaises = false;
     g_cameraFlagAddress = &g_fakeActiveFlagStorage[0];
     std::memset(g_fakeActiveFlagStorage, 0, sizeof(g_fakeActiveFlagStorage));
     g_capturedMouseGetterDetour = nullptr;
@@ -2870,6 +2873,36 @@ int main(int argc, char** argv) {
             Check(g_cameraTrampolineCalls == 1 && GetFloat(aspectCamera, 0x190) == wide &&
                       g_cameraProjectionCalls == 2,
                   "camera aspect: a same-aspect resize rebuilds nothing");
+
+            // Ortho-mode camera: the early return leaves aspect and
+            // projection untouched.
+            PutByte(aspectCamera, 0x1a0, 1);
+            PutInt(aspectGraphics, 0x1d8, 1439);
+            PutInt(aspectGraphics, 0x1dc, 1155);
+            g_cameraTrampolineCalls = 0;
+            detour(aspectCamera, nullptr, nullptr, nullptr, 7.8f);
+            Check(g_cameraTrampolineCalls == 1 && GetFloat(aspectCamera, 0x190) == wide &&
+                      g_cameraProjectionCalls == 2,
+                  "camera aspect: an ortho-mode camera keeps its aspect and projection");
+            PutByte(aspectCamera, 0x1a0, 0);
+
+            // Projection-call fault: the old aspect is restored, no sync log
+            // line is emitted, and the next call retries.
+            ClearLogs();
+            g_cameraProjectionRaises = true;
+            g_cameraTrampolineCalls = 0;
+            detour(aspectCamera, nullptr, nullptr, nullptr, 8.0f);
+            Check(g_cameraTrampolineCalls == 1 && GetFloat(aspectCamera, 0x190) == wide &&
+                      g_cameraProjectionCalls == 3 &&
+                      !HasLog("camera aspect synced"),
+                  "camera aspect: a faulting projection call restores the old aspect");
+            g_cameraProjectionRaises = false;
+            g_cameraTrampolineCalls = 0;
+            detour(aspectCamera, nullptr, nullptr, nullptr, 8.2f);
+            Check(g_cameraTrampolineCalls == 1 && GetFloat(aspectCamera, 0x190) == narrow &&
+                      g_cameraProjectionCalls == 4 &&
+                      HasLog("camera aspect synced to render 1439x1155"),
+                  "camera aspect: after a projection fault the next call syncs and logs");
             g_cameraCaptureBounds = false;
         }
     }
@@ -3109,6 +3142,50 @@ int main(int argc, char** argv) {
               "a missing window_active_flag id logs one refusal line and leaves the gate inert");
         Check(g_lastLog == "load: enginefixes ready",
               "the readiness line is last after a missing window_active_flag id");
+    }
+
+    {
+        WriteFileText(activeConfig,
+                      "{\"version\": 1, \"high_dpi\": false, \"resizable_window\": false, "
+                      "\"edge_pan_focus\": true}\n");
+        ResetFeatureFakes();
+        g_deniedDataId = kIdCameraProjection;
+        ClearLogs();
+        Ck2seInterface apiIn = MakeInterface();
+        Check(load(&apiIn), "Load still succeeds when the camera_projection id is missing");
+        Check(g_lookupByIdCalls == 2 && g_installByIdCalls == 1 &&
+                  g_installedIds.size() == 1 && g_installedIds[0] == kIdCameraUpdate &&
+                  g_lookupIds.size() == 2 && g_lookupIds[0] == kIdCameraProjection &&
+                  g_lookupIds[1] == kIdWindowActiveFlag,
+              "a missing camera_projection id still installs the camera update hook");
+        Check(CountLevelLogs(kLogLevel_Warn) == 1 &&
+                  CountLevelLogs(kLogLevel_Error) == 0 &&
+                  HasLog("camera_projection") && HasLog("23891") &&
+                  HasLog("without a projection rebuild") && HasLog("edge_pan: armed"),
+              "a missing camera_projection id logs one install warning and keeps edge pan "
+              "armed");
+        Check(g_capturedCameraDetour != nullptr,
+              "the camera detour is captured with a missing camera_projection id");
+        if (g_capturedCameraDetour != nullptr) {
+            using CameraDetourFn = void (*)(void*, void*, void*, void*, float);
+            const auto detour = reinterpret_cast<CameraDetourFn>(g_capturedCameraDetour);
+            alignas(8) unsigned char aspectGraphics[0x200] = {};
+            alignas(16) unsigned char aspectCamera[0xae0] = {};
+            PutPtr(aspectCamera, 0x00, aspectGraphics);
+            PutByte(aspectCamera, 0x1a0, 0);
+            PutInt(aspectGraphics, 0x1d8, 1439);
+            PutInt(aspectGraphics, 0x1dc, 1155);
+            const float wide = 2560.0f / 1080.0f;
+            const float narrow = 1439.0f / 1155.0f;
+            PutFloat(aspectCamera, 0x190, wide);
+            g_cameraProjectionCalls = 0;
+            g_cameraTrampolineCalls = 0;
+            detour(aspectCamera, nullptr, nullptr, nullptr, 9.0f);
+            Check(g_cameraTrampolineCalls == 1 && GetFloat(aspectCamera, 0x190) == narrow &&
+                      g_cameraProjectionCalls == 0,
+                  "camera aspect: without the projection id the aspect still syncs and no "
+                  "rebuild runs");
+        }
     }
 
     {
