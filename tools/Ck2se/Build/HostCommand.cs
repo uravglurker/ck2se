@@ -1,8 +1,10 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Threading.Tasks;
 
 namespace Ck2se.Build;
 
@@ -231,7 +233,7 @@ public sealed partial class BuildContext
             InvokeTool(
                 $"native build: cmake --build --preset {Preset}",
                 Toolchain.CMakeExe,
-                new[] { "--build", "--preset", Preset });
+                new[] { "--build", "--preset", Preset, "--parallel" });
             if (!DryRun)
             {
                 RemoveTree(buildDir);
@@ -249,25 +251,71 @@ public sealed partial class BuildContext
         Environment.SetEnvironmentVariable("CK2SE_DIR", managedDir);
 
         WriteLine("[ck2net] managed host");
-        InvokeTool(
-            "dotnet build ck2net managed host",
-            Toolchain.DotnetExe,
-            new[]
-            {
-                "build", PathOf("ck2net", "Host", "Managed", "CK2NET.Host.csproj"),
-                "-c", "Release", "-o", managedDir, "--nologo",
-            });
-
-        WriteLine("[ck2net] native stand-in and harness");
-        if (!clean && !File.Exists(PathOf("build", "CMakeCache.txt")))
+        string hostFingerprint = ComputeTreeFingerprint(
+            new[] { "ck2net/Host/Managed", "ck2net/Api" },
+            null,
+            new[] { "Directory.Build.props", "global.json", "VERSION" },
+            "dotnet=" + Toolchain.DotnetVersion + ";config=" + Config);
+        string[] hostOutputs =
         {
-            InvokeCMakeConfigure();
+            Path.Combine(managedDir, "ck2net.host.dll"),
+            Path.Combine(managedDir, "ck2net.api.dll"),
+            Path.Combine(managedDir, "ck2net.host.deps.json"),
+            Path.Combine(managedDir, "ck2net.host.runtimeconfig.json"),
+        };
+        if (!DryRun && TryUseStamp("ck2net-host-" + Config, hostFingerprint, hostOutputs))
+        {
+            WriteLine("[ck2net] managed host up to date; skipping dotnet build");
+        }
+        else
+        {
+            InvokeTool(
+                "dotnet build ck2net managed host",
+                Toolchain.DotnetExe,
+                new[]
+                {
+                    "build", PathOf("ck2net", "Host", "Managed", "CK2NET.Host.csproj"),
+                    "-c", "Release", "-o", managedDir, "--nologo",
+                });
+            if (!DryRun)
+            {
+                SaveStamp("ck2net-host-" + Config, hostFingerprint);
+            }
         }
 
-        InvokeTool(
-            $"native build: cmake --build --preset {Preset} --target ck2net_standin --target ck2ui_standin --target ck2ui_standin_nogetapi --target ck2keybind_standin --target ck2keybind_standin_nogetapi --target test-host",
-            Toolchain.CMakeExe,
-            new[] { "--build", "--preset", Preset, "--target", "ck2net_standin", "--target", "ck2ui_standin", "--target", "ck2ui_standin_nogetapi", "--target", "ck2keybind_standin", "--target", "ck2keybind_standin_nogetapi", "--target", "test-host" });
+        WriteLine("[ck2net] native stand-in and harness");
+        string nativeFingerprint = NativeFingerprint();
+        string[] nativeTargetOutputs =
+        {
+            Path.Combine(buildDir, "test-host.exe"),
+            Path.Combine(managedDir, "ck2net_standin.dll"),
+            Path.Combine(managedDir, "ck2ui_standin.dll"),
+            Path.Combine(managedDir, "ck2ui_standin_nogetapi.dll"),
+            Path.Combine(managedDir, "ck2keybind_standin.dll"),
+            Path.Combine(managedDir, "ck2keybind_standin_nogetapi.dll"),
+        };
+        if (!DryRun && TryUseAnyStamp(
+                new[] { "native-" + Config, "ck2net-native-targets-" + Config },
+                nativeFingerprint, nativeTargetOutputs))
+        {
+            WriteLine("[ck2net] native stand-in and harness up to date; skipping cmake --build");
+        }
+        else
+        {
+            if (!clean && !File.Exists(PathOf("build", "CMakeCache.txt")))
+            {
+                InvokeCMakeConfigure();
+            }
+
+            InvokeTool(
+                $"native build: cmake --build --preset {Preset} --target ck2net_standin --target ck2ui_standin --target ck2ui_standin_nogetapi --target ck2keybind_standin --target ck2keybind_standin_nogetapi --target test-host",
+                Toolchain.CMakeExe,
+                new[] { "--build", "--preset", Preset, "--parallel", "--target", "ck2net_standin", "--target", "ck2ui_standin", "--target", "ck2ui_standin_nogetapi", "--target", "ck2keybind_standin", "--target", "ck2keybind_standin_nogetapi", "--target", "test-host" });
+            if (!DryRun)
+            {
+                SaveStamp("ck2net-native-targets-" + Config, nativeFingerprint);
+            }
+        }
         if (!DryRun && !File.Exists(Path.Combine(managedDir, "ck2net_standin.dll")))
         {
             throw new BuildException($"native stand-in build failed: ck2net_standin.dll is missing from '{managedDir}'.");
@@ -291,23 +339,69 @@ public sealed partial class BuildContext
 
         HostFixture[] fixtures = HostFixtures();
         WriteLine("[ck2net] test mods");
-        foreach (HostFixture fixture in fixtures)
+        string helperProject = PathOf("ck2net", "Host", "test-mods", "Helper", "Helper.csproj");
+        string helperDll = PathOf("ck2net", "Host", "test-mods", "Helper", "bin", "Release", "net10.0", "Helper.dll");
+        if (DryRun)
         {
+            foreach (HostFixture fixture in fixtures)
+            {
+                InvokeTool(
+                    $"dotnet build fixture {fixture.Name}",
+                    Toolchain.DotnetExe,
+                    new[] { "build", fixture.Project, "-c", "Release", "--nologo" });
+            }
+
             InvokeTool(
-                $"dotnet build fixture {fixture.Name}",
+                "dotnet build fixture helper",
                 Toolchain.DotnetExe,
-                new[] { "build", fixture.Project, "-c", "Release", "--nologo" });
+                new[] { "build", helperProject, "-c", "Release", "--nologo" });
+            WriteLine("[ck2net] dry-run: fixture copies, managed payload check and fixture runs skipped");
+            return;
         }
 
-        string helperProject = PathOf("ck2net", "Host", "test-mods", "Helper", "Helper.csproj");
-        InvokeTool(
-            "dotnet build fixture helper",
-            Toolchain.DotnetExe,
-            new[] { "build", helperProject, "-c", "Release", "--nologo" });
+        string fixturesFingerprint = ComputeTreeFingerprint(
+            new[] { "ck2net/Host/test-mods", "samples/Hearthlight", "ck2net/Api" },
+            null,
+            new[] { "Directory.Build.props", "global.json", "VERSION" },
+            "dotnet=" + Toolchain.DotnetVersion);
+        var fixtureOutputs = new List<string> { helperDll };
+        foreach (HostFixture fixture in fixtures)
+        {
+            string outputDir = Path.Combine(Path.GetDirectoryName(fixture.Project) ?? "", "bin", "Release", "net10.0");
+            fixtureOutputs.Add(Path.Combine(outputDir, fixture.Assembly + ".dll"));
+            foreach (string extra in fixture.Extra)
+            {
+                fixtureOutputs.Add(Path.Combine(outputDir, extra));
+            }
+        }
+
+        if (!DryRun && TryUseStamp("ck2net-fixtures", fixturesFingerprint, fixtureOutputs.ToArray()))
+        {
+            WriteLine("[ck2net] test mods up to date; skipping dotnet build");
+        }
+        else
+        {
+            var fixtureBuilds = fixtures
+                .Select(fixture => ($"dotnet build fixture {fixture.Name}", fixture.Project))
+                .Append(("dotnet build fixture helper", helperProject))
+                .ToArray();
+            Task<(int Code, string Output)>[] fixtureTasks = fixtureBuilds
+                .Select(build => Task.Run(() => RunCapturedTool(
+                    Toolchain.DotnetExe,
+                    new[] { "build", build.Item2, "-c", "Release", "--nologo" },
+                    RepoRoot)))
+                .ToArray();
+            Task.WaitAll(fixtureTasks);
+            for (int i = 0; i < fixtureBuilds.Length; i++)
+            {
+                PrintCapturedTool(fixtureBuilds[i].Item1, fixtureTasks[i].Result.Code, fixtureTasks[i].Result.Output);
+            }
+
+            SaveStamp("ck2net-fixtures", fixturesFingerprint);
+        }
 
         if (DryRun)
         {
-            WriteLine("[ck2net] dry-run: fixture copies, managed payload check and fixture runs skipped");
             return;
         }
 
@@ -337,7 +431,6 @@ public sealed partial class BuildContext
         WriteAsciiFile(Path.Combine(modsDir, "native", "mod.json"), "{ \"entry\": \"Native.dll\" }");
         WriteAsciiFile(Path.Combine(modsDir, "native-dup", "mod.json"), "{ \"entry\": \"NativeDup.dll\" }");
 
-        string helperDll = PathOf("ck2net", "Host", "test-mods", "Helper", "bin", "Release", "net10.0", "Helper.dll");
         if (!File.Exists(helperDll))
         {
             throw new BuildException($"expected helper assembly '{helperDll}' is missing.");
@@ -359,286 +452,405 @@ public sealed partial class BuildContext
         }
     }
 
-    private void RunHostFixture(string harness, string workingDirectory, string[] args)
+    private sealed class FixtureGroup
     {
-        InvokeTool("test-host " + string.Join(" ", args), harness, args, workingDirectory);
+        public StringBuilder Text { get; } = new();
+        public int Runs { get; set; }
+        public string? Error { get; set; }
     }
 
-    private int RunUiFixtures(string harness, string fixturesDir, string managedDir)
+    private static void SyncCopyFile(string source, string destination)
     {
-        string pluginPath = Path.Combine(managedDir, "ck2ui.dll");
-        string uiStandin = Path.Combine(managedDir, "ck2ui_standin.dll");
-        string uiNoGetApi = Path.Combine(managedDir, "ck2ui_standin_nogetapi.dll");
-        string standin = Path.Combine(managedDir, "ck2net_standin.dll");
-        string[] envNames =
+        FileInfo from = new(source);
+        FileInfo to = new(destination);
+        if (to.Exists && to.Length == from.Length && to.LastWriteTimeUtc == from.LastWriteTimeUtc)
         {
-            "CK2NET_UI_PLUGIN", "CK2UI_STANDIN_VERSION", "CK2UI_STANDIN_TABLE_SIZE",
-            "CK2UI_STANDIN_NULL_ENTRY", "CK2UI_STANDIN_NULL_TABLE",
-            "CK2UI_STANDIN_REFUSE_ORIGIN", "CK2UI_STANDIN_REFUSE_CALLBACKS",
-        };
-        var savedEnv = new Dictionary<string, string?>(StringComparer.Ordinal);
-        foreach (string name in envNames)
-        {
-            savedEnv[name] = Environment.GetEnvironmentVariable(name);
-            Environment.SetEnvironmentVariable(name, null);
+            return;
         }
 
-        void ClearEnv()
+        string? parent = Path.GetDirectoryName(destination);
+        if (!string.IsNullOrEmpty(parent))
         {
-            foreach (string name in envNames)
-            {
-                Environment.SetEnvironmentVariable(name, null);
-            }
+            Directory.CreateDirectory(parent);
         }
 
-        int runs = 0;
-        try
-        {
-            if (File.Exists(pluginPath))
-            {
-                File.Delete(pluginPath);
-            }
-
-            RunHostFixture(harness, fixturesDir, new[] { "--ui-missing", "mods\\ui" });
-            runs += 1;
-
-            File.Copy(standin, pluginPath, true);
-            RunHostFixture(harness, fixturesDir, new[] { "--ui-bad-export", "mods\\ui" });
-            runs += 1;
-
-            File.Copy(uiStandin, pluginPath, true);
-            Environment.SetEnvironmentVariable("CK2UI_STANDIN_VERSION", "2");
-            RunHostFixture(harness, fixturesDir, new[] { "--ui-bad-version", "mods\\ui" });
-            ClearEnv();
-            runs += 1;
-
-            Environment.SetEnvironmentVariable("CK2UI_STANDIN_TABLE_SIZE", "208");
-            RunHostFixture(harness, fixturesDir, new[] { "--ui-bad-table", "mods\\ui" });
-            ClearEnv();
-            runs += 1;
-
-            Environment.SetEnvironmentVariable("CK2UI_STANDIN_NULL_ENTRY", "1");
-            RunHostFixture(harness, fixturesDir, new[] { "--ui-null-entry", "mods\\ui" });
-            ClearEnv();
-            runs += 1;
-
-            Environment.SetEnvironmentVariable("CK2UI_STANDIN_NULL_TABLE", "1");
-            RunHostFixture(harness, fixturesDir, new[] { "--ui-null-table", "mods\\ui" });
-            ClearEnv();
-            runs += 1;
-
-            Environment.SetEnvironmentVariable("CK2UI_STANDIN_REFUSE_ORIGIN", "1");
-            RunHostFixture(harness, fixturesDir, new[] { "--ui-refuse-origin", "mods\\ui" });
-            ClearEnv();
-            runs += 1;
-
-            Environment.SetEnvironmentVariable("CK2UI_STANDIN_REFUSE_CALLBACKS", "1");
-            RunHostFixture(harness, fixturesDir, new[] { "--ui-refuse-callbacks", "mods\\ui" });
-            ClearEnv();
-            runs += 1;
-
-            File.Copy(uiNoGetApi, pluginPath, true);
-            RunHostFixture(harness, fixturesDir, new[] { "--ui-missing-getapi", "mods\\ui" });
-            runs += 1;
-
-            File.Copy(uiStandin, pluginPath, true);
-            RunHostFixture(harness, fixturesDir, new[] { "--ui-busy", "mods\\ui" });
-            runs += 1;
-
-            RunHostFixture(harness, fixturesDir, new[] { "--ui", "mods\\ui" });
-            runs += 1;
-            RunHostFixture(harness, fixturesDir, new[] { "--ui-available", "mods\\ui" });
-            runs += 1;
-        }
-        finally
-        {
-            foreach (var pair in savedEnv)
-            {
-                Environment.SetEnvironmentVariable(pair.Key, pair.Value);
-            }
-            if (File.Exists(pluginPath))
-            {
-                File.Delete(pluginPath);
-            }
-        }
-        return runs;
+        File.Copy(source, destination, true);
     }
 
-    private int RunKeybindFixtures(string harness, string fixturesDir, string managedDir)
+    private static void SyncDeleteIfUnlocked(string path)
     {
-        string pluginPath = Path.Combine(managedDir, "ck2keybind.dll");
-        string keybindStandin = Path.Combine(managedDir, "ck2keybind_standin.dll");
-        string keybindNoGetApi = Path.Combine(managedDir, "ck2keybind_standin_nogetapi.dll");
-        string standin = Path.Combine(managedDir, "ck2net_standin.dll");
-        string[] envNames =
-        {
-            "CK2NET_KEYBIND_PLUGIN", "CK2KEYBIND_STANDIN_VERSION", "CK2KEYBIND_STANDIN_TABLE_SIZE",
-            "CK2KEYBIND_STANDIN_NULL_ENTRY", "CK2KEYBIND_STANDIN_NULL_TABLE",
-            "CK2KEYBIND_STANDIN_REFUSE_CALLBACKS", "CK2KEYBIND_STANDIN_UNAVAILABLE",
-            "CK2KEYBIND_STANDIN_CALLBACKS_VERSION",
-        };
-        var savedEnv = new Dictionary<string, string?>(StringComparer.Ordinal);
-        foreach (string name in envNames)
-        {
-            savedEnv[name] = Environment.GetEnvironmentVariable(name);
-            Environment.SetEnvironmentVariable(name, null);
-        }
-
-        void ClearEnv()
-        {
-            foreach (string name in envNames)
-                Environment.SetEnvironmentVariable(name, null);
-        }
-
-        int runs = 0;
         try
         {
-            if (File.Exists(pluginPath))
-                File.Delete(pluginPath);
-
-            RunHostFixture(harness, fixturesDir, new[] { "--keybind-missing", "mods\\keybind" });
-            runs += 1;
-
-            File.Copy(standin, pluginPath, true);
-            RunHostFixture(harness, fixturesDir, new[] { "--keybind-bad-export", "mods\\keybind" });
-            runs += 1;
-
-            File.Copy(keybindStandin, pluginPath, true);
-            Environment.SetEnvironmentVariable("CK2KEYBIND_STANDIN_VERSION", "2");
-            RunHostFixture(harness, fixturesDir, new[] { "--keybind-bad-version", "mods\\keybind" });
-            ClearEnv();
-            runs += 1;
-
-            Environment.SetEnvironmentVariable("CK2KEYBIND_STANDIN_TABLE_SIZE", "112");
-            RunHostFixture(harness, fixturesDir, new[] { "--keybind-bad-table", "mods\\keybind" });
-            ClearEnv();
-            runs += 1;
-
-            Environment.SetEnvironmentVariable("CK2KEYBIND_STANDIN_NULL_ENTRY", "1");
-            RunHostFixture(harness, fixturesDir, new[] { "--keybind-null-entry", "mods\\keybind" });
-            ClearEnv();
-            runs += 1;
-
-            Environment.SetEnvironmentVariable("CK2KEYBIND_STANDIN_NULL_TABLE", "1");
-            RunHostFixture(harness, fixturesDir, new[] { "--keybind-null-table", "mods\\keybind" });
-            ClearEnv();
-            runs += 1;
-
-            Environment.SetEnvironmentVariable("CK2KEYBIND_STANDIN_REFUSE_CALLBACKS", "1");
-            RunHostFixture(harness, fixturesDir, new[] { "--keybind-refuse-callbacks", "mods\\keybind" });
-            ClearEnv();
-            runs += 1;
-
-            Environment.SetEnvironmentVariable("CK2KEYBIND_STANDIN_CALLBACKS_VERSION", "1");
-            RunHostFixture(harness, fixturesDir, new[] { "--keybind-callbacks-v1", "mods\\keybind" });
-            ClearEnv();
-            runs += 1;
-
-            Environment.SetEnvironmentVariable("CK2KEYBIND_STANDIN_UNAVAILABLE", "1");
-            RunHostFixture(harness, fixturesDir, new[] { "--keybind-unavailable", "mods\\keybind" });
-            ClearEnv();
-            runs += 1;
-
-            File.Copy(keybindNoGetApi, pluginPath, true);
-            RunHostFixture(harness, fixturesDir, new[] { "--keybind-missing-getapi", "mods\\keybind" });
-            runs += 1;
-
-            File.Copy(keybindStandin, pluginPath, true);
-            Environment.SetEnvironmentVariable("CK2NET_KEYBIND_PLUGIN", null);
-            RunHostFixture(harness, fixturesDir, new[] { "--keybind", "mods\\keybind" });
-            runs += 1;
-
-            File.Delete(pluginPath);
-            Environment.SetEnvironmentVariable("CK2NET_KEYBIND_PLUGIN", keybindStandin);
-            RunHostFixture(harness, fixturesDir, new[] { "--keybind-env", "mods\\keybind" });
-            ClearEnv();
-            runs += 1;
+            if (File.Exists(path))
+            {
+                File.SetAttributes(path, FileAttributes.Normal);
+                File.Delete(path);
+            }
         }
-        finally
+        catch (IOException)
         {
-            foreach (var pair in savedEnv)
-                Environment.SetEnvironmentVariable(pair.Key, pair.Value);
-            if (File.Exists(pluginPath))
-                File.Delete(pluginPath);
         }
-        return runs;
+        catch (UnauthorizedAccessException)
+        {
+        }
+    }
+
+    private (string Dir, string Harness, string Managed) PrepareHarnessSet(string root, string name, string buildDir, string managedDir)
+    {
+        string dir = Path.Combine(root, "harness-" + name);
+        string managed = Path.Combine(dir, "managed");
+        Directory.CreateDirectory(managed);
+        SyncCopyFile(Path.Combine(buildDir, "test-host.exe"), Path.Combine(dir, "test-host.exe"));
+        SyncCopyFile(Path.Combine(buildDir, "nethost.dll"), Path.Combine(dir, "nethost.dll"));
+        foreach (string file in Directory.EnumerateFiles(managedDir, "*", SearchOption.TopDirectoryOnly))
+        {
+            SyncCopyFile(file, Path.Combine(managed, Path.GetFileName(file)));
+        }
+
+        return (dir, Path.Combine(dir, "test-host.exe"), managed);
+    }
+
+    private (int Code, string Output) RunCapturedTool(
+        string exe,
+        IReadOnlyList<string> arguments,
+        string workingDirectory,
+        IReadOnlyDictionary<string, string?>? environment = null,
+        string? logPath = null)
+    {
+        var startInfo = new ProcessStartInfo
+        {
+            FileName = exe,
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            WorkingDirectory = workingDirectory,
+            StandardOutputEncoding = Encoding.UTF8,
+        };
+        foreach (string argument in arguments)
+        {
+            startInfo.ArgumentList.Add(argument);
+        }
+
+        if (environment != null)
+        {
+            foreach (KeyValuePair<string, string?> pair in environment)
+            {
+                if (pair.Value is null)
+                {
+                    startInfo.Environment.Remove(pair.Key);
+                }
+                else
+                {
+                    startInfo.Environment[pair.Key] = pair.Value;
+                }
+            }
+        }
+
+        using var process = new Process { StartInfo = startInfo };
+        process.Start();
+        string output = process.StandardOutput.ReadToEnd();
+        process.WaitForExit();
+        if (logPath != null)
+        {
+            File.WriteAllText(logPath, output, new UTF8Encoding(false));
+        }
+
+        return (process.ExitCode, output);
     }
 
     private void RunHostFixtures(string buildDir, string fixturesDir, string managedDir)
     {
         AssertManagedPayload(managedDir);
-        int fixtureRuns = 0;
-        string harness = Path.Combine(buildDir, "test-host.exe");
-        BeginOutputCapture();
-        try
+        string harnessRoot = PathOf("build", "ck2net-fixtures");
+        var sets = new Dictionary<string, (string Dir, string Harness, string Managed)>(StringComparer.Ordinal);
+        foreach (string name in new[] { "simple", "http", "ui", "keybind" })
         {
-            WriteLine("[ck2net] run: good, bad, then good+bad");
-            RunHostFixture(harness, fixturesDir, new[] { "mods\\good" });
-            RunHostFixture(harness, fixturesDir, new[] { "mods\\bad" });
-            RunHostFixture(harness, fixturesDir, new[] { "mods\\good", "mods\\bad" });
-            fixtureRuns += 3;
+            sets[name] = PrepareHarnessSet(harnessRoot, name, buildDir, managedDir);
+        }
 
-            WriteLine("[ck2net] run: helper assembly, mod.json entry, duplicate id");
-            RunHostFixture(harness, fixturesDir, new[] { "mods\\mixed" });
-            RunHostFixture(harness, fixturesDir, new[] { "mods\\mixed-entry" });
-            RunHostFixture(harness, fixturesDir, new[] { "mods\\good", "mods\\dup" });
-            fixtureRuns += 3;
+        string sampleLog = Path.Combine(Path.GetTempPath(), "hearthlight-host-run.log");
 
-            WriteLine("[ck2net] run: preserved event ids (namespace + ordinal through the managed surface)");
-            RunHostFixture(harness, fixturesDir, new[] { "mods\\preserved" });
-            fixtureRuns += 1;
-
-            WriteLine("[ck2net] run: the hearthlight sample (its registrations reach the table)");
-            string sampleLog = Path.Combine(Path.GetTempPath(), "hearthlight-host-run.log");
-            int sampleCode = RunTee(harness, new[] { "mods\\hearthlight" }, fixturesDir, sampleLog);
-            if (sampleCode != 0)
+        void Step(FixtureGroup group, string label, string exe, string[] args,
+            Dictionary<string, string?>? environment = null, string? logPath = null,
+            bool fixtureRun = true)
+        {
+            if (group.Error != null)
             {
-                throw new BuildException($"test-host.exe mods\\hearthlight failed with exit code {sampleCode}.");
+                return;
             }
 
-            fixtureRuns += 1;
+            (int code, string output) = RunCapturedTool(exe, args, fixturesDir, environment, logPath);
+            group.Text.Append("[build] ").Append(label).Append('\n').Append(output);
+            if (output.Length > 0 && output[^1] != '\n')
+            {
+                group.Text.Append('\n');
+            }
 
-            WriteLine("[ck2net] sample witness: the sample's declarations against what its Configure registered");
-            InvokeTool(
-                "dotnet run Ck2Net.Surface --sample-witness",
-                Toolchain.DotnetExe,
-                new[]
+            if (code != 0)
+            {
+                group.Error = $"{label} failed with exit code {code}.";
+                return;
+            }
+
+            if (fixtureRun)
+            {
+                group.Runs += 1;
+            }
+        }
+
+        void HostStep(FixtureGroup group, string harness, string[] args,
+            Dictionary<string, string?>? environment = null, bool fixtureRun = true)
+        {
+            Step(group, "test-host " + string.Join(" ", args), harness, args, environment, null, fixtureRun);
+        }
+
+        FixtureGroup RunSimple()
+        {
+            var group = new FixtureGroup();
+            string harness = sets["simple"].Harness;
+            var simpleEnv = new Dictionary<string, string?>(StringComparer.Ordinal)
+            {
+                ["CK2NET_HTTP_PORT"] = "16001",
+            };
+            group.Text.Append("[ck2net] run: good, bad, then good+bad\n");
+            HostStep(group, harness, new[] { "mods\\good" }, simpleEnv);
+            HostStep(group, harness, new[] { "mods\\bad" }, simpleEnv);
+            HostStep(group, harness, new[] { "mods\\good", "mods\\bad" }, simpleEnv);
+
+            group.Text.Append("[ck2net] run: helper assembly, mod.json entry, duplicate id\n");
+            HostStep(group, harness, new[] { "mods\\mixed" }, simpleEnv);
+            HostStep(group, harness, new[] { "mods\\mixed-entry" }, simpleEnv);
+            HostStep(group, harness, new[] { "mods\\good", "mods\\dup" }, simpleEnv);
+
+            group.Text.Append("[ck2net] run: preserved event ids (namespace + ordinal through the managed surface)\n");
+            HostStep(group, harness, new[] { "mods\\preserved" }, simpleEnv);
+
+            group.Text.Append("[ck2net] run: the hearthlight sample (its registrations reach the table)\n");
+            Step(group, "test-host mods\\hearthlight", harness, new[] { "mods\\hearthlight" }, simpleEnv, sampleLog);
+
+            group.Text.Append("[ck2net] sample witness: the sample's declarations against what its Configure registered\n");
+            Step(group, "dotnet Ck2Net.Surface --sample-witness", Toolchain.DotnetExe,
+                new[] { Toolchain.SurfaceDll, "--sample-witness", PathOf("samples", "Hearthlight"), sampleLog },
+                null, null, false);
+
+            group.Text.Append("[ck2net] run: event-target round trip across a fire\n");
+            HostStep(group, harness, new[] { "mods\\roundtrip" }, simpleEnv);
+
+            group.Text.Append("[ck2net] run: native dependency, one host copy\n");
+            HostStep(group, harness, new[] { "mods\\good", "mods\\native", "mods\\native-dup" }, simpleEnv);
+            return group;
+        }
+
+        FixtureGroup RunHttp()
+        {
+            var group = new FixtureGroup();
+            string harness = sets["http"].Harness;
+            var noPort = new Dictionary<string, string?>(StringComparer.Ordinal) { ["CK2NET_HTTP_PORT"] = null };
+            group.Text.Append("[ck2net] run: HTTP host (default 127.0.0.1:1066, routes, duplicate, loopback, shutdown)\n");
+            HostStep(group, harness, new[] { "--http", "mods\\http", "mods\\httpdup" }, noPort);
+            group.Text.Append("[ck2net] run: HTTP host fails closed when the port is already bound\n");
+            HostStep(group, harness, new[] { "--http-busy" }, noPort);
+            return group;
+        }
+
+        FixtureGroup RunUi()
+        {
+            var group = new FixtureGroup();
+            string harness = sets["ui"].Harness;
+            string managed = sets["ui"].Managed;
+            string pluginPath = Path.Combine(managed, "ck2ui.dll");
+            string uiStandin = Path.Combine(managed, "ck2ui_standin.dll");
+            string uiNoGetApi = Path.Combine(managed, "ck2ui_standin_nogetapi.dll");
+            string standin = Path.Combine(managed, "ck2net_standin.dll");
+            string[] envNames =
+            {
+                "CK2NET_UI_PLUGIN", "CK2UI_STANDIN_VERSION", "CK2UI_STANDIN_TABLE_SIZE",
+                "CK2UI_STANDIN_NULL_ENTRY", "CK2UI_STANDIN_NULL_TABLE",
+                "CK2UI_STANDIN_REFUSE_ORIGIN", "CK2UI_STANDIN_REFUSE_CALLBACKS",
+            };
+
+            Dictionary<string, string?> UiEnv(params (string Name, string Value)[] pairs)
+            {
+                var env = new Dictionary<string, string?>(StringComparer.Ordinal);
+                foreach (string name in envNames)
                 {
-                    "run", "--project", PathOf("ck2net", "Surface", "Ck2Net.Surface.csproj"),
-                    "-c", "Release", "--", "--sample-witness", PathOf("samples", "Hearthlight"), sampleLog,
-                });
+                    env[name] = null;
+                }
 
-            WriteLine("[ck2net] run: event-target round trip across a fire");
-            RunHostFixture(harness, fixturesDir, new[] { "mods\\roundtrip" });
-            fixtureRuns += 1;
+                foreach ((string name, string value) in pairs)
+                {
+                    env[name] = value;
+                }
 
-            WriteLine("[ck2net] run: native dependency, one host copy");
-            RunHostFixture(harness, fixturesDir, new[] { "mods\\good", "mods\\native", "mods\\native-dup" });
-            fixtureRuns += 1;
+                return env;
+            }
 
-            WriteLine("[ck2net] run: HTTP host (default 127.0.0.1:1066, routes, duplicate, loopback, shutdown)");
-            string? savedHttpPort = Environment.GetEnvironmentVariable("CK2NET_HTTP_PORT");
             try
             {
-                Environment.SetEnvironmentVariable("CK2NET_HTTP_PORT", null);
-                RunHostFixture(harness, fixturesDir, new[] { "--http", "mods\\http", "mods\\httpdup" });
-                WriteLine("[ck2net] run: HTTP host fails closed when the port is already bound");
-                RunHostFixture(harness, fixturesDir, new[] { "--http-busy" });
-                fixtureRuns += 2;
+                if (File.Exists(pluginPath))
+                {
+                    File.Delete(pluginPath);
+                }
+
+                HostStep(group, harness, new[] { "--ui-missing", "mods\\ui" }, UiEnv());
+
+                File.Copy(standin, pluginPath, true);
+                HostStep(group, harness, new[] { "--ui-bad-export", "mods\\ui" }, UiEnv());
+
+                File.Copy(uiStandin, pluginPath, true);
+                HostStep(group, harness, new[] { "--ui-bad-version", "mods\\ui" },
+                    UiEnv(("CK2UI_STANDIN_VERSION", "2")));
+
+                HostStep(group, harness, new[] { "--ui-bad-table", "mods\\ui" },
+                    UiEnv(("CK2UI_STANDIN_TABLE_SIZE", "208")));
+
+                HostStep(group, harness, new[] { "--ui-null-entry", "mods\\ui" },
+                    UiEnv(("CK2UI_STANDIN_NULL_ENTRY", "1")));
+
+                HostStep(group, harness, new[] { "--ui-null-table", "mods\\ui" },
+                    UiEnv(("CK2UI_STANDIN_NULL_TABLE", "1")));
+
+                HostStep(group, harness, new[] { "--ui-refuse-origin", "mods\\ui" },
+                    UiEnv(("CK2UI_STANDIN_REFUSE_ORIGIN", "1")));
+
+                HostStep(group, harness, new[] { "--ui-refuse-callbacks", "mods\\ui" },
+                    UiEnv(("CK2UI_STANDIN_REFUSE_CALLBACKS", "1")));
+
+                File.Copy(uiNoGetApi, pluginPath, true);
+                HostStep(group, harness, new[] { "--ui-missing-getapi", "mods\\ui" }, UiEnv());
+
+                File.Copy(uiStandin, pluginPath, true);
+                HostStep(group, harness, new[] { "--ui-busy", "mods\\ui" }, UiEnv());
+                HostStep(group, harness, new[] { "--ui", "mods\\ui" }, UiEnv());
+                HostStep(group, harness, new[] { "--ui-available", "mods\\ui" }, UiEnv());
             }
             finally
             {
-                if (savedHttpPort is not null)
+                if (File.Exists(pluginPath))
                 {
-                    Environment.SetEnvironmentVariable("CK2NET_HTTP_PORT", savedHttpPort);
+                    File.Delete(pluginPath);
                 }
             }
 
-            WriteLine("[ck2net] run: UI bridge (fallbacks, busy listener, starting, available)");
-            fixtureRuns += RunUiFixtures(harness, fixturesDir, managedDir);
+            return group;
+        }
 
-            WriteLine("[ck2net] run: keybind bridge (fallbacks, actions, capture, toggle, custom action)");
-            fixtureRuns += RunKeybindFixtures(harness, fixturesDir, managedDir);
+        FixtureGroup RunKeybind()
+        {
+            var group = new FixtureGroup();
+            string harness = sets["keybind"].Harness;
+            string managed = sets["keybind"].Managed;
+            string pluginPath = Path.Combine(managed, "ck2keybind.dll");
+            string keybindStandin = Path.Combine(managed, "ck2keybind_standin.dll");
+            string keybindNoGetApi = Path.Combine(managed, "ck2keybind_standin_nogetapi.dll");
+            string standin = Path.Combine(managed, "ck2net_standin.dll");
+            string[] envNames =
+            {
+                "CK2NET_KEYBIND_PLUGIN", "CK2KEYBIND_STANDIN_VERSION", "CK2KEYBIND_STANDIN_TABLE_SIZE",
+                "CK2KEYBIND_STANDIN_NULL_ENTRY", "CK2KEYBIND_STANDIN_NULL_TABLE",
+                "CK2KEYBIND_STANDIN_REFUSE_CALLBACKS", "CK2KEYBIND_STANDIN_UNAVAILABLE",
+                "CK2KEYBIND_STANDIN_CALLBACKS_VERSION",
+            };
+
+            Dictionary<string, string?> KbEnv(params (string Name, string Value)[] pairs)
+            {
+                var env = new Dictionary<string, string?>(StringComparer.Ordinal);
+                foreach (string name in envNames)
+                {
+                    env[name] = null;
+                }
+
+                foreach ((string name, string value) in pairs)
+                {
+                    env[name] = value;
+                }
+
+                return env;
+            }
+
+            try
+            {
+                if (File.Exists(pluginPath))
+                {
+                    File.Delete(pluginPath);
+                }
+
+                HostStep(group, harness, new[] { "--keybind-missing", "mods\\keybind" }, KbEnv());
+
+                File.Copy(standin, pluginPath, true);
+                HostStep(group, harness, new[] { "--keybind-bad-export", "mods\\keybind" }, KbEnv());
+
+                File.Copy(keybindStandin, pluginPath, true);
+                HostStep(group, harness, new[] { "--keybind-bad-version", "mods\\keybind" },
+                    KbEnv(("CK2KEYBIND_STANDIN_VERSION", "2")));
+
+                HostStep(group, harness, new[] { "--keybind-bad-table", "mods\\keybind" },
+                    KbEnv(("CK2KEYBIND_STANDIN_TABLE_SIZE", "112")));
+
+                HostStep(group, harness, new[] { "--keybind-null-entry", "mods\\keybind" },
+                    KbEnv(("CK2KEYBIND_STANDIN_NULL_ENTRY", "1")));
+
+                HostStep(group, harness, new[] { "--keybind-null-table", "mods\\keybind" },
+                    KbEnv(("CK2KEYBIND_STANDIN_NULL_TABLE", "1")));
+
+                HostStep(group, harness, new[] { "--keybind-refuse-callbacks", "mods\\keybind" },
+                    KbEnv(("CK2KEYBIND_STANDIN_REFUSE_CALLBACKS", "1")));
+
+                HostStep(group, harness, new[] { "--keybind-callbacks-v1", "mods\\keybind" },
+                    KbEnv(("CK2KEYBIND_STANDIN_CALLBACKS_VERSION", "1")));
+
+                HostStep(group, harness, new[] { "--keybind-unavailable", "mods\\keybind" },
+                    KbEnv(("CK2KEYBIND_STANDIN_UNAVAILABLE", "1")));
+
+                File.Copy(keybindNoGetApi, pluginPath, true);
+                HostStep(group, harness, new[] { "--keybind-missing-getapi", "mods\\keybind" }, KbEnv());
+
+                File.Copy(keybindStandin, pluginPath, true);
+                HostStep(group, harness, new[] { "--keybind", "mods\\keybind" }, KbEnv());
+
+                File.Delete(pluginPath);
+                HostStep(group, harness, new[] { "--keybind-env", "mods\\keybind" },
+                    KbEnv(("CK2NET_KEYBIND_PLUGIN", keybindStandin)));
+            }
+            finally
+            {
+                if (File.Exists(pluginPath))
+                {
+                    File.Delete(pluginPath);
+                }
+            }
+
+            return group;
+        }
+
+        Task<FixtureGroup> simpleTask = Task.Run(RunSimple);
+        Task<FixtureGroup> httpTask = Task.Run(RunHttp);
+        Task<FixtureGroup> uiTask = Task.Run(RunUi);
+        Task<FixtureGroup> keybindTask = Task.Run(RunKeybind);
+        Task.WaitAll(simpleTask, httpTask, uiTask, keybindTask);
+
+        FixtureGroup[] groups = { simpleTask.Result, httpTask.Result, uiTask.Result, keybindTask.Result };
+        int fixtureRuns = 0;
+        BeginOutputCapture();
+        try
+        {
+            foreach (FixtureGroup group in groups)
+            {
+                string text = group.Text.ToString();
+                foreach (string line in text.Split('\n'))
+                {
+                    WriteLine(line);
+                }
+
+                fixtureRuns += group.Runs;
+            }
+
+            foreach (FixtureGroup group in groups)
+            {
+                if (group.Error != null)
+                {
+                    throw new BuildException(group.Error);
+                }
+            }
 
             WriteLine($"[ck2net] test-host fixtures: {fixtureRuns} run(s) passed");
         }

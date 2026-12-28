@@ -375,7 +375,7 @@ internal static class OptionResolverTests
             Check.Equal("", bareGameNothing.Game);
         });
 
-        runner.Add("options: Tier A test stays game-free with a configured game", () =>
+        runner.AddSerial("options: Tier A test stays game-free with a configured game", () =>
         {
             var config = new UserConfig { GameExe = "cfg-game.exe" };
             OptionLayer env = new OptionLayer { Game = "env-game.exe" };

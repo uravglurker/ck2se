@@ -1,7 +1,11 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
+using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Text.RegularExpressions;
+using System.Threading.Tasks;
 
 namespace Ck2se.Build;
 
@@ -174,14 +178,20 @@ public sealed partial class BuildContext
         }
     }
 
-    public void TestStage()
+    private sealed class SuiteOutcome
     {
-        _suiteResults.Clear();
-        string? savedGameExe = Environment.GetEnvironmentVariable("CK2_GAME_EXE");
-        Environment.SetEnvironmentVariable("CK2_GAME_EXE", null);
-        try
+        public string Name { get; init; } = "";
+        public string Text { get; init; } = "";
+        public double Seconds { get; init; }
+        public List<(string Suite, string Count)> Results { get; init; } = new();
+        public Exception? Error { get; init; }
+    }
+
+    private (string Name, Action Body)[] TestSuites()
+    {
+        return new (string Name, Action Body)[]
         {
-            InvokeStep("native tests (ctest)", () =>
+            ("native tests (ctest)", () =>
             {
                 InvokeNativeTests();
                 if (!DryRun)
@@ -207,8 +217,8 @@ public sealed partial class BuildContext
                         AddSuiteResult("native ctest", "passed");
                     }
                 }
-            });
-            InvokeStep("tool tests", () =>
+            }),
+            ("tool tests", () =>
             {
                 InvokeTool("ToolsTests", Toolchain.DotnetExe, new[] { Toolchain.ToolsTestsDll });
                 if (!DryRun)
@@ -223,8 +233,8 @@ public sealed partial class BuildContext
                         AddSuiteResult("tool tests (Ck2se.ToolsTests)", "passed");
                     }
                 }
-            });
-            InvokeStep("build tool tests", () =>
+            }),
+            ("build tool tests", () =>
             {
                 InvokeTool("BuildTests", Toolchain.DotnetExe, new[] { Toolchain.BuildTestsDll });
                 if (!DryRun)
@@ -239,8 +249,8 @@ public sealed partial class BuildContext
                         AddSuiteResult("build tool tests (Ck2se.BuildTests)", "passed");
                     }
                 }
-            });
-            InvokeStep("sample tests", () =>
+            }),
+            ("sample tests", () =>
             {
                 InvokeTool("HearthlightTests", Toolchain.DotnetExe, new[] { Toolchain.HearthlightTestsDll });
                 if (!DryRun)
@@ -252,8 +262,8 @@ public sealed partial class BuildContext
                         "sample tests (HearthlightTests)",
                         $"{pick + weighted} checks passed, {failed} failed ({pick} pick, {weighted} weighted)");
                 }
-            });
-            InvokeStep("surface self-test and validate", () =>
+            }),
+            ("surface self-test and validate", () =>
             {
                 InvokeTool("Surface --self-test", Toolchain.DotnetExe, new[] { Toolchain.SurfaceDll, "--self-test" });
                 if (!DryRun)
@@ -286,17 +296,12 @@ public sealed partial class BuildContext
                         AddSuiteResult("Surface --validate", "passed");
                     }
                 }
-            });
-            InvokeStep("v1 compatibility harness", () =>
+            }),
+            ("v1 compatibility harness", () =>
             {
-                InvokeTool(
-                    "CompatHarness",
-                    Toolchain.DotnetExe,
-                    new[]
-                    {
-                        "run", "--project", PathOf("ck2net", "test", "compat", "CompatHarness", "CompatHarness.csproj"),
-                        "-c", Toolchain.DotnetConfig,
-                    });
+                string compatDll = PathOf(
+                    "ck2net", "test", "compat", "CompatHarness", "bin", Toolchain.DotnetConfig, "net10.0", "CompatHarness.dll");
+                InvokeTool("CompatHarness", Toolchain.DotnetExe, new[] { compatDll });
                 if (!DryRun)
                 {
                     Match? match = LastOutputMatch(@"compat harness: (\d+) check\(s\) passed");
@@ -309,8 +314,8 @@ public sealed partial class BuildContext
                         AddSuiteResult("v1 compatibility harness", "passed");
                     }
                 }
-            });
-            InvokeStep("ck2net host fixtures and sample runs", () =>
+            }),
+            ("ck2net host fixtures and sample runs", () =>
             {
                 InvokeHostBuild(true);
                 if (!DryRun)
@@ -320,9 +325,9 @@ public sealed partial class BuildContext
                     string witness = LastOutputText.Contains("sample witness: ok", StringComparison.Ordinal) ? "ok" : "not confirmed";
                     AddSuiteResult("ck2net test-host fixtures", $"{runs}; sample run + witness {witness}");
                 }
-            });
-            InvokeStep("ck2net plugin harness", InvokePluginHarness);
-            InvokeStep("publication gate", () =>
+            }),
+            ("ck2net plugin harness", InvokePluginHarness),
+            ("publication gate", () =>
             {
                 InvokePublicationGate();
                 if (!DryRun)
@@ -339,7 +344,93 @@ public sealed partial class BuildContext
                         AddSuiteResult("publication gate", "passed");
                     }
                 }
-            });
+            }),
+        };
+    }
+
+    public void TestStage()
+    {
+        _ = CollectSuiteResults();
+        string? savedGameExe = Environment.GetEnvironmentVariable("CK2_GAME_EXE");
+        Environment.SetEnvironmentVariable("CK2_GAME_EXE", null);
+        try
+        {
+            (string Name, Action Body)[] suites = TestSuites();
+            if (DryRun)
+            {
+                foreach ((string name, Action body) in suites)
+                {
+                    InvokeStep(name, body);
+                }
+
+                InvokeStep("game-required tests (Tier B, optional)", InvokeGameRequiredTests);
+                ShowTestSummary();
+                return;
+            }
+
+            Task<SuiteOutcome>[] tasks = suites
+                .Select(suite => Task.Run(() =>
+                {
+                    BeginSuiteCapture();
+                    var watch = Stopwatch.StartNew();
+                    Exception? error = null;
+                    try
+                    {
+                        suite.Body();
+                    }
+                    catch (Exception exception)
+                    {
+                        error = exception;
+                    }
+
+                    watch.Stop();
+                    List<(string Suite, string Count)> results = CollectSuiteResults();
+                    string text = EndSuiteCapture();
+                    return new SuiteOutcome
+                    {
+                        Name = suite.Name,
+                        Text = text,
+                        Seconds = watch.Elapsed.TotalSeconds,
+                        Results = results,
+                        Error = error,
+                    };
+                }))
+                .ToArray();
+            Task.WaitAll(tasks);
+            Exception? firstError = null;
+            foreach (Task<SuiteOutcome> task in tasks)
+            {
+                SuiteOutcome outcome = task.Result;
+                WriteLine();
+                WriteLine($"[build] ==> {outcome.Name}");
+                string text = outcome.Text;
+                if (text.Length > 0)
+                {
+                    string trimmed = text.EndsWith('\n') ? text[..^1] : text;
+                    foreach (string line in trimmed.Split('\n'))
+                    {
+                        WriteLine(line);
+                    }
+                }
+
+                WriteLine(string.Format(CultureInfo.InvariantCulture, "[build] <== {0}  ({1:0.0}s)", outcome.Name, outcome.Seconds));
+                RecordTiming(outcome.Name, outcome.Seconds);
+                foreach ((string suite, string count) in outcome.Results)
+                {
+                    AddSuiteResult(suite, count);
+                }
+
+                if (outcome.Error != null && firstError == null)
+                {
+                    firstError = outcome.Error;
+                }
+            }
+
+            if (firstError != null)
+            {
+                throw firstError;
+            }
+
             InvokeStep("game-required tests (Tier B, optional)", InvokeGameRequiredTests);
             ShowTestSummary();
         }

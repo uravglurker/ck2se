@@ -1,10 +1,12 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using System.Threading.Tasks;
 
 namespace Ck2se.Build;
 
@@ -27,24 +29,62 @@ public sealed partial class BuildContext
 
     private void InvokeToolProjects()
     {
-        InvokeTool(
-            "dotnet build generator tools",
-            Toolchain.DotnetExe,
-            new[] { "build", PathOf("tools", "Ck2se", "Tools", "Ck2se.Tools.csproj"), "-c", Toolchain.DotnetConfig, "--nologo" });
-        InvokeTool(
-            "dotnet build tool tests",
-            Toolchain.DotnetExe,
-            new[] { "build", PathOf("tools", "Ck2se", "ToolsTests", "Ck2se.ToolsTests.csproj"), "-c", Toolchain.DotnetConfig, "--nologo" });
-        InvokeTool(
-            "dotnet build publication gate",
-            Toolchain.DotnetExe,
-            new[] { "build", PathOf("tools", "publication-gate", "PublicationGate.csproj"), "-c", Toolchain.DotnetConfig, "--nologo" });
-        // The CLI executable is running this build; skip project references so the
-        // BuildTests build never tries to overwrite the locked ck2se.exe.
-        InvokeTool(
-            "dotnet build build tool tests",
-            Toolchain.DotnetExe,
-            new[] { "build", PathOf("tools", "Ck2se", "BuildTests", "Ck2se.BuildTests.csproj"), "-c", Toolchain.DotnetConfig, "--nologo", "--no-dependencies" });
+        var builds = new (string Label, string[] Args)[]
+        {
+            ("dotnet build generator tools",
+                new[] { "build", PathOf("tools", "Ck2se", "ToolsTests", "Ck2se.ToolsTests.csproj"),
+                        "-c", Toolchain.DotnetConfig, "--nologo" }),
+            ("dotnet build publication gate",
+                new[] { "build", PathOf("tools", "publication-gate", "PublicationGate.csproj"),
+                        "-c", Toolchain.DotnetConfig, "--nologo" }),
+            // The CLI executable is running this build; skip project references so the
+            // BuildTests build never tries to overwrite the locked ck2se.exe.
+            ("dotnet build build tool tests",
+                new[] { "build", PathOf("tools", "Ck2se", "BuildTests", "Ck2se.BuildTests.csproj"),
+                        "-c", Toolchain.DotnetConfig, "--nologo", "--no-dependencies" }),
+        };
+        if (DryRun)
+        {
+            foreach ((string label, string[] arguments) in builds)
+            {
+                InvokeTool(label, Toolchain.DotnetExe, arguments);
+            }
+
+            return;
+        }
+
+        string fingerprint = ComputeTreeFingerprint(
+            new[]
+            {
+                "tools/Ck2se/Build", "tools/Ck2se/Tools", "tools/Ck2se/ToolsTests",
+                "tools/Ck2se/BuildTests", "tools/publication-gate",
+            },
+            null,
+            new[] { "Directory.Build.props", "global.json", "VERSION" },
+            "dotnet=" + Toolchain.DotnetVersion + ";config=" + Toolchain.DotnetConfig);
+        string[] outputs =
+        {
+            Toolchain.ToolsDll,
+            Toolchain.ToolsTestsDll,
+            PathOf("tools", "publication-gate", "bin", Toolchain.DotnetConfig, "net10.0", "PublicationGate.dll"),
+            Toolchain.BuildTestsDll,
+        };
+        if (TryUseStamp("tool-projects", fingerprint, outputs))
+        {
+            WriteLine("[build] tool projects up to date; skipping dotnet build");
+            return;
+        }
+
+        Task<(int Code, string Output)>[] tasks = builds
+            .Select(build => Task.Run(() => RunCapturedTool(Toolchain.DotnetExe, build.Args, RepoRoot)))
+            .ToArray();
+        Task.WaitAll(tasks);
+        for (int i = 0; i < builds.Length; i++)
+        {
+            PrintCapturedTool(builds[i].Label, tasks[i].Result.Code, tasks[i].Result.Output);
+        }
+
+        SaveStamp("tool-projects", fingerprint);
     }
 
     private void InvokeGeneratorGates()
@@ -62,21 +102,40 @@ public sealed partial class BuildContext
             ("gen-native-keys", new[] { "--check", "--coverage" }),
             ("check-base-coverage", Array.Empty<string>()),
         };
-        int passed = 0;
-        foreach ((string command, string[] flags) in gates)
+        if (DryRun)
         {
-            var toolArgs = new List<string> { Toolchain.ToolsDll, command };
-            toolArgs.AddRange(flags);
+            foreach ((string command, string[] flags) in gates)
+            {
+                var toolArgs = new List<string> { Toolchain.ToolsDll, command };
+                toolArgs.AddRange(flags);
+                string label = $"generator gate: {command} {string.Join(" ", flags)}".Trim();
+                InvokeTool(label, Toolchain.DotnetExe, toolArgs);
+            }
+
+            return;
+        }
+
+        var runs = gates.Select(gate =>
+        {
+            var toolArgs = new List<string> { Toolchain.ToolsDll, gate.Command };
+            toolArgs.AddRange(gate.Flags);
+            return (gate.Command, gate.Flags, Args: toolArgs.ToArray());
+        }).ToArray();
+        Task<(int Code, string Output)>[] tasks = runs
+            .Select(run => Task.Run(() => RunCapturedTool(Toolchain.DotnetExe, run.Args, RepoRoot)))
+            .ToArray();
+        Task.WaitAll(tasks);
+        int passed = 0;
+        for (int i = 0; i < gates.Length; i++)
+        {
+            (string command, string[] flags) = gates[i];
             string hint = $"Committed generated outputs differ from the inputs; regenerate with: dotnet \"{Toolchain.ToolsDll}\" {command}";
             string label = $"generator gate: {command} {string.Join(" ", flags)}".Trim();
-            InvokeTool(label, Toolchain.DotnetExe, toolArgs, hint: hint);
+            PrintCapturedTool(label, tasks[i].Result.Code, tasks[i].Result.Output, hint);
             passed += 1;
         }
 
-        if (!DryRun)
-        {
-            WriteLine($"[build] generator gates: {passed}/{gates.Length} passed");
-        }
+        WriteLine($"[build] generator gates: {passed}/{gates.Length} passed");
     }
 
     // The tooltip wrapper lives on the definition side (Event, Decision, EventOption),
@@ -111,6 +170,21 @@ public sealed partial class BuildContext
 
     private void InvokeNativeBuild()
     {
+        string fingerprint = NativeFingerprint();
+        string[] nativeOutputs =
+        {
+            PathOf("build", "bin", Config, "CK2SE.exe"),
+            PathOf("build", "bin", Config, "ck2se.dll"),
+            PathOf("build", "bin", Config, "tests", "hook_test.exe"),
+            PathOf("build", "bin", Config, "ck2net", "test-host.exe"),
+        };
+        if (Options.Targets.Count == 0 && !Options.Configure && !DryRun &&
+            TryUseStamp("native-" + Config, fingerprint, nativeOutputs))
+        {
+            WriteLine("[build] native build up to date; skipping cmake --build");
+            return;
+        }
+
         string cache = PathOf("build", "CMakeCache.txt");
         bool needConfigure = Options.Configure || !File.Exists(cache);
         if (!needConfigure)
@@ -152,6 +226,11 @@ public sealed partial class BuildContext
         }
 
         var buildArgs = new List<string> { "--build", "--preset", Preset };
+        if (!DryRun)
+        {
+            buildArgs.Add("--parallel");
+        }
+
         foreach (string name in Options.Targets)
         {
             buildArgs.Add("--target");
@@ -159,6 +238,10 @@ public sealed partial class BuildContext
         }
 
         InvokeTool($"native build: cmake --build --preset {Preset}", Toolchain.CMakeExe, buildArgs);
+        if (Options.Targets.Count == 0 && !DryRun)
+        {
+            SaveStamp("native-" + Config, fingerprint);
+        }
     }
 
     // Stages the runtime files the build tree needs for `ck2se start` to work like an
@@ -185,7 +268,7 @@ public sealed partial class BuildContext
             throw new BuildException($"address library not found at '{alSource}'.");
         }
 
-        File.Copy(alSource, Path.Combine(binRoot, "ck2al-3-3-3-0.bin"), true);
+        SyncCopyFile(alSource, Path.Combine(binRoot, "ck2al-3-3-3-0.bin"));
         Directory.CreateDirectory(managedTarget);
         foreach (string name in managedFiles)
         {
@@ -195,7 +278,7 @@ public sealed partial class BuildContext
                 throw new BuildException($"managed payload is missing '{source}'. {BuiltArtifactMissingHint}");
             }
 
-            File.Copy(source, Path.Combine(managedTarget, name), true);
+            SyncCopyFile(source, Path.Combine(managedTarget, name));
         }
     }
 
@@ -239,15 +322,10 @@ public sealed partial class BuildContext
 
         Directory.CreateDirectory(plugins);
         string pluginManaged = Path.Combine(plugins, "managed");
-        if (Directory.Exists(pluginManaged))
-        {
-            Directory.Delete(pluginManaged, true);
-        }
-
         Directory.CreateDirectory(pluginManaged);
         foreach (string name in managedFiles)
         {
-            File.Copy(Path.Combine(hostManaged, name), Path.Combine(pluginManaged, name), true);
+            SyncCopyFile(Path.Combine(hostManaged, name), Path.Combine(pluginManaged, name));
         }
 
         string fixturesRoot = PathOf("build", "ck2net-fixtures", "mods");
@@ -259,12 +337,8 @@ public sealed partial class BuildContext
         foreach ((string name, string assembly, string sourceDir) in fixtures)
         {
             string target = Path.Combine(testDir, "mods", name, "ck2se", "net");
-            if (Directory.Exists(target))
-            {
-                Directory.Delete(target, true);
-            }
-
             Directory.CreateDirectory(target);
+            var expected = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (string suffix in new[] { ".dll", ".deps.json" })
             {
                 string file = assembly + suffix;
@@ -274,7 +348,17 @@ public sealed partial class BuildContext
                     throw new BuildException($"plugin harness fixture file is missing: '{source}'. {BuiltArtifactMissingHint}");
                 }
 
-                File.Copy(source, Path.Combine(target, file), true);
+                expected.Add(file);
+                SyncCopyFile(source, Path.Combine(target, file));
+            }
+
+            foreach (string existing in Directory.EnumerateFiles(target, "*", SearchOption.TopDirectoryOnly))
+            {
+                if (!expected.Contains(Path.GetFileName(existing)) &&
+                    !string.Equals(Path.GetFileName(existing), "ck2net.api.dll", StringComparison.OrdinalIgnoreCase))
+                {
+                    SyncDeleteIfUnlocked(existing);
+                }
             }
 
             if (File.Exists(Path.Combine(target, "ck2net.api.dll")))
@@ -346,7 +430,11 @@ public sealed partial class BuildContext
                 "real-evaluator proof.");
         }
 
-        InvokeTool(label, harness, new[] { pluginDll, testDir, goodNet, badNet, manifest, imageArgument });
+        InvokeTool(
+            label,
+            harness,
+            new[] { pluginDll, testDir, goodNet, badNet, manifest, imageArgument },
+            environment: new Dictionary<string, string?> { ["CK2NET_HTTP_PORT"] = "16066" });
         if (!DryRun)
         {
             Match? match = LastOutputMatch(@"^(\d+) check\(s\), (\d+) failure\(s\)\s*$");
@@ -425,6 +513,25 @@ public sealed partial class BuildContext
         string staleConfigPath = Path.Combine(templateCheck, "Foo.stale.build.json");
         string? savedCk2seDir = Environment.GetEnvironmentVariable("CK2SE_DIR");
         string? savedModsRoot = Environment.GetEnvironmentVariable("CK2SE_MODS_ROOT");
+        string fingerprint = ComputeTreeFingerprint(
+            new[] { "ck2net/templates/ck2net", "tools/Ck2se/Build" },
+            null,
+            new[] { "Directory.Build.props", "global.json", "VERSION" },
+            "dotnet=" + Toolchain.DotnetVersion +
+            ";api=" + InfoFingerprint(Path.Combine(Toolchain.ManagedDir, "ck2net.api.dll")));
+        string[] stampOutputs =
+        {
+            configPath,
+            Path.Combine(destination, "mod.cmd"),
+            Path.Combine(modsRoot, "modid.mod"),
+            Path.Combine(envModsRoot, "modid", "ck2se", "net", "Foo.dll"),
+        };
+        if (!DryRun && TryUseStamp("template-check", fingerprint, stampOutputs))
+        {
+            WriteLine("[build] template build check up to date; skipping");
+            return;
+        }
+
         if (DryRun)
         {
             WriteLine("[build] dry-run: copy ck2net\\templates\\ck2net to build\\template-check\\Foo (no bin/obj)");
@@ -713,6 +820,8 @@ public sealed partial class BuildContext
                 throw new BuildException(
                     $"template mod precedence check deployed into the stale config ModsRoot '{staleModsRoot}' instead of CK2SE_MODS_ROOT.");
             }
+
+            SaveStamp("template-check", fingerprint);
         }
         finally
         {
@@ -737,6 +846,24 @@ public sealed partial class BuildContext
         string? savedVsRoot = Environment.GetEnvironmentVariable("CK2SE_VS_ROOT");
         string? savedModsRoot = Environment.GetEnvironmentVariable("CK2SE_MODS_ROOT");
         string? savedInstallDir = Environment.GetEnvironmentVariable("CK2SE_INSTALL_DIR");
+        string fingerprint = ComputeTreeFingerprint(
+            new[] { "ck2se/templates/ck2plugin", "ck2se/include", "tools/Ck2se/Build" },
+            null,
+            new[] { "Directory.Build.props", "global.json", "VERSION" },
+            "vs=" + Toolchain.VsInstall);
+        string[] stampOutputs =
+        {
+            Path.Combine(destination, "build", "Foo.dll"),
+            Path.Combine(modsRoot, "modid.mod"),
+            Path.Combine(modsRoot, "modid", "ck2se", "plugins", "Foo.dll"),
+            Path.Combine(modsRoot, "modid", "ck2se", "plugins", "Foo.json"),
+        };
+        if (!DryRun && TryUseStamp("plugin-template-check", fingerprint, stampOutputs))
+        {
+            WriteLine("[build] plugin template build check up to date; skipping");
+            return;
+        }
+
         if (DryRun)
         {
             WriteLine("[build] dry-run: copy ck2se\\templates\\ck2plugin to build\\template-check\\FooPlugin, configure, build Foo.dll, check exports, deploy");
@@ -872,6 +999,8 @@ public sealed partial class BuildContext
             {
                 throw new BuildException($"plugin template deploy check wrote an unexpected descriptor.mod:\n{descriptor}");
             }
+
+            SaveStamp("plugin-template-check", fingerprint);
         }
         finally
         {
@@ -884,17 +1013,59 @@ public sealed partial class BuildContext
 
     private void InvokeSampleBuild()
     {
-        InvokeTool(
-            "dotnet build Ck2Net.Surface",
-            Toolchain.DotnetExe,
-            new[] { "build", PathOf("ck2net", "Surface", "Ck2Net.Surface.csproj"), "-c", Toolchain.DotnetConfig, "--nologo" });
-        InvokeTool(
-            "dotnet build HearthlightTests",
-            Toolchain.DotnetExe,
-            new[] { "build", PathOf("samples", "HearthlightTests", "HearthlightTests.csproj"), "-c", Toolchain.DotnetConfig, "--nologo" });
+        var builds = new (string Label, string[] Args)[]
+        {
+            ("dotnet build Ck2Net.Surface",
+                new[] { "build", PathOf("ck2net", "Surface", "Ck2Net.Surface.csproj"), "-c", Toolchain.DotnetConfig, "--nologo" }),
+            ("dotnet build HearthlightTests",
+                new[] { "build", PathOf("samples", "HearthlightTests", "HearthlightTests.csproj"), "-c", Toolchain.DotnetConfig, "--nologo" }),
+            ("dotnet build CompatHarness",
+                new[] { "build", PathOf("ck2net", "test", "compat", "CompatHarness", "CompatHarness.csproj"), "-c", Toolchain.DotnetConfig, "--nologo" }),
+        };
         if (DryRun)
         {
+            foreach ((string label, string[] arguments) in builds)
+            {
+                InvokeTool(label, Toolchain.DotnetExe, arguments);
+            }
+
             return;
+        }
+
+        string fingerprint = ComputeTreeFingerprint(
+            new[]
+            {
+                "ck2net/Surface", "ck2net/Api", "samples/Hearthlight", "samples/HearthlightTests",
+                "ck2net/test/compat", "ck2net/Host/Managed",
+            },
+            null,
+            new[] { "Directory.Build.props", "global.json", "VERSION" },
+            "dotnet=" + Toolchain.DotnetVersion + ";config=" + Toolchain.DotnetConfig);
+        string[] outputs =
+        {
+            Toolchain.SurfaceDll,
+            Toolchain.HearthlightTestsDll,
+            PathOf("ck2net", "test", "compat", "CompatHarness", "bin", Toolchain.DotnetConfig, "net10.0", "CompatHarness.dll"),
+            PathOf("ck2net", "test", "compat", "CompatHarness", "bin", Toolchain.DotnetConfig, "net10.0", "mods", "legacy", "LegacyV1.dll"),
+            PathOf("samples", "Hearthlight", "bin", Toolchain.DotnetConfig, "net10.0", "Hearthlight.dll"),
+            PathOf("samples", "Hearthlight", "bin", Toolchain.DotnetConfig, "net10.0", "Hearthlight.deps.json"),
+        };
+        if (TryUseStamp("samples", fingerprint, outputs))
+        {
+            WriteLine("[build] sample projects up to date; skipping dotnet build");
+        }
+        else
+        {
+            Task<(int Code, string Output)>[] tasks = builds
+                .Select(build => Task.Run(() => RunCapturedTool(Toolchain.DotnetExe, build.Args, RepoRoot)))
+                .ToArray();
+            Task.WaitAll(tasks);
+            for (int i = 0; i < builds.Length; i++)
+            {
+                PrintCapturedTool(builds[i].Label, tasks[i].Result.Code, tasks[i].Result.Output);
+            }
+
+            SaveStamp("samples", fingerprint);
         }
 
         string localisation = PathOf("samples", "Hearthlight", "localisation");
@@ -935,18 +1106,28 @@ public sealed partial class BuildContext
             return;
         }
 
-        if (Directory.Exists(dist))
-        {
-            Directory.Delete(dist, true);
-        }
-        else if (File.Exists(dist))
+        if (File.Exists(dist))
         {
             File.Delete(dist);
         }
 
         Directory.CreateDirectory(dist);
+        var layoutPaths = new HashSet<string>(
+            layout.Select(entry => entry.Path.Replace('\\', '/')),
+            StringComparer.OrdinalIgnoreCase);
+        foreach (string existing in Directory.EnumerateFiles(dist, "*", SearchOption.AllDirectories))
+        {
+            string relative = Path.GetRelativePath(dist, existing).Replace('\\', '/');
+            if (!layoutPaths.Contains(relative))
+            {
+                SyncDeleteIfUnlocked(existing);
+            }
+        }
+
+        int copied = 0;
         foreach (DistEntry entry in layout)
         {
+            string relative = entry.Path.Replace('\\', '/');
             if (!File.Exists(entry.Source))
             {
                 throw new BuildException(
@@ -961,10 +1142,55 @@ public sealed partial class BuildContext
                 Directory.CreateDirectory(parent);
             }
 
-            File.Copy(entry.Source, target, true);
+            FileInfo from = new(entry.Source);
+            FileInfo to = new(target);
+            if (to.Exists && to.Length == from.Length && to.LastWriteTimeUtc == from.LastWriteTimeUtc)
+            {
+                continue;
+            }
+
+            try
+            {
+                File.Copy(entry.Source, target, true);
+                copied += 1;
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                string processes = DescribeProcessesUsing(dist);
+                string owner = processes.Length > 0 ? $" (process: {processes})" : "";
+                throw new BuildException(
+                    $"dist staging: dist\\{entry.Path.Replace('/', '\\')} is locked{owner}; close the program using dist\\ and rerun: {ex.Message}");
+            }
         }
 
-        WriteLine($"[build] staged {layout.Count} file(s) under {dist}");
+        WriteLine($"[build] staged {layout.Count} file(s) under {dist} ({copied} updated)");
+    }
+
+    private static string DescribeProcessesUsing(string directory)
+    {
+        var names = new List<string>();
+        string prefix = Path.GetFullPath(directory).TrimEnd('\\', '/') + Path.DirectorySeparatorChar;
+        foreach (Process process in Process.GetProcesses())
+        {
+            try
+            {
+                string? file = process.MainModule?.FileName;
+                if (!string.IsNullOrEmpty(file) &&
+                    file.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                {
+                    names.Add($"{process.ProcessName}.exe (pid {process.Id})");
+                }
+            }
+            catch (Exception)
+            {
+            }
+            finally
+            {
+                process.Dispose();
+            }
+        }
+
+        return string.Join(", ", names.Distinct(StringComparer.OrdinalIgnoreCase));
     }
 
     public void CMakeConfigureVerb()

@@ -6,15 +6,20 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
+using System.Threading;
 
 namespace Ck2se.Build;
 
 public sealed partial class BuildContext
 {
     private readonly List<(string Name, double Seconds)> _timings = new();
-    private readonly List<(string Suite, string Count)> _suiteResults = new();
-    private readonly StringBuilder _capturedOutput = new();
-    private bool _captureOutput;
+    private readonly object _timingsLock = new();
+    private readonly ThreadLocal<List<(string Suite, string Count)>> _suiteResults =
+        new(() => new List<(string, string)>());
+    private readonly ThreadLocal<List<StringBuilder>> _captureStack =
+        new(() => new List<StringBuilder>());
+    private readonly ThreadLocal<bool> _suppressConsole = new(() => false);
+    private readonly ThreadLocal<string> _lastOutputText = new(() => "");
     private string _releaseVersion = "";
     private ToolchainInfo? _toolchain;
 
@@ -36,7 +41,11 @@ public sealed partial class BuildContext
     public string? GameExeDir { get; set; }
     public ToolchainInfo Toolchain => _toolchain ?? throw new BuildException("the toolchain has not been resolved.");
     public bool HasToolchain => _toolchain is not null;
-    public string LastOutputText { get; private set; } = "";
+    public string LastOutputText
+    {
+        get => _lastOutputText.Value ?? "";
+        private set => _lastOutputText.Value = value;
+    }
 
     public string PathOf(params string[] parts)
     {
@@ -51,26 +60,63 @@ public sealed partial class BuildContext
 
     public void WriteLine(string line = "")
     {
-        Console.Out.WriteLine(line);
-        if (_captureOutput)
+        if (!_suppressConsole.Value)
         {
-            _capturedOutput.Append(line).Append('\n');
+            Console.Out.WriteLine(line);
+        }
+
+        foreach (StringBuilder builder in _captureStack.Value!)
+        {
+            builder.Append(line).Append('\n');
         }
     }
 
     public void BeginOutputCapture()
     {
-        _capturedOutput.Clear();
-        _captureOutput = true;
+        _captureStack.Value!.Add(new StringBuilder());
     }
 
     public void EndOutputCapture()
     {
-        _captureOutput = false;
-        LastOutputText = _capturedOutput.ToString();
+        List<StringBuilder> stack = _captureStack.Value!;
+        if (stack.Count == 0)
+        {
+            LastOutputText = "";
+            return;
+        }
+
+        StringBuilder builder = stack[^1];
+        stack.RemoveAt(stack.Count - 1);
+        LastOutputText = builder.ToString();
     }
 
-    public void InvokeTool(string label, string filePath, IReadOnlyList<string> arguments, string? workingDirectory = null, string hint = "")
+    public void BeginSuiteCapture()
+    {
+        _captureStack.Value!.Clear();
+        _suppressConsole.Value = true;
+        BeginOutputCapture();
+    }
+
+    public string EndSuiteCapture()
+    {
+        _suppressConsole.Value = false;
+        List<StringBuilder> stack = _captureStack.Value!;
+        string text = stack.Count > 0 ? stack[0].ToString() : "";
+        stack.Clear();
+        LastOutputText = text;
+        return text;
+    }
+
+    public List<(string Suite, string Count)> CollectSuiteResults()
+    {
+        List<(string Suite, string Count)> results = _suiteResults.Value!;
+        var copy = new List<(string, string)>(results);
+        results.Clear();
+        return copy;
+    }
+
+    public void InvokeTool(string label, string filePath, IReadOnlyList<string> arguments, string? workingDirectory = null, string hint = "",
+        IReadOnlyDictionary<string, string?>? environment = null)
     {
         string display = filePath + " " + string.Join(" ", arguments);
         LastOutputText = "";
@@ -93,6 +139,21 @@ public sealed partial class BuildContext
         foreach (string argument in arguments)
         {
             startInfo.ArgumentList.Add(argument);
+        }
+
+        if (environment != null)
+        {
+            foreach (KeyValuePair<string, string?> pair in environment)
+            {
+                if (pair.Value is null)
+                {
+                    startInfo.Environment.Remove(pair.Key);
+                }
+                else
+                {
+                    startInfo.Environment[pair.Key] = pair.Value;
+                }
+            }
         }
 
         int code;
@@ -131,20 +192,38 @@ public sealed partial class BuildContext
         body();
         watch.Stop();
         double seconds = Math.Round(watch.Elapsed.TotalSeconds, 1);
-        _timings.Add((name, seconds));
+        lock (_timingsLock)
+        {
+            _timings.Add((name, seconds));
+        }
+
         WriteLine(string.Format(CultureInfo.InvariantCulture, "[build] <== {0}  ({1:0.0}s)", name, seconds));
+    }
+
+    public void RecordTiming(string name, double seconds)
+    {
+        lock (_timingsLock)
+        {
+            _timings.Add((name, Math.Round(seconds, 1)));
+        }
     }
 
     public void ShowTimings()
     {
-        if (_timings.Count == 0)
+        List<(string Name, double Seconds)> timings;
+        lock (_timingsLock)
+        {
+            timings = new List<(string, double)>(_timings);
+        }
+
+        if (timings.Count == 0)
         {
             return;
         }
 
         WriteLine();
         WriteLine("[build] step timings:");
-        foreach ((string name, double seconds) in _timings)
+        foreach ((string name, double seconds) in timings)
         {
             WriteLine(string.Format(CultureInfo.InvariantCulture, "[build]   {0,-46} {1,8:0.0}s", name, seconds));
         }
@@ -152,19 +231,20 @@ public sealed partial class BuildContext
 
     public void AddSuiteResult(string suite, string count)
     {
-        _suiteResults.Add((suite, count));
+        _suiteResults.Value!.Add((suite, count));
     }
 
     public void ShowTestSummary()
     {
-        if (_suiteResults.Count == 0)
+        List<(string Suite, string Count)> results = _suiteResults.Value!;
+        if (results.Count == 0)
         {
             return;
         }
 
         WriteLine();
         WriteLine("[build] test summary:");
-        foreach ((string suite, string count) in _suiteResults)
+        foreach ((string suite, string count) in results)
         {
             WriteLine($"[build]   {suite,-40} {count}");
         }

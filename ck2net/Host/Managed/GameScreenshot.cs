@@ -13,9 +13,11 @@ namespace Ck2Net.Host
     internal static class GameScreenshotEndpoint
     {
         private const int MaxPathUtf8Bytes = 512;
-        private static readonly TimeSpan GameThreadWait = TimeSpan.FromMilliseconds(500);
-        private static readonly TimeSpan PollWait = TimeSpan.FromMilliseconds(250);
-        private const int CaptureDeadlineMs = 3000;
+        private static readonly TimeSpan GameThreadWait =
+            TestTimeoutScale.Scale(TimeSpan.FromMilliseconds(500));
+        private static readonly TimeSpan PollWait =
+            TestTimeoutScale.Scale(TimeSpan.FromMilliseconds(250));
+        private static readonly int CaptureDeadlineMs = TestTimeoutScale.ScaleMilliseconds(3000);
         private const int PollIntervalMs = 15;
         private const string SaveFolderSuffix = "\\save games";
 

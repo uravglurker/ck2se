@@ -48,6 +48,17 @@ namespace ck2net { struct CreateCharacterSpec; }
 
 namespace
 {
+    // The timeout-path checks prove the same deadlines without real-time waits: the managed
+    // host reads CK2NET_TEST_TIMEOUT_SCALE, and this harness scales its own delays and bounds
+    // to match. The game never sets the variable.
+    constexpr double kTestTimeoutScale = 0.03;
+    constexpr wchar_t kTestTimeoutScaleText[] = L"0.03";
+
+    long long ScaleTestMs(long long milliseconds)
+    {
+        return static_cast<long long>(milliseconds * kTestTimeoutScale);
+    }
+
     // The host table is generated from ck2net/gen/abi.csv (ck2net_abi_table.g.h).
     struct EventOptionSpec
     {
@@ -236,20 +247,88 @@ namespace
         return true;
     }
 
+    struct CachedHttpConnection
+    {
+        SOCKET socket = INVALID_SOCKET;
+        int port = 0;
+        ~CachedHttpConnection()
+        {
+            if (socket != INVALID_SOCKET) closesocket(socket);
+        }
+        void Close()
+        {
+            if (socket != INVALID_SOCKET) closesocket(socket);
+            socket = INVALID_SOCKET;
+            port = 0;
+        }
+    };
+
+    thread_local CachedHttpConnection g_httpConnection;
+
+    void CloseCachedHttpConnection()
+    {
+        g_httpConnection.Close();
+    }
+
+    // Whether raw holds one complete response, and whether the server will close the connection.
+    bool HttpResponseComplete(const std::string& raw, const char* method, bool& serverCloses)
+    {
+        serverCloses = false;
+        const size_t headerEnd = raw.find("\r\n\r\n");
+        if (headerEnd == std::string::npos) return false;
+        std::string headers = raw.substr(0, headerEnd);
+        for (char& c : headers)
+        {
+            if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+        }
+        serverCloses = headers.find("\r\nconnection: close") != std::string::npos ||
+                       headers.find(" 1.0 ") != std::string::npos;
+        const bool noBody = std::strncmp(method, "HEAD", 4) == 0 ||
+                            headers.find(" 204 ") != std::string::npos ||
+                            headers.find(" 304 ") != std::string::npos;
+        const size_t bodyStart = headerEnd + 4;
+        if (noBody) return true;
+        const size_t lengthAt = headers.find("\r\ncontent-length:");
+        if (lengthAt != std::string::npos)
+        {
+            const size_t valueAt = lengthAt + 17;
+            const size_t lineEnd = headers.find("\r\n", valueAt);
+            const size_t length = std::strtoul(
+                headers.substr(valueAt, lineEnd == std::string::npos ? std::string::npos
+                                                                     : lineEnd - valueAt)
+                    .c_str(),
+                nullptr, 10);
+            return raw.size() >= bodyStart + length;
+        }
+        if (headers.find("transfer-encoding: chunked") != std::string::npos)
+        {
+            size_t cursor = bodyStart;
+            while (true)
+            {
+                const size_t lineEnd = raw.find("\r\n", cursor);
+                if (lineEnd == std::string::npos) return false;
+                unsigned long sizeValue =
+                    std::strtoul(raw.substr(cursor, lineEnd - cursor).c_str(), nullptr, 16);
+                cursor = lineEnd + 2;
+                if (sizeValue == 0)
+                {
+                    return raw.size() >= cursor + 2;
+                }
+                if (cursor + sizeValue + 2 > raw.size()) return false;
+                cursor += sizeValue + 2;
+            }
+        }
+        return false;
+    }
+
     bool HttpCallTo(const char* ip, int port, const char* method, const std::string& path,
                     const std::string& body, HttpTestResponse& response, DWORD timeoutMs = 4000,
                     const std::string& extraHeaders = std::string())
     {
         response = HttpTestResponse{};
-        SOCKET socketHandle = INVALID_SOCKET;
-        if (!ConnectWithTimeout(ip, port, timeoutMs, socketHandle))
-        {
-            response.error = "connect failed";
-            return false;
-        }
         std::string request = std::string(method) + " " + path + " HTTP/1.1\r\nHost: " + ip + ":" +
                               std::to_string(port) +
-                              "\r\nAccept: application/json\r\nConnection: close\r\n";
+                              "\r\nAccept: application/json\r\nConnection: keep-alive\r\n";
         if (std::strcmp(method, "POST") == 0 || !body.empty())
         {
             request += "Content-Type: application/json\r\n";
@@ -259,34 +338,89 @@ namespace
         request += "\r\n";
         request += body;
 
-        size_t sent = 0;
-        while (sent < request.size())
+        std::string raw;
+        for (int attempt = 0; attempt < 2; ++attempt)
         {
-            int writeResult = send(socketHandle, request.data() + sent,
-                                   static_cast<int>(request.size() - sent), 0);
-            if (writeResult <= 0)
+            const bool reused = g_httpConnection.socket != INVALID_SOCKET &&
+                                g_httpConnection.port == port &&
+                                std::strcmp(ip, "127.0.0.1") == 0;
+            SOCKET socketHandle = reused ? g_httpConnection.socket : INVALID_SOCKET;
+            if (!reused)
             {
+                g_httpConnection.Close();
+                if (!ConnectWithTimeout(ip, port, timeoutMs, socketHandle))
+                {
+                    response.error = "connect failed";
+                    return false;
+                }
+                g_httpConnection.socket = socketHandle;
+                g_httpConnection.port = port;
+            }
+            else
+            {
+                setsockopt(socketHandle, SOL_SOCKET, SO_RCVTIMEO,
+                           reinterpret_cast<const char*>(&timeoutMs), sizeof(timeoutMs));
+                setsockopt(socketHandle, SOL_SOCKET, SO_SNDTIMEO,
+                           reinterpret_cast<const char*>(&timeoutMs), sizeof(timeoutMs));
+            }
+
+            size_t sent = 0;
+            bool sentOk = true;
+            while (sent < request.size())
+            {
+                int writeResult = send(socketHandle, request.data() + sent,
+                                       static_cast<int>(request.size() - sent), 0);
+                if (writeResult <= 0)
+                {
+                    sentOk = false;
+                    break;
+                }
+                sent += static_cast<size_t>(writeResult);
+            }
+            if (!sentOk)
+            {
+                g_httpConnection.Close();
+                if (reused) continue;
                 response.error = "send failed";
-                closesocket(socketHandle);
                 return false;
             }
-            sent += static_cast<size_t>(writeResult);
-        }
 
-        std::string raw;
-        char chunk[4096];
-        while (true)
-        {
-            int received = recv(socketHandle, chunk, static_cast<int>(sizeof(chunk)), 0);
-            if (received > 0)
+            raw.clear();
+            char chunk[4096];
+            bool complete = false;
+            bool serverCloses = false;
+            while (true)
             {
-                raw.append(chunk, static_cast<size_t>(received));
-                if (raw.size() > 1024 * 1024) break;
-                continue;
+                int received = recv(socketHandle, chunk, static_cast<int>(sizeof(chunk)), 0);
+                if (received > 0)
+                {
+                    raw.append(chunk, static_cast<size_t>(received));
+                    if (raw.size() > 1024 * 1024) break;
+                    if (HttpResponseComplete(raw, method, serverCloses))
+                    {
+                        complete = true;
+                        break;
+                    }
+                    continue;
+                }
+                break;
+            }
+            if (!complete)
+            {
+                g_httpConnection.Close();
+                if (reused && raw.empty()) continue;
+                if (raw.empty())
+                {
+                    response.error = "empty response";
+                    return false;
+                }
+            }
+            else if (serverCloses)
+            {
+                g_httpConnection.Close();
             }
             break;
         }
-        closesocket(socketHandle);
         if (raw.empty())
         {
             response.error = "empty response";
@@ -383,7 +517,7 @@ namespace
                 while (!stop.load())
                 {
                     if (!paused.load() && !g_testHostPumpHold.load()) TestHostDrainGameWork();
-                    Sleep(1);
+                    Sleep(0);
                 }
             });
         }
@@ -6866,7 +7000,7 @@ namespace
                 SetTestHostGameStatus(2, 0, 0, 0, 1, 0, 0, 0, 0, "");
                 g_testHostArmStatus = -1;
                 g_testHostLaunchArmed = false;
-                g_testHostLaunchDelayMs = 5600;
+                g_testHostLaunchDelayMs = static_cast<unsigned long long>(ScaleTestMs(5600));
                 const auto slowLaunchStart = std::chrono::steady_clock::now();
                 HttpTestResponse slowLaunch;
                 if (!HttpCallTo("127.0.0.1", port, "POST", "/game/load",
@@ -6884,7 +7018,7 @@ namespace
                                          "\"phase\":\"inGame\"}") == std::string::npos)
                     return Fail("load mainMenu slow launch answered %d %s, expected 200 inGame JSON",
                                 slowLaunch.status, slowLaunch.body.c_str());
-                if (slowLaunchMs <= 5000)
+                if (slowLaunchMs <= ScaleTestMs(5000))
                     return Fail("load mainMenu slow launch reached inGame in %lld ms, inside the "
                                 "old 5 s window", slowLaunchMs);
                 problem = CheckHttp(port, "load mainMenu slow launch status reports loaded save",
@@ -6918,7 +7052,7 @@ namespace
                         std::string::npos)
                     return Fail("load mainMenu launch timeout answered %d %s, expected 503 JSON",
                                 launchTimeout.status, launchTimeout.body.c_str());
-                if (launchTimeoutMs < 15000)
+                if (launchTimeoutMs < ScaleTestMs(15000))
                     return Fail("load mainMenu launch timeout fired after only %lld ms",
                                 launchTimeoutMs);
                 problem = CheckHttp(port, "load mainMenu launch timeout status stays mainMenu",
@@ -7544,7 +7678,7 @@ namespace
                         deadlineMs, g_testHostScreenshotLastCancelStatus, g_testHostScreenshotPhase);
                     if (response.body.find("no frame was captured within 3 s") == std::string::npos)
                         return Fail("screenshot deadline body is %s", response.body.c_str());
-                    if (deadlineMs < 2500 || deadlineMs > 6000)
+                    if (deadlineMs < ScaleTestMs(2500) || deadlineMs > ScaleTestMs(6000))
                         return Fail("screenshot deadline fired after %lld ms", deadlineMs);
                     if (g_testHostScreenshotPhase != 0 ||
                         g_testHostScreenshotJobEncoding != 0 ||
@@ -8144,7 +8278,7 @@ namespace
                 if (std::strncmp(text, "127.", 4) == 0) continue;
                 ++nonLoopbackProbed;
                 SOCKET socketHandle = INVALID_SOCKET;
-                if (ConnectWithTimeout(text, port, 400, socketHandle))
+                if (ConnectWithTimeout(text, port, 50, socketHandle))
                 {
                     closesocket(socketHandle);
                     return Fail("the HTTP listener accepted a connection on non-loopback %s:%d",
@@ -8202,6 +8336,7 @@ namespace
             RemoveDirectoryW(saveRootW.c_str());
         }
 
+        CloseCachedHttpConnection();
         int stopResult = shutdown();
         Say("[test-host] host: Ck2NetHost_Shutdown -> %d\n", stopResult);
         if (stopResult != 0)
@@ -8631,6 +8766,7 @@ namespace
                 return Fail("the UI fixture has no ui_try_show effect");
             if (!LogHasLineContaining("uitest: tryshow False state Registered"))
                 return Fail("Show was not refused while the plugin was unavailable");
+            CloseCachedHttpConnection();
             int stopResult = shutdown();
             if (stopResult != 0)
                 return Fail("Ck2NetHost_Shutdown answered %d", stopResult);
@@ -9011,6 +9147,7 @@ namespace
                 return Fail("Ready did not fire after availability recovery");
         }
 
+        CloseCachedHttpConnection();
         const int stopResult = shutdown();
         Say("[test-host] ui: Ck2NetHost_Shutdown -> %d\n", stopResult);
         if (stopResult != 0)
@@ -9813,6 +9950,7 @@ namespace
             pump.Stop();
         }
 
+        CloseCachedHttpConnection();
         const int stopResult = shutdown();
         Say("[test-host] keybind: Ck2NetHost_Shutdown -> %d\n", stopResult);
         if (stopResult != 0)
@@ -9827,6 +9965,7 @@ namespace
 
 int wmain(int argc, wchar_t** argv)
 {
+    SetEnvironmentVariableW(L"CK2NET_TEST_TIMEOUT_SCALE", kTestTimeoutScaleText);
     if (argc >= 2 && std::wcscmp(argv[1], L"--http") == 0)
         return RunHttpTest(argc, argv, false);
     if (argc >= 2 && std::wcscmp(argv[1], L"--http-busy") == 0)

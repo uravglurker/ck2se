@@ -258,9 +258,70 @@ void stub_free(std::uint8_t* address, std::uint32_t kind) {
 }
 
 
-bool freeze_other_threads(SuspendedSet* set) {
-    set->count = 0;
-    set->overflow = false;
+namespace {
+
+using NtGetNextThreadFn = LONG(NTAPI*)(HANDLE, HANDLE, ACCESS_MASK, ULONG, ULONG,
+                                      PHANDLE);
+
+NtGetNextThreadFn resolve_next_thread() {
+    static NtGetNextThreadFn fn = []() -> NtGetNextThreadFn {
+        HMODULE ntdll = GetModuleHandleW(L"ntdll.dll");
+        if (ntdll == nullptr) {
+            return nullptr;
+        }
+        return reinterpret_cast<NtGetNextThreadFn>(
+            GetProcAddress(ntdll, "NtGetNextThread"));
+    }();
+    return fn;
+}
+
+bool suspend_handle(SuspendedSet* set, HANDLE thread) {
+    if (set->count >= kMaxSuspendedThreads) {
+        set->overflow = true;
+        return false;
+    }
+    if (SuspendThread(thread) == static_cast<DWORD>(-1)) {
+        CloseHandle(thread);
+        return false;
+    }
+    set->handles[set->count++] = thread;
+    return true;
+}
+
+bool freeze_process_threads(SuspendedSet* set, NtGetNextThreadFn next_thread) {
+    const DWORD self = GetCurrentThreadId();
+    HANDLE process = GetCurrentProcess();
+    HANDLE cursor = nullptr;
+    while (true) {
+        HANDLE next = nullptr;
+        if (next_thread(process, cursor, THREAD_QUERY_LIMITED_INFORMATION, 0, 0,
+                        &next) < 0) {
+            if (cursor != nullptr) {
+                CloseHandle(cursor);
+            }
+            break;
+        }
+        if (cursor != nullptr) {
+            CloseHandle(cursor);
+        }
+        cursor = next;
+        const DWORD id = GetThreadId(cursor);
+        if (id == 0 || id == self) {
+            continue;
+        }
+        HANDLE thread = OpenThread(THREAD_SUSPEND_RESUME, FALSE, id);
+        if (thread == nullptr) {
+            continue;
+        }
+        if (!suspend_handle(set, thread) && set->overflow) {
+            CloseHandle(cursor);
+            break;
+        }
+    }
+    return !set->overflow;
+}
+
+bool freeze_snapshot_threads(SuspendedSet* set) {
     const DWORD self = GetCurrentThreadId();
     const DWORD process = GetCurrentProcessId();
 
@@ -295,6 +356,18 @@ bool freeze_other_threads(SuspendedSet* set) {
     }
     CloseHandle(snapshot);
     return !set->overflow;
+}
+
+}  // namespace
+
+bool freeze_other_threads(SuspendedSet* set) {
+    set->count = 0;
+    set->overflow = false;
+    const NtGetNextThreadFn next_thread = resolve_next_thread();
+    if (next_thread != nullptr) {
+        return freeze_process_threads(set, next_thread);
+    }
+    return freeze_snapshot_threads(set);
 }
 
 void thaw_threads(SuspendedSet* set) {

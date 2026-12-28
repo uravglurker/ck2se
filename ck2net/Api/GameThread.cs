@@ -18,7 +18,8 @@ namespace Ck2Net.Api
     /// <summary>Marshals a delegate to the pump thread: an opaque token crosses the ABI, the delegate stays managed and only its copied result comes back.</summary>
     internal static class GameThreadDispatcher
     {
-        internal static readonly TimeSpan DefaultTimeout = TimeSpan.FromSeconds(5);
+        internal static readonly TimeSpan DefaultTimeout =
+            TestTimeoutScale.Scale(TimeSpan.FromSeconds(5));
 
         private sealed class Pending
         {

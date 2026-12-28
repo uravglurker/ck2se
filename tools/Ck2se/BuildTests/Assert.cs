@@ -66,29 +66,79 @@ internal static class Check
 
 internal sealed class TestRunner
 {
-    private readonly List<(string Name, Action Body)> _tests = new();
+    private readonly List<(string Name, Action Body, bool Serial)> _tests = new();
 
     public void Add(string name, Action body)
     {
-        _tests.Add((name, body));
+        _tests.Add((name, body, false));
+    }
+
+    public void AddSerial(string name, Action body)
+    {
+        _tests.Add((name, body, true));
+    }
+
+    private static string RunOne(string name, Action body)
+    {
+        try
+        {
+            body();
+            return "ok " + name;
+        }
+        catch (Exception ex)
+        {
+            return "FAIL " + name + ": " + ex.Message;
+        }
     }
 
     public int Run()
     {
+        var results = new string[_tests.Count];
+        using var limit = new System.Threading.SemaphoreSlim(16);
+        var parallel = new List<System.Threading.Tasks.Task>();
+        for (int i = 0; i < _tests.Count; i++)
+        {
+            int index = i;
+            if (_tests[i].Serial)
+            {
+                continue;
+            }
+
+            parallel.Add(System.Threading.Tasks.Task.Run(() =>
+            {
+                limit.Wait();
+                try
+                {
+                    results[index] = RunOne(_tests[index].Name, _tests[index].Body);
+                }
+                finally
+                {
+                    limit.Release();
+                }
+            }));
+        }
+
+        System.Threading.Tasks.Task.WaitAll(parallel.ToArray());
+        for (int i = 0; i < _tests.Count; i++)
+        {
+            if (_tests[i].Serial)
+            {
+                results[i] = RunOne(_tests[i].Name, _tests[i].Body);
+            }
+        }
+
         int failures = 0;
         int passed = 0;
-        foreach ((string name, Action body) in _tests)
+        for (int i = 0; i < _tests.Count; i++)
         {
-            try
-            {
-                body();
-                passed += 1;
-                Console.WriteLine("ok " + name);
-            }
-            catch (Exception ex)
+            Console.WriteLine(results[i]);
+            if (results[i].StartsWith("FAIL ", StringComparison.Ordinal))
             {
                 failures += 1;
-                Console.WriteLine("FAIL " + name + ": " + ex.Message);
+            }
+            else
+            {
+                passed += 1;
             }
         }
 

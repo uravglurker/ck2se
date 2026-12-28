@@ -36,7 +36,7 @@ internal static class ConfigStoreTests
             Check.Equal<string?>(null, new UserConfig().Get("game"));
         });
 
-        runner.Add("config: path resolves --config > CK2SE_CONFIG > default", () =>
+        runner.AddSerial("config: path resolves --config > CK2SE_CONFIG > default", () =>
         {
             string root = Temp.Dir("ck2se-cfg-");
             string? saved = Environment.GetEnvironmentVariable("CK2SE_CONFIG");
