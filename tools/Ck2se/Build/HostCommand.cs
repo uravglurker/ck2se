@@ -497,11 +497,29 @@ public sealed partial class BuildContext
         public string WorkingDirectory { get; set; } = string.Empty;
     }
 
-    private static int PickFreeLoopbackPort()
+    // Hold every listener open until all ports are picked, so parallel fixture groups never
+    // share a loopback port that the OS just handed back to the ephemeral pool.
+    private static int[] PickFreeLoopbackPorts(int count)
     {
-        using var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        return ((IPEndPoint)listener.LocalEndpoint).Port;
+        var listeners = new List<TcpListener>(count);
+        try
+        {
+            for (int i = 0; i < count; i++)
+            {
+                var listener = new TcpListener(IPAddress.Loopback, 0);
+                listener.Start();
+                listeners.Add(listener);
+            }
+
+            return listeners.Select(l => ((IPEndPoint)l.LocalEndpoint).Port).ToArray();
+        }
+        finally
+        {
+            foreach (TcpListener listener in listeners)
+            {
+                listener.Stop();
+            }
+        }
     }
 
     private static void DeleteTreeSafe(string path)
@@ -727,13 +745,13 @@ public sealed partial class BuildContext
             Step(group, "test-host " + string.Join(" ", args), harness, args, environment, null, fixtureRun);
         }
 
-        FixtureGroup RunSimple()
+        FixtureGroup RunSimple(int port)
         {
             var group = new FixtureGroup();
             string harness = sets["simple"].Harness;
             var simpleEnv = new Dictionary<string, string?>(StringComparer.Ordinal)
             {
-                ["CK2NET_HTTP_PORT"] = PickFreeLoopbackPort().ToString(CultureInfo.InvariantCulture),
+                ["CK2NET_HTTP_PORT"] = port.ToString(CultureInfo.InvariantCulture),
             };
             group.Text.Append("[ck2net] run: good, bad, then good+bad\n");
             HostStep(group, harness, new[] { "mods\\good" }, simpleEnv);
@@ -764,7 +782,7 @@ public sealed partial class BuildContext
             return group;
         }
 
-        FixtureGroup RunHttp()
+        FixtureGroup RunHttp(int port)
         {
             string httpDir = sets["http"].Dir;
             string httpMods = Path.Combine(httpDir, "mods");
@@ -774,7 +792,7 @@ public sealed partial class BuildContext
             string harness = sets["http"].Harness;
             var portEnv = new Dictionary<string, string?>(StringComparer.Ordinal)
             {
-                ["CK2NET_HTTP_PORT"] = PickFreeLoopbackPort().ToString(CultureInfo.InvariantCulture),
+                ["CK2NET_HTTP_PORT"] = port.ToString(CultureInfo.InvariantCulture),
             };
             var noPort = new Dictionary<string, string?>(StringComparer.Ordinal) { ["CK2NET_HTTP_PORT"] = null };
             group.Text.Append("[ck2net] run: HTTP host (loopback port, routes, duplicate, loopback, shutdown)\n");
@@ -784,7 +802,7 @@ public sealed partial class BuildContext
             return group;
         }
 
-        FixtureGroup RunUi()
+        FixtureGroup RunUi(int port)
         {
             var group = new FixtureGroup();
             string harness = sets["ui"].Harness;
@@ -813,6 +831,7 @@ public sealed partial class BuildContext
                     env[name] = value;
                 }
 
+                env["CK2NET_HTTP_PORT"] = port.ToString(CultureInfo.InvariantCulture);
                 return env;
             }
 
@@ -866,7 +885,7 @@ public sealed partial class BuildContext
             return group;
         }
 
-        FixtureGroup RunKeybind()
+        FixtureGroup RunKeybind(int port)
         {
             var group = new FixtureGroup();
             string harness = sets["keybind"].Harness;
@@ -896,6 +915,7 @@ public sealed partial class BuildContext
                     env[name] = value;
                 }
 
+                env["CK2NET_HTTP_PORT"] = port.ToString(CultureInfo.InvariantCulture);
                 return env;
             }
 
@@ -954,10 +974,11 @@ public sealed partial class BuildContext
             return group;
         }
 
-        Task<FixtureGroup> simpleTask = Task.Run(RunSimple);
-        Task<FixtureGroup> httpTask = Task.Run(RunHttp);
-        Task<FixtureGroup> uiTask = Task.Run(RunUi);
-        Task<FixtureGroup> keybindTask = Task.Run(RunKeybind);
+        int[] ports = PickFreeLoopbackPorts(4);
+        Task<FixtureGroup> simpleTask = Task.Run(() => RunSimple(ports[0]));
+        Task<FixtureGroup> httpTask = Task.Run(() => RunHttp(ports[1]));
+        Task<FixtureGroup> uiTask = Task.Run(() => RunUi(ports[2]));
+        Task<FixtureGroup> keybindTask = Task.Run(() => RunKeybind(ports[3]));
         Task.WaitAll(simpleTask, httpTask, uiTask, keybindTask);
 
         FixtureGroup[] groups = { simpleTask.Result, httpTask.Result, uiTask.Result, keybindTask.Result };

@@ -3068,6 +3068,21 @@ namespace
             RemoveDirectoryW(path.c_str());
     }
 
+    // The fixture driver picks one loopback port per group and passes it here, so parallel
+    // fixture processes never race each other for a port between bind(0) and the host bind.
+    int EnvHttpPort()
+    {
+        wchar_t envPort[32] = {};
+        DWORD envLength = GetEnvironmentVariableW(L"CK2NET_HTTP_PORT", envPort, 32);
+        if (envLength > 0 && envLength < 32)
+        {
+            int parsed = static_cast<int>(std::wcstol(envPort, nullptr, 10));
+            if (parsed >= 1 && parsed <= 65535)
+                return parsed;
+        }
+        return 0;
+    }
+
     int RunHttpTest(int argc, wchar_t** argv, bool busyMode)
     {
         if (!StartWinsock())
@@ -3103,14 +3118,9 @@ namespace
         }
         else
         {
-            wchar_t envPort[32] = {};
-            DWORD envLength = GetEnvironmentVariableW(L"CK2NET_HTTP_PORT", envPort, 32);
-            if (envLength > 0 && envLength < 32)
-            {
-                int parsed = static_cast<int>(std::wcstol(envPort, nullptr, 10));
-                if (parsed >= 1 && parsed <= 65535)
-                    port = parsed;
-            }
+            const int envPort = EnvHttpPort();
+            if (envPort > 0)
+                port = envPort;
             Say("[test-host] http expected port: %d\n", port);
         }
 
@@ -8671,7 +8681,9 @@ namespace
         }
         else
         {
-            port = FindFreeLoopbackPort();
+            port = EnvHttpPort();
+            if (port <= 0)
+                port = FindFreeLoopbackPort();
         }
         if (port <= 0)
             return Fail("could not reserve a loopback port for the UI fixture");
@@ -9343,7 +9355,9 @@ namespace
         if (opened != 0)
             return opened;
 
-        int port = FindFreeLoopbackPort();
+        int port = EnvHttpPort();
+        if (port <= 0)
+            port = FindFreeLoopbackPort();
         if (port <= 0)
             return Fail("could not reserve a loopback port for the keybind fixture");
         wchar_t portText[16] = {};
