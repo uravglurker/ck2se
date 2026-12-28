@@ -231,12 +231,12 @@ int main() {
         const uint64_t selfBase = reinterpret_cast<uint64_t>(GetModuleHandleW(nullptr));
         Check(FindRemoteModule(selfPid, selfName.c_str(), base) && base == selfBase,
               "FindRemoteModule finds this process's main module");
-        Check(!FindRemoteModule(selfPid, L"ck2se-missing-zed-test.dll", base),
+        Check(!FindRemoteModule(selfPid, L"ck2se-missing-module-test.dll", base),
               "FindRemoteModule reports a missing module as absent");
         Check(WaitForRemoteModule(selfPid, selfName.c_str(), base, 500) && base == selfBase,
               "WaitForRemoteModule resolves a present module");
         const ULONGLONG missingStart = GetTickCount64();
-        Check(!WaitForRemoteModule(selfPid, L"ck2se-missing-zed-test.dll", base, 100),
+        Check(!WaitForRemoteModule(selfPid, L"ck2se-missing-module-test.dll", base, 100),
               "WaitForRemoteModule gives up on an absent module");
         Check(GetTickCount64() - missingStart < 2000,
               "WaitForRemoteModule returns near its deadline");
