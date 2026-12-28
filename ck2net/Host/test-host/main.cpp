@@ -16,6 +16,7 @@
 #include <atomic>
 #include <chrono>
 #include <climits>
+#include <condition_variable>
 #include <cstdarg>
 #include <cstdint>
 #include <cstdio>
@@ -498,6 +499,9 @@ namespace
     }
 
     // Simulated pump thread for --http: drains the stand-in game-thread queue until paused or stopped.
+    // It condition-waits on the queue instead of spinning, wakes at the highest thread priority so a
+    // queued route job runs well inside the scaled game-thread timeout, and records each pass so a
+    // test can wait for the pump to apply a state change before issuing a request.
     struct HttpPump
     {
         std::atomic<bool> stop{false};
@@ -506,27 +510,79 @@ namespace
         std::thread thread;
         bool started = false;
 
+        void Run()
+        {
+            threadId.store(GetCurrentThreadId());
+            SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
+            std::unique_lock<std::mutex> lock(g_testGameWorkMutex);
+            unsigned long long seenEvents = g_testGameWorkEvents;
+            for (;;)
+            {
+                ++g_testGameWorkPasses;
+                g_testGameWorkCv.notify_all();
+                if (stop.load()) break;
+                if (!paused.load() && !g_testHostPumpHold.load() && !g_testGameWorkQueue.empty())
+                {
+                    lock.unlock();
+                    TestHostDrainGameWork();
+                    lock.lock();
+                    continue;
+                }
+                g_testGameWorkCv.wait(lock, [this, &seenEvents]() {
+                    return stop.load() || g_testGameWorkEvents != seenEvents;
+                });
+                seenEvents = g_testGameWorkEvents;
+            }
+        }
+
         void Start()
         {
             if (started) return;
             started = true;
             stop.store(false);
             paused.store(false);
-            thread = std::thread([this]() {
-                threadId.store(GetCurrentThreadId());
-                while (!stop.load())
-                {
-                    if (!paused.load() && !g_testHostPumpHold.load()) TestHostDrainGameWork();
-                    Sleep(0);
-                }
-            });
+            {
+                std::lock_guard<std::mutex> lock(g_testGameWorkMutex);
+                ++g_testGameWorkEvents;
+            }
+            thread = std::thread([this]() { Run(); });
         }
 
         void Stop()
         {
             stop.store(true);
+            TestHostWakePump();
             if (thread.joinable()) thread.join();
             started = false;
+        }
+
+        // Condition-waits until the pump thread has completed a pass after the caller changed
+        // stand-in state (fake game status, paused, hold): the state is visible to the pump
+        // before the next request, with no fixed sleep.
+        bool SyncState(DWORD timeoutMs = 10000)
+        {
+            unsigned long long target;
+            {
+                std::lock_guard<std::mutex> lock(g_testGameWorkMutex);
+                target = g_testGameWorkPasses;
+                ++g_testGameWorkEvents;
+            }
+            g_testGameWorkCv.notify_all();
+            std::unique_lock<std::mutex> lock(g_testGameWorkMutex);
+            return g_testGameWorkCv.wait_for(lock, std::chrono::milliseconds(timeoutMs),
+                                             [&target]() { return g_testGameWorkPasses > target; });
+        }
+
+        bool Pause()
+        {
+            paused.store(true);
+            return SyncState();
+        }
+
+        bool Resume()
+        {
+            paused.store(false);
+            return SyncState();
         }
 
         ~HttpPump() { Stop(); }
@@ -3002,6 +3058,16 @@ namespace
         return 0;
     }
 
+    // A killed harness can leave a fixture junction behind; clear any stale reparse point
+    // before recreating it so a rerun does not share that leftover state.
+    void RemoveStaleJunction(const std::wstring& path)
+    {
+        DWORD attributes = GetFileAttributesW(path.c_str());
+        if (attributes != INVALID_FILE_ATTRIBUTES &&
+            (attributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0)
+            RemoveDirectoryW(path.c_str());
+    }
+
     int RunHttpTest(int argc, wchar_t** argv, bool busyMode)
     {
         if (!StartWinsock())
@@ -3161,6 +3227,7 @@ namespace
             CreateDirectoryW(outsideFolder.c_str(), nullptr);
             if (!writeSave(outsideFolder + L"\\outside.ck2"))
                 return Fail("could not create the reparse-point outside file");
+            RemoveStaleJunction(saveGamesW + L"\\Linked");
             const std::wstring junctionCommand =
                 L"cmd.exe /c mklink /J \"" + saveGamesW + L"\\Linked\" \"" + outsideFolder + L"\"";
             if (_wsystem(junctionCommand.c_str()) != 0)
@@ -3189,6 +3256,7 @@ namespace
                 if (!writeBytes(uiOutsideW + L"\\secret.txt", uiSecret, sizeof(uiSecret) - 1))
                     return Fail("could not create the UI reparse-point outside file");
                 uiJunctionW = uiRootW + L"\\linked";
+                RemoveStaleJunction(uiJunctionW);
                 const std::wstring uiJunctionCommand =
                     L"cmd.exe /c mklink /J \"" + uiJunctionW + L"\" \"" + uiOutsideW + L"\"";
                 if (_wsystem(uiJunctionCommand.c_str()) != 0)
@@ -3429,6 +3497,8 @@ namespace
                 fixtureCleanup.trees.push_back(saveRootW + L"\\ck2net");
                 modAssetJunctionW = assetModOneRootW + L"\\gfx\\linked";
                 gameAssetJunctionW = gameRootW + L"\\gfx\\linkedgame";
+                RemoveStaleJunction(modAssetJunctionW);
+                RemoveStaleJunction(gameAssetJunctionW);
                 const std::wstring assetJunctionOne =
                     L"cmd.exe /c mklink /J \"" + modAssetJunctionW + L"\" \"" +
                     assetOutsideW + L"\"";
@@ -3683,6 +3753,8 @@ namespace
                                         int pausedByEvent = -1) -> std::string {
                     SetTestHostGameStatus(phase, pausedKnown, paused, speedKnown, speed, dateKnown,
                                           date, playerKnown, playerId, playerName, pausedByEvent);
+                    if (!pump.SyncState())
+                        return std::string(label) + ": the pump did not apply the status state";
                     HttpTestResponse response;
                     if (!HttpCallTo("127.0.0.1", port, "GET", "/game/status", "", response))
                         return std::string(label) + ": request failed (" + response.error + ")";
@@ -4245,14 +4317,13 @@ namespace
                                     {"{\"ok\":true,\"paused\":false,\"speed\":4,"
                                      "\"pauseOn\":null}"});
                 if (!problem.empty()) return Fail("%s", problem.c_str());
-                pump.paused.store(true);
-                Sleep(50);
+                if (!pump.Pause()) return Fail("the pump did not pause");
                 problem = CheckHttp(port, "time status stall after time", "GET", "/game/status",
                                     "", 200,
                                     {"{\"phase\":\"inGame\",\"paused\":false,\"speed\":4,"
                                      "\"date\":\"10660915\",\"player\":{\"id\":4242,\"name\":"
                                      "\"Ada\"}}"});
-                pump.paused.store(false);
+                if (!pump.Resume()) return Fail("the pump did not resume");
                 if (!problem.empty()) return Fail("%s", problem.c_str());
                 // Restore and re-warm the /game/status snapshot for the paused-pump check below.
                 SetTestHostGameStatus(3, 1, 1, 1, 3, 1, 10660915, 1, 4242, "Ada");
@@ -6545,14 +6616,13 @@ namespace
                 // A game-thread stall right after play (the live switch's UI/map follow pass):
                 // status times out and answers from the published snapshot, which the play job
                 // updated, so the first read already reports the new player.
-                pump.paused.store(true);
-                Sleep(50);
+                if (!pump.Pause()) return Fail("the pump did not pause");
                 problem = CheckHttp(port, "play status stall after switch", "GET",
                                     "/game/status", "", 200,
                                     {"{\"phase\":\"inGame\",\"paused\":true,\"speed\":3,"
                                      "\"date\":\"10660915\",\"player\":{\"id\":10,"
                                      "\"name\":\"Doge Ordelafo\"}}"});
-                pump.paused.store(false);
+                if (!pump.Resume()) return Fail("the pump did not resume");
                 if (!problem.empty()) return Fail("%s", problem.c_str());
                 problem = CheckHttp(port, "play status follows", "GET", "/game/status", "", 200,
                                     {"\"phase\":\"inGame\"",
@@ -6923,14 +6993,13 @@ namespace
                                     {"{\"ok\":true,\"save\":\"save games/autosave.ck2\","
                                      "\"phase\":\"inGame\"}"});
                 if (!problem.empty()) return Fail("%s", problem.c_str());
-                pump.paused.store(true);
-                Sleep(50);
+                if (!pump.Pause()) return Fail("the pump did not pause");
                 problem = CheckHttp(port, "load status stall after load", "GET",
                                     "/game/status", "", 200,
                                     {"{\"phase\":\"inGame\",\"paused\":false,\"speed\":2,"
                                      "\"date\":\"09720311\",\"player\":{\"id\":7,\"name\":"
                                      "\"Bjorn\"}}"});
-                pump.paused.store(false);
+                if (!pump.Resume()) return Fail("the pump did not resume");
                 if (!problem.empty()) return Fail("%s", problem.c_str());
 
                 // Path normalization on a successful load: a backslash subfolder and an explicit
@@ -7240,6 +7309,7 @@ namespace
                 if (pump.threadId.load() == 0 || g_testHostQuitLastThreadId != pump.threadId.load())
                     return Fail("POST /game/quit arm did not run on the pump thread");
                 g_testHostPumpHold.store(false);
+                TestHostWakePump();
                 if (!waitForQuitCommit(1) || g_testHostQuitPushCalls != 1)
                     return Fail("the deferred quit commit did not run once (commit %d push %d)",
                                 g_testHostQuitCommitCalls, g_testHostQuitPushCalls);
@@ -7277,6 +7347,7 @@ namespace
                         return Fail("quit %s committed before the reply was written",
                                     quitPhaseNames[index]);
                     g_testHostPumpHold.store(false);
+                    TestHostWakePump();
                     if (!waitForQuitCommit(1) || g_testHostQuitPushCalls != 1)
                         return Fail("quit %s deferred commit did not run", quitPhaseNames[index]);
                 }
@@ -7319,11 +7390,10 @@ namespace
                                     "/game/return-to-menu", "", 200,
                                     {"{\"ok\":true,\"phase\":\"mainMenu\"}"});
                 if (!problem.empty()) return Fail("%s", problem.c_str());
-                pump.paused.store(true);
-                Sleep(50);
+                if (!pump.Pause()) return Fail("the pump did not pause");
                 problem = CheckHttp(port, "return-to-menu status stall after return", "GET",
                                     "/game/status", "", 200, {"{\"phase\":\"mainMenu\"}"});
-                pump.paused.store(false);
+                if (!pump.Resume()) return Fail("the pump did not resume");
                 if (!problem.empty()) return Fail("%s", problem.c_str());
 
                 // POST /game/return-to-menu: asks the engine quit-to-menu action on the pump
@@ -7720,13 +7790,20 @@ namespace
                 }
                 if (g_testHostScreenshotSubmitCalls != submitBeforeStall + 1)
                 {
-                    pump.paused.store(false);
+                    pump.Resume();
                     stalledClient.join();
                     return Fail("the poll-stall request did not reach submit");
                 }
-                pump.paused.store(true);
+                if (!pump.Pause())
+                {
+                    stalledClient.join();
+                    return Fail("the pump did not pause for the screenshot poll stall");
+                }
                 stalledClient.join();
-                pump.paused.store(false);
+                if (!pump.Resume())
+                {
+                    return Fail("the pump did not resume after the screenshot poll stall");
+                }
                 Say("[test-host] http screenshot poll stall: %d %s (cancel +%d, phase %d)\n",
                     stallResponse.status, stallResponse.body.c_str(),
                     g_testHostScreenshotCancelCalls - cancelBeforeStall, g_testHostScreenshotPhase);
@@ -7740,7 +7817,6 @@ namespace
                     return Fail("screenshot poll stall left the slot busy (phase %d, cancel +%d)",
                                 g_testHostScreenshotPhase,
                                 g_testHostScreenshotCancelCalls - cancelBeforeStall);
-                Sleep(30);
                 problem = callShot("screenshot after poll stall",
                                    "{\"res\":\"native\",\"path\":\"after-stall.png\"}", 200,
                                    &response);
@@ -7894,8 +7970,7 @@ namespace
             // Pause the pump so the queued work cannot run: the handler must answer 503 JSON promptly.
             // Status keeps answering from the last snapshot, not the changed stand-in state.
             SetTestHostGameStatus(1, 0, 0, 0, 0, 0, 0, 0, 0, "");
-            pump.paused.store(true);
-            Sleep(50);
+            if (!pump.Pause()) return Fail("the pump did not pause");
             {
                 HttpTestResponse stale;
                 if (!HttpCallTo("127.0.0.1", port, "GET", "/game/status", "", stale))
@@ -8045,8 +8120,7 @@ namespace
             if (elapsedMs > 3000)
                 return Fail("dispatch timeout blocked the HTTP thread for %lld ms", elapsedMs);
 
-            pump.paused.store(false);
-            Sleep(80);
+            if (!pump.Resume()) return Fail("the pump did not resume after the pause checks");
             problem = CheckHttp(port, "dispatch after timeout", "GET",
                                 "/httptest/dispatch/thread", "", 200,
                                 {"\"workOnGameThread\":true"});

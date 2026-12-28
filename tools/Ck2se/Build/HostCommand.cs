@@ -1,8 +1,11 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Net;
+using System.Net.Sockets;
 using System.Text;
 using System.Threading.Tasks;
 
@@ -413,7 +416,7 @@ public sealed partial class BuildContext
 
         if (Directory.Exists(modsDir))
         {
-            Directory.Delete(modsDir, true);
+            DeleteTreeSafe(modsDir);
         }
 
         Directory.CreateDirectory(modsDir);
@@ -457,6 +460,76 @@ public sealed partial class BuildContext
         public StringBuilder Text { get; } = new();
         public int Runs { get; set; }
         public string? Error { get; set; }
+        public string WorkingDirectory { get; set; } = string.Empty;
+    }
+
+    private static int PickFreeLoopbackPort()
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        return ((IPEndPoint)listener.LocalEndpoint).Port;
+    }
+
+    private static void DeleteTreeSafe(string path)
+    {
+        if (!Directory.Exists(path))
+        {
+            return;
+        }
+
+        foreach (string entry in Directory.EnumerateFileSystemEntries(path))
+        {
+            FileAttributes attributes = File.GetAttributes(entry);
+            if ((attributes & FileAttributes.ReparsePoint) != 0)
+            {
+                if ((attributes & FileAttributes.Directory) != 0)
+                {
+                    Directory.Delete(entry);
+                }
+                else
+                {
+                    File.Delete(entry);
+                }
+            }
+            else if ((attributes & FileAttributes.Directory) != 0)
+            {
+                DeleteTreeSafe(entry);
+            }
+            else
+            {
+                File.Delete(entry);
+            }
+        }
+
+        Directory.Delete(path);
+    }
+
+    private static void CopyTree(string source, string destination)
+    {
+        DeleteTreeSafe(destination);
+        Directory.CreateDirectory(destination);
+        foreach (string dir in Directory.EnumerateDirectories(source, "*", SearchOption.AllDirectories))
+        {
+            if ((File.GetAttributes(dir) & FileAttributes.ReparsePoint) != 0)
+            {
+                continue;
+            }
+
+            Directory.CreateDirectory(Path.Combine(destination, Path.GetRelativePath(source, dir)));
+        }
+
+        foreach (string file in Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories))
+        {
+            string parent = Path.GetDirectoryName(file) ?? string.Empty;
+            if (parent.Length > 0 && (File.GetAttributes(parent) & FileAttributes.ReparsePoint) != 0)
+            {
+                continue;
+            }
+
+            string target = Path.Combine(destination, Path.GetRelativePath(source, file));
+            Directory.CreateDirectory(Path.GetDirectoryName(target) ?? destination);
+            File.Copy(file, target, true);
+        }
     }
 
     private static void SyncCopyFile(string source, string destination)
@@ -578,7 +651,8 @@ public sealed partial class BuildContext
                 return;
             }
 
-            (int code, string output) = RunCapturedTool(exe, args, fixturesDir, environment, logPath);
+            string workingDirectory = group.WorkingDirectory.Length > 0 ? group.WorkingDirectory : fixturesDir;
+            (int code, string output) = RunCapturedTool(exe, args, workingDirectory, environment, logPath);
             group.Text.Append("[build] ").Append(label).Append('\n').Append(output);
             if (output.Length > 0 && output[^1] != '\n')
             {
@@ -609,7 +683,7 @@ public sealed partial class BuildContext
             string harness = sets["simple"].Harness;
             var simpleEnv = new Dictionary<string, string?>(StringComparer.Ordinal)
             {
-                ["CK2NET_HTTP_PORT"] = "16001",
+                ["CK2NET_HTTP_PORT"] = PickFreeLoopbackPort().ToString(CultureInfo.InvariantCulture),
             };
             group.Text.Append("[ck2net] run: good, bad, then good+bad\n");
             HostStep(group, harness, new[] { "mods\\good" }, simpleEnv);
@@ -642,11 +716,19 @@ public sealed partial class BuildContext
 
         FixtureGroup RunHttp()
         {
-            var group = new FixtureGroup();
+            string httpDir = sets["http"].Dir;
+            string httpMods = Path.Combine(httpDir, "mods");
+            CopyTree(Path.Combine(fixturesDir, "mods", "http"), Path.Combine(httpMods, "http"));
+            CopyTree(Path.Combine(fixturesDir, "mods", "httpdup"), Path.Combine(httpMods, "httpdup"));
+            var group = new FixtureGroup { WorkingDirectory = httpDir };
             string harness = sets["http"].Harness;
+            var portEnv = new Dictionary<string, string?>(StringComparer.Ordinal)
+            {
+                ["CK2NET_HTTP_PORT"] = PickFreeLoopbackPort().ToString(CultureInfo.InvariantCulture),
+            };
             var noPort = new Dictionary<string, string?>(StringComparer.Ordinal) { ["CK2NET_HTTP_PORT"] = null };
-            group.Text.Append("[ck2net] run: HTTP host (default 127.0.0.1:1066, routes, duplicate, loopback, shutdown)\n");
-            HostStep(group, harness, new[] { "--http", "mods\\http", "mods\\httpdup" }, noPort);
+            group.Text.Append("[ck2net] run: HTTP host (loopback port, routes, duplicate, loopback, shutdown)\n");
+            HostStep(group, harness, new[] { "--http", "mods\\http", "mods\\httpdup" }, portEnv);
             group.Text.Append("[ck2net] run: HTTP host fails closed when the port is already bound\n");
             HostStep(group, harness, new[] { "--http-busy" }, noPort);
             return group;

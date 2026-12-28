@@ -1960,9 +1960,23 @@
     // thread drains by calling the managed executor thunk the host registered.
     using TestHostGameWorkFn = void(__cdecl*)(void* item);
     std::mutex g_testGameWorkMutex;
+    std::condition_variable g_testGameWorkCv;
     std::deque<void*> g_testGameWorkQueue;
     TestHostGameWorkFn g_testGameWorkExecutor = nullptr;
     int g_testGameWorkDrained = 0;
+    // Bumped by a queue push or a state wake so the pump thread can condition-wait instead of
+    // spinning, and so the harness can wait for a pump pass after changing stand-in state.
+    unsigned long long g_testGameWorkEvents = 0;
+    unsigned long long g_testGameWorkPasses = 0;
+
+    void TestHostWakePump()
+    {
+        {
+            std::lock_guard<std::mutex> lock(g_testGameWorkMutex);
+            ++g_testGameWorkEvents;
+        }
+        g_testGameWorkCv.notify_all();
+    }
 
     void __cdecl StubSetGameThreadExecutor(void* executor)
     {
@@ -1972,9 +1986,13 @@
 
     int __cdecl StubQueueGameThreadWork(void* item)
     {
-        std::lock_guard<std::mutex> lock(g_testGameWorkMutex);
-        if (g_testGameWorkQueue.size() >= 256) return 0;
-        g_testGameWorkQueue.push_back(item);
+        {
+            std::lock_guard<std::mutex> lock(g_testGameWorkMutex);
+            if (g_testGameWorkQueue.size() >= 256) return 0;
+            g_testGameWorkQueue.push_back(item);
+            ++g_testGameWorkEvents;
+        }
+        g_testGameWorkCv.notify_all();
         return 1;
     }
 
@@ -4335,6 +4353,7 @@
         g_testHostQuitCommitDrain = -1;
         g_testHostQuitLastThreadId = 0;
         g_testHostPumpHold.store(false);
+        TestHostWakePump();
     }
 
     unsigned char __cdecl StubQuitGame(int op)
