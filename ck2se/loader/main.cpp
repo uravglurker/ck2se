@@ -70,6 +70,8 @@ struct Options {
     bool noMessageBox = false;
     bool timestamps = false;
     bool help = false;
+    ck2se::launcher::SimulatedMissing simulateMissing =
+        ck2se::launcher::SimulatedMissing::None;
     std::vector<std::wstring> gameArguments;
 };
 
@@ -130,7 +132,8 @@ int Fail(int code, const std::wstring& what, const std::wstring& detail, bool me
     std::fflush(stderr);
     if (messageBox && g_ownConsole && !g_dryRun) {
         const std::wstring message = what + L"\n\n" + detail;
-        MessageBoxW(nullptr, message.c_str(), L"CK2SE launcher", MB_ICONERROR | MB_OK);
+        MessageBoxW(nullptr, message.c_str(), ck2se::launcher::kLauncherDialogTitle,
+                    MB_ICONERROR | MB_OK);
     }
     return code;
 }
@@ -846,6 +849,11 @@ void PrintUsage() {
         L"  --timestamps     show [timestamp] and level labels on each followed\n"
         L"                   core log line (alias: -ts; hidden by default)\n"
         L"  --no-messagebox  never show a modal error box or the game picker\n"
+        L"  --simulate-missing <dotnet|webview2|both>\n"
+        L"                   preview the missing-runtime prompt as if that runtime\n"
+        L"                   were absent; with --dry-run prints the dialog text and\n"
+        L"                   launches nothing, otherwise asks the real prompt and\n"
+        L"                   refuses after a simulated Yes without installing\n"
         L"  -h, --help       this text\n"
         L"\n"
         L"Game discovery without --game, in order:\n"
@@ -878,7 +886,9 @@ void PrintUsage() {
         L"WebView2 Runtime. When either is missing it offers to download and run the\n"
         L"official installer, then re-checks; declining or a failed install refuses\n"
         L"to start the game (exit 15). --dry-run only reports the checks and\n"
-        L"--no-messagebox refuses without a prompt.\n");
+        L"--no-messagebox refuses without a prompt. --simulate-missing <dotnet|webview2|both>\n"
+        L"forces the selected check to report missing for previewing the prompts; a\n"
+        L"simulated Yes never downloads or runs the installer and still refuses.\n");
 }
 
 bool ParseArgs(int argc, wchar_t** argv, Options& options, std::wstring& error) {
@@ -892,6 +902,22 @@ bool ParseArgs(int argc, wchar_t** argv, Options& options, std::wstring& error) 
             options.timestamps = true;
         } else if (arg == L"--no-messagebox") {
             options.noMessageBox = true;
+        } else if (arg == L"--simulate-missing") {
+            if (i + 1 >= argc) {
+                error = L"--simulate-missing needs dotnet, webview2 or both";
+                return false;
+            }
+            const std::wstring value = argv[++i];
+            if (!ck2se::launcher::ParseSimulatedMissing(value, options.simulateMissing)) {
+                error = L"--simulate-missing needs dotnet, webview2 or both, not " + value;
+                return false;
+            }
+        } else if (arg.rfind(L"--simulate-missing=", 0) == 0) {
+            const std::wstring value = arg.substr(19);
+            if (!ck2se::launcher::ParseSimulatedMissing(value, options.simulateMissing)) {
+                error = L"--simulate-missing needs dotnet, webview2 or both, not " + value;
+                return false;
+            }
         } else if (arg == L"-h" || arg == L"--help" || arg == L"/?") {
             options.help = true;
         } else if (arg == L"--game") {
@@ -1124,32 +1150,75 @@ int WINAPI wWinMain(HINSTANCE /*instance*/, HINSTANCE /*previous*/, LPWSTR /*com
     const ck2se::launcher::EnvironmentReader readEnvironment =
         ck2se::launcher::Win32EnvironmentReader();
     const ck2se::launcher::RegistryValueReader readRegistry = &ReadRegistryTextValue;
+    const bool simulateDotnet = ck2se::launcher::SimulatesDotnetMissing(options.simulateMissing);
+    const bool simulateWebView2 =
+        ck2se::launcher::SimulatesWebView2Missing(options.simulateMissing);
+    auto printDryRun = [](const std::wstring& text) {
+        std::fwprintf(stdout, L"%ls %ls\n", g_theme.Paint(L"[dry-run]", L"35").c_str(),
+                      text.c_str());
+    };
+    auto printSimulatedDryRun = [&](const wchar_t* label,
+                                    const ck2se::launcher::PrerequisiteFlow& flow) {
+        for (const std::wstring& line : ck2se::launcher::SimulatedMissingDryRunLines(flow)) {
+            printDryRun(std::wstring(L"simulate [") + label + L"] " + line);
+        }
+    };
 
     if (g_dryRun) {
-        const ck2se::launcher::DotnetRuntimeCheck dotnet =
-            ck2se::launcher::CheckDotnetRuntime(prerequisiteFs, readEnvironment);
-        if (dotnet.present) {
-            PrintField(L"runtime: ", dotnet.Summary());
-        } else {
-            PrintWarn(L"the .NET 10 runtime is missing: " + dotnet.reason +
+        const ck2se::launcher::PrerequisiteFlow dotnetFlow = ck2se::launcher::DotnetFlow();
+        if (simulateDotnet) {
+            PrintWarn(L"the .NET 10 runtime is missing: " +
+                      std::wstring(ck2se::launcher::kSimulatedMissingReason) +
                       L"; a real launch would offer to install it from " +
-                      ck2se::launcher::kDotnetInstallerUrl + L" and refuse to start without it");
-        }
-        const ck2se::launcher::WebView2RuntimeCheck webview2 =
-            ck2se::launcher::CheckWebView2Runtime(readRegistry);
-        if (webview2.present) {
-            PrintField(L"webview: ", webview2.Summary());
+                      ck2se::launcher::kDotnetInstallerUrl +
+                      L" and refuse to start without it");
+            printSimulatedDryRun(L"dotnet", dotnetFlow);
         } else {
-            PrintWarn(L"the WebView2 Runtime is missing: " + webview2.reason +
+            const ck2se::launcher::DotnetRuntimeCheck dotnet =
+                ck2se::launcher::CheckDotnetRuntime(prerequisiteFs, readEnvironment);
+            if (dotnet.present) {
+                PrintField(L"runtime: ", dotnet.Summary());
+            } else {
+                PrintWarn(L"the .NET 10 runtime is missing: " + dotnet.reason +
+                          L"; a real launch would offer to install it from " +
+                          ck2se::launcher::kDotnetInstallerUrl +
+                          L" and refuse to start without it");
+            }
+        }
+        const ck2se::launcher::PrerequisiteFlow webview2Flow =
+            ck2se::launcher::WebView2Flow();
+        if (simulateWebView2) {
+            PrintWarn(L"the WebView2 Runtime is missing: " +
+                      std::wstring(ck2se::launcher::kSimulatedMissingReason) +
                       L"; a real launch would offer to install it from " +
                       ck2se::launcher::kWebView2BootstrapperUrl +
                       L" and refuse to start without it");
+            printSimulatedDryRun(L"webview2", webview2Flow);
+        } else {
+            const ck2se::launcher::WebView2RuntimeCheck webview2 =
+                ck2se::launcher::CheckWebView2Runtime(readRegistry);
+            if (webview2.present) {
+                PrintField(L"webview: ", webview2.Summary());
+            } else {
+                PrintWarn(L"the WebView2 Runtime is missing: " + webview2.reason +
+                          L"; a real launch would offer to install it from " +
+                          ck2se::launcher::kWebView2BootstrapperUrl +
+                          L" and refuse to start without it");
+            }
         }
     } else {
         const bool canPrompt = g_ownConsole && !options.noMessageBox;
         auto askYesNo = [](const std::wstring& prompt) {
-            return MessageBoxW(nullptr, prompt.c_str(), L"CK2SE launcher",
+            return MessageBoxW(nullptr, prompt.c_str(), ck2se::launcher::kLauncherDialogTitle,
                                MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON1) == IDYES;
+        };
+        auto printSimulatedPromptToStderr = [](const wchar_t* label,
+                                               const ck2se::launcher::PrerequisiteFlow& flow) {
+            std::fwprintf(stderr, L"simulate [%ls] dialog title: %ls\n", label,
+                          ck2se::launcher::kLauncherDialogTitle);
+            std::fwprintf(stderr, L"simulate [%ls] dialog text: %ls\n", label,
+                          flow.prompt(ck2se::launcher::kSimulatedMissingReason).c_str());
+            std::fflush(stderr);
         };
         auto downloadInstaller = [](const wchar_t* url, const wchar_t* fileName,
                                     std::wstring& error) {
@@ -1167,8 +1236,14 @@ int WINAPI wWinMain(HINSTANCE /*instance*/, HINSTANCE /*previous*/, LPWSTR /*com
             if (!path.empty()) DeleteFileW(path.c_str());
         };
 
+        const ck2se::launcher::PrerequisiteFlow dotnetFlow = ck2se::launcher::DotnetFlow();
         ck2se::launcher::PrerequisiteCallbacks dotnetCallbacks;
+        dotnetCallbacks.simulated = simulateDotnet;
         dotnetCallbacks.check = [&](std::wstring& reason) {
+            if (simulateDotnet) {
+                reason = ck2se::launcher::kSimulatedMissingReason;
+                return false;
+            }
             const ck2se::launcher::DotnetRuntimeCheck check =
                 ck2se::launcher::CheckDotnetRuntime(prerequisiteFs, readEnvironment);
             if (!check.present) {
@@ -1182,14 +1257,23 @@ int WINAPI wWinMain(HINSTANCE /*instance*/, HINSTANCE /*previous*/, LPWSTR /*com
         dotnetCallbacks.download = downloadInstaller;
         dotnetCallbacks.runInstaller = runInstaller;
         dotnetCallbacks.cleanup = cleanupInstaller;
-        const ck2se::launcher::PrerequisiteOutcome dotnet = ck2se::launcher::RunPrerequisiteFlow(
-            ck2se::launcher::DotnetFlow(), dotnetCallbacks);
+        const ck2se::launcher::PrerequisiteOutcome dotnet =
+            ck2se::launcher::RunPrerequisiteFlow(dotnetFlow, dotnetCallbacks);
         if (!dotnet.present) {
+            if (simulateDotnet && !canPrompt) {
+                printSimulatedPromptToStderr(L"dotnet", dotnetFlow);
+            }
             return Fail(kPrerequisiteMissing, dotnet.what, dotnet.detail, !options.noMessageBox);
         }
 
+        const ck2se::launcher::PrerequisiteFlow webview2Flow = ck2se::launcher::WebView2Flow();
         ck2se::launcher::PrerequisiteCallbacks webview2Callbacks;
+        webview2Callbacks.simulated = simulateWebView2;
         webview2Callbacks.check = [&](std::wstring& reason) {
+            if (simulateWebView2) {
+                reason = ck2se::launcher::kSimulatedMissingReason;
+                return false;
+            }
             const ck2se::launcher::WebView2RuntimeCheck check =
                 ck2se::launcher::CheckWebView2Runtime(readRegistry);
             if (!check.present) {
@@ -1204,9 +1288,11 @@ int WINAPI wWinMain(HINSTANCE /*instance*/, HINSTANCE /*previous*/, LPWSTR /*com
         webview2Callbacks.runInstaller = runInstaller;
         webview2Callbacks.cleanup = cleanupInstaller;
         const ck2se::launcher::PrerequisiteOutcome webview2 =
-            ck2se::launcher::RunPrerequisiteFlow(ck2se::launcher::WebView2Flow(),
-                                                 webview2Callbacks);
+            ck2se::launcher::RunPrerequisiteFlow(webview2Flow, webview2Callbacks);
         if (!webview2.present) {
+            if (simulateWebView2 && !canPrompt) {
+                printSimulatedPromptToStderr(L"webview2", webview2Flow);
+            }
             return Fail(kPrerequisiteMissing, webview2.what, webview2.detail,
                         !options.noMessageBox);
         }
@@ -1246,10 +1332,6 @@ int WINAPI wWinMain(HINSTANCE /*instance*/, HINSTANCE /*previous*/, LPWSTR /*com
     }
     PrintField(L"launch:  ", commandLine);
 
-    auto printDryRun = [](const std::wstring& text) {
-        std::fwprintf(stdout, L"%ls %ls\n", g_theme.Paint(L"[dry-run]", L"35").c_str(),
-                      text.c_str());
-    };
     if (g_dryRun) {
         PrintOutputLine(L"");
         printDryRun(FormatW(L"would: CreateProcessW(%ls, CREATE_SUSPENDED)", commandLine.c_str()));
