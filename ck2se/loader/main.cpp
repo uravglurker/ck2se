@@ -968,6 +968,15 @@ bool ParseArgs(int argc, wchar_t** argv, Options& options, std::wstring& error) 
     return true;
 }
 
+// Suppression flags apply even when parsing stops at an earlier bad option.
+void ScanSuppressionFlags(int argc, wchar_t** argv, Options& options) {
+    for (int i = 1; i < argc; ++i) {
+        const std::wstring arg = argv[i];
+        if (arg == L"--no-messagebox") options.noMessageBox = true;
+        if (arg == L"--dry-run") options.dryRun = true;
+    }
+}
+
 }  // namespace
 
 int WINAPI wWinMain(HINSTANCE /*instance*/, HINSTANCE /*previous*/, LPWSTR /*commandLine*/,
@@ -981,6 +990,7 @@ int WINAPI wWinMain(HINSTANCE /*instance*/, HINSTANCE /*previous*/, LPWSTR /*com
     }
 
     Options options;
+    ScanSuppressionFlags(argc, argv, options);
     std::wstring parseError;
     const bool parsed = ParseArgs(argc, argv, options, parseError);
     LocalFree(argv);
@@ -999,9 +1009,10 @@ int WINAPI wWinMain(HINSTANCE /*instance*/, HINSTANCE /*previous*/, LPWSTR /*com
     }
 
     InitConsole();
+    const bool dryRunBanner = g_dryRun && !options.depDryRun;
     const std::wstring banner = std::wstring(L"CK2SE launcher ") + kLauncherVersion +
-                                (g_dryRun ? L" (dry run)" : L"");
-    PrintOutputLine(g_theme.Paint(banner, g_dryRun ? L"1;33" : L"1;36"));
+                                (dryRunBanner ? L" (dry run)" : L"");
+    PrintOutputLine(g_theme.Paint(banner, dryRunBanner ? L"1;33" : L"1;36"));
     PrintOutputLine(L"");
 
     if (options.depDryRun) {

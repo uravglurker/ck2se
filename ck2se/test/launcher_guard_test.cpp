@@ -183,6 +183,7 @@ Parsed Parse(std::initializer_list<const wchar_t*> args) {
     for (std::wstring& arg : storage) argv.push_back(arg.data());
 
     Parsed parsed;
+    ScanSuppressionFlags(static_cast<int>(argv.size()), argv.data(), parsed.options);
     parsed.ok = ParseArgs(static_cast<int>(argv.size()), argv.data(), parsed.options,
                           parsed.error);
     return parsed;
@@ -466,6 +467,30 @@ int main() {
     {
         const Parsed p = Parse({L"CK2SE.exe", kGame});
         Check(p.ok && !p.options.depDryRun, "dependency dry run is off by default");
+    }
+
+    {
+        const Parsed p =
+            Parse({L"CK2SE.exe", L"--simulate-missing", L"dotnet", L"--no-messagebox"});
+        Check(!p.ok && p.options.noMessageBox,
+              "--no-messagebox after a bad option is still honoured");
+        Check(!DialogsAllowed(DialogAccess{true, p.options.noMessageBox, p.options.dryRun}),
+              "a parse error after --no-messagebox never opens a dialog");
+    }
+
+    {
+        const Parsed p = Parse({L"CK2SE.exe", L"--simulate-missing", L"dotnet", L"--dry-run"});
+        Check(!p.ok && p.options.dryRun, "--dry-run after a bad option is still honoured");
+        Check(!DialogsAllowed(DialogAccess{true, p.options.noMessageBox, p.options.dryRun}),
+              "a parse error after --dry-run never opens a dialog");
+    }
+
+    {
+        const Parsed p = Parse({L"CK2SE.exe", L"--bogus", L"--dry-run"});
+        Check(p.ok && p.options.dryRun,
+              "a forwarded game option before --dry-run still parses --dry-run");
+        Check(ArgsAre(p.options.gameArguments, {L"--bogus"}),
+              "a forwarded game option is kept as a game argument");
     }
 
     {
@@ -863,6 +888,8 @@ int main() {
         Check(ContainsBytes(combined.err,
                             Ascii(DotnetMissingPrompt(ck2se::launcher::kDependencyDryRunReason))),
               "--dep-dry-run prompts win over --dry-run");
+        Check(!ContainsBytes(combined.out, "(dry run)"),
+              "--dep-dry-run wins over --dry-run in the banner");
 
         const LauncherRun removed =
             RunSiblingLauncher({L"--no-messagebox", L"--simulate-missing", L"dotnet"});
@@ -872,6 +899,20 @@ int main() {
               "--simulate-missing reports an unknown option");
         Check(!ContainsBytes(removed.out, "install: ") && !ContainsBytes(removed.out, "launch: "),
               "a rejected --simulate-missing installs and launches nothing");
+
+        const LauncherRun trailingNoBox =
+            RunSiblingLauncher({L"--simulate-missing", L"dotnet", L"--no-messagebox"});
+        Check(trailingNoBox.ran && trailingNoBox.exitCode == kBadArgs,
+              "a bad option followed by --no-messagebox exits 2 without blocking");
+        Check(ContainsBytes(trailingNoBox.err, "unknown option: --simulate-missing"),
+              "the trailing --no-messagebox parse error names the bad option");
+
+        const LauncherRun trailingDryRun =
+            RunSiblingLauncher({L"--simulate-missing", L"dotnet", L"--dry-run"});
+        Check(trailingDryRun.ran && trailingDryRun.exitCode == kBadArgs,
+              "a bad option followed by --dry-run exits 2 without blocking");
+        Check(ContainsBytes(trailingDryRun.err, "unknown option: --simulate-missing"),
+              "the trailing --dry-run parse error names the bad option");
     }
 
     std::printf("\n%d/%d checks passed\n", g_checks - g_failures, g_checks);
