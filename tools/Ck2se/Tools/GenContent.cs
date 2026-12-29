@@ -71,8 +71,9 @@ public static class GenContent
 
     private static readonly Dictionary<string, string> Inserts = new(StringComparer.Ordinal)
     {
-        ["hash+vector"] = "HashVector", ["vector"] = "Vector", ["slot"] = "Slot", ["category"] = "Category",
-        ["parent"] = "Parent", ["value"] = "Value", ["none"] = "None",
+        ["hash+vector"] = "HashVector", ["token-hash+vector"] = "TokenHashVector", ["vector"] = "Vector",
+        ["slot"] = "Slot", ["category"] = "Category", ["parent"] = "Parent", ["value"] = "Value",
+        ["none"] = "None",
     };
 
     private static readonly Dictionary<string, string> IdRules = new(StringComparer.Ordinal)
@@ -626,9 +627,9 @@ public static class GenContent
 
             string shape = MapValue(Shapes, RequireText(row, "shape"), row, "shape");
             string insert = MapValue(Inserts, RequireText(row, "insert"), row, "insert");
-            if (shape == "A1" && insert != "HashVector")
+            if (shape == "A1" && insert != "HashVector" && insert != "TokenHashVector")
             {
-                Fail(row["#source"] + " row " + row["#line"] + ": shape A1 requires insert 'hash+vector'");
+                Fail(row["#source"] + " row " + row["#line"] + ": shape A1 requires insert 'hash+vector' or 'token-hash+vector'");
             }
 
             long size = ParseNumber(row, "size");
@@ -1079,7 +1080,7 @@ public static class GenContent
             "    enum class Ck2NetShape : std::uint8_t { A1 = 0, A2 = 1, A3 = 2, B = 3, C = 4, D = 5, E = 6 };",
             "    enum class Ck2NetNest : std::uint8_t { None = 0, Field = 1, Object = 2 };",
             "    enum class Ck2NetScope : std::uint8_t { None = 0, Object = 1, Collection = 2 };",
-            "    enum class Ck2NetInsert : std::uint8_t { None = 0, HashVector = 1, Vector = 2, Slot = 3, Category = 4, Parent = 5, Value = 6 };",
+            "    enum class Ck2NetInsert : std::uint8_t { None = 0, HashVector = 1, Vector = 2, Slot = 3, Category = 4, Parent = 5, Value = 6, TokenHashVector = 7 };",
             "    enum class Ck2NetIdRule : std::uint8_t { None = 0, NextOrdinal = 1, SlotIndex = 2 };",
             "    enum class Ck2NetIdScan : std::uint8_t { None = 0, Vector = 1, Family = 2 };",
             "    enum class Ck2NetSave : std::uint8_t { None = 0, Name = 1, Ordinal = 2, NameAndOrdinal = 3 };",

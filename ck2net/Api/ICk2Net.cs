@@ -75,6 +75,9 @@ namespace Ck2Net.Api
         /// <summary>Records one job title definition for the native loader, with its six clause bodies. A name the registry already answers writes the fields into that definition; identity, ordinal, action-list and loader-cached flag changes are refused.</summary>
         string JobTitle(string name, Action<JobTitle> body);
 
+        /// <summary>Records one succession_voting definition keyed by the elective law name (the script token). A name the registry already answers writes into that shipped definition; supplied weighted blocks and stances replace the parsed ones wholesale.</summary>
+        string SuccessionVoting(string name, Action<SuccessionVoting> body);
+
         /// <summary>Installs one managed trigger on a job_title clause slot after the content window: Attach keeps the original children (AND), Replace destroys them first.</summary>
         string JobTitleClause(string name, JobTitleClauseField field, ClauseInstall mode,
             Func<Character, bool> condition);
@@ -282,6 +285,17 @@ namespace Ck2Net.Api
             ArgumentNullException.ThrowIfNull(body);
 
             var definition = new JobTitle(name);
+            body(definition);
+            Ck2NetRuntime.DeclareContent(name, definition);
+            return name;
+        }
+
+        public string SuccessionVoting(string name, Action<SuccessionVoting> body)
+        {
+            ArgumentNullException.ThrowIfNull(name);
+            ArgumentNullException.ThrowIfNull(body);
+
+            var definition = new SuccessionVoting(name);
             body(definition);
             Ck2NetRuntime.DeclareContent(name, definition);
             return name;

@@ -415,11 +415,13 @@ void ApplyPendingDefinitionClauses() {
                          pending.field.c_str(), "is not an embedded trigger or effect clause slot");
             continue;
         }
-        if (pending.kind == "law" &&
-            !ContentLawDeclarationAccepted(pending.modId.c_str(), pending.name.c_str())) {
-            Log(1, "law '%s' (mod '%s'): clause '%s' not applied because its law declaration "
+        if ((pending.kind == "law" || pending.kind == "succession_voting") &&
+            !ContentDeclarationAccepted(pending.kind.c_str(), pending.modId.c_str(),
+                                        pending.name.c_str())) {
+            Log(1, "%s '%s' (mod '%s'): clause '%s' not applied because its declaration "
                    "was refused",
-                pending.name.c_str(), pending.modId.c_str(), pending.field.c_str());
+                pending.kind.c_str(), pending.name.c_str(), pending.modId.c_str(),
+                pending.field.c_str());
             continue;
         }
         void* registry = ContentResolveRegistry(*kind);

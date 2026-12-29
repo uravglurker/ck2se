@@ -1,6 +1,6 @@
 // GENERATED FILE - do not edit. Regenerate with: dotnet tools/Ck2se/Tools/bin/Release/net10.0/Ck2se.Tools.dll gen-content
-// Source: ck2net/gen/kinds.csv 092b89aee39d19572f83bff2cd750584981951caef13f2a57d5a827613dfe79b, fields.csv f58797f25db8082740199b94a75a447340e272deb304922b97cfdd4b2d67e1d9, enums.csv 9ef1758bffb0639e054ac2a1e6b790701dd2670e7bfcf932ed7fb5c4df58f1fe.
-// manifest sha256 8797029d37a88f50194e5d05122733c831d4510db520f7b9a9c835f694fa42a2; kinds 10, fields 107, enums 3.
+// Source: ck2net/gen/kinds.csv 808ebd6cc161e885d436fb36756c27815250653b643edaa69bd57879ac25dcac, fields.csv e3151dd9de9f063783152b3a7a8281baa897e113b73656cde55bcd4359b2dbf3, enums.csv 9ef1758bffb0639e054ac2a1e6b790701dd2670e7bfcf932ed7fb5c4df58f1fe.
+// manifest sha256 c94360e82fb4dce52e7b5f03cd04ad2243344f58aa4531439511e11d57b16dc2; kinds 11, fields 109, enums 3.
 
 #ifndef CK2NET_CONTENT_TABLE_G_H
 #define CK2NET_CONTENT_TABLE_G_H
@@ -41,7 +41,7 @@ namespace ck2net
     enum class Ck2NetShape : std::uint8_t { A1 = 0, A2 = 1, A3 = 2, B = 3, C = 4, D = 5, E = 6 };
     enum class Ck2NetNest : std::uint8_t { None = 0, Field = 1, Object = 2 };
     enum class Ck2NetScope : std::uint8_t { None = 0, Object = 1, Collection = 2 };
-    enum class Ck2NetInsert : std::uint8_t { None = 0, HashVector = 1, Vector = 2, Slot = 3, Category = 4, Parent = 5, Value = 6 };
+    enum class Ck2NetInsert : std::uint8_t { None = 0, HashVector = 1, Vector = 2, Slot = 3, Category = 4, Parent = 5, Value = 6, TokenHashVector = 7 };
     enum class Ck2NetIdRule : std::uint8_t { None = 0, NextOrdinal = 1, SlotIndex = 2 };
     enum class Ck2NetIdScan : std::uint8_t { None = 0, Vector = 1, Family = 2 };
     enum class Ck2NetSave : std::uint8_t { None = 0, Name = 1, Ordinal = 2, NameAndOrdinal = 3 };
@@ -1243,6 +1243,74 @@ namespace ck2net
         };
     }
 
+    namespace succession_voting
+    {
+        inline constexpr Ck2NetId kLoaderId = 0x452cu;
+        inline constexpr Ck2NetWrapper kWrapper = Ck2NetWrapper::W3;
+        inline constexpr std::uint32_t kDirIndex = 0x49u;
+        inline constexpr Ck2NetId kCtorId = 0x4527u;
+        inline constexpr Ck2NetId kPrepareId = 0u;
+        inline constexpr Ck2NetId kInsertId = 0u;
+        inline constexpr Ck2NetId kPushId = 0xa96u;
+        inline constexpr Ck2NetId kFinaliseId = 0u;
+        inline constexpr std::uint32_t kSize = 0x248u;
+        inline constexpr std::uint32_t kRegistryRva = 0x16674f0u;
+        inline constexpr std::uint32_t kNameOffset = 0x0u;
+        inline constexpr std::uint32_t kIdField = 0x10u;
+        inline constexpr std::uint32_t kIdWidth = 0x4u;
+        inline constexpr std::uint32_t kIdVector = 0x0u;
+        inline constexpr Ck2NetId kParentCreateId = 0u;
+        inline constexpr std::uint32_t kParentField = 0x0u;
+
+        inline constexpr std::uint32_t kOffsetMaxAmount = 0x138u;
+        inline constexpr std::uint32_t kWidthMaxAmount = 0x4u;
+        inline constexpr std::uint32_t kOffsetCandidateTrigger = 0x1e8u;
+        inline constexpr std::uint32_t kWidthCandidateTrigger = 0x0u;
+        inline constexpr Ck2NetFieldDesc kFields[] = {
+            { "max_amount", "MaxAmount", 0x138u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0x7fffffff", "0x140A2E8B0#L10-L13; 0x140A2DBE0#L21" },
+            { "candidate_trigger", "CandidateTrigger", 0x1e8u, 0x0u, Ck2NetValueType::ClauseTrigger, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "", "0x140A2E3E0#L141-L147; 0x140A2DBE0#L28-L29" },
+        };
+        inline constexpr std::uint32_t kFieldCount = 2u;
+
+        static_assert(sizeof(kFields) / sizeof(kFields[0]) == kFieldCount, "field table length does not match kFieldCount");
+        static_assert(kNameOffset + 0x20u <= kSize, "name_offset plus 0x20 exceeds kSize");
+        static_assert(kRegistryRva != 0u, "registry root must be non-zero");
+        static_assert(kIdField + kIdWidth <= kSize, "the ordinal runs past kSize");
+        static_assert(IsValidFieldWidth(kWidthMaxAmount), "max_amount has an invalid width");
+        static_assert(kOffsetMaxAmount + kWidthMaxAmount <= kSize, "max_amount exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthCandidateTrigger), "candidate_trigger has an invalid width");
+
+        inline constexpr Ck2NetKindDesc kKind = {
+            "succession_voting",
+            kLoaderId,
+            kWrapper,
+            kDirIndex,
+            Ck2NetShape::A1,
+            Ck2NetNest::None,
+            kSize,
+            kCtorId,
+            kPrepareId,
+            kFinaliseId,
+            Ck2NetScope::None,
+            { kRegistryRva, 0x1u, 0x0u, 0x18u, 0x1cu, 0x20u, 0x0u, 0x8u, 0x10u },
+            { Ck2NetInsert::TokenHashVector, kInsertId, kPushId },
+            Ck2NetIdRule::None,
+            kIdField,
+            kIdWidth,
+            kIdVector,
+            Ck2NetIdScan::None,
+            kNameOffset,
+            Ck2NetSave::None,
+            Ck2NetAfterInsert::None,
+            kFields,
+            kFieldCount,
+            "",
+            Ck2NetStatus::Proved,
+            "$id",
+            { "", kParentCreateId, "", kParentField },
+        };
+    }
+
         inline constexpr const Ck2NetKindDesc* kKinds[] = {
             &building::kKind,
             &defined_text::kKind,
@@ -1254,8 +1322,9 @@ namespace ck2net
             &minor_title::kKind,
             &nickname::kKind,
             &opinion_modifier::kKind,
+            &succession_voting::kKind,
         };
-        inline constexpr std::uint32_t kKindCount = 10u;
+        inline constexpr std::uint32_t kKindCount = 11u;
     }
 }
 

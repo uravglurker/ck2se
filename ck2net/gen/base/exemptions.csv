@@ -172,10 +172,6 @@ content,societies,show_society,0x140a10f50,no handler read,the census did not re
 content,societies,society_rank_up_decision,0x140a10f50,no handler read,the census did not resolve a handler field for this key
 content,societies,society_ranks_gfx,0x140a10f50,no handler read,the census did not resolve a handler field for this key
 content,societies,startup_populate,0x140a10f50,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
-content,succession_voting,candidate_vote_score,0x140a2e3e0,no handler read,"the census names the field but not its type (field-group), so there is no typed read"
-content,succession_voting,elector_selection,0x140a2e3e0,no handler read,"the census names the field but not its type (field-group), so there is no typed read"
-content,succession_voting,elector_stances,0x140a2e3e0,no handler read,the census did not resolve a handler field for this key
-content,succession_voting,elector_vote_strength,0x140a2e3e0,no handler read,"the census names the field but not its type (field-group), so there is no typed read"
 content,trade_routes,modifier,0x140a9f130,no handler read,"the census names the field but not its type (field-group), so there is no typed read"
 content,traits,child_compliment,0x140aa4c00,no handler read,"the census names the field but not its type (empty), so there is no typed read"
 content,traits,child_compliment_adj,0x140aa4c00,no handler read,the census did not resolve a handler field for this key

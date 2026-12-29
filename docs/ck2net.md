@@ -613,9 +613,9 @@ Scope discipline: `from_potential` runs in the **deciding character's** scope be
 
 ### Generated content types (content kinds)
 
-One type per content kind: `Ck2Net.Api.Building` (and `MinorTitle`, `OpinionModifier`, `EventModifier`, `Nickname`, `GameRule`, `DefinedText`, `Artifact`) is a field bag: base properties record `(script name, value)` pairs; a clause slot holds a delegate with one parameter, so a definition declared from C# carries no script text. `ContentDefinition.Values` is what a loader receives; `ContentDefinition.List` is the shared list helper (one `string[]` snapshot per assignment).
+One type per content kind: `Ck2Net.Api.Building` (and `MinorTitle`, `OpinionModifier`, `EventModifier`, `Nickname`, `GameRule`, `DefinedText`, `Artifact`, `SuccessionVoting`) is a field bag: base properties record `(script name, value)` pairs; a clause slot holds a delegate with one parameter, so a definition declared from C# carries no script text. `ContentDefinition.Values` is what a loader receives; `ContentDefinition.List` is the shared list helper (one `string[]` snapshot per assignment).
 
-The kinds this build applies are **building, minor_title, job_title, law_group, law, opinion_modifier, event_modifier, game_rule, nickname and defined_text**. `net.Artifact` is declared on the Api but this build has no artifact kind descriptor, so a declaration is skipped with one line at the append. A kind whose save form includes the ordinal carries one set-only `Order` that records the deterministic append index the save depends on: `Building` has it; `MinorTitle`, `JobTitle`, `OpinionModifier`, `EventModifier`, `Nickname` and `GameRule` do not. `Order` is required for a kind saved by ordinal, and each mod's orders must be unique (a duplicate refuses the kind). `law_group` is never saved (save=none) and `law` is saved by name (save=name), so neither carries `Order`.
+The kinds this build applies are **building, minor_title, job_title, law_group, law, succession_voting, opinion_modifier, event_modifier, game_rule, nickname and defined_text**. `net.Artifact` is declared on the Api but this build has no artifact kind descriptor, so a declaration is skipped with one line at the append. A kind whose save form includes the ordinal carries one set-only `Order` that records the deterministic append index the save depends on: `Building` has it; `MinorTitle`, `JobTitle`, `OpinionModifier`, `EventModifier`, `Nickname` and `GameRule` do not. `Order` is required for a kind saved by ordinal, and each mod's orders must be unique (a duplicate refuses the kind). `law_group` is never saved (save=none) and `law` is saved by name (save=name), so neither carries `Order`.
 
 **Fields each kind carries, and what an unknown one does:**
 
@@ -624,7 +624,7 @@ The kinds this build applies are **building, minor_title, job_title, law_group, 
 - The generic kinds (`net.OpinionModifier`, `net.EventModifier`, `net.GameRule`, `net.Nickname`) record their fields at `Configure`; the shared applier validates them at the append and refuses the whole kind at the first field not in its descriptor (`field '<x>' is not in the descriptor`), or marked loader-owned. A modifier-block key on `event_modifier` goes to the block; an unplaced modifier key is logged and left out; every other key is a descriptor field. A nickname's generated `Chance` property records `chance`, which no descriptor row carries, so setting it refuses the nickname at the append.
 - A host that is not the game refuses content by name: each descriptor's registry address is checked against the main module image, so in a non-game host the registry resolves to nothing and the kind answers 0 with one line naming it.
 
-The native loader is wired for four kinds with clause slots (`net.Building`, `net.MinorTitle`, `net.JobTitle` and `net.Law`) plus the bespoke `net.DefinedText` and the descriptor-driven `net.LawGroup`; for the other kinds `DeclareContent` records the declaration and setting a member records the field. Regenerate with `gen-content` in `tools/Ck2se/Tools`; `--check` runs before the ck2net build and fails on drift (see [generators.md](generators.md) and [build.md](build.md)).
+The native loader is wired for five kinds with clause slots (`net.Building`, `net.MinorTitle`, `net.JobTitle`, `net.Law` and `net.SuccessionVoting`) plus the bespoke `net.DefinedText` and the descriptor-driven `net.LawGroup`; for the other kinds `DeclareContent` records the declaration and setting a member records the field. Regenerate with `gen-content` in `tools/Ck2se/Tools`; `--check` runs before the ck2net build and fails on drift (see [generators.md](generators.md) and [build.md](build.md)).
 
 ### A building definition and its clauses
 
@@ -786,9 +786,53 @@ and an explicit `net.DefinitionClause("law", name, "allow", ClauseInstall.Attach
 instead of replace. `ai_will_revoke` and `ai_vassal_will_do` have no law field and are refused with
 one line if reached.
 
+### Succession voting definitions and weighted blocks
+
+`net.SuccessionVoting("ck2net_verify_probe_voting", v => { ... })` records one definition in the
+`succession_voting` registry (`DAT_1416674f0`): the A1 token-keyed registry whose vector is at
+`+0x00/+0x08/+0x10`, hash count `+0x18`, bucket count `0x1ff` at `+0x1c` and bucket nodes at
+`+0x20`; the object is `0x248` bytes (ctor `FUN_140a2dbe0`). The registry key is the **u32 token id
+of the block name at object `+0x10`**, not a name string: the host interns the declared name with
+`FUN_140c37d50` and finds it with `FUN_140a2e3a0`; a new object is built with the ctor's id and
+inserted by prepending a 0x10-byte bucket node at `bucket[id % 0x1ff]` and pushing it into the
+vector (no shared name-hash helper exists for this kind). The definition is never saved: only the
+title's law selection is saved, so a C#-only voting name relies on the same interner/save rules as
+an unregistered shipped name (`eldership_rules`, `byzantine_elective`, `hre_feudal_elective`).
+
+| Member | Key | Meaning |
+| --- | --- | --- |
+| `CandidateVoteScore` | `candidate_vote_score` | `ScoreBlock?` embedded weighted block at `+0x18`; int factor at block `+0x88` (script units, default 1), base trigger `+0x28`, 0x68 entries `+0x10` |
+| `ElectorSelection` | `elector_selection` | `ElectorSelection?` embedded weighted block subclass at `+0xa8` (keeps its vtable); same factor/trigger/entries, plus `MaxAmount` at block `+0x90` (object `+0x138`, default `0x7fffffff`) |
+| `ElectorVoteStrength` | `elector_vote_strength` | `ScoreBlock?` embedded weighted block at `+0x140`; int factor at block `+0x88` |
+| `ElectorStances` | `elector_stances` | `IList<ElectorStance>` over the vector at `+0x1d0` of owned 0xb8 stance objects (`Name` at `+0x90`, `Icon` at `+0xb0`, weighted block at `+0x00`) |
+| `CandidateTrigger` | `candidate_trigger` | `Func<Character, bool>?` embedded trigger clause at `+0x1e8` (0x60, vtable `0x140ff2d40`); the voter is ROOT and the managed body reads the chain through the voter handle |
+
+`ScoreBlock` carries `int Factor` (default 1), `Trigger` and `Modifier` (the shared
+`EventTimeModifier` entries, raw int factor at entry `+0x60`); `ElectorSelection` adds
+`int? MaxAmount`; `ElectorStance` adds `Name` and `Icon`.
+
+**A name the registry already answers is written into.** A `net.SuccessionVoting` naming a shipped
+definition (for example `feudal_elective`) skips the construct and insert and writes onto the
+existing object. Supplying a weighted block replaces that block wholesale: the old base-trigger
+children and 0x68 entries are destroyed, then `SetScoreBlock` fills the int factor, base trigger
+and entries (the block is inline and its vtable, including `elector_selection`'s subclass vtable,
+is untouched); `MaxAmount` writes the plain int at `+0x138` only when supplied. Supplying a
+non-empty `ElectorStances` list destroys the existing owned stance objects through vtable slot 0
+with flag 1 and rebuilds the vector (a build failure leaves the old stances untouched). A supplied
+`CandidateTrigger` goes through the clause seam in Replace mode; omitted members and an empty
+stance list send nothing, so the parsed block, stances or trigger stay as loaded. A refused
+declaration suppresses its own block, stance and clause changes.
+
+The weighted blocks and stance list are recorded through the native
+`SetSuccessionVotingBlock` (ABI 199) and `SetSuccessionVotingStances` (ABI 200) entries and applied
+after the content window; `candidate_trigger` uses `SetDefinitionClause` (ABI 197), so
+`net.DefinitionClause("succession_voting", name, "candidate_trigger", ClauseInstall.Attach, ...)`
+attaches to the parsed body instead of replacing it. The registry schema is token-keyed and this
+kind carries no `ModifierBlock`; `council_voting` is a separate kind and registry.
+
 ### Installing a clause on an existing definition
 
-`net.JobTitleClause("job_chancellor", JobTitleClauseField.Allow, ClauseInstall.Attach, me => ...)` installs a managed clause onto an existing job title. The cross-cutting form `net.DefinitionClause(kind, name, field, mode, body)` uses the same native seam (`SetDefinitionClause`) for any kind whose manifest carries an embedded compound clause field (building, minor title, job title, law's inline trigger and effect slots, and later succession voting). Each call records a clause install at `Configure` and applies it after the content append window.
+`net.JobTitleClause("job_chancellor", JobTitleClauseField.Allow, ClauseInstall.Attach, me => ...)` installs a managed clause onto an existing job title. The cross-cutting form `net.DefinitionClause(kind, name, field, mode, body)` uses the same native seam (`SetDefinitionClause`) for any kind whose manifest carries an embedded compound clause field (building, minor title, job title, law's inline trigger and effect slots, and succession voting's candidate_trigger). Each call records a clause install at `Configure` and applies it after the content append window.
 
 | Mode | Trigger slot | Effect slot |
 | --- | --- | --- |

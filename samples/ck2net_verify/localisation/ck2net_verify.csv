@@ -6,3 +6,6 @@ ck2net_verify_probe_job_foa;Verification Probe Job Title;;;;;;;;;;;;;x
 ck2net_verify_probe_law;Verification Probe Law;;;;;;;;;;;;;x
 ck2net_verify_probe_law_left;Left;;;;;;;;;;;;;x
 ck2net_verify_probe_law_right;Right;;;;;;;;;;;;;x
+ck2net_verify_probe_voting;Verification Probe Succession Voting;;;;;;;;;;;;;x
+ck2net_verify_probe_voting_desc;A succession voting definition declared with net.SuccessionVoting.;;;;;;;;;;;;;x
+ck2net_verify_probe_stance;Verification Probe Stance;;;;;;;;;;;;;x

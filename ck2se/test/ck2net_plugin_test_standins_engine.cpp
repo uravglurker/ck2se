@@ -502,9 +502,22 @@ int __cdecl StandInTokenId(const void* text) {
     // A name interned at load sits above the static table's last id (0x140C37D50#L64-L65); the
     // read checks use this one at the first fresh id, above the stand-in static max (10405).
     if (g_tokenIdName == "dynasty_choice") return 20000;
+    // The succession_voting registry is keyed by the interned token id: the same name must intern
+    // to the same id across the construct, insert and later find (0x140c37d50 is an interner).
+    if (g_tokenIdName == "feudal_elective") return 11013;
+    if (g_tokenIdName == "eldership_rules") return 23001;
+    if (g_tokenIdName == "probe_vote") return 23002;
+    if (g_tokenIdName == "probe_vote_two") return 23003;
+    if (g_tokenIdName == "probe_vote_three") return 23004;
+    static std::vector<std::pair<std::string, int>> interned;
+    for (const auto& entry : interned) {
+        if (entry.first == g_tokenIdName) return entry.second;
+    }
     // The engine's token table is an interner, not a getter: 0x140C37D50#L64-L161 allocates a fresh id
     // for a name it does not hold and returns it, so model that rather than a getter's -1.
-    return g_nextFreshTokenId++;
+    const int fresh = g_nextFreshTokenId++;
+    interned.emplace_back(g_tokenIdName, fresh);
+    return fresh;
 }
 
 int g_tokenProbeCalls = 0;
@@ -1973,5 +1986,175 @@ void* FindEventModifierStandIn(const char* name) {
 }
 
 int EventModifierStandInInserts() { return g_eventModifierInserts; }
+
+
+// --- succession_voting registry stand-in ------------------------------------------------------
+// The token-keyed registry (0x28 bytes plus the 0x1ff-entry bucket array): vector at +0x00/+0x08/
+// +0x10, hash count +0x18, bucket count +0x1c, bucket array pointer +0x20. The object ctor
+// FUN_140a2dbe0 lays out the five slots; finder FUN_140a2e3a0 walks the buckets comparing the u32
+// token id at object+0x10.
+constexpr std::size_t kStandInVotingBucketCount = 0x1ff;
+constexpr std::size_t kStandInVotingObjectCount = 16;
+alignas(16) unsigned char g_successionVotingRegistry[0x40];
+alignas(16) unsigned char g_successionVotingPool[kStandInVotingObjectCount][0x248];
+int g_successionVotingPoolCount = 0;
+void* g_successionVotingBuckets[kStandInVotingBucketCount];
+void* g_successionVotingNodes[kStandInVotingBucketCount][2];
+int g_successionVotingNodeCount = 0;
+void* g_successionVotingCell = nullptr;
+int g_successionVotingStanceDestroys = 0;
+int g_successionVotingStanceCtors = 0;
+std::uintptr_t g_successionVotingObjectVtable[8];
+std::uintptr_t g_successionVotingBlockVtable[24];
+std::uintptr_t g_successionVotingSelectionVtable[24];
+std::uintptr_t g_successionVotingStanceVtable[24];
+
+void ResetSuccessionVotingStandIn() {
+    std::memset(g_successionVotingRegistry, 0, sizeof(g_successionVotingRegistry));
+    std::memset(g_successionVotingPool, 0, sizeof(g_successionVotingPool));
+    std::memset(g_successionVotingBuckets, 0, sizeof(g_successionVotingBuckets));
+    std::memset(g_successionVotingNodes, 0, sizeof(g_successionVotingNodes));
+    g_successionVotingPoolCount = 0;
+    g_successionVotingNodeCount = 0;
+    g_successionVotingStanceDestroys = 0;
+    g_successionVotingStanceCtors = 0;
+    g_successionVotingStanceVtable[0] =
+        reinterpret_cast<std::uintptr_t>(&StandInSuccessionVotingStanceDestroy);
+    auto* words = reinterpret_cast<std::uint32_t*>(g_successionVotingRegistry);
+    words[0x18 / 4] = 0;                 // count
+    words[0x1c / 4] = 0x1ff;             // bucket count
+    void* buckets = g_successionVotingBuckets;
+    std::memcpy(g_successionVotingRegistry + 0x20, &buckets, sizeof(buckets));
+    g_successionVotingCell = g_successionVotingRegistry;
+}
+
+void* SuccessionVotingRegistry() { return g_successionVotingRegistry; }
+void* SuccessionVotingCell() { return &g_successionVotingCell; }
+
+void* __cdecl StandInSuccessionVotingCtor(void* self, unsigned int id) {
+    if (self == nullptr) return nullptr;
+    std::memset(self, 0, 0x248);
+    auto* bytes = static_cast<unsigned char*>(self);
+    void* objectVtable = g_successionVotingObjectVtable;
+    std::memcpy(bytes, &objectVtable, sizeof(objectVtable));
+    const std::uint32_t stamp = 0x18e;
+    std::memcpy(bytes + 0x08, &stamp, sizeof(stamp));
+    std::memcpy(bytes + 0x10, &id, sizeof(id));
+    auto initBlock = [bytes](std::size_t offset, void* vtable) {
+        void* word = vtable;
+        std::memcpy(bytes + offset, &word, sizeof(word));
+        const std::uint32_t blockStamp = 0x18e;
+        std::memcpy(bytes + offset + 0x08, &blockStamp, sizeof(blockStamp));
+        const std::int32_t factor = 1;
+        std::memcpy(bytes + offset + 0x88, &factor, sizeof(factor));
+        void* trigger = g_allowBlockVtable;
+        std::memcpy(bytes + offset + 0x28, &trigger, sizeof(trigger));
+        std::memcpy(bytes + offset + 0x30, &blockStamp, sizeof(blockStamp));
+    };
+    initBlock(0x18, g_successionVotingBlockVtable);
+    initBlock(0xa8, g_successionVotingSelectionVtable);
+    initBlock(0x140, g_successionVotingBlockVtable);
+    const std::int32_t maxAmount = 0x7fffffff;
+    std::memcpy(bytes + 0xa8 + 0x90, &maxAmount, sizeof(maxAmount));
+    void* trigger = g_allowBlockVtable;
+    std::memcpy(bytes + 0x1e8, &trigger, sizeof(trigger));
+    std::memcpy(bytes + 0x1f0, &stamp, sizeof(stamp));
+    return self;
+}
+
+void* __cdecl StandInSuccessionVotingStanceCtor(void* self, void* nameText) {
+    if (self == nullptr) return nullptr;
+    ++g_successionVotingStanceCtors;
+    std::memset(self, 0, 0xb8);
+    auto* bytes = static_cast<unsigned char*>(self);
+    void* vtable = g_successionVotingStanceVtable;
+    std::memcpy(bytes, &vtable, sizeof(vtable));
+    const std::uint32_t stamp = 0x18e;
+    std::memcpy(bytes + 0x08, &stamp, sizeof(stamp));
+    const std::int32_t factor = 1;
+    std::memcpy(bytes + 0x88, &factor, sizeof(factor));
+    void* trigger = g_allowBlockVtable;
+    std::memcpy(bytes + 0x28, &trigger, sizeof(trigger));
+    std::memcpy(bytes + 0x30, &stamp, sizeof(stamp));
+    std::size_t capacity = 15;
+    std::memcpy(bytes + 0x90 + 0x18, &capacity, sizeof(capacity));
+    if (nameText != nullptr) {
+        auto* source = static_cast<std::string*>(nameText);
+        auto* destination = reinterpret_cast<std::string*>(bytes + 0x90);
+        *destination = *source;
+        source->clear();
+    }
+    const std::int32_t icon = 0;
+    std::memcpy(bytes + 0xb0, &icon, sizeof(icon));
+    return self;
+}
+
+unsigned char __cdecl StandInSuccessionVotingStanceDestroy(void* self, int flags) {
+    if (self == nullptr) return 0;
+    auto* bytes = static_cast<unsigned char*>(self);
+    DestroyBlockChildren(bytes + 0x28);
+    auto** begin = *reinterpret_cast<void***>(bytes + 0x10);
+    auto** end = *reinterpret_cast<void***>(bytes + 0x18);
+    if (begin != nullptr && end != nullptr && end >= begin) {
+        for (auto** entry = begin; entry < end; ++entry) {
+            if (*entry == nullptr) continue;
+            void** vtable = *reinterpret_cast<void***>(*entry);
+            if (vtable != nullptr && vtable[0] != nullptr)
+                reinterpret_cast<void(__cdecl*)(void*, int)>(vtable[0])(*entry, 1);
+        }
+    }
+    ++g_successionVotingStanceDestroys;
+    if ((flags & 1) != 0) ::operator delete(self);
+    return 0;
+}
+
+void* __cdecl StandInSuccessionVotingFind(void* registry, unsigned int id) {
+    if (registry == nullptr) return nullptr;
+    auto* bytes = static_cast<unsigned char*>(registry);
+    std::uint32_t bucketCount = 0;
+    std::memcpy(&bucketCount, bytes + 0x1c, sizeof(bucketCount));
+    void** buckets = nullptr;
+    std::memcpy(&buckets, bytes + 0x20, sizeof(buckets));
+    if (buckets == nullptr || bucketCount == 0) return nullptr;
+    auto* node = static_cast<void**>(buckets[id % bucketCount]);
+    while (node != nullptr) {
+        void* object = node[0];
+        std::uint32_t objectId = 0;
+        if (object != nullptr)
+            std::memcpy(&objectId, static_cast<unsigned char*>(object) + 0x10, sizeof(objectId));
+        if (objectId == id) return object;
+        node = static_cast<void**>(node[1]);
+    }
+    return nullptr;
+}
+
+void* SeedSuccessionVotingStandIn(const char* name) {
+    if (g_successionVotingCell == nullptr) ResetSuccessionVotingStandIn();
+    if (name == nullptr || g_successionVotingPoolCount >= kStandInVotingObjectCount) return nullptr;
+    std::string key(name);
+    const unsigned id = static_cast<unsigned>(StandInTokenId(&key));
+    auto* object = g_successionVotingPool[g_successionVotingPoolCount++];
+    StandInSuccessionVotingCtor(object, id);
+    if (g_successionVotingNodeCount >= static_cast<int>(kStandInVotingBucketCount)) return nullptr;
+    void** node = g_successionVotingNodes[g_successionVotingNodeCount++];
+    const std::size_t bucket = id % kStandInVotingBucketCount;
+    node[0] = object;
+    node[1] = g_successionVotingBuckets[bucket];
+    g_successionVotingBuckets[bucket] = node;
+    auto* words = reinterpret_cast<std::uint32_t*>(g_successionVotingRegistry);
+    ++words[0x18 / 4];
+    void* value = object;
+    TestPushBack(g_successionVotingRegistry, &value);
+    return object;
+}
+
+void* FindSuccessionVotingStandIn(const char* name) {
+    if (name == nullptr) return nullptr;
+    std::string key(name);
+    return StandInSuccessionVotingFind(g_successionVotingRegistry,
+                                       static_cast<unsigned>(StandInTokenId(&key)));
+}
+
+int SuccessionVotingStanceDestroys() { return g_successionVotingStanceDestroys; }
 
 }  // namespace ck2net_test

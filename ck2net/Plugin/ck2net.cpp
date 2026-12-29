@@ -66,6 +66,8 @@ void FillTable(Table* table, int version) {
     table->RegisterJobTitle = &TableRegisterJobTitle;
     table->SetDefinitionClause = &TableSetDefinitionClause;
     table->SetLawClause = &TableSetLawClause;
+    table->SetSuccessionVotingBlock = &TableSetSuccessionVotingBlock;
+    table->SetSuccessionVotingStances = &TableSetSuccessionVotingStances;
     table->FireEvent = &TableFireEvent;
     table->FireEventDelayed = &TableFireEventDelayed;
     table->SaveEventTarget = &TableSaveEventTarget;

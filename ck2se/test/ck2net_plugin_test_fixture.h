@@ -849,6 +849,21 @@ void* FindMinorTitleStandIn(const char* name);
 void* FindJobTitleStandIn(const char* name);
 void* JobTitleStandInDatabase();
 
+// The succession_voting token-keyed registry stand-in: vector at +0x00/+0x08/+0x10, count +0x18,
+// bucket count 0x1ff at +0x1c and bucket pointers at +0x20; the object ctor lays out the 0x248
+// definition and finder FUN_140a2e3a0 walks buckets comparing the u32 token id at +0x10.
+void ResetSuccessionVotingStandIn();
+void* SuccessionVotingRegistry();
+void* SuccessionVotingCell();
+void* SeedSuccessionVotingStandIn(const char* name);
+void* FindSuccessionVotingStandIn(const char* name);
+void* __cdecl StandInSuccessionVotingCtor(void* self, unsigned int id);
+void* __cdecl StandInSuccessionVotingStanceCtor(void* self, void* nameText);
+unsigned char __cdecl StandInSuccessionVotingStanceDestroy(void* self, int flags);
+void* __cdecl StandInSuccessionVotingFind(void* registry, unsigned int id);
+int SuccessionVotingStanceDestroys();
+extern int g_successionVotingStanceCtors;
+
 // The law/law_group manager stand-in: the 0x328 decision manager behind the pointer cell, with
 // the law pair at +0x218, the group pair at +0x268, the council list at +0x290, the cached law
 // slots at +0x2c0..+0x318 and the default law group at DAT_141665E70.
@@ -1263,6 +1278,7 @@ void RunDefinedTextTests(HMODULE module);
 void RunMinorTitleTests(HMODULE module);
 void RunJobTitleTests(HMODULE module);
 void RunLawTests(HMODULE module);
+void RunSuccessionVotingTests(HMODULE module);
 void RunOpinionModifierTests(HMODULE module);
 void RunEventModifierTests(HMODULE module);
 void RunGameRuleTests(HMODULE module);

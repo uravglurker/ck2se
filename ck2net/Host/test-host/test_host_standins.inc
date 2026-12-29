@@ -1848,6 +1848,27 @@
         return 1;
     }
 
+    unsigned char __cdecl StubSetSuccessionVotingBlock(const char* modId, const char* name,
+                                                       int slot, int factor, int hasMaxAmount,
+                                                       int maxAmount, void* body, void* state,
+                                                       const EventTimeModifierSpec* specs,
+                                                       int count) {
+        Say("[table] SetSuccessionVotingBlock(mod=%s name=%s slot=%d factor=%d max=%d/%d body=%s entries=%d)\n",
+            modId, name, slot, factor, hasMaxAmount, maxAmount, body != nullptr ? "yes" : "no",
+            count);
+        (void)specs;
+        return modId != nullptr && name != nullptr && slot >= 0 && slot <= 2 && count >= 0 &&
+               (count == 0 || specs != nullptr) && ((body == nullptr) == (state == nullptr));
+    }
+
+    unsigned char __cdecl StubSetSuccessionVotingStances(const char* modId, const char* name,
+                                                         const SuccessionVotingStanceSpec* stances,
+                                                         int count) {
+        Say("[table] SetSuccessionVotingStances(mod=%s name=%s count=%d)\n", modId, name, count);
+        return modId != nullptr && name != nullptr && count >= 0 &&
+               (count == 0 || stances != nullptr);
+    }
+
     unsigned char __cdecl StubRegisterBuilding(const char* kind, const char* modId,
                                                const char* name, int order, int hasOrder,
                                                const ck2net::content::DeclaredField* fields,

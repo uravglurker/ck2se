@@ -1,6 +1,6 @@
 // GENERATED FILE - do not edit. Regenerate with: dotnet tools/Ck2se/Tools/bin/Release/net10.0/Ck2se.Tools.dll gen-content
-// Source: ck2net/gen/kinds.csv 092b89aee39d19572f83bff2cd750584981951caef13f2a57d5a827613dfe79b, fields.csv f58797f25db8082740199b94a75a447340e272deb304922b97cfdd4b2d67e1d9, enums.csv 9ef1758bffb0639e054ac2a1e6b790701dd2670e7bfcf932ed7fb5c4df58f1fe.
-// manifest sha256 8797029d37a88f50194e5d05122733c831d4510db520f7b9a9c835f694fa42a2; kinds 10, fields 107, enums 3.
+// Source: ck2net/gen/kinds.csv 808ebd6cc161e885d436fb36756c27815250653b643edaa69bd57879ac25dcac, fields.csv e3151dd9de9f063783152b3a7a8281baa897e113b73656cde55bcd4359b2dbf3, enums.csv 9ef1758bffb0639e054ac2a1e6b790701dd2670e7bfcf932ed7fb5c4df58f1fe.
+// manifest sha256 c94360e82fb4dce52e7b5f03cd04ad2243344f58aa4531439511e11d57b16dc2; kinds 11, fields 109, enums 3.
 
 #nullable enable
 

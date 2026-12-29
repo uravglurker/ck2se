@@ -106,6 +106,7 @@ constexpr std::uint64_t kIdReligionLoader = 16764;               // 0x140991880 
 constexpr std::uint64_t kIdDlcPresent = 15978;                   // 0x1408E4A20 FUN_1408e4a20
 // `has_game_rule`: a script word's token id, then the rule's selected option id.
 constexpr std::uint64_t kIdTokenId = 22057;                      // 0x140C37D50 FUN_140c37d50
+constexpr std::uint64_t kIdSuccessionVotingFind = 17709;      // 0x140A2E3A0 FUN_140a2e3a0: token id -> succession_voting object
 constexpr std::uint64_t kIdTokenProbe = 4204;                    // 0x1401849A0 FUN_1401849a0 (-1 when absent)
 constexpr std::uint64_t kIdTokenNameMap = 202246;                // 0x14165CBC8 name_to_id_map
 constexpr std::uint64_t kIdGameRuleSelected = 13357;             // 0x140730F40 FUN_140730f40

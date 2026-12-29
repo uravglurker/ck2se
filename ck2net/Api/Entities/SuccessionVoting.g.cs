@@ -11,8 +11,8 @@ namespace Ck2Net.Api
     public sealed partial class SuccessionVoting : ContentDefinition
     {
         internal const int kEntitySuccessionVoting = 32;
-        internal const int kExpectedHandMembers = 0;
-        internal static readonly string[] kHandMemberNames = {  };
+        internal const int kExpectedHandMembers = 5;
+        internal static readonly string[] kHandMemberNames = { "CandidateTrigger", "CandidateVoteScore", "ElectorSelection", "ElectorStances", "ElectorVoteStrength" };
 
         private readonly string _name = "";
 
@@ -23,10 +23,10 @@ namespace Ck2Net.Api
             _name = name;
         }
 
-        public string Name => _name;
-
         public string Title => _name; // localisation key, not text
 
         public string Description => _name + "_desc"; // localisation key, not text
+
+        // 5 hand members live in SuccessionVoting.cs; ck2net/gen/base/members.csv names them.
     }
 }

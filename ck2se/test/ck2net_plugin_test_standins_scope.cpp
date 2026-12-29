@@ -554,6 +554,16 @@ std::uintptr_t __cdecl StubLookup(std::uint64_t id) {
     if (address == 0x140A79900) {
         return reinterpret_cast<std::uintptr_t>(&StandInJobTitleFinaliser);
     }
+    // The succession_voting object ctor (id 17703), stance ctor (17701) and token finder (17709).
+    if (address == 0x140A2DBE0) {
+        return reinterpret_cast<std::uintptr_t>(&StandInSuccessionVotingCtor);
+    }
+    if (address == 0x140A2DA60) {
+        return reinterpret_cast<std::uintptr_t>(&StandInSuccessionVotingStanceCtor);
+    }
+    if (address == 0x140A2E3A0) {
+        return reinterpret_cast<std::uintptr_t>(&StandInSuccessionVotingFind);
+    }
     // The opinion-modifier ctor, hash insert and name-hash finder (ids 15649, 4373 and 4374):
     // the harness drives the real content applier over this registry.
     if (address == 0x1408B0CB0) {

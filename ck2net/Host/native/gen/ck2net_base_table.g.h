@@ -81,7 +81,7 @@ namespace ck2net
     // kBaseMemberCount is the native row count; kBaseManifestMemberCount adds every
     // content and hand member, which has no row here.
     inline constexpr int kBaseMemberCount = 76;
-    inline constexpr int kBaseManifestMemberCount = 1135;
+    inline constexpr int kBaseManifestMemberCount = 1140;
 
     static_assert(BaseRowsFit(kBaseMemberCount), "the Base table outgrew kBaseMaxRows");
     static_assert(kBaseManifestMemberCount >= kBaseMemberCount, "the manifest has fewer attributed members than native rows");

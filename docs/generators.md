@@ -21,7 +21,10 @@ and a CK2 3.3.3 `CK2game.exe` (`--exe` or `CK2_GAME_EXE`). It writes
   `parent-name` with the `parent-name` writer (shape D parent references),
   `const-int32` with the `constant-int32` writer (keys the engine parser maps
   to a fixed word) and the `create-only` access token for fields that cannot
-  change on an existing definition. `kinds.csv` shape D rows form a parent and
+  change on an existing definition. `insert` also accepts `token-hash+vector` for an A1 registry
+  keyed by the u32 token id at the object (no name string, no shared hash helper): the host
+  prepends a 0x10-byte bucket node and pushes the vector itself. `kinds.csv` shape D rows form a
+  parent and
   child pair: the parent row leaves `parent_*` empty, the child row names
   `parent_kind`, `parent_create_id`, `parent_container` and `parent_field` and
   uses `insert=parent`, which emits the `Ck2NetParentDesc` fields of
@@ -58,7 +61,7 @@ and a CK2 3.3.3 `CK2game.exe` (`--exe` or `CK2_GAME_EXE`). It writes
 
 | Census file | Bytes | SHA-256 |
 | --- | ---: | --- |
-| `content-fields-2026-11-30.csv` | 91507 | `06fb857dad7eb74b420f7f0fd4b2ee3a028b83320b079419afbca3ea173b1b59` |
+| `content-fields-2026-11-30.csv` | 91606 | `a7a9988a4961127c417fcc09e739df276caf9928f8987a3c4577b4ee1269d8b6` |
 | `content-kinds-2026-11-30.csv` | 12066 | `e57b316fc4ae44fd7146fad1bded5728350a4f361fd5e5441964108cb620c599` |
 | `events-decisions-2026-12-01.csv` | 25917 | `21daf85c5d4cb89a73eec70f55b246b297fc62415f1cdd855906c2cfce6d8592` |
 | `factory-arms.csv` | 20998 | `2b06ad3201c607393c6fd353b707377bcc09d6ed50a8e3775872574a20969d40` |

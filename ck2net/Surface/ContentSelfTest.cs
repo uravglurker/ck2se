@@ -22,6 +22,7 @@ internal static class ContentSelfTest
         CheckDefinedTextSurface();
         CheckJobTitleSurface();
         CheckLawSurface();
+        CheckSuccessionVotingSurface();
 
         Console.WriteLine(_failures == 0
             ? "content self-test: ok"
@@ -178,6 +179,38 @@ internal static class ContentSelfTest
 
     /// <summary>The law_group and law surfaces: the law_type enum token ids, the section selector,
     /// the parent group and the scalar bag fields.</summary>
+    private static void CheckSuccessionVotingSurface()
+    {
+        var voting = new SuccessionVoting("probe_vote");
+        Check(voting.ContentKind == "succession_voting",
+            "SuccessionVoting.ContentKind is the manifest id 'succession_voting'");
+        FieldInfo? expected = typeof(SuccessionVoting).GetField("kExpectedHandMembers",
+            BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static);
+        Check(expected?.GetRawConstantValue() is 5,
+            "SuccessionVoting carries five hand members");
+        Check(typeof(SuccessionVoting).GetProperty("CandidateVoteScore")?.PropertyType ==
+                  typeof(ScoreBlock) &&
+              typeof(SuccessionVoting).GetProperty("ElectorSelection")?.PropertyType ==
+                  typeof(ElectorSelection) &&
+              typeof(SuccessionVoting).GetProperty("ElectorVoteStrength")?.PropertyType ==
+                  typeof(ScoreBlock) &&
+              typeof(SuccessionVoting).GetProperty("ElectorStances")?.PropertyType ==
+                  typeof(IList<ElectorStance>) &&
+              typeof(SuccessionVoting).GetProperty("CandidateTrigger")?.PropertyType ==
+                  typeof(Func<Character, bool>),
+            "SuccessionVoting exposes the weighted block, stance list and trigger members");
+        var score = new ScoreBlock();
+        var selection = new ElectorSelection();
+        var stance = new ElectorStance();
+        Check(score.Factor == 1 && selection.Factor == 1 && selection.MaxAmount == null &&
+              stance.Factor == 1 && stance.Icon == 0 && stance.Name == "",
+            "ScoreBlock defaults Factor 1, ElectorSelection leaves MaxAmount null and ElectorStance "
+            + "starts empty");
+        new ScoreBlock().Modifier.Add(new EventTimeModifier());
+        Check(score.Modifier.Count == 0,
+            "each ScoreBlock owns its own modifier list");
+    }
+
     private static void CheckLawSurface()
     {
         var group = new LawGroup("probe_group");

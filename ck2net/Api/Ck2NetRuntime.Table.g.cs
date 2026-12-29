@@ -1,7 +1,7 @@
 // GENERATED FILE - do not edit. Regenerate with: dotnet tools/Ck2se/Tools/bin/Release/net10.0/Ck2se.Tools.dll gen-abi
 //
 // Source: ck2net/gen/abi.csv
-//   sha256 0bd2f142f71302a741d3f56c8fbdc0c668dcd479a2e1dcb1b079d7dbdda28885; 198 table words, ABI version 101, 1584 bytes on x64.
+//   sha256 4d460809db9534bee44456b7c6a4541448c2d1685ed0d3196c0fff93abd8f46a; 200 table words, ABI version 102, 1600 bytes on x64.
 
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -10,13 +10,13 @@ namespace Ck2Net.Api
 {
     internal static unsafe partial class Ck2NetRuntime
     {
-        internal const int Version = 101;
+        internal const int Version = 102;
 
-        internal const int TableWords = 198;
+        internal const int TableWords = 200;
 
-        internal const int TableBytes = 1584;
+        internal const int TableBytes = 1600;
 
-        internal const int EntryCount = 197;
+        internal const int EntryCount = 199;
 
         /// <summary>The host's function table. Append, never insert or reorder.</summary>
         [StructLayout(LayoutKind.Sequential)]
@@ -418,6 +418,10 @@ namespace Ck2Net.Api
             public delegate* unmanaged[Cdecl]<nint, nint, nint, nint, int, nint, nint, byte> SetDefinitionClause;
             // SetLawClause: Records one law clause or weighted block for the content window: slot 0-2 are the pointer-stored trigger clauses potential (+0x3b8), from_potential (+0x3a8) and third_party_potential (+0x3b0), slot 3-6 the inline weighted blocks ai_will_do (+0x608, float factor), default_selection (+0x698, int factor, also sets byte +0x921 = 1), third_party_score (+0x728, int factor) and ai_acceptance (+0x7b8, int factor plus yes_threshold +0x90 and show_maybe_for_human +0x94). After the content append window the pointer trigger creates its 0x60 block when null or clears and reuses an existing one, the weighted block clears its old trigger children and entries then fills them through SetScoreBlock; refuses a wrong slot, missing mod/name, body without state, trigger with modifier entries, acceptance fields on another slot, duplicate mod/law/slot or bad show_maybe with one line each.
             public delegate* unmanaged[Cdecl]<nint, nint, int, float, nint, nint, nint, int, int, int, byte> SetLawClause;
+            // SetSuccessionVotingBlock: Records one succession_voting weighted-block replacement for the content window: slot 0 candidate_vote_score (+0x18), slot 1 elector_selection (+0xa8, keeps its subclass vtable, max_amount at +0x138 when hasMaxAmount is 1) and slot 2 elector_vote_strength (+0x140). After the content append window the embedded block clears its old base-trigger children and 0x68 entries, then fills the int factor, base trigger and entries through SetScoreBlock with factorIsFloat=false; refuses a wrong slot, missing mod/name, missing or unpaired body/state, entry body without state, max_amount on another slot, duplicate mod/name/slot or a refused declaration with one line each.
+            public delegate* unmanaged[Cdecl]<nint, nint, int, int, int, int, nint, nint, nint, int, byte> SetSuccessionVotingBlock;
+            // SetSuccessionVotingStances: Records the elector_stances replacement for the content window (vector +0x1d0): each 48-byte stance spec names the stance, its int factor at +0x88, icon at +0xb0, base trigger and modifier entries. After the content append window each stance is built as an owned 0xb8 object (ctor FUN_140a2da60 with the name, then SetScoreBlock with factorIsFloat=false and the icon), then the existing owned stance objects are destroyed through vtable slot 0 with flag 1 and the vector is rebuilt; on a build failure the existing stances are left untouched. Refuses missing mod/name, a stance with no name, bad counts, body/state mismatch, non-zero reserved word, duplicate mod/name declaration or a refused declaration with one line each.
+            public delegate* unmanaged[Cdecl]<nint, nint, nint, int, byte> SetSuccessionVotingStances;
         }
 
         /// <summary>Fills every null table word with a fail-closed stub so no bound table has a null word.</summary>
@@ -817,6 +821,10 @@ namespace Ck2Net.Api
                 table.SetDefinitionClause = &RefuseAbiWord_75;
             if (table.SetLawClause == null)
                 table.SetLawClause = &RefuseAbiWord_76;
+            if (table.SetSuccessionVotingBlock == null)
+                table.SetSuccessionVotingBlock = &RefuseAbiWord_77;
+            if (table.SetSuccessionVotingStances == null)
+                table.SetSuccessionVotingStances = &RefuseAbiWord_78;
         }
 
         /// <summary>True when every function word of the table is non-null.</summary>
@@ -1018,7 +1026,9 @@ namespace Ck2Net.Api
                    table.PopCharacterScope != null &&
                    table.RegisterJobTitle != null &&
                    table.SetDefinitionClause != null &&
-                   table.SetLawClause != null;
+                   table.SetLawClause != null &&
+                   table.SetSuccessionVotingBlock != null &&
+                   table.SetSuccessionVotingStances != null;
         }
 
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
@@ -1327,6 +1337,14 @@ namespace Ck2Net.Api
 
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
     private static byte RefuseAbiWord_76(nint p0, nint p1, int p2, float p3, nint p4, nint p5, nint p6, int p7, int p8, int p9)
+    { return 0; }
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte RefuseAbiWord_77(nint p0, nint p1, int p2, int p3, int p4, int p5, nint p6, nint p7, nint p8, int p9)
+    { return 0; }
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte RefuseAbiWord_78(nint p0, nint p1, nint p2, int p3)
     { return 0; }
 
     }

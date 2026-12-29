@@ -29,6 +29,9 @@ namespace Ck2NetVerify
             probes.Register(new Probe("law_clauses",
                 "Law clause/weighted-block registration on a declared law and a shipped law (execution not observed)",
                 true, LawClausesProbe.Run));
+            probes.Register(new Probe("succession_voting",
+                "Succession voting definition and shipped definition modification (registration only)",
+                true, SuccessionVotingProbe.Run));
 
             net.EventModifier(DeclaredEventModifier, m =>
             {
@@ -97,10 +100,31 @@ namespace Ck2NetVerify
                 l.Effect = me => me.SetFlag("ck2net_verify_probe_law_shipped_effect");
             });
 
+            net.SuccessionVoting(SuccessionVotingProbe.DeclaredVoting, v =>
+            {
+                v.CandidateVoteScore = new ScoreBlock { Factor = 2 };
+                v.ElectorSelection = new ElectorSelection { Factor = 1, MaxAmount = 5 };
+                v.ElectorVoteStrength = new ScoreBlock { Factor = 3 };
+                v.ElectorStances.Add(new ElectorStance
+                {
+                    Name = "ck2net_verify_probe_stance",
+                    Icon = 1,
+                    Factor = 1,
+                });
+                v.CandidateTrigger = me => me.IsLanded;
+            });
+            net.SuccessionVoting(SuccessionVotingProbe.ShippedVoting, v =>
+            {
+                v.ElectorSelection = new ElectorSelection { Factor = 1, MaxAmount = 7 };
+            });
+            net.DefinitionClause("succession_voting", SuccessionVotingProbe.ShippedVoting,
+                "candidate_trigger", ClauseInstall.Attach, me => me.IsLanded);
+
             ProbeRoutes.Register(net, probes);
             VerifyHooks.Register(net);
             net.Log("ck2net_verify: registered " + probes.Count + " probes, 2 HTTP routes, "
-                + "8 trigger/effect keys, 1 event modifier, 1 job title, 1 law group and 2 laws");
+                + "9 trigger/effect keys, 1 event modifier, 1 job title, 1 law group, 2 laws and "
+                + "2 succession voting definitions");
         }
     }
 }

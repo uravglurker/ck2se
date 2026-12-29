@@ -128,6 +128,12 @@ internal static unsafe class RegistrationSelfTest
     private static int _definitionClauseMode = -1;
     private static int _lawClauseCalls;
     private static readonly List<int> _lawClauseSlots = new();
+    private static int _votingBlockCalls;
+    private static readonly List<int> _votingBlockSlots = new();
+    private static readonly List<int> _votingBlockFactors = new();
+    private static readonly List<int> _votingBlockMax = new();
+    private static int _votingStanceCalls;
+    private static int _votingStanceCount;
 
     private static nint _buildingPotentialBody;
     private static nint _minorTitleHoldBody;
@@ -208,6 +214,10 @@ internal static unsafe class RegistrationSelfTest
                     (delegate* unmanaged[Cdecl]<nint, nint, nint, nint, int, nint, nint, byte>)&StandInSetDefinitionClause,
                 SetLawClause =
                     (delegate* unmanaged[Cdecl]<nint, nint, int, float, nint, nint, nint, int, int, int, byte>)&StandInSetLawClause,
+                SetSuccessionVotingBlock =
+                    (delegate* unmanaged[Cdecl]<nint, nint, int, int, int, int, nint, nint, nint, int, byte>)&StandInSetSuccessionVotingBlock,
+                SetSuccessionVotingStances =
+                    (delegate* unmanaged[Cdecl]<nint, nint, nint, int, byte>)&StandInSetSuccessionVotingStances,
                 RegisterBuilding =
                     (delegate* unmanaged[Cdecl]<nint, nint, nint, int, int, nint, int, nint, nint, nint, nint, byte>)&StandInRegisterBuilding,
                 RegisterMinorTitle =
@@ -1013,6 +1023,7 @@ internal static unsafe class RegistrationSelfTest
 
             CheckArtifactRegistration(net);
             CheckLawRegistration(net);
+            CheckSuccessionVotingRegistration(net);
             CheckBuildingRegistration(net);
             CheckContentNames(net);
             CheckActionEventRegistration(net);
@@ -1070,6 +1081,76 @@ internal static unsafe class RegistrationSelfTest
         Check(_declaredFields.Count == 2 && quality,
             "the int field reaches the host as Int32 under its script key");
         Check(martial, "the modifier reaches the host as Float under its script key, in script units");
+    }
+
+    /// <summary>The succession_voting content path: hand members reach their block, stance and
+    /// clause entries, a zero-member declaration sends only DeclareContent, and a refused
+    /// declaration emits none of the follow-up calls.</summary>
+    private static void CheckSuccessionVotingRegistration(ICk2Net net)
+    {
+        _declaredFields.Clear();
+        _declaredCalls = 0;
+        _definitionClauseCalls = 0;
+        _votingBlockCalls = 0;
+        _votingBlockSlots.Clear();
+        _votingBlockFactors.Clear();
+        _votingBlockMax.Clear();
+        _votingStanceCalls = 0;
+        _votingStanceCount = 0;
+        string votingName = net.SuccessionVoting("probe_vote", v =>
+        {
+            v.CandidateVoteScore = new ScoreBlock { Factor = 2 };
+            v.ElectorSelection = new ElectorSelection { Factor = 3, MaxAmount = 7 };
+            v.ElectorVoteStrength = new ScoreBlock { Factor = 4 };
+            var stance = new ElectorStance { Name = "elder", Icon = 2, Factor = 5 };
+            stance.Modifier.Add(new EventTimeModifier { Factor = 1000 });
+            v.ElectorStances.Add(stance);
+            v.CandidateTrigger = me => me.IsLanded;
+        });
+        Check(votingName == "probe_vote" && _declaredCalls == 1 &&
+              _declaredKind == "succession_voting" && _declaredMod == "regtest" &&
+              _declaredName == "probe_vote" && _declaredFields.Count == 0,
+            "net.SuccessionVoting hands its name to DeclareContent with no bag fields");
+        Check(_votingBlockCalls == 3 && _votingBlockSlots.Count == 3 &&
+              _votingBlockSlots[0] == 0 && _votingBlockSlots[1] == 1 &&
+              _votingBlockSlots[2] == 2 && _votingBlockFactors[0] == 2 &&
+              _votingBlockFactors[1] == 3 && _votingBlockFactors[2] == 4 &&
+              _votingBlockMax[1] == 7,
+            "the three supplied weighted blocks go to SetSuccessionVotingBlock slots 0, 1 and 2 "
+            + "with their int factors and max_amount");
+        Check(_votingStanceCalls == 1 && _votingStanceCount == 1,
+            "the non-empty stance list goes to SetSuccessionVotingStances");
+        Check(_definitionClauseCalls == 1 && _definitionClauseKind == "succession_voting" &&
+              _definitionClauseName == "probe_vote" &&
+              _definitionClauseField == "candidate_trigger" &&
+              _definitionClauseMode == (int)ClauseInstall.Replace,
+            "CandidateTrigger goes to SetDefinitionClause in Replace mode");
+
+        _declaredCalls = 0;
+        _votingBlockCalls = 0;
+        _votingStanceCalls = 0;
+        _definitionClauseCalls = 0;
+        net.SuccessionVoting("feudal_elective", v => { });
+        Check(_declaredCalls == 1 && _votingBlockCalls == 0 && _votingStanceCalls == 0 &&
+              _definitionClauseCalls == 0,
+            "a zero-member net.SuccessionVoting sends only DeclareContent and leaves the parsed "
+            + "blocks alone");
+
+        _accept = false;
+        _declaredCalls = 0;
+        _votingBlockCalls = 0;
+        _votingStanceCalls = 0;
+        _definitionClauseCalls = 0;
+        net.SuccessionVoting("refused_voting", v =>
+        {
+            v.CandidateVoteScore = new ScoreBlock { Factor = 2 };
+            v.CandidateTrigger = me => true;
+        });
+        Check(_declaredCalls == 1 && _votingBlockCalls == 0 && _votingStanceCalls == 0 &&
+              _definitionClauseCalls == 0,
+            "a refused SuccessionVoting declaration emits no block, stance or clause call");
+        _accept = true;
+        _logLines.Clear();
     }
 
     /// <summary>The law content path: supplied clauses only, refused declaration emits none, and
@@ -1370,6 +1451,29 @@ internal static unsafe class RegistrationSelfTest
             _declaredFields.Add(new CapturedField(fieldName, wire.Type, wire.Integer));
         }
         return _accept ? 1 : 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte StandInSetSuccessionVotingBlock(nint modId, nint name, int slot, int factor,
+        int hasMaxAmount, int maxAmount, nint body, nint state, nint specs, int count)
+    {
+        _votingBlockCalls += 1;
+        _votingBlockSlots.Add(slot);
+        _votingBlockFactors.Add(factor);
+        _votingBlockMax.Add(hasMaxAmount != 0 ? maxAmount : -1);
+        return slot >= 0 && slot <= 2 && count >= 0 && (count == 0 || specs != 0) &&
+               (body == 0) == (state == 0)
+            ? (byte)1
+            : (byte)0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte StandInSetSuccessionVotingStances(nint modId, nint name, nint stances,
+        int count)
+    {
+        _votingStanceCalls += 1;
+        _votingStanceCount = count;
+        return count >= 0 && (count == 0 || stances != 0) ? (byte)1 : (byte)0;
     }
 
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]

@@ -129,6 +129,17 @@ namespace
         void* body;
         void* state;
     };
+    struct SuccessionVotingStanceSpec
+    {
+        const char* name;
+        int factor;
+        int icon;
+        void* body;
+        void* state;
+        const EventTimeModifierSpec* specs;
+        int count;
+        int reserved;
+    };
 #include "ck2net_abi_table.g.h"
 
     static_assert(sizeof(Table) == kAbiTableBytes, "the table layout is the ABI (kAbiTableBytes bytes on x64)");

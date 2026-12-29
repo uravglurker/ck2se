@@ -477,6 +477,22 @@ struct EventTimeModifierSpec {
 };
 static_assert(sizeof(EventTimeModifierSpec) == 24, "the modifier spec is 24 bytes");
 
+// One elector stance a SuccessionVoting declaration hands over (ABI SetSuccessionVotingStances):
+// `factor` is the int block factor at stance+0x88, `icon` the int at +0xb0, body/state the base
+// trigger at +0x28, and specs/count the 0x68 entries at +0x10 (same EventTimeModifierSpec shape).
+struct SuccessionVotingStanceSpec {
+    const char* name;
+    int factor;
+    int icon;
+    void* body;
+    void* state;
+    const EventTimeModifierSpec* specs;
+    int count;
+    int reserved;
+};
+static_assert(sizeof(SuccessionVotingStanceSpec) == 48,
+              "the succession-voting stance spec is 48 bytes");
+
 // One node of a composed effect body (ABI entry 139), pre-order with direct child counts.
 // kind 0 is a managed body clause; 1 custom_tooltip; 2 hidden_tooltip.
 struct EffectStatementSpec {
@@ -1113,6 +1129,45 @@ struct PendingLawClause {
 inline std::vector<PendingLawClause> g_pendingLawClauses;
 inline int g_lawClausesApplied = 0;
 
+// One pending succession_voting weighted block (ABI SetSuccessionVotingBlock): slot 0
+// candidate_vote_score (+0x18), slot 1 elector_selection (+0xa8, its own vtable kept, max_amount
+// at +0x138 when hasMaxAmount), slot 2 elector_vote_strength (+0x140). Applied after the content
+// window; a supplied block replaces the parsed trigger, entries and factor wholesale.
+struct PendingSuccessionVotingBlock {
+    std::string modId;
+    std::string name;
+    int slot = 0;
+    int factor = 1;
+    int hasMaxAmount = 0;
+    int maxAmount = 0;
+    void* body = nullptr;
+    void* state = nullptr;
+    std::vector<EventTimeModifierSpec> specs;
+};
+
+inline std::vector<PendingSuccessionVotingBlock> g_pendingSuccessionVotingBlocks;
+
+// One pending succession_voting stance list (ABI SetSuccessionVotingStances): the replacement
+// destroys the existing owned 0xb8 stance objects and rebuilds the vector at +0x1d0.
+struct PendingSuccessionVotingStance {
+    std::string name;
+    int factor = 1;
+    int icon = 0;
+    void* body = nullptr;
+    void* state = nullptr;
+    std::vector<EventTimeModifierSpec> specs;
+};
+
+struct PendingSuccessionVotingStances {
+    std::string modId;
+    std::string name;
+    std::vector<PendingSuccessionVotingStance> stances;
+};
+
+inline std::vector<PendingSuccessionVotingStances> g_pendingSuccessionVotingStances;
+inline int g_successionVotingBlocksApplied = 0;
+inline int g_successionVotingStancesApplied = 0;
+
 // The load epoch: the world ctor runs again on every load (0x140389BB0#L76), even at a reused address.
 using WorldCtorFn = void(__cdecl*)();
 inline ck2se::HookHandle g_worldCtorHook{};
@@ -1417,6 +1472,7 @@ void* ContentResolveRva(std::uint32_t rva);
 void* ContentResolveRegistry(const ck2net::Ck2NetKindDesc& kind);
 void* ContentFindName(const ck2net::Ck2NetKindDesc& kind, void* registry, const char* name);
 bool ContentLawDeclarationAccepted(const char* modId, const char* name);
+bool ContentDeclarationAccepted(const char* kind, const char* modId, const char* name);
 void ApplyContent();
 void AttachBuildingClauses();
 unsigned char __cdecl TableRegisterBuilding(const char* kind, const char* modId, const char* name, int order, int hasOrder, const ck2net::content::DeclaredField* fields, int fieldCount, void* potentialBody, void* potentialState, void* triggerBody, void* triggerState);
@@ -1428,6 +1484,10 @@ unsigned char __cdecl TableSetDefinitionClause(const char* kind, const char* mod
 void ApplyPendingDefinitionClauses();
 unsigned char __cdecl TableSetLawClause(const char* modId, const char* name, int slot, float factor, void* body, void* state, const EventTimeModifierSpec* specs, int count, int yesThreshold, int showMaybe);
 void ApplyPendingLawClauses();
+unsigned char __cdecl TableSetSuccessionVotingBlock(const char* modId, const char* name, int slot, int factor, int hasMaxAmount, int maxAmount, void* body, void* state, const EventTimeModifierSpec* specs, int count);
+unsigned char __cdecl TableSetSuccessionVotingStances(const char* modId, const char* name, const SuccessionVotingStanceSpec* stances, int count);
+void ApplyPendingSuccessionVotingBlocks();
+void ApplyPendingSuccessionVotingStances();
 const ck2net::Ck2NetKindDesc* ContentKindDesc(const char* kind);
 void ContentAfterInsert(const ck2net::Ck2NetKindDesc& kind, void* registry, void* object);
 bool ContentLinkParent(const ck2net::Ck2NetKindDesc& kind, void* registry, void* object, const char* parentName);

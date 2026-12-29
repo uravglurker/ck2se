@@ -127,6 +127,7 @@ constexpr ContentKindDef kContentKindDefs[] = {
     {"job_titles", "job_title", "job_title"},
     {"law_groups", "law_group", "law_group"},
     {"laws", "law", "law"},
+    {"succession_voting", "succession_voting", "succession_voting"},
     {"game_rules", "game_rule", "game_rule"},
     {"nicknames", "nickname", "nickname"},
     {"defined_text", "defined_text", nullptr},
@@ -417,22 +418,26 @@ void* ContentResolveRva(std::uint32_t rva) {
 // A law clause queued by a Law declaration must not install when that declaration was refused.
 // An explicit net.DefinitionClause install has no matching pending Law declaration and always
 // passes; a declaration that never reached an applier pass is not treated as accepted.
-bool ContentLawDeclarationAccepted(const char* modId, const char* name) {
-    if (modId == nullptr || name == nullptr) return false;
+bool ContentDeclarationAccepted(const char* kind, const char* modId, const char* name) {
+    if (kind == nullptr || modId == nullptr || name == nullptr) return false;
     bool declared = false;
     for (const PendingContentDeclaration& pending : g_pendingContent) {
-        if (pending.kind == "law" && pending.modId == modId && pending.name == name) {
+        if (pending.kind == kind && pending.modId == modId && pending.name == name) {
             declared = true;
             break;
         }
     }
     if (!declared) return true;
     for (const ContentAppendKindState& state : g_contentAppendStates) {
-        if (std::strcmp(state.kind, "law") != 0) continue;
+        if (std::strcmp(state.kind, kind) != 0) continue;
         return state.state == static_cast<int>(ck2net::content::KindState::Appended) ||
                state.state == static_cast<int>(ck2net::content::KindState::Partial);
     }
     return false;
+}
+
+bool ContentLawDeclarationAccepted(const char* modId, const char* name) {
+    return ContentDeclarationAccepted("law", modId, name);
 }
 
 void* ContentResolveRegistry(const ck2net::Ck2NetKindDesc& kind) {
@@ -532,6 +537,40 @@ void ContentPrepare(const ck2net::Ck2NetKindDesc& kind, void* object) {
 }
 
 void ContentInsertHash(const ck2net::Ck2NetKindDesc& kind, void* registry, void* object) {
+    if (kind.insert.kind == ck2net::Ck2NetInsert::TokenHashVector) {
+        // The loader's bespoke token-keyed insert (0x140A2DEC0#L243-L251): prepend a 0x10-byte
+        // {object, next} node into buckets[id % bucketCount] and increment count, where the id
+        // is the u32 token id at object + kind.idField. The vector push is ContentInsertVector.
+        if (registry == nullptr || object == nullptr) return;
+        auto* bytes = static_cast<unsigned char*>(registry);
+        const std::size_t width = kind.idWidth != 0 ? kind.idWidth : sizeof(std::uint32_t);
+        std::uint32_t id = 0;
+        std::memcpy(&id, static_cast<const unsigned char*>(object) + kind.idField, width);
+        // kinds.csv: count is the hash count, bucket the bucket-count word, buckets the pointer
+        // to the bucket array. The generated desc stores the same offsets as the loader layout.
+        std::uint32_t bucketWord = 0;
+        std::memcpy(&bucketWord, bytes + kind.registry.bucket, sizeof(bucketWord));
+        void** buckets = nullptr;
+        std::memcpy(&buckets, bytes + kind.registry.buckets, sizeof(buckets));
+        if (bucketWord == 0 || buckets == nullptr) {
+            Log(2, "succession_voting insert: the registry bucket table is empty - object not inserted");
+            return;
+        }
+        auto* node = static_cast<void**>(ContentAllocate(2 * sizeof(void*)));
+        if (node == nullptr) {
+            Log(2, "succession_voting insert: no memory for the 0x10-byte bucket node");
+            return;
+        }
+        void** bucket = &buckets[id % bucketWord];
+        node[0] = object;
+        node[1] = *bucket;
+        *bucket = node;
+        std::uint32_t count = 0;
+        std::memcpy(&count, bytes + kind.registry.count, sizeof(count));
+        ++count;
+        std::memcpy(bytes + kind.registry.count, &count, sizeof(count));
+        return;
+    }
     auto insert = reinterpret_cast<void(__cdecl*)(void*, void*)>(
         ContentResolveId(kind.insert.helper));
     // The insert takes the hash header, which is registry.count bytes into the registry object: 0
@@ -907,6 +946,18 @@ void* ContentFindName(const ck2net::Ck2NetKindDesc& kind, void* registry, const 
         return find(registry, text);
     }
 
+    if (std::strcmp(kind.kind, "succession_voting") == 0) {
+        // The registry is keyed by the u32 token id at object+0x10, not by a name string: intern
+        // the name and walk the bucket chain with FUN_140a2e3a0 (0x140A2E3A0#L10-L20).
+        auto intern = reinterpret_cast<std::uint32_t(__cdecl*)(void*)>(
+            ContentResolveId(kIdTokenId));
+        auto byId = reinterpret_cast<void*(__cdecl*)(void*, std::uint32_t)>(
+            ContentResolveId(kIdSuccessionVotingFind));
+        if (intern == nullptr || byId == nullptr)
+            return nullptr;
+        return byId(registry, intern(text));
+    }
+
     // job_title and minor_title are two name hashes in the same shared title DB; the same finder
     // FUN_140A87680 walks either hash header (DB+0x88 or DB+0x160), which is what the registry
     // root points at.
@@ -1216,7 +1267,8 @@ void ApplyContent() {
     const bool hasFields = !g_pendingContent.empty();
     const bool hasTexts = !g_pendingDefinedTexts.empty();
     const bool hasClauses =
-        !g_pendingDefinitionClauses.empty() || !g_pendingLawClauses.empty();
+        !g_pendingDefinitionClauses.empty() || !g_pendingLawClauses.empty() ||
+        !g_pendingSuccessionVotingBlocks.empty() || !g_pendingSuccessionVotingStances.empty();
     if (!hasFields && !hasTexts && !hasClauses)
         return;
     if (!hasFields && hasTexts && !hasClauses && DefinedTextRegistry() == nullptr) {
@@ -1312,6 +1364,8 @@ void ApplyContent() {
     AttachMinorTitleClauses();
     AttachJobTitleClauses();
     ApplyPendingLawClauses();
+    ApplyPendingSuccessionVotingBlocks();
+    ApplyPendingSuccessionVotingStances();
     ApplyPendingDefinitionClauses();
     BuildDefinedTexts();
 }

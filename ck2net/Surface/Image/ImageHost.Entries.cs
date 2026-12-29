@@ -457,6 +457,19 @@ internal sealed unsafe partial class ImageHost
             "installing a law clause or weighted block writes a live definition object; an image owns none");
 
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte SetSuccessionVotingBlockEntry(nint modId, nint name, int slot, int factor,
+                                                      int hasMaxAmount, int maxAmount, nint body,
+                                                      nint state, nint specs, int count) =>
+        RefuseByte("SetSuccessionVotingBlock",
+            "installing a succession voting weighted block writes a live definition object; an image owns none");
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte SetSuccessionVotingStancesEntry(nint modId, nint name, nint stances,
+                                                        int count) =>
+        RefuseByte("SetSuccessionVotingStances",
+            "installing succession voting stances allocates and frees live definition objects; an image owns none");
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
     private static byte HasMinorTitleEntry(nint character, nint name) =>
         RefuseByte("HasMinorTitle", "the title database's name hash is built at load, and the record's byte array is live state");
 

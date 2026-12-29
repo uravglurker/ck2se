@@ -19,6 +19,7 @@ a live character and reports pass or fail with a short detail line.
 | Job title probe, declared job title and shipped-title clause attach/replace | `Probes/JobTitleProbe.cs` |
 | Law definition probe, declared law_group/law and shipped-law scalar write | `Probes/LawDefinitionProbe.cs` |
 | Law clauses probe, declared-law clauses/weighted blocks and shipped-law clause replacement | `Probes/LawClausesProbe.cs` |
+| Succession voting probe, declared definition and shipped definition modification (registration only) | `Probes/SuccessionVotingProbe.cs` |
 | HTTP routes `GET /ck2net_verify/probes` and `POST /ck2net_verify/run` | `Probes/ProbeRoutes.cs` |
 | Script keys under `ck2net_verify_` | `Hooks/VerifyHooks.cs` |
 | Localisation for the declared event modifier | `localisation/ck2net_verify.csv` |
@@ -34,6 +35,7 @@ a live character and reports pass or fail with a short detail line.
 | `job_titles` | job titles | Job title declaration, shipped-title clause attach and replace | Calls `HasJobTitle` with the declared job title `ck2net_verify_probe_job` and the shipped `job_chancellor`; the declared title's fields, action list and clauses and the two shipped-title installs (`Allow` Attach, `GainEffect` Replace) were recorded at `Configure`. Passes when the character holds at least one of the two names, so the engine's resolution path is observed; when it holds neither the probe reports a fail detail saying the live state needs a granted job title (the registration and clause installs still happen and are logged) | yes |
 | `law_definition` | law definitions | Law group and law declaration with scalar fields, plus a shipped-law scalar write | Calls `HasLaw` with the declared law `ck2net_verify_probe_law` and the modified shipped law `crown_authority_2`; the declared law_group/law (section Laws, group, icon/major/show_as_title/opinions/levy, section flags) and the scalar write onto the shipped law were recorded at `Configure`. Passes when the character holds at least one of the two laws, so the engine's law registry is observed; when it holds neither the probe reports a fail detail saying the live state needs a title holding the law (the declarations still happen and are logged) | yes |
 | `law_clauses` | law clauses | Law clause/weighted-block registration on a declared law and a shipped law (execution not observed) | Calls `HasLaw` with the declared law `ck2net_verify_probe_law` and the shipped `crown_authority_2`; the declared law's `Potential`/`Allow`/`Effect` clauses and `AiWillDo`/`DefaultSelection` weighted blocks and the shipped law's `Allow`/`Effect` clause replacements were recorded at `Configure`. Passes when the character holds at least one of the two names; the detail states explicitly that only registration was recorded and clause execution was not observed by this probe. When the character holds neither law the probe reports a fail detail saying the live state needs a title holding one of the laws (the declarations and clause installs still happen and are logged) | yes |
+| `succession_voting` | succession voting | Succession voting definition and shipped definition modification (registration only) | Reports fail with a detail that `Configure` recorded the declared `ck2net_verify_probe_voting` (score blocks, elector selection with max_amount, one stance and candidate_trigger) and the shipped `feudal_elective` modification (elector_selection replacement and candidate_trigger Attach), and that this build has no read surface observing the token-keyed registry or evaluating a replaced block - so only registration is recorded and engine resolution needs the live game | yes |
 
 The shipped modifier `student_of_strategy` is defined in the game's
 `common/event_modifiers/00_event_modifiers.txt` lines 2492-2495 (`icon = 2`, `martial = 1`).
@@ -61,6 +63,14 @@ weighted blocks. The shipped `crown_authority_2` gets a scalar write onto its ex
 clauses (`me => me.IsLanded` and a flag write). The group and law are linked through
 `FUN_14046B770`, with the 13 ctor flags written from `Section`.
 
+The declared succession voting definition is `ck2net_verify_probe_voting`:
+`CandidateVoteScore` (`Factor = 2`), `ElectorSelection` (`Factor = 1`, `MaxAmount = 5`),
+`ElectorVoteStrength` (`Factor = 3`), one `ElectorStance` (`Name = "ck2net_verify_probe_stance"`,
+`Icon = 1`, `Factor = 1`) and a `CandidateTrigger` (`me => me.IsLanded`). The shipped
+`feudal_elective` gets an `ElectorSelection` replacement (`Factor = 1`, `MaxAmount = 7`) and a
+`candidate_trigger` Attach through `net.DefinitionClause("succession_voting", "feudal_elective",
+"candidate_trigger", ClauseInstall.Attach, me => me.IsLanded)`.
+
 The game-free test-host stand-in accepts the sample's `net.JobTitle`, `net.JobTitleClause`,
 `net.Law` (including `SetDefinitionClause` for inline law clauses and `SetLawClause` for
 pointer/weighted members) calls at the table boundary and logs them, but it has no live title
@@ -84,7 +94,8 @@ The mod registers two routes through `net.HttpApi`; no engine call runs on the H
     { "id": "character_modifiers", "title": "Character modifier add and remove, including a declared event modifier" },
     { "id": "job_titles", "title": "Job title declaration, shipped-title clause attach and replace" },
     { "id": "law_definition", "title": "Law group and law declaration with scalar fields, plus a shipped-law scalar write" },
-    { "id": "law_clauses", "title": "Law clause/weighted-block registration on a declared law and a shipped law (execution not observed)" } ]
+    { "id": "law_clauses", "title": "Law clause/weighted-block registration on a declared law and a shipped law (execution not observed)" },
+    { "id": "succession_voting", "title": "Succession voting definition and shipped definition modification (registration only)" } ]
   ```
 
 - `POST /ck2net_verify/run` runs every probe on the game thread (`request.OnGameThread`) and
@@ -119,6 +130,7 @@ curl.exe -s -X POST "http://127.0.0.1:1066/ck2net_verify/run?character=42"
 | `ck2net_verify_probe_job_titles` | effect (`= yes`) | Runs the `job_titles` probe on the scope character and writes the same log line with the probe's area |
 | `ck2net_verify_probe_law_definition` | effect (`= yes`) | Runs the `law_definition` probe on the scope character and writes the same log line with the probe's area |
 | `ck2net_verify_probe_law_clauses` | effect (`= yes`) | Runs the `law_clauses` probe on the scope character and writes the same log line with the probe's area |
+| `ck2net_verify_probe_succession_voting` | effect (`= yes`) | Runs the `succession_voting` probe on the scope character and writes the same log line with the probe's area |
 
 ## Build and test
 
@@ -170,9 +182,10 @@ curl.exe -s http://127.0.0.1:1066/ck2net_verify/probes
 curl.exe -s -X POST http://127.0.0.1:1066/ck2net_verify/run
 ```
 
-All five probes must answer `"pass": true` in the live game once their prerequisites hold (a
-granted job title for `job_titles`, a title holding one of the two laws for `law_definition` and
-`law_clauses`).
+The five observable probes must answer `"pass": true` in the live game once their prerequisites hold
+(a granted job title for `job_titles`, a title holding one of the two laws for `law_definition` and
+`law_clauses`). The `succession_voting` probe reports the registration-only boundary and needs the
+live game for any engine resolution check.
 The modifier probe's detail also records whether `add_character_modifier` accepted the declared
 event modifier `ck2net_verify_probe_modifier`; when it does not, the probe reports
 `"pass": false` with the observed booleans in `detail`. The job-title probe passes when the

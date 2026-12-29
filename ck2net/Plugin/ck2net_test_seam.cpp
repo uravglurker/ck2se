@@ -1727,6 +1727,10 @@ CK2SE_PLUGIN_EXPORT void Ck2NetTest_ClearPendingContent() {
     g_definitionClausesApplied = 0;
     g_pendingLawClauses.clear();
     g_lawClausesApplied = 0;
+    g_pendingSuccessionVotingBlocks.clear();
+    g_pendingSuccessionVotingStances.clear();
+    g_successionVotingBlocksApplied = 0;
+    g_successionVotingStancesApplied = 0;
     g_pendingDefinedTexts.clear();
     // The building entries are what the clause attach walks; leaving them would re-attach a
     // body on the next apply, and the window is one apply per load in the game.
@@ -1800,6 +1804,70 @@ CK2SE_PLUGIN_EXPORT int Ck2NetTest_SetLawClause(const char* modId, const char* n
 CK2SE_PLUGIN_EXPORT int Ck2NetTest_ApplyPendingLawClauses() {
     ApplyPendingLawClauses();
     return g_lawClausesApplied;
+}
+
+CK2SE_PLUGIN_EXPORT int Ck2NetTest_SetSuccessionVotingBlock(
+    const char* modId, const char* name, int slot, int factor, int hasMaxAmount, int maxAmount,
+    void* body, void* state, const EventTimeModifierSpec* specs, int count) {
+    Table table{};
+    FillTable(&table, 2);
+    return table.SetSuccessionVotingBlock(modId, name, slot, factor, hasMaxAmount, maxAmount,
+                                          body, state, specs, count);
+}
+
+CK2SE_PLUGIN_EXPORT int Ck2NetTest_SetSuccessionVotingStances(
+    const char* modId, const char* name, const SuccessionVotingStanceSpec* stances, int count) {
+    Table table{};
+    FillTable(&table, 2);
+    return table.SetSuccessionVotingStances(modId, name, stances, count);
+}
+
+CK2SE_PLUGIN_EXPORT int Ck2NetTest_ApplyPendingSuccessionVotingBlocks() {
+    ApplyPendingSuccessionVotingBlocks();
+    return g_successionVotingBlocksApplied;
+}
+
+CK2SE_PLUGIN_EXPORT int Ck2NetTest_ApplyPendingSuccessionVotingStances() {
+    ApplyPendingSuccessionVotingStances();
+    return g_successionVotingStancesApplied;
+}
+
+// Tears down every managed child a succession_voting definition carries across its three
+// weighted blocks, stance objects and candidate_trigger, so the clause live count closes.
+CK2SE_PLUGIN_EXPORT int Ck2NetTest_DestroySuccessionVotingClauses(void* object) {
+    if (object == nullptr) return -1;
+    int destroyed = 0;
+    auto clearChildren = [&destroyed](unsigned char* container) {
+        auto** begin = *reinterpret_cast<void***>(container + kBlockChildrenOffset);
+        auto** end = *reinterpret_cast<void***>(container + kBlockChildrenOffset + 8);
+        if (begin == nullptr || end == nullptr || end < begin) return;
+        for (auto** child = begin; child < end; ++child) {
+            if (*child == nullptr) continue;
+            DestroyDecisionClause(*child);
+            ++destroyed;
+        }
+        VectorTruncate(container + kBlockChildrenOffset, 0);
+    };
+    auto clearBlockClauses = [&clearChildren](unsigned char* block) {
+        clearChildren(block + kEventModifierTriggerOffset);
+        auto** begin = *reinterpret_cast<void***>(block + kEventModifierEntriesOffset);
+        auto** end = *reinterpret_cast<void***>(block + kEventModifierEntriesOffset + 8);
+        for (auto** entry = begin; begin != nullptr && end != nullptr && entry < end; ++entry) {
+            if (*entry != nullptr)
+                clearChildren(*reinterpret_cast<unsigned char**>(entry));
+        }
+    };
+    auto* bytes = static_cast<unsigned char*>(object);
+    for (std::size_t offset : {std::size_t{0x18}, std::size_t{0xa8}, std::size_t{0x140}})
+        clearBlockClauses(bytes + offset);
+    clearChildren(bytes + 0x1e8);
+    auto** stanceBegin = *reinterpret_cast<void***>(bytes + 0x1d0);
+    auto** stanceEnd = *reinterpret_cast<void***>(bytes + 0x1d8);
+    for (auto** stance = stanceBegin; stanceBegin != nullptr && stanceEnd != nullptr &&
+                                      stance < stanceEnd; ++stance) {
+        if (*stance != nullptr) clearBlockClauses(static_cast<unsigned char*>(*stance));
+    }
+    return destroyed;
 }
 
 // Tears down every managed child a law carries across its inline blocks, pointer trigger blocks

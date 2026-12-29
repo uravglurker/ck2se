@@ -443,6 +443,20 @@ bool Applier::Bind(const Ck2NetKindDesc& kind, const char* modId, void*& registr
             return false;
         }
         break;
+    case Ck2NetInsert::TokenHashVector:
+        if (kind.insert.push == 0 || engine.resolveId(kind.insert.push) == nullptr)
+        {
+            Logf(kLogError,
+                 "ck2se: content: mod '%s' kind '%s' skipped: push id %u unresolved in this build",
+                 modId, kind.kind, kind.insert.push);
+            return false;
+        }
+        if (engine.insertHash == nullptr || engine.insertVector == nullptr)
+        {
+            RefuseKind(kind, modId, "the host does not supply the token-keyed insert");
+            return false;
+        }
+        break;
     case Ck2NetInsert::Parent:
         if (kind.parent.kind == nullptr || kind.parent.kind[0] == '\0' ||
             kind.parent.createId == 0 || engine.resolveId(kind.parent.createId) == nullptr)
@@ -1140,7 +1154,8 @@ bool Applier::Build(const Ck2NetKindDesc& kind,
     for (void* object : objects)
     {
         if ((kind.insert.kind == Ck2NetInsert::HashVector ||
-             kind.insert.kind == Ck2NetInsert::Parent) &&
+             kind.insert.kind == Ck2NetInsert::Parent ||
+             kind.insert.kind == Ck2NetInsert::TokenHashVector) &&
             engine.insertHash != nullptr)
             engine.insertHash(kind, registry, object);
         if (engine.insertVector != nullptr)

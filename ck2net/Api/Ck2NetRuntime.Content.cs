@@ -413,6 +413,19 @@ namespace Ck2Net.Api
             public int ItemsReserved;
         }
 
+        [StructLayout(LayoutKind.Sequential)]
+        internal struct SuccessionVotingStanceSpecNative
+        {
+            public nint Name;
+            public int Factor;
+            public int Icon;
+            public nint Body;
+            public nint State;
+            public nint Specs;
+            public int Count;
+            public int Reserved;
+        }
+
         private static int ContentValueType(object? value) => value switch
         {
             sbyte => 0,
@@ -670,6 +683,8 @@ namespace Ck2Net.Api
                         (nint)nameUtf8, order, hasOrder ? 1 : 0, (nint)fieldSpecs, specs.Length);
                     if (declared != 0 && definition is Law law)
                         DeclareLawClauses(name, law);
+                    if (declared != 0 && definition is SuccessionVoting voting)
+                        DeclareSuccessionVotingBlocks(name, voting);
                 }
             }
             finally
@@ -771,6 +786,124 @@ namespace Ck2Net.Api
             }
             foreach ((nint owned, string slotLabel) in states)
                 RecordSlot(owned, "law", name, slotLabel);
+        }
+
+        /// <summary>Records the hand members of a SuccessionVoting declaration after its field bag: each supplied weighted block and stance list goes to its own content entry and the candidate trigger goes through the clause seam in Replace mode. A member left null or an empty stance list sends nothing, so a declaration naming an existing definition leaves the omitted blocks alone.</summary>
+        private static unsafe void DeclareSuccessionVotingBlocks(string name, SuccessionVoting voting)
+        {
+            string modId = CurrentModId;
+            if (voting.CandidateVoteScore != null)
+                SetSuccessionVotingBlock(modId, name, 0, "candidate_vote_score",
+                    voting.CandidateVoteScore, null);
+            if (voting.ElectorSelection != null)
+                SetSuccessionVotingBlock(modId, name, 1, "elector_selection",
+                    voting.ElectorSelection, voting.ElectorSelection.MaxAmount);
+            if (voting.ElectorVoteStrength != null)
+                SetSuccessionVotingBlock(modId, name, 2, "elector_vote_strength",
+                    voting.ElectorVoteStrength, null);
+            if (voting.ElectorStances.Count > 0)
+                SetSuccessionVotingStances(modId, name, voting.ElectorStances);
+            if (voting.CandidateTrigger != null)
+                SetDefinitionClause("succession_voting", name, "candidate_trigger",
+                    ClauseInstall.Replace, voting.CandidateTrigger);
+        }
+
+        private static unsafe void SetSuccessionVotingBlock(string modId, string name, int slot,
+            string slotName, ScoreBlock block, int? maxAmount)
+        {
+            var states = new List<(nint State, string Slot)>();
+            nint body = 0;
+            nint state = 0;
+            if (block.Trigger != null)
+            {
+                body = TriggerBody(ValueKind.None);
+                state = Store(block.Trigger);
+                states.Add((state, slotName + " trigger"));
+            }
+            int count = block.Modifier.Count;
+            EventTimeModifierSpec* specs = stackalloc EventTimeModifierSpec[count];
+            for (int index = 0; index < count; ++index)
+                FillScoreSpec(block.Modifier[index], specs + index, index, slotName, states);
+            byte recorded;
+            fixed (byte* modUtf8 = Utf8Z(modId))
+            fixed (byte* nameUtf8 = Utf8Z(name))
+            {
+                recorded = Host.SetSuccessionVotingBlock((nint)modUtf8, (nint)nameUtf8, slot,
+                    block.Factor, maxAmount.HasValue ? 1 : 0, maxAmount ?? -1, body, state,
+                    count > 0 ? (nint)specs : 0, count);
+            }
+            if (recorded == 0)
+            {
+                foreach ((nint failed, _) in states)
+                    ReleaseState(failed);
+                return;
+            }
+            foreach ((nint owned, string slotLabel) in states)
+                RecordSlot(owned, "succession_voting", name, slotLabel);
+        }
+
+        private static unsafe void SetSuccessionVotingStances(string modId, string name,
+            IList<ElectorStance> stances)
+        {
+            int total = 0;
+            foreach (ElectorStance stance in stances)
+                total += stance.Modifier.Count;
+            EventTimeModifierSpec* allSpecs = stackalloc EventTimeModifierSpec[total];
+            var specs = new SuccessionVotingStanceSpecNative[stances.Count];
+            var states = new List<(nint State, string Slot)>();
+            var allocated = new List<nint>();
+            try
+            {
+                int nextSpec = 0;
+                for (int index = 0; index < stances.Count; ++index)
+                {
+                    ElectorStance stance = stances[index];
+                    string slot = "stance " + (index + 1);
+                    nint utf8 = Marshal.StringToCoTaskMemUTF8(stance.Name ?? string.Empty);
+                    allocated.Add(utf8);
+                    specs[index] = default;
+                    specs[index].Name = utf8;
+                    specs[index].Factor = stance.Factor;
+                    specs[index].Icon = stance.Icon;
+                    if (stance.Trigger != null)
+                    {
+                        specs[index].Body = TriggerBody(ValueKind.None);
+                        nint state = Store(stance.Trigger);
+                        specs[index].State = state;
+                        states.Add((state, slot + " trigger"));
+                    }
+                    int count = stance.Modifier.Count;
+                    if (count > 0)
+                    {
+                        specs[index].Specs = (nint)(allSpecs + nextSpec);
+                        specs[index].Count = count;
+                        for (int modifier = 0; modifier < count; ++modifier)
+                            FillScoreSpec(stance.Modifier[modifier], allSpecs + nextSpec++,
+                                modifier, slot, states);
+                    }
+                }
+                byte recorded;
+                fixed (SuccessionVotingStanceSpecNative* pointers = specs)
+                fixed (byte* modUtf8 = Utf8Z(modId))
+                fixed (byte* nameUtf8 = Utf8Z(name))
+                {
+                    recorded = Host.SetSuccessionVotingStances((nint)modUtf8, (nint)nameUtf8,
+                        stances.Count > 0 ? (nint)pointers : 0, specs.Length);
+                }
+                if (recorded == 0)
+                {
+                    foreach ((nint failed, _) in states)
+                        ReleaseState(failed);
+                    return;
+                }
+                foreach ((nint owned, string slotLabel) in states)
+                    RecordSlot(owned, "succession_voting", name, slotLabel);
+            }
+            finally
+            {
+                foreach (nint pointer in allocated)
+                    Marshal.FreeCoTaskMem(pointer);
+            }
         }
 
         /// <summary>Records one explicit trigger clause install for the content window (ABI SetDefinitionClause).</summary>
