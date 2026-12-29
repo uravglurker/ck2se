@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "id": "traditional",
+  "name": "Traditional CK2",
+  "description": "Every action at its shipped CK2 default.",
+  "bindings": {}
+}

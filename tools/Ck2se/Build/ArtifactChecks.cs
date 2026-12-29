@@ -23,9 +23,10 @@ public sealed partial class BuildContext
     private static readonly string[] ManagedPaths =
     {
         "plugins/managed/ck2net.api.dll", "plugins/managed/ck2net.host.dll",
+        "mods/ck2options/ck2se/net/ck2options.dll",
     };
 
-    private static readonly string[] TextExtensions = { ".md", ".json", ".h" };
+    private static readonly string[] TextExtensions = { ".md", ".json", ".h", ".html", ".js", ".css", ".svg" };
     private static readonly string[] TextBare = { "LICENSE", "NOTICE", "SHA256SUMS" };
 
     private static readonly (Regex Pattern, string Reason)[] TextRules =
@@ -87,6 +88,20 @@ public sealed partial class BuildContext
         if (!fileMap.ContainsKey(ck2alPath))
         {
             throw new BuildException($"{label}: artifact '{ck2alPath}' is missing from the layout map.");
+        }
+
+        foreach (string required in new[]
+                 {
+                     "mods/ck2options/ck2se/net/ck2options.dll",
+                     "mods/ck2options/ck2se/net/mod.json",
+                     "mods/ck2options/ui/index.html",
+                 })
+        {
+            if (!fileMap.ContainsKey(required))
+            {
+                throw new BuildException(
+                    $"{label}: artifact '{required}' is missing; the bundled ck2options mod is not staged (run 'ck2se build').");
+            }
         }
 
         if (!File.Exists(ck2alSource))

@@ -26,6 +26,7 @@ public sealed class ToolchainInfo
     public string BuildTestsDll { get; init; } = "";
     public string PublicationDll { get; init; } = "";
     public string HearthlightTestsDll { get; init; } = "";
+    public string OptionsTestsDll { get; init; } = "";
 }
 
 public static class ToolchainDiscovery

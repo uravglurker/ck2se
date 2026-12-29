@@ -1,0 +1,25 @@
+/* Entry stylesheet.
+ *
+ * Tailwind CSS v4, CSS-first: no tailwind.config.js. Source detection is
+ * explicit (index.html + src) instead of scanning the whole web project.
+ * The layer order is declared explicitly so component CSS imported from TSX
+ * (crusaderui.css) cannot reorder the layers in dev mode.
+ *
+ * Modern CSS features in use:
+ * - @import     local partials below (Vite/Tailwind resolve and inline them)
+ * - @theme      design tokens -> utilities (styles/theme.css)
+ * - @property   typed, animatable custom properties (styles/properties.css)
+ * - @utility    project-local utilities (styles/utilities.css)
+ * - @apply      reuse a utility inside component CSS (styles/keybindings.css)
+ */
+@layer theme, base, components, utilities;
+
+@import "tailwindcss" source(none);
+@import "./styles/theme.css";
+@import "./styles/properties.css";
+@import "./styles/utilities.css";
+@import "./styles/base.css";
+@import "./styles/keybindings.css" layer(components);
+
+@source "../index.html";
+@source "./**/*.{ts,tsx}";

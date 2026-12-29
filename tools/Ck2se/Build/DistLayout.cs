@@ -20,7 +20,7 @@ public static class DistLayout
     {
         string bin = Path.Combine(repoRoot, "build", "bin", config);
         string managed = Path.Combine(bin, "ck2net", "managed");
-        return new[]
+        var entries = new List<DistEntry>
         {
             new DistEntry("CK2SE.exe", Path.Combine(bin, "CK2SE.exe")),
             new DistEntry("ck2se.dll", Path.Combine(bin, "ck2se.dll")),
@@ -33,12 +33,40 @@ public static class DistLayout
             new DistEntry("plugins/managed/ck2net.host.dll", Path.Combine(managed, "ck2net.host.dll")),
             new DistEntry("plugins/managed/ck2net.host.deps.json", Path.Combine(managed, "ck2net.host.deps.json")),
             new DistEntry("plugins/managed/ck2net.host.runtimeconfig.json", Path.Combine(managed, "ck2net.host.runtimeconfig.json")),
+        };
+        // The bundled options mod: a CK2NET mod folder in the install tree, next to plugins/.
+        entries.AddRange(BundledModFiles(repoRoot, config, "ck2options"));
+        entries.AddRange(new[]
+        {
             new DistEntry("include/ck2se_plugin_api.h", Path.Combine(repoRoot, "ck2se", "include", "ck2se_plugin_api.h")),
             new DistEntry("include/ck2se_hook.h", Path.Combine(repoRoot, "ck2se", "include", "ck2se_hook.h")),
             new DistEntry("README.md", Path.Combine(repoRoot, "README.md")),
             new DistEntry("LICENSE", Path.Combine(repoRoot, "LICENSE")),
             new DistEntry("NOTICE", Path.Combine(repoRoot, "NOTICE")),
-        };
+        });
+        return entries;
+    }
+
+    // Every staged file of one bundled mod, under mods/<id>/, from the build-tree mod folder
+    // ck2se build prepares (build/bin/<Config>/mods/<id>).
+    public static IReadOnlyList<DistEntry> BundledModFiles(string repoRoot, string config, string id)
+    {
+        string source = Path.Combine(repoRoot, "build", "bin", config, "mods", id);
+        var entries = new List<DistEntry>();
+        if (!Directory.Exists(source))
+        {
+            return entries;
+        }
+
+        string[] files = Directory.GetFiles(source, "*", SearchOption.AllDirectories);
+        Array.Sort(files, StringComparer.Ordinal);
+        foreach (string file in files)
+        {
+            string relative = Path.GetRelativePath(source, file).Replace('\\', '/');
+            entries.Add(new DistEntry($"mods/{id}/{relative}", file));
+        }
+
+        return entries;
     }
 }
 
@@ -81,7 +109,8 @@ public static class ArtifactRules
         (new Regex(@"(?i)\.(ck2|cks|dds|tga|gfx|gui|txt|pdb|log|lib|obj|ilk|exp|tmp|bak|zip|7z|pdf)$", RegexOptions.CultureInvariant), "prohibited file type"),
     };
 
-    private static readonly string[] AllowedExtensions = { ".exe", ".dll", ".bin", ".json", ".md", ".h" };
+    // The bundled mod ships a web page (html/js/css/svg) beside its assembly.
+    private static readonly string[] AllowedExtensions = { ".exe", ".dll", ".bin", ".json", ".md", ".h", ".html", ".js", ".css", ".svg" };
     private static readonly string[] AllowedBare = { "LICENSE", "NOTICE", "SHA256SUMS" };
 
     public static void AssertArtifactPathRules(IEnumerable<string> paths, string label)

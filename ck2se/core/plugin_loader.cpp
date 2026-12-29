@@ -679,11 +679,52 @@ std::string PluginNameOf(PluginHandle handle) {
     return std::string();
 }
 
+namespace {
+
+// Bundled mods live in <core directory>\mods\<id>\ck2se\net, beside ck2se.dll and plugins.
+std::vector<std::wstring> BundledNetFolders() {
+    std::vector<std::wstring> folders;
+    HMODULE self = nullptr;
+    if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,
+                            reinterpret_cast<LPCWSTR>(&BundledNetFolders), &self)) {
+        return folders;
+    }
+    wchar_t path[MAX_PATH * 4];
+    const DWORD length = GetModuleFileNameW(self, path, MAX_PATH * 4);
+    if (length == 0 || length >= MAX_PATH * 4) return folders;
+    const std::wstring mods = JoinPath(ParentDirectory(std::wstring(path, length)), L"mods");
+    if (!DirectoryExists(mods)) return folders;
+
+    std::vector<std::wstring> names;
+    WIN32_FIND_DATAW found{};
+    HANDLE search = FindFirstFileW(JoinPath(mods, L"*").c_str(), &found);
+    if (search == INVALID_HANDLE_VALUE) return folders;
+    do {
+        if ((found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) == 0) continue;
+        if (wcscmp(found.cFileName, L".") == 0 || wcscmp(found.cFileName, L"..") == 0) continue;
+        names.emplace_back(found.cFileName);
+    } while (FindNextFileW(search, &found) != FALSE);
+    FindClose(search);
+
+    SortFileNames(names);
+    for (const std::wstring& name : names) {
+        const std::wstring net = JoinPath(JoinPath(JoinPath(mods, name), L"ck2se"), L"net");
+        if (DirectoryExists(net)) folders.push_back(net);
+    }
+    return folders;
+}
+
+}  // namespace
+
 std::size_t EnabledNetFolders(char* buffer, std::size_t capacity) {
     const EnabledModFolders enabled = EnabledModFoldersInModOrder();
-    std::string list;
+    std::vector<std::wstring> folders = BundledNetFolders();
     for (const EnabledModFolder& folder : enabled.mods) {
-        const std::wstring net = JoinPath(JoinPath(folder.directory, L"ck2se"), L"net");
+        folders.push_back(JoinPath(JoinPath(folder.directory, L"ck2se"), L"net"));
+    }
+
+    std::string list;
+    for (const std::wstring& net : folders) {
         if (!DirectoryExists(net)) continue;
         const std::string utf8 = ToUtf8(net);
         if (utf8.empty()) continue;

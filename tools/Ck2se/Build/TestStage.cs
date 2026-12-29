@@ -263,6 +263,22 @@ public sealed partial class BuildContext
                         $"{pick + weighted} checks passed, {failed} failed ({pick} pick, {weighted} weighted)");
                 }
             }),
+            ("ck2options mod tests", () =>
+            {
+                InvokeTool("Ck2OptionsTests", Toolchain.DotnetExe, new[] { Toolchain.OptionsTestsDll });
+                if (!DryRun)
+                {
+                    Match? match = LastOutputMatch(@"(\d+) passed, (\d+) failed");
+                    if (match is not null)
+                    {
+                        AddSuiteResult("ck2options mod tests", $"{match.Groups[1].Value} passed, {match.Groups[2].Value} failed");
+                    }
+                    else
+                    {
+                        AddSuiteResult("ck2options mod tests", "passed");
+                    }
+                }
+            }),
             ("surface self-test and validate", () =>
             {
                 InvokeTool("Surface --self-test", Toolchain.DotnetExe, new[] { Toolchain.SurfaceDll, "--self-test" });

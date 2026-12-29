@@ -7,6 +7,7 @@ CK2SE is a script extender for Crusader Kings 2. If you've ever used the Skyrim 
 - **CK2NET**: A modern C#, .NET runtime integrated into the game. Allows you to code mods using native C# instead of the game's scripting language.
 - **EngineFixes**: Native engine fixes plugin (high-DPI mode and resizable windowed window), configured in `<CK2 user dir>\ck2se\config\enginefixes.json` ([docs/plugins/enginefixes.md](docs/plugins/enginefixes.md)).
 - **CK2KEYBIND**: Native keybind engine. Maps game actions to chords, stores per-user overrides in `keybinds.json`, captures and applies chords live, and gives C# mods `net.Keybinds` ([ck2keybind/README.md](ck2keybind/README.md)).
+- **CK2 Options**: The bundled keybindings menu mod (press F10 in game): a C# CK2NET mod with a web UI, shipped under `mods/ck2options/` and loaded automatically.
 - **Port1066**: Allows interoperability between mods and other apps in your computer, including agents. Examples include pausing the game, firing events, loading saves, or custom mod functions. It also allows mods to talk to one another without complicated assembly shenanigans.
 
 ## Disclaimers
@@ -33,6 +34,7 @@ You can install CK2SE wherever you want, but if you install it outside of the ga
 
 - CK2NET, the C# mod layer, ships in the install; there is no separate mod to enable.
 - C# mods are ordinary CK2 mod folders in the CK2 mod folder (`<Documents>\Paradox Interactive\Crusader Kings II\mod`).
+- CK2 Options ships bundled in the install under `mods\ck2options\` beside `plugins\` and `ck2se.dll`; CK2NET loads it automatically, no launcher tick or descriptor needed.
 - A mod with a CK2NET mod assembly is enabled just like you would any other mod (by ticking it on or off in the launcher), but you must restart the launcher when you do so, because CK2SE loads the assembly the moment the game starts.
 
 ## Port 1066

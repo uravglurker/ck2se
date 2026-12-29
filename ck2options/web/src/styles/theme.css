@@ -1,0 +1,39 @@
+/* Design tokens for the Tailwind v4 theme.
+ * Names follow Tailwind's theme namespaces, so `bg-ko-surface`,
+ * `text-ko-accent`, `border-ko-border`, `rounded-ko` and `font-crusader`
+ * are generated as utilities. `static` keeps every variable on :root even
+ * when no utility uses it yet, so hand-written CSS can reference them too.
+ * Keep colours, fonts and radii here as the single source of truth. */
+@theme static {
+    --color-ko-bg: rgba(13, 16, 23, 0.98);
+    --color-ko-bg-soft: rgba(22, 26, 36, 0.98);
+    --color-ko-surface: rgba(255, 255, 255, 0.035);
+    --color-ko-surface-raised: rgba(255, 255, 255, 0.065);
+    --color-ko-border: rgba(255, 255, 255, 0.09);
+    --color-ko-border-strong: rgba(255, 255, 255, 0.17);
+    --color-ko-text: #e8ebf2;
+    --color-ko-text-soft: #b6bece;
+    --color-ko-muted: #7f899c;
+    --color-ko-accent: #d8b56a;
+    --color-ko-accent-strong: #f0cd85;
+    --color-ko-accent-ink: #1a1408;
+    --color-ko-danger: #ef8a8a;
+    --color-ko-danger-bg: rgba(239, 98, 98, 0.12);
+    --color-ko-danger-border: rgba(239, 98, 98, 0.35);
+    --color-ko-success: #8fd6a4;
+    --color-ko-success-bg: rgba(92, 190, 122, 0.12);
+    --color-ko-success-border: rgba(92, 190, 122, 0.35);
+    --color-ko-warning: #f0c36b;
+
+    --color-crusader-ink: #22303a;
+    --color-crusader-ink-soft: #35434f;
+    --color-crusader-slate-text: #d7dbe2;
+    --color-crusader-slate-bright: #f1f2f5;
+
+    --radius-ko: 12px;
+    --radius-ko-panel: 14px;
+
+    --font-ko: "Segoe UI", "Segoe UI Variable Text", system-ui, -apple-system, sans-serif;
+    --font-ko-mono: "Cascadia Mono", Consolas, "Courier New", monospace;
+    --font-crusader: "Palatino Linotype", "Book Antiqua", Palatino, Georgia, serif;
+}

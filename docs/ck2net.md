@@ -62,7 +62,7 @@ Related documents: [ck2net-templates.md](ck2net-templates.md) (scaffold, project
 
    Tick `example` in the CK2 launcher's mod list too, so the game mounts its localisation and script files. `CK2NET` is a core plugin beside `ck2se.dll`; there is no `ck2net` mod to enable.
 
-The compiled assembly, its `.deps.json` and `mod.json` (`{"entry": "Example.dll"}`) live in the mod folder under `ck2se\net`; without `mod.json` the host tries every DLL there in name order.
+The compiled assembly, its `.deps.json` and `mod.json` (`{"entry": "Example.dll"}`) live in the mod folder under `ck2se\net`; without `mod.json` the host tries every DLL there in name order. CK2NET loads those folders from the bundled `mods\<id>\ck2se\net` folder beside `ck2se.dll` first (CK2 Options ships this way), then from enabled CK2 mods; a bundled mod has no CK2 launcher descriptor.
 
 ### Compatibility
 

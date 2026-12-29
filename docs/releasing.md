@@ -76,21 +76,27 @@ The release archive holds exactly the layout in
 `ck2al-3-3-3-0.bin`, `plugins/ck2net.dll`, `plugins/ck2ui.dll`, `plugins/enginefixes.dll`,
 `plugins/ck2keybind.dll`,
 `plugins/managed/` (`ck2net.api.dll`,
-`ck2net.host.dll`, `.deps.json`, `.runtimeconfig.json`), `include/`
-(`ck2se_plugin_api.h`, `ck2se_hook.h`), `README.md`, `LICENSE`, `NOTICE` - 16 files -
-under one `ck2se-<version>/` prefix, plus `SHA256SUMS`. `NOTICE` carries the
-third-party notices, including the Microsoft WebView2 SDK licence for the
-`WebView2LoaderStatic.lib` statically linked into `ck2ui.dll`. There is no `runtime/`
-or `mods/` folder: Hearthlight (`samples/Hearthlight`) and `wasd_pan`
-(`examples/wasd_pan`) are developer material and are never staged. The archive
-never holds game files, decompiled content, private data or build intermediates.
+`ck2net.host.dll`, `.deps.json`, `.runtimeconfig.json`), the bundled CK2 Options mod
+under `mods/ck2options/` (`ck2se/net/ck2options.dll`, `.deps.json`,
+`.runtimeconfig.json`, `mod.json`, `presets/*.json`, `ui/index.html` and
+`ui/assets/*`), `include/` (`ck2se_plugin_api.h`, `ck2se_hook.h`), `README.md`,
+`LICENSE`, `NOTICE` - 35 files - under one `ck2se-<version>/` prefix, plus
+`SHA256SUMS`. `NOTICE` carries the third-party notices, including the Microsoft
+WebView2 SDK licence for the `WebView2LoaderStatic.lib` statically linked into
+`ck2ui.dll` and the React, React DOM, Scheduler and classnames MIT notices for the
+bundled web UI. `mods/` holds only the bundled CK2 Options mod, which CK2NET loads
+from its `ck2se\net` folder without a CK2 launcher descriptor. There is no `runtime/`
+folder: Hearthlight (`samples/Hearthlight`) and `wasd_pan` (`examples/wasd_pan`) are
+developer material and are never staged. The archive never holds game files,
+decompiled content, private data or build intermediates.
 
 `ck2se package`, `release` and `verify-artifacts` enforce:
 
 - exact match with the layout list in `dist\` and in the archive (no missing or
   extra file);
-- an extension allowlist (`.exe`, `.dll`, `.bin`, `.json`, `.md`, `.h`, plus bare
-  `LICENSE`, `NOTICE`, `SHA256SUMS`) and path rules rejecting `CK2game.exe`,
+- an extension allowlist (`.exe`, `.dll`, `.bin`, `.json`, `.md`, `.h`, `.html`,
+  `.js`, `.css`, `.svg`, plus bare `LICENSE`, `NOTICE`, `SHA256SUMS`) and path
+  rules rejecting `CK2game.exe`,
   game data types, build/debug files, archives, and working-tree or decompiled
   paths;
 - PE validity and release version stamps on shipped executables and libraries,
