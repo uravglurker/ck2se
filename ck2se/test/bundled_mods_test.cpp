@@ -52,12 +52,12 @@ void WriteText(const std::filesystem::path& path, const char* text) {
     file << text;
 }
 
-std::vector<std::string> NetFolders() {
+std::vector<std::string> NetFolders(const std::wstring& coreDirectory) {
     std::vector<std::string> folders;
-    const std::size_t required = ck2se::EnabledNetFolders(nullptr, 0);
+    const std::size_t required = ck2se::EnabledNetFoldersFor(coreDirectory, nullptr, 0);
     if (required == 0) return folders;
     std::vector<char> buffer(required);
-    ck2se::EnabledNetFolders(buffer.data(), buffer.size());
+    ck2se::EnabledNetFoldersFor(coreDirectory, buffer.data(), buffer.size());
     for (const char* at = buffer.data(); *at != '\0'; at += std::strlen(at) + 1) {
         folders.emplace_back(at);
     }
@@ -72,13 +72,16 @@ bool EndsWith(const std::string& text, const std::string& suffix) {
 }  // namespace
 
 int main() {
-    const std::filesystem::path root = std::filesystem::path(ModuleDir()) / L"mods";
-    const std::filesystem::path bundled = root / L"bundled-test";
-    const std::filesystem::path fakeUser = bundled / L"fakeuser";
+    // A private fixture directory: the test never touches the shared test output folder
+    // (tests\mods holds the ck2net plugin harness fixture mods).
+    const std::filesystem::path fixture =
+        std::filesystem::path(ModuleDir()) / L"bundled_mods_fixture";
+    const std::filesystem::path root = fixture / L"mods";
+    const std::filesystem::path fakeUser = root / L"fakeuser";
     const std::filesystem::path modBase = fakeUser / L"mod";
     std::error_code ec;
-    std::filesystem::remove_all(root, ec);
-    std::filesystem::create_directories(root);
+    std::filesystem::remove_all(fixture, ec);
+    std::filesystem::create_directories(fixture);
 
     // Bundled mods: one with a net folder, one without, one named so sort order is provable.
     std::filesystem::create_directories(root / L"BundleB" / L"ck2se" / L"net");
@@ -93,14 +96,15 @@ int main() {
     SetEnvironmentVariableW(L"CK2SE_MOD_DIR", modBase.c_str());
     SetEnvironmentVariableW(L"CK2SE_MODS", L"mod/GoodMod.mod");
 
-    const std::string dir = Utf8(ModuleDir());
-    const std::vector<std::string> folders = NetFolders();
+    const std::string core = Utf8(fixture.wstring());
+    const std::wstring coreWide = fixture.wstring();
+    const std::vector<std::string> folders = NetFolders(coreWide);
 
     Check(folders.size() == 3, "two bundled net folders and one enabled mod net folder");
     if (folders.size() == 3) {
-        Check(folders[0] == dir + "\\mods\\bundlea\\ck2se\\net",
+        Check(folders[0] == core + "\\mods\\bundlea\\ck2se\\net",
               "bundled mods come first, sorted case-insensitively (bundlea before BundleB)");
-        Check(folders[1] == dir + "\\mods\\BundleB\\ck2se\\net", "BundleB follows bundlea");
+        Check(folders[1] == core + "\\mods\\BundleB\\ck2se\\net", "BundleB follows bundlea");
         Check(EndsWith(folders[2], "\\mod\\GoodMod\\ck2se\\net"),
               "enabled CK2 mod folders follow bundled mods");
     }
@@ -113,11 +117,14 @@ int main() {
     // Without bundled folders the mod folder still lists.
     std::filesystem::remove_all(root / L"BundleB", ec);
     std::filesystem::remove_all(root / L"bundlea", ec);
-    const std::vector<std::string> remaining = NetFolders();
+    const std::vector<std::string> remaining = NetFolders(coreWide);
     Check(remaining.size() == 1 && EndsWith(remaining[0], "\\mod\\GoodMod\\ck2se\\net"),
           "an enabled mod folder is listed without bundled mods");
 
-    std::filesystem::remove_all(root, ec);
+    const std::vector<std::wstring> bundled = ck2se::BundledNetFoldersIn(coreWide);
+    Check(bundled.empty(), "BundledNetFoldersIn reports no folders when mods\\ has no net folders");
+
+    std::filesystem::remove_all(fixture, ec);
     SetEnvironmentVariableW(L"CK2SE_MOD_DIR", nullptr);
     SetEnvironmentVariableW(L"CK2SE_MODS", nullptr);
 

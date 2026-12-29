@@ -681,18 +681,24 @@ std::string PluginNameOf(PluginHandle handle) {
 
 namespace {
 
-// Bundled mods live in <core directory>\mods\<id>\ck2se\net, beside ck2se.dll and plugins.
-std::vector<std::wstring> BundledNetFolders() {
-    std::vector<std::wstring> folders;
+std::wstring ModuleDirectory(const void* address) {
     HMODULE self = nullptr;
     if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,
-                            reinterpret_cast<LPCWSTR>(&BundledNetFolders), &self)) {
-        return folders;
+                            reinterpret_cast<LPCWSTR>(address), &self)) {
+        return std::wstring();
     }
     wchar_t path[MAX_PATH * 4];
     const DWORD length = GetModuleFileNameW(self, path, MAX_PATH * 4);
-    if (length == 0 || length >= MAX_PATH * 4) return folders;
-    const std::wstring mods = JoinPath(ParentDirectory(std::wstring(path, length)), L"mods");
+    if (length == 0 || length >= MAX_PATH * 4) return std::wstring();
+    return ParentDirectory(std::wstring(path, length));
+}
+
+}  // namespace
+
+std::vector<std::wstring> BundledNetFoldersIn(const std::wstring& coreDirectory) {
+    std::vector<std::wstring> folders;
+    if (coreDirectory.empty()) return folders;
+    const std::wstring mods = JoinPath(coreDirectory, L"mods");
     if (!DirectoryExists(mods)) return folders;
 
     std::vector<std::wstring> names;
@@ -714,11 +720,10 @@ std::vector<std::wstring> BundledNetFolders() {
     return folders;
 }
 
-}  // namespace
-
-std::size_t EnabledNetFolders(char* buffer, std::size_t capacity) {
+std::size_t EnabledNetFoldersFor(const std::wstring& coreDirectory, char* buffer,
+                                 std::size_t capacity) {
     const EnabledModFolders enabled = EnabledModFoldersInModOrder();
-    std::vector<std::wstring> folders = BundledNetFolders();
+    std::vector<std::wstring> folders = BundledNetFoldersIn(coreDirectory);
     for (const EnabledModFolder& folder : enabled.mods) {
         folders.push_back(JoinPath(JoinPath(folder.directory, L"ck2se"), L"net"));
     }
@@ -738,6 +743,12 @@ std::size_t EnabledNetFolders(char* buffer, std::size_t capacity) {
     if (buffer == nullptr || capacity < required) return required;
     std::memcpy(buffer, list.data(), required);
     return required;
+}
+
+std::size_t EnabledNetFolders(char* buffer, std::size_t capacity) {
+    const std::wstring core =
+        ModuleDirectory(reinterpret_cast<const void*>(&EnabledNetFoldersFor));
+    return EnabledNetFoldersFor(core, buffer, capacity);
 }
 
 bool IsPluginNamedLoaded(const char* name) {
