@@ -48,7 +48,7 @@ namespace Ck2Net.Api
 
         public UiAudio Audio { get; }
 
-        /// <summary>Last known backbuffer size; <see cref="UiSize.Empty"/> before attached.</summary>
+        /// <summary>Last known client area in game UI units; <see cref="UiSize.Empty"/> before attached.</summary>
         public UiSize ClientArea => UiBackend.Current.ClientArea;
 
         /// <summary>A layout snapshot bound to <see cref="ClientArea"/> at the moment this is read.</summary>

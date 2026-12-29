@@ -246,6 +246,31 @@ internal static class LayoutRuleTests
             Check.Equal(Path.Combine(repo, "README.md"), layout[13].Source);
         });
 
+        runner.Add("layout: bundled mod files sit under mods/<id>/ before include/", () =>
+        {
+            string root = Temp.Dir("ck2se-layout-mod-");
+            try
+            {
+                string modRoot = Path.Combine(root, "build", "bin", "Release", "mods", "ck2options");
+                Directory.CreateDirectory(Path.Combine(modRoot, "ck2se", "net"));
+                Directory.CreateDirectory(Path.Combine(modRoot, "ui"));
+                File.WriteAllText(Path.Combine(modRoot, "ui", "index.html"), "x");
+                File.WriteAllText(Path.Combine(modRoot, "ck2se", "net", "mod.json"), "{}");
+
+                IReadOnlyList<DistEntry> layout = DistLayout.Build(root, "Release");
+                Check.Equal(18, layout.Count);
+                Check.Equal("mods/ck2options/ck2se/net/mod.json", layout[11].Path);
+                Check.Equal("mods/ck2options/ui/index.html", layout[12].Path);
+                Check.Equal(Path.Combine(modRoot, "ck2se", "net", "mod.json"), layout[11].Source);
+                Check.Equal("include/ck2se_plugin_api.h", layout[13].Path);
+                Check.Equal("NOTICE", layout[17].Path);
+            }
+            finally
+            {
+                Directory.Delete(root, true);
+            }
+        });
+
         runner.Add("layout: shippable path guard accepts the layout", () =>
         {
             LayoutRules.AssertShippablePaths(expectedPaths, "stage dist");
@@ -376,6 +401,9 @@ internal static class NoticeTests
                 notice,
                 "Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following disclaimer in the documentation and/or other materials provided with the distribution.");
             Check.Contains(notice, "THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS");
+
+            Check.Contains(notice, "React DOM and Scheduler (MIT License), Copyright (c) Meta Platforms, Inc. and affiliates");
+            Check.Contains(notice, "classnames (MIT License), Copyright (c) 2018 Jed Watson");
 
             string cmake = File.ReadAllText(Path.Combine(repo, "ck2ui", "CMakeLists.txt"));
             const string marker = "set(CK2UI_WEBVIEW2_VERSION \"";

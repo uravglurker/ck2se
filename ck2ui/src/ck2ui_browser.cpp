@@ -85,6 +85,7 @@ struct Command {
     std::uint64_t document = 0;
     std::uint32_t width = 0;
     std::uint32_t height = 0;
+    double scale = 1.0;
     std::wstring origin;
     std::string modId;
     std::string viewId;
@@ -107,10 +108,12 @@ struct Worker;
 struct BrowserView {
     ViewId id = nullptr;
     std::shared_ptr<FrameSlot> slot;
-    std::uint32_t wantWidth = 320;
-    std::uint32_t wantHeight = 240;
+    std::uint32_t wantWidth = 320;   // physical pixels
+    std::uint32_t wantHeight = 240;  // physical pixels
+    double wantScale = 1.0;          // CSS pixel -> physical pixel
     std::uint32_t viewportWidth = 0;
     std::uint32_t viewportHeight = 0;
+    double viewportScale = 0.0;
     bool wantVisible = false;
     bool failed = false;
     bool controllerReady = false;
@@ -135,6 +138,7 @@ struct BrowserView {
 
     winrt::com_ptr<ICoreWebView2CompositionController> composition;
     winrt::com_ptr<ICoreWebView2Controller> controller;
+    winrt::com_ptr<ICoreWebView2Controller3> controller3;
     winrt::com_ptr<ICoreWebView2> webview;
     Compositor compositor{nullptr};
     ContainerVisual rootVisual{nullptr};
@@ -803,17 +807,19 @@ void UpdateVisibility(Worker& worker, const std::shared_ptr<BrowserView>& view, 
 }
 
 void ApplyViewport(Worker& worker, const std::shared_ptr<BrowserView>& view, std::uint32_t width,
-                   std::uint32_t height) {
+                   std::uint32_t height, double scale) {
     if (!view) return;
     if (width == 0) width = 1;
     if (height == 0) height = 1;
+    if (!(scale > 0.0)) scale = 1.0;
     if (view->viewportWidth == width && view->viewportHeight == height &&
-        (view->window == nullptr || view->rootVisual != nullptr)) {
+        view->viewportScale == scale && (view->window == nullptr || view->rootVisual != nullptr)) {
         return;
     }
     if (view->captureStarted) StopCapture(*view);
     view->viewportWidth = width;
     view->viewportHeight = height;
+    view->viewportScale = scale;
     if (view->window != nullptr) {
         SetWindowPos(view->window, nullptr, -32000, -32000, static_cast<int>(width),
                      static_cast<int>(height), SWP_NOZORDER | SWP_NOACTIVATE);
@@ -822,6 +828,10 @@ void ApplyViewport(Worker& worker, const std::shared_ptr<BrowserView>& view, std
         view->rootVisual.Size({static_cast<float>(width), static_cast<float>(height)});
     }
     if (view->controllerReady && view->controller) {
+        if (view->controller3) {
+            const HRESULT scaleHr = view->controller3->put_RasterizationScale(scale);
+            if (FAILED(scaleHr)) LogHresult("controller put_RasterizationScale", scaleHr);
+        }
         const HRESULT hr = view->controller->put_Bounds(
             {0, 0, static_cast<int>(width), static_cast<int>(height)});
         if (FAILED(hr)) LogHresult("controller put_Bounds", hr);
@@ -916,8 +926,9 @@ void OnCompositionControllerCompleted(Worker* worker, std::weak_ptr<BrowserView>
         FailView(*view, "WebView2 controller3 interface is unavailable");
         return;
     }
+    view->controller3 = controller3;
     controller3->put_ShouldDetectMonitorScaleChanges(FALSE);
-    controller3->put_RasterizationScale(1.0);
+    controller3->put_RasterizationScale(view->wantScale);
     controller3->put_BoundsMode(COREWEBVIEW2_BOUNDS_MODE_USE_RAW_PIXELS);
     hr = controller3->put_DefaultBackgroundColor(COREWEBVIEW2_COLOR{0, 0, 0, 0});
     if (FAILED(hr)) LogHresult("controller transparent background", hr);
@@ -1139,7 +1150,7 @@ void OnCompositionControllerCompleted(Worker* worker, std::weak_ptr<BrowserView>
         &token);
 
     view->controllerReady = true;
-    ApplyViewport(*worker, view, view->wantWidth, view->wantHeight);
+    ApplyViewport(*worker, view, view->wantWidth, view->wantHeight, view->wantScale);
     if (!view->pendingUrl.empty()) {
         view->currentUrl = view->pendingUrl;
         const HRESULT navHr = view->webview->Navigate(view->currentUrl.c_str());
@@ -1169,6 +1180,7 @@ void CloseBrowserView(BrowserView& view) {
     view.controllerVisible = false;
     view.webview = nullptr;
     view.controller = nullptr;
+    view.controller3 = nullptr;
     view.composition = nullptr;
     view.webviewVisual = nullptr;
     view.rootVisual = nullptr;
@@ -1185,6 +1197,7 @@ void CloseBrowserView(BrowserView& view) {
     }
     view.viewportWidth = 0;
     view.viewportHeight = 0;
+    view.viewportScale = 0.0;
     view.pendingUrl.clear();
     view.currentUrl.clear();
     view.bridgeScript.clear();
@@ -1359,6 +1372,7 @@ void ProcessCommand(Worker& worker, Command& command) {
             view->document = command.document;
             view->wantWidth = command.width > 0 ? command.width : 320;
             view->wantHeight = command.height > 0 ? command.height : 240;
+            view->wantScale = command.scale > 0.0 ? command.scale : 1.0;
             view->wantVisible = true;
             view->pendingUrl = command.url;
             view->originUtf8 = WideToUtf8(command.origin.c_str());
@@ -1381,8 +1395,9 @@ void ProcessCommand(Worker& worker, Command& command) {
             view->wantVisible = true;
             if (command.width > 0) view->wantWidth = command.width;
             if (command.height > 0) view->wantHeight = command.height;
+            if (command.scale > 0.0) view->wantScale = command.scale;
             if (view->controllerReady) {
-                ApplyViewport(worker, view, view->wantWidth, view->wantHeight);
+                ApplyViewport(worker, view, view->wantWidth, view->wantHeight, view->wantScale);
                 UpdateVisibility(worker, view, true);
             }
             break;
@@ -1424,8 +1439,9 @@ void ProcessCommand(Worker& worker, Command& command) {
             auto& view = it->second;
             view->wantWidth = command.width > 0 ? command.width : 1;
             view->wantHeight = command.height > 0 ? command.height : 1;
+            if (command.scale > 0.0) view->wantScale = command.scale;
             if (view->controllerReady) {
-                ApplyViewport(worker, view, view->wantWidth, view->wantHeight);
+                ApplyViewport(worker, view, view->wantWidth, view->wantHeight, view->wantScale);
             }
             break;
         }
@@ -1672,7 +1688,7 @@ void Stop() {
 }
 
 void CreateDocument(ViewId view, std::wstring url, std::uint64_t document, std::uint32_t width,
-                     std::uint32_t height, std::wstring origin, std::string modId,
+                     std::uint32_t height, double scale, std::wstring origin, std::string modId,
                      std::string viewId, bool keyboardCapture) {
     Command command;
     command.kind = CommandKind::Create;
@@ -1681,6 +1697,7 @@ void CreateDocument(ViewId view, std::wstring url, std::uint64_t document, std::
     command.document = document;
     command.width = width;
     command.height = height;
+    command.scale = scale;
     command.origin = std::move(origin);
     command.modId = std::move(modId);
     command.viewId = std::move(viewId);
@@ -1688,12 +1705,13 @@ void CreateDocument(ViewId view, std::wstring url, std::uint64_t document, std::
     PostCommand(std::move(command));
 }
 
-void Show(ViewId view, std::uint32_t width, std::uint32_t height) {
+void Show(ViewId view, std::uint32_t width, std::uint32_t height, double scale) {
     Command command;
     command.kind = CommandKind::Show;
     command.view = view;
     command.width = width;
     command.height = height;
+    command.scale = scale;
     PostCommand(std::move(command));
 }
 
@@ -1729,12 +1747,13 @@ void Reload(ViewId view, std::wstring url, std::uint64_t document) {
     PostCommand(std::move(command));
 }
 
-void Resize(ViewId view, std::uint32_t width, std::uint32_t height) {
+void Resize(ViewId view, std::uint32_t width, std::uint32_t height, double scale) {
     Command command;
     command.kind = CommandKind::Resize;
     command.view = view;
     command.width = width;
     command.height = height;
+    command.scale = scale;
     PostCommand(std::move(command));
 }
 

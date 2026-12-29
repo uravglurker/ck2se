@@ -189,6 +189,18 @@ void RunPureCoreChecks() {
           "core: default rect is 320x240 centered");
     Check(IsEmpty(DefaultCenteredRect(Size{0, 0})), "core: default rect is empty without a client");
 
+    Check(ScaleToPhysical(1180, 1.5) == 1770 && ScaleToPhysical(760, 2.0) == 1520,
+          "core: logical view geometry scales to physical backbuffer pixels");
+    Check(ScaleToLogicalSpan(2560, 1.5) == 1706 && ScaleToLogicalSpan(1920, 2.0) == 960,
+          "core: the client area scales back to the largest logical span");
+    const Rect physical = ScaleRectToPhysical(Rect{100, 50, 1180, 760}, 1.5);
+    Check(physical.x == 150 && physical.y == 75 && physical.width == 1770 &&
+              physical.height == 1140,
+          "core: a view rect scales position and size by the UI scale");
+    Check(ScaleRectToPhysical(Rect{0, 0, 320, 240}, 1.0).width == 320 &&
+              ScaleToPhysical(1, 0.5) == 1 && ScaleToPhysical(1, 0.0) == 1,
+          "core: scale 1 is identity and a positive logical span never rounds to zero");
+
     const Rect seed{20, 10, 300, 40};
     AnchorSeedState unknownClient = MakeAnchorSeed(
         seed, Size{0, 0}, kAnchorStretch, kAnchorLeftOrTop, 32, 32, 4096, 4096);

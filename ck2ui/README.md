@@ -83,7 +83,7 @@ Host context and notifications:
 | Member | Seam |
 | --- | --- |
 | `Availability`, `LastError`, `Phase`, `DevToolsEnabled` | Host status mirrors of `IUiBackend`. `Phase` stays `Unknown` and devtools disabled for now. |
-| `ClientArea` | Last backbuffer size from Present; `(0, 0)` before attached. |
+| `ClientArea` | Last logical client area (backbuffer size / game UI scale) from Present; `(0, 0)` before attached. |
 | `SetCallbacks` | Copies `Ck2UiCallbacks` (callbacks version 2); callbacks for availability, client area, view shown/ready/message/closed/failed, keyboard, geometry and page view requests are delivered on the game thread by the Present event pump. |
 | `ViewCreate`, `ViewConfigure`, `ViewDestroy` | Create an opaque view (requires `Available`), send its effective config/source and release it. |
 | `ViewShow`, `ViewHide`, `ViewClose`, `ViewReload`, `ViewNavigate` | View lifecycle and document generation (`Close` releases the browser document, registration remains until `ViewDestroy`). |
@@ -122,8 +122,12 @@ from explicit geometry, and `SetAnchors(None, None)` keeping the current rect.
   session per view. Capture frames arrive as B8G8R8A8 premultiplied pixels and are
   published to a latest-frame slot per view.
 - Present resolves the game device through the wrapper object, reports the backbuffer
-  size as client area, pumps game-thread callbacks and patches the device EndScene
-  vtable slot while any view is visible. EndScene uploads each view's latest frame to
+  size and the game's live UI scale (`Graphics+0x1e8`, the field `enginefixes` DPI scaling
+  writes), pumps game-thread callbacks and patches the device EndScene vtable slot while
+  any view is visible. View geometry and the ABI are in logical UI units (one unit = one
+  page CSS pixel); the physical backbuffer rect is logical × UI scale, the WebView2
+  controller's `RasterizationScale` is the UI scale and its bounds are the physical size,
+  so pages scale and rasterize with the game UI at any DPI. EndScene uploads each view's latest frame to
   a D3D9 texture and draws visible views bottom to top as textured quads in global
   stack order `(band, pinned, z or lastActiveSeq, createSeq)` with premultiplied
   alpha (`ONE`/`INVSRCALPHA`), vertex opacity, a saved state block and a backbuffer

@@ -34,6 +34,10 @@ PluginLoadSummary LoadModPlugins(const wchar_t* pluginsDirectory,
                                  const PluginLoadSummary& coreSummary);
 
 std::size_t EnabledNetFolders(char* buffer, std::size_t capacity);
+// Bundled mods live in <core directory>\mods\<id>\ck2se\net, beside ck2se.dll and plugins.
+std::vector<std::wstring> BundledNetFoldersIn(const std::wstring& coreDirectory);
+std::size_t EnabledNetFoldersFor(const std::wstring& coreDirectory, char* buffer,
+                                 std::size_t capacity);
 
 bool IsPluginNamedLoaded(const char* name);
 

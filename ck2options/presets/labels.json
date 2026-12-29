@@ -1,0 +1,358 @@
+{
+  "version": 1,
+  "labels": {
+    "engine.camera.up": {
+      "label": "Camera: Up",
+      "description": "Pan the camera up while held."
+    },
+    "engine.camera.down": {
+      "label": "Camera: Down",
+      "description": "Pan the camera down while held."
+    },
+    "engine.camera.left": {
+      "label": "Camera: Left",
+      "description": "Pan the camera left while held."
+    },
+    "engine.camera.right": {
+      "label": "Camera: Right",
+      "description": "Pan the camera right while held."
+    },
+    "engine.screenshot": {
+      "label": "Screenshot",
+      "description": "Save a screenshot of the game."
+    },
+    "engine.map_export": {
+      "label": "Map screenshot",
+      "description": "Export the current map view as an image."
+    },
+    "mapmode_realms.shortcut": {
+      "label": "Map mode: Realms",
+      "description": "Show realms on the map."
+    },
+    "mapmode_terrain.shortcut": {
+      "label": "Map mode: Terrain",
+      "description": "Show terrain on the map."
+    },
+    "mapmode_diplo.shortcut": {
+      "label": "Map mode: Diplomatic",
+      "description": "Show diplomatic relations on the map."
+    },
+    "mapmode_religion.shortcut": {
+      "label": "Map mode: Religion",
+      "description": "Show religions on the map."
+    },
+    "mapmode_culture.shortcut": {
+      "label": "Map mode: Culture",
+      "description": "Show cultures on the map."
+    },
+    "mapmode_economy.shortcut": {
+      "label": "Map mode: Economy",
+      "description": "Show economy on the map."
+    },
+    "mapmode_duchies.shortcut": {
+      "label": "Map mode: Duchies",
+      "description": "Show de jure duchies on the map."
+    },
+    "mapmode_kingdoms.shortcut": {
+      "label": "Map mode: Kingdoms",
+      "description": "Show de jure kingdoms on the map."
+    },
+    "mapmode_dejureempires.shortcut": {
+      "label": "Map mode: Empires",
+      "description": "Show de jure empires on the map."
+    },
+    "mapmode_revoltrisk.shortcut": {
+      "label": "Map mode: Revolt risk",
+      "description": "Show revolt risk on the map."
+    },
+    "mapmode_opinions.shortcut": {
+      "label": "Map mode: Opinions",
+      "description": "Show opinions of your character on the map."
+    },
+    "mapmode_dynasties.shortcut": {
+      "label": "Map mode: Dynasties",
+      "description": "Show dynasties on the map."
+    },
+    "mapmode_directvassals.shortcut": {
+      "label": "Map mode: Direct vassals",
+      "description": "Show direct vassals on the map."
+    },
+    "mapmode_trade_zones.shortcut": {
+      "label": "Map mode: Trade zones",
+      "description": "Show trade zones on the map."
+    },
+    "mapmode_coalitions.shortcut": {
+      "label": "Map mode: Coalitions",
+      "description": "Show coalitions on the map."
+    },
+    "mapmode_players.shortcut": {
+      "label": "Map mode: Players",
+      "description": "Show players on the map."
+    },
+    "mapmode_governments.shortcut": {
+      "label": "Map mode: Governments",
+      "description": "Show governments on the map."
+    },
+    "mapmode_epidemics.shortcut": {
+      "label": "Map mode: Epidemics",
+      "description": "Show epidemics on the map."
+    },
+    "mapmode_defacto_counties.shortcut": {
+      "label": "Map mode: De facto counties",
+      "description": "Show de facto counties in the lobby."
+    },
+    "mapmode_defacto_duchies.shortcut": {
+      "label": "Map mode: De facto duchies",
+      "description": "Show de facto duchies in the lobby."
+    },
+    "mapmode_defacto_kingdoms.shortcut": {
+      "label": "Map mode: De facto kingdoms",
+      "description": "Show de facto kingdoms in the lobby."
+    },
+    "icon_topbar_back.shortcut": {
+      "label": "Top bar: Back",
+      "description": "Return to the previous view."
+    },
+    "icon_topbar_court.shortcut": {
+      "label": "Top bar: Court",
+      "description": "Open the court panel."
+    },
+    "icon_topbar_laws.shortcut": {
+      "label": "Top bar: Laws",
+      "description": "Open the laws panel."
+    },
+    "icon_topbar_technology.shortcut": {
+      "label": "Top bar: Technology",
+      "description": "Open the technology panel."
+    },
+    "icon_topbar_military.shortcut": {
+      "label": "Top bar: Military",
+      "description": "Open the military panel."
+    },
+    "icon_topbar_plots.shortcut": {
+      "label": "Top bar: Plots",
+      "description": "Open the plots panel."
+    },
+    "icon_topbar_factions.shortcut": {
+      "label": "Top bar: Factions",
+      "description": "Open the factions panel."
+    },
+    "icon_topbar_religion.shortcut": {
+      "label": "Top bar: Religion",
+      "description": "Open the religion panel."
+    },
+    "topbar_ruler_portrait.shortcut": {
+      "label": "Ruler portrait",
+      "description": "Open your character view."
+    },
+    "topbar_ruler_shield.shortcut": {
+      "label": "Ruler shield",
+      "description": "Open your character view."
+    },
+    "minimap_characters.shortcut": {
+      "label": "Find character",
+      "description": "Open the character finder."
+    },
+    "minimap_findprov.shortcut": {
+      "label": "Find province",
+      "description": "Open the province finder."
+    },
+    "minimap_ledger.shortcut": {
+      "label": "Ledger",
+      "description": "Open the ledger."
+    },
+    "minimap_zoomin.shortcut": {
+      "label": "Zoom in",
+      "description": "Zoom the minimap in."
+    },
+    "minimap_zoomout.shortcut": {
+      "label": "Zoom out",
+      "description": "Zoom the minimap out."
+    },
+    "AgreeButton.shortcut": {
+      "label": "Agree",
+      "description": "Accept the dialog."
+    },
+    "DeclineButton.shortcut": {
+      "label": "Decline",
+      "description": "Decline or dismiss the dialog."
+    },
+    "CenterOK.shortcut": {
+      "label": "OK",
+      "description": "Close the popup."
+    },
+    "OK.shortcut": {
+      "label": "OK",
+      "description": "Close the popup."
+    },
+    "ConsiderationButton.shortcut": {
+      "label": "Show details",
+      "description": "Toggle the consideration details in a dialog."
+    },
+    "close_button.shortcut": {
+      "label": "Close window",
+      "description": "Close the open window."
+    },
+    "button_close.shortcut": {
+      "label": "Close window",
+      "description": "Close the open window."
+    },
+    "close.shortcut": {
+      "label": "Close ledger",
+      "description": "Close the ledger."
+    },
+    "closebutton.shortcut": {
+      "label": "Close chat",
+      "description": "Close the chat window."
+    },
+    "cancel_button.shortcut": {
+      "label": "Cancel",
+      "description": "Cancel and close the window."
+    },
+    "Exit.shortcut": {
+      "label": "Exit view",
+      "description": "Leave the current view."
+    },
+    "back.shortcut": {
+      "label": "Back",
+      "description": "Go back."
+    },
+    "back_button.shortcut": {
+      "label": "Back",
+      "description": "Go back."
+    },
+    "button_next.shortcut": {
+      "label": "Next page",
+      "description": "Advance to the next hint page."
+    },
+    "proceed_button.shortcut": {
+      "label": "Proceed",
+      "description": "Continue past the current screen."
+    },
+    "Message_Cancel.shortcut": {
+      "label": "Dismiss event",
+      "description": "Dismiss the event window."
+    },
+    "Message_Ok.shortcut": {
+      "label": "Acknowledge event",
+      "description": "Confirm the event option."
+    },
+    "save.shortcut": {
+      "label": "Save game",
+      "description": "Confirm the save."
+    },
+    "single_player.shortcut": {
+      "label": "Single player",
+      "description": "Leave the main menu view."
+    },
+    "assault.shortcut": {
+      "label": "Assault holdings",
+      "description": "Assault the selected settlement."
+    },
+    "button_raise_levy.shortcut": {
+      "label": "Raise levies",
+      "description": "Raise levies in the selected province."
+    },
+    "button_raise_ships.shortcut": {
+      "label": "Raise ships",
+      "description": "Raise ships in the selected province."
+    },
+    "disbandbutton.shortcut": {
+      "label": "Disband unit",
+      "description": "Disband the selected unit."
+    },
+    "dibandallbutton.shortcut": {
+      "label": "Disband all units",
+      "description": "Disband every selected unit."
+    },
+    "loadtoshipbutton.shortcut": {
+      "label": "Load onto ships",
+      "description": "Load the selected unit onto ships."
+    },
+    "button_embarked.shortcut": {
+      "label": "Embarked units",
+      "description": "Select the embarked unit."
+    },
+    "mergebutton.priority_shortcut": {
+      "label": "Merge units",
+      "description": "Merge the selected units."
+    },
+    "splitinhalfbutton.priority_shortcut": {
+      "label": "Split army in half",
+      "description": "Split the selected army in half."
+    },
+    "splitinhalfbutton.shortcut": {
+      "label": "Split army in half",
+      "description": "Split the selected army in half."
+    },
+    "newunitbutton.shortcut": {
+      "label": "Split off new army",
+      "description": "Split the selected units into a new army."
+    },
+    "reorganizebutton.shortcut": {
+      "label": "Reorganize units",
+      "description": "Reorganize the selected units."
+    },
+    "remove_unit_from_selection_button.shortcut": {
+      "label": "Remove from selection",
+      "description": "Remove the unit from the current selection."
+    },
+    "toggle_looter_button.shortcut": {
+      "label": "Toggle looting",
+      "description": "Toggle looting for the selected unit."
+    },
+    "next_province.shortcut": {
+      "label": "Next province",
+      "description": "Go to the next province."
+    },
+    "prev_province.shortcut": {
+      "label": "Previous province",
+      "description": "Go to the previous province."
+    },
+    "next_wonder_button.shortcut": {
+      "label": "Next wonder",
+      "description": "Go to the next wonder."
+    },
+    "previous_wonder_button.shortcut": {
+      "label": "Previous wonder",
+      "description": "Go to the previous wonder."
+    },
+    "next.shortcut": {
+      "label": "Next",
+      "description": "Go to the next entry."
+    },
+    "prev.shortcut": {
+      "label": "Previous",
+      "description": "Go to the previous entry."
+    },
+    "GOTO.shortcut": {
+      "label": "Go to location",
+      "description": "Center the map on the event location."
+    },
+    "province_toggle_siege.shortcut": {
+      "label": "Toggle siege view",
+      "description": "Show the province siege window."
+    },
+    "waroverview_close.shortcut": {
+      "label": "Close war overview",
+      "description": "Close the war overview window."
+    }
+  },
+  "groups": {
+    "Engine": "Camera and capture",
+    "main": "Top bar",
+    "main > menu_area": "Minimap",
+    "main > minimap > mapmodes": "Map modes",
+    "country_selection_panel > lobby > top_window": "Lobby map modes",
+    "multiple": "Multiple windows",
+    "unitpanel": "Unit panel",
+    "short_unitpanel": "Short unit panel",
+    "multi_unitpanel": "Multiple units",
+    "province": "Province",
+    "province > siege_window": "Siege",
+    "ledger": "Ledger",
+    "menu > menu_save": "Save menu",
+    "main > toolpane > chat_window": "Chat",
+    "waroverview": "War overview"
+  }
+}

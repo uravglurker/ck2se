@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <PropertyGroup>
+        <OutputType>Exe</OutputType>
+        <TargetFramework>net10.0</TargetFramework>
+        <AssemblyName>Ck2OptionsTests</AssemblyName>
+        <RootNamespace>CK2Options.Tests</RootNamespace>
+        <Nullable>enable</Nullable>
+        <ImplicitUsings>disable</ImplicitUsings>
+        <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+        <Ck2NetApiDir Condition="'$(Ck2NetApiDir)' == '' and '$(CK2SE_DIR)' != '' and Exists('$(CK2SE_DIR)\ck2net.api.dll')">$(CK2SE_DIR)</Ck2NetApiDir>
+        <Ck2NetApiDir Condition="'$(Ck2NetApiDir)' == '' and Exists('$(MSBuildThisFileDirectory)..\..\build\bin\Release\ck2net\managed\ck2net.api.dll')">$(MSBuildThisFileDirectory)..\..\build\bin\Release\ck2net\managed</Ck2NetApiDir>
+        <Ck2NetApiDir Condition="'$(Ck2NetApiDir)' == '' and Exists('$(MSBuildThisFileDirectory)..\..\build\bin\Debug\ck2net\managed\ck2net.api.dll')">$(MSBuildThisFileDirectory)..\..\build\bin\Debug\ck2net\managed</Ck2NetApiDir>
+        <Ck2NetApiDir Condition="'$(Ck2NetApiDir)' == ''">$(MSBuildThisFileDirectory)..\..\build\bin\Release\ck2net\managed</Ck2NetApiDir>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <ProjectReference Include="..\ck2options.csproj" />
+        <Reference Include="ck2net.api">
+            <HintPath>$(Ck2NetApiDir)\ck2net.api.dll</HintPath>
+            <Private>true</Private>
+        </Reference>
+    </ItemGroup>
+
+    <Target Name="CheckApi" BeforeTargets="ResolveAssemblyReferences"
+            Condition="!Exists('$(Ck2NetApiDir)\ck2net.api.dll')">
+        <Error Text="ck2net.api.dll was not found in '$(Ck2NetApiDir)'. Run ck2se build in the CK2SE repository, then pass -p:Ck2NetApiDir=&lt;folder holding ck2net.api.dll&gt; or set CK2SE_DIR to that folder." />
+    </Target>
+
+</Project>

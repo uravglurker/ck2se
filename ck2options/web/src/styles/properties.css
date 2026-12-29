@@ -1,0 +1,10 @@
+/* Typed custom properties (CSS Properties and Values API).
+ * Registration becomes an @property rule in the built CSS: the browser
+ * validates the value and can interpolate it. --ko-focus-color is a <color>,
+ * so the ko-focus-ring utility can transition its outline colour. Override it
+ * on any element with a utility such as `[--ko-focus-color:var(--color-ko-danger)]`. */
+@property --ko-focus-color {
+    syntax: "<color>";
+    inherits: true;
+    initial-value: #d8b56a;
+}

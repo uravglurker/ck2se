@@ -110,8 +110,10 @@ struct View {
 
     std::uint64_t createSeq = 0;
     std::uint64_t lastActiveSeq = 0;
+    // Logical viewport size and UI scale of the last viewport sent to the browser.
     std::uint32_t viewportWidth = 0;
     std::uint32_t viewportHeight = 0;
+    double viewportScale = 0.0;
 };
 
 std::mutex g_mutex;
@@ -124,7 +126,9 @@ std::wstring g_userDataDirectory;
 std::unordered_map<Ck2UiView*, std::shared_ptr<View>> g_views;
 std::deque<GameEvent> g_events;
 std::uint64_t g_nextOrder = 0;
-Size g_client{};
+Size g_backbuffer{};  // physical backbuffer pixels, from Present
+Size g_client{};      // logical client area: backbuffer / g_scale
+double g_scale = 1.0; // game UI scale: backbuffer pixels per logical UI unit
 bool g_runtimeStarted = false;
 std::uint32_t g_activeViews = 0;
 ViewId g_activeView = nullptr;
@@ -284,6 +288,7 @@ std::wstring Utf8ToWide(const std::string& text) {
 void ClearViewport(View& view) {
     view.viewportWidth = 0;
     view.viewportHeight = 0;
+    view.viewportScale = 0.0;
 }
 
 std::uint32_t ViewportWidth(const View& view) {
@@ -292,6 +297,21 @@ std::uint32_t ViewportWidth(const View& view) {
 
 std::uint32_t ViewportHeight(const View& view) {
     return view.rect.height > 0 ? static_cast<std::uint32_t>(view.rect.height) : 240u;
+}
+
+std::uint32_t ViewportPhysicalWidth(std::uint32_t logicalWidth) {
+    const int pixels = ScaleToPhysical(static_cast<int>(logicalWidth), g_scale);
+    return pixels > 0 ? static_cast<std::uint32_t>(pixels) : 1u;
+}
+
+std::uint32_t ViewportPhysicalHeight(std::uint32_t logicalHeight) {
+    const int pixels = ScaleToPhysical(static_cast<int>(logicalHeight), g_scale);
+    return pixels > 0 ? static_cast<std::uint32_t>(pixels) : 1u;
+}
+
+bool ViewportChanged(const View& view, std::uint32_t logicalWidth, std::uint32_t logicalHeight) {
+    return view.viewportWidth != logicalWidth || view.viewportHeight != logicalHeight ||
+           view.viewportScale != g_scale;
 }
 
 void PushCurrentAvailabilityLocked() {
@@ -651,6 +671,7 @@ std::uint8_t ViewShow(Ck2UiView* handle) {
     std::uint64_t document = 0;
     std::uint32_t width = 0;
     std::uint32_t height = 0;
+    double scale = 1.0;
     bool keyboardCapture = false;
     std::string modId;
     std::string viewId;
@@ -667,10 +688,14 @@ std::uint8_t ViewShow(Ck2UiView* handle) {
             view->state = kCk2UiViewState_Shown;
             if (view->zMode == kZModeAuto) view->lastActiveSeq = ++g_nextOrder;
             browserShow = true;
-            width = ViewportWidth(*view);
-            height = ViewportHeight(*view);
-            view->viewportWidth = width;
-            view->viewportHeight = height;
+            const std::uint32_t logicalWidth = ViewportWidth(*view);
+            const std::uint32_t logicalHeight = ViewportHeight(*view);
+            width = ViewportPhysicalWidth(logicalWidth);
+            height = ViewportPhysicalHeight(logicalHeight);
+            view->viewportWidth = logicalWidth;
+            view->viewportHeight = logicalHeight;
+            view->viewportScale = g_scale;
+            scale = g_scale;
             document = view->document;
             shownJson = PageEventJson("shown", nlohmann::json::object());
             for (const auto& message : view->pendingOutgoing) {
@@ -692,10 +717,14 @@ std::uint8_t ViewShow(Ck2UiView* handle) {
             view->editableFocused = false;
             view->pendingOutgoing.clear();
             if (view->zMode == kZModeAuto) view->lastActiveSeq = ++g_nextOrder;
-            width = ViewportWidth(*view);
-            height = ViewportHeight(*view);
-            view->viewportWidth = width;
-            view->viewportHeight = height;
+            const std::uint32_t logicalWidth = ViewportWidth(*view);
+            const std::uint32_t logicalHeight = ViewportHeight(*view);
+            width = ViewportPhysicalWidth(logicalWidth);
+            height = ViewportPhysicalHeight(logicalHeight);
+            view->viewportWidth = logicalWidth;
+            view->viewportHeight = logicalHeight;
+            view->viewportScale = g_scale;
+            scale = g_scale;
             keyboardCapture = view->keyboardCapture && !view->clickThrough;
             modId = view->modId;
             viewId = view->viewId;
@@ -705,12 +734,12 @@ std::uint8_t ViewShow(Ck2UiView* handle) {
     }
     if (create) {
         browser::ClearFrame(handle);
-        browser::CreateDocument(handle, std::move(url), document, width, height,
+        browser::CreateDocument(handle, std::move(url), document, width, height, scale,
                                 std::move(originWide), std::move(modId), std::move(viewId),
                                 keyboardCapture);
         browser::PostEvent(handle, document, shownJson);
     } else if (browserShow) {
-        browser::Show(handle, width, height);
+        browser::Show(handle, width, height, scale);
         browser::PostEvent(handle, document, shownJson);
         for (const std::string& message : queuedMessages) {
             browser::PostEvent(handle, document, message);
@@ -849,6 +878,9 @@ std::uint8_t ViewSetRect(Ck2UiView* handle, Ck2UiRect rect) {
     bool resize = false;
     std::uint32_t width = 0;
     std::uint32_t height = 0;
+    std::uint32_t physicalWidth = 0;
+    std::uint32_t physicalHeight = 0;
+    double scale = 1.0;
     {
         std::lock_guard<std::mutex> lock(g_mutex);
         View* view = FindLocked(handle);
@@ -860,15 +892,19 @@ std::uint8_t ViewSetRect(Ck2UiView* handle, Ck2UiRect rect) {
         bool sizeChanged = false;
         ApplyExplicitGeometryLocked(*view, input, &result, &sizeChanged, &source, &width,
                                     &height);
-        if (view->hasDocument && (view->viewportWidth != width || view->viewportHeight != height)) {
+        if (view->hasDocument && ViewportChanged(*view, width, height)) {
             view->viewportWidth = width;
             view->viewportHeight = height;
+            view->viewportScale = g_scale;
+            physicalWidth = ViewportPhysicalWidth(width);
+            physicalHeight = ViewportPhysicalHeight(height);
+            scale = g_scale;
             resize = true;
         }
         PushGeometryLocked(*view, result, source);
         if (view->rect != oldRect) SendRectEventLocked(*view);
     }
-    if (resize) browser::Resize(handle, width, height);
+    if (resize) browser::Resize(handle, physicalWidth, physicalHeight, scale);
     return 1;
 }
 
@@ -877,6 +913,9 @@ std::uint8_t ViewMoveTo(Ck2UiView* handle, std::int32_t x, std::int32_t y) {
     bool resize = false;
     std::uint32_t width = 0;
     std::uint32_t height = 0;
+    std::uint32_t physicalWidth = 0;
+    std::uint32_t physicalHeight = 0;
+    double scale = 1.0;
     {
         std::lock_guard<std::mutex> lock(g_mutex);
         View* view = FindLocked(handle);
@@ -893,15 +932,19 @@ std::uint8_t ViewMoveTo(Ck2UiView* handle, std::int32_t x, std::int32_t y) {
         bool sizeChanged = false;
         ApplyExplicitGeometryLocked(*view, input, &result, &sizeChanged, &source, &width,
                                     &height);
-        if (view->hasDocument && (view->viewportWidth != width || view->viewportHeight != height)) {
+        if (view->hasDocument && ViewportChanged(*view, width, height)) {
             view->viewportWidth = width;
             view->viewportHeight = height;
+            view->viewportScale = g_scale;
+            physicalWidth = ViewportPhysicalWidth(width);
+            physicalHeight = ViewportPhysicalHeight(height);
+            scale = g_scale;
             resize = true;
         }
         PushGeometryLocked(*view, result, source);
         if (view->rect != oldRect) SendRectEventLocked(*view);
     }
-    if (resize) browser::Resize(handle, width, height);
+    if (resize) browser::Resize(handle, physicalWidth, physicalHeight, scale);
     return 1;
 }
 
@@ -910,6 +953,9 @@ std::uint8_t ViewResize(Ck2UiView* handle, std::int32_t widthValue, std::int32_t
     bool resize = false;
     std::uint32_t width = 0;
     std::uint32_t height = 0;
+    std::uint32_t physicalWidth = 0;
+    std::uint32_t physicalHeight = 0;
+    double scale = 1.0;
     {
         std::lock_guard<std::mutex> lock(g_mutex);
         View* view = FindLocked(handle);
@@ -926,15 +972,19 @@ std::uint8_t ViewResize(Ck2UiView* handle, std::int32_t widthValue, std::int32_t
         bool sizeChanged = false;
         ApplyExplicitGeometryLocked(*view, input, &result, &sizeChanged, &source, &width,
                                     &height);
-        if (view->hasDocument && (view->viewportWidth != width || view->viewportHeight != height)) {
+        if (view->hasDocument && ViewportChanged(*view, width, height)) {
             view->viewportWidth = width;
             view->viewportHeight = height;
+            view->viewportScale = g_scale;
+            physicalWidth = ViewportPhysicalWidth(width);
+            physicalHeight = ViewportPhysicalHeight(height);
+            scale = g_scale;
             resize = true;
         }
         PushGeometryLocked(*view, result, source);
         if (view->rect != oldRect) SendRectEventLocked(*view);
     }
-    if (resize) browser::Resize(handle, width, height);
+    if (resize) browser::Resize(handle, physicalWidth, physicalHeight, scale);
     return 1;
 }
 
@@ -1098,23 +1148,45 @@ void WorkerNotifyViewFailed(ViewId handle, std::uint64_t document, const char* e
     if (clearFrame) browser::ClearFrame(handle);
 }
 
-void UpdateClientArea(std::int32_t width, std::int32_t height) {
-    if (width <= 0 || height <= 0) return;
-    std::vector<std::pair<ViewId, std::pair<std::uint32_t, std::uint32_t>>> resizes;
+void UpdateDisplay(std::int32_t physicalWidth, std::int32_t physicalHeight, double scale) {
+    if (physicalWidth <= 0 || physicalHeight <= 0) return;
+    struct ResizeRequest {
+        ViewId view = nullptr;
+        std::uint32_t width = 0;
+        std::uint32_t height = 0;
+        double scale = 1.0;
+    };
+    std::vector<ResizeRequest> resizes;
     std::vector<GameEvent> geometryEvents;
+    bool scaleChanged = false;
+    double newScale = 1.0;
+    Size logical{};
     {
         std::lock_guard<std::mutex> lock(g_mutex);
-        if (g_client.width == width && g_client.height == height) return;
-        g_client.width = width;
-        g_client.height = height;
-        const Size client{width, height};
+        const bool scaleUsable = std::isfinite(scale) && scale >= kMinUiScale &&
+                                 scale <= kMaxUiScale;
+        const double nextScale = scaleUsable ? scale : g_scale;
+        const int logicalWidth = ScaleToLogicalSpan(physicalWidth, nextScale);
+        const int logicalHeight = ScaleToLogicalSpan(physicalHeight, nextScale);
+        if (logicalWidth <= 0 || logicalHeight <= 0) return;
+        const Size client{logicalWidth, logicalHeight};
+        if (g_backbuffer.width == physicalWidth && g_backbuffer.height == physicalHeight &&
+            g_scale == nextScale && g_client.width == client.width &&
+            g_client.height == client.height) {
+            return;
+        }
+        scaleChanged = g_scale != nextScale;
+        g_backbuffer.width = physicalWidth;
+        g_backbuffer.height = physicalHeight;
+        g_scale = nextScale;
+        g_client = client;
+        newScale = g_scale;
+        logical = client;
 
         for (auto& pair : g_views) {
             View& view = *pair.second;
             if (!view.alive || !view.configured) continue;
             const Rect oldRect = view.rect;
-            const std::uint32_t oldW = view.viewportWidth;
-            const std::uint32_t oldH = view.viewportHeight;
 
             if (ActiveAnchors(view)) {
                 if (!view.anchor.hasSeed && view.pendingRuntimeAnchorCapture) {
@@ -1177,22 +1249,29 @@ void UpdateClientArea(std::int32_t width, std::int32_t height) {
             }
             const std::uint32_t newW = ViewportWidth(view);
             const std::uint32_t newH = ViewportHeight(view);
-            if (view.hasDocument && (oldW != newW || oldH != newH)) {
+            if (view.hasDocument && ViewportChanged(view, newW, newH)) {
                 view.viewportWidth = newW;
                 view.viewportHeight = newH;
-                resizes.push_back({AsHandle(&view), {newW, newH}});
+                view.viewportScale = g_scale;
+                resizes.push_back({AsHandle(&view), ViewportPhysicalWidth(newW),
+                                   ViewportPhysicalHeight(newH), g_scale});
             }
         }
 
         GameEvent area;
         area.kind = GameEvent::Kind::ClientArea;
-        area.width = width;
-        area.height = height;
+        area.width = logicalWidth;
+        area.height = logicalHeight;
         PushEventLocked(std::move(area));
         for (GameEvent& event : geometryEvents) PushEventLocked(std::move(event));
     }
-    for (const auto& resize : resizes) {
-        browser::Resize(resize.first, resize.second.first, resize.second.second);
+    if (scaleChanged) {
+        Log(kLogLevel_Info, "display: ui scale %.3f (backbuffer %dx%d, logical client %dx%d)",
+            newScale, static_cast<int>(physicalWidth), static_cast<int>(physicalHeight),
+            static_cast<int>(logical.width), static_cast<int>(logical.height));
+    }
+    for (const ResizeRequest& resize : resizes) {
+        browser::Resize(resize.view, resize.width, resize.height, resize.scale);
     }
 }
 
@@ -1245,7 +1324,7 @@ std::vector<RenderView> SnapshotRenderViews() {
             if (IsEmpty(view.rect)) continue;
             Entry entry;
             entry.render.view = AsHandle(const_cast<View*>(&view));
-            entry.render.rect = view.rect;
+            entry.render.rect = ScaleRectToPhysical(view.rect, g_scale);
             entry.render.opacity = view.opacity;
             entry.order.id = reinterpret_cast<std::uint64_t>(&view);
             entry.order.band = view.zMode;
@@ -1408,6 +1487,9 @@ bool PageSetRect(ViewId handle, std::uint64_t document, std::int32_t x, std::int
     bool resize = false;
     std::uint32_t newWidth = 0;
     std::uint32_t newHeight = 0;
+    std::uint32_t physicalWidth = 0;
+    std::uint32_t physicalHeight = 0;
+    double scale = 1.0;
     {
         std::lock_guard<std::mutex> lock(g_mutex);
         View* view = FindLocked(handle);
@@ -1422,15 +1504,19 @@ bool PageSetRect(ViewId handle, std::uint64_t document, std::int32_t x, std::int
         bool sizeChanged = false;
         ApplyExplicitGeometryLocked(*view, input, &result, &sizeChanged, &source, &newWidth,
                                     &newHeight);
-        if (view->viewportWidth != newWidth || view->viewportHeight != newHeight) {
+        if (ViewportChanged(*view, newWidth, newHeight)) {
             view->viewportWidth = newWidth;
             view->viewportHeight = newHeight;
+            view->viewportScale = g_scale;
+            physicalWidth = ViewportPhysicalWidth(newWidth);
+            physicalHeight = ViewportPhysicalHeight(newHeight);
+            scale = g_scale;
             resize = true;
         }
         PushGeometryLocked(*view, result, source);
         if (view->rect != oldRect) SendRectEventLocked(*view);
     }
-    if (resize) browser::Resize(handle, newWidth, newHeight);
+    if (resize) browser::Resize(handle, physicalWidth, physicalHeight, scale);
     return true;
 }
 
@@ -1511,7 +1597,7 @@ ViewId HitTestInteractive(std::int32_t x, std::int32_t y) {
         entry.order.z = view.z;
         entry.order.lastActiveSeq = view.lastActiveSeq;
         entry.order.createSeq = view.createSeq;
-        entry.rect = view.rect;
+        entry.rect = ScaleRectToPhysical(view.rect, g_scale);
         entry.interactive = !view.clickThrough;
         views.push_back(entry);
     }
@@ -1531,7 +1617,7 @@ bool GetInteractiveViewInfo(ViewId view, Rect* rect, std::uint64_t* document) {
     std::lock_guard<std::mutex> lock(g_mutex);
     View* data = FindLocked(view);
     if (data == nullptr || !IsInteractiveLocked(*data)) return false;
-    if (rect != nullptr) *rect = data->rect;
+    if (rect != nullptr) *rect = ScaleRectToPhysical(data->rect, g_scale);
     if (document != nullptr) *document = data->document;
     return true;
 }

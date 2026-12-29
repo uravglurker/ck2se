@@ -2,7 +2,7 @@ using System;
 
 namespace Ck2Net.Api
 {
-    /// <summary>A rectangle in backbuffer pixels: the top-left corner and the width and height.</summary>
+    /// <summary>A rectangle in game UI units (logical pixels, one CSS pixel in the page): the top-left corner and the width and height.</summary>
     public readonly struct UiRect : IEquatable<UiRect>
     {
         public UiRect(int x, int y, int width, int height)

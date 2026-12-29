@@ -242,6 +242,11 @@ ck2se_test_exe(mod_plugins_test mod_plugins_test.cpp)
 ck2se_target_defaults(mod_plugins_test)
 target_link_libraries(mod_plugins_test PRIVATE ck2se_core_base bcrypt shell32)
 
+ck2se_test_exe(bundled_mods_test bundled_mods_test.cpp)
+ck2se_target_defaults(bundled_mods_test)
+target_link_libraries(bundled_mods_test PRIVATE ck2se_core_base bcrypt shell32)
+ck2se_add_test(bundled_mods_test bundled_mods_test)
+
 add_test(NAME plugin_fixtures_setup
   COMMAND "${CK2SE_CLI_EXE}" plugin-fixtures
     --test-dir "$<TARGET_FILE_DIR:plugin_abi_test>")

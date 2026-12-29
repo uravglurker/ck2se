@@ -1126,6 +1126,118 @@ public sealed partial class BuildContext
         }
     }
 
+    // Builds the bundled CK2 Options mod and stages its mod folder in the build tree, where
+    // dist staging and `ck2se start` pick it up: build\bin\<Config>\mods\ck2options\.
+    private void InvokeBundledModBuild()
+    {
+        string project = PathOf("ck2options", "ck2options.csproj");
+        string testsProject = PathOf("ck2options", "tests", "ck2options.Tests.csproj");
+        string modRoot = PathOf("build", "bin", Config, "mods", "ck2options");
+        string netDir = Path.Combine(modRoot, "ck2se", "net");
+        string managedDir = Toolchain.ManagedDir;
+        if (DryRun)
+        {
+            InvokeTool("dotnet build ck2options",
+                Toolchain.DotnetExe,
+                new[] { "build", project, "-c", Toolchain.DotnetConfig, "--nologo", $"-p:Ck2NetApiDir={managedDir}" });
+            InvokeTool("dotnet build Ck2OptionsTests",
+                Toolchain.DotnetExe,
+                new[] { "build", testsProject, "-c", Toolchain.DotnetConfig, "--nologo", $"-p:Ck2NetApiDir={managedDir}" });
+            WriteLine("[build] dry-run: stage the bundled ck2options mod folder in build\\bin\\<Config>\\mods\\ck2options");
+            return;
+        }
+
+        string fingerprint = ComputeTreeFingerprint(
+            new[] { "ck2options/Keybindings", "ck2options/presets", "ck2options/tests" },
+            new[] { ".cs", ".csproj", ".json" },
+            new[] { "ck2options/ck2options.cs", "ck2options/ck2options.csproj", "ck2options/mod.json" },
+            "dotnet=" + Toolchain.DotnetVersion + ";config=" + Toolchain.DotnetConfig);
+        string[] outputs =
+        {
+            PathOf("ck2options", "bin", Toolchain.DotnetConfig, "net10.0", "ck2options.dll"),
+            PathOf("ck2options", "bin", Toolchain.DotnetConfig, "net10.0", "ck2options.deps.json"),
+            Toolchain.OptionsTestsDll,
+            Path.Combine(netDir, "ck2options.dll"),
+            Path.Combine(netDir, "ck2options.deps.json"),
+            Path.Combine(netDir, "mod.json"),
+            Path.Combine(modRoot, "presets", "traditional.json"),
+            Path.Combine(modRoot, "presets", "ck3-wasd.json"),
+            Path.Combine(modRoot, "presets", "labels.json"),
+        };
+        if (TryUseStamp("ck2options-" + Config, fingerprint, outputs))
+        {
+            WriteLine("[build] ck2options mod up to date; skipping dotnet build");
+            return;
+        }
+
+        var builds = new (string Label, string[] Args)[]
+        {
+            ("dotnet build ck2options",
+                new[] { "build", project, "-c", Toolchain.DotnetConfig, "--nologo", $"-p:Ck2NetApiDir={managedDir}" }),
+            ("dotnet build Ck2OptionsTests",
+                new[] { "build", testsProject, "-c", Toolchain.DotnetConfig, "--nologo", $"-p:Ck2NetApiDir={managedDir}" }),
+        };
+        foreach ((string label, string[] arguments) in builds)
+        {
+            (int code, string output) = RunCapturedTool(Toolchain.DotnetExe, arguments, RepoRoot);
+            PrintCapturedTool(label, code, output);
+        }
+
+        string modOutput = PathOf("ck2options", "bin", Toolchain.DotnetConfig, "net10.0");
+        string[] modFiles =
+        {
+            "ck2options.dll", "ck2options.deps.json", "ck2options.runtimeconfig.json",
+        };
+        if (Directory.Exists(netDir))
+        {
+            Directory.Delete(netDir, true);
+        }
+
+        Directory.CreateDirectory(netDir);
+        foreach (string name in modFiles)
+        {
+            string source = Path.Combine(modOutput, name);
+            if (!File.Exists(source))
+            {
+                throw new BuildException($"expected ck2options build output '{source}' is missing.");
+            }
+
+            File.Copy(source, Path.Combine(netDir, name), true);
+        }
+
+        File.Copy(PathOf("ck2options", "mod.json"), Path.Combine(netDir, "mod.json"), true);
+
+        string presetsSource = PathOf("ck2options", "presets");
+        string presetsTarget = Path.Combine(modRoot, "presets");
+        if (Directory.Exists(presetsTarget))
+        {
+            Directory.Delete(presetsTarget, true);
+        }
+
+        Directory.CreateDirectory(presetsTarget);
+        foreach (string file in Directory.GetFiles(presetsSource, "*.json"))
+        {
+            File.Copy(file, Path.Combine(presetsTarget, Path.GetFileName(file)), true);
+        }
+
+        // The web UI is a committed build output (web/ -> ui/); the mod folder serves ui/ as-is.
+        string uiSource = PathOf("ck2options", "ui");
+        string uiTarget = Path.Combine(modRoot, "ui");
+        if (!Directory.Exists(uiSource) || !File.Exists(Path.Combine(uiSource, "index.html")))
+        {
+            throw new BuildException(
+                $"ck2options web UI is missing at '{uiSource}' (index.html not found); build it from ck2options/web with 'npm run verify'.");
+        }
+
+        if (Directory.Exists(uiTarget))
+        {
+            Directory.Delete(uiTarget, true);
+        }
+
+        CopyTree(uiSource, uiTarget);
+        SaveStamp("ck2options-" + Config, fingerprint);
+    }
+
     private void InvokeStageDist()
     {
         string dist = PathOf("dist");
@@ -1282,6 +1394,7 @@ public sealed partial class BuildContext
         InvokeStep("ck2net managed and fixture build", () => InvokeHostBuild(false));
         InvokeStep("stage build tree runtime", InvokeStageStartRuntime);
         InvokeStep("surface and sample tests build", InvokeSampleBuild);
+        InvokeStep("bundled ck2options mod build", InvokeBundledModBuild);
         InvokeStep("template build check", InvokeTemplateBuild);
         InvokeStep("plugin template build check", InvokePluginTemplateBuild);
         InvokeStep("stage dist", InvokeStageDist);

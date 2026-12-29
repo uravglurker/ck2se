@@ -40,6 +40,7 @@ A different size or hash is refused: the reason is logged to the dated core log 
 | `ck2ui/` | Native web UI plugin (`ck2ui.dll`): flat host ABI, view engine, WebView2 capture and D3D9 render, module notes |
 | `enginefixes/` | Native engine fixes plugin (`enginefixes.dll`): high-DPI mode, resizable windowed window, edge-pan focus gate, module notes |
 | `ck2keybind/` | Native keybind plugin (`ck2keybind.dll`): action table, chord grammar, overrides and persistence, flat host ABI, module notes |
+| `ck2options/` | Bundled CK2 Options mod: C# mod source (`Keybindings/`), presets, web UI source and committed `ui/` build; `ck2se build` stages it under `mods/ck2options/` |
 | `tools/Ck2se/Tools/` | generator tools: `ck2al-generate`, `ck2al-ledger-test` and the CK2NET generators |
 | `tools/publication-gate/` | tracked-file and artifact content scan |
 
@@ -89,6 +90,7 @@ The launcher waits up to 60 s for the injection thread and up to 30 s for `Ready
 4. Mark the core enabled, publish the address lookup for plugins, register the hook engine's id resolver, install the core's save/load hooks, and load **core plugins** from `plugins\*.dll` next to `ck2se.dll`, sorted by case-insensitive filename.
 5. Signal `Ready`. The launcher resumes the game.
 6. Wait up to 3 s after the signal for the game to publish its user directory, resolve it, read the engine registry-table readiness signal used by CK2NET content registration, and load **mod plugins** from enabled mods. A mod plugin whose declared name matches a loaded core plugin is refused (`rejected - a core plugin with this name is already loaded - mod copy refused`) so a stale mod-shipped copy cannot run beside the core plugin. Then dispatch `PostLoad` and `PostPostLoad`.
+   `CK2SE_EnabledNetFolders` lists the CK2NET mod folders the host loads: the bundled mods' `<ck2se.dll folder>\mods\<id>\ck2se\net` folders first (sorted case-insensitively by name), then the enabled CK2 mods' `ck2se\net` folders in mod order. A bundled mod needs no launcher descriptor; the `mods\` folder is beside `ck2se.dll` and `plugins\`.
 
 Any return path that does not reach `Ready` signals `Failed`. A disabled core patches nothing and loads no plugins; the game runs normally. Core hooks are installed before the game executes an instruction; the wait after `Ready` is only for mod plugin discovery.
 

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <cstddef>
 
 #include <nlohmann/json.hpp>
@@ -85,6 +86,25 @@ int ClampInt(int value, int minimum, int maximum) {
 int FloorHalf(int value) {
     if (value >= 0) return value / 2;
     return -((-value + 1) / 2);
+}
+
+int ScaleToPhysical(int logical, double scale) {
+    if (logical <= 0 || !(scale > 0.0)) return logical > 0 ? 1 : 0;
+    return static_cast<int>(std::lround(static_cast<double>(logical) * scale));
+}
+
+int ScaleToLogicalSpan(int physical, double scale) {
+    if (physical <= 0 || !(scale > 0.0)) return 0;
+    return static_cast<int>(std::floor(static_cast<double>(physical) / scale + 1e-6));
+}
+
+Rect ScaleRectToPhysical(const Rect& rect, double scale) {
+    Rect out{};
+    out.x = static_cast<int>(std::lround(static_cast<double>(rect.x) * scale));
+    out.y = static_cast<int>(std::lround(static_cast<double>(rect.y) * scale));
+    out.width = ScaleToPhysical(rect.width, scale);
+    out.height = ScaleToPhysical(rect.height, scale);
+    return out;
 }
 
 Rect ClampSizeToBounds(const Rect& rect, int minWidth, int minHeight, int maxWidth,

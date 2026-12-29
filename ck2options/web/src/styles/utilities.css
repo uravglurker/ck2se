@@ -1,0 +1,17 @@
+/* Project utilities. Tailwind picks up @utility definitions and emits them on
+ * demand like built-in utilities, so `ko-focus-ring` only lands in the bundle
+ * when a class name uses it. */
+
+@utility ko-focus-ring {
+    outline: 2px solid var(--ko-focus-color);
+    outline-offset: 2px;
+    transition: outline-color 120ms ease;
+}
+
+/* Backdrop for the scratch Crusader UI page (App.tsx). */
+@utility crusader-demo-backdrop {
+    background:
+        radial-gradient(60% 40% at 22% 22%, rgba(157, 176, 140, 0.55), transparent 70%),
+        radial-gradient(45% 35% at 80% 72%, rgba(170, 158, 132, 0.5), transparent 70%),
+        linear-gradient(140deg, #9fb0bc 0%, #b8c2c6 38%, #a9b5b4 62%, #8e9daa 100%);
+}

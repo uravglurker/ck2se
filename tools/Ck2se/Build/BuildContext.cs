@@ -365,6 +365,7 @@ public sealed partial class BuildContext
         string buildTestsDll = PathOf("tools", "Ck2se", "BuildTests", "bin", dotnetConfig, "net10.0", "Ck2se.BuildTests.dll");
         string publicationDll = PathOf("tools", "publication-gate", "bin", dotnetConfig, "net10.0", "PublicationGate.dll");
         string hearthlightTestsDll = PathOf("samples", "HearthlightTests", "bin", dotnetConfig, "net10.0", "HearthlightTests.dll");
+        string optionsTestsDll = PathOf("ck2options", "tests", "bin", dotnetConfig, "net10.0", "Ck2OptionsTests.dll");
 
         _toolchain = new ToolchainInfo
         {
@@ -385,6 +386,7 @@ public sealed partial class BuildContext
             BuildTestsDll = buildTestsDll,
             PublicationDll = publicationDll,
             HearthlightTestsDll = hearthlightTestsDll,
+            OptionsTestsDll = optionsTestsDll,
         };
 
         Environment.SetEnvironmentVariable("CK2SE_DIR", managedDir);

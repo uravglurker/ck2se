@@ -679,11 +679,57 @@ std::string PluginNameOf(PluginHandle handle) {
     return std::string();
 }
 
-std::size_t EnabledNetFolders(char* buffer, std::size_t capacity) {
+namespace {
+
+std::wstring ModuleDirectory(const void* address) {
+    HMODULE self = nullptr;
+    if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,
+                            reinterpret_cast<LPCWSTR>(address), &self)) {
+        return std::wstring();
+    }
+    wchar_t path[MAX_PATH * 4];
+    const DWORD length = GetModuleFileNameW(self, path, MAX_PATH * 4);
+    if (length == 0 || length >= MAX_PATH * 4) return std::wstring();
+    return ParentDirectory(std::wstring(path, length));
+}
+
+}  // namespace
+
+std::vector<std::wstring> BundledNetFoldersIn(const std::wstring& coreDirectory) {
+    std::vector<std::wstring> folders;
+    if (coreDirectory.empty()) return folders;
+    const std::wstring mods = JoinPath(coreDirectory, L"mods");
+    if (!DirectoryExists(mods)) return folders;
+
+    std::vector<std::wstring> names;
+    WIN32_FIND_DATAW found{};
+    HANDLE search = FindFirstFileW(JoinPath(mods, L"*").c_str(), &found);
+    if (search == INVALID_HANDLE_VALUE) return folders;
+    do {
+        if ((found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) == 0) continue;
+        if (wcscmp(found.cFileName, L".") == 0 || wcscmp(found.cFileName, L"..") == 0) continue;
+        names.emplace_back(found.cFileName);
+    } while (FindNextFileW(search, &found) != FALSE);
+    FindClose(search);
+
+    SortFileNames(names);
+    for (const std::wstring& name : names) {
+        const std::wstring net = JoinPath(JoinPath(JoinPath(mods, name), L"ck2se"), L"net");
+        if (DirectoryExists(net)) folders.push_back(net);
+    }
+    return folders;
+}
+
+std::size_t EnabledNetFoldersFor(const std::wstring& coreDirectory, char* buffer,
+                                 std::size_t capacity) {
     const EnabledModFolders enabled = EnabledModFoldersInModOrder();
-    std::string list;
+    std::vector<std::wstring> folders = BundledNetFoldersIn(coreDirectory);
     for (const EnabledModFolder& folder : enabled.mods) {
-        const std::wstring net = JoinPath(JoinPath(folder.directory, L"ck2se"), L"net");
+        folders.push_back(JoinPath(JoinPath(folder.directory, L"ck2se"), L"net"));
+    }
+
+    std::string list;
+    for (const std::wstring& net : folders) {
         if (!DirectoryExists(net)) continue;
         const std::string utf8 = ToUtf8(net);
         if (utf8.empty()) continue;
@@ -697,6 +743,12 @@ std::size_t EnabledNetFolders(char* buffer, std::size_t capacity) {
     if (buffer == nullptr || capacity < required) return required;
     std::memcpy(buffer, list.data(), required);
     return required;
+}
+
+std::size_t EnabledNetFolders(char* buffer, std::size_t capacity) {
+    const std::wstring core =
+        ModuleDirectory(reinterpret_cast<const void*>(&EnabledNetFoldersFor));
+    return EnabledNetFoldersFor(core, buffer, capacity);
 }
 
 bool IsPluginNamedLoaded(const char* name) {

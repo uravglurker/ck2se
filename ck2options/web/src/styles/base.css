@@ -1,0 +1,38 @@
+/* Document defaults. The base layer sits under Tailwind's preflight, the
+ * components layer (keybindings panel ko-* rules, crusader kit) and utilities. Body text
+ * stays at 14px as before, while rem-based Tailwind spacing and type follow
+ * the normal 16px root scale. */
+@layer base {
+    :root {
+        color-scheme: dark;
+        font-family: var(--font-ko);
+    }
+
+    html,
+    body,
+    #root {
+        height: 100%;
+    }
+
+    body {
+        margin: 0;
+        background: transparent;
+        color: var(--color-ko-text);
+        font-size: 14px;
+        line-height: normal;
+        overflow: hidden;
+    }
+
+    button,
+    input,
+    select {
+        font: inherit;
+        color: inherit;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        * {
+            scroll-behavior: auto !important;
+        }
+    }
+}
