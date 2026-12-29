@@ -334,6 +334,7 @@ if(CK2SE_NETHOST_DIR)
     ck2net_plugin_test_console.cpp
     ck2net_plugin_test_tier2.cpp
     ck2net_plugin_test_override.cpp
+    ck2net_plugin_test_score_value.cpp
     ck2net_plugin_test_content.cpp
     ck2net_plugin_test_minor_title.cpp
     ck2net_plugin_test_job_title.cpp

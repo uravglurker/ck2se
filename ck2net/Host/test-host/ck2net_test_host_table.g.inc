@@ -1,7 +1,7 @@
 // GENERATED FILE - do not edit. Regenerate with: dotnet tools/Ck2se/Tools/bin/Release/net10.0/Ck2se.Tools.dll gen-abi
 //
 // Source: ck2net/gen/abi.csv
-//   sha256 4d460809db9534bee44456b7c6a4541448c2d1685ed0d3196c0fff93abd8f46a; every function word points at its Stub<Name> stand-in.
+//   sha256 8b07405b674e5cc0cea374ef06bc34815d8dbb5f49bee289c70b9aafabe00295; every function word points at its Stub<Name> stand-in.
 
         table->RegisterTrigger = &StubRegisterTrigger;
         table->RegisterEffect = &StubRegisterEffect;
@@ -202,3 +202,5 @@
         table->SetLawClause = &StubSetLawClause;
         table->SetSuccessionVotingBlock = &StubSetSuccessionVotingBlock;
         table->SetSuccessionVotingStances = &StubSetSuccessionVotingStances;
+        table->RegisterScoreValue = &StubRegisterScoreValue;
+        table->HasScoreValue = &StubHasScoreValue;

@@ -1,5 +1,7 @@
 #include "ck2net_internal.h"
 
+#include <limits>
+
 using namespace ck2net_internal;
 
 
@@ -2493,6 +2495,76 @@ CK2SE_PLUGIN_EXPORT void Ck2NetTest_SetNestedClause(void* clause) {
 CK2SE_PLUGIN_EXPORT int Ck2NetTest_NestedSawInner() { return g_testNestedSawInner; }
 CK2SE_PLUGIN_EXPORT int Ck2NetTest_NestedSawOuter() { return g_testNestedSawOuter; }
 CK2SE_PLUGIN_EXPORT int Ck2NetTest_NestedCalls() { return g_testNestedCalls; }
+
+// Scripted score-value seams: the harness registers modes through the real table callback and
+// supplies the engine name map and modifier objects as stand-ins.
+int g_testScoreValueBodyCalls = 0;
+double g_testScoreValueAnswer = 1.0;
+double g_testScoreValueLastInput = -1.0;
+void* g_testScoreValueLastScope = nullptr;
+
+double __cdecl TestScoreValueBody(void* scope, double input, void*) {
+    ++g_testScoreValueBodyCalls;
+    g_testScoreValueLastScope = scope;
+    g_testScoreValueLastInput = input;
+    return g_testScoreValueAnswer;
+}
+
+double __cdecl TestScoreValueEchoBody(void* scope, double input, void*) {
+    ++g_testScoreValueBodyCalls;
+    g_testScoreValueLastScope = scope;
+    g_testScoreValueLastInput = input;
+    return input;
+}
+
+double __cdecl TestScoreValueNaNNBody(void* scope, double input, void*) {
+    ++g_testScoreValueBodyCalls;
+    g_testScoreValueLastScope = scope;
+    g_testScoreValueLastInput = input;
+    return std::numeric_limits<double>::quiet_NaN();
+}
+
+CK2SE_PLUGIN_EXPORT int Ck2NetTest_RegisterScoreValue(const char* modId, const char* name,
+                                                      int mode, int bodyKind) {
+    if (modId == nullptr || name == nullptr) return -1;
+    CopyText(g_currentMod, sizeof(g_currentMod), modId);
+    void* body = &TestScoreValueBody;
+    if (bodyKind == 1) body = reinterpret_cast<void*>(&TestScoreValueNaNNBody);
+    else if (bodyKind == 2) body = reinterpret_cast<void*>(&TestScoreValueEchoBody);
+    const unsigned char registered = TableRegisterScoreValue(name, mode, body, nullptr);
+    g_currentMod[0] = '\0';
+    return registered;
+}
+
+CK2SE_PLUGIN_EXPORT int Ck2NetTest_HasScoreValue(const char* name) {
+    return name != nullptr && TableHasScoreValue(name) != 0 ? 1 : 0;
+}
+
+CK2SE_PLUGIN_EXPORT unsigned long long Ck2NetTest_ScoreValueMark() {
+    return static_cast<unsigned long long>(ScoreValueMark());
+}
+
+CK2SE_PLUGIN_EXPORT void Ck2NetTest_ScoreValueRollback(unsigned long long mark) {
+    ScoreValueRollback(static_cast<std::size_t>(mark));
+}
+
+CK2SE_PLUGIN_EXPORT void Ck2NetTest_SetScoreValueAnswer(double answer) {
+    g_testScoreValueAnswer = answer;
+}
+
+CK2SE_PLUGIN_EXPORT void Ck2NetTest_ResetScoreValueBody() {
+    g_testScoreValueBodyCalls = 0;
+    g_testScoreValueLastInput = -1.0;
+    g_testScoreValueLastScope = nullptr;
+}
+
+CK2SE_PLUGIN_EXPORT int Ck2NetTest_ScoreValueBodyCalls() { return g_testScoreValueBodyCalls; }
+
+CK2SE_PLUGIN_EXPORT double Ck2NetTest_ScoreValueLastInput() {
+    return g_testScoreValueLastInput;
+}
+
+CK2SE_PLUGIN_EXPORT void* Ck2NetTest_ScoreValueLastScope() { return g_testScoreValueLastScope; }
 
 CK2SE_PLUGIN_EXPORT int Ck2NetTest_QueueGameWork(void* item) {
     return TableQueueGameThreadWork(item);

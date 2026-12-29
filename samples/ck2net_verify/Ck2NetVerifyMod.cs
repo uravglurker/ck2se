@@ -12,8 +12,11 @@ namespace Ck2NetVerify
     {
         internal const string DeclaredEventModifier = "ck2net_verify_probe_modifier";
 
+        internal static ICk2Net? Registry { get; private set; }
+
         public override void Configure(ICk2Net net)
         {
+            Registry = net;
             var probes = new ProbeRegistry();
             probes.Register(new Probe("traits", "Character trait add and remove round trip", true,
                 TraitProbe.Run));
@@ -32,6 +35,9 @@ namespace Ck2NetVerify
             probes.Register(new Probe("succession_voting",
                 "Succession voting definition and shipped definition modification (registration only)",
                 true, SuccessionVotingProbe.Run));
+            probes.Register(new Probe("scripted_score_values",
+                "Scripted score value override and definition (name-map resolution; evaluation not observed)",
+                true, ScriptedScoreValueProbe.Run));
 
             net.EventModifier(DeclaredEventModifier, m =>
             {
@@ -120,11 +126,16 @@ namespace Ck2NetVerify
             net.DefinitionClause("succession_voting", SuccessionVotingProbe.ShippedVoting,
                 "candidate_trigger", ClauseInstall.Attach, me => me.IsLanded);
 
+            net.OverrideScoreValue(ScriptedScoreValueProbe.Placeholder,
+                me => me.IsLanded ? 2.0 : 1.0);
+            net.ScoreValue(ScriptedScoreValueProbe.Defined, me => 1.5);
+
             ProbeRoutes.Register(net, probes);
             VerifyHooks.Register(net);
             net.Log("ck2net_verify: registered " + probes.Count + " probes, 2 HTTP routes, "
-                + "9 trigger/effect keys, 1 event modifier, 1 job title, 1 law group, 2 laws and "
-                + "2 succession voting definitions");
+                + "9 trigger/effect keys, 1 event modifier, 1 job title, 1 law group, 2 laws, "
+                + "2 succession voting definitions, 1 scripted score value override and "
+                + "1 scripted score value definition");
         }
     }
 }

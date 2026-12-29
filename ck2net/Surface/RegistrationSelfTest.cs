@@ -135,6 +135,15 @@ internal static unsafe class RegistrationSelfTest
     private static int _votingStanceCalls;
     private static int _votingStanceCount;
 
+    private static int _scoreValueCalls;
+    private static int _scoreValueMode = -1;
+    private static nint _scoreValueBody;
+    private static nint _scoreValueState;
+    private static string _scoreValueName = string.Empty;
+    private static bool _scoreValueAccept = true;
+    private static int _hasScoreValueCalls;
+    private static string _hasScoreValueName = string.Empty;
+
     private static nint _buildingPotentialBody;
     private static nint _minorTitleHoldBody;
     private static nint _minorTitleGrantBody;
@@ -218,6 +227,10 @@ internal static unsafe class RegistrationSelfTest
                     (delegate* unmanaged[Cdecl]<nint, nint, int, int, int, int, nint, nint, nint, int, byte>)&StandInSetSuccessionVotingBlock,
                 SetSuccessionVotingStances =
                     (delegate* unmanaged[Cdecl]<nint, nint, nint, int, byte>)&StandInSetSuccessionVotingStances,
+                RegisterScoreValue =
+                    (delegate* unmanaged[Cdecl]<nint, int, nint, nint, byte>)&StandInRegisterScoreValue,
+                HasScoreValue =
+                    (delegate* unmanaged[Cdecl]<nint, byte>)&StandInHasScoreValue,
                 RegisterBuilding =
                     (delegate* unmanaged[Cdecl]<nint, nint, nint, int, int, nint, int, nint, nint, nint, nint, byte>)&StandInRegisterBuilding,
                 RegisterMinorTitle =
@@ -299,6 +312,41 @@ internal static unsafe class RegistrationSelfTest
             Check(!Alive(_state) && Bodies().Count == beforeEffect,
                 "a refused effect releases its state and records nothing");
             _accept = true;
+
+            // Scripted score values: every mode reaches RegisterScoreValue with its mode byte and
+            // a body; a refusal releases the state; HasScoreValue passes the name through.
+            _scoreValueAccept = true;
+            _scoreValueCalls = 0;
+            int beforeScore = Bodies().Count;
+            string scoreName = net.OverrideScoreValue("probe_score", me => 2.0);
+            Check(scoreName == "probe_score", "OverrideScoreValue answers the score-value name");
+            Check(_scoreValueCalls == 1 && _scoreValueMode == 0 && _scoreValueBody != 0 &&
+                      _scoreValueState != 0,
+                "OverrideScoreValue hands mode 0, a body and a state to RegisterScoreValue");
+            Check(Bodies().Contains(_scoreValueState) && Bodies().Count == beforeScore + 1,
+                "an accepted score-value registration records its state");
+            net.OverrideScoreValueAdd("probe_score", me => 1.0);
+            Check(_scoreValueMode == 1, "OverrideScoreValueAdd hands mode 1");
+            net.OverrideScoreValueSet("probe_score", me => 5.0);
+            Check(_scoreValueMode == 2, "OverrideScoreValueSet hands mode 2");
+            net.WrapScoreValue("probe_score", (Character me, double original) => original + 1.0);
+            Check(_scoreValueMode == 3, "WrapScoreValue hands mode 3");
+            net.AddScoreValueModifier("probe_score", me => 0.5);
+            Check(_scoreValueMode == 4, "AddScoreValueModifier hands mode 4");
+            net.ScoreValue("probe_score_new", me => 1.5);
+            Check(_scoreValueMode == 5, "ScoreValue hands mode 5");
+            _hasScoreValueCalls = 0;
+            bool present = net.HasScoreValue("probe_score");
+            Check(present && _hasScoreValueCalls == 1 && _hasScoreValueName == "probe_score",
+                "HasScoreValue asks the host for the exact name and returns its answer");
+            _scoreValueAccept = false;
+            int beforeRefusedScore = Bodies().Count;
+            net.ScoreValue("probe_score_refused", me => 1.0);
+            nint refusedScoreState = _scoreValueState;
+            Check(refusedScoreState != 0 && !Alive(refusedScoreState) &&
+                      Bodies().Count == beforeRefusedScore,
+                "a refused score-value registration releases its state and records nothing");
+            _scoreValueAccept = true;
 
             _logLines.Clear();
             _eventTimeKind = 0;
@@ -1465,6 +1513,25 @@ internal static unsafe class RegistrationSelfTest
                (body == 0) == (state == 0)
             ? (byte)1
             : (byte)0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte StandInRegisterScoreValue(nint name, int mode, nint body, nint state)
+    {
+        ++_scoreValueCalls;
+        _scoreValueName = Marshal.PtrToStringUTF8(name) ?? string.Empty;
+        _scoreValueMode = mode;
+        _scoreValueBody = body;
+        _scoreValueState = state;
+        return _scoreValueAccept ? (byte)1 : (byte)0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte StandInHasScoreValue(nint name)
+    {
+        ++_hasScoreValueCalls;
+        _hasScoreValueName = Marshal.PtrToStringUTF8(name) ?? string.Empty;
+        return (byte)1;
     }
 
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]

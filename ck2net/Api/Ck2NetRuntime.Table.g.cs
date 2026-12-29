@@ -1,7 +1,7 @@
 // GENERATED FILE - do not edit. Regenerate with: dotnet tools/Ck2se/Tools/bin/Release/net10.0/Ck2se.Tools.dll gen-abi
 //
 // Source: ck2net/gen/abi.csv
-//   sha256 4d460809db9534bee44456b7c6a4541448c2d1685ed0d3196c0fff93abd8f46a; 200 table words, ABI version 102, 1600 bytes on x64.
+//   sha256 8b07405b674e5cc0cea374ef06bc34815d8dbb5f49bee289c70b9aafabe00295; 202 table words, ABI version 103, 1616 bytes on x64.
 
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -10,13 +10,13 @@ namespace Ck2Net.Api
 {
     internal static unsafe partial class Ck2NetRuntime
     {
-        internal const int Version = 102;
+        internal const int Version = 103;
 
-        internal const int TableWords = 200;
+        internal const int TableWords = 202;
 
-        internal const int TableBytes = 1600;
+        internal const int TableBytes = 1616;
 
-        internal const int EntryCount = 199;
+        internal const int EntryCount = 201;
 
         /// <summary>The host's function table. Append, never insert or reorder.</summary>
         [StructLayout(LayoutKind.Sequential)]
@@ -422,6 +422,10 @@ namespace Ck2Net.Api
             public delegate* unmanaged[Cdecl]<nint, nint, int, int, int, int, nint, nint, nint, int, byte> SetSuccessionVotingBlock;
             // SetSuccessionVotingStances: Records the elector_stances replacement for the content window (vector +0x1d0): each 48-byte stance spec names the stance, its int factor at +0x88, icon at +0xb0, base trigger and modifier entries. After the content append window each stance is built as an owned 0xb8 object (ctor FUN_140a2da60 with the name, then SetScoreBlock with factorIsFloat=false and the icon), then the existing owned stance objects are destroyed through vtable slot 0 with flag 1 and the vector is rebuilt; on a build failure the existing stances are left untouched. Refuses missing mod/name, a stance with no name, bad counts, body/state mismatch, non-zero reserved word, duplicate mod/name declaration or a refused declaration with one line each.
             public delegate* unmanaged[Cdecl]<nint, nint, nint, int, byte> SetSuccessionVotingStances;
+            // RegisterScoreValue: Registers a scripted score-value surface at Configure: mode 0 multiply override, 1 add-points override, 2 set override, 3 wrap, 4 add-modifier (original then add points), 5 define a new name. For modes 0-4 it finds the named common/scripted_score_values entry, takes one of its shared modifier objects as anchor, copies the anchor class vtable and patches slots 19/20 (+0x98 float apply, +0xA0 int apply) with one host thunk, swaps the anchor vptr (kept for rollback) and neuters the other shared modifiers for a whole override; mode 5 inserts a new 0x50 object with a host modifier into the engine map for blocks parsed after Configure. Refuses a missing name, an empty modifier list (add a placeholder modifier in the .txt), a duplicate (first wins), an illegal name, a body outside Configure or an unresolved engine row with one log line and patches nothing.
+            public delegate* unmanaged[Cdecl]<nint, int, nint, nint, byte> RegisterScoreValue;
+            // HasScoreValue: Answers whether the engine score-value name map holds the exact name at the singleton plus 0x480; a lookup miss is told apart from a real object by its class vtable, with no log line.
+            public delegate* unmanaged[Cdecl]<nint, byte> HasScoreValue;
         }
 
         /// <summary>Fills every null table word with a fail-closed stub so no bound table has a null word.</summary>
@@ -825,6 +829,10 @@ namespace Ck2Net.Api
                 table.SetSuccessionVotingBlock = &RefuseAbiWord_77;
             if (table.SetSuccessionVotingStances == null)
                 table.SetSuccessionVotingStances = &RefuseAbiWord_78;
+            if (table.RegisterScoreValue == null)
+                table.RegisterScoreValue = &RefuseAbiWord_0;
+            if (table.HasScoreValue == null)
+                table.HasScoreValue = &RefuseAbiWord_2;
         }
 
         /// <summary>True when every function word of the table is non-null.</summary>
@@ -1028,7 +1036,9 @@ namespace Ck2Net.Api
                    table.SetDefinitionClause != null &&
                    table.SetLawClause != null &&
                    table.SetSuccessionVotingBlock != null &&
-                   table.SetSuccessionVotingStances != null;
+                   table.SetSuccessionVotingStances != null &&
+                   table.RegisterScoreValue != null &&
+                   table.HasScoreValue != null;
         }
 
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]

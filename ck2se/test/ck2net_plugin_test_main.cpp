@@ -92,6 +92,8 @@ int wmain(int argc, wchar_t** argv) {
         dbgClones = g_scopeClones; dbgResolves = g_scopeResolves;
         RunOverrideTests(module);
         dbgClones = g_scopeClones; dbgResolves = g_scopeResolves;
+        RunScoreValueTests(module);
+        dbgClones = g_scopeClones; dbgResolves = g_scopeResolves;
         RunManagedHostTests(module, argv[2], argv[3], argv[4]);
     }
 

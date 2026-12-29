@@ -1,15 +1,15 @@
 // GENERATED FILE - do not edit. Regenerate with: dotnet tools/Ck2se/Tools/bin/Release/net10.0/Ck2se.Tools.dll gen-abi
 //
 // Source: ck2net/gen/abi.csv
-//   sha256 4d460809db9534bee44456b7c6a4541448c2d1685ed0d3196c0fff93abd8f46a; 200 table words, ABI version 102, 1600 bytes on x64.
+//   sha256 8b07405b674e5cc0cea374ef06bc34815d8dbb5f49bee289c70b9aafabe00295; 202 table words, ABI version 103, 1616 bytes on x64.
 //
 // Include inside the owning namespace. The table is append-only: a new entry goes at the
 // end of abi.csv and never between two existing rows.
 
-constexpr int kAbiTableVersion = 102;
-constexpr int kAbiTableWords = 200;
-constexpr int kAbiTableBytes = 1600;
-constexpr int kAbiEntryCount = 199;
+constexpr int kAbiTableVersion = 103;
+constexpr int kAbiTableWords = 202;
+constexpr int kAbiTableBytes = 1616;
+constexpr int kAbiEntryCount = 201;
 
 // One typedef per distinct native signature. A new ABI row names its typedef in abi.csv.
 using RegisterFn = unsigned char(__cdecl*)(const char* name, int valueKind, void* body, void* state);
@@ -148,6 +148,8 @@ using SetDefinitionClauseFn = unsigned char(__cdecl*)(const char* kind, const ch
 using SetLawClauseFn = unsigned char(__cdecl*)(const char* modId, const char* name, int slot, float factor, void* body, void* state, const EventTimeModifierSpec* specs, int count, int yesThreshold, int showMaybe);
 using SetSuccessionVotingBlockFn = unsigned char(__cdecl*)(const char* modId, const char* name, int slot, int factor, int hasMaxAmount, int maxAmount, void* body, void* state, const EventTimeModifierSpec* specs, int count);
 using SetSuccessionVotingStancesFn = unsigned char(__cdecl*)(const char* modId, const char* name, const SuccessionVotingStanceSpec* stances, int count);
+using RegisterScoreValueFn = unsigned char(__cdecl*)(const char* name, int mode, void* body, void* state);
+using HasScoreValueFn = unsigned char(__cdecl*)(const char* name);
 
 struct Table {
     int Version;
@@ -350,6 +352,8 @@ struct Table {
     SetLawClauseFn SetLawClause;
     SetSuccessionVotingBlockFn SetSuccessionVotingBlock;
     SetSuccessionVotingStancesFn SetSuccessionVotingStances;
+    RegisterScoreValueFn RegisterScoreValue;
+    HasScoreValueFn HasScoreValue;
 };
 
 // 1 when every function word is set: a missing mirror assignment is refused rather than called.
@@ -552,5 +556,7 @@ inline bool AbiTableComplete(const Table& table) {
            table.SetDefinitionClause != nullptr &&
            table.SetLawClause != nullptr &&
            table.SetSuccessionVotingBlock != nullptr &&
-           table.SetSuccessionVotingStances != nullptr;
+           table.SetSuccessionVotingStances != nullptr &&
+           table.RegisterScoreValue != nullptr &&
+           table.HasScoreValue != nullptr;
 }

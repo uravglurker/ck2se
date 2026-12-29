@@ -1342,6 +1342,10 @@ void ReleaseManagedState(void*);
 unsigned char __cdecl TableRegisterTrigger(const char* name, int valueKind, void* body, void* state);
 unsigned char __cdecl TableRegisterEffect(const char* name, int valueKind, void* body, void* state);
 unsigned char __cdecl TableRegisterTriggerOverride(const char* name, int wrap, void* body, void* state);
+unsigned char __cdecl TableHasScoreValue(const char* name);
+unsigned char __cdecl TableRegisterScoreValue(const char* name, int mode, void* body, void* state);
+std::size_t ScoreValueMark();
+void ScoreValueRollback(std::size_t mark);
 unsigned char __cdecl TableRegisterEffectOverride(const char* name, int wrap, void* body, void* state);
 unsigned char __cdecl TableRegisterAction(const char* name, void* body, void* state);
 // An event appended to an on_action's own events list, after everything the parse resolved.

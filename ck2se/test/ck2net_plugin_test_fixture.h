@@ -601,6 +601,7 @@ extern std::uintptr_t g_overrideTriggerClassVtable[17];
 extern std::uintptr_t g_overrideScriptedTriggerClassVtable[17];
 extern std::uintptr_t g_overrideEffectClassVtable[15];
 void RunOverrideTests(HMODULE module);
+void RunScoreValueTests(HMODULE module);
 extern std::uintptr_t g_customTooltipVtable[15];
 extern std::uintptr_t g_hiddenTooltipVtable[15];
 extern std::uintptr_t g_triggerCustomTooltipVtable[17];

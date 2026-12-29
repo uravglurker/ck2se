@@ -224,6 +224,7 @@ int ConfigureFolder(const char* netFolder, const char* modId) {
     std::snprintf(g_currentMod, sizeof(g_currentMod), "%s", modId);
     const std::size_t mark = g_keys.Mark();
     const std::size_t overrideMark = OverrideMark();
+    const std::size_t scoreValueMark = ScoreValueMark();
     Log(0, "configuring mod folder '%s' (%s)", g_currentMod, netFolder);
     const int result = g_loadMod(netFolder);
     g_currentMod[0] = '\0';
@@ -234,6 +235,7 @@ int ConfigureFolder(const char* netFolder, const char* modId) {
         const std::size_t dropped = g_keys.Size() - mark;
         g_keys.Rollback(mark);
         OverrideRollback(overrideMark);
+        ScoreValueRollback(scoreValueMark);
         Log(1, "mod folder rejected (result %d): %zu registration(s) dropped, table now %zu",
             result, dropped, g_keys.Size());
     }

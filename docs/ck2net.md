@@ -372,7 +372,7 @@ if (Pick.TryPick(me.Courtiers, me, out Character guest))
 
 ### Scored target walks (`score_value`)
 
-`score_value = { ... }` inside a scope-change effect clause (`any_courtier = { ... }`, `any_child = { ... }`) is not a trigger clause, and there is **no Api member for an engine-backed `score_value` or `scripted_score_value`** today. A ported walk written as a C# predicate takes the first candidate that passes where the engine scores every candidate and keeps the highest, so a port of an authored `score_value` block writes a C# score function beside the walk (`OrderByDescending` is stable in .NET, so `FirstOrDefault` returns the earliest on a tie, as the engine does), transliterating the base value and `modifier`/`mult_modifier`/`additive_modifier` entries and their triggers. Where a clause depends on a scripted trigger the port does not carry, record the divergence rather than approximating silently.
+`score_value = { ... }` inside a scope-change effect clause (`any_courtier = { ... }`, `any_child = { ... }`) is not a trigger clause, and there is **no Api member for an engine-backed inline `score_value`** today. A named score value referenced inside it can be overridden through the [Scripted score values](#scripted-score-values) surface; the inline block itself is not a named entry. A ported walk written as a C# predicate takes the first candidate that passes where the engine scores every candidate and keeps the highest, so a port of an authored `score_value` block writes a C# score function beside the walk (`OrderByDescending` is stable in .NET, so `FirstOrDefault` returns the earliest on a tie, as the engine does), transliterating the base value and `modifier`/`mult_modifier`/`additive_modifier` entries and their triggers. Where a clause depends on a scripted trigger the port does not carry, record the divergence rather than approximating silently.
 
 ## The world as ids
 
@@ -1045,6 +1045,50 @@ net.WrapEffect("add_trait", (Character me, Action original) =>
 **Precedence.** CK2NET's override beats an engine-shipped or `.txt`-defined key because the detour runs before the original slot. For a `.txt` mod's `scripted_trigger` / `scripted_effect`, the engine has already applied its own rule (the later definition in load order wins) by the time `Configure` runs; a wrapper's original is that surviving definition. Between two CK2NET mods overriding the same key and side, the first registration wins and the second is refused with a line naming the first mod - the result does not depend on configure order beyond that deterministic first claim.
 
 **Cost.** One class vtable copy and one slot patch per class, at registration. Per evaluation of any clause of an overridden class: one name read and one name compare per key overridden in that class, then either the matched body or a direct call of the saved original. The name work applies to every clause of that class, not only the overridden key, which is the trade for catching clauses the engine parsed before `Configure` ran. If a reserve fails, one warning line is logged and later clauses of an overridden class keep the engine vtable.
+
+Scripted score values use a related but separate object-level seam: see [Scripted score values](#scripted-score-values).
+
+## Scripted score values
+
+A scripted score value in `common/scripted_score_values/*.txt` is a named bag of modifier objects that a weighted block copies by pointer at parse time. CK2NET can take over one of those shared modifiers (override or wrap its contribution) or add a new name for blocks parsed after `Configure`:
+
+```csharp
+public delegate double ScoreFactor(Character me); // 1.0 = neutral multiplier
+public delegate double ScorePoints(Character me); // points: 1.0 = one unit
+
+net.OverrideScoreValue("interesting_courtier_selection_score", me => 2.0);       // multiply
+net.OverrideScoreValueAdd("interesting_courtier_selection_score", me => 3.0);    // add points
+net.OverrideScoreValueSet("interesting_courtier_selection_score", me => 10.0);   // absolute value
+net.WrapScoreValue("interesting_courtier_selection_score",
+    (Character me, double original) => original * 2.0);                          // original factor or points
+net.AddScoreValueModifier("interesting_courtier_selection_score", me => 1.5);   // keep the original, then add points
+net.ScoreValue("my_new_score", me => 1.25);                                      // define a new name
+bool known = net.HasScoreValue("interesting_courtier_selection_score");          // exact-name map probe
+```
+
+| Call | What runs |
+| --- | --- |
+| `OverrideScoreValue(name, factor)` | Replaces the anchor's contribution with `value * factor(me)` at the anchor's position; the original modifier math does not run |
+| `OverrideScoreValueAdd(name, points)` | Replaces it with `value + points(me)` |
+| `OverrideScoreValueSet(name, value)` | Replaces it with the absolute `value(me)` |
+| `WrapScoreValue(name, body)` | `body(me, original)` receives the anchor's original `+0x60` value divided by 1000 (a factor such as `1.5` when the anchor class is multiplicative, points such as `0.25` when it is additive) and returns the replacement applied the same way |
+| `AddScoreValueModifier(name, points)` | Runs the original anchor apply slot, then adds `points(me)` |
+| `ScoreValue(name, factor)` | Defines a new name in the engine map with one host multiplier modifier, for weighted blocks parsed after `Configure` |
+| `HasScoreValue(name)` | Whether the engine's score-value name map holds the exact name |
+
+**The anchor is a `.txt` definition with at least one modifier.** At `Configure` the host finds the named score value (`FUN_1409E3b50` style map lookup), takes its first modifier object as the anchor, copies the anchor's **own** class vtable (additive class `0x141072180` or multiplicative class `0x141072330`; no engine vtable is written), patches slots 19 and 20 (`+0x98` float apply for `ai_chance`/`ai_will_do`, `+0xA0` int apply for MTTH, `weight_multiplier`, `third_party_score`, `ai_acceptance`, `random_list` weights and scope-change `score_value`), and writes the host copy's address into the anchor object's first word (`*(void**)anchor`). A score value whose block holds no modifier has nothing shared to hook: registration is refused with one log line telling the author to add a placeholder modifier (`modifier = { factor = 1 }`) in the `.txt`. A name absent from the map is refused the same way. For a whole replace (multiply/add/set) the score value's other modifiers are neutered too, by the same host-copy mechanism and per their own class, because every referencing block copied all of their pointers. Wrap and add-modifier keep the other modifiers live.
+
+**Units and stopping.** Factor `1.0` is neutral; points `1.0` is one point (one day for an MTTH base). The int family keeps the engine's thousandths math: the base is `points * 1000` and `points * 1000` is added, a multiply is `(int)((long long)value * (long long)(factor * 1000) / 1000)` (truncating like the engine), and `factor * 1000` is truncated to the engine's integer thousandths. The float family stays float with no int truncation: `value * (float)factor` or `value + (float)points`. After a host modifier writes its value, the engine's `stop when value <= 0` rule still applies (`keepGoing = 0` for a non-positive result). A body that throws, faults or returns a non-finite value is treated as identity (`factor` 1, points 0, or the original scalar for a wrap) with one log line; a missing scope character is identity too.
+
+**Scope.** The body receives the evaluation context's character (`ctx + 0x48`): the option's character for `ai_chance`, the event character for MTTH, the candidate being scored in a scope-change `score_value` walk, and the AI's scope for the hardcoded acceptance blocks. `FROM`/`ROOT` are whatever that context holds, the same rule as every managed body.
+
+**Global effect.** All referencing blocks share the identical modifier object pointers, so a registration changes every block that references the name - including the eight hardcoded AI acceptance blocks (`ask_for_excommunication_chance` and the rest). There is no per-block or per-caller scoping. Precedence between two mods naming the same score value is first registration wins, and the second is refused with one line naming the first mod. The anchor's class and position decide the ordering: additive classes are prepended at parse time, so an additive anchor sits at the front of the referencing block's modifier vector; a multiplicative anchor stays where the parse placed it.
+
+**Rollback and failure.** A rejected mod's `Configure` restores every anchor and neutered object's original vptr, drops the score-value entry, and its bodies are no longer reachable. A name created with `ScoreValue` stays in the engine's name map as an inert neutral multiplier (the map has no erase entry called here); it no longer runs the rejected mod's body.
+
+**Late load and scope-change `score_value`.** `Configure` runs after the script parse. A `.txt` reference to a name that did not exist at parse time was logged and dropped by the engine, so a name defined only with `ScoreValue` works only for blocks parsed after registration (a CK2NET-built weighted block or a later parse), not for shipped `.txt` files. A `score_value = { ... }` inline block in a scope-change effect (`any_courtier = { score_value = { ... } }`) is not a named map entry and cannot be overridden by name; a **named** score value referenced inside that inline block goes through the same map and is affected normally. A score value's own definition cannot reference another score value at top level.
+
+**Stale tooltips.** Slots 17, 21 and 22 and the ai_chance tooltip builder still read the anchor's original `+0x60` factor/points, so a tooltip shows the original numbers after an override. That is accepted in this build.
 
 ## Scope stack and event chain
 

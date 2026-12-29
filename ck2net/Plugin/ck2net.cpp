@@ -10,6 +10,8 @@ void FillTable(Table* table, int version) {
     table->RegisterEffect = &TableRegisterEffect;
     table->RegisterTriggerOverride = &TableRegisterTriggerOverride;
     table->RegisterEffectOverride = &TableRegisterEffectOverride;
+    table->RegisterScoreValue = &TableRegisterScoreValue;
+    table->HasScoreValue = &TableHasScoreValue;
     table->CallOriginalTrigger = &TableCallOriginalTrigger;
     table->CallOriginalEffect = &TableCallOriginalEffect;
     table->GetId = g_characterWired[kSlotGetId] ? &ck2net::CharacterGetId : &StubGetId;

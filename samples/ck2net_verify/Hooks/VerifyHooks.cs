@@ -28,6 +28,8 @@ namespace Ck2NetVerify.Hooks
                 ExecuteProbe(me, "law_clauses", LawClausesProbe.Run));
             net.Effect("probe_succession_voting", (Character me) =>
                 ExecuteProbe(me, "succession_voting", SuccessionVotingProbe.Run));
+            net.Effect("probe_scripted_score_values", (Character me) =>
+                ExecuteProbe(me, "scripted_score_values", ScriptedScoreValueProbe.Run));
         }
 
         private static void ExecuteProbe(Character me, string area,

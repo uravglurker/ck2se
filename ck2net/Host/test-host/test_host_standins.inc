@@ -1869,6 +1869,20 @@
                (count == 0 || stances != nullptr);
     }
 
+    unsigned char __cdecl StubRegisterScoreValue(const char* name, int mode, void* body,
+                                                 void* state) {
+        Say("[table] RegisterScoreValue(name=%s mode=%d body=%s state=%s)\n",
+            name != nullptr ? name : "?", mode, body != nullptr ? "yes" : "no",
+            state != nullptr ? "yes" : "no");
+        return name != nullptr && name[0] != '\0' && mode >= 0 && mode <= 5 &&
+               body != nullptr && state != nullptr;
+    }
+
+    unsigned char __cdecl StubHasScoreValue(const char* name) {
+        Say("[table] HasScoreValue(name=%s)\n", name != nullptr ? name : "?");
+        return name != nullptr && name[0] != '\0' ? 1 : 0;
+    }
+
     unsigned char __cdecl StubRegisterBuilding(const char* kind, const char* modId,
                                                const char* name, int order, int hasOrder,
                                                const ck2net::content::DeclaredField* fields,

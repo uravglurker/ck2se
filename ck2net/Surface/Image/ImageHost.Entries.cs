@@ -39,6 +39,14 @@ internal sealed unsafe partial class ImageHost
     }
 
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte RegisterScoreValueEntry(nint name, int mode, nint body, nint state) =>
+        RefuseByte("RegisterScoreValue", "a score-value registration writes an engine modifier object's vptr; a frozen image owns none");
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte HasScoreValueEntry(nint name) =>
+        RefuseByte("HasScoreValue", "the score-value name map is live engine state");
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
     private static byte CallOriginalTriggerEntry() => 0;
 
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]

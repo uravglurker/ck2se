@@ -340,3 +340,11 @@ constexpr std::uint64_t kIdConsolePlayCommand = 7888;   // 0x1403D7F00 FUN_1403d
 // The engine console executor (0x1403F1050, ConsoleCmdManager.cpp): POST /game/console runs one
 // console line through it with the session's console command table.
 constexpr std::uint64_t kIdConsoleExecute = 8061;       // 0x1403F1050 FUN_1403f1050
+
+// The scripted score-value storage: the singleton at 0x141855d68, the name map lookup and
+// insert, the score object vtable and the multiplicative modifier class vtable.
+constexpr std::uint64_t kIdScoreValueSingleton = 17206;   // 0x1409E2CD0 FUN_1409e2cd0
+constexpr std::uint64_t kIdScoreValueInsert = 17195;      // 0x1409E2320 FUN_1409e2320
+constexpr std::uint64_t kIdScoreValueFind = 17211;        // 0x1409E3B50 FUN_1409e3b50
+constexpr std::uint64_t kIdScoreValueVtable = 201193;     // 0x141089900 PTR_FUN_141089900
+constexpr std::uint64_t kIdScoreValueMultVtable = 201101; // 0x141072330 PTR_FUN_141072330
