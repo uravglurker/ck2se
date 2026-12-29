@@ -1775,6 +1775,7 @@
 
     int g_jobTitleCount = 0;
     int g_definitionClauseCount = 0;
+    int g_lawClauseCount = 0;
 
     unsigned char __cdecl StubRegisterJobTitle(const char* kind, const char* modId,
                                                const char* name, int order, int hasOrder,
@@ -1816,6 +1817,26 @@
         Say("[table] SetDefinitionClause(kind=%s mod=%s name=%s field=%s mode=%s)\n", kind, modId,
             name, field, mode == 0 ? "attach" : "replace");
         ++g_definitionClauseCount;
+        return 1;
+    }
+
+    unsigned char __cdecl StubSetLawClause(const char* modId, const char* name, int slot,
+                                           float factor, void* body, void* state,
+                                           const EventTimeModifierSpec* specs, int count,
+                                           int yesThreshold, int showMaybe)
+    {
+        if (modId == nullptr || modId[0] == '\0' || name == nullptr || name[0] == '\0' ||
+            slot < 0 || slot > 6 || count < 0 || (count > 0 && specs == nullptr) ||
+            (body == nullptr) != (state == nullptr) || showMaybe < -1 || showMaybe > 1)
+            return 0;
+        if (slot <= 2 && body == nullptr) return 0;
+        if (slot != 6 && (yesThreshold != 0 || showMaybe != -1)) return 0;
+        for (int index = 0; index < count; ++index) {
+            if ((specs[index].body == nullptr) != (specs[index].state == nullptr)) return 0;
+        }
+        Say("[table] SetLawClause(mod=%s name=%s slot=%d factor=%.3f body=%s entries=%d)\n",
+            modId, name, slot, factor, body != nullptr ? "yes" : "no", count);
+        ++g_lawClauseCount;
         return 1;
     }
 

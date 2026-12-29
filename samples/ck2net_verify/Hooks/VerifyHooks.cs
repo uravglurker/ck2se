@@ -24,6 +24,8 @@ namespace Ck2NetVerify.Hooks
                 ExecuteProbe(me, "job_titles", JobTitleProbe.Run));
             net.Effect("probe_law_definition", (Character me) =>
                 ExecuteProbe(me, "law_definition", LawDefinitionProbe.Run));
+            net.Effect("probe_law_clauses", (Character me) =>
+                ExecuteProbe(me, "law_clauses", LawClausesProbe.Run));
         }
 
         private static void ExecuteProbe(Character me, string area,

@@ -65,6 +65,7 @@ void FillTable(Table* table, int version) {
     table->RegisterMinorTitle = &TableRegisterMinorTitle;
     table->RegisterJobTitle = &TableRegisterJobTitle;
     table->SetDefinitionClause = &TableSetDefinitionClause;
+    table->SetLawClause = &TableSetLawClause;
     table->FireEvent = &TableFireEvent;
     table->FireEventDelayed = &TableFireEventDelayed;
     table->SaveEventTarget = &TableSaveEventTarget;

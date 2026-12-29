@@ -1,6 +1,6 @@
 // GENERATED FILE - do not edit. Regenerate with: dotnet tools/Ck2se/Tools/bin/Release/net10.0/Ck2se.Tools.dll gen-content
-// Source: ck2net/gen/kinds.csv 092b89aee39d19572f83bff2cd750584981951caef13f2a57d5a827613dfe79b, fields.csv 05237d81479a7882d882c11b3f8dba4b4a775069f657d9c107bf5631b35a312d, enums.csv 9ef1758bffb0639e054ac2a1e6b790701dd2670e7bfcf932ed7fb5c4df58f1fe.
-// manifest sha256 5939fef78b189ebc3f3a7aed93bbc513dbba8f417742fc3568f89e9c14ffa939; kinds 10, fields 101, enums 3.
+// Source: ck2net/gen/kinds.csv 092b89aee39d19572f83bff2cd750584981951caef13f2a57d5a827613dfe79b, fields.csv f58797f25db8082740199b94a75a447340e272deb304922b97cfdd4b2d67e1d9, enums.csv 9ef1758bffb0639e054ac2a1e6b790701dd2670e7bfcf932ed7fb5c4df58f1fe.
+// manifest sha256 8797029d37a88f50194e5d05122733c831d4510db520f7b9a9c835f694fa42a2; kinds 10, fields 107, enums 3.
 
 #ifndef CK2NET_CONTENT_TABLE_G_H
 #define CK2NET_CONTENT_TABLE_G_H
@@ -685,6 +685,18 @@ namespace ck2net
         inline constexpr std::uint32_t kWidthGroup = 0x8u;
         inline constexpr std::uint32_t kOffsetIconReligion = 0x3a0u;
         inline constexpr std::uint32_t kWidthIconReligion = 0x8u;
+        inline constexpr std::uint32_t kOffsetThirdPartyAllow = 0x3c8u;
+        inline constexpr std::uint32_t kWidthThirdPartyAllow = 0x0u;
+        inline constexpr std::uint32_t kOffsetAllow = 0x428u;
+        inline constexpr std::uint32_t kWidthAllow = 0x0u;
+        inline constexpr std::uint32_t kOffsetRevokeAllowed = 0x488u;
+        inline constexpr std::uint32_t kWidthRevokeAllowed = 0x0u;
+        inline constexpr std::uint32_t kOffsetEffect = 0x4e8u;
+        inline constexpr std::uint32_t kWidthEffect = 0x0u;
+        inline constexpr std::uint32_t kOffsetPassEffect = 0x548u;
+        inline constexpr std::uint32_t kWidthPassEffect = 0x0u;
+        inline constexpr std::uint32_t kOffsetRevokeEffect = 0x5a8u;
+        inline constexpr std::uint32_t kWidthRevokeEffect = 0x0u;
         inline constexpr std::uint32_t kOffsetDiplomacyIcon = 0x890u;
         inline constexpr std::uint32_t kWidthDiplomacyIcon = 0x20u;
         inline constexpr std::uint32_t kOffsetOnlyIndependent = 0x8b0u;
@@ -765,6 +777,12 @@ namespace ck2net
             { "major", "Major", 0x393u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14086D420#L41-L48" },
             { "group", "Group", 0x398u, 0x8u, Ck2NetValueType::ParentName, kMod, Ck2NetStatus::Proved, "parent-name", "", "", "0x140466370#L48-L68; 0x14046B770#L20-L76" },
             { "icon_religion", "IconReligion", 0x3a0u, 0x8u, Ck2NetValueType::Int64, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140466370#L274-L293" },
+            { "third_party_allow", "ThirdPartyAllow", 0x3c8u, 0x0u, Ck2NetValueType::ClauseTrigger, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "", "0x140466370#L340-L342" },
+            { "allow", "Allow", 0x428u, 0x0u, Ck2NetValueType::ClauseTrigger, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "", "0x140466370#L82-L84" },
+            { "revoke_allowed", "RevokeAllowed", 0x488u, 0x0u, Ck2NetValueType::ClauseTrigger, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "", "0x140466370#L109-L111" },
+            { "effect", "Effect", 0x4e8u, 0x0u, Ck2NetValueType::ClauseEffect, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "", "0x140466370#L70-L72" },
+            { "pass_effect", "PassEffect", 0x548u, 0x0u, Ck2NetValueType::ClauseEffect, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "", "0x140466370#L44-L46" },
+            { "revoke_effect", "RevokeEffect", 0x5a8u, 0x0u, Ck2NetValueType::ClauseEffect, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "", "0x140466370#L104-L106" },
             { "diplomacy_icon", "DiplomacyIcon", 0x890u, 0x20u, Ck2NetValueType::LocKey, kMod, Ck2NetStatus::Proved, "loc-key", "", "", "0x140466370#L324-L326" },
             { "only_independent", "OnlyIndependent", 0x8b0u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "constant-int32", "", "3", "0x140466370#L146-L148" },
             { "only_playable", "OnlyPlayable", 0x8b0u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "constant-int32", "", "2", "0x140466370#L149-L151" },
@@ -803,7 +821,7 @@ namespace ck2net
             { "show_third_party_potential", "ShowThirdPartyPotential", 0x939u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140466370#L377-L379" },
             { "ai", "Ai", 0x93au, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140466370#L78-L80" },
         };
-        inline constexpr std::uint32_t kFieldCount = 42u;
+        inline constexpr std::uint32_t kFieldCount = 48u;
 
         static_assert(sizeof(kFields) / sizeof(kFields[0]) == kFieldCount, "field table length does not match kFieldCount");
         static_assert(kNameOffset + 0x20u <= kSize, "name_offset plus 0x20 exceeds kSize");
@@ -818,6 +836,12 @@ namespace ck2net
         static_assert(kOffsetGroup + kWidthGroup <= kSize, "group exceeds kSize");
         static_assert(IsValidFieldWidth(kWidthIconReligion), "icon_religion has an invalid width");
         static_assert(kOffsetIconReligion + kWidthIconReligion <= kSize, "icon_religion exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthThirdPartyAllow), "third_party_allow has an invalid width");
+        static_assert(IsValidFieldWidth(kWidthAllow), "allow has an invalid width");
+        static_assert(IsValidFieldWidth(kWidthRevokeAllowed), "revoke_allowed has an invalid width");
+        static_assert(IsValidFieldWidth(kWidthEffect), "effect has an invalid width");
+        static_assert(IsValidFieldWidth(kWidthPassEffect), "pass_effect has an invalid width");
+        static_assert(IsValidFieldWidth(kWidthRevokeEffect), "revoke_effect has an invalid width");
         static_assert(IsValidFieldWidth(kWidthDiplomacyIcon), "diplomacy_icon has an invalid width");
         static_assert(kOffsetDiplomacyIcon + kWidthDiplomacyIcon <= kSize, "diplomacy_icon exceeds kSize");
         static_assert(IsValidFieldWidth(kWidthOnlyIndependent), "only_independent has an invalid width");

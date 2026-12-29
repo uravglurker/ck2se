@@ -11,8 +11,8 @@ namespace Ck2Net.Api
     public sealed partial class Law : ContentDefinition
     {
         internal const int kEntityLaw = 5;
-        internal const int kExpectedHandMembers = 3;
-        internal static readonly string[] kHandMemberNames = { "DefaultSelection", "Group", "Section" };
+        internal const int kExpectedHandMembers = 15;
+        internal static readonly string[] kHandMemberNames = { "AiAcceptance", "AiWillDo", "Allow", "DefaultSelection", "Effect", "FromPotential", "Group", "PassEffect", "Potential", "RevokeAllowed", "RevokeEffect", "Section", "ThirdPartyAllow", "ThirdPartyPotential", "ThirdPartyScore" };
 
         private readonly string _name = "";
 
@@ -43,7 +43,7 @@ namespace Ck2Net.Api
             }
         }
 
-        // 3 hand members live in Law.cs; ck2net/gen/base/members.csv names them.
+        // 15 hand members live in Law.cs; ck2net/gen/base/members.csv names them.
 
         private T GetBag<T>(string field, T fallback)
         {
@@ -154,12 +154,6 @@ namespace Ck2Net.Api
             set => Set("free_invest_vassal_opinion", value);
         }
 
-        public long FromPotential
-        {
-            get => GetBag<long>("from_potential", default(long));
-            set => Set("from_potential", value);
-        }
-
         public bool HideInDecisionsList
         {
             get => GetBag<bool>("hide_in_decisions_list", false);
@@ -232,12 +226,6 @@ namespace Ck2Net.Api
             set => Set("only_rulers", value);
         }
 
-        public long Potential
-        {
-            get => GetBag<long>("potential", default(long));
-            set => Set("potential", value);
-        }
-
         public int RelHeadOpinion
         {
             get => GetBag<int>("rel_head_opinion", default(int));
@@ -284,12 +272,6 @@ namespace Ck2Net.Api
         {
             get => GetBag<int>("third_party_filter", default(int));
             set => Set("third_party_filter", value);
-        }
-
-        public long ThirdPartyPotential
-        {
-            get => GetBag<long>("third_party_potential", default(long));
-            set => Set("third_party_potential", value);
         }
 
         public int TribalOpinion

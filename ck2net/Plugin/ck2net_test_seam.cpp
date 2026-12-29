@@ -1725,6 +1725,8 @@ CK2SE_PLUGIN_EXPORT void Ck2NetTest_ClearPendingContent() {
     g_pendingJobTitles.clear();
     g_pendingDefinitionClauses.clear();
     g_definitionClausesApplied = 0;
+    g_pendingLawClauses.clear();
+    g_lawClausesApplied = 0;
     g_pendingDefinedTexts.clear();
     // The building entries are what the clause attach walks; leaving them would re-attach a
     // body on the next apply, and the window is one apply per load in the game.
@@ -1783,6 +1785,68 @@ CK2SE_PLUGIN_EXPORT int Ck2NetTest_SetDefinitionClause(const char* kind, const c
 CK2SE_PLUGIN_EXPORT int Ck2NetTest_ApplyPendingDefinitionClauses() {
     ApplyPendingDefinitionClauses();
     return g_definitionClausesApplied;
+}
+
+CK2SE_PLUGIN_EXPORT int Ck2NetTest_SetLawClause(const char* modId, const char* name, int slot,
+                                                 float factor, void* body, void* state,
+                                                 const EventTimeModifierSpec* specs, int count,
+                                                 int yesThreshold, int showMaybe) {
+    Table table{};
+    FillTable(&table, 2);
+    return table.SetLawClause(modId, name, slot, factor, body, state, specs, count, yesThreshold,
+                              showMaybe);
+}
+
+CK2SE_PLUGIN_EXPORT int Ck2NetTest_ApplyPendingLawClauses() {
+    ApplyPendingLawClauses();
+    return g_lawClausesApplied;
+}
+
+// Tears down every managed child a law carries across its inline blocks, pointer trigger blocks
+// and weighted blocks, so the clause live count returns to the balance the test started with.
+CK2SE_PLUGIN_EXPORT int Ck2NetTest_DestroyLawClauses(void* object) {
+    if (object == nullptr) return -1;
+    auto* bytes = static_cast<unsigned char*>(object);
+    int destroyed = 0;
+    auto clearChildren = [&destroyed](unsigned char* container) {
+        auto** begin = *reinterpret_cast<void***>(container + kBlockChildrenOffset);
+        auto** end = *reinterpret_cast<void***>(container + kBlockChildrenOffset + 8);
+        if (begin == nullptr || end == nullptr || end < begin) return;
+        for (auto** child = begin; child < end; ++child) {
+            if (*child == nullptr) continue;
+            DestroyDecisionClause(*child);
+            ++destroyed;
+        }
+        VectorTruncate(container + kBlockChildrenOffset, 0);
+    };
+    for (std::size_t offset : {std::size_t{0x428}, std::size_t{0x488}, std::size_t{0x3c8},
+                               std::size_t{0x4e8}, std::size_t{0x548}, std::size_t{0x5a8}})
+        clearChildren(bytes + offset);
+    for (std::size_t offset : {std::size_t{0x3a8}, std::size_t{0x3b0}, std::size_t{0x3b8}}) {
+        void* pointer = nullptr;
+        std::memcpy(&pointer, bytes + offset, sizeof(pointer));
+        if (pointer != nullptr)
+            clearChildren(static_cast<unsigned char*>(pointer));
+    }
+    for (std::size_t offset : {std::size_t{0x608}, std::size_t{0x698}, std::size_t{0x728},
+                               std::size_t{0x7b8}}) {
+        auto* block = bytes + offset;
+        clearChildren(block + kEventModifierTriggerOffset);
+        auto** entries = *reinterpret_cast<void***>(block + kEventModifierEntriesOffset);
+        auto** entriesEnd = *reinterpret_cast<void***>(block + kEventModifierEntriesOffset + 8);
+        if (entries != nullptr && entriesEnd != nullptr && entriesEnd >= entries) {
+            for (auto** entry = entries; entry < entriesEnd; ++entry) {
+                if (*entry == nullptr) continue;
+                auto* entryBytes = static_cast<unsigned char*>(*entry);
+                clearChildren(entryBytes);
+                void** vtable = *reinterpret_cast<void***>(*entry);
+                if (vtable != nullptr && vtable[0] != nullptr)
+                    reinterpret_cast<void(__cdecl*)(void*, int)>(vtable[0])(*entry, 1);
+            }
+            VectorTruncate(block + kEventModifierEntriesOffset, 0);
+        }
+    }
+    return destroyed;
 }
 
 // The four blocks a registered title attached into, torn down the way the building seam tears

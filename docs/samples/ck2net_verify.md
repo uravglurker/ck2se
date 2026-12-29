@@ -18,6 +18,7 @@ a live character and reports pass or fail with a short detail line.
 | Character modifier probe, including the declared event modifier check | `Probes/CharacterModifierProbe.cs` |
 | Job title probe, declared job title and shipped-title clause attach/replace | `Probes/JobTitleProbe.cs` |
 | Law definition probe, declared law_group/law and shipped-law scalar write | `Probes/LawDefinitionProbe.cs` |
+| Law clauses probe, declared-law clauses/weighted blocks and shipped-law clause replacement | `Probes/LawClausesProbe.cs` |
 | HTTP routes `GET /ck2net_verify/probes` and `POST /ck2net_verify/run` | `Probes/ProbeRoutes.cs` |
 | Script keys under `ck2net_verify_` | `Hooks/VerifyHooks.cs` |
 | Localisation for the declared event modifier | `localisation/ck2net_verify.csv` |
@@ -32,6 +33,7 @@ a live character and reports pass or fail with a short detail line.
 | `character_modifiers` | character modifiers | Character modifier add and remove, including a declared event modifier | On the target character with the shipped modifier `student_of_strategy`: `AddModifier(name, 5)` then `HasModifier` true; remove returns and `HasModifier` false; `AddModifier(name)` (permanent) then `HasModifier` true; remove and clean up, restoring any prior state. Then probes whether `AddModifier` accepts the mod's `net.EventModifier` declaration and `HasModifier` sees it; a refused declaration fails the probe with the detail and is not reported as a pass | yes |
 | `job_titles` | job titles | Job title declaration, shipped-title clause attach and replace | Calls `HasJobTitle` with the declared job title `ck2net_verify_probe_job` and the shipped `job_chancellor`; the declared title's fields, action list and clauses and the two shipped-title installs (`Allow` Attach, `GainEffect` Replace) were recorded at `Configure`. Passes when the character holds at least one of the two names, so the engine's resolution path is observed; when it holds neither the probe reports a fail detail saying the live state needs a granted job title (the registration and clause installs still happen and are logged) | yes |
 | `law_definition` | law definitions | Law group and law declaration with scalar fields, plus a shipped-law scalar write | Calls `HasLaw` with the declared law `ck2net_verify_probe_law` and the modified shipped law `crown_authority_2`; the declared law_group/law (section Laws, group, icon/major/show_as_title/opinions/levy, section flags) and the scalar write onto the shipped law were recorded at `Configure`. Passes when the character holds at least one of the two laws, so the engine's law registry is observed; when it holds neither the probe reports a fail detail saying the live state needs a title holding the law (the declarations still happen and are logged) | yes |
+| `law_clauses` | law clauses | Law trigger/effect clauses and weighted blocks on a declared law and a shipped law | Calls `HasLaw` with the declared law `ck2net_verify_probe_law` and the shipped `crown_authority_2`; the declared law's `Potential`/`Allow`/`Effect` clauses and `AiWillDo`/`DefaultSelection` weighted blocks and the shipped law's replaced `Allow` and `Effect` clauses were recorded at `Configure`. Passes when the character holds at least one of the two names; when it holds neither the probe reports a fail detail saying the live state needs a title holding one of the laws (the declarations and clause installs still happen and are logged) | yes |
 
 The shipped modifier `student_of_strategy` is defined in the game's
 `common/event_modifiers/00_event_modifiers.txt` lines 2492-2495 (`icon = 2`, `martial = 1`).
@@ -52,18 +54,22 @@ The declared law group is `ck2net_verify_probe_law_group` (`LawType.Realm`, left
 slider sprite) and the declared law is `ck2net_verify_probe_law` (`Section.Laws`, group
 `ck2net_verify_probe_law_group`, `Icon = 5`, `ShowAsTitle`, `Major`, `Default`, `IsHighPrio`,
 `Ai`, `AiCheckInterval = 120`, `DemesneSize = 4`, `VassalLimit = 2`, opinions and
-`Modifiers.CastleVassalMinLevy = 0.02f`). The shipped `crown_authority_2` gets a scalar write
-onto its existing object (`VassalOpinion = 15`, `CityOpinion = 12`). The group and law are
-linked through `FUN_14046B770`, with the 13 ctor flags written from `Section`.
+`Modifiers.CastleVassalMinLevy = 0.02f`). It also carries managed `Potential`, `Allow` and
+`Effect` clauses and `AiWillDo` (`Factor = 0.5f`) and `DefaultSelection` (`Factor = 1.0f`)
+weighted blocks. The shipped `crown_authority_2` gets a scalar write onto its existing object
+(`VassalOpinion = 15`, `CityOpinion = 12`) and replacements for its `Allow` and `Effect`
+clauses (`me => me.IsLanded` and a flag write). The group and law are linked through
+`FUN_14046B770`, with the 13 ctor flags written from `Section`.
 
-The game-free test-host stand-in accepts the sample's `net.JobTitle` and
-`net.JobTitleClause` calls at the table boundary and logs them, but it has no live title
-database, so it proves load, registration, the script keys and the sample witness only. The
-job-titles probe itself is a live-game check: run it against a character that holds a job
-title. The live game answers its full pass/fail result and shows the append and clause-install
-lines in the core log. The law-definition declarations also go through the sample's generic
-`DeclareContent` path at the table boundary; the probe itself is a live-game check and reports
-the same honest detail when the character's realm holds neither law.
+The game-free test-host stand-in accepts the sample's `net.JobTitle`, `net.JobTitleClause`,
+`net.Law` (including `SetDefinitionClause` for inline law clauses and `SetLawClause` for
+pointer/weighted members) calls at the table boundary and logs them, but it has no live title
+database or law registry, so it proves load, registration, the script keys and the sample
+witness only. The job-titles probe itself is a live-game check: run it against a character that
+holds a job title. The live game answers its full pass/fail result and shows the append and
+clause-install lines in the core log. The law-definition and law-clauses declarations also go
+through the sample's content path at the table boundary; the probes themselves are live-game
+checks and report the same honest detail when the character's realm holds neither law.
 
 ## HTTP routes
 
@@ -75,7 +81,8 @@ The mod registers two routes through `net.HttpApi`; no engine call runs on the H
   [ { "id": "traits", "title": "Character trait add and remove round trip" },
     { "id": "character_modifiers", "title": "Character modifier add and remove, including a declared event modifier" },
     { "id": "job_titles", "title": "Job title declaration, shipped-title clause attach and replace" },
-    { "id": "law_definition", "title": "Law group and law declaration with scalar fields, plus a shipped-law scalar write" } ]
+    { "id": "law_definition", "title": "Law group and law declaration with scalar fields, plus a shipped-law scalar write" },
+    { "id": "law_clauses", "title": "Law trigger/effect clauses and weighted blocks on a declared law and a shipped law" } ]
   ```
 
 - `POST /ck2net_verify/run` runs every probe on the game thread (`request.OnGameThread`) and
@@ -109,6 +116,7 @@ curl.exe -s -X POST "http://127.0.0.1:1066/ck2net_verify/run?character=42"
 | `ck2net_verify_probe_modifiers` | effect (`= yes`) | Runs the `character_modifiers` probe on the scope character and writes the same log line with the probe's area |
 | `ck2net_verify_probe_job_titles` | effect (`= yes`) | Runs the `job_titles` probe on the scope character and writes the same log line with the probe's area |
 | `ck2net_verify_probe_law_definition` | effect (`= yes`) | Runs the `law_definition` probe on the scope character and writes the same log line with the probe's area |
+| `ck2net_verify_probe_law_clauses` | effect (`= yes`) | Runs the `law_clauses` probe on the scope character and writes the same log line with the probe's area |
 
 ## Build and test
 
@@ -160,8 +168,9 @@ curl.exe -s http://127.0.0.1:1066/ck2net_verify/probes
 curl.exe -s -X POST http://127.0.0.1:1066/ck2net_verify/run
 ```
 
-All four probes must answer `"pass": true` in the live game once their prerequisites hold (a
-granted job title for `job_titles`, a title holding one of the two laws for `law_definition`).
+All five probes must answer `"pass": true` in the live game once their prerequisites hold (a
+granted job title for `job_titles`, a title holding one of the two laws for `law_definition` and
+`law_clauses`).
 The modifier probe's detail also records whether `add_character_modifier` accepted the declared
 event modifier `ck2net_verify_probe_modifier`; when it does not, the probe reports
 `"pass": false` with the observed booleans in `detail`. The job-title probe passes when the

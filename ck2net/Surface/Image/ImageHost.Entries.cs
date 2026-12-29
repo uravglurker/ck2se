@@ -450,6 +450,13 @@ internal sealed unsafe partial class ImageHost
             "installing a clause writes a live definition object; an image owns none");
 
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte SetLawClauseEntry(nint modId, nint name, int slot, float factor, nint body,
+                                          nint state, nint specs, int count, int yesThreshold,
+                                          int showMaybe) =>
+        RefuseByte("SetLawClause",
+            "installing a law clause or weighted block writes a live definition object; an image owns none");
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
     private static byte HasMinorTitleEntry(nint character, nint name) =>
         RefuseByte("HasMinorTitle", "the title database's name hash is built at load, and the record's byte array is live state");
 

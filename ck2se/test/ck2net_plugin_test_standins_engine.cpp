@@ -1010,18 +1010,36 @@ void* __cdecl StandInDecisionCtor(void* self, void* name, unsigned char flag0, u
         const std::size_t capacity = 15;
         std::memcpy(iconText + 0x18, &capacity, sizeof(capacity));
     }
-    *reinterpret_cast<void**>(static_cast<unsigned char*>(self) + 0x428) = g_allowBlockVtable;
-    *reinterpret_cast<void**>(static_cast<unsigned char*>(self) + 0x4E8) = g_effectVtable;
-    *reinterpret_cast<void**>(static_cast<unsigned char*>(self) + 0x488) = g_allowBlockVtable;
-    auto* score = static_cast<unsigned char*>(self) + 0x608;
-    *reinterpret_cast<void**>(score) = g_decisionScoreVtable;
-    *reinterpret_cast<std::uint32_t*>(score + 0x88) = 0x3f800000u;  // 1.0f
-    *reinterpret_cast<void**>(score + 0x28) = g_allowBlockVtable;
-
-    // The ctor stores one byte per section at +0x910..+0x91c (0x140464340#L104-L116) and builds
-    // the three target blocks: the inline third_party_allow at +0x3c8, the two weighted blocks at
-    // +0x728 (third_party_score, vtable 0x141004720) and +0x7b8 (ai_acceptance, 0x14102C698).
     auto* bytes = static_cast<unsigned char*>(self);
+    auto initClauseBlock = [bytes](std::size_t offset, void* vtable) {
+        std::memset(bytes + offset, 0, 0x60);
+        *reinterpret_cast<void**>(bytes + offset) = vtable;
+        *reinterpret_cast<std::uint32_t*>(bytes + offset + 0x08) = 0x18eu;
+    };
+    auto initScoreBlock = [bytes](std::size_t offset, float floatFactor) {
+        *reinterpret_cast<void**>(bytes + offset) = g_decisionScoreVtable;
+        if (floatFactor != 0.0f) {
+            *reinterpret_cast<float*>(bytes + offset + 0x88) = floatFactor;
+        } else {
+            *reinterpret_cast<std::uint32_t*>(bytes + offset + 0x88) = 1u;
+        }
+        *reinterpret_cast<void**>(bytes + offset + 0x28) = g_allowBlockVtable;
+        *reinterpret_cast<std::uint32_t*>(bytes + offset + 0x30) = 0x18eu;
+    };
+    initClauseBlock(0x428, g_allowBlockVtable);  // allow (trigger)
+    initClauseBlock(0x488, g_allowBlockVtable);  // revoke_allowed (trigger)
+    initClauseBlock(0x3c8, g_allowBlockVtable);  // third_party_allow (trigger)
+    initClauseBlock(0x4e8, g_effectVtable);      // effect
+    initClauseBlock(0x548, g_effectVtable);      // pass_effect
+    initClauseBlock(0x5a8, g_effectVtable);      // revoke_effect
+    // The four weighted blocks: ai_will_do +0x608 (float factor), default_selection +0x698,
+    // third_party_score +0x728 and ai_acceptance +0x7b8 (int factors, vtable 0x141072238-family).
+    initScoreBlock(0x608, 1.0f);
+    initScoreBlock(0x698, 0.0f);
+    initScoreBlock(0x728, 0.0f);
+    initScoreBlock(0x7b8, 0.0f);
+
+    // The ctor stores one byte per section at +0x910..+0x91c (0x140464340#L104-L116).
     bytes[0x910] = flag0;
     bytes[0x911] = flag1;
     bytes[0x912] = flag2;
@@ -1040,15 +1058,7 @@ void* __cdecl StandInDecisionCtor(void* self, void* name, unsigned char flag0, u
     *reinterpret_cast<std::uint32_t*>(bytes + 0x8c0) = 0x21;
     *reinterpret_cast<std::uint32_t*>(bytes + 0x8b8) = 1;
     *reinterpret_cast<std::uint32_t*>(bytes + 0x934) = 1;     // third_party defaults to from
-    *reinterpret_cast<void**>(bytes + 0x3c8) = g_allowBlockVtable;
-    auto* thirdPartyScore = bytes + 0x728;
-    *reinterpret_cast<void**>(thirdPartyScore) = g_decisionScoreVtable;
-    *reinterpret_cast<std::uint32_t*>(thirdPartyScore + 0x88) = 1;
-    *reinterpret_cast<void**>(thirdPartyScore + 0x28) = g_allowBlockVtable;
     auto* acceptance = bytes + 0x7b8;
-    *reinterpret_cast<void**>(acceptance) = g_decisionScoreVtable;
-    *reinterpret_cast<std::uint32_t*>(acceptance + 0x88) = 1;
-    *reinterpret_cast<void**>(acceptance + 0x28) = g_allowBlockVtable;
     *reinterpret_cast<std::uint32_t*>(acceptance + 0x90) = 0;
     acceptance[0x94] = 1;
     return self;

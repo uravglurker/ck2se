@@ -441,13 +441,6 @@ namespace Ck2Net.Api
                 return;
             }
 
-            if (definition is Law lawDefinition && lawDefinition.DefaultSelection != null)
-            {
-                LogLine(LogLevelError,
-                    $"ck2net: law '{name}' (mod '{modId}') refused: field 'default_selection' is a weighted block not implemented in this build");
-                return;
-            }
-
             var values = new Dictionary<string, ContentValue>(StringComparer.Ordinal);
             int order = 0;
             bool hasOrder = false;
@@ -675,6 +668,8 @@ namespace Ck2Net.Api
                     }
                     Host.DeclareContent((nint)kindUtf8, (nint)modUtf8, (nint)nameUtf8,
                         order, hasOrder ? 1 : 0, (nint)fieldSpecs, specs.Length);
+                    if (definition is Law law)
+                        DeclareLawClauses(name, law);
                 }
             }
             finally
@@ -682,6 +677,100 @@ namespace Ck2Net.Api
                 foreach (nint pointer in allocations)
                     Marshal.FreeCoTaskMem(pointer);
             }
+        }
+
+        /// <summary>Records the clause and weighted-block members of a Law declaration after its field bag: inline trigger/effect slots go through SetDefinitionClause in Replace mode, pointer-stored triggers and weighted blocks through SetLawClause. A member left null is not sent, so a declaration naming an existing law leaves that parsed clause alone.</summary>
+        private static unsafe void DeclareLawClauses(string name, Law law)
+        {
+            string modId = CurrentModId;
+            if (law.Potential != null) SetLawTriggerClause(modId, name, 0, "potential", law.Potential);
+            if (law.FromPotential != null)
+                SetLawTriggerClause(modId, name, 1, "from_potential", law.FromPotential);
+            if (law.ThirdPartyPotential != null)
+                SetLawTriggerClause(modId, name, 2, "third_party_potential",
+                    law.ThirdPartyPotential);
+            if (law.Allow != null)
+                SetDefinitionClause("law", name, "allow", ClauseInstall.Replace, law.Allow);
+            if (law.RevokeAllowed != null)
+                SetDefinitionClause("law", name, "revoke_allowed", ClauseInstall.Replace,
+                    law.RevokeAllowed);
+            if (law.ThirdPartyAllow != null)
+                SetDefinitionClause("law", name, "third_party_allow", ClauseInstall.Replace,
+                    law.ThirdPartyAllow);
+            if (law.Effect != null)
+                SetDefinitionClause("law", name, "effect", ClauseInstall.Replace, law.Effect);
+            if (law.RevokeEffect != null)
+                SetDefinitionClause("law", name, "revoke_effect", ClauseInstall.Replace,
+                    law.RevokeEffect);
+            if (law.PassEffect != null)
+                SetDefinitionClause("law", name, "pass_effect", ClauseInstall.Replace, law.PassEffect);
+            if (law.AiWillDo != null)
+                SetLawScoreClause(modId, name, 3, "ai_will_do", law.AiWillDo, true, 0, -1);
+            if (law.DefaultSelection != null)
+                SetLawScoreClause(modId, name, 4, "default_selection", law.DefaultSelection, false,
+                    0, -1);
+            if (law.ThirdPartyScore != null)
+                SetLawScoreClause(modId, name, 5, "third_party_score", law.ThirdPartyScore, false,
+                    0, -1);
+            if (law.AiAcceptance != null)
+                SetLawScoreClause(modId, name, 6, "ai_acceptance", law.AiAcceptance, false,
+                    law.AiAcceptance.YesThreshold,
+                    law.AiAcceptance.ShowMaybeForHuman is bool maybe ? (maybe ? 1 : 0) : -1);
+        }
+
+        private static unsafe void SetLawTriggerClause(string modId, string name, int slot,
+            string slotName, Func<Character, bool> condition)
+        {
+            nint state = Store(condition);
+            nint body = TriggerBody(ValueKind.None);
+            byte recorded;
+            fixed (byte* modUtf8 = Utf8Z(modId))
+            fixed (byte* nameUtf8 = Utf8Z(name))
+            {
+                recorded = Host.SetLawClause((nint)modUtf8, (nint)nameUtf8, slot, 0f, body,
+                    state, 0, 0, 0, -1);
+            }
+            if (recorded == 0)
+            {
+                ReleaseState(state);
+                return;
+            }
+            RecordSlot(state, "law", name, slotName);
+        }
+
+        private static unsafe void SetLawScoreClause(string modId, string name, int slot,
+            string slotName, DecisionScore score, bool factorIsFloat, int yesThreshold,
+            int showMaybe)
+        {
+            var states = new List<(nint State, string Slot)>();
+            nint body = 0;
+            nint state = 0;
+            if (score.Trigger != null)
+            {
+                body = TriggerBody(ValueKind.None);
+                state = Store(score.Trigger);
+                states.Add((state, slotName + " trigger"));
+            }
+            int count = score.Modifier.Count;
+            EventTimeModifierSpec* specs = stackalloc EventTimeModifierSpec[count];
+            for (int index = 0; index < count; ++index)
+                FillScoreSpec(score.Modifier[index], specs + index, index, slotName, states);
+            float factor = factorIsFloat ? score.Factor : (float)(int)MathF.Round(score.Factor);
+            byte recorded;
+            fixed (byte* modUtf8 = Utf8Z(modId))
+            fixed (byte* nameUtf8 = Utf8Z(name))
+            {
+                recorded = Host.SetLawClause((nint)modUtf8, (nint)nameUtf8, slot, factor, body,
+                    state, count > 0 ? (nint)specs : 0, count, yesThreshold, showMaybe);
+            }
+            if (recorded == 0)
+            {
+                foreach ((nint failed, _) in states)
+                    ReleaseState(failed);
+                return;
+            }
+            foreach ((nint owned, string slotLabel) in states)
+                RecordSlot(owned, "law", name, slotLabel);
         }
 
         /// <summary>Records one explicit trigger clause install for the content window (ABI SetDefinitionClause).</summary>

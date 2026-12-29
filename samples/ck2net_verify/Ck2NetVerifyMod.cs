@@ -26,6 +26,9 @@ namespace Ck2NetVerify
             probes.Register(new Probe("law_definition",
                 "Law group and law declaration with scalar fields, plus a shipped-law scalar write",
                 true, LawDefinitionProbe.Run));
+            probes.Register(new Probe("law_clauses",
+                "Law trigger/effect clauses and weighted blocks on a declared law and a shipped law",
+                true, LawClausesProbe.Run));
 
             net.EventModifier(DeclaredEventModifier, m =>
             {
@@ -80,17 +83,24 @@ namespace Ck2NetVerify
                 l.VassalOpinion = 8;
                 l.OnlyRulers = 1;
                 l.Modifiers.CastleVassalMinLevy = 0.02f;
+                l.Potential = me => me.IsLanded;
+                l.Allow = me => me.IsLanded;
+                l.Effect = me => me.SetFlag("ck2net_verify_probe_law_effect");
+                l.AiWillDo = new DecisionScore { Factor = 0.5f };
+                l.DefaultSelection = new DecisionScore { Factor = 1.0f };
             });
             net.Law(LawDefinitionProbe.ShippedLaw, l =>
             {
                 l.VassalOpinion = 15;
                 l.CityOpinion = 12;
+                l.Allow = me => me.IsLanded;
+                l.Effect = me => me.SetFlag("ck2net_verify_probe_law_shipped_effect");
             });
 
             ProbeRoutes.Register(net, probes);
             VerifyHooks.Register(net);
             net.Log("ck2net_verify: registered " + probes.Count + " probes, 2 HTTP routes, "
-                + "7 trigger/effect keys, 1 event modifier, 1 job title, 1 law group and 1 law");
+                + "8 trigger/effect keys, 1 event modifier, 1 job title, 1 law group and 2 laws");
         }
     }
 }

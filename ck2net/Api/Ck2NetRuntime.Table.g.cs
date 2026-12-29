@@ -1,7 +1,7 @@
 // GENERATED FILE - do not edit. Regenerate with: dotnet tools/Ck2se/Tools/bin/Release/net10.0/Ck2se.Tools.dll gen-abi
 //
 // Source: ck2net/gen/abi.csv
-//   sha256 01a29e16eb55fe86a7cf59c97cb92756c756f1658d874504ff468473f0ef8e27; 197 table words, ABI version 100, 1576 bytes on x64.
+//   sha256 0bd2f142f71302a741d3f56c8fbdc0c668dcd479a2e1dcb1b079d7dbdda28885; 198 table words, ABI version 101, 1584 bytes on x64.
 
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -10,13 +10,13 @@ namespace Ck2Net.Api
 {
     internal static unsafe partial class Ck2NetRuntime
     {
-        internal const int Version = 100;
+        internal const int Version = 101;
 
-        internal const int TableWords = 197;
+        internal const int TableWords = 198;
 
-        internal const int TableBytes = 1576;
+        internal const int TableBytes = 1584;
 
-        internal const int EntryCount = 196;
+        internal const int EntryCount = 197;
 
         /// <summary>The host's function table. Append, never insert or reorder.</summary>
         [StructLayout(LayoutKind.Sequential)]
@@ -416,6 +416,8 @@ namespace Ck2Net.Api
             public delegate* unmanaged[Cdecl]<nint, nint, nint, int, int, nint, int, nint, nint, nint, nint, nint, nint, nint, nint, nint, nint, nint, nint, byte> RegisterJobTitle;
             // SetDefinitionClause: Records one explicit clause install for an existing or just-appended definition: resolves the kind descriptor and its embedded compound clause field, validates the target class word 0x18E and engine clause vtable, then either attaches the managed child after the original children (mode 0) or destroys the original children through vtable slot 0 and installs the managed child as the only child (mode 1), after the content append window; refuses a bad mode, missing body/state, duplicate install or bad clause target with one line naming mod, kind, definition and field.
             public delegate* unmanaged[Cdecl]<nint, nint, nint, nint, int, nint, nint, byte> SetDefinitionClause;
+            // SetLawClause: Records one law clause or weighted block for the content window: slot 0-2 are the pointer-stored trigger clauses potential (+0x3b8), from_potential (+0x3a8) and third_party_potential (+0x3b0), slot 3-6 the inline weighted blocks ai_will_do (+0x608, float factor), default_selection (+0x698, int factor, also sets byte +0x921 = 1), third_party_score (+0x728, int factor) and ai_acceptance (+0x7b8, int factor plus yes_threshold +0x90 and show_maybe_for_human +0x94). After the content append window the pointer trigger creates its 0x60 block when null or clears and reuses an existing one, the weighted block clears its old trigger children and entries then fills them through SetScoreBlock; refuses a wrong slot, missing mod/name, body without state, trigger with modifier entries, acceptance fields on another slot, duplicate mod/law/slot or bad show_maybe with one line each.
+            public delegate* unmanaged[Cdecl]<nint, nint, int, float, nint, nint, nint, int, int, int, byte> SetLawClause;
         }
 
         /// <summary>Fills every null table word with a fail-closed stub so no bound table has a null word.</summary>
@@ -813,6 +815,8 @@ namespace Ck2Net.Api
                 table.RegisterJobTitle = &RefuseAbiWord_74;
             if (table.SetDefinitionClause == null)
                 table.SetDefinitionClause = &RefuseAbiWord_75;
+            if (table.SetLawClause == null)
+                table.SetLawClause = &RefuseAbiWord_76;
         }
 
         /// <summary>True when every function word of the table is non-null.</summary>
@@ -1013,7 +1017,8 @@ namespace Ck2Net.Api
                    table.PushCharacterScope != null &&
                    table.PopCharacterScope != null &&
                    table.RegisterJobTitle != null &&
-                   table.SetDefinitionClause != null;
+                   table.SetDefinitionClause != null &&
+                   table.SetLawClause != null;
         }
 
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
@@ -1318,6 +1323,10 @@ namespace Ck2Net.Api
 
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
     private static byte RefuseAbiWord_75(nint p0, nint p1, nint p2, nint p3, int p4, nint p5, nint p6)
+    { return 0; }
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte RefuseAbiWord_76(nint p0, nint p1, int p2, float p3, nint p4, nint p5, nint p6, int p7, int p8, int p9)
     { return 0; }
 
     }

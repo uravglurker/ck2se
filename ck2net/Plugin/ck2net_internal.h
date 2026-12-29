@@ -1094,6 +1094,25 @@ struct PendingDefinitionClause {
 inline std::vector<PendingDefinitionClause> g_pendingDefinitionClauses;
 inline int g_definitionClausesApplied = 0;
 
+// One pending law clause install (ABI SetLawClause): slot 0-2 are the pointer-stored trigger
+// clauses (potential, from_potential, third_party_potential), slot 3-6 the inline weighted
+// blocks (ai_will_do float, default_selection int + byte +0x921, third_party_score int,
+// ai_acceptance int + threshold +0x90 / show-maybe +0x94). Applied after the content window.
+struct PendingLawClause {
+    std::string modId;
+    std::string name;
+    int slot = 0;
+    float factor = 0.0f;
+    void* body = nullptr;
+    void* state = nullptr;
+    std::vector<EventTimeModifierSpec> specs;
+    int yesThreshold = 0;
+    int showMaybe = -1;
+};
+
+inline std::vector<PendingLawClause> g_pendingLawClauses;
+inline int g_lawClausesApplied = 0;
+
 // The load epoch: the world ctor runs again on every load (0x140389BB0#L76), even at a reused address.
 using WorldCtorFn = void(__cdecl*)();
 inline ck2se::HookHandle g_worldCtorHook{};
@@ -1406,6 +1425,8 @@ unsigned char __cdecl TableRegisterJobTitle(const char* kind, const char* modId,
 void AttachJobTitleClauses();
 unsigned char __cdecl TableSetDefinitionClause(const char* kind, const char* modId, const char* name, const char* field, int mode, void* body, void* state);
 void ApplyPendingDefinitionClauses();
+unsigned char __cdecl TableSetLawClause(const char* modId, const char* name, int slot, float factor, void* body, void* state, const EventTimeModifierSpec* specs, int count, int yesThreshold, int showMaybe);
+void ApplyPendingLawClauses();
 const ck2net::Ck2NetKindDesc* ContentKindDesc(const char* kind);
 void ContentAfterInsert(const ck2net::Ck2NetKindDesc& kind, void* registry, void* object);
 bool ContentLinkParent(const ck2net::Ck2NetKindDesc& kind, void* registry, void* object, const char* parentName);

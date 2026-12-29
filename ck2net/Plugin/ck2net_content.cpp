@@ -346,7 +346,8 @@ int __cdecl TableDeclareContent(const char* kind, const char* modId, const char*
              std::strcmp(wire.field, "command_modifier") == 0)) {
             Log(2, "law '%s' (mod '%s') refused: field '%s' is %s", name, modId, wire.field,
                 std::strcmp(wire.field, "default_selection") == 0
-                    ? "a weighted block not implemented in this build"
+                    ? "a weighted block; set the Law.DefaultSelection member or use SetLawClause, "
+                      "not a scalar field"
                     : std::strcmp(wire.field, "command_modifier") == 0
                           ? "out of scope (no writer)"
                           : "accepted and discarded by the engine's parser");
@@ -1193,7 +1194,8 @@ void AttachBuildingClauses();
 void ApplyContent() {
     const bool hasFields = !g_pendingContent.empty();
     const bool hasTexts = !g_pendingDefinedTexts.empty();
-    const bool hasClauses = !g_pendingDefinitionClauses.empty();
+    const bool hasClauses =
+        !g_pendingDefinitionClauses.empty() || !g_pendingLawClauses.empty();
     if (!hasFields && !hasTexts && !hasClauses)
         return;
     if (!hasFields && hasTexts && !hasClauses && DefinedTextRegistry() == nullptr) {
@@ -1288,6 +1290,7 @@ void ApplyContent() {
     AttachBuildingClauses();
     AttachMinorTitleClauses();
     AttachJobTitleClauses();
+    ApplyPendingLawClauses();
     ApplyPendingDefinitionClauses();
     BuildDefinedTexts();
 }

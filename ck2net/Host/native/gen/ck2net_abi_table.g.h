@@ -1,15 +1,15 @@
 // GENERATED FILE - do not edit. Regenerate with: dotnet tools/Ck2se/Tools/bin/Release/net10.0/Ck2se.Tools.dll gen-abi
 //
 // Source: ck2net/gen/abi.csv
-//   sha256 01a29e16eb55fe86a7cf59c97cb92756c756f1658d874504ff468473f0ef8e27; 197 table words, ABI version 100, 1576 bytes on x64.
+//   sha256 0bd2f142f71302a741d3f56c8fbdc0c668dcd479a2e1dcb1b079d7dbdda28885; 198 table words, ABI version 101, 1584 bytes on x64.
 //
 // Include inside the owning namespace. The table is append-only: a new entry goes at the
 // end of abi.csv and never between two existing rows.
 
-constexpr int kAbiTableVersion = 100;
-constexpr int kAbiTableWords = 197;
-constexpr int kAbiTableBytes = 1576;
-constexpr int kAbiEntryCount = 196;
+constexpr int kAbiTableVersion = 101;
+constexpr int kAbiTableWords = 198;
+constexpr int kAbiTableBytes = 1584;
+constexpr int kAbiEntryCount = 197;
 
 // One typedef per distinct native signature. A new ABI row names its typedef in abi.csv.
 using RegisterFn = unsigned char(__cdecl*)(const char* name, int valueKind, void* body, void* state);
@@ -145,6 +145,7 @@ using PushCharacterScopeFn = void*(__cdecl*)(void* character, const char* modId)
 using PopCharacterScopeFn = void(__cdecl*)(void* token);
 using RegisterJobTitleFn = unsigned char(__cdecl*)(const char* kind, const char* modId, const char* name, int order, int hasOrder, const ck2net::content::DeclaredField* fields, int fieldCount, void* allowBody, void* allowState, void* dismissBody, void* dismissState, void* gainBody, void* gainState, void* loseBody, void* loseState, void* retireBody, void* retireState, void* deathBody, void* deathState);
 using SetDefinitionClauseFn = unsigned char(__cdecl*)(const char* kind, const char* modId, const char* name, const char* field, int mode, void* body, void* state);
+using SetLawClauseFn = unsigned char(__cdecl*)(const char* modId, const char* name, int slot, float factor, void* body, void* state, const EventTimeModifierSpec* specs, int count, int yesThreshold, int showMaybe);
 
 struct Table {
     int Version;
@@ -344,6 +345,7 @@ struct Table {
     PopCharacterScopeFn PopCharacterScope;
     RegisterJobTitleFn RegisterJobTitle;
     SetDefinitionClauseFn SetDefinitionClause;
+    SetLawClauseFn SetLawClause;
 };
 
 // 1 when every function word is set: a missing mirror assignment is refused rather than called.
@@ -543,5 +545,6 @@ inline bool AbiTableComplete(const Table& table) {
            table.PushCharacterScope != nullptr &&
            table.PopCharacterScope != nullptr &&
            table.RegisterJobTitle != nullptr &&
-           table.SetDefinitionClause != nullptr;
+           table.SetDefinitionClause != nullptr &&
+           table.SetLawClause != nullptr;
 }

@@ -110,18 +110,9 @@ content,governments,uses_jizya_tax,0x1407aef70,no handler read,the census did no
 content,governments,uses_piety_for_law_change,0x1407aef70,no handler read,the census did not resolve a handler field for this key
 content,job_actions,potential,0x140332710,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
 content,job_actions,trigger,0x140332710,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
-content,laws,ai_acceptance,0x140466370,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
 content,laws,ai_vassal_will_do,0x140466370,no handler read,the census did not resolve a handler field for this key
-content,laws,ai_will_do,0x140466370,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
 content,laws,ai_will_revoke,0x140466370,no handler read,the census did not resolve a handler field for this key
-content,laws,allow,0x140466370,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
-content,laws,effect,0x140466370,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
 content,laws,objects,0x140466370,no handler read,the census did not resolve a handler field for this key
-content,laws,pass_effect,0x140466370,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
-content,laws,revoke_allowed,0x140466370,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
-content,laws,revoke_effect,0x140466370,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
-content,laws,third_party_allow,0x140466370,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
-content,laws,third_party_score,0x140466370,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
 content,minor_titles,ai_will_do,0x140a7c820,no handler read,"the census names the field but not its type (field-group), so there is no typed read"
 content,nicknames,allow,0x140876150,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
 content,objectives,abort,0x1403690e0,no handler read,"the census names the field but not its type (field-group), so there is no typed read"
