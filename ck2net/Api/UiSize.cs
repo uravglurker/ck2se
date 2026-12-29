@@ -1,6 +1,6 @@
 namespace Ck2Net.Api
 {
-    /// <summary>A width and height in backbuffer pixels.</summary>
+    /// <summary>A width and height in game UI units (logical pixels).</summary>
     public readonly struct UiSize
     {
         public UiSize(int width, int height)

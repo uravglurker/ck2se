@@ -50,6 +50,17 @@ inline bool operator!=(const Rect& a, const Rect& b) { return !(a == b); }
 int ClampInt(int value, int minimum, int maximum);
 int FloorHalf(int value);
 
+// The game's UI scale (Graphics gui_scale): one UI (CSS) pixel is `scale`
+// backbuffer pixels. Values outside this band are treated as unavailable.
+constexpr double kMinUiScale = 0.5;
+constexpr double kMaxUiScale = 4.0;
+
+// Logical view geometry to physical backbuffer pixels, and a physical backbuffer
+// span back to the largest logical span it covers.
+int ScaleToPhysical(int logical, double scale);
+int ScaleToLogicalSpan(int physical, double scale);
+Rect ScaleRectToPhysical(const Rect& rect, double scale);
+
 // Size clamped to [minWidth..maxWidth] x [minHeight..maxHeight]; empty in, empty out.
 Rect ClampSizeToBounds(const Rect& rect, int minWidth, int minHeight, int maxWidth,
                        int maxHeight);

@@ -9,6 +9,7 @@
 #include <d3d9.h>
 
 #include <atomic>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -470,7 +471,25 @@ HRESULT STDMETHODCALLTYPE EndSceneDetour(IDirect3DDevice9* device) {
     }
 }
 
-void UpdateClientAreaFromDevice(IDirect3DDevice9* device) {
+// Game's live UI scale (Graphics::gui_scale), the same field enginefixes bakes
+// from the display DPI: one logical UI pixel is this many backbuffer pixels.
+constexpr std::size_t kGraphicsGuiScale = 0x1e8;
+
+double ReadGraphicsUiScale(const void* graphics) {
+    if (graphics == nullptr) return 0.0;
+    __try {
+        const float scale = *reinterpret_cast<const float*>(
+            static_cast<const unsigned char*>(graphics) + kGraphicsGuiScale);
+        if (std::isfinite(scale) && scale >= static_cast<float>(kMinUiScale) &&
+            scale <= static_cast<float>(kMaxUiScale)) {
+            return static_cast<double>(scale);
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    }
+    return 0.0;
+}
+
+void UpdateDisplayFromDevice(IDirect3DDevice9* device, const void* graphics) {
     if (device == nullptr) return;
     IDirect3DSurface9* backbuffer = nullptr;
     const HRESULT hr = device->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &backbuffer);
@@ -482,8 +501,9 @@ void UpdateClientAreaFromDevice(IDirect3DDevice9* device) {
     const HRESULT descHr = backbuffer->GetDesc(&desc);
     backbuffer->Release();
     if (SUCCEEDED(descHr) && desc.Width > 0 && desc.Height > 0) {
-        engine::UpdateClientArea(static_cast<std::int32_t>(desc.Width),
-                                 static_cast<std::int32_t>(desc.Height));
+        engine::UpdateDisplay(static_cast<std::int32_t>(desc.Width),
+                              static_cast<std::int32_t>(desc.Height),
+                              ReadGraphicsUiScale(graphics));
     }
 }
 
@@ -523,7 +543,7 @@ void PresentDetourImpl(void* graphics) {
             int reason = 0;
             if (ResolveGraphicsDevice(graphics, &device, &reason)) {
                 g_device.store(device, std::memory_order_release);
-                UpdateClientAreaFromDevice(device);
+                UpdateDisplayFromDevice(device, graphics);
                 engine::PumpGameEvents();
                 if (anyVisible || engine::AnyVisibleView()) {
                     EnsurePatched(device);

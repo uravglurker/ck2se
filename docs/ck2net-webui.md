@@ -27,7 +27,7 @@ local HTTP API and `/game/*` routes), [ABI.md](ABI.md) (native host table, maint
 | Mod assets and data | A page can load mod web assets, game and mod images, audio, mod web fonts, and read game/mod data through same-origin host routes. Game bitmap fonts are covered in Section 3. |
 | Localhost-only serving | Assets and app data are served only on loopback `127.0.0.1:<port>` (`1066` by default), same-origin with `/game/*`. No listening on non-loopback interfaces. |
 | Mod control in C# | Registration, visibility, geometry, placement, anchors, input policy, z-order and messages are controlled through `Ck2Net.Api`. |
-| Placement and resolution | `UiApi.ClientArea` reports the backbuffer/client size; `UiApi.Layout` helpers compute bars, drawers, centered, anchored and fractional rects; opt-in view anchors and `ClientAreaChanged` keep layouts correct on resolution changes. |
+| Placement and resolution | `UiApi.ClientArea` reports the logical client size (backbuffer pixels / game UI scale); `UiApi.Layout` helpers compute bars, drawers, centered, anchored and fractional rects; opt-in view anchors and `ClientAreaChanged` keep layouts correct on resolution or UI scale changes. |
 | Graceful absence | If the host browser runtime is unavailable, the game still runs; views report failure and log one line each. |
 
 ### Concepts
@@ -45,7 +45,7 @@ local HTTP API and `/game/*` routes), [ABI.md](ABI.md) (native host table, maint
 | Bounceoff | A view property that reserves its rectangle: other views that overlap it are pushed out of its space. |
 | Keyboard capture | Exclusive ownership of keyboard input by one view while an editable or control element in that view is focused. While captured, the game sees no key input. |
 | Assets | Mod web files under `<mod>\ui\`, plus game and active-mod images, audio, data and mod web fonts served by host routes (Section 3). |
-| Client area / placement | `UiApi.ClientArea` (backbuffer size in pixels) and `UiApi.Layout` (`UiLayout`) compute rectangles; opt-in `HorizontalAnchor`/`VerticalAnchor` re-lay out views when the client area changes (Section 4). |
+| Client area / placement | `UiApi.ClientArea` (client size in game UI units) and `UiApi.Layout` (`UiLayout`) compute rectangles; opt-in `HorizontalAnchor`/`VerticalAnchor` re-lay out views when the client area changes (Section 4). |
 | Bridge | The `window.ck2ui` JavaScript object injected into each local view document: lifecycle, focus, geometry and message calls between the page and C#. |
 | Lifetime | The span from registering a view in `Configure`, through page load, show/hide, navigation, close and failure recovery, to mod or host teardown. |
 
@@ -354,7 +354,7 @@ namespace Ck2Net.Api
         public int BridgeVersion { get; }
         public IReadOnlyList<UiView> Views { get; }
         public UiAudio Audio { get; }
-        public UiSize ClientArea { get; }            // last known backbuffer size; Empty before attached
+        public UiSize ClientArea { get; }            // last known logical client size; Empty before attached
         public UiLayout Layout { get; }              // snapshot bound to ClientArea at read time
 
         public UiView View(string id, Action<UiView> configure);
@@ -511,16 +511,21 @@ this mod's views.
 
 ### Client area, placement helpers and resolution
 
-**Client area.** `UiApi.ClientArea` is the game's current backbuffer/client size in backbuffer
-pixels, the same coordinate space as `UiRect`, `SetRect` and pointer routing. `UiSize.Empty` is
-`(0, 0)` and `UiRect.Empty` is `(0, 0, 0, 0)`; `IsEmpty` is true when either dimension is `<= 0`.
+**Client area.** `UiApi.ClientArea` is the game's current client size in game UI units (logical
+pixels: the backbuffer size divided by the game's live `gui_scale`), the same coordinate space as
+`UiRect` and `SetRect`. Page CSS pixels are the same logical unit: the WebView2 rasterization
+scale and the view's physical backbuffer size follow the game's live `gui_scale`, which
+`enginefixes` drives from the display DPI (`high_dpi`/`auto_scale`/`dpi_scale_percent`), so text
+is crisp and the window matches the game UI at any DPI scale. `UiSize.Empty` is `(0, 0)` and
+`UiRect.Empty` is `(0, 0, 0, 0)`; `IsEmpty` is true when either dimension is `<= 0`.
 
 - While the UI plugin is loaded it reports the backbuffer description as soon as it attaches
   (before mods run `Configure`), so `ClientArea` is valid at `Configure` in a normal run. If the
   plugin is not loaded (for example `Availability` is `Unavailable` because the plugin DLL is
   missing), `ClientArea` is `UiSize.Empty` (0 x 0). A browser runtime that is missing while the
   plugin is loaded still leaves the client area readable.
-- Every change of backbuffer size (resolution change, window resize, device reset) updates
+- Every change of backbuffer size (resolution change, window resize, device reset) or of the
+  game's live `gui_scale` (display DPI change, monitor move, `enginefixes` scale change) updates
   `ClientArea` before any layout is recomputed. `ClientAreaChanged` fires on the game thread with
   the new `UiSize` when the value first becomes known and on every later change; it does not fire
   when the size is unchanged. It fires after automatic anchor layout has been applied (below), so
@@ -662,7 +667,7 @@ Out-of-range configuration values are clamped and logged once.
 | Property | Default | Meaning |
 | --- | --- | --- |
 | `Source` | `"index.html"` | Local page under `<mod>\ui\`. |
-| `Rect` | explicit non-empty rect for anchors; otherwise centered, 320 x 240 | Position and size in game backbuffer pixels (same as page CSS pixels; scale 1). `X`/`Y` are the top-left corner. Clamped to the game client area on show. Set from `UiApi.Layout` helpers for common placements. Assigning `UiRect.Empty` (or any rect with `Width <= 0` or `Height <= 0`) is ignored with no log and keeps the default/current rect; an ignored empty assignment does not seed anchors (Section 4). |
+| `Rect` | explicit non-empty rect for anchors; otherwise centered, 320 x 240 | Position and size in game UI units (logical pixels: one CSS pixel in the page). The physical backbuffer size is the logical rect multiplied by the game's live `gui_scale` (the game's own UI scale, including `enginefixes`' DPI-derived scale). `X`/`Y` are the top-left corner. Clamped to the game client area on show. Set from `UiApi.Layout` helpers for common placements. Assigning `UiRect.Empty` (or any rect with `Width <= 0` or `Height <= 0`) is ignored with no log and keeps the default/current rect; an ignored empty assignment does not seed anchors (Section 4). |
 | `HorizontalAnchor`, `VerticalAnchor` | `None` | Opt-in declarative re-layout on client-area change: `None`, `Left`/`Right`/`Stretch`/`Center` horizontally and `None`/`Top`/`Bottom`/`Stretch`/`Center` vertically. Margins are captured from an explicit non-empty `Rect` (the default rect never seeds anchors); anchored views bypass geometry persistence. See "Client area, placement helpers and resolution". |
 | `MinWidth`, `MinHeight`, `MaxWidth`, `MaxHeight` | 32, 32, 4096, 4096 | Allowed geometry range for mod updates and player resize. |
 | `Resizable` | `false` | The player may resize by dragging view edges/corners within min/max bounds. Ignored for player input when `ClickThrough` or `Pinned` is true. |
@@ -824,8 +829,8 @@ overlap a reserved rectangle.
 
 ### Pointer routing
 
-For each pointer event the host maps the game's client pointer position to backbuffer pixels and
-walks the interactive views from top to bottom in global z-order.
+For each pointer event the host maps the game's physical client pointer position onto the scaled
+view rects and walks the interactive views from top to bottom in global z-order.
 
 | Pointer situation | Result |
 | --- | --- |
@@ -948,7 +953,7 @@ window.ck2ui = {
 | `close()` | Requests `Close()` for this view; resolves once accepted, then the document is torn down. |
 | `focus()` / `blur()` | `focus()` requests active state and auto bump; resolves `false` for `ClickThrough` and failed views. `blur()` clears active state only. |
 | `releaseKeyboard()` | Releases keyboard capture if this view owns it; no-op otherwise. |
-| `getRect()` / `setRect(rect)` | Read or request geometry in backbuffer pixels. `setRect` follows the same bounds, clamping and bounceoff rules as `SetRect`; fractional values are rounded. Resolves `false` if the view is not shown or the request is refused. |
+| `getRect()` / `setRect(rect)` | Read or request geometry in game UI units (CSS pixels). `setRect` follows the same bounds, clamping and bounceoff rules as `SetRect`; fractional values are rounded. Resolves `false` if the view is not shown or the request is refused. |
 | `getState()` | Resolves `{ shown, active, keyboard, editable, rect, zMode, z }`: visibility, active state, keyboard ownership, whether an editable element has DOM focus, rectangle, and the current band mode (`"auto"`, `"top"`, `"bottom"`) and `Z` value. |
 | `send(type, data)` | Sends a message to C#. `type` is a non-empty string up to 64 characters; `data` is JSON-serialized and defaults to `null`. Oversize messages are dropped with one log line per view. |
 | `on` / `off` | Subscribe to host events; handlers get one plain object. Unknown event names are ignored and logged once. |
@@ -1120,7 +1125,7 @@ Initial limits (tunable; exceeding a limit refuses the request and logs once):
 | Views per mod | 16 registered; all may be shown; the global cap limits the total. |
 | Views per session | 48 registered in total; further registrations end in `RegistrationFailed`. |
 | View dimensions | 32 to 4096 pixels per side. |
-| Page scale | 1 CSS pixel = 1 backbuffer pixel; the game window is not DPI-aware, so no DPI scaling is applied. |
+| Page scale | 1 CSS pixel = 1 game UI unit; WebView2 rasterization scale and view geometry follow the game's live `gui_scale` (`Graphics+0x1e8`), so DPI scaling set by `enginefixes` applies. |
 | Messages | 64 KiB per message; 256 incoming / 128 outgoing queued messages per view. |
 | Render rate | At most 30 frames per second per view while content changes; idle views stop presenting frames. Hidden views stop presenting. |
 | Asset requests | 32 MiB images/data, 64 MiB audio; decoded image at most 8192 x 8192 pixels and 64 megapixels; 2 concurrent conversions; 128 MiB conversion cache; single byte range per audio request. |

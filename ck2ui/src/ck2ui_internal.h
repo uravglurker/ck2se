@@ -70,9 +70,11 @@ bool PageSetEditable(ViewId view, std::uint64_t document, bool focused);
 std::string PageStateJson(ViewId view, std::uint64_t document);
 std::string PageRectJson(ViewId view, std::uint64_t document);
 
-// Input hooks and routing (game thread).
+// Input hooks and routing (game thread). Pointer coordinates are physical
+// backbuffer pixels (SDL client coordinates); view rects are logical UI units.
 ViewId HitTestInteractive(std::int32_t x, std::int32_t y);
 bool IsInteractiveView(ViewId view);
+// Returns the view's rect in physical backbuffer pixels.
 bool GetInteractiveViewInfo(ViewId view, Rect* rect, std::uint64_t* document);
 void HandlePointerPress(ViewId target);
 bool KeyboardCaptureActive();
@@ -81,11 +83,13 @@ ViewId KeyboardCaptureOwner();
 // Game-thread render/event pump.
 struct RenderView {
     ViewId view = nullptr;
-    Rect rect{};
+    Rect rect{};  // physical backbuffer pixels
     double opacity = 1.0;
 };
 
-void UpdateClientArea(std::int32_t width, std::int32_t height);
+// Reports the backbuffer size (physical pixels) and the game UI scale
+// (backbuffer pixels per logical UI unit; <= 0 keeps the current scale).
+void UpdateDisplay(std::int32_t physicalWidth, std::int32_t physicalHeight, double scale);
 void PumpGameEvents();
 bool AnyVisibleView();
 bool IsViewAlive(ViewId view);
@@ -97,15 +101,17 @@ namespace browser {
 
 bool Start(const std::wstring& userDataDirectory);
 void Stop();
+// Width and height are physical backbuffer pixels; scale is the WebView2
+// rasterization scale (CSS pixel -> physical pixels).
 void CreateDocument(ViewId view, std::wstring url, std::uint64_t document, std::uint32_t width,
-                     std::uint32_t height, std::wstring origin, std::string modId,
+                     std::uint32_t height, double scale, std::wstring origin, std::string modId,
                      std::string viewId, bool keyboardCapture);
-void Show(ViewId view, std::uint32_t width, std::uint32_t height);
+void Show(ViewId view, std::uint32_t width, std::uint32_t height, double scale);
 void Hide(ViewId view);
 void CloseDocument(ViewId view);
 void Navigate(ViewId view, std::wstring url, std::uint64_t document);
 void Reload(ViewId view, std::wstring url, std::uint64_t document);
-void Resize(ViewId view, std::uint32_t width, std::uint32_t height);
+void Resize(ViewId view, std::uint32_t width, std::uint32_t height, double scale);
 void DestroyView(ViewId view);
 void PostEvent(ViewId view, std::uint64_t document, std::string json);
 enum class MouseKind : std::uint32_t {
