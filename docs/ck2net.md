@@ -775,7 +775,8 @@ managed clause inside it. The weighted blocks (`ai_will_do +0x608`, `default_sel
 entries, then fill factor, trigger and entries through the shared `SetScoreBlock` code. `ai_will_do`
 stores a float factor; the other three store an int. `DefaultSelection` also writes the law byte
 `+0x921 = 1` exactly as the parser does, and `AiAcceptance` writes `YesThreshold` at block `+0x90`
-and `ShowMaybeForHuman` at `+0x94` when set.
+(0 when not set) and `ShowMaybeForHuman` at `+0x94`: `true`/`false` writes 1/0, while null leaves
+the existing `+0x94` byte (the engine ctor's or a parsed value) untouched.
 
 On a new law the clauses install after the registry append. On an existing law only the clauses
 supplied by the declaration are replaced; omitted members leave the parsed clause or weighted block

@@ -116,8 +116,9 @@ namespace {
 constexpr std::size_t kLawDefaultSelectionByteOffset = 0x921;
 constexpr std::size_t kLawAcceptanceThresholdOffset = 0x90;
 constexpr std::size_t kLawAcceptanceShowMaybeOffset = 0x94;
-// The engine's lazily built trigger block is 0x60; the shared base ctor may zero up to 0x80.
-constexpr std::size_t kLawPointerBlockAllocSize = 0x80;
+// The engine handler allocates a 0x60 trigger block (operator_new(0x60), memset, base ctor
+// 0x140AB6390 whose writes end at +0x5f, then vtable PTR_FUN_140ff2d40).
+constexpr std::size_t kLawPointerBlockAllocSize = 0x60;
 
 struct LawClauseSlotInfo {
     int slot;
@@ -202,6 +203,7 @@ bool InstallPointerTrigger(unsigned char* law, const char* modId, const char* na
     std::memcpy(&existing, law + info.offset, sizeof(existing));
     unsigned char* container = static_cast<unsigned char*>(existing);
     bool created = false;
+    bool reused = false;
     void* triggerVtable = ContentResolveId(kIdEventPreTriggerVtable);
     if (container == nullptr) {
         auto allocate = g_decisionAlloc;
@@ -244,7 +246,7 @@ bool InstallPointerTrigger(unsigned char* law, const char* modId, const char* na
                             "the pointer trigger block has a foreign vtable - bad clause target");
             return false;
         }
-        DestroyClauseChildren(container);
+        reused = true;
     }
 
     unsigned char token[ck2net::kTokenRecordSize] = {};
@@ -258,6 +260,7 @@ bool InstallPointerTrigger(unsigned char* law, const char* modId, const char* na
         LawClauseRefuse(modId, name, info.name, "could not be built as a managed clause");
         return false;
     }
+    if (reused) DestroyClauseChildren(container);
     void* child = clause;
     g_pushBack(container + kBlockChildrenOffset, &child);
     if (!VectorHas(container + kBlockChildrenOffset, clause)) {
@@ -395,6 +398,12 @@ void ApplyPendingLawClauses() {
         if (info == nullptr) {
             LawClauseRefuse(pending.modId.c_str(), pending.name.c_str(), "?",
                             "names an unknown law clause slot");
+            continue;
+        }
+        if (!ContentLawDeclarationAccepted(pending.modId.c_str(), pending.name.c_str())) {
+            Log(1, "law '%s' (mod '%s'): clause '%s' not applied because its law declaration "
+                   "was refused",
+                pending.name.c_str(), pending.modId.c_str(), info->name);
             continue;
         }
         void* object = ContentFindName(ck2net::content::law::kKind, registry,

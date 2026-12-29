@@ -1776,6 +1776,7 @@
     int g_jobTitleCount = 0;
     int g_definitionClauseCount = 0;
     int g_lawClauseCount = 0;
+    std::vector<std::string> g_lawClauseKeys;
 
     unsigned char __cdecl StubRegisterJobTitle(const char* kind, const char* modId,
                                                const char* name, int order, int hasOrder,
@@ -1830,10 +1831,17 @@
             (body == nullptr) != (state == nullptr) || showMaybe < -1 || showMaybe > 1)
             return 0;
         if (slot <= 2 && body == nullptr) return 0;
+        if (slot <= 2 && count > 0) return 0;
         if (slot != 6 && (yesThreshold != 0 || showMaybe != -1)) return 0;
         for (int index = 0; index < count; ++index) {
             if ((specs[index].body == nullptr) != (specs[index].state == nullptr)) return 0;
         }
+        const std::string key = std::string(modId) + "\n" + name + "\n" +
+                                std::to_string(slot);
+        for (const std::string& seen : g_lawClauseKeys) {
+            if (seen == key) return 0;
+        }
+        g_lawClauseKeys.push_back(key);
         Say("[table] SetLawClause(mod=%s name=%s slot=%d factor=%.3f body=%s entries=%d)\n",
             modId, name, slot, factor, body != nullptr ? "yes" : "no", count);
         ++g_lawClauseCount;

@@ -76,7 +76,7 @@ namespace Ck2Net.Api
         /// <summary>The weighted block at +0x728 (key third_party_score, token 0x35ba): factor stored as an int at block+0x88. A supplied block replaces the parsed trigger, entries and factor; omitting it leaves the block alone.</summary>
         public DecisionScore? ThirdPartyScore { get; set; }
 
-        /// <summary>The weighted block at +0x7b8 (key ai_acceptance, token 0x36b0): factor stored as an int at block+0x88, with yes_threshold at +0x90 and show_maybe_for_human at +0x94. A supplied block replaces the parsed trigger, entries and factor; omitting it leaves the block alone.</summary>
+        /// <summary>The weighted block at +0x7b8 (key ai_acceptance, token 0x36b0): factor stored as an int at block+0x88, with yes_threshold at +0x90 and show_maybe_for_human at +0x94. A supplied block replaces the parsed trigger, entries and factor; omitting it leaves the block alone. YesThreshold writes +0x90; ShowMaybeForHuman true/false writes +0x94 as 1/0, while null leaves the existing +0x94 byte untouched.</summary>
         public AcceptanceScore? AiAcceptance { get; set; }
     }
 }

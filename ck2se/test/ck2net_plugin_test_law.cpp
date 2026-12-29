@@ -748,9 +748,16 @@ void RunLawTests(HMODULE module) {
                 };
                 Check(stampOf(block0) == 0x18eu && stampOf(block1) == 0x18eu &&
                           stampOf(block2) == 0x18eu &&
+                          *reinterpret_cast<void**>(block0) ==
+                              reinterpret_cast<void*>(g_allowBlockVtable) &&
+                          *reinterpret_cast<void**>(block1) ==
+                              reinterpret_cast<void*>(g_allowBlockVtable) &&
+                          *reinterpret_cast<void**>(block2) ==
+                              reinterpret_cast<void*>(g_allowBlockVtable) &&
                           children(block0, 0) == 1 && children(block1, 0) == 1 &&
                           children(block2, 0) == 1 && clauseLive() == 3,
-                      "pointer: each 0x60 block carries the 0x18e word and one managed child");
+                      "pointer: each 0x60 block carries the 0x18e word, the resolved trigger "
+                      "vtable and one managed child");
                 int freesBefore = clauseFrees();
                 int body2 = 23;
                 clearPending();
@@ -777,6 +784,28 @@ void RunLawTests(HMODULE module) {
                       "pointer refusal: a foreign class word is one line and nothing installed");
                 *reinterpret_cast<std::uint32_t*>(static_cast<unsigned char*>(block0) + 0x08) =
                     savedStamp;
+                // A foreign vtable on the pointer block is refused the same way.
+                clearPending();
+                void* savedVtable =
+                    *reinterpret_cast<void**>(static_cast<unsigned char*>(block0));
+                *reinterpret_cast<void**>(static_cast<unsigned char*>(block0)) =
+                    reinterpret_cast<void*>(static_cast<std::uintptr_t>(0x1234));
+                Check(setLawClause("testmod", "pointer_law", 0, 0.0f, &body2, &state, nullptr, 0,
+                                   0, -1) == 1,
+                      "pointer refusal: a pending replacement with a foreign vtable records");
+                Check(applyPendingLawClauses() == 0 &&
+                          PluginLogged("the pointer trigger block has a foreign vtable"),
+                      "pointer refusal: a foreign vtable is one line and nothing installed");
+                Check(children(block0, 0) == 1 && clauseLive() == 3,
+                      "pointer refusal: the existing child survives a foreign vtable refusal");
+                *reinterpret_cast<void**>(static_cast<unsigned char*>(block0)) = savedVtable;
+                clearPending();
+                int dummySpec[6] = {};
+                Check(setLawClause("testmod", "pointer_law", 0, 0.0f, &body2, &state, dummySpec,
+                                   1, 0, -1) == 0 &&
+                          PluginLogged("field 'potential' is a trigger clause and takes no "
+                                       "modifier entries"),
+                      "pointer refusal: modifier entries on a trigger slot are refused");
                 Check(destroyLawClauses(lawObject) == 3 && clauseLive() == 0,
                       "pointer: the three attached clauses tear down to zero live");
             }
@@ -786,7 +815,8 @@ void RunLawTests(HMODULE module) {
     }
 
     // Weighted blocks: float versus int factors, entries, the DefaultSelection +0x921 side
-    // effect and the acceptance threshold/show-maybe fields; a replacement clears old contents.
+    // effect and the acceptance threshold/show-maybe fields; replacements clear old trigger
+    // children and multiple entries on every weighted slot.
     {
         resetAll();
         void* lawObject = SeedLawStandIn("score_law", 0);
@@ -801,7 +831,14 @@ void RunLawTests(HMODULE module) {
             static_assert(sizeof(Spec) == 24, "the modifier spec is 24 bytes");
             int body = 31;
             int state = 32;
-            Spec spec{500, 0, &body, &state};
+            Spec triggered{500, 0, &body, &state};
+            Spec plain{600, 0, nullptr, nullptr};
+            Spec triggered2{750, 0, &body, &state};
+            Spec plain2{800, 0, nullptr, nullptr};
+            Spec twoEntries[2] = {triggered, plain};
+            Spec initialEntry[1] = {triggered};
+            Spec oneEntry[1] = {triggered2};
+            Spec onePlain[1] = {plain2};
             Check(setLawClause("testmod", "score_law", 7, 1.0f, nullptr, nullptr, nullptr, 0, 0,
                                -1) == 0 &&
                       PluginLogged("field 'slot-7' is not a law clause slot"),
@@ -816,35 +853,17 @@ void RunLawTests(HMODULE module) {
                       PluginLogged("field 'ai_acceptance' has an invalid show_maybe_for_human "
                                    "value"),
                   "weighted refusal: an invalid show_maybe value is one line");
-            Check(setLawClause("testmod", "score_law", 3, 2.5f, &body, &state, &spec, 1, 0, -1) ==
-                      1 &&
-                      setLawClause("testmod", "score_law", 4, 3.0f, nullptr, nullptr, nullptr, 0,
-                                   0, -1) == 1 &&
-                      setLawClause("testmod", "score_law", 5, 4.0f, &body, &state, nullptr, 0, 0,
-                                   -1) == 1 &&
-                      setLawClause("testmod", "score_law", 6, 5.0f, &body, &state, nullptr, 0, 12,
-                                   1) == 1,
-                  "weighted: the four weighted slots record");
+            Check(setLawClause("testmod", "score_law", 3, 2.5f, &body, &state, &triggered, 1, 0,
+                               -1) == 1 &&
+                      setLawClause("testmod", "score_law", 4, 3.0f, nullptr, nullptr,
+                                   twoEntries, 2, 0, -1) == 1 &&
+                      setLawClause("testmod", "score_law", 5, 4.0f, &body, &state,
+                                   twoEntries, 2, 0, -1) == 1 &&
+                      setLawClause("testmod", "score_law", 6, 5.0f, &body, &state, initialEntry,
+                                   1, 12, 1) == 1,
+                  "weighted: the four weighted slots record with their entries");
             applyContent();
             auto* bytes = static_cast<unsigned char*>(lawObject);
-            float aiFactor = 0.0f;
-            std::memcpy(&aiFactor, bytes + 0x608 + 0x88, sizeof(aiFactor));
-            auto** entries = *reinterpret_cast<void***>(bytes + 0x608 + 0x10);
-            auto** entriesEnd = *reinterpret_cast<void***>(bytes + 0x608 + 0x18);
-            int entryFactor = 0;
-            if (entries != nullptr && entriesEnd != nullptr && entriesEnd > entries) {
-                std::memcpy(&entryFactor,
-                            static_cast<unsigned char*>(entries[0]) + 0x60,
-                            sizeof(entryFactor));
-            }
-            int defaultFactor = 0;
-            int scoreFactor = 0;
-            int acceptanceFactor = 0;
-            int threshold = 0;
-            std::memcpy(&defaultFactor, bytes + 0x698 + 0x88, sizeof(defaultFactor));
-            std::memcpy(&scoreFactor, bytes + 0x728 + 0x88, sizeof(scoreFactor));
-            std::memcpy(&acceptanceFactor, bytes + 0x7b8 + 0x88, sizeof(acceptanceFactor));
-            std::memcpy(&threshold, bytes + 0x7b8 + 0x90, sizeof(threshold));
             auto childrenAt = [](void* base, std::size_t offset) {
                 auto* container = static_cast<unsigned char*>(base) + offset;
                 auto** begin = *reinterpret_cast<void***>(container + 0x10);
@@ -852,42 +871,94 @@ void RunLawTests(HMODULE module) {
                 if (begin == nullptr || end == nullptr || end < begin) return 0;
                 return static_cast<int>(end - begin);
             };
+            auto entryCountAt = [bytes](std::size_t blockOffset) -> int {
+                auto** begin = *reinterpret_cast<void***>(bytes + blockOffset + 0x10);
+                auto** end = *reinterpret_cast<void***>(bytes + blockOffset + 0x18);
+                if (begin == nullptr || end == nullptr || end < begin) return 0;
+                return static_cast<int>(end - begin);
+            };
+            auto entryFactorAt = [bytes](std::size_t blockOffset, int index) -> int {
+                auto** begin = *reinterpret_cast<void***>(bytes + blockOffset + 0x10);
+                auto** end = *reinterpret_cast<void***>(bytes + blockOffset + 0x18);
+                if (begin == nullptr || end == nullptr || index < 0 || begin + index >= end)
+                    return -1;
+                int factor = 0;
+                std::memcpy(&factor,
+                            static_cast<unsigned char*>(begin[index]) + 0x60, sizeof(factor));
+                return factor;
+            };
+            float aiFactor = 0.0f;
+            int defaultFactor = 0;
+            int scoreFactor = 0;
+            int acceptanceFactor = 0;
+            int threshold = 0;
+            std::memcpy(&aiFactor, bytes + 0x608 + 0x88, sizeof(aiFactor));
+            std::memcpy(&defaultFactor, bytes + 0x698 + 0x88, sizeof(defaultFactor));
+            std::memcpy(&scoreFactor, bytes + 0x728 + 0x88, sizeof(scoreFactor));
+            std::memcpy(&acceptanceFactor, bytes + 0x7b8 + 0x88, sizeof(acceptanceFactor));
+            std::memcpy(&threshold, bytes + 0x7b8 + 0x90, sizeof(threshold));
             Check(aiFactor == 2.5f && childrenAt(lawObject, 0x608 + 0x28) == 1 &&
-                      entriesEnd - entries == 1 && entryFactor == 500,
+                      entryCountAt(0x608) == 1 && entryFactorAt(0x608, 0) == 500,
                   "weighted: ai_will_do stores the float factor, base trigger and one 0x68 entry");
-            Check(defaultFactor == 3 && childrenAt(lawObject, 0x698 + 0x28) == 0 &&
-                      bytes[0x921] == 1,
-                  "weighted: default_selection stores the int factor and sets the +0x921 byte");
-            Check(scoreFactor == 4 && childrenAt(lawObject, 0x728 + 0x28) == 1,
-                  "weighted: third_party_score stores the int factor and base trigger");
+            Check(defaultFactor == 3 && entryCountAt(0x698) == 2 &&
+                      entryFactorAt(0x698, 0) == 500 && entryFactorAt(0x698, 1) == 600 &&
+                      childrenAt(lawObject, 0x698 + 0x28) == 0 && bytes[0x921] == 1,
+                  "weighted: default_selection stores the int factor, two entries and sets the "
+                  "+0x921 byte");
+            Check(scoreFactor == 4 && childrenAt(lawObject, 0x728 + 0x28) == 1 &&
+                      entryCountAt(0x728) == 2 && entryFactorAt(0x728, 0) == 500 &&
+                      entryFactorAt(0x728, 1) == 600,
+                  "weighted: third_party_score stores the int factor, base trigger and two entries");
             Check(acceptanceFactor == 5 && threshold == 12 && bytes[0x7b8 + 0x94] == 1 &&
-                      childrenAt(lawObject, 0x7b8 + 0x28) == 1,
-                  "weighted: ai_acceptance stores factor, yes_threshold and show_maybe");
-            Check(clauseLive() == 4, "weighted: four base/entry trigger clauses are live");
+                      childrenAt(lawObject, 0x7b8 + 0x28) == 1 && entryCountAt(0x7b8) == 1 &&
+                      entryFactorAt(0x7b8, 0) == 500,
+                  "weighted: ai_acceptance stores factor, yes_threshold, show_maybe and its entry");
+            Check(clauseLive() == 7, "weighted: seven base/entry trigger clauses are live");
             int liveBefore = clauseLive();
             int freesBefore = clauseFrees();
             clearPending();
-            Spec replacement{750, 0, &body, &state};
-            Check(setLawClause("testmod", "score_law", 3, 0.25f, &body, &state, &replacement, 1,
-                               0, -1) == 1,
-                  "weighted: an ai_will_do replacement records");
-            Check(applyPendingLawClauses() == 1, "weighted: the replacement applies");
-            float replacedFactor = 0.0f;
-            std::memcpy(&replacedFactor, bytes + 0x608 + 0x88, sizeof(replacedFactor));
-            auto** newEntries = *reinterpret_cast<void***>(bytes + 0x608 + 0x10);
-            auto** newEntriesEnd = *reinterpret_cast<void***>(bytes + 0x608 + 0x18);
-            int newEntryFactor = 0;
-            if (newEntries != nullptr && newEntriesEnd != nullptr && newEntriesEnd > newEntries) {
-                std::memcpy(&newEntryFactor,
-                            static_cast<unsigned char*>(newEntries[0]) + 0x60,
-                            sizeof(newEntryFactor));
-            }
-            Check(replacedFactor == 0.25f && newEntriesEnd - newEntries == 1 &&
-                      newEntryFactor == 750 && childrenAt(lawObject, 0x608 + 0x28) == 1 &&
-                      clauseFrees() == freesBefore + 2 && clauseLive() == liveBefore,
-                  "weighted replace: old base trigger and entry are destroyed, one entry remains, "
-                  "factor replaced");
-            Check(destroyLawClauses(lawObject) == 4 && clauseLive() == 0,
+            Check(setLawClause("testmod", "score_law", 3, 0.25f, &body, &state, oneEntry, 1, 0,
+                               -1) == 1 &&
+                      setLawClause("testmod", "score_law", 4, 8.0f, nullptr, nullptr,
+                                   oneEntry, 1, 0, -1) == 1 &&
+                      setLawClause("testmod", "score_law", 5, 9.0f, &body, &state,
+                                   onePlain, 1, 0, -1) == 1 &&
+                      setLawClause("testmod", "score_law", 6, 10.0f, &body, &state, nullptr, 0,
+                                   20, 0) == 1,
+                  "weighted replace: all four weighted slots record replacements");
+            Check(applyPendingLawClauses() == 4, "weighted replace: all four replacements apply");
+            float replacedAi = 0.0f;
+            int replacedDefault = 0;
+            int replacedScore = 0;
+            int replacedAcceptance = 0;
+            int replacedThreshold = 0;
+            std::memcpy(&replacedAi, bytes + 0x608 + 0x88, sizeof(replacedAi));
+            std::memcpy(&replacedDefault, bytes + 0x698 + 0x88, sizeof(replacedDefault));
+            std::memcpy(&replacedScore, bytes + 0x728 + 0x88, sizeof(replacedScore));
+            std::memcpy(&replacedAcceptance, bytes + 0x7b8 + 0x88,
+                        sizeof(replacedAcceptance));
+            std::memcpy(&replacedThreshold, bytes + 0x7b8 + 0x90,
+                        sizeof(replacedThreshold));
+            Check(replacedAi == 0.25f && childrenAt(lawObject, 0x608 + 0x28) == 1 &&
+                      entryCountAt(0x608) == 1 && entryFactorAt(0x608, 0) == 750,
+                  "weighted replace: ai_will_do factor and entry are replaced");
+            Check(replacedDefault == 8 && entryCountAt(0x698) == 1 &&
+                      entryFactorAt(0x698, 0) == 750 && bytes[0x921] == 1,
+                  "weighted replace: default_selection clears its two old entries and keeps the "
+                  "+0x921 byte");
+            Check(replacedScore == 9 && childrenAt(lawObject, 0x728 + 0x28) == 1 &&
+                      entryCountAt(0x728) == 1 && entryFactorAt(0x728, 0) == 800,
+                  "weighted replace: third_party_score clears both old entries and keeps one");
+            Check(replacedAcceptance == 10 && replacedThreshold == 20 &&
+                      bytes[0x7b8 + 0x94] == 0 &&
+                      childrenAt(lawObject, 0x7b8 + 0x28) == 1 && entryCountAt(0x7b8) == 0,
+                  "weighted replace: ai_acceptance clears its entry, writes threshold and resets "
+                  "show_maybe");
+            Check(clauseFrees() == freesBefore + 7 && clauseLive() == 5 &&
+                      clauseLive() < liveBefore,
+                  "weighted replace: old trigger children and entries are destroyed, five live "
+                  "clauses remain");
+            Check(destroyLawClauses(lawObject) == 5 && clauseLive() == 0,
                   "weighted: the attached clauses and entries tear down to zero live");
         }
         clearPending();
@@ -941,6 +1012,61 @@ void RunLawTests(HMODULE module) {
             (void)oldAllowChild;
             Check(destroyLawClauses(existing) == 2 && clauseLive() == 0,
                   "modify clauses: both remaining clauses tear down to zero live");
+        }
+        clearPending();
+        resetApplied();
+    }
+
+    // A refused Law declaration's clauses must not apply; an explicit DefinitionClause with
+    // no matching Law declaration still installs.
+    {
+        resetAll();
+        void* existing = SeedLawStandIn("refused_clause_law", 0);
+        Check(existing != nullptr, "refused declaration: a seeded law stands in");
+        if (existing != nullptr) {
+            auto* bytes = static_cast<unsigned char*>(existing);
+            int body = 51;
+            int state = 52;
+            Check(setDefinitionClause("law", "oldmod", "refused_clause_law", "allow", 0,
+                                      &body, &state) == 1,
+                  "refused declaration: an original allow child attaches");
+            Check(applyPendingClauses() == 1, "refused declaration: the original child applies");
+            auto** allowBefore = *reinterpret_cast<void***>(bytes + 0x428 + 0x10);
+            void* originalChild = allowBefore != nullptr ? allowBefore[0] : nullptr;
+            int freesBefore = clauseFrees();
+            int liveBefore = clauseLive();
+            clearPending();
+            resetApplied();
+            WireFields bad;
+            bad.integer("section", 0);
+            Check(declareContent("law", "testmod", "refused_clause_law", 0, 0, bad.fields,
+                                 bad.count) == 1,
+                  "refused declaration: the section declaration records");
+            Check(setDefinitionClause("law", "testmod", "refused_clause_law", "allow", 1,
+                                      &body, &state) == 1,
+                  "refused declaration: a matching allow replacement records");
+            applyContent();
+            auto** allowAfter = *reinterpret_cast<void***>(bytes + 0x428 + 0x10);
+            Check(PluginLogged("field 'section' cannot change on an existing law") &&
+                      allowAfter != nullptr && allowAfter[0] == originalChild &&
+                      clauseFrees() == freesBefore && clauseLive() == liveBefore,
+                  "refused declaration: the matching clause install is skipped and the existing "
+                  "allow child is unchanged");
+            clearPending();
+            resetApplied();
+            Check(declareContent("law", "testmod", "refused_clause_law", 0, 0, bad.fields,
+                                 bad.count) == 1,
+                  "explicit clause: the refused declaration records again");
+            Check(setDefinitionClause("law", "explicitmod", "refused_clause_law", "allow", 1,
+                                      &body, &state) == 1,
+                  "explicit clause: an install with no matching Law declaration records");
+            applyContent();
+            auto** allowExplicit = *reinterpret_cast<void***>(bytes + 0x428 + 0x10);
+            Check(allowExplicit != nullptr && allowExplicit[0] != nullptr &&
+                      clauseFrees() == freesBefore + 1 && clauseLive() == liveBefore,
+                  "explicit clause: an install without a matching Law declaration still applies");
+            Check(destroyLawClauses(existing) == 1 && clauseLive() == 0,
+                  "refused declaration: the surviving clause tears down to zero live");
         }
         clearPending();
         resetApplied();

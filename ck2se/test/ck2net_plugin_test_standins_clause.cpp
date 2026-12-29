@@ -223,7 +223,7 @@ void* __cdecl StandInTier2EffectDestroy(void* self, int flags)
 
 void FillTier2Base(unsigned char* self, int id)
 {
-    std::memset(self, 0, 0x80);
+    std::memset(self, 0, 0x60);
     *reinterpret_cast<std::uint32_t*>(self + 0x08) = 0x18E;
     *reinterpret_cast<std::uint32_t*>(self + 0x28) = static_cast<std::uint32_t>(id);
     *reinterpret_cast<std::size_t*>(self + 0x40) = 0;

@@ -120,6 +120,14 @@ internal static unsafe class RegistrationSelfTest
     private static int _declaredHasOrder;
     private static int _declaredCalls;
     private static readonly List<CapturedField> _declaredFields = new();
+    private static int _definitionClauseCalls;
+    private static string _definitionClauseKind = "";
+    private static string _definitionClauseMod = "";
+    private static string _definitionClauseName = "";
+    private static string _definitionClauseField = "";
+    private static int _definitionClauseMode = -1;
+    private static int _lawClauseCalls;
+    private static readonly List<int> _lawClauseSlots = new();
 
     private static nint _buildingPotentialBody;
     private static nint _minorTitleHoldBody;
@@ -132,6 +140,7 @@ internal static unsafe class RegistrationSelfTest
 
     private const int ValueTypeInt32 = 1;
     private const int ValueTypeFloat = 4;
+    private const int ValueTypeString = 5;
 
     private static readonly FieldInfo BodiesField = typeof(Ck2NetRuntime).GetField(
         "Bodies", BindingFlags.NonPublic | BindingFlags.Static)!;
@@ -195,6 +204,10 @@ internal static unsafe class RegistrationSelfTest
                     (delegate* unmanaged[Cdecl]<nint, int, nint, int, byte>)&StandInSetEffectStatements,
                 DeclareContent =
                     (delegate* unmanaged[Cdecl]<nint, nint, nint, int, int, nint, int, int>)&StandInDeclareContent,
+                SetDefinitionClause =
+                    (delegate* unmanaged[Cdecl]<nint, nint, nint, nint, int, nint, nint, byte>)&StandInSetDefinitionClause,
+                SetLawClause =
+                    (delegate* unmanaged[Cdecl]<nint, nint, int, float, nint, nint, nint, int, int, int, byte>)&StandInSetLawClause,
                 RegisterBuilding =
                     (delegate* unmanaged[Cdecl]<nint, nint, nint, int, int, nint, int, nint, nint, nint, nint, byte>)&StandInRegisterBuilding,
                 RegisterMinorTitle =
@@ -999,6 +1012,7 @@ internal static unsafe class RegistrationSelfTest
                 "an empty composed option body still registers and writes no line");
 
             CheckArtifactRegistration(net);
+            CheckLawRegistration(net);
             CheckBuildingRegistration(net);
             CheckContentNames(net);
             CheckActionEventRegistration(net);
@@ -1056,6 +1070,114 @@ internal static unsafe class RegistrationSelfTest
         Check(_declaredFields.Count == 2 && quality,
             "the int field reaches the host as Int32 under its script key");
         Check(martial, "the modifier reaches the host as Float under its script key, in script units");
+    }
+
+    /// <summary>The law content path: supplied clauses only, refused declaration emits none, and
+    /// a zero-scalar-field declaration still sends its clause.</summary>
+    private static void CheckLawRegistration(ICk2Net net)
+    {
+        _accept = true;
+        _declaredFields.Clear();
+        _declaredCalls = 0;
+        _definitionClauseCalls = 0;
+        _lawClauseCalls = 0;
+        _lawClauseSlots.Clear();
+        _definitionClauseKind = "";
+        _definitionClauseMod = "";
+        _definitionClauseName = "";
+        _definitionClauseField = "";
+        _definitionClauseMode = -1;
+        string lawName = net.Law("probe_law", l =>
+        {
+            l.Section = LawSection.Laws;
+            l.Group = "probe_group";
+            l.Allow = me => me.IsLanded;
+        });
+        Check(lawName == "probe_law" && _declaredName == lawName &&
+              _declaredKind == "law" && _declaredMod == "regtest",
+            "net.Law hands its fields to DeclareContent under the mod and law name");
+        Check(_declaredFields.Count == 2 && CapturedFieldType("section") == ValueTypeInt32 &&
+              CapturedFieldType("group") == ValueTypeString,
+            "net.Law reaches DeclareContent with the scalar section and group fields");
+        Check(_definitionClauseCalls == 1 && _definitionClauseKind == "law" &&
+              _definitionClauseMod == "regtest" && _definitionClauseName == "probe_law" &&
+              _definitionClauseField == "allow" &&
+              _definitionClauseMode == (int)ClauseInstall.Replace,
+            "a supplied inline law clause goes to SetDefinitionClause in Replace mode");
+        Check(_lawClauseCalls == 0,
+            "omitted pointer/weighted law members send no SetLawClause call");
+
+        _declaredFields.Clear();
+        _declaredCalls = 0;
+        _definitionClauseCalls = 0;
+        _lawClauseCalls = 0;
+        _definitionClauseField = "";
+        _definitionClauseMode = -1;
+        net.Law("crown_authority_2", l => { l.Allow = me => true; });
+        Check(_declaredCalls == 1 && _declaredFields.Count == 0 && _declaredHasOrder == 0 &&
+              _declaredKind == "law",
+            "a zero-scalar-field net.Law declaration still reaches DeclareContent with no fields");
+        Check(_definitionClauseCalls == 1 && _definitionClauseName == "crown_authority_2" &&
+              _definitionClauseField == "allow" &&
+              _definitionClauseMode == (int)ClauseInstall.Replace,
+            "the zero-scalar-field declaration sends its one supplied inline clause");
+
+        _definitionClauseCalls = 0;
+        _lawClauseCalls = 0;
+        _lawClauseSlots.Clear();
+        _definitionClauseField = "";
+        _definitionClauseMode = -1;
+        net.Law("clause_law", l =>
+        {
+            l.Potential = me => true;
+            l.Effect = me => { };
+            l.DefaultSelection = new DecisionScore { Factor = 3f };
+            l.AiAcceptance = new AcceptanceScore
+            {
+                Factor = 5f,
+                YesThreshold = 12,
+                ShowMaybeForHuman = true,
+            };
+        });
+        Check(_definitionClauseCalls == 1 && _definitionClauseField == "effect" &&
+              _definitionClauseMode == (int)ClauseInstall.Replace,
+            "only the supplied inline effect goes through SetDefinitionClause");
+        Check(_lawClauseCalls == 3 && _lawClauseSlots.Count == 3 &&
+              _lawClauseSlots.Contains(0) && _lawClauseSlots.Contains(4) &&
+              _lawClauseSlots.Contains(6),
+            "the supplied pointer/weighted law members go to SetLawClause slots 0, 4 and 6: " +
+            string.Join(",", _lawClauseSlots));
+
+        _accept = false;
+        _declaredFields.Clear();
+        _declaredCalls = 0;
+        _definitionClauseCalls = 0;
+        _lawClauseCalls = 0;
+        _lawClauseSlots.Clear();
+        net.Law("refused_law", l =>
+        {
+            l.Section = LawSection.Laws;
+            l.Allow = me => true;
+            l.Potential = me => true;
+            l.AiWillDo = new DecisionScore { Factor = 2f };
+        });
+        Check(_declaredCalls == 1 && _declaredName == "refused_law",
+            "a refused Law declaration still calls DeclareContent once");
+        Check(_definitionClauseCalls == 0 && _lawClauseCalls == 0,
+            "a refused DeclareContent emits no SetDefinitionClause or SetLawClause call");
+        _accept = true;
+
+        _definitionClauseCalls = 0;
+        _definitionClauseKind = "";
+        _definitionClauseField = "";
+        _definitionClauseMode = -1;
+        string explicitName = net.DefinitionClause("law", "crown_authority_2", "allow",
+            ClauseInstall.Attach, me => true);
+        Check(explicitName == "crown_authority_2" && _definitionClauseCalls == 1 &&
+              _definitionClauseKind == "law" && _definitionClauseField == "allow" &&
+              _definitionClauseMode == (int)ClauseInstall.Attach,
+            "an explicit net.DefinitionClause on a law still installs independently");
+        _logLines.Clear();
     }
 
     /// <summary>The building kind's own registration.</summary>
@@ -1247,7 +1369,30 @@ internal static unsafe class RegistrationSelfTest
             string fieldName = Marshal.PtrToStringUTF8(wire.Field) ?? "";
             _declaredFields.Add(new CapturedField(fieldName, wire.Type, wire.Integer));
         }
-        return 1;
+        return _accept ? 1 : 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte StandInSetDefinitionClause(nint kind, nint modId, nint name, nint field,
+        int mode, nint body, nint state)
+    {
+        _definitionClauseCalls += 1;
+        _definitionClauseKind = Marshal.PtrToStringUTF8(kind) ?? "";
+        _definitionClauseMod = Marshal.PtrToStringUTF8(modId) ?? "";
+        _definitionClauseName = Marshal.PtrToStringUTF8(name) ?? "";
+        _definitionClauseField = Marshal.PtrToStringUTF8(field) ?? "";
+        _definitionClauseMode = mode;
+        return body != 0 && state != 0 && (mode == 0 || mode == 1) ? (byte)1 : (byte)0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte StandInSetLawClause(nint modId, nint name, int slot, float factor,
+        nint body, nint state, nint specs, int count, int yesThreshold, int showMaybe)
+    {
+        _lawClauseCalls += 1;
+        _lawClauseSlots.Add(slot);
+        return slot >= 0 && slot <= 6 && count >= 0 && (count == 0 || specs != 0) &&
+               showMaybe >= -1 && showMaybe <= 1 ? (byte)1 : (byte)0;
     }
 
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]

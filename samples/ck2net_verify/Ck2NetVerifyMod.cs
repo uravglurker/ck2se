@@ -27,7 +27,7 @@ namespace Ck2NetVerify
                 "Law group and law declaration with scalar fields, plus a shipped-law scalar write",
                 true, LawDefinitionProbe.Run));
             probes.Register(new Probe("law_clauses",
-                "Law trigger/effect clauses and weighted blocks on a declared law and a shipped law",
+                "Law clause/weighted-block registration on a declared law and a shipped law (execution not observed)",
                 true, LawClausesProbe.Run));
 
             net.EventModifier(DeclaredEventModifier, m =>

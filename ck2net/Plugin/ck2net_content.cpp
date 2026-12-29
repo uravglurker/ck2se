@@ -414,6 +414,27 @@ void* ContentResolveRva(std::uint32_t rva) {
     return base + rva;
 }
 
+// A law clause queued by a Law declaration must not install when that declaration was refused.
+// An explicit net.DefinitionClause install has no matching pending Law declaration and always
+// passes; a declaration that never reached an applier pass is not treated as accepted.
+bool ContentLawDeclarationAccepted(const char* modId, const char* name) {
+    if (modId == nullptr || name == nullptr) return false;
+    bool declared = false;
+    for (const PendingContentDeclaration& pending : g_pendingContent) {
+        if (pending.kind == "law" && pending.modId == modId && pending.name == name) {
+            declared = true;
+            break;
+        }
+    }
+    if (!declared) return true;
+    for (const ContentAppendKindState& state : g_contentAppendStates) {
+        if (std::strcmp(state.kind, "law") != 0) continue;
+        return state.state == static_cast<int>(ck2net::content::KindState::Appended) ||
+               state.state == static_cast<int>(ck2net::content::KindState::Partial);
+    }
+    return false;
+}
+
 void* ContentResolveRegistry(const ck2net::Ck2NetKindDesc& kind) {
     void* root = ContentResolveRva(kind.registry.rva);
     if (root == nullptr) return nullptr;

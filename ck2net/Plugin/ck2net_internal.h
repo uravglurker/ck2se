@@ -1416,6 +1416,7 @@ void* ContentResolveId(std::uint32_t id);
 void* ContentResolveRva(std::uint32_t rva);
 void* ContentResolveRegistry(const ck2net::Ck2NetKindDesc& kind);
 void* ContentFindName(const ck2net::Ck2NetKindDesc& kind, void* registry, const char* name);
+bool ContentLawDeclarationAccepted(const char* modId, const char* name);
 void ApplyContent();
 void AttachBuildingClauses();
 unsigned char __cdecl TableRegisterBuilding(const char* kind, const char* modId, const char* name, int order, int hasOrder, const ck2net::content::DeclaredField* fields, int fieldCount, void* potentialBody, void* potentialState, void* triggerBody, void* triggerState);

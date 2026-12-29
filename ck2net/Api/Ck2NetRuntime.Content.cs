@@ -666,9 +666,9 @@ namespace Ck2Net.Api
                                 $"entry {entryIndex + 1} trigger");
                         return;
                     }
-                    Host.DeclareContent((nint)kindUtf8, (nint)modUtf8, (nint)nameUtf8,
-                        order, hasOrder ? 1 : 0, (nint)fieldSpecs, specs.Length);
-                    if (definition is Law law)
+                    int declared = Host.DeclareContent((nint)kindUtf8, (nint)modUtf8,
+                        (nint)nameUtf8, order, hasOrder ? 1 : 0, (nint)fieldSpecs, specs.Length);
+                    if (declared != 0 && definition is Law law)
                         DeclareLawClauses(name, law);
                 }
             }
