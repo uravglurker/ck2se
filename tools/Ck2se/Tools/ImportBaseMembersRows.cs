@@ -1278,16 +1278,28 @@ public static class ImportBaseMembersRows
             output.BaseName = baseName;
             output.Member = member;
             output.CsType = csType;
-            output.Get = "hand";
-            output.Set = sources.Text(overrideRow, "set") != "" ? sources.Text(overrideRow, "set") : "refuse";
-            output.Access = "hand";
-            output.Status = "hand";
-            output.Exemption = exemption != "" ? exemption : "compound";
+            if (sources.Text(overrideRow, "status") == "proved")
+            {
+                output.Get = "bag";
+                output.Set = "bag";
+                output.Access = "get+set";
+                output.Status = "proved";
+                output.Exemption = "";
+                output.Path = sources.Text(overrideRow, "path");
+            }
+            else
+            {
+                output.Get = "hand";
+                output.Set = sources.Text(overrideRow, "set") != "" ? sources.Text(overrideRow, "set") : "refuse";
+                output.Access = "hand";
+                output.Status = "hand";
+                output.Exemption = exemption != "" ? exemption : "compound";
+            }
             output.SetReason = sources.Text(overrideRow, "set_reason");
             output.Locator = locator;
-            output.GetWitness = sources.WitnessOf(sources.AddressOf(locator)!.Value, "manual '" + member + "'").ToString();
+            output.GetWitness = sources.WitnessOf(sources.AddressOf(locator)!.Value, "override '" + member + "'").ToString();
             output.Note = sources.Text(overrideRow, "note");
-            Push("manual hand", output);
+            Push(sources.Text(overrideRow, "status") == "proved" ? "manual content" : "manual hand", output);
         }
 
         int overridesApplied = 0;
@@ -1401,11 +1413,17 @@ public static class ImportBaseMembersRows
                 row.SetReason = "";
             }
 
+            if (sources.Text(overrideRow, "status") == "proved")
+            {
+                row.Status = "proved";
+                row.Exemption = "";
+            }
+
             if (sources.Text(overrideRow, "status") == "hand")
             {
-                if (row.Status != "proved" && row.Status != "inferred")
+                if (row.Status != "proved" && row.Status != "inferred" && row.Status != "exempt")
                 {
-                    ImportBaseMembersSources.Fail("overrides.csv row " + overrideRow.Line + ": status=hand needs a generated member row, this one is '" + row.Status + "'");
+                    ImportBaseMembersSources.Fail("overrides.csv row " + overrideRow.Line + ": status=hand needs a member row, this one is '" + row.Status + "'");
                 }
 
                 if (row.Set != "refuse" && row.Set != "hand")

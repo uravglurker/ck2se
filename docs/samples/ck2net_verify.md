@@ -16,6 +16,7 @@ a live character and reports pass or fail with a short detail line.
 | Probe contract (id, title, run, pass/fail result) and registry | `Probes/Probe.cs`, `Probes/ProbeRegistry.cs` |
 | Trait probe | `Probes/TraitProbe.cs` |
 | Character modifier probe, including the declared event modifier check | `Probes/CharacterModifierProbe.cs` |
+| Job title probe, declared job title and shipped-title clause attach/replace | `Probes/JobTitleProbe.cs` |
 | HTTP routes `GET /ck2net_verify/probes` and `POST /ck2net_verify/run` | `Probes/ProbeRoutes.cs` |
 | Script keys under `ck2net_verify_` | `Hooks/VerifyHooks.cs` |
 | Localisation for the declared event modifier | `localisation/ck2net_verify.csv` |
@@ -28,6 +29,7 @@ a live character and reports pass or fail with a short detail line.
 | --- | --- | --- | --- | --- |
 | `traits` | traits | Character trait add and remove round trip | On the target character: `AddTrait("brave")` then `HasTrait("brave")` is true and `Traits` contains the trait id; `RemoveTrait("brave")` then `HasTrait("brave")` is false; the character's prior state is restored at the end | yes |
 | `character_modifiers` | character modifiers | Character modifier add and remove, including a declared event modifier | On the target character with the shipped modifier `student_of_strategy`: `AddModifier(name, 5)` then `HasModifier` true; remove returns and `HasModifier` false; `AddModifier(name)` (permanent) then `HasModifier` true; remove and clean up, restoring any prior state. Then probes whether `AddModifier` accepts the mod's `net.EventModifier` declaration and `HasModifier` sees it; a refused declaration fails the probe with the detail and is not reported as a pass | yes |
+| `job_titles` | job titles | Job title declaration, shipped-title clause attach and replace | Calls `HasJobTitle` with the declared job title `ck2net_verify_probe_job` and the shipped `job_chancellor`; the declared title's fields, action list and clauses and the two shipped-title installs (`Allow` Attach, `GainEffect` Replace) were recorded at `Configure`. Passes when the character holds at least one of the two names, so the engine's resolution path is observed; when it holds neither the probe reports a fail detail saying the live state needs a granted job title (the registration and clause installs still happen and are logged) | yes |
 
 The shipped modifier `student_of_strategy` is defined in the game's
 `common/event_modifiers/00_event_modifiers.txt` lines 2492-2495 (`icon = 2`, `martial = 1`).
@@ -36,12 +38,20 @@ The declared event modifier is `ck2net_verify_probe_modifier` (`Icon = 1`,
 `Modifiers.MonthlyCharacterPiety = 0.05f`), registered in `Configure` through
 `net.EventModifier`.
 
-The game-free test-host stand-in runs the sample's probe effects against its fixture character:
-the shipped `student_of_strategy` modifier steps are answered there, while the trait probe has
-no trait registry and the declared event modifier is not in the stand-in's fixed modifier
-registry, so both probes report a fail detail that names the missing live state. The test-host
-run proves load, registration, the script keys and the sample witness; run the probes in a live
-game for the full pass/fail result.
+The declared job title is `ck2net_verify_probe_job`: `TitleKey`/`TitleFemaleKey`, `Attribute`
+`Martial`, script-unit `MonthlySalary`/`MonthlyPrestige`/`Dignity`, `OpinionEffect`, `IsVoter`,
+one action (`action_improve_relations`) and `Allow`/`GainEffect` clauses. The shipped
+`job_chancellor` gains a managed `Allow` clause with `ClauseInstall.Attach` (the original body
+stays and ANDs with `me.IsLanded`) and a managed `GainEffect` clause with
+`ClauseInstall.Replace` (the original body is destroyed and replaced by a flag write). The
+Replace is destructive for the process lifetime, as documented in `ck2net.md`.
+
+The game-free test-host stand-in accepts the sample's `net.JobTitle` and
+`net.JobTitleClause` calls at the table boundary and logs them, but it has no live title
+database, so it proves load, registration, the script keys and the sample witness only. The
+job-titles probe itself is a live-game check: run it against a character that holds a job
+title. The live game answers its full pass/fail result and shows the append and clause-install
+lines in the core log.
 
 ## HTTP routes
 
@@ -51,7 +61,8 @@ The mod registers two routes through `net.HttpApi`; no engine call runs on the H
 
   ```json
   [ { "id": "traits", "title": "Character trait add and remove round trip" },
-    { "id": "character_modifiers", "title": "Character modifier add and remove, including a declared event modifier" } ]
+    { "id": "character_modifiers", "title": "Character modifier add and remove, including a declared event modifier" },
+    { "id": "job_titles", "title": "Job title declaration, shipped-title clause attach and replace" } ]
   ```
 
 - `POST /ck2net_verify/run` runs every probe on the game thread (`request.OnGameThread`) and
@@ -83,6 +94,7 @@ curl.exe -s -X POST "http://127.0.0.1:1066/ck2net_verify/run?character=42"
 | `ck2net_verify_probe_modifier_has` | trigger, string value (`= student_of_strategy`) | `Character.HasModifier` for the named modifier |
 | `ck2net_verify_probe_traits` | effect (`= yes`) | Runs the `traits` probe on the scope character and writes one core log line `ck2net_verify: probe 'traits' pass\|fail - <detail>` |
 | `ck2net_verify_probe_modifiers` | effect (`= yes`) | Runs the `character_modifiers` probe on the scope character and writes the same log line with the probe's area |
+| `ck2net_verify_probe_job_titles` | effect (`= yes`) | Runs the `job_titles` probe on the scope character and writes the same log line with the probe's area |
 
 ## Build and test
 
@@ -134,7 +146,9 @@ curl.exe -s http://127.0.0.1:1066/ck2net_verify/probes
 curl.exe -s -X POST http://127.0.0.1:1066/ck2net_verify/run
 ```
 
-Both probes must answer `"pass": true` in the live game. The modifier probe's detail also
+All three probes must answer `"pass": true` in the live game. The modifier probe's detail also
 records whether `add_character_modifier` accepted the declared event modifier
 `ck2net_verify_probe_modifier`; when it does not, the probe reports `"pass": false` with the
-observed booleans in `detail`.
+observed booleans in `detail`. The job-title probe passes when the target character holds the
+declared job title or `job_chancellor`; otherwise its detail says which side answered false and
+that a granted job title is needed to observe the live resolution.

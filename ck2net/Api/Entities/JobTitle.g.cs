@@ -4,6 +4,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Ck2Net.Api.Content;
 
 namespace Ck2Net.Api
@@ -11,8 +12,8 @@ namespace Ck2Net.Api
     public sealed partial class JobTitle : ContentDefinition
     {
         internal const int kEntityJobTitle = 8;
-        internal const int kExpectedHandMembers = 0;
-        internal static readonly string[] kHandMemberNames = {  };
+        internal const int kExpectedHandMembers = 6;
+        internal static readonly string[] kHandMemberNames = { "Allow", "DeathEffect", "DismissTrigger", "GainEffect", "LoseEffect", "RetireEffect" };
 
         private readonly string _name = "";
 
@@ -26,6 +27,8 @@ namespace Ck2Net.Api
         public string Name => _name;
 
         public string Title => _name; // localisation key, not text
+
+        // 6 hand members live in JobTitle.cs; ck2net/gen/base/members.csv names them.
 
         private T GetBag<T>(string field, T fallback)
         {
@@ -46,16 +49,28 @@ namespace Ck2Net.Api
         }
 
 
-        public int Action
+        public IList<string> Actions
         {
-            get => GetBag<int>("action", default(int));
-            set => Set("action", value);
+            get => GetBag<IList<string>>("action", Array.Empty<string>());
+            set => Set("action", System.Linq.Enumerable.ToArray(value));
         }
 
-        public uint Attribute
+        public JobAttribute Attribute
         {
-            get => GetBag<uint>("attribute", default(uint));
-            set => Set("attribute", value);
+            get => GetBag<JobAttribute>("attribute", (JobAttribute)5);
+            set => Set("attribute", (int)value);
+        }
+
+        public double Dignity // script units: x1000 in the engine, via ScriptUnits
+        {
+            get => ScriptUnits.FromMilliUnits(GetBag<int>("dignity", default(int)));
+            set => Set("dignity", ScriptUnits.ToMilliUnits(value));
+        }
+
+        public string Foa
+        {
+            get => GetBag<string>("foa", default!);
+            set => Set("foa", value);
         }
 
         public bool IsChancellor
@@ -68,6 +83,12 @@ namespace Ck2Net.Api
         {
             get => GetBag<bool>("is_marshal", false);
             set => Set("is_marshal", value);
+        }
+
+        public bool IsOffmapHolder
+        {
+            get => GetBag<bool>("is_offmap_holder", false);
+            set => Set("is_offmap_holder", value);
         }
 
         public bool IsSpiritual
@@ -88,22 +109,16 @@ namespace Ck2Net.Api
             set => Set("is_treasurer", value);
         }
 
+        public bool IsVoter
+        {
+            get => GetBag<bool>("is_voter", false);
+            set => Set("is_voter", value);
+        }
+
         public bool LiftFow
         {
             get => GetBag<bool>("lift_fow", false);
-            set => TrySetLiftFow(value);
-        }
-
-        private static bool _refusedLiftFow;
-
-        public bool TrySetLiftFow(bool value)
-        {
-            if (!_refusedLiftFow)
-            {
-                _refusedLiftFow = true;
-                BaseLog.Refuse("JobTitle.LiftFow", "no-mutator");
-            }
-            return false;
+            set => Set("lift_fow", value);
         }
 
         public bool LiftNeighborFow
@@ -112,22 +127,22 @@ namespace Ck2Net.Api
             set => Set("lift_neighbor_fow", value);
         }
 
-        public int MonthlyPiety
+        public double MonthlyPiety // script units: x1000 in the engine, via ScriptUnits
         {
-            get => GetBag<int>("monthly_piety", default(int));
-            set => Set("monthly_piety", value);
+            get => ScriptUnits.FromMilliUnits(GetBag<int>("monthly_piety", default(int)));
+            set => Set("monthly_piety", ScriptUnits.ToMilliUnits(value));
         }
 
-        public int MonthlyPrestige
+        public double MonthlyPrestige // script units: x1000 in the engine, via ScriptUnits
         {
-            get => GetBag<int>("monthly_prestige", default(int));
-            set => Set("monthly_prestige", value);
+            get => ScriptUnits.FromMilliUnits(GetBag<int>("monthly_prestige", default(int)));
+            set => Set("monthly_prestige", ScriptUnits.ToMilliUnits(value));
         }
 
-        public long MonthlySalary
+        public double MonthlySalary // script units: Q15 in the engine, via ScriptUnits
         {
-            get => GetBag<long>("monthly_salary", default(long));
-            set => Set("monthly_salary", value);
+            get => ScriptUnits.FromQ15Units(GetBag<long>("monthly_salary", default(long)));
+            set => Set("monthly_salary", ScriptUnits.ToQ15Units(value));
         }
 
         public int OpinionEffect
@@ -138,20 +153,26 @@ namespace Ck2Net.Api
 
         public bool ShowInCouncilScreen
         {
-            get => GetBag<bool>("show_in_council_screen", false);
-            set => TrySetShowInCouncilScreen(value);
+            get => GetBag<bool>("show_in_council_screen", true);
+            set => Set("show_in_council_screen", value);
         }
 
-        private static bool _refusedShowInCouncilScreen;
-
-        public bool TrySetShowInCouncilScreen(bool value)
+        public string TitleFemaleKey
         {
-            if (!_refusedShowInCouncilScreen)
-            {
-                _refusedShowInCouncilScreen = true;
-                BaseLog.Refuse("JobTitle.ShowInCouncilScreen", "no-mutator");
-            }
-            return false;
+            get => GetBag<string>("title_female", default!);
+            set => Set("title_female", value);
+        }
+
+        public string TitleKey
+        {
+            get => GetBag<string>("title", default!);
+            set => Set("title", value);
+        }
+
+        public bool Viceroy
+        {
+            get => GetBag<bool>("viceroy", false);
+            set => Set("viceroy", value);
         }
     }
 }

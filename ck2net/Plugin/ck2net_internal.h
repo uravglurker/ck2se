@@ -699,6 +699,8 @@ DecisionRecord* FindDecision(const char* name);
 void DestroyDecisionClause(void* clause);
 bool VectorHas(void* vector, void* value);
 void* MakeDecisionClause(const char* name, int shape, void* body, void* state, void* token);
+void* MakeNamedClause(const char* modId, const char* name, int shape, void* body, void* state,
+                      void* token);
 
 bool BuildEventEngine();
 void BuildActiveEventEngine();
@@ -1049,6 +1051,44 @@ struct PendingMinorTitleRegistration {
 
 inline std::vector<PendingMinorTitleRegistration> g_pendingMinorTitles;
 
+// Job titles: the six embedded clause blocks of the 0x380 definition (two trigger and four
+// effect slots), found by the field rows of the job_title descriptor.
+namespace jobtitlekind = ck2net::content::job_title;
+
+struct PendingJobTitleRegistration {
+    std::string modId;
+    std::string name;
+    void* allowBody = nullptr;
+    void* allowState = nullptr;
+    void* dismissBody = nullptr;
+    void* dismissState = nullptr;
+    void* gainBody = nullptr;
+    void* gainState = nullptr;
+    void* loseBody = nullptr;
+    void* loseState = nullptr;
+    void* retireBody = nullptr;
+    void* retireState = nullptr;
+    void* deathBody = nullptr;
+    void* deathState = nullptr;
+};
+
+inline std::vector<PendingJobTitleRegistration> g_pendingJobTitles;
+
+// One explicit clause install (ABI SetDefinitionClause): kind descriptor + name + field row +
+// Attach (0) or Replace (1), applied after the content append window.
+struct PendingDefinitionClause {
+    std::string kind;
+    std::string modId;
+    std::string name;
+    std::string field;
+    int mode = 0;
+    void* body = nullptr;
+    void* state = nullptr;
+};
+
+inline std::vector<PendingDefinitionClause> g_pendingDefinitionClauses;
+inline int g_definitionClausesApplied = 0;
+
 // The load epoch: the world ctor runs again on every load (0x140389BB0#L76), even at a reused address.
 using WorldCtorFn = void(__cdecl*)();
 inline ck2se::HookHandle g_worldCtorHook{};
@@ -1357,6 +1397,12 @@ void AttachBuildingClauses();
 unsigned char __cdecl TableRegisterBuilding(const char* kind, const char* modId, const char* name, int order, int hasOrder, const ck2net::content::DeclaredField* fields, int fieldCount, void* potentialBody, void* potentialState, void* triggerBody, void* triggerState);
 unsigned char __cdecl TableRegisterMinorTitle(const char* kind, const char* modId, const char* name, int order, int hasOrder, const ck2net::content::DeclaredField* fields, int fieldCount, void* holdBody, void* holdState, void* grantBody, void* grantState, void* gainBody, void* gainState, void* loseBody, void* loseState);
 void AttachMinorTitleClauses();
+unsigned char __cdecl TableRegisterJobTitle(const char* kind, const char* modId, const char* name, int order, int hasOrder, const ck2net::content::DeclaredField* fields, int fieldCount, void* allowBody, void* allowState, void* dismissBody, void* dismissState, void* gainBody, void* gainState, void* loseBody, void* loseState, void* retireBody, void* retireState, void* deathBody, void* deathState);
+void AttachJobTitleClauses();
+unsigned char __cdecl TableSetDefinitionClause(const char* kind, const char* modId, const char* name, const char* field, int mode, void* body, void* state);
+void ApplyPendingDefinitionClauses();
+const ck2net::Ck2NetKindDesc* ContentKindDesc(const char* kind);
+void ContentAfterInsert(const ck2net::Ck2NetKindDesc& kind, void* registry, void* object);
 unsigned char __cdecl TableRegisterDefinedText(const char* kind, const char* modId, const char* name, const DefinedTextEntrySpec* entries, int entryCount, const char* fallbackKey, unsigned char random);
 void BuildDefinedTexts();
 bool InstallContentWindow();

@@ -8,3 +8,9 @@ holding_category,tribal,5,0x14018B820#L340-L375,proved
 holding_category,nomad,6,0x14018B820#L340-L375,proved
 holding_category,fort,7,0x14018B820#L340-L375,inferred
 holding_category,hospital,8,0x14018B820#L340-L375,proved
+job_attribute,diplomacy,0,0x14017FB40#L6-L18,proved
+job_attribute,martial,1,0x14017FB40#L6-L18,proved
+job_attribute,stewardship,2,0x14017FB40#L6-L18,proved
+job_attribute,intrigue,3,0x14017FB40#L6-L18,proved
+job_attribute,learning,4,0x14017FB40#L6-L18,proved
+job_attribute,none,5,0x140A780B0#L25,proved

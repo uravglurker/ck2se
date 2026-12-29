@@ -1,7 +1,7 @@
 // GENERATED FILE - do not edit. Regenerate with: dotnet tools/Ck2se/Tools/bin/Release/net10.0/Ck2se.Tools.dll gen-abi
 //
 // Source: ck2net/gen/abi.csv
-//   sha256 5f2e6fd22eeaa3b62667bd21e5eaa50ea64fb714636f28953afb121feeb6696b; 195 table words, ABI version 99, 1560 bytes on x64.
+//   sha256 01a29e16eb55fe86a7cf59c97cb92756c756f1658d874504ff468473f0ef8e27; 197 table words, ABI version 100, 1576 bytes on x64.
 
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -10,13 +10,13 @@ namespace Ck2Net.Api
 {
     internal static unsafe partial class Ck2NetRuntime
     {
-        internal const int Version = 99;
+        internal const int Version = 100;
 
-        internal const int TableWords = 195;
+        internal const int TableWords = 197;
 
-        internal const int TableBytes = 1560;
+        internal const int TableBytes = 1576;
 
-        internal const int EntryCount = 194;
+        internal const int EntryCount = 196;
 
         /// <summary>The host's function table. Append, never insert or reorder.</summary>
         [StructLayout(LayoutKind.Sequential)]
@@ -412,6 +412,10 @@ namespace Ck2Net.Api
             public delegate* unmanaged[Cdecl]<nint, nint, nint> PushCharacterScope;
             // PopCharacterScope: Closes the scope session PushCharacterScope opened on the game thread: restores the previous clause attribution and destroys the clean context; a null token is ignored, and anything but the active top token is refused with one line and nothing is popped.
             public delegate* unmanaged[Cdecl]<nint, void> PopCharacterScope;
+            // RegisterJobTitle: Records a job_title field bag plus six clause bodies (allow, dismiss_trigger, gain_effect, lose_effect, retire_effect, death_effect) pushed into the definition embedded clause blocks after the registry append; a name the registry already answers writes its fields into that definition, refusing identity, ordinal, action-list and loader-cached flag changes; refuses a wrong kind, missing name/mod/fields, body without state, unknown field or duplicate declaration with one line each and leaves nothing queued.
+            public delegate* unmanaged[Cdecl]<nint, nint, nint, int, int, nint, int, nint, nint, nint, nint, nint, nint, nint, nint, nint, nint, nint, nint, byte> RegisterJobTitle;
+            // SetDefinitionClause: Records one explicit clause install for an existing or just-appended definition: resolves the kind descriptor and its embedded compound clause field, validates the target class word 0x18E and engine clause vtable, then either attaches the managed child after the original children (mode 0) or destroys the original children through vtable slot 0 and installs the managed child as the only child (mode 1), after the content append window; refuses a bad mode, missing body/state, duplicate install or bad clause target with one line naming mod, kind, definition and field.
+            public delegate* unmanaged[Cdecl]<nint, nint, nint, nint, int, nint, nint, byte> SetDefinitionClause;
         }
 
         /// <summary>Fills every null table word with a fail-closed stub so no bound table has a null word.</summary>
@@ -805,6 +809,10 @@ namespace Ck2Net.Api
                 table.PushCharacterScope = &RefuseAbiWord_73;
             if (table.PopCharacterScope == null)
                 table.PopCharacterScope = &RefuseAbiWord_55;
+            if (table.RegisterJobTitle == null)
+                table.RegisterJobTitle = &RefuseAbiWord_74;
+            if (table.SetDefinitionClause == null)
+                table.SetDefinitionClause = &RefuseAbiWord_75;
         }
 
         /// <summary>True when every function word of the table is non-null.</summary>
@@ -1003,7 +1011,9 @@ namespace Ck2Net.Api
                    table.FireEventWithController != null &&
                    table.SetDecisionConditionTooltip != null &&
                    table.PushCharacterScope != null &&
-                   table.PopCharacterScope != null;
+                   table.PopCharacterScope != null &&
+                   table.RegisterJobTitle != null &&
+                   table.SetDefinitionClause != null;
         }
 
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
@@ -1300,6 +1310,14 @@ namespace Ck2Net.Api
 
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
     private static nint RefuseAbiWord_73(nint p0, nint p1)
+    { return 0; }
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte RefuseAbiWord_74(nint p0, nint p1, nint p2, int p3, int p4, nint p5, int p6, nint p7, nint p8, nint p9, nint p10, nint p11, nint p12, nint p13, nint p14, nint p15, nint p16, nint p17, nint p18)
+    { return 0; }
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte RefuseAbiWord_75(nint p0, nint p1, nint p2, nint p3, int p4, nint p5, nint p6)
     { return 0; }
 
     }

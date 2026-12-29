@@ -20,6 +20,7 @@ internal static class ContentSelfTest
         CheckNameSavedKindHasNoOrder();
         CheckSharedListWrapperContract();
         CheckDefinedTextSurface();
+        CheckJobTitleSurface();
 
         Console.WriteLine(_failures == 0
             ? "content self-test: ok"
@@ -143,6 +144,35 @@ internal static class ContentSelfTest
             "DefinedText.Fallback records the fallback key at provider+0x48");
         Check(defaultRandom && !provider.Random,
             "DefinedText.Random defaults true (the engine's weighted choice) and records the inverted use_first_valid");
+    }
+
+    /// <summary>The job_title surface: the script-unit fields, the action list, the attribute enum and the six hand clause slots.</summary>
+    private static void CheckJobTitleSurface()
+    {
+        var job = new JobTitle("probe_job");
+        Check(job.ContentKind == "job_title", "JobTitle.ContentKind is the manifest id 'job_title'");
+        Check(job.ShowInCouncilScreen && job.Attribute == JobAttribute.None,
+            "JobTitle defaults read the ctor's show_in_council_screen 1 and attribute 5");
+        job.TitleKey = "PROBE_JOB";
+        job.Attribute = JobAttribute.Martial;
+        job.MonthlySalary = 0.05;
+        job.MonthlyPrestige = 0.02;
+        job.MonthlyPiety = 0.01;
+        job.Dignity = 0.33;
+        job.Actions = new[] { "action_improve_relations" };
+        Check(Recorded(job, "attribute") is int and 1, "JobTitle.Attribute records the enum's integer");
+        Check(Recorded(job, "monthly_salary") is long and 1638 &&
+              Recorded(job, "monthly_prestige") is int and 20 &&
+              Recorded(job, "monthly_piety") is int and 10 &&
+              Recorded(job, "dignity") is int and 330,
+            "JobTitle's fixed-point fields record Q15/milli script units");
+        Check(Recorded(job, "action") is string[] { Length: 1 } actions &&
+              actions[0] == "action_improve_relations",
+            "JobTitle.Actions records one snapshot of the action names");
+        FieldInfo? expected = typeof(JobTitle).GetField("kExpectedHandMembers",
+            BindingFlags.NonPublic | BindingFlags.Static);
+        Check(expected is not null && (int)expected.GetRawConstantValue()! == 6,
+            "JobTitle carries six hand clause members");
     }
 
     /// <summary>Records a field the way the loader does: into the definition's own values, in the unit the engine holds.</summary>

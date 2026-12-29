@@ -1171,8 +1171,8 @@ void VectorTruncate(void* vector, std::size_t keep) {
     fields[1] = begin + keep;
 }
 
-void* MakeDecisionClause(const char* name, int shape, void* body, void* state,
-                         void* token) {
+void* MakeNamedClause(const char* modId, const char* name, int shape, void* body, void* state,
+                      void* token) {
     if (body == nullptr) return nullptr;
 
     Ck2NetClauseInit init{};
@@ -1180,12 +1180,17 @@ void* MakeDecisionClause(const char* name, int shape, void* body, void* state,
     init.body = body;
     init.state = state;
     init.releaseState = &ReleaseManagedState;
-    init.modId = g_currentMod;
+    init.modId = modId;
     init.key = name;
     init.ctorArgs[0] = shape == CK2NET_CLAUSE_TRIGGER ? token : nullptr;
     init.ctorArgs[1] = nullptr;
     init.ctorArgs[2] = nullptr;
     return g_clause->create(&init, &g_engine);
+}
+
+void* MakeDecisionClause(const char* name, int shape, void* body, void* state,
+                         void* token) {
+    return MakeNamedClause(g_currentMod, name, shape, body, state, token);
 }
 
 // Events are built and registered rather than hooked; the pulse buckets are never rebuilt for an explicit fire.

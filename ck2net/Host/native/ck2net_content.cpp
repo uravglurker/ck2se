@@ -265,6 +265,21 @@ KindState Applier::ApplyKind(const Ck2NetKindDesc& kind)
                 const Ck2NetKindDesc* requiredKind = FindKind(required.c_str());
                 if (requiredKind == nullptr)
                 {
+                    // The engine loads a small set of content kinds (job_actions) before the append
+                    // window (0x140388180#L445), so they need no descriptor row and are already
+                    // appended when an appending kind's finaliser resolves them.
+                    if (required == "job_actions")
+                    {
+                        Logf(kLogInfo,
+                             "ck2se: content: mod '%s' kind '%s' requires '%s', an engine-loaded "
+                             "registry consumed before the append window (0x140388180#L445); no "
+                             "descriptor row is needed",
+                             modId, kind.kind, required.c_str());
+                        if (end == requiredList.size())
+                            break;
+                        start = end + 1;
+                        continue;
+                    }
                     Logf(kLogError,
                          "ck2se: content: mod '%s' kind '%s' skipped: requires '%s', which is not in this build",
                          modId, kind.kind, required.c_str());
@@ -827,6 +842,21 @@ bool Applier::Build(const Ck2NetKindDesc& kind,
         {
             if (void* existing = engine.findName(kind, registry, item.stored->name.c_str()))
             {
+                // A create-only field (an action list, or a flag the loader mirrors into caches)
+                // cannot be written onto a shipped object: the cached side would go stale.
+                for (const ResolvedField& candidate : item.fields)
+                {
+                    if ((candidate.desc->access & kCreateOnly) == 0)
+                        continue;
+                    Logf(kLogError,
+                         "ck2se: content: mod '%s' kind '%s' declaration '%s' refused: field '%s' cannot change on an existing definition (create-only)",
+                         item.stored->modId.c_str(), kind.kind, item.stored->name.c_str(),
+                         candidate.desc->script);
+                    for (void* built : objects)
+                        engine.deallocate(built);
+                    objects.clear();
+                    return false;
+                }
                 if (!WriteFields(kind, item, existing))
                 {
                     for (void* built : objects)
@@ -914,6 +944,8 @@ bool Applier::Build(const Ck2NetKindDesc& kind,
             engine.insertHash(kind, registry, object);
         if (engine.insertVector != nullptr)
             engine.insertVector(kind, registry, object);
+        if (engine.afterInsert != nullptr)
+            engine.afterInsert(kind, registry, object);
     }
     if (!written.empty())
         Logf(kLogInfo,

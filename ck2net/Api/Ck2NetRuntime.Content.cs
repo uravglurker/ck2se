@@ -579,6 +579,55 @@ namespace Ck2Net.Api
                         RecordSlot(loseState, "minor_title", name, "lose_effect");
                         return;
                     }
+                    if (definition is JobTitle jobTitle)
+                    {
+                        nint allowBody =
+                            jobTitle.Allow != null ? TriggerBody(ValueKind.None) : 0;
+                        nint allowState =
+                            jobTitle.Allow != null ? Store(jobTitle.Allow) : 0;
+                        nint dismissBody =
+                            jobTitle.DismissTrigger != null ? TriggerBody(ValueKind.None) : 0;
+                        nint dismissState =
+                            jobTitle.DismissTrigger != null ? Store(jobTitle.DismissTrigger) : 0;
+                        nint gainBody =
+                            jobTitle.GainEffect != null ? EffectBody(ValueKind.None) : 0;
+                        nint gainState =
+                            jobTitle.GainEffect != null ? Store(jobTitle.GainEffect) : 0;
+                        nint loseBody =
+                            jobTitle.LoseEffect != null ? EffectBody(ValueKind.None) : 0;
+                        nint loseState =
+                            jobTitle.LoseEffect != null ? Store(jobTitle.LoseEffect) : 0;
+                        nint retireBody =
+                            jobTitle.RetireEffect != null ? EffectBody(ValueKind.None) : 0;
+                        nint retireState =
+                            jobTitle.RetireEffect != null ? Store(jobTitle.RetireEffect) : 0;
+                        nint deathBody =
+                            jobTitle.DeathEffect != null ? EffectBody(ValueKind.None) : 0;
+                        nint deathState =
+                            jobTitle.DeathEffect != null ? Store(jobTitle.DeathEffect) : 0;
+                        byte registered = Host.RegisterJobTitle(
+                            (nint)kindUtf8, (nint)modUtf8, (nint)nameUtf8, order,
+                            hasOrder ? 1 : 0, (nint)fieldSpecs, specs.Length, allowBody, allowState,
+                            dismissBody, dismissState, gainBody, gainState, loseBody, loseState,
+                            retireBody, retireState, deathBody, deathState);
+                        if (registered == 0)
+                        {
+                            ReleaseState(allowState);
+                            ReleaseState(dismissState);
+                            ReleaseState(gainState);
+                            ReleaseState(loseState);
+                            ReleaseState(retireState);
+                            ReleaseState(deathState);
+                            return;
+                        }
+                        RecordSlot(allowState, "job_title", name, "allow");
+                        RecordSlot(dismissState, "job_title", name, "dismiss_trigger");
+                        RecordSlot(gainState, "job_title", name, "gain_effect");
+                        RecordSlot(loseState, "job_title", name, "lose_effect");
+                        RecordSlot(retireState, "job_title", name, "retire_effect");
+                        RecordSlot(deathState, "job_title", name, "death_effect");
+                        return;
+                    }
                     if (definition is DefinedText definedText)
                     {
                         IReadOnlyList<DefinedTextEntry> entries = definedText.Entries;
@@ -626,6 +675,70 @@ namespace Ck2Net.Api
                 foreach (nint pointer in allocations)
                     Marshal.FreeCoTaskMem(pointer);
             }
+        }
+
+        /// <summary>Records one explicit trigger clause install for the content window (ABI SetDefinitionClause).</summary>
+        internal static unsafe void SetDefinitionClause(string kind, string name, string field,
+            ClauseInstall mode, Func<Character, bool> condition)
+        {
+            if (!_bound)
+                return;
+            string modId = CurrentModId;
+            if (modId.Length == 0)
+            {
+                LogLine(LogLevelError,
+                    $"ck2net: clause install on '{name}' field '{field}' outside a mod's Configure - refused");
+                return;
+            }
+            nint state = Store(condition);
+            nint body = TriggerBody(ValueKind.None);
+            byte recorded;
+            fixed (byte* kindUtf8 = Utf8Z(kind))
+            fixed (byte* modUtf8 = Utf8Z(modId))
+            fixed (byte* nameUtf8 = Utf8Z(name))
+            fixed (byte* fieldUtf8 = Utf8Z(field))
+            {
+                recorded = Host.SetDefinitionClause((nint)kindUtf8, (nint)modUtf8, (nint)nameUtf8,
+                    (nint)fieldUtf8, (int)mode, body, state);
+            }
+            if (recorded == 0)
+            {
+                ReleaseState(state);
+                return;
+            }
+            RecordSlot(state, "clause", name, kind + ":" + field);
+        }
+
+        /// <summary>Records one explicit effect clause install for the content window (ABI SetDefinitionClause).</summary>
+        internal static unsafe void SetDefinitionClause(string kind, string name, string field,
+            ClauseInstall mode, Action<Character> effect)
+        {
+            if (!_bound)
+                return;
+            string modId = CurrentModId;
+            if (modId.Length == 0)
+            {
+                LogLine(LogLevelError,
+                    $"ck2net: clause install on '{name}' field '{field}' outside a mod's Configure - refused");
+                return;
+            }
+            nint state = Store(effect);
+            nint body = EffectBody(ValueKind.None);
+            byte recorded;
+            fixed (byte* kindUtf8 = Utf8Z(kind))
+            fixed (byte* modUtf8 = Utf8Z(modId))
+            fixed (byte* nameUtf8 = Utf8Z(name))
+            fixed (byte* fieldUtf8 = Utf8Z(field))
+            {
+                recorded = Host.SetDefinitionClause((nint)kindUtf8, (nint)modUtf8, (nint)nameUtf8,
+                    (nint)fieldUtf8, (int)mode, body, state);
+            }
+            if (recorded == 0)
+            {
+                ReleaseState(state);
+                return;
+            }
+            RecordSlot(state, "clause", name, kind + ":" + field);
         }
     }
 }

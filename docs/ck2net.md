@@ -1,6 +1,6 @@
 # CK2NET: writing a C# mod
 
-CK2NET is the C# mod layer for Crusader Kings II 3.3.3. A mod is one C# class library compiled against the host's `ck2net.api.dll` and loaded by the CK2NET core plugin. It registers script triggers and effects, defines decisions, events and content (buildings, minor titles, opinion and event modifiers, nicknames, game rules and `defined_text` providers), listens to on_actions, can override or wrap existing script keys, and can serve its own HTTP routes. A `.txt` file then uses a registered key the way it uses a shipped one. The author writes no offset, pointer cast or `ck2se` header unless they opt into Tier 3 (`Pointer`).
+CK2NET is the C# mod layer for Crusader Kings II 3.3.3. A mod is one C# class library compiled against the host's `ck2net.api.dll` and loaded by the CK2NET core plugin. It registers script triggers and effects, defines decisions, events and content (buildings, minor titles, job titles, opinion and event modifiers, nicknames, game rules and `defined_text` providers), listens to on_actions, can override or wrap existing script keys, and can serve its own HTTP routes. A `.txt` file then uses a registered key the way it uses a shipped one. The author writes no offset, pointer cast or `ck2se` header unless they opt into Tier 3 (`Pointer`).
 
 Related documents: [ck2net-templates.md](ck2net-templates.md) (scaffold, project layout, build, deploy - start here), [samples/hearthlight.md](samples/hearthlight.md) (worked sample), [samples/ck2net_verify.md](samples/ck2net_verify.md) (probe and HTTP route sample), [ck2net-http.md](ck2net-http.md) (HTTP API and routes), [ck2net-webui.md](ck2net-webui.md) (web UI API contract), [testing.md](testing.md) and [build.md](build.md) (running a game, build verbs, test tiers), [ABI.md](ABI.md) (native host table; maintainers only), [README.md](../README.md), [ck2se.md](ck2se.md), [plugins/wasd-pan.md](plugins/wasd-pan.md).
 
@@ -425,7 +425,7 @@ The key must be written `key = <value>` in one statement: a block body, a missin
 
 ## Defining content
 
-A registration answers the identifier the engine files the definition under, and that is what a reference elsewhere uses. A trigger is a function script calls. A decision and an event are objects the engine lists and opens, so they are defined rather than hooked: `net.Decision` and `net.Namespace(...).Event` build and register the object, which the engine reads like one parsed from `.txt`. Each call goes in `Configure`. Content definitions are a third shape: `net.Building`, `net.MinorTitle`, `net.OpinionModifier`, `net.EventModifier`, `net.Nickname`, `net.GameRule` and `net.DefinedText` record one definition and its fields; the host applies them after `Configure` at the content append window, in deterministic mod order.
+A registration answers the identifier the engine files the definition under, and that is what a reference elsewhere uses. A trigger is a function script calls. A decision and an event are objects the engine lists and opens, so they are defined rather than hooked: `net.Decision` and `net.Namespace(...).Event` build and register the object, which the engine reads like one parsed from `.txt`. Each call goes in `Configure`. Content definitions are a third shape: `net.Building`, `net.MinorTitle`, `net.JobTitle`, `net.OpinionModifier`, `net.EventModifier`, `net.Nickname`, `net.GameRule` and `net.DefinedText` record one definition and its fields; the host applies them after `Configure` at the content append window, in deterministic mod order.
 
 ### Decision
 
@@ -615,7 +615,7 @@ Scope discipline: `from_potential` runs in the **deciding character's** scope be
 
 One type per content kind: `Ck2Net.Api.Building` (and `MinorTitle`, `OpinionModifier`, `EventModifier`, `Nickname`, `GameRule`, `DefinedText`, `Artifact`) is a field bag: base properties record `(script name, value)` pairs; a clause slot holds a delegate with one parameter, so a definition declared from C# carries no script text. `ContentDefinition.Values` is what a loader receives; `ContentDefinition.List` is the shared list helper (one `string[]` snapshot per assignment).
 
-The kinds this build applies are **building, minor_title, opinion_modifier, event_modifier, game_rule, nickname and defined_text**. `net.Artifact` is declared on the Api but this build has no artifact kind descriptor, so a declaration is skipped with one line at the append. A kind whose save form includes the ordinal carries one set-only `Order` that records the deterministic append index the save depends on: `Building` has it; `MinorTitle`, `OpinionModifier`, `EventModifier`, `Nickname` and `GameRule` do not. `Order` is required for a kind saved by ordinal, and each mod's orders must be unique (a duplicate refuses the kind).
+The kinds this build applies are **building, minor_title, job_title, opinion_modifier, event_modifier, game_rule, nickname and defined_text**. `net.Artifact` is declared on the Api but this build has no artifact kind descriptor, so a declaration is skipped with one line at the append. A kind whose save form includes the ordinal carries one set-only `Order` that records the deterministic append index the save depends on: `Building` has it; `MinorTitle`, `JobTitle`, `OpinionModifier`, `EventModifier`, `Nickname` and `GameRule` do not. `Order` is required for a kind saved by ordinal, and each mod's orders must be unique (a duplicate refuses the kind).
 
 **Fields each kind carries, and what an unknown one does:**
 
@@ -624,7 +624,7 @@ The kinds this build applies are **building, minor_title, opinion_modifier, even
 - The generic kinds (`net.OpinionModifier`, `net.EventModifier`, `net.GameRule`, `net.Nickname`) record their fields at `Configure`; the shared applier validates them at the append and refuses the whole kind at the first field not in its descriptor (`field '<x>' is not in the descriptor`), or marked loader-owned. A modifier-block key on `event_modifier` goes to the block; an unplaced modifier key is logged and left out; every other key is a descriptor field. A nickname's generated `Chance` property records `chance`, which no descriptor row carries, so setting it refuses the nickname at the append.
 - A host that is not the game refuses content by name: each descriptor's registry address is checked against the main module image, so in a non-game host the registry resolves to nothing and the kind answers 0 with one line naming it.
 
-The native loader is wired for two kinds with clause slots (`net.Building` and `net.MinorTitle`) plus the bespoke `net.DefinedText`; for the other kinds `DeclareContent` records the declaration and setting a member records the field. Regenerate with `gen-content` in `tools/Ck2se/Tools`; `--check` runs before the ck2net build and fails on drift (see [generators.md](generators.md) and [build.md](build.md)).
+The native loader is wired for three kinds with clause slots (`net.Building`, `net.MinorTitle` and `net.JobTitle`) plus the bespoke `net.DefinedText`; for the other kinds `DeclareContent` records the declaration and setting a member records the field. Regenerate with `gen-content` in `tools/Ck2se/Tools`; `--check` runs before the ck2net build and fails on drift (see [generators.md](generators.md) and [build.md](build.md)).
 
 ### A building definition and its clauses
 
@@ -673,6 +673,39 @@ The two clauses are the engine's own: `Potential` (`potential`, `Func<Character,
 `MonthlySalary` is a second fixed-point store: the engine stores the number as `value * 0x8000`, rounded half away from zero. So `t.MonthlySalary = 0.05` stores **1638** and reads back 0.04998779296875 - "0.05" is the script's spelling, not an exact round trip. `MonthlyPrestige` is thousandths: `t.MonthlyPrestige = 0.02` stores **20**.
 
 The four clauses are the engine's own: `AllowedToHold` (`allowed_to_hold`) and `AllowedToGrant` (`allowed_to_grant`) are pre-trigger blocks (`Func<Character, bool>`); `GainEffect` (`gain_effect`) and `LoseEffect` (`lose_effect`) are effect blocks (`Action<Character>`). The two `allowed_to_*` keys are read by the kind's own handler; the two effects are read by the shared title handler. **The ordinal is the title's identity, not a decoration.** `has_minor_title` resolves the name in this hash and tests the character's ordinal byte array, and a title appended here continues above the highest shipped ordinal. `is_unique` is not carried: setting `IsUnique` logs a `no-mutator` refusal once, records nothing, and the declaration still registers with the engine default. `Message` is carried. Any other generated property not in the table records its field, and the registration is refused at `Configure` with one line - not a silent drop.
+
+### A job title definition and its clauses
+
+`net.JobTitle("hearthlight_harper", t => { ... })` defines a job title: the 0x380-byte definition is appended to the shared title database's job-title hash at `DAT_141667508 + 0x88` with the next u16 ordinal above every shipped one, and its six embedded clause blocks are filled after the append. The engine's job-action registry is loaded before the append window, so the object finaliser resolves the `Actions` names when the content window runs.
+
+| Member | Key | Meaning |
+| --- | --- | --- |
+| `IsChancellor`, `IsMarshal`, `IsTreasurer`, `IsSpymaster`, `IsSpiritual` | `is_chancellor`, `is_marshal`, `is_treasurer`, `is_spymaster`, `is_spiritual` | `bool`; the six cached-pointer flags (with `Viceroy`) update `DB+0x130..0x158` on append |
+| `Viceroy` | `viceroy` | `bool` |
+| `IsVoter` | `is_voter` | `bool`; appending a voter also adds it to the voter hash `DB+0xb0` and vector `DB+0xc0` |
+| `IsOffmapHolder` | `is_offmap_holder` | `bool` |
+| `LiftFow`, `LiftNeighborFow`, `ShowInCouncilScreen` | `lift_fow`, `lift_neighbor_fow`, `show_in_council_screen` | `bool`; `ShowInCouncilScreen` reads back `true` when unset (the ctor default is 1) |
+| `Attribute` | `attribute` | `JobAttribute` enum: `Diplomacy`, `Martial`, `Stewardship`, `Intrigue`, `Learning`, `None` (the ctor default is 5) |
+| `OpinionEffect` | `opinion_effect` | `int`, as written |
+| `MonthlySalary` | `monthly_salary` | `double`, script units, stored Q15 (like `MinorTitle.MonthlySalary`) |
+| `MonthlyPrestige`, `MonthlyPiety`, `Dignity` | `monthly_prestige`, `monthly_piety`, `dignity` | `double`, script units, stored x1000 |
+| `TitleKey`, `TitleFemaleKey`, `Foa` | `title`, `title_female`, `foa` | `string`, localisation keys |
+| `Actions` | `action` | `IList<string>` of job-action names; written as the 0x38-byte-node linked list and resolved by the finaliser against the engine's job-action registry |
+| `Allow`, `DismissTrigger` | `allow`, `dismiss_trigger` | `Func<Character, bool>` trigger clauses (embedded blocks at `+0xb8`, `+0x2e8`) |
+| `GainEffect`, `LoseEffect`, `RetireEffect`, `DeathEffect` | `gain_effect`, `lose_effect`, `retire_effect`, `death_effect` | `Action<Character>` effect clauses (embedded blocks at `+0x118`, `+0x178`, `+0x1d8`, `+0x238`) |
+
+There is **no modifier block** in a job title: the base ctor never builds one and the parser rejects unknown keys, so only these rows are carried. Clause slots set on the body attach after the append (`Attach` order); an explicit `net.JobTitleClause` call can replace a slot. A field the loader caches or owns - the identity/ordinal, the `Actions` list and the flags mirrored into `DB+0x130..0x158` / `DB+0xb0` / `DB+0xc0` - is create-only: a declaration naming a shipped job title writes its other scalar/string fields into that object instead of inserting a second one, and refuses a create-only field with one line naming mod, kind, declaration and field.
+
+### Installing a clause on an existing definition
+
+`net.JobTitleClause("job_chancellor", JobTitleClauseField.Allow, ClauseInstall.Attach, me => ...)` installs a managed clause onto an existing job title. The cross-cutting form `net.DefinitionClause(kind, name, field, mode, body)` uses the same native seam (`SetDefinitionClause`) for any kind whose manifest carries an embedded compound clause field (building, minor title, job title, and later laws and succession voting). Each call records a clause install at `Configure` and applies it after the content append window.
+
+| Mode | Trigger slot | Effect slot |
+| --- | --- | --- |
+| `ClauseInstall.Attach` | the original children stay and the managed predicate is ANDed after them | the original children run in order, then the managed effect |
+| `ClauseInstall.Replace` | the original children are destroyed (each through its vtable slot 0 with flag 1), the vector is emptied, then the managed predicate is the only child | the original children are destroyed and the managed effect is the only child |
+
+The target block is validated before it is touched: its class word at `+0x08` is 0x18E and its vtable is the engine trigger or effect clause class; a foreign block, an unknown field, a missing definition, an unknown mode or a body without state is one refusal line naming mod, kind, definition and field. `Replace` is destructive for the process lifetime: the parsed body is freed and no copy exists, so a later `Replace` overwrites the previous managed child. Attach is the safe default for a `net.JobTitle` body and for `net.JobTitleClause(..., ClauseInstall.Attach, ...)`.
 
 ### An opinion modifier definition and its opinion value
 

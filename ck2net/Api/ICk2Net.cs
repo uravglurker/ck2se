@@ -66,6 +66,25 @@ namespace Ck2Net.Api
         /// <summary>Records one minor title definition for the native loader, with its four clause bodies.</summary>
         string MinorTitle(string name, Action<MinorTitle> body);
 
+        /// <summary>Records one job title definition for the native loader, with its six clause bodies. A name the registry already answers writes the fields into that definition; identity, ordinal, action-list and loader-cached flag changes are refused.</summary>
+        string JobTitle(string name, Action<JobTitle> body);
+
+        /// <summary>Installs one managed trigger on a job_title clause slot after the content window: Attach keeps the original children (AND), Replace destroys them first.</summary>
+        string JobTitleClause(string name, JobTitleClauseField field, ClauseInstall mode,
+            Func<Character, bool> condition);
+
+        /// <summary>Installs one managed effect on a job_title clause slot after the content window: Attach runs after the original children, Replace destroys them first.</summary>
+        string JobTitleClause(string name, JobTitleClauseField field, ClauseInstall mode,
+            Action<Character> effect);
+
+        /// <summary>Installs one managed trigger on any embedded compound clause slot (kind and field script name) after the content window; Attach ANDs with the original body and Replace destroys it first.</summary>
+        string DefinitionClause(string kind, string name, string field, ClauseInstall mode,
+            Func<Character, bool> condition);
+
+        /// <summary>Installs one managed effect on any embedded compound clause slot (kind and field script name) after the content window; Attach runs after the original body and Replace destroys it first.</summary>
+        string DefinitionClause(string kind, string name, string field, ClauseInstall mode,
+            Action<Character> effect);
+
         /// <summary>Records one opinion modifier definition for the native loader.</summary>
         string OpinionModifier(string name, Action<OpinionModifier> body);
 
@@ -228,6 +247,66 @@ namespace Ck2Net.Api
             Ck2NetRuntime.DeclareContent(name, definition);
             return name;
         }
+
+        public string JobTitle(string name, Action<JobTitle> body)
+        {
+            ArgumentNullException.ThrowIfNull(name);
+            ArgumentNullException.ThrowIfNull(body);
+
+            var definition = new JobTitle(name);
+            body(definition);
+            Ck2NetRuntime.DeclareContent(name, definition);
+            return name;
+        }
+
+        public string JobTitleClause(string name, JobTitleClauseField field, ClauseInstall mode,
+            Func<Character, bool> condition)
+        {
+            ArgumentNullException.ThrowIfNull(name);
+            ArgumentNullException.ThrowIfNull(condition);
+            return DefinitionClause("job_title", name, JobTitleClauseScript(field), mode, condition);
+        }
+
+        public string JobTitleClause(string name, JobTitleClauseField field, ClauseInstall mode,
+            Action<Character> effect)
+        {
+            ArgumentNullException.ThrowIfNull(name);
+            ArgumentNullException.ThrowIfNull(effect);
+            return DefinitionClause("job_title", name, JobTitleClauseScript(field), mode, effect);
+        }
+
+        public string DefinitionClause(string kind, string name, string field, ClauseInstall mode,
+            Func<Character, bool> condition)
+        {
+            ArgumentNullException.ThrowIfNull(kind);
+            ArgumentNullException.ThrowIfNull(name);
+            ArgumentNullException.ThrowIfNull(field);
+            ArgumentNullException.ThrowIfNull(condition);
+            Ck2NetRuntime.SetDefinitionClause(kind, name, field, mode, condition);
+            return name;
+        }
+
+        public string DefinitionClause(string kind, string name, string field, ClauseInstall mode,
+            Action<Character> effect)
+        {
+            ArgumentNullException.ThrowIfNull(kind);
+            ArgumentNullException.ThrowIfNull(name);
+            ArgumentNullException.ThrowIfNull(field);
+            ArgumentNullException.ThrowIfNull(effect);
+            Ck2NetRuntime.SetDefinitionClause(kind, name, field, mode, effect);
+            return name;
+        }
+
+        private static string JobTitleClauseScript(JobTitleClauseField field) => field switch
+        {
+            JobTitleClauseField.Allow => "allow",
+            JobTitleClauseField.DismissTrigger => "dismiss_trigger",
+            JobTitleClauseField.GainEffect => "gain_effect",
+            JobTitleClauseField.LoseEffect => "lose_effect",
+            JobTitleClauseField.RetireEffect => "retire_effect",
+            JobTitleClauseField.DeathEffect => "death_effect",
+            _ => throw new ArgumentOutOfRangeException(nameof(field)),
+        };
 
         public string OpinionModifier(string name, Action<OpinionModifier> body)
         {

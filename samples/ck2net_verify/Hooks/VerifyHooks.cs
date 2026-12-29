@@ -20,6 +20,8 @@ namespace Ck2NetVerify.Hooks
             net.Effect("probe_traits", (Character me) => ExecuteProbe(me, "traits", TraitProbe.Run));
             net.Effect("probe_modifiers", (Character me) =>
                 ExecuteProbe(me, "character_modifiers", CharacterModifierProbe.Run));
+            net.Effect("probe_job_titles", (Character me) =>
+                ExecuteProbe(me, "job_titles", JobTitleProbe.Run));
         }
 
         private static void ExecuteProbe(Character me, string area,

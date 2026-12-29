@@ -1773,6 +1773,52 @@
         return 1;
     }
 
+    int g_jobTitleCount = 0;
+    int g_definitionClauseCount = 0;
+
+    unsigned char __cdecl StubRegisterJobTitle(const char* kind, const char* modId,
+                                               const char* name, int order, int hasOrder,
+                                               const ck2net::content::DeclaredField* fields,
+                                               int fieldCount, void* allowBody, void* allowState,
+                                               void* dismissBody, void* dismissState, void* gainBody,
+                                               void* gainState, void* loseBody, void* loseState,
+                                               void* retireBody, void* retireState, void* deathBody,
+                                               void* deathState)
+    {
+        if (kind == nullptr || modId == nullptr || name == nullptr || fieldCount < 0 ||
+            (fieldCount > 0 && fields == nullptr))
+            return 0;
+        if ((allowBody == nullptr) != (allowState == nullptr) ||
+            (dismissBody == nullptr) != (dismissState == nullptr) ||
+            (gainBody == nullptr) != (gainState == nullptr) ||
+            (loseBody == nullptr) != (loseState == nullptr) ||
+            (retireBody == nullptr) != (retireState == nullptr) ||
+            (deathBody == nullptr) != (deathState == nullptr))
+            return 0;
+        Say("[table] RegisterJobTitle(kind=%s mod=%s name=%s order=%d/%d fields=%d allow=%s "
+            "dismiss=%s gain=%s lose=%s retire=%s death=%s)\n",
+            kind, modId, name, order, hasOrder, fieldCount, allowBody != nullptr ? "yes" : "no",
+            dismissBody != nullptr ? "yes" : "no", gainBody != nullptr ? "yes" : "no",
+            loseBody != nullptr ? "yes" : "no", retireBody != nullptr ? "yes" : "no",
+            deathBody != nullptr ? "yes" : "no");
+        ++g_jobTitleCount;
+        (void)fields;
+        return 1;
+    }
+
+    unsigned char __cdecl StubSetDefinitionClause(const char* kind, const char* modId,
+                                                  const char* name, const char* field, int mode,
+                                                  void* body, void* state)
+    {
+        if (kind == nullptr || modId == nullptr || name == nullptr || field == nullptr ||
+            body == nullptr || state == nullptr || (mode != 0 && mode != 1))
+            return 0;
+        Say("[table] SetDefinitionClause(kind=%s mod=%s name=%s field=%s mode=%s)\n", kind, modId,
+            name, field, mode == 0 ? "attach" : "replace");
+        ++g_definitionClauseCount;
+        return 1;
+    }
+
     unsigned char __cdecl StubRegisterBuilding(const char* kind, const char* modId,
                                                const char* name, int order, int hasOrder,
                                                const ck2net::content::DeclaredField* fields,

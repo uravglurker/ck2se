@@ -1579,6 +1579,7 @@ CK2SE_PLUGIN_EXPORT void Ck2NetTest_ResetContentApplied() {
     g_contentApplied.store(false, std::memory_order_release);
     g_contentAppendRan.store(false, std::memory_order_release);
     g_contentAppendStates.clear();
+    g_definitionClausesApplied = 0;
 }
 
 CK2SE_PLUGIN_EXPORT unsigned char Ck2NetTest_ReadContent(const char* kindUtf8, void* outBuffer,
@@ -1721,12 +1722,67 @@ CK2SE_PLUGIN_EXPORT int Ck2NetTest_DestroyDefinedTextClauses(void* provider) {
 CK2SE_PLUGIN_EXPORT void Ck2NetTest_ClearPendingContent() {
     g_pendingContent.clear();
     g_pendingMinorTitles.clear();
+    g_pendingJobTitles.clear();
+    g_pendingDefinitionClauses.clear();
+    g_definitionClausesApplied = 0;
     g_pendingDefinedTexts.clear();
     // The building entries are what the clause attach walks; leaving them would re-attach a
     // body on the next apply, and the window is one apply per load in the game.
     g_pendingBuildings.clear();
     g_contentLedger.clear();
     g_contentAppendStates.clear();
+}
+
+// Job-title registration and the two clause seams: the six embedded blocks at their field offsets
+// and the explicit attach/replace install over any descriptor field.
+CK2SE_PLUGIN_EXPORT int Ck2NetTest_RegisterJobTitle(
+    const char* modId, const char* name, int order,
+    const ck2net::content::DeclaredField* fields, int fieldCount, void* allowBody, void* allowState,
+    void* dismissBody, void* dismissState, void* gainBody, void* gainState, void* loseBody,
+    void* loseState, void* retireBody, void* retireState, void* deathBody, void* deathState) {
+    if (modId == nullptr || name == nullptr) return -1;
+    Table table{};
+    FillTable(&table, 2);
+    return table.RegisterJobTitle("job_title", modId, name, order, 1, fields, fieldCount, allowBody,
+                                  allowState, dismissBody, dismissState, gainBody, gainState,
+                                  loseBody, loseState, retireBody, retireState, deathBody,
+                                  deathState);
+}
+
+CK2SE_PLUGIN_EXPORT int Ck2NetTest_AttachJobTitleClauses() {
+    AttachJobTitleClauses();
+    return static_cast<int>(g_pendingJobTitles.size());
+}
+
+CK2SE_PLUGIN_EXPORT int Ck2NetTest_DestroyJobTitleClauses(void* object) {
+    if (object == nullptr) return -1;
+    const std::size_t offsets[6] = {0xb8, 0x118, 0x178, 0x1d8, 0x238, 0x2e8};
+    int destroyed = 0;
+    for (std::size_t offset : offsets) {
+        auto* container = static_cast<unsigned char*>(object) + offset;
+        auto** begin = *reinterpret_cast<void***>(container + kBlockChildrenOffset);
+        auto** end = *reinterpret_cast<void***>(container + kBlockChildrenOffset + 8);
+        if (begin == nullptr || end == nullptr || end < begin) continue;
+        for (auto** child = begin; child < end; ++child) {
+            DestroyDecisionClause(*child);
+            ++destroyed;
+        }
+        VectorTruncate(container + kBlockChildrenOffset, 0);
+    }
+    return destroyed;
+}
+
+CK2SE_PLUGIN_EXPORT int Ck2NetTest_SetDefinitionClause(const char* kind, const char* modId,
+                                                       const char* name, const char* field,
+                                                       int mode, void* body, void* state) {
+    Table table{};
+    FillTable(&table, 2);
+    return table.SetDefinitionClause(kind, modId, name, field, mode, body, state);
+}
+
+CK2SE_PLUGIN_EXPORT int Ck2NetTest_ApplyPendingDefinitionClauses() {
+    ApplyPendingDefinitionClauses();
+    return g_definitionClausesApplied;
 }
 
 // The four blocks a registered title attached into, torn down the way the building seam tears

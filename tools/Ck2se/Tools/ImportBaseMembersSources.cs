@@ -154,6 +154,8 @@ public sealed class ImportBaseMembersSources
     private readonly Dictionary<string, string> _ctorDefaults = new(StringComparer.Ordinal)
     {
         ["buildings\0holding_type"] = "0",
+        ["job_titles\0attribute"] = "5",
+        ["job_titles\0show_in_council_screen"] = "1",
     };
 
     public readonly List<Row> Manifest;
@@ -307,7 +309,7 @@ public sealed class ImportBaseMembersSources
         Overrides = ParseCsv(OverridesPath, "ck2net/gen/base/overrides.csv");
         RequireColumns(Overrides, new[]
         {
-            "source", "entity", "script", "member", "cs_type", "set", "set_witness", "exemption", "set_reason", "note", "status", "locator",
+            "source", "entity", "script", "member", "cs_type", "set", "set_witness", "exemption", "set_reason", "note", "status", "locator", "path",
         }, "ck2net/gen/base/overrides.csv");
         foreach (Row row in Overrides)
         {
@@ -315,14 +317,14 @@ public sealed class ImportBaseMembersSources
             string script = source == "manual" ? Text(row, "script") : Required(row, "script");
             string entity = Text(row, "entity");
             string status = Text(row, "status");
-            if (status != "" && status != "hand")
+            if (status != "" && status != "hand" && status != "proved")
             {
-                Fail("overrides.csv row " + row.Line + ": status '" + status + "' is not 'hand'");
+                Fail("overrides.csv row " + row.Line + ": status '" + status + "' is not 'hand' or 'proved'");
             }
 
-            if (status == "hand" && Text(row, "member") == "")
+            if ((status == "hand" || status == "proved") && Text(row, "member") == "")
             {
-                Fail("overrides.csv row " + row.Line + ": status=hand names the hand member, and 'member' is empty");
+                Fail("overrides.csv row " + row.Line + ": status=" + status + " names the member, and 'member' is empty");
             }
 
             string key = source + "\0" + entity + "\0" + script;

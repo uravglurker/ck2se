@@ -124,6 +124,7 @@ constexpr ContentKindDef kContentKindDefs[] = {
     {"event_modifiers", "event_modifier", "event_modifier"},
     {"opinion_modifiers", "opinion_modifier", "opinion_modifier"},
     {"minor_titles", "minor_title", "minor_title"},
+    {"job_titles", "job_title", "job_title"},
     {"game_rules", "game_rule", "game_rule"},
     {"nicknames", "nickname", "nickname"},
     {"defined_text", "defined_text", nullptr},
@@ -719,6 +720,54 @@ bool ContentWriteOptionList(const ck2net::Ck2NetKindDesc& kind, void* object,
     return true;
 }
 
+// The job-title action list: the parser's 0x38-byte node linked list at +0x368/+0x370 with count
+// at +0x378 (0x140A79470#L33-L88). Each node carries the name std::string at +0, prev +0x20,
+// next +0x28 and a byte +0x30; the finaliser consumes and frees the list after the append.
+bool ContentWriteActionList(const ck2net::Ck2NetKindDesc& kind, void* object,
+                            const ck2net::Ck2NetFieldDesc& field,
+                            const ck2net::content::DeclaredField& value, char* error,
+                            std::size_t capacity) {
+    auto assign = reinterpret_cast<void(__cdecl*)(void*, const char*, std::size_t)>(
+        ContentResolveId(kIdContentStringAssign));
+    if (assign == nullptr) {
+        std::snprintf(error, capacity, "std::string::assign unresolved");
+        return false;
+    }
+    if (field.offset + 0x14 > kind.size) {
+        std::snprintf(error, capacity, "the action list head, tail and count exceed the object");
+        return false;
+    }
+    auto* header = static_cast<unsigned char*>(object) + field.offset;
+    void* tail = nullptr;
+    std::memcpy(&tail, header + 8, sizeof(tail));
+    std::int32_t count = 0;
+    std::memcpy(&count, header + 0x10, sizeof(count));
+    for (std::uint32_t index = 0; index < value.itemCount; ++index) {
+        const char* name = value.items != nullptr && value.items[index] != nullptr
+                               ? value.items[index]
+                               : "";
+        auto* node = static_cast<unsigned char*>(ContentAllocate(0x38));
+        if (node == nullptr) {
+            std::snprintf(error, capacity, "the action list node allocation failed");
+            return false;
+        }
+        std::memset(node, 0, 0x38);
+        const std::size_t nameSize = std::strlen(name);
+        *reinterpret_cast<std::size_t*>(node + 0x18) = 15;
+        assign(node, name, nameSize);
+        if (tail != nullptr)
+            std::memcpy(static_cast<unsigned char*>(tail) + 0x28, &node, sizeof(node));
+        else
+            std::memcpy(header, &node, sizeof(node));
+        std::memcpy(node + 0x20, &tail, sizeof(tail));
+        tail = node;
+        std::memcpy(header + 8, &tail, sizeof(tail));
+        count += 1;
+        std::memcpy(header + 0x10, &count, sizeof(count));
+    }
+    return true;
+}
+
 bool ContentWriteField(const ck2net::Ck2NetKindDesc& kind, void* object,
                        const ck2net::Ck2NetFieldDesc& field,
                        const ck2net::content::DeclaredField& value, char* error,
@@ -743,6 +792,8 @@ bool ContentWriteField(const ck2net::Ck2NetKindDesc& kind, void* object,
         return ContentWriteStringList(kind, object, field, value, error, capacity);
     if (writer == "engine-option-list")
         return ContentWriteOptionList(kind, object, field, value, error, capacity);
+    if (writer == "job-title-action-list")
+        return ContentWriteActionList(kind, object, field, value, error, capacity);
     std::snprintf(error, capacity, "writer '%s' is not implemented in this build", field.write);
     return false;
 }
@@ -772,14 +823,18 @@ void* ContentFindName(const ck2net::Ck2NetKindDesc& kind, void* registry, const 
         return byId(registry, intern(text), 1);
     }
 
-    const bool minorTitle = std::strcmp(kind.kind, "minor_title") == 0;
+    // job_title and minor_title are two name hashes in the same shared title DB; the same finder
+    // FUN_140A87680 walks either hash header (DB+0x88 or DB+0x160), which is what the registry
+    // root points at.
+    const bool titleHash = std::strcmp(kind.kind, "minor_title") == 0 ||
+                           std::strcmp(kind.kind, "job_title") == 0;
     // Kinds whose objects name themselves with the std::string at +0x10 and expose no vtable name
     // getter use the plain name-hash lookup 0x1401AC900: opinion_modifier, and nickname, whose root
     // is the DB object itself with the hash at +0x28 (registry.count names that offset).
     const bool plainHash = std::strcmp(kind.kind, "opinion_modifier") == 0 ||
                            std::strcmp(kind.kind, "nickname") == 0;
     auto find = reinterpret_cast<void*(__cdecl*)(void*, void*)>(
-        ContentResolveId(minorTitle ? kIdMinorTitleFindName
+        ContentResolveId(titleHash ? kIdMinorTitleFindName
                                     : plainHash ? kIdContentFindNameHash
                                                 : kIdContentFindName));
     if (find == nullptr)
@@ -1076,9 +1131,10 @@ void AttachBuildingClauses();
 void ApplyContent() {
     const bool hasFields = !g_pendingContent.empty();
     const bool hasTexts = !g_pendingDefinedTexts.empty();
-    if (!hasFields && !hasTexts)
+    const bool hasClauses = !g_pendingDefinitionClauses.empty();
+    if (!hasFields && !hasTexts && !hasClauses)
         return;
-    if (!hasFields && hasTexts && DefinedTextRegistry() == nullptr) {
+    if (!hasFields && hasTexts && !hasClauses && DefinedTextRegistry() == nullptr) {
         // A host without the game's provider vector cannot build this kind. One refusal line, and
         // the window stays open so a host that later supplies the vector (a harness) can apply.
         BuildDefinedTexts();
@@ -1106,6 +1162,7 @@ void ApplyContent() {
     host.engine.insertVector = &ContentInsertVector;
     host.engine.finalise = &ContentFinalise;
     host.engine.finaliseCollection = &ContentFinaliseCollection;
+    host.engine.afterInsert = &ContentAfterInsert;
     host.engine.writeField = &ContentWriteField;
     host.engine.findName = &ContentFindName;
     host.engine.maxOrdinal = &ContentMaxOrdinal;
@@ -1167,6 +1224,8 @@ void ApplyContent() {
         g_pendingContent.size());
     AttachBuildingClauses();
     AttachMinorTitleClauses();
+    AttachJobTitleClauses();
+    ApplyPendingDefinitionClauses();
     BuildDefinedTexts();
 }
 

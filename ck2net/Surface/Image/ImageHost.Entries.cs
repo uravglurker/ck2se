@@ -434,6 +434,22 @@ internal sealed unsafe partial class ImageHost
             "a minor-title registration inserts into the title database and attaches four clauses; an image owns neither");
 
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte RegisterJobTitleEntry(nint kind, nint modId, nint name, int order,
+                                              int hasOrder, nint fields, int fieldCount,
+                                              nint allowBody, nint allowState, nint dismissBody,
+                                              nint dismissState, nint gainBody, nint gainState,
+                                              nint loseBody, nint loseState, nint retireBody,
+                                              nint retireState, nint deathBody, nint deathState) =>
+        RefuseByte("RegisterJobTitle",
+            "a job-title registration inserts into the title database and attaches six clauses; an image owns neither");
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte SetDefinitionClauseEntry(nint kind, nint modId, nint name, nint field,
+                                                 int mode, nint body, nint state) =>
+        RefuseByte("SetDefinitionClause",
+            "installing a clause writes a live definition object; an image owns none");
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
     private static byte HasMinorTitleEntry(nint character, nint name) =>
         RefuseByte("HasMinorTitle", "the title database's name hash is built at load, and the record's byte array is live state");
 

@@ -74,6 +74,10 @@ namespace content
         bool (*finalise)(const Ck2NetKindDesc& kind, void* object);
         bool (*finaliseCollection)(const Ck2NetKindDesc& kind, void* registry);
 
+        // Runs once per newly constructed object right after the insert (before the finaliser):
+        // the loader's own post-insert fan-out (job_title's cached pointers and voter lists).
+        void (*afterInsert)(const Ck2NetKindDesc& kind, void* registry, void* object);
+
         bool (*writeField)(const Ck2NetKindDesc& kind, void* object,
                            const Ck2NetFieldDesc& field, const DeclaredField& value,
                            char* error, std::size_t capacity);

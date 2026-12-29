@@ -63,6 +63,8 @@ void FillTable(Table* table, int version) {
     table->SetDecisionIcon = &TableSetDecisionIcon;
     table->RegisterBuilding = &TableRegisterBuilding;
     table->RegisterMinorTitle = &TableRegisterMinorTitle;
+    table->RegisterJobTitle = &TableRegisterJobTitle;
+    table->SetDefinitionClause = &TableSetDefinitionClause;
     table->FireEvent = &TableFireEvent;
     table->FireEventDelayed = &TableFireEventDelayed;
     table->SaveEventTarget = &TableSaveEventTarget;

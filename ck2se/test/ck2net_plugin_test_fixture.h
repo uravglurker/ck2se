@@ -834,9 +834,20 @@ void* __cdecl StandInMinorTitleCtor(void* self, void* text, unsigned int ordinal
 void* __cdecl StandInMinorTitleInsert(void* registry, void* object);
 // A job-title definition in the title DB's +0x88 hash, and the give path's two stores.
 void* SeedJobTitleStandIn(const char* name, unsigned int ordinal);
+void InitJobTitleStandInBlocks(void* object);
+void* __cdecl StandInJobTitleCtor(void* self, void* text, unsigned int ordinal);
+void __cdecl StandInJobTitleFinaliser(void* object);
+extern int g_jobTitleFinaliseCalls;
+extern std::vector<std::string> g_jobTitleFinaliseNames;
+extern std::vector<std::string> g_jobTitleFinaliseActions;
+extern int g_titleHashInsertCalls;
+extern void* g_titleHashInsertLastHash;
+extern void* g_titleHashInsertLastObject;
 void __cdecl StandInGiveMinorTitle(void* character, void* definition, int mode, int flag);
 void __cdecl StandInRevokeMinorTitle(void* character, void* definition, int kind);
 void* FindMinorTitleStandIn(const char* name);
+void* FindJobTitleStandIn(const char* name);
+void* JobTitleStandInDatabase();
 
 // The opinion-modifier registry stand-in: the 0x290 opinion manager's name hash and vector at
 // +0x240. The ctor writes the name std::string at +0x10 and the loader ordinal at +0x50; the
@@ -1232,6 +1243,7 @@ void RunContentRegistryGuardTests(HMODULE module);
 void RunContentManifestTests(HMODULE module);
 void RunDefinedTextTests(HMODULE module);
 void RunMinorTitleTests(HMODULE module);
+void RunJobTitleTests(HMODULE module);
 void RunOpinionModifierTests(HMODULE module);
 void RunEventModifierTests(HMODULE module);
 void RunGameRuleTests(HMODULE module);

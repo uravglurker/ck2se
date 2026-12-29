@@ -16,10 +16,18 @@ and a CK2 3.3.3 `CK2game.exe` (`--exe` or `CK2_GAME_EXE`). It writes
 ## Data layout
 
 - `ck2net/gen/`: hand-curated contract tables `abi.csv`, `kinds.csv`,
-  `fields.csv`, `enums.csv`.
+  `fields.csv`, `enums.csv`. `fields.csv` accepts the closed field types and
+  writers, including `action-list` with its `job-title-action-list` writer and
+  the `create-only` access token for fields that cannot change on an existing
+  definition. A `requires` entry naming `job_actions` is satisfied by the
+  engine-loaded job-action registry before the append window; any other kind
+  missing from `kinds.csv` still refuses the dependent kind.
 - `ck2net/gen/base/`: inputs `bases.csv`, `overrides.csv`, `seeds.csv`,
   `shared-paths.csv`, `enums.csv`, `exemptions.csv`; generated
-  `members.csv`, `modifier-keys.csv`, `native-keys.csv`.
+  `members.csv`, `modifier-keys.csv`, `native-keys.csv`. A content override
+  row with `status=proved` adds or upgrades a generated bag member (the
+  optional `path` supplies its read path); `status=hand` adds a hand member
+  the partial C# file declares.
 - `ck2net/gen/census/`: LF-normalized evidence censuses (SHA-256 over the
   tracked bytes). Some columns carry legacy analysis-corpus locator labels and
   note ids for bodies that are not shipped; the bodies are never read.

@@ -547,6 +547,13 @@ std::uintptr_t __cdecl StubLookup(std::uint64_t id) {
     if (address == 0x140A874E0) {
         return reinterpret_cast<std::uintptr_t>(&StandInMinorTitleInsert);
     }
+    // The job-title ctor and object finaliser (ids 18048 and 18057).
+    if (address == 0x140A780B0) {
+        return reinterpret_cast<std::uintptr_t>(&StandInJobTitleCtor);
+    }
+    if (address == 0x140A79900) {
+        return reinterpret_cast<std::uintptr_t>(&StandInJobTitleFinaliser);
+    }
     // The opinion-modifier ctor, hash insert and name-hash finder (ids 15649, 4373 and 4374):
     // the harness drives the real content applier over this registry.
     if (address == 0x1408B0CB0) {

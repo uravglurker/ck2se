@@ -30,6 +30,7 @@ public static class GenContent
     private static readonly HashSet<string> Writers = new(StringComparer.Ordinal)
     {
         "raw", "engine-string", "engine-string-list", "engine-option-list", "clause-into-compound", "loc-key",
+        "job-title-action-list",
     };
 
     private static readonly Dictionary<string, string> ExpectedWriter = new(StringComparer.Ordinal)
@@ -45,6 +46,7 @@ public static class GenContent
         ["loc-key-list"] = "engine-string-list",
         ["clause-trigger"] = "clause-into-compound",
         ["clause-effect"] = "clause-into-compound",
+        ["action-list"] = "job-title-action-list",
         ["loc-key"] = "loc-key",
     };
 
@@ -104,6 +106,7 @@ public static class GenContent
     private static readonly Dictionary<string, string> Access = new(StringComparer.Ordinal)
     {
         ["ctor"] = "kCtorArg", ["mod"] = "kMod", ["loader"] = "kLoader", ["derived"] = "kDerived", ["required"] = "kRequired",
+        ["create-only"] = "kCreateOnly",
     };
 
     private static readonly Dictionary<string, FieldType> ValueTypes = new(StringComparer.Ordinal)
@@ -120,6 +123,7 @@ public static class GenContent
         ["loc-key"] = new("LocKey", "string"),
         ["option-list"] = new("OptionList", "IList<string>"),
         ["loc-key-list"] = new("LocKeyList", "IList<string>"),
+        ["action-list"] = new("ActionList", "IList<string>"),
     };
 
     private sealed record FieldType(string Cpp, string? Cs, string? EnumName = null);
@@ -986,6 +990,7 @@ public static class GenContent
             "        LocKey = 10,",
             "        OptionList = 11,",
             "        LocKeyList = 12,",
+            "        ActionList = 13,",
             "    };",
             "",
             "    inline constexpr std::uint8_t kCtorArg = 1u << 0;",
@@ -993,6 +998,7 @@ public static class GenContent
             "    inline constexpr std::uint8_t kLoader = 1u << 2;",
             "    inline constexpr std::uint8_t kDerived = 1u << 3;",
             "    inline constexpr std::uint8_t kRequired = 1u << 4;",
+            "    inline constexpr std::uint8_t kCreateOnly = 1u << 5;",
             "",
             "    enum class Ck2NetShape : std::uint8_t { A1 = 0, A2 = 1, A3 = 2, B = 3, C = 4, D = 5, E = 6 };",
             "    enum class Ck2NetNest : std::uint8_t { None = 0, Field = 1, Object = 2 };",

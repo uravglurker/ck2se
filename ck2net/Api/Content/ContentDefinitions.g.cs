@@ -1,6 +1,6 @@
 // GENERATED FILE - do not edit. Regenerate with: dotnet tools/Ck2se/Tools/bin/Release/net10.0/Ck2se.Tools.dll gen-content
-// Source: ck2net/gen/kinds.csv 1ea736efddc018892ad2ce2fc6458c7eaf6bb2b5c5457e2cc39763a4da138ace, fields.csv 6d95c2f78618036f4ef85964182d816d6a778b3ebf5670ae3bce39b6e50248df, enums.csv 01b5d5a21b74e3b28136bfe4590445dc8ea5d4fb622706f45898c5fa8f31731a.
-// manifest sha256 7ebb14349e86e78cdfeba63f29103675eb2ceba5d6a21a2c30481c7997950b12; kinds 7, fields 27, enums 1.
+// Source: ck2net/gen/kinds.csv 520a660b800d4eae4a7f566e74c558d6efaa4ea22a7d81b0b2a7074dcda45576, fields.csv 1a3133b5a07f32c576ddc4e09c30eac6c6bb4f8c7af2fced7bcef651e8d0c046, enums.csv 66fab6501eaebf11706a739ff8fb5ed3c769f8414657021616c71da8a487088a.
+// manifest sha256 f996fedf1e1c87692247e6fe8c5ef7fa1746bd8a5941152f593620099c619192; kinds 8, fields 54, enums 2.
 
 #nullable enable
 
@@ -22,6 +22,17 @@ namespace Ck2Net.Api.Content
         Nomad = 6,
         Fort = 7,
         Hospital = 8,
+    }
+
+    /// <summary>JobAttribute values. Proved or inferred status and each locator live in ck2net/gen/enums.csv.</summary>
+    public enum JobAttribute
+    {
+        Diplomacy = 0,
+        Martial = 1,
+        Stewardship = 2,
+        Intrigue = 3,
+        Learning = 4,
+        None = 5,
     }
 
     public readonly struct ContentValue

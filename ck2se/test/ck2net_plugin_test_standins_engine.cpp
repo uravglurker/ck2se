@@ -1134,6 +1134,13 @@ void* MinorTitleStandInSlot() {
     return &g_minorTitleDatabaseSlot;
 }
 
+int g_jobTitleFinaliseCalls = 0;
+std::vector<std::string> g_jobTitleFinaliseNames;
+std::vector<std::string> g_jobTitleFinaliseActions;
+int g_titleHashInsertCalls = 0;
+void* g_titleHashInsertLastHash = nullptr;
+void* g_titleHashInsertLastObject = nullptr;
+
 void ResetMinorTitleStandIn() {
     std::memset(g_minorTitleDatabase, 0, sizeof(g_minorTitleDatabase));
     std::memset(g_minorTitleObjects, 0, sizeof(g_minorTitleObjects));
@@ -1141,6 +1148,12 @@ void ResetMinorTitleStandIn() {
     g_minorTitleObjectCount = 0;
     g_plotDefinition = nullptr;
     g_plotDefinitionName[0] = '\0';
+    g_jobTitleFinaliseCalls = 0;
+    g_jobTitleFinaliseNames.clear();
+    g_jobTitleFinaliseActions.clear();
+    g_titleHashInsertCalls = 0;
+    g_titleHashInsertLastHash = nullptr;
+    g_titleHashInsertLastObject = nullptr;
     void* empty = nullptr;
     std::memcpy(g_minorTitleDatabase + kMinorTitleHashOffset + 0x10, &empty, sizeof(empty));
     std::memcpy(g_minorTitleDatabase + kMinorTitleHashOffset + 0x18, &empty, sizeof(empty));
@@ -1226,14 +1239,72 @@ void* SeedMinorTitleStandIn(const char* name, unsigned int ordinal, unsigned cha
 // vtable whose +0x40 is the IsValid the held object must pass.
 unsigned char __cdecl StandInJobTitleValid(void*) { return 1; }
 
+alignas(16) unsigned char g_jobTitleBlockClass[0x60];
+constexpr std::size_t kJobTitleClauseOffsets[6] = {0xb8, 0x118, 0x178, 0x1d8, 0x238, 0x2e8};
+
+void InitJobTitleStandInBlocks(void* object) {
+    if (object == nullptr) return;
+    auto* bytes = static_cast<unsigned char*>(object);
+    for (std::size_t stringOffset : {std::size_t{0x58}, std::size_t{0x78}, std::size_t{0x98}}) {
+        std::memset(bytes + stringOffset, 0, 0x20);
+        const std::size_t capacity = 15;
+        std::memcpy(bytes + stringOffset + 0x18, &capacity, sizeof(capacity));
+    }
+    for (std::size_t offset : kJobTitleClauseOffsets) {
+        void* blockClass = g_jobTitleBlockClass;
+        std::memcpy(bytes + offset, &blockClass, sizeof(blockClass));
+        const std::uint32_t stamp = 0x18e;
+        std::memcpy(bytes + offset + 0x08, &stamp, sizeof(stamp));
+        void* empty = nullptr;
+        std::memcpy(bytes + offset + 0x10, &empty, sizeof(empty));
+        std::memcpy(bytes + offset + 0x18, &empty, sizeof(empty));
+        std::memcpy(bytes + offset + 0x20, &empty, sizeof(empty));
+    }
+    bytes[0x2c8] = 1;  // show_in_council_screen default 1
+    const std::uint32_t attribute = 5;
+    std::memcpy(bytes + 0x360, &attribute, sizeof(attribute));
+}
+
 void* SeedJobTitleStandIn(const char* name, unsigned int ordinal) {
     void* object = SeedTitleObject(name, ordinal, 0, 0);
     if (object != nullptr) {
         g_jobTitleVtable[8] = reinterpret_cast<std::uintptr_t>(&StandInJobTitleValid);
         void* vtable = g_jobTitleVtable;
         std::memcpy(object, &vtable, sizeof(vtable));
+        InitJobTitleStandInBlocks(object);
     }
     return AppendTitleStandIn(kJobTitleHashOffset, object);
+}
+
+// The real job-title ctor (0x140A780B0) sets the defaults above, the name at +0x298 and the u16
+// ordinal at +0x2bc; this stand-in writes the same identity and block layout.
+void* __cdecl StandInJobTitleCtor(void* self, void* text, unsigned int ordinal) {
+    if (self == nullptr) return nullptr;
+    std::memset(self, 0, 0x380);
+    const char* name = text != nullptr ? MsStringText(text) : "";
+    WriteStandInTitleName(self, name);
+    const unsigned short id = static_cast<unsigned short>(ordinal);
+    std::memcpy(static_cast<unsigned char*>(self) + kMinorTitleOrdinalOffset, &id, sizeof(id));
+    InitJobTitleStandInBlocks(self);
+    return self;
+}
+
+// The object-scope finaliser (0x140A79900) records the title and walks the action-name list at
+// +0x368 so the harness can prove the writer built the 0x38-byte node chain in order.
+void __cdecl StandInJobTitleFinaliser(void* object) {
+    ++g_jobTitleFinaliseCalls;
+    if (object == nullptr) return;
+    auto* bytes = static_cast<unsigned char*>(object);
+    g_jobTitleFinaliseNames.emplace_back(MsStringText(bytes + kMinorTitleNameOffset));
+    void* node = nullptr;
+    std::memcpy(&node, bytes + 0x368, sizeof(node));
+    while (node != nullptr) {
+        auto* nodeBytes = static_cast<unsigned char*>(node);
+        g_jobTitleFinaliseActions.emplace_back(MsStringText(nodeBytes));
+        void* next = nullptr;
+        std::memcpy(&next, nodeBytes + 0x28, sizeof(next));
+        node = next;
+    }
 }
 
 void SetPlotDefinitionStandIn(const char* name, void* definition) {
@@ -1284,7 +1355,9 @@ void* __cdecl StandInMinorTitleCtor(void* self, void* text, unsigned int ordinal
 }
 
 void* __cdecl StandInMinorTitleInsert(void* registry, void* object) {
-    (void)registry;
+    ++g_titleHashInsertCalls;
+    g_titleHashInsertLastHash = registry;
+    g_titleHashInsertLastObject = object;
     return object;
 }
 
@@ -1318,6 +1391,14 @@ void* FindMinorTitleStandIn(const char* name) {
     std::string key(name);
     return StandInMinorTitleFind(g_minorTitleDatabase + kMinorTitleHashOffset, &key);
 }
+
+void* FindJobTitleStandIn(const char* name) {
+    if (name == nullptr) return nullptr;
+    std::string key(name);
+    return StandInMinorTitleFind(g_minorTitleDatabase + kJobTitleHashOffset, &key);
+}
+
+void* JobTitleStandInDatabase() { return g_minorTitleDatabase; }
 
 // The two stores the give path's Execute makes (0x1401E9FF0#L148-L149 and #L182): the ordinal
 // indexes the record's byte array and the byte becomes 1. The held-titles vector push is not

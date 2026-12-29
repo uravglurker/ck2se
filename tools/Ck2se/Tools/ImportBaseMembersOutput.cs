@@ -487,8 +487,9 @@ public static class ImportBaseMembersOutput
 
         int censusRowCount = stepCounts.Where(pair => pair.Key.StartsWith("10 census", StringComparison.Ordinal)).Sum(pair => pair.Value);
         int manualRows = stepCounts.TryGetValue("manual hand", out int manualValue) ? manualValue : 0;
+        int manualContentRows = stepCounts.TryGetValue("manual content", out int manualContentValue) ? manualContentValue : 0;
         int expectedRows = runtime.Count + (content.Count - contentSkipped) + nonDefinition + censusRowCount +
-                           sources.KeylessRows.Count + manualRows;
+                           sources.KeylessRows.Count + manualRows + manualContentRows;
         if (expectedRows != rows.Count)
         {
             int delta = rows.Count - expectedRows;
