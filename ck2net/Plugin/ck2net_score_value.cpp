@@ -390,8 +390,7 @@ void ApplyInt(Record& record, int* value, char* keepGoing, void* context) {
     long long result = before;
     switch (record.mode) {
         case kMultiply: {
-            const long long factor =
-                have ? static_cast<long long>(served * 1000.0) : 1000LL;
+            const long long factor = have ? static_cast<long long>(Thousandths(served)) : 1000LL;
             result = static_cast<long long>(before) * factor / 1000;
             break;
         }
@@ -406,7 +405,7 @@ void ApplyInt(Record& record, int* value, char* keepGoing, void* context) {
         case kWrap: {
             const double contribution = have ? served : original;
             if (record.multiplicative) {
-                const long long factor = static_cast<long long>(contribution * 1000.0);
+                const long long factor = static_cast<long long>(Thousandths(contribution));
                 result = static_cast<long long>(before) * factor / 1000;
             } else {
                 result = static_cast<long long>(before) +
@@ -435,10 +434,11 @@ void __cdecl IntApplyThunk(void* self, int* value, char* keepGoing, void* contex
 }
 
 void* FindScoreValue(const char* name, std::size_t length, FindFn find, void* singleton,
-                     AllocFn alloc, void* scoreVtable) {
+                     AllocFn alloc, FreeFn freeFn, void* scoreVtable) {
     RawString raw;
     if (!BuildRawString(raw, name, length, alloc)) return nullptr;
     void* result = CallFind(find, singleton, &raw);
+    FreeRawString(raw, freeFn);
     if (result == nullptr) return nullptr;
     void* vtable = nullptr;
     if (!ReadPointer(result, &vtable)) return nullptr;
@@ -475,12 +475,15 @@ unsigned char TableHasScoreValue(const char* name) {
     const auto singletonFn = LookupFn<SingletonFn>(kIdScoreValueSingleton);
     const auto findFn = LookupFn<FindFn>(kIdScoreValueFind);
     const auto allocFn = LookupFn<AllocFn>(kIdDecisionAlloc);
+    const auto freeFn = LookupFn<FreeFn>(kIdDecisionFree);
     const auto scoreVtable = reinterpret_cast<void*>(LookupAddress(kIdScoreValueVtable));
-    if (singletonFn == nullptr || findFn == nullptr || scoreVtable == nullptr) return 0;
+    if (singletonFn == nullptr || findFn == nullptr || allocFn == nullptr ||
+        freeFn == nullptr || scoreVtable == nullptr)
+        return 0;
     void* singleton = CallSingleton(singletonFn);
     if (singleton == nullptr) return 0;
-    return FindScoreValue(name, std::strlen(name), findFn, singleton, allocFn, scoreVtable) !=
-                   nullptr
+    return FindScoreValue(name, std::strlen(name), findFn, singleton, allocFn, freeFn,
+                          scoreVtable) != nullptr
                ? 1
                : 0;
 }
@@ -532,7 +535,7 @@ unsigned char TableRegisterScoreValue(const char* name, int mode, void* body, vo
     const auto multVtable = reinterpret_cast<void*>(LookupAddress(kIdScoreValueMultVtable));
     const auto scoreVtable = reinterpret_cast<void*>(LookupAddress(kIdScoreValueVtable));
     if (singletonFn == nullptr || findFn == nullptr || allocFn == nullptr ||
-        multVtable == nullptr || scoreVtable == nullptr) {
+        freeFn == nullptr || multVtable == nullptr || scoreVtable == nullptr) {
         Log(2, "score value '%s' (%s, mod '%s') refused: the score-value engine addresses did not "
                "resolve in this build",
             name, kind, g_currentMod);
@@ -545,7 +548,8 @@ unsigned char TableRegisterScoreValue(const char* name, int mode, void* body, vo
         return 0;
     }
 
-    void* object = FindScoreValue(name, nameLength, findFn, singleton, allocFn, scoreVtable);
+    void* object =
+        FindScoreValue(name, nameLength, findFn, singleton, allocFn, freeFn, scoreVtable);
     if (mode == kDefine) {
         if (object != nullptr) {
             Log(2, "score value '%s' (mod '%s') is already defined in "
@@ -738,7 +742,6 @@ unsigned char TableRegisterScoreValue(const char* name, int mode, void* body, vo
         record.hostVtable = static_cast<void*>(&patch->slots[0]);
         record.mode = recordMode;
         record.multiplicative = multiplicative;
-        (void)patch;
         record.floatOriginal = ReadVtableSlot(engineVtable, 19);
         record.intOriginal = ReadVtableSlot(engineVtable, 20);
         record.body = body;

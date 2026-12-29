@@ -32,6 +32,18 @@ int g_multFloatCalls = 0;
 int g_multIntCalls = 0;
 int g_addFloatCalls = 0;
 int g_addIntCalls = 0;
+int g_scoreAllocs = 0;
+int g_scoreFrees = 0;
+
+void* __cdecl CountingScoreAlloc(std::size_t size) {
+    ++g_scoreAllocs;
+    return ::operator new(size);
+}
+
+void __cdecl CountingScoreFree(void* block) {
+    ++g_scoreFrees;
+    ::operator delete(block);
+}
 
 void* __cdecl ScoreUnusedSlot() { return nullptr; }
 unsigned char __cdecl ScoreAlwaysTrue(void*, void*) { return 1; }
@@ -250,6 +262,8 @@ void RunScoreValueTests(HMODULE module) {
     StubAddOverrideClass(kIdScoreValueSingleton, reinterpret_cast<void*>(&FakeScoreSingleton));
     StubAddOverrideClass(kIdScoreValueFind, reinterpret_cast<void*>(&FakeScoreFind));
     StubAddOverrideClass(kIdScoreValueInsert, reinterpret_cast<void*>(&FakeScoreInsert));
+    StubAddOverrideClass(26477, reinterpret_cast<void*>(&CountingScoreAlloc));
+    StubAddOverrideClass(26486, reinterpret_cast<void*>(&CountingScoreFree));
 
     // 1. A name absent from the engine map is refused with one line.
     g_pluginLog.clear();
@@ -647,9 +661,17 @@ void RunScoreValueTests(HMODULE module) {
         const unsigned long long mark = scoreMark();
         setAnswer(1.75);
         resetBody();
+        g_scoreAllocs = 0;
+        g_scoreFrees = 0;
+        Check(hasScoreValue(longName) == 1, "the long name resolves in the map probe");
+        Check(g_scoreAllocs == 1 && g_scoreFrees == 1,
+              "a long-name HasScoreValue lookup frees its temporary heap string");
+        g_scoreAllocs = 0;
+        g_scoreFrees = 0;
         Check(registerScoreValue("moda", longName, 0, 0) == 1,
               "a score value name longer than 15 bytes resolves through a heap string");
-        Check(hasScoreValue(longName) == 1, "the long name resolves in the map probe");
+        Check(g_scoreAllocs == 1 && g_scoreFrees == 1,
+              "a long-name registration lookup frees its temporary heap string");
         char keepGoing = 1;
         Check(CallInt(anchor.bytes, 1000, keepGoing, g_context) == 1750,
               "the long-name registration applies its body");
