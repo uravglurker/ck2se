@@ -422,6 +422,115 @@ void RunLawTests(HMODULE module) {
         resetApplied();
     }
 
+    // Gender and de_jure sections, plus another cached name and the group link for de_jure.
+    {
+        resetAll();
+        WireFields groupDecl;
+        groupDecl.integer("law_type", 11170, static_cast<std::uint32_t>(Ck2NetValueType::Enum));
+        Check(declareContent("law_group", "testmod", "probe_group", 0, 0, groupDecl.fields,
+                             groupDecl.count) == 1,
+              "sections: a group for the de_jure law records");
+
+        WireFields gender;
+        gender.integer("section", 2);
+        Check(declareContent("law", "testmod", "cognatic_succession", 0, 0, gender.fields,
+                             gender.count) == 1,
+              "sections: a gender_laws law with no group records");
+
+        WireFields deJure;
+        deJure.integer("section", 3);
+        deJure.text("group", "probe_group");
+        Check(declareContent("law", "testmod", "dejure_probe", 0, 0, deJure.fields,
+                             deJure.count) == 1,
+              "sections: a de_jure_laws law with a group records");
+
+        WireFields succession;
+        succession.integer("section", 1);
+        Check(declareContent("law", "testmod", "succ_primogeniture", 0, 0, succession.fields,
+                             succession.count) == 1,
+              "sections: a second cached succession name records");
+        applyContent();
+
+        void* genderLaw = findLaw("cognatic_succession");
+        void* deJureLaw = findLaw("dejure_probe");
+        void* primogeniture = findLaw("succ_primogeniture");
+        void* group = findGroup("probe_group");
+        Check(genderLaw != nullptr && deJureLaw != nullptr && primogeniture != nullptr &&
+                  group != nullptr,
+              "sections: the gender, de_jure and cached succession laws all append");
+        if (genderLaw != nullptr) {
+            auto* bytes = static_cast<unsigned char*>(genderLaw);
+            void* parent = nullptr;
+            std::memcpy(&parent, bytes + 0x398, sizeof(parent));
+            void* cached = nullptr;
+            std::memcpy(&cached, static_cast<unsigned char*>(LawManagerBase()) + 0x2c8,
+                        sizeof(cached));
+            Check(bytes[0x910] == 1 && bytes[0x911] == 0 && bytes[0x912] == 1 &&
+                      bytes[0x913] == 0 && cached == genderLaw &&
+                      parent == LawDefaultGroupObject(),
+                  "sections: gender_laws sets +0x912 with +0x910, the +0x2c8 cached slot and "
+                  "the default group");
+        }
+        if (deJureLaw != nullptr && group != nullptr) {
+            auto* bytes = static_cast<unsigned char*>(deJureLaw);
+            void* parent = nullptr;
+            std::memcpy(&parent, bytes + 0x398, sizeof(parent));
+            Check(bytes[0x910] == 1 && bytes[0x911] == 0 && bytes[0x912] == 0 &&
+                      bytes[0x913] == 1 && parent == group &&
+                      VectorHasPointer(static_cast<unsigned char*>(group) + 0x10, deJureLaw),
+                  "sections: de_jure_laws sets +0x913 with +0x910 and links its explicit group");
+        }
+        if (primogeniture != nullptr) {
+            void* cached = nullptr;
+            std::memcpy(&cached, static_cast<unsigned char*>(LawManagerBase()) + 0x2f0,
+                        sizeof(cached));
+            Check(cached == primogeniture,
+                  "sections: succ_primogeniture writes the +0x2f0 cached slot");
+        }
+        clearPending();
+        resetApplied();
+    }
+
+    // The other three special group names set their law flags (centralization +0x929,
+    // tribal_organization +0x928, administration +0x92a).
+    {
+        resetAll();
+        const char* groupNames[] = {"centralization", "tribal_organization", "administration"};
+        for (const char* name : groupNames) {
+            WireFields groupDecl;
+            groupDecl.integer("law_type", 11170,
+                              static_cast<std::uint32_t>(Ck2NetValueType::Enum));
+            Check(declareContent("law_group", "testmod", name, 0, 0, groupDecl.fields,
+                                 groupDecl.count) == 1,
+                  "special names: a declared special law_group records");
+        }
+        for (const char* name : groupNames) {
+            WireFields lawDecl;
+            lawDecl.integer("section", 0);
+            lawDecl.text("group", name);
+            const std::string lawName = std::string("law_") + name;
+            Check(declareContent("law", "testmod", lawName.c_str(), 0, 0, lawDecl.fields,
+                                 lawDecl.count) == 1,
+                  "special names: a law pointing at the special group records");
+        }
+        applyContent();
+        const std::pair<const char*, std::size_t> expected[] = {
+            {"centralization", 0x929},
+            {"tribal_organization", 0x928},
+            {"administration", 0x92a},
+        };
+        for (const auto& entry : expected) {
+            const std::string lawName = std::string("law_") + entry.first;
+            void* lawObject = findLaw(lawName.c_str());
+            const unsigned char* bytes =
+                static_cast<const unsigned char*>(lawObject);
+            Check(lawObject != nullptr && bytes[entry.second] == 1,
+                  "special names: the law carries the group-name flag at its offset");
+        }
+        clearPending();
+        resetApplied();
+    }
+
     // Special group name crown_authority: the group pointer lands at manager+0x320 and the law
     // carries the +0x927 flag.
     {

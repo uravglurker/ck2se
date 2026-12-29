@@ -1012,7 +1012,12 @@ bool Applier::Build(const Ck2NetKindDesc& kind,
                     objects.clear();
                     return false;
                 }
-                if (engine.afterInsert != nullptr)
+                // job_title's post-insert fan-out (voter hash/vector, cached pointers) is not
+                // idempotent, so the modify path re-runs it only for the law kinds whose
+                // after-insert pass is.
+                if (engine.afterInsert != nullptr &&
+                    (std::strcmp(kind.kind, "law") == 0 ||
+                     std::strcmp(kind.kind, "law_group") == 0))
                     engine.afterInsert(kind, registry, existing);
                 written.push_back(existing);
                 continue;

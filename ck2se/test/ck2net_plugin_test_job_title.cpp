@@ -264,6 +264,8 @@ void RunJobTitleTests(HMODULE module) {
         ResetMinorTitleStandIn();
         void* shipped = SeedJobTitleStandIn("job_chancellor", 1);
         Check(shipped != nullptr, "modify: the shipped title seeds");
+        if (shipped != nullptr)
+            static_cast<unsigned char*>(shipped)[0x2be] = 1;  // is_voter: the fan-out is not idempotent
         setContentRegistry(MinorTitleStandInSlot());
 
         DeclaredField fields[2] = {};
@@ -279,7 +281,8 @@ void RunJobTitleTests(HMODULE module) {
               "modify: a declaration naming a shipped title records");
         applyContent();
         Check(FindJobTitleStandIn("job_chancellor") == shipped && g_titleHashInsertCalls == 0,
-              "modify: the shipped object is still the only title under that name, nothing inserted");
+              "modify: the shipped object is still the only title under that name, nothing inserted "
+              "(a voter title keeps its voter registration: the modify path skips the fan-out)");
         auto* bytes = static_cast<unsigned char*>(shipped);
         std::int32_t opinion = 0, prestige = 0;
         std::memcpy(&opinion, bytes + 0x2e0, sizeof(opinion));
