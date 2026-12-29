@@ -443,6 +443,32 @@ bool Applier::Bind(const Ck2NetKindDesc& kind, const char* modId, void*& registr
             return false;
         }
         break;
+    case Ck2NetInsert::Parent:
+        if (kind.parent.kind == nullptr || kind.parent.kind[0] == '\0' ||
+            kind.parent.createId == 0 || engine.resolveId(kind.parent.createId) == nullptr)
+        {
+            Logf(kLogError,
+                 "ck2se: content: mod '%s' kind '%s' skipped: the parent kind or its link helper "
+                 "is unresolved in this build",
+                 modId, kind.kind);
+            return false;
+        }
+        if (kind.insert.helper == 0 || engine.resolveId(kind.insert.helper) == nullptr ||
+            kind.insert.push == 0 || engine.resolveId(kind.insert.push) == nullptr)
+        {
+            Logf(kLogError,
+                 "ck2se: content: mod '%s' kind '%s' skipped: the child hash insert or push id is "
+                 "unresolved in this build",
+                 modId, kind.kind);
+            return false;
+        }
+        if (engine.linkParent == nullptr || engine.insertHash == nullptr ||
+            engine.insertVector == nullptr)
+        {
+            RefuseKind(kind, modId, "the host does not supply the parent insert");
+            return false;
+        }
+        break;
     case Ck2NetInsert::Value:
         // Shape E: the vector owns the record inline, so the append's growth helper is the
         // vector's own reallocation and there is no element to point at.
@@ -665,6 +691,57 @@ bool Applier::Validate(const Ck2NetKindDesc& kind,
         for (const StoredField& field : declaration->fields)
             byName[field.field] = &field; // a later record for the same key wins
 
+        if (std::strcmp(kind.kind, "law") == 0)
+        {
+            const bool exists = engine.findName != nullptr &&
+                engine.findName(kind, registry, declaration->name.c_str()) != nullptr;
+            const auto sectionFound = byName.find("section");
+            const auto groupFound = byName.find("group");
+            if (exists)
+            {
+                if (sectionFound != byName.end())
+                {
+                    Logf(kLogError,
+                         "ck2se: content: mod '%s' kind 'law' declaration '%s' refused: field "
+                         "'section' cannot change on an existing law",
+                         declaration->modId.c_str(), declaration->name.c_str());
+                    return false;
+                }
+                if (groupFound != byName.end())
+                {
+                    Logf(kLogError,
+                         "ck2se: content: mod '%s' kind 'law' declaration '%s' refused: field "
+                         "'group' cannot change on an existing law",
+                         declaration->modId.c_str(), declaration->name.c_str());
+                    return false;
+                }
+            }
+            else
+            {
+                const std::int64_t section =
+                    sectionFound != byName.end() ? sectionFound->second->integer : 0;
+                if (section < 0 || section > 3)
+                {
+                    Logf(kLogError,
+                         "ck2se: content: mod '%s' kind 'law' declaration '%s' refused: field "
+                         "'section' value %lld is outside 0..3",
+                         declaration->modId.c_str(), declaration->name.c_str(),
+                         static_cast<long long>(section));
+                    return false;
+                }
+                if ((section == 0 || section == 3) &&
+                    (groupFound == byName.end() || groupFound->second->text.empty()))
+                {
+                    Logf(kLogError,
+                         "ck2se: content: mod '%s' kind 'law' declaration '%s' refused: a new %s "
+                         "law requires a group",
+                         declaration->modId.c_str(), declaration->name.c_str(),
+                         section == 0 ? "laws" : "de_jure_laws");
+                    return false;
+                }
+            }
+        }
+
         for (const auto& entry : byName)
         {
             const Ck2NetFieldDesc* desc = FindField(kind, entry.first.c_str());
@@ -692,7 +769,13 @@ bool Applier::Validate(const Ck2NetKindDesc& kind,
             }
 
             const StoredField& value = *entry.second;
-            if (IsStringLike(desc->type))
+            if (desc->type == Ck2NetValueType::ParentName)
+            {
+                if (!CheckParentReference(kind, declaration->name.c_str(), desc->script,
+                                          value.text.c_str(), declaration->modId.c_str()))
+                    return false;
+            }
+            else if (IsStringLike(desc->type))
             {
                 if (desc->type == Ck2NetValueType::String)
                 {
@@ -826,12 +909,77 @@ bool Applier::CheckReference(const Ck2NetKindDesc& kind, void* registry,
     return false;
 }
 
+bool Applier::ResolveKindRegistry(const Ck2NetKindDesc& kind, void*& registry) const
+{
+    registry = nullptr;
+    if (kind.registry.rva == 0 || _host.engine.resolveRva == nullptr)
+        return false;
+    void* root = _host.engine.resolveRva(kind.registry.rva);
+    if (root == nullptr)
+        return false;
+    if (kind.registry.indirect != 0)
+    {
+        root = *static_cast<void**>(root);
+        if (root == nullptr)
+            return false;
+    }
+    registry = static_cast<unsigned char*>(root) + kind.registry.add;
+    return true;
+}
+
+bool Applier::CheckParentReference(const Ck2NetKindDesc& kind, const char* ownName,
+                                   const char* field, const char* reference,
+                                   const char* modId) const
+{
+    const Ck2NetKindDesc* parent = FindKind(kind.parent.kind);
+    if (parent == nullptr)
+    {
+        Logf(kLogError,
+             "ck2se: content: mod '%s' kind '%s' declaration '%s' refused: field '%s' names parent "
+             "kind '%s', which is not in this build",
+             modId, kind.kind, ownName, field,
+             kind.parent.kind != nullptr ? kind.parent.kind : "");
+        return false;
+    }
+    if (reference == nullptr || reference[0] == '\0')
+    {
+        Logf(kLogError,
+             "ck2se: content: mod '%s' kind '%s' declaration '%s' refused: field '%s' has an empty "
+             "parent name",
+             modId, kind.kind, ownName, field);
+        return false;
+    }
+    void* parentRegistry = nullptr;
+    if (!ResolveKindRegistry(*parent, parentRegistry))
+    {
+        Logf(kLogError,
+             "ck2se: content: mod '%s' kind '%s' declaration '%s' refused: the parent registry "
+             "cannot be resolved in this process",
+             modId, kind.kind, ownName);
+        return false;
+    }
+    if (_host.engine.findName != nullptr &&
+        _host.engine.findName(*parent, parentRegistry, reference) != nullptr)
+        return true;
+    for (const StoredDeclaration& declaration : _declarations)
+    {
+        if (declaration.kind == parent->kind && declaration.name == reference)
+            return true;
+    }
+    Logf(kLogError,
+         "ck2se: content: mod '%s' kind '%s' declaration '%s' refused: field '%s' names unknown "
+         "%s '%s'",
+         modId, kind.kind, ownName, field, parent->kind, reference);
+    return false;
+}
+
 bool Applier::Build(const Ck2NetKindDesc& kind,
                     const std::vector<ResolvedDeclaration>& resolved, void* registry,
                     std::vector<void*>& objects)
 {
     Engine& engine = _host.engine;
     std::vector<void*> written;
+    std::vector<std::string> parentNames;
 
     for (const ResolvedDeclaration& item : resolved)
     {
@@ -864,6 +1012,8 @@ bool Applier::Build(const Ck2NetKindDesc& kind,
                     objects.clear();
                     return false;
                 }
+                if (engine.afterInsert != nullptr)
+                    engine.afterInsert(kind, registry, existing);
                 written.push_back(existing);
                 continue;
             }
@@ -921,6 +1071,13 @@ bool Applier::Build(const Ck2NetKindDesc& kind,
             return false;
         }
 
+        std::string parentName;
+        for (const ResolvedField& candidate : item.fields)
+        {
+            if (candidate.desc->type == Ck2NetValueType::ParentName)
+                parentName = candidate.value->text;
+        }
+
         engine.construct(kind, object, item.stored->name.c_str(), item.ordinal, ctorValues,
                          ctorCount);
         if (kind.prepare != 0 && engine.prepare != nullptr)
@@ -935,12 +1092,51 @@ bool Applier::Build(const Ck2NetKindDesc& kind,
             return false;
         }
 
+        parentNames.push_back(parentName);
         objects.push_back(object);
+    }
+
+    if (kind.insert.kind == Ck2NetInsert::Parent)
+    {
+        if (engine.linkParent == nullptr)
+        {
+            Logf(kLogError,
+                 "ck2se: content: kind '%s' skipped: the host does not supply the parent link",
+                 kind.kind);
+            for (void* built : objects)
+                engine.deallocate(built);
+            objects.clear();
+            return false;
+        }
+        for (std::size_t index = 0; index < objects.size(); ++index)
+        {
+            const char* parentName =
+                parentNames[index].empty() ? nullptr : parentNames[index].c_str();
+            if (!engine.linkParent(kind, registry, objects[index], parentName))
+            {
+                if (parentName != nullptr)
+                    Logf(kLogError,
+                         "ck2se: content: kind '%s' declaration refused: could not link to parent "
+                         "kind '%s' named '%s'",
+                         kind.kind, kind.parent.kind, parentName);
+                else
+                    Logf(kLogError,
+                         "ck2se: content: kind '%s' declaration refused: could not attach the "
+                         "default parent of kind '%s'",
+                         kind.kind, kind.parent.kind);
+                for (void* built : objects)
+                    engine.deallocate(built);
+                objects.clear();
+                return false;
+            }
+        }
     }
 
     for (void* object : objects)
     {
-        if (kind.insert.kind == Ck2NetInsert::HashVector && engine.insertHash != nullptr)
+        if ((kind.insert.kind == Ck2NetInsert::HashVector ||
+             kind.insert.kind == Ck2NetInsert::Parent) &&
+            engine.insertHash != nullptr)
             engine.insertHash(kind, registry, object);
         if (engine.insertVector != nullptr)
             engine.insertVector(kind, registry, object);
@@ -961,6 +1157,8 @@ bool Applier::WriteFields(const Ck2NetKindDesc& kind, const ResolvedDeclaration&
     for (std::uint32_t index = 0; index < kind.fieldCount; ++index)
     {
         const Ck2NetFieldDesc& field = kind.fields[index];
+        if ((field.access & kCtorArg) != 0 && (field.access & kMod) == 0)
+            continue;
         const StoredField* value = nullptr;
         for (const ResolvedField& candidate : item.fields)
         {

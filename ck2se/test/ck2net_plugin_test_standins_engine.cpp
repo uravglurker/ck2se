@@ -94,8 +94,15 @@ void* __cdecl TestDecisionAlloc(std::size_t size) {
 
 void __cdecl TestDecisionFree(void* block) { ::operator delete(block); }
 
+extern alignas(16) unsigned char g_lawManagerStandIn[0x328];
+
 void* __cdecl TestDecisionMapInsert(void* map, void* decision) {
-    if (g_decisionMapCount < 16) g_decisionMapItems[g_decisionMapCount++] = decision;
+    const std::uintptr_t address = reinterpret_cast<std::uintptr_t>(map);
+    const std::uintptr_t lawBegin = reinterpret_cast<std::uintptr_t>(g_lawManagerStandIn);
+    const bool lawRegistry = map != nullptr && address >= lawBegin && address < lawBegin + 0x328;
+    if (!lawRegistry) {
+        if (g_decisionMapCount < 16) g_decisionMapItems[g_decisionMapCount++] = decision;
+    }
     if (map != nullptr) ++*static_cast<std::uint32_t*>(map);
     return decision;
 }
@@ -175,9 +182,35 @@ alignas(16) unsigned char g_buildingStandIn[0x20];
 extern void* g_plotDefinition;
 extern char g_plotDefinitionName[64];
 
-void* __cdecl StandInLawFind(void*, const void* name) {
+// The law manager stand-in: the 0x328 decision manager with the law pair at +0x218, the group
+// pair at +0x268, the council list at +0x290, the is_mercenary vector at +0x2a8, the 12 cached
+// law slots +0x2c0..+0x318 and the default-group pointer at +0x320.
+alignas(16) unsigned char g_lawManagerStandIn[0x328];
+void* g_lawManagerSlot = nullptr;
+alignas(16) unsigned char g_lawDefaultGroupStandIn[0xd8];
+void* g_lawDefaultGroupPointer = g_lawDefaultGroupStandIn;
+
+void* LawManagerSlot() {
+    if (g_lawManagerSlot == nullptr) g_lawManagerSlot = g_lawManagerStandIn;
+    return &g_lawManagerSlot;
+}
+void* LawManagerBase() { return g_lawManagerStandIn; }
+void* LawDefaultGroupCell() { return &g_lawDefaultGroupPointer; }
+void* LawDefaultGroupObject() { return g_lawDefaultGroupStandIn; }
+
+void* __cdecl StandInLawFind(void* registry, const void* name) {
     if (name == nullptr) return nullptr;
     const char* text = MsStringText(name);
+    if (registry == g_lawManagerStandIn + 0x218) {
+        auto** begin = *reinterpret_cast<void***>(g_lawManagerStandIn + 0x228);
+        auto** end = *reinterpret_cast<void***>(g_lawManagerStandIn + 0x230);
+        for (auto** entry = begin; begin != nullptr && entry < end; ++entry) {
+            if (*entry == nullptr) continue;
+            const char* objectName = MsStringText(static_cast<unsigned char*>(*entry) + 0x368);
+            if (std::strcmp(objectName, text) == 0) return *entry;
+        }
+        return nullptr;
+    }
     if (void* eventModifier = FindEventModifierStandIn(text)) return eventModifier;
     if (g_plotDefinition != nullptr && g_plotDefinitionName[0] != '\0' &&
         std::strcmp(text, g_plotDefinitionName) == 0)
@@ -970,6 +1003,13 @@ void* __cdecl StandInDecisionCtor(void* self, void* name, unsigned char flag0, u
     std::memset(self, 0, 0x940);
     *static_cast<void**>(self) = g_decisionVtable;
     new (static_cast<unsigned char*>(self) + 0x368) std::string(*static_cast<std::string*>(name));
+    {
+        // The 0x940 class's string fields start empty with capacity 15 (SSO) like the engine's
+        // ctor; the law surface writes diplomacy_icon at +0x890 through std::string::assign.
+        auto* iconText = static_cast<unsigned char*>(self) + 0x890;
+        const std::size_t capacity = 15;
+        std::memcpy(iconText + 0x18, &capacity, sizeof(capacity));
+    }
     *reinterpret_cast<void**>(static_cast<unsigned char*>(self) + 0x428) = g_allowBlockVtable;
     *reinterpret_cast<void**>(static_cast<unsigned char*>(self) + 0x4E8) = g_effectVtable;
     *reinterpret_cast<void**>(static_cast<unsigned char*>(self) + 0x488) = g_allowBlockVtable;
@@ -1396,6 +1436,113 @@ void* FindJobTitleStandIn(const char* name) {
     if (name == nullptr) return nullptr;
     std::string key(name);
     return StandInMinorTitleFind(g_minorTitleDatabase + kJobTitleHashOffset, &key);
+}
+
+// --- law and law_group stand-ins -------------------------------------------------------------
+
+constexpr int kStandInLawObjectMax = 32;
+alignas(16) unsigned char g_lawObjectPool[kStandInLawObjectMax][0x940];
+int g_lawObjectPoolCount = 0;
+alignas(16) unsigned char g_lawGroupObjectPool[kStandInLawObjectMax][0xd8];
+int g_lawGroupPoolCount = 0;
+
+void* __cdecl StandInLawGroupCtor(void* self, void* text) {
+    if (self == nullptr) return nullptr;
+    std::memset(self, 0, 0xd8);
+    auto* bytes = static_cast<unsigned char*>(self);
+    new (bytes + 0x28) std::string(*static_cast<std::string*>(text));
+    const std::size_t capacity = 15;
+    for (std::size_t offset : {std::size_t{0x70}, std::size_t{0x90}, std::size_t{0xb0}}) {
+        std::memset(bytes + offset, 0, 0x20);
+        std::memcpy(bytes + offset + 0x18, &capacity, sizeof(capacity));
+    }
+    return self;
+}
+
+void* __cdecl StandInLawGroupInsert(void*, void* object) { return object; }
+
+void* __cdecl StandInLawGroupFind(void* hash, void* name) {
+    if (hash == nullptr || name == nullptr) return nullptr;
+    const char* text = MsStringText(name);
+    auto** begin = *reinterpret_cast<void***>(static_cast<unsigned char*>(hash) + 0x10);
+    auto** end = *reinterpret_cast<void***>(static_cast<unsigned char*>(hash) + 0x18);
+    for (auto** entry = begin; begin != nullptr && entry < end; ++entry) {
+        if (*entry == nullptr) continue;
+        const char* objectName = MsStringText(static_cast<unsigned char*>(*entry) + 0x28);
+        if (std::strcmp(objectName, text) == 0) return *entry;
+    }
+    return nullptr;
+}
+
+void __cdecl StandInLawAttachDefault(void* law, void* group) {
+    if (law == nullptr || group == nullptr) return;
+    std::memcpy(static_cast<unsigned char*>(law) + 0x398, &group, sizeof(group));
+}
+
+void __cdecl StandInLawAttachParent(void* manager, void* law, void* nameString) {
+    if (manager == nullptr || law == nullptr || nameString == nullptr) return;
+    void* group = StandInLawGroupFind(static_cast<unsigned char*>(manager) + 0x268, nameString);
+    if (group == nullptr) return;
+    std::memcpy(static_cast<unsigned char*>(law) + 0x398, &group, sizeof(group));
+    const char* name = MsStringText(nameString);
+    auto* lawBytes = static_cast<unsigned char*>(law);
+    if (std::strcmp(name, "crown_authority") == 0) lawBytes[0x927] = 1;
+    else if (std::strcmp(name, "centralization") == 0) lawBytes[0x929] = 1;
+    else if (std::strcmp(name, "tribal_organization") == 0) lawBytes[0x928] = 1;
+    else if (std::strcmp(name, "administration") == 0) lawBytes[0x92a] = 1;
+    void* value = law;
+    TestPushBack(static_cast<unsigned char*>(group) + 0x10, &value);
+    if (std::strcmp(name, "crown_authority") == 0)
+        std::memcpy(static_cast<unsigned char*>(manager) + 0x320, &group, sizeof(group));
+}
+
+void ResetLawStandIn() {
+    std::memset(g_lawManagerStandIn, 0, sizeof(g_lawManagerStandIn));
+    std::memset(g_lawDefaultGroupStandIn, 0, sizeof(g_lawDefaultGroupStandIn));
+    g_lawObjectPoolCount = 0;
+    g_lawGroupPoolCount = 0;
+}
+
+void* SeedLawGroupStandIn(const char* name) {
+    if (name == nullptr || g_lawGroupPoolCount >= kStandInLawObjectMax) return nullptr;
+    auto* object = g_lawGroupObjectPool[g_lawGroupPoolCount++];
+    std::memset(object, 0, 0xd8);
+    new (object + 0x28) std::string(name);
+    const std::size_t capacity = 15;
+    for (std::size_t offset : {std::size_t{0x70}, std::size_t{0x90}, std::size_t{0xb0}}) {
+        std::memcpy(object + offset + 0x18, &capacity, sizeof(capacity));
+    }
+    void* value = object;
+    TestPushBack(g_lawManagerStandIn + 0x278, &value);
+    return object;
+}
+
+void* SeedLawStandIn(const char* name, int section) {
+    if (name == nullptr || g_lawObjectPoolCount >= kStandInLawObjectMax) return nullptr;
+    auto* object = g_lawObjectPool[g_lawObjectPoolCount++];
+    std::string text(name);
+    unsigned char flags[13] = {};
+    flags[0] = 1;
+    if (section >= 1 && section <= 3) flags[section] = 1;
+    StandInDecisionCtor(object, &text, flags[0], flags[1], flags[2], flags[3], flags[4], flags[5],
+                        flags[6], flags[7], flags[8], flags[9], flags[10], flags[11], flags[12]);
+    void* value = object;
+    TestPushBack(g_lawManagerStandIn + 0x228, &value);
+    return object;
+}
+
+void* LawManagerVectorAt(std::size_t offset, int index) {
+    auto** begin = *reinterpret_cast<void***>(g_lawManagerStandIn + offset);
+    auto** end = *reinterpret_cast<void***>(g_lawManagerStandIn + offset + 8);
+    if (begin == nullptr || end == nullptr || index < 0 || begin + index >= end) return nullptr;
+    return begin[index];
+}
+
+int LawManagerVectorCount(std::size_t offset) {
+    auto** begin = *reinterpret_cast<void***>(g_lawManagerStandIn + offset);
+    auto** end = *reinterpret_cast<void***>(g_lawManagerStandIn + offset + 8);
+    if (begin == nullptr || end == nullptr || end < begin) return 0;
+    return static_cast<int>(end - begin);
 }
 
 void* JobTitleStandInDatabase() { return g_minorTitleDatabase; }

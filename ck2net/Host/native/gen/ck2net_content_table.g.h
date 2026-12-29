@@ -1,6 +1,6 @@
 // GENERATED FILE - do not edit. Regenerate with: dotnet tools/Ck2se/Tools/bin/Release/net10.0/Ck2se.Tools.dll gen-content
-// Source: ck2net/gen/kinds.csv 520a660b800d4eae4a7f566e74c558d6efaa4ea22a7d81b0b2a7074dcda45576, fields.csv 1a3133b5a07f32c576ddc4e09c30eac6c6bb4f8c7af2fced7bcef651e8d0c046, enums.csv 66fab6501eaebf11706a739ff8fb5ed3c769f8414657021616c71da8a487088a.
-// manifest sha256 f996fedf1e1c87692247e6fe8c5ef7fa1746bd8a5941152f593620099c619192; kinds 8, fields 54, enums 2.
+// Source: ck2net/gen/kinds.csv 092b89aee39d19572f83bff2cd750584981951caef13f2a57d5a827613dfe79b, fields.csv 05237d81479a7882d882c11b3f8dba4b4a775069f657d9c107bf5631b35a312d, enums.csv 9ef1758bffb0639e054ac2a1e6b790701dd2670e7bfcf932ed7fb5c4df58f1fe.
+// manifest sha256 5939fef78b189ebc3f3a7aed93bbc513dbba8f417742fc3568f89e9c14ffa939; kinds 10, fields 101, enums 3.
 
 #ifndef CK2NET_CONTENT_TABLE_G_H
 #define CK2NET_CONTENT_TABLE_G_H
@@ -28,6 +28,7 @@ namespace ck2net
         OptionList = 11,
         LocKeyList = 12,
         ActionList = 13,
+        ParentName = 14,
     };
 
     inline constexpr std::uint8_t kCtorArg = 1u << 0;
@@ -83,6 +84,14 @@ namespace ck2net
         Ck2NetId push;
     };
 
+    struct Ck2NetParentDesc
+    {
+        const char* kind;       // the parent kind name, empty when none
+        Ck2NetId createId;      // the loader's find-or-create+attach helper
+        const char* container;  // the parent registry, as manifest text
+        std::uint32_t field;    // the child object's parent pointer field
+    };
+
     struct Ck2NetKindDesc
     {
         const char* kind;
@@ -111,6 +120,7 @@ namespace ck2net
         const char* requiresKinds; // a semicolon list; named so it is not the requires keyword
         Ck2NetStatus status;
         const char* ctorArgs;      // the ctor's argument list: $name, $ordinal, $id, then fields
+        Ck2NetParentDesc parent;   // shape D: the parent kind and the link helper
     };
 
     static_assert(std::is_standard_layout_v<Ck2NetFieldDesc>);
@@ -119,6 +129,8 @@ namespace ck2net
     static_assert(std::is_trivially_copyable_v<Ck2NetRegistryDesc>);
     static_assert(std::is_standard_layout_v<Ck2NetInsertDesc>);
     static_assert(std::is_trivially_copyable_v<Ck2NetInsertDesc>);
+    static_assert(std::is_standard_layout_v<Ck2NetParentDesc>);
+    static_assert(std::is_trivially_copyable_v<Ck2NetParentDesc>);
     static_assert(std::is_standard_layout_v<Ck2NetKindDesc>);
     static_assert(std::is_trivially_copyable_v<Ck2NetKindDesc>);
 
@@ -145,6 +157,8 @@ namespace ck2net
         inline constexpr std::uint32_t kIdField = 0x460u;
         inline constexpr std::uint32_t kIdWidth = 0x4u;
         inline constexpr std::uint32_t kIdVector = 0x0u;
+        inline constexpr Ck2NetId kParentCreateId = 0u;
+        inline constexpr std::uint32_t kParentField = 0x0u;
 
         inline constexpr std::uint32_t kOffsetDesc = 0x440u;
         inline constexpr std::uint32_t kWidthDesc = 0x20u;
@@ -257,6 +271,7 @@ namespace ck2net
             "",
             Ck2NetStatus::Proved,
             "$name,$ordinal,holding_type",
+            { "", kParentCreateId, "", kParentField },
         };
     }
 
@@ -276,6 +291,8 @@ namespace ck2net
         inline constexpr std::uint32_t kIdField = 0x0u;
         inline constexpr std::uint32_t kIdWidth = 0x4u;
         inline constexpr std::uint32_t kIdVector = 0x0u;
+        inline constexpr Ck2NetId kParentCreateId = 0u;
+        inline constexpr std::uint32_t kParentField = 0x0u;
 
         inline constexpr const Ck2NetFieldDesc* kFields = nullptr;
         inline constexpr std::uint32_t kFieldCount = 0u;
@@ -311,6 +328,7 @@ namespace ck2net
             "",
             Ck2NetStatus::Proved,
             "$name",
+            { "", kParentCreateId, "", kParentField },
         };
     }
 
@@ -330,6 +348,8 @@ namespace ck2net
         inline constexpr std::uint32_t kIdField = 0x0u;
         inline constexpr std::uint32_t kIdWidth = 0x4u;
         inline constexpr std::uint32_t kIdVector = 0x0u;
+        inline constexpr Ck2NetId kParentCreateId = 0u;
+        inline constexpr std::uint32_t kParentField = 0x0u;
 
         inline constexpr std::uint32_t kOffsetIcon = 0x340u;
         inline constexpr std::uint32_t kWidthIcon = 0x4u;
@@ -371,6 +391,7 @@ namespace ck2net
             "",
             Ck2NetStatus::Proved,
             "$name",
+            { "", kParentCreateId, "", kParentField },
         };
     }
 
@@ -390,6 +411,8 @@ namespace ck2net
         inline constexpr std::uint32_t kIdField = 0x10u;
         inline constexpr std::uint32_t kIdWidth = 0x4u;
         inline constexpr std::uint32_t kIdVector = 0x28u;
+        inline constexpr Ck2NetId kParentCreateId = 0u;
+        inline constexpr std::uint32_t kParentField = 0x0u;
 
         inline constexpr std::uint32_t kOffsetOptions = 0x18u;
         inline constexpr std::uint32_t kWidthOptions = 0x18u;
@@ -442,6 +465,7 @@ namespace ck2net
             "",
             Ck2NetStatus::Proved,
             "$id",
+            { "", kParentCreateId, "", kParentField },
         };
     }
 
@@ -461,6 +485,8 @@ namespace ck2net
         inline constexpr std::uint32_t kIdField = 0x2bcu;
         inline constexpr std::uint32_t kIdWidth = 0x2u;
         inline constexpr std::uint32_t kIdVector = 0x0u;
+        inline constexpr Ck2NetId kParentCreateId = 0u;
+        inline constexpr std::uint32_t kParentField = 0x0u;
 
         inline constexpr std::uint32_t kOffsetDignity = 0x50u;
         inline constexpr std::uint32_t kWidthDignity = 0x4u;
@@ -626,6 +652,355 @@ namespace ck2net
             "job_actions",
             Ck2NetStatus::Proved,
             "$name,$ordinal",
+            { "", kParentCreateId, "", kParentField },
+        };
+    }
+
+    namespace law
+    {
+        inline constexpr Ck2NetId kLoaderId = 0x22b5u;
+        inline constexpr Ck2NetWrapper kWrapper = Ck2NetWrapper::W3;
+        inline constexpr std::uint32_t kDirIndex = 0x31u;
+        inline constexpr Ck2NetId kCtorId = 0x2286u;
+        inline constexpr Ck2NetId kPrepareId = 0u;
+        inline constexpr Ck2NetId kInsertId = 0x1019u;
+        inline constexpr Ck2NetId kPushId = 0xb54u;
+        inline constexpr Ck2NetId kFinaliseId = 0u;
+        inline constexpr std::uint32_t kSize = 0x940u;
+        inline constexpr std::uint32_t kRegistryRva = 0x176dad8u;
+        inline constexpr std::uint32_t kNameOffset = 0x368u;
+        inline constexpr std::uint32_t kIdField = 0x0u;
+        inline constexpr std::uint32_t kIdWidth = 0x4u;
+        inline constexpr std::uint32_t kIdVector = 0x0u;
+        inline constexpr Ck2NetId kParentCreateId = 0x22b4u;
+        inline constexpr std::uint32_t kParentField = 0x398u;
+
+        inline constexpr std::uint32_t kOffsetIcon = 0x340u;
+        inline constexpr std::uint32_t kWidthIcon = 0x4u;
+        inline constexpr std::uint32_t kOffsetShowAsTitle = 0x392u;
+        inline constexpr std::uint32_t kWidthShowAsTitle = 0x1u;
+        inline constexpr std::uint32_t kOffsetMajor = 0x393u;
+        inline constexpr std::uint32_t kWidthMajor = 0x1u;
+        inline constexpr std::uint32_t kOffsetGroup = 0x398u;
+        inline constexpr std::uint32_t kWidthGroup = 0x8u;
+        inline constexpr std::uint32_t kOffsetIconReligion = 0x3a0u;
+        inline constexpr std::uint32_t kWidthIconReligion = 0x8u;
+        inline constexpr std::uint32_t kOffsetDiplomacyIcon = 0x890u;
+        inline constexpr std::uint32_t kWidthDiplomacyIcon = 0x20u;
+        inline constexpr std::uint32_t kOffsetOnlyIndependent = 0x8b0u;
+        inline constexpr std::uint32_t kWidthOnlyIndependent = 0x0u;
+        inline constexpr std::uint32_t kOffsetOnlyPlayable = 0x8b0u;
+        inline constexpr std::uint32_t kWidthOnlyPlayable = 0x0u;
+        inline constexpr std::uint32_t kOffsetOnlyRulers = 0x8b0u;
+        inline constexpr std::uint32_t kWidthOnlyRulers = 0x0u;
+        inline constexpr std::uint32_t kOffsetFilter = 0x8b4u;
+        inline constexpr std::uint32_t kWidthFilter = 0x4u;
+        inline constexpr std::uint32_t kOffsetAiTargetFilter = 0x8b8u;
+        inline constexpr std::uint32_t kWidthAiTargetFilter = 0x4u;
+        inline constexpr std::uint32_t kOffsetThirdPartyFilter = 0x8bcu;
+        inline constexpr std::uint32_t kWidthThirdPartyFilter = 0x4u;
+        inline constexpr std::uint32_t kOffsetAiThirdPartyFilter = 0x8c0u;
+        inline constexpr std::uint32_t kWidthAiThirdPartyFilter = 0x4u;
+        inline constexpr std::uint32_t kOffsetAiCheckInterval = 0x8c4u;
+        inline constexpr std::uint32_t kWidthAiCheckInterval = 0x4u;
+        inline constexpr std::uint32_t kOffsetOldestChildOpinion = 0x8ccu;
+        inline constexpr std::uint32_t kWidthOldestChildOpinion = 0x4u;
+        inline constexpr std::uint32_t kOffsetYoungestChildOpinion = 0x8d0u;
+        inline constexpr std::uint32_t kWidthYoungestChildOpinion = 0x4u;
+        inline constexpr std::uint32_t kOffsetChildOpinion = 0x8d4u;
+        inline constexpr std::uint32_t kWidthChildOpinion = 0x4u;
+        inline constexpr std::uint32_t kOffsetDynastyOpinion = 0x8d8u;
+        inline constexpr std::uint32_t kWidthDynastyOpinion = 0x4u;
+        inline constexpr std::uint32_t kOffsetVassalOpinion = 0x8dcu;
+        inline constexpr std::uint32_t kWidthVassalOpinion = 0x4u;
+        inline constexpr std::uint32_t kOffsetFeudalOpinion = 0x8e0u;
+        inline constexpr std::uint32_t kWidthFeudalOpinion = 0x4u;
+        inline constexpr std::uint32_t kOffsetFreeInvestVassalOpinion = 0x8e4u;
+        inline constexpr std::uint32_t kWidthFreeInvestVassalOpinion = 0x4u;
+        inline constexpr std::uint32_t kOffsetCityOpinion = 0x8e8u;
+        inline constexpr std::uint32_t kWidthCityOpinion = 0x4u;
+        inline constexpr std::uint32_t kOffsetTempleOpinion = 0x8ecu;
+        inline constexpr std::uint32_t kWidthTempleOpinion = 0x4u;
+        inline constexpr std::uint32_t kOffsetRelHeadOpinion = 0x8f0u;
+        inline constexpr std::uint32_t kWidthRelHeadOpinion = 0x4u;
+        inline constexpr std::uint32_t kOffsetMaleDynastyOpinion = 0x8f4u;
+        inline constexpr std::uint32_t kWidthMaleDynastyOpinion = 0x4u;
+        inline constexpr std::uint32_t kOffsetFemaleDynastyOpinion = 0x8f8u;
+        inline constexpr std::uint32_t kWidthFemaleDynastyOpinion = 0x4u;
+        inline constexpr std::uint32_t kOffsetTempleAllOpinion = 0x8fcu;
+        inline constexpr std::uint32_t kWidthTempleAllOpinion = 0x4u;
+        inline constexpr std::uint32_t kOffsetTribalOpinion = 0x900u;
+        inline constexpr std::uint32_t kWidthTribalOpinion = 0x4u;
+        inline constexpr std::uint32_t kOffsetUnreformedTribalOpinion = 0x904u;
+        inline constexpr std::uint32_t kWidthUnreformedTribalOpinion = 0x4u;
+        inline constexpr std::uint32_t kOffsetDemesneSize = 0x908u;
+        inline constexpr std::uint32_t kWidthDemesneSize = 0x4u;
+        inline constexpr std::uint32_t kOffsetVassalLimit = 0x90cu;
+        inline constexpr std::uint32_t kWidthVassalLimit = 0x4u;
+        inline constexpr std::uint32_t kOffsetSection = 0x910u;
+        inline constexpr std::uint32_t kWidthSection = 0x1u;
+        inline constexpr std::uint32_t kOffsetIsHighPrio = 0x91du;
+        inline constexpr std::uint32_t kWidthIsHighPrio = 0x1u;
+        inline constexpr std::uint32_t kOffsetIsInSociety = 0x920u;
+        inline constexpr std::uint32_t kWidthIsInSociety = 0x1u;
+        inline constexpr std::uint32_t kOffsetDefault = 0x921u;
+        inline constexpr std::uint32_t kWidthDefault = 0x1u;
+        inline constexpr std::uint32_t kOffsetHideInDecisionsList = 0x92bu;
+        inline constexpr std::uint32_t kWidthHideInDecisionsList = 0x1u;
+        inline constexpr std::uint32_t kOffsetIsMercenary = 0x92cu;
+        inline constexpr std::uint32_t kWidthIsMercenary = 0x1u;
+        inline constexpr std::uint32_t kOffsetButtonName = 0x930u;
+        inline constexpr std::uint32_t kWidthButtonName = 0x4u;
+        inline constexpr std::uint32_t kOffsetThirdParty = 0x934u;
+        inline constexpr std::uint32_t kWidthThirdParty = 0x4u;
+        inline constexpr std::uint32_t kOffsetShowThirdPartyScore = 0x938u;
+        inline constexpr std::uint32_t kWidthShowThirdPartyScore = 0x1u;
+        inline constexpr std::uint32_t kOffsetShowThirdPartyPotential = 0x939u;
+        inline constexpr std::uint32_t kWidthShowThirdPartyPotential = 0x1u;
+        inline constexpr std::uint32_t kOffsetAi = 0x93au;
+        inline constexpr std::uint32_t kWidthAi = 0x1u;
+        inline constexpr Ck2NetFieldDesc kFields[] = {
+            { "icon", "Icon", 0x340u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "-1", "0x14086D420#L28-L32" },
+            { "show_as_title", "ShowAsTitle", 0x392u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14086D420#L33-L39" },
+            { "major", "Major", 0x393u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14086D420#L41-L48" },
+            { "group", "Group", 0x398u, 0x8u, Ck2NetValueType::ParentName, kMod, Ck2NetStatus::Proved, "parent-name", "", "", "0x140466370#L48-L68; 0x14046B770#L20-L76" },
+            { "icon_religion", "IconReligion", 0x3a0u, 0x8u, Ck2NetValueType::Int64, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140466370#L274-L293" },
+            { "diplomacy_icon", "DiplomacyIcon", 0x890u, 0x20u, Ck2NetValueType::LocKey, kMod, Ck2NetStatus::Proved, "loc-key", "", "", "0x140466370#L324-L326" },
+            { "only_independent", "OnlyIndependent", 0x8b0u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "constant-int32", "", "3", "0x140466370#L146-L148" },
+            { "only_playable", "OnlyPlayable", 0x8b0u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "constant-int32", "", "2", "0x140466370#L149-L151" },
+            { "only_rulers", "OnlyRulers", 0x8b0u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "constant-int32", "", "1", "0x140466370#L143-L145" },
+            { "filter", "Filter", 0x8b4u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140466370#L267-L270" },
+            { "ai_target_filter", "AiTargetFilter", 0x8b8u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140466370#L262-L265" },
+            { "third_party_filter", "ThirdPartyFilter", 0x8bcu, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140466370#L343-L345" },
+            { "ai_third_party_filter", "AiThirdPartyFilter", 0x8c0u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140466370#L347-L349" },
+            { "ai_check_interval", "AiCheckInterval", 0x8c4u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140466370#L374-L376" },
+            { "oldest_child_opinion", "OldestChildOpinion", 0x8ccu, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140466370#L155-L157" },
+            { "youngest_child_opinion", "YoungestChildOpinion", 0x8d0u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140466370#L158-L160" },
+            { "child_opinion", "ChildOpinion", 0x8d4u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140466370#L152-L154" },
+            { "dynasty_opinion", "DynastyOpinion", 0x8d8u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140466370#L134-L136" },
+            { "vassal_opinion", "VassalOpinion", 0x8dcu, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140466370#L137-L139" },
+            { "feudal_opinion", "FeudalOpinion", 0x8e0u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140466370#L39-L42" },
+            { "free_invest_vassal_opinion", "FreeInvestVassalOpinion", 0x8e4u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140466370#L30-L36" },
+            { "city_opinion", "CityOpinion", 0x8e8u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140466370#L125-L127" },
+            { "temple_opinion", "TempleOpinion", 0x8ecu, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140466370#L128-L130" },
+            { "rel_head_opinion", "RelHeadOpinion", 0x8f0u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140466370#L131-L133" },
+            { "male_dynasty_opinion", "MaleDynastyOpinion", 0x8f4u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140466370#L205-L207" },
+            { "female_dynasty_opinion", "FemaleDynastyOpinion", 0x8f8u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140466370#L208-L210" },
+            { "temple_all_opinion", "TempleAllOpinion", 0x8fcu, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140466370#L213-L215" },
+            { "tribal_opinion", "TribalOpinion", 0x900u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140466370#L192-L194" },
+            { "unreformed_tribal_opinion", "UnreformedTribalOpinion", 0x904u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140466370#L250-L252" },
+            { "demesne_size", "DemesneSize", 0x908u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140466370#L140-L142" },
+            { "vassal_limit", "VassalLimit", 0x90cu, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140466370#L243-L245" },
+            { "section", "Section", 0x910u, 0x1u, Ck2NetValueType::Int32, kCtorArg, Ck2NetStatus::Proved, "raw", "", "0", "0x14046BE80#L559-L581; 0x140464340#L104-L116" },
+            { "is_high_prio", "IsHighPrio", 0x91du, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140466370#L197-L204" },
+            { "is_in_society", "IsInSociety", 0x920u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140466370#L314-L320" },
+            { "default", "Default", 0x921u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140466370#L116-L122" },
+            { "hide_in_decisions_list", "HideInDecisionsList", 0x92bu, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140466370#L235-L241" },
+            { "is_mercenary", "IsMercenary", 0x92cu, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140466370#L254-L260" },
+            { "button_name", "ButtonName", 0x930u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140466370#L357-L373" },
+            { "third_party", "ThirdParty", 0x934u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "1", "0x140466370#L303-L312" },
+            { "show_third_party_score", "ShowThirdPartyScore", 0x938u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140466370#L351-L353" },
+            { "show_third_party_potential", "ShowThirdPartyPotential", 0x939u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140466370#L377-L379" },
+            { "ai", "Ai", 0x93au, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140466370#L78-L80" },
+        };
+        inline constexpr std::uint32_t kFieldCount = 42u;
+
+        static_assert(sizeof(kFields) / sizeof(kFields[0]) == kFieldCount, "field table length does not match kFieldCount");
+        static_assert(kNameOffset + 0x20u <= kSize, "name_offset plus 0x20 exceeds kSize");
+        static_assert(kRegistryRva != 0u, "registry root must be non-zero");
+        static_assert(IsValidFieldWidth(kWidthIcon), "icon has an invalid width");
+        static_assert(kOffsetIcon + kWidthIcon <= kSize, "icon exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthShowAsTitle), "show_as_title has an invalid width");
+        static_assert(kOffsetShowAsTitle + kWidthShowAsTitle <= kSize, "show_as_title exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthMajor), "major has an invalid width");
+        static_assert(kOffsetMajor + kWidthMajor <= kSize, "major exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthGroup), "group has an invalid width");
+        static_assert(kOffsetGroup + kWidthGroup <= kSize, "group exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthIconReligion), "icon_religion has an invalid width");
+        static_assert(kOffsetIconReligion + kWidthIconReligion <= kSize, "icon_religion exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthDiplomacyIcon), "diplomacy_icon has an invalid width");
+        static_assert(kOffsetDiplomacyIcon + kWidthDiplomacyIcon <= kSize, "diplomacy_icon exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthOnlyIndependent), "only_independent has an invalid width");
+        static_assert(IsValidFieldWidth(kWidthOnlyPlayable), "only_playable has an invalid width");
+        static_assert(IsValidFieldWidth(kWidthOnlyRulers), "only_rulers has an invalid width");
+        static_assert(IsValidFieldWidth(kWidthFilter), "filter has an invalid width");
+        static_assert(kOffsetFilter + kWidthFilter <= kSize, "filter exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthAiTargetFilter), "ai_target_filter has an invalid width");
+        static_assert(kOffsetAiTargetFilter + kWidthAiTargetFilter <= kSize, "ai_target_filter exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthThirdPartyFilter), "third_party_filter has an invalid width");
+        static_assert(kOffsetThirdPartyFilter + kWidthThirdPartyFilter <= kSize, "third_party_filter exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthAiThirdPartyFilter), "ai_third_party_filter has an invalid width");
+        static_assert(kOffsetAiThirdPartyFilter + kWidthAiThirdPartyFilter <= kSize, "ai_third_party_filter exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthAiCheckInterval), "ai_check_interval has an invalid width");
+        static_assert(kOffsetAiCheckInterval + kWidthAiCheckInterval <= kSize, "ai_check_interval exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthOldestChildOpinion), "oldest_child_opinion has an invalid width");
+        static_assert(kOffsetOldestChildOpinion + kWidthOldestChildOpinion <= kSize, "oldest_child_opinion exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthYoungestChildOpinion), "youngest_child_opinion has an invalid width");
+        static_assert(kOffsetYoungestChildOpinion + kWidthYoungestChildOpinion <= kSize, "youngest_child_opinion exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthChildOpinion), "child_opinion has an invalid width");
+        static_assert(kOffsetChildOpinion + kWidthChildOpinion <= kSize, "child_opinion exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthDynastyOpinion), "dynasty_opinion has an invalid width");
+        static_assert(kOffsetDynastyOpinion + kWidthDynastyOpinion <= kSize, "dynasty_opinion exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthVassalOpinion), "vassal_opinion has an invalid width");
+        static_assert(kOffsetVassalOpinion + kWidthVassalOpinion <= kSize, "vassal_opinion exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthFeudalOpinion), "feudal_opinion has an invalid width");
+        static_assert(kOffsetFeudalOpinion + kWidthFeudalOpinion <= kSize, "feudal_opinion exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthFreeInvestVassalOpinion), "free_invest_vassal_opinion has an invalid width");
+        static_assert(kOffsetFreeInvestVassalOpinion + kWidthFreeInvestVassalOpinion <= kSize, "free_invest_vassal_opinion exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthCityOpinion), "city_opinion has an invalid width");
+        static_assert(kOffsetCityOpinion + kWidthCityOpinion <= kSize, "city_opinion exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthTempleOpinion), "temple_opinion has an invalid width");
+        static_assert(kOffsetTempleOpinion + kWidthTempleOpinion <= kSize, "temple_opinion exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthRelHeadOpinion), "rel_head_opinion has an invalid width");
+        static_assert(kOffsetRelHeadOpinion + kWidthRelHeadOpinion <= kSize, "rel_head_opinion exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthMaleDynastyOpinion), "male_dynasty_opinion has an invalid width");
+        static_assert(kOffsetMaleDynastyOpinion + kWidthMaleDynastyOpinion <= kSize, "male_dynasty_opinion exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthFemaleDynastyOpinion), "female_dynasty_opinion has an invalid width");
+        static_assert(kOffsetFemaleDynastyOpinion + kWidthFemaleDynastyOpinion <= kSize, "female_dynasty_opinion exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthTempleAllOpinion), "temple_all_opinion has an invalid width");
+        static_assert(kOffsetTempleAllOpinion + kWidthTempleAllOpinion <= kSize, "temple_all_opinion exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthTribalOpinion), "tribal_opinion has an invalid width");
+        static_assert(kOffsetTribalOpinion + kWidthTribalOpinion <= kSize, "tribal_opinion exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthUnreformedTribalOpinion), "unreformed_tribal_opinion has an invalid width");
+        static_assert(kOffsetUnreformedTribalOpinion + kWidthUnreformedTribalOpinion <= kSize, "unreformed_tribal_opinion exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthDemesneSize), "demesne_size has an invalid width");
+        static_assert(kOffsetDemesneSize + kWidthDemesneSize <= kSize, "demesne_size exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthVassalLimit), "vassal_limit has an invalid width");
+        static_assert(kOffsetVassalLimit + kWidthVassalLimit <= kSize, "vassal_limit exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthSection), "section has an invalid width");
+        static_assert(kOffsetSection + kWidthSection <= kSize, "section exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthIsHighPrio), "is_high_prio has an invalid width");
+        static_assert(kOffsetIsHighPrio + kWidthIsHighPrio <= kSize, "is_high_prio exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthIsInSociety), "is_in_society has an invalid width");
+        static_assert(kOffsetIsInSociety + kWidthIsInSociety <= kSize, "is_in_society exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthDefault), "default has an invalid width");
+        static_assert(kOffsetDefault + kWidthDefault <= kSize, "default exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthHideInDecisionsList), "hide_in_decisions_list has an invalid width");
+        static_assert(kOffsetHideInDecisionsList + kWidthHideInDecisionsList <= kSize, "hide_in_decisions_list exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthIsMercenary), "is_mercenary has an invalid width");
+        static_assert(kOffsetIsMercenary + kWidthIsMercenary <= kSize, "is_mercenary exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthButtonName), "button_name has an invalid width");
+        static_assert(kOffsetButtonName + kWidthButtonName <= kSize, "button_name exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthThirdParty), "third_party has an invalid width");
+        static_assert(kOffsetThirdParty + kWidthThirdParty <= kSize, "third_party exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthShowThirdPartyScore), "show_third_party_score has an invalid width");
+        static_assert(kOffsetShowThirdPartyScore + kWidthShowThirdPartyScore <= kSize, "show_third_party_score exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthShowThirdPartyPotential), "show_third_party_potential has an invalid width");
+        static_assert(kOffsetShowThirdPartyPotential + kWidthShowThirdPartyPotential <= kSize, "show_third_party_potential exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthAi), "ai has an invalid width");
+        static_assert(kOffsetAi + kWidthAi <= kSize, "ai exceeds kSize");
+
+        inline constexpr Ck2NetKindDesc kKind = {
+            "law",
+            kLoaderId,
+            kWrapper,
+            kDirIndex,
+            Ck2NetShape::D,
+            Ck2NetNest::Object,
+            kSize,
+            kCtorId,
+            kPrepareId,
+            kFinaliseId,
+            Ck2NetScope::None,
+            { kRegistryRva, 0x1u, 0x218u, 0x0u, 0x4u, 0x8u, 0x10u, 0x18u, 0x20u },
+            { Ck2NetInsert::Parent, kInsertId, kPushId },
+            Ck2NetIdRule::None,
+            kIdField,
+            kIdWidth,
+            kIdVector,
+            Ck2NetIdScan::None,
+            kNameOffset,
+            Ck2NetSave::Name,
+            Ck2NetAfterInsert::None,
+            kFields,
+            kFieldCount,
+            "law_group",
+            Ck2NetStatus::Proved,
+            "$name,section",
+            { "law_group", kParentCreateId, "manager+0x268 hash / manager+0x278 vector", kParentField },
+        };
+    }
+
+    namespace law_group
+    {
+        inline constexpr Ck2NetId kLoaderId = 0x22b5u;
+        inline constexpr Ck2NetWrapper kWrapper = Ck2NetWrapper::W3;
+        inline constexpr std::uint32_t kDirIndex = 0x31u;
+        inline constexpr Ck2NetId kCtorId = 0x227du;
+        inline constexpr Ck2NetId kPrepareId = 0u;
+        inline constexpr Ck2NetId kInsertId = 0x22c0u;
+        inline constexpr Ck2NetId kPushId = 0xb54u;
+        inline constexpr Ck2NetId kFinaliseId = 0u;
+        inline constexpr std::uint32_t kSize = 0xd8u;
+        inline constexpr std::uint32_t kRegistryRva = 0x176dad8u;
+        inline constexpr std::uint32_t kNameOffset = 0x28u;
+        inline constexpr std::uint32_t kIdField = 0x0u;
+        inline constexpr std::uint32_t kIdWidth = 0x4u;
+        inline constexpr std::uint32_t kIdVector = 0x0u;
+        inline constexpr Ck2NetId kParentCreateId = 0u;
+        inline constexpr std::uint32_t kParentField = 0x0u;
+
+        inline constexpr std::uint32_t kOffsetLawType = 0x68u;
+        inline constexpr std::uint32_t kWidthLawType = 0x4u;
+        inline constexpr std::uint32_t kOffsetLeftValue = 0x70u;
+        inline constexpr std::uint32_t kWidthLeftValue = 0x20u;
+        inline constexpr std::uint32_t kOffsetRightValue = 0x90u;
+        inline constexpr std::uint32_t kWidthRightValue = 0x20u;
+        inline constexpr std::uint32_t kOffsetSliderSprite = 0xb0u;
+        inline constexpr std::uint32_t kWidthSliderSprite = 0x20u;
+        inline constexpr std::uint32_t kOffsetAllowedForCouncillors = 0xd0u;
+        inline constexpr std::uint32_t kWidthAllowedForCouncillors = 0x1u;
+        inline constexpr Ck2NetFieldDesc kFields[] = {
+            { "law_type", "LawType", 0x68u, 0x4u, Ck2NetValueType::Enum, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1404640A0#L12-L14; tokens 0x14007E3F0#L1753,L3693-L3694" },
+            { "left_value", "LeftValue", 0x70u, 0x20u, Ck2NetValueType::LocKey, kMod, Ck2NetStatus::Proved, "loc-key", "", "", "0x1404640A0#L16-L28" },
+            { "right_value", "RightValue", 0x90u, 0x20u, Ck2NetValueType::LocKey, kMod, Ck2NetStatus::Proved, "loc-key", "", "", "0x1404640A0#L29-L41" },
+            { "slider_sprite", "SliderSprite", 0xb0u, 0x20u, Ck2NetValueType::LocKey, kMod, Ck2NetStatus::Proved, "loc-key", "", "", "0x1404640A0#L42-L54" },
+            { "allowed_for_councillors", "AllowedForCouncillors", 0xd0u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1404640A0#L55-L63" },
+        };
+        inline constexpr std::uint32_t kFieldCount = 5u;
+
+        static_assert(sizeof(kFields) / sizeof(kFields[0]) == kFieldCount, "field table length does not match kFieldCount");
+        static_assert(kNameOffset + 0x20u <= kSize, "name_offset plus 0x20 exceeds kSize");
+        static_assert(kRegistryRva != 0u, "registry root must be non-zero");
+        static_assert(IsValidFieldWidth(kWidthLawType), "law_type has an invalid width");
+        static_assert(kOffsetLawType + kWidthLawType <= kSize, "law_type exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthLeftValue), "left_value has an invalid width");
+        static_assert(kOffsetLeftValue + kWidthLeftValue <= kSize, "left_value exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthRightValue), "right_value has an invalid width");
+        static_assert(kOffsetRightValue + kWidthRightValue <= kSize, "right_value exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthSliderSprite), "slider_sprite has an invalid width");
+        static_assert(kOffsetSliderSprite + kWidthSliderSprite <= kSize, "slider_sprite exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthAllowedForCouncillors), "allowed_for_councillors has an invalid width");
+        static_assert(kOffsetAllowedForCouncillors + kWidthAllowedForCouncillors <= kSize, "allowed_for_councillors exceeds kSize");
+
+        inline constexpr Ck2NetKindDesc kKind = {
+            "law_group",
+            kLoaderId,
+            kWrapper,
+            kDirIndex,
+            Ck2NetShape::D,
+            Ck2NetNest::None,
+            kSize,
+            kCtorId,
+            kPrepareId,
+            kFinaliseId,
+            Ck2NetScope::None,
+            { kRegistryRva, 0x1u, 0x268u, 0x0u, 0x4u, 0x8u, 0x10u, 0x18u, 0x20u },
+            { Ck2NetInsert::HashVector, kInsertId, kPushId },
+            Ck2NetIdRule::None,
+            kIdField,
+            kIdWidth,
+            kIdVector,
+            Ck2NetIdScan::None,
+            kNameOffset,
+            Ck2NetSave::None,
+            Ck2NetAfterInsert::None,
+            kFields,
+            kFieldCount,
+            "",
+            Ck2NetStatus::Proved,
+            "$name",
+            { "", kParentCreateId, "", kParentField },
         };
     }
 
@@ -645,6 +1020,8 @@ namespace ck2net
         inline constexpr std::uint32_t kIdField = 0x2bcu;
         inline constexpr std::uint32_t kIdWidth = 0x2u;
         inline constexpr std::uint32_t kIdVector = 0x0u;
+        inline constexpr Ck2NetId kParentCreateId = 0u;
+        inline constexpr std::uint32_t kParentField = 0x0u;
 
         inline constexpr std::uint32_t kOffsetGrantLimit = 0x2d0u;
         inline constexpr std::uint32_t kWidthGrantLimit = 0x4u;
@@ -717,6 +1094,7 @@ namespace ck2net
             "",
             Ck2NetStatus::Proved,
             "$name,$ordinal",
+            { "", kParentCreateId, "", kParentField },
         };
     }
 
@@ -736,6 +1114,8 @@ namespace ck2net
         inline constexpr std::uint32_t kIdField = 0x0u;
         inline constexpr std::uint32_t kIdWidth = 0x4u;
         inline constexpr std::uint32_t kIdVector = 0x0u;
+        inline constexpr Ck2NetId kParentCreateId = 0u;
+        inline constexpr std::uint32_t kParentField = 0x0u;
 
         inline constexpr const Ck2NetFieldDesc* kFields = nullptr;
         inline constexpr std::uint32_t kFieldCount = 0u;
@@ -771,6 +1151,7 @@ namespace ck2net
             "",
             Ck2NetStatus::Proved,
             "$name",
+            { "", kParentCreateId, "", kParentField },
         };
     }
 
@@ -790,6 +1171,8 @@ namespace ck2net
         inline constexpr std::uint32_t kIdField = 0x50u;
         inline constexpr std::uint32_t kIdWidth = 0x4u;
         inline constexpr std::uint32_t kIdVector = 0x0u;
+        inline constexpr Ck2NetId kParentCreateId = 0u;
+        inline constexpr std::uint32_t kParentField = 0x0u;
 
         inline constexpr std::uint32_t kOffsetOpinion = 0x54u;
         inline constexpr std::uint32_t kWidthOpinion = 0x4u;
@@ -832,6 +1215,7 @@ namespace ck2net
             "",
             Ck2NetStatus::Proved,
             "$name,$ordinal",
+            { "", kParentCreateId, "", kParentField },
         };
     }
 
@@ -841,11 +1225,13 @@ namespace ck2net
             &event_modifier::kKind,
             &game_rule::kKind,
             &job_title::kKind,
+            &law::kKind,
+            &law_group::kKind,
             &minor_title::kKind,
             &nickname::kKind,
             &opinion_modifier::kKind,
         };
-        inline constexpr std::uint32_t kKindCount = 8u;
+        inline constexpr std::uint32_t kKindCount = 10u;
     }
 }
 

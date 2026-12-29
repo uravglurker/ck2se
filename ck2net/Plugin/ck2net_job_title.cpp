@@ -178,7 +178,13 @@ bool InstallClauseOnObject(const ck2net::Ck2NetKindDesc& kind, void* object, con
 // The loader's post-insert fan-out (0x140A82C30#L391-L413): six cached pointer slots follow
 // +0x2c0..+0x2c5 and a voter joins the title DB voter hash at +0xb0 and vector at +0xc0.
 void ContentAfterInsert(const ck2net::Ck2NetKindDesc& kind, void* registry, void* object) {
-    if (std::strcmp(kind.kind, "job_title") != 0 || registry == nullptr || object == nullptr)
+    if (registry == nullptr || object == nullptr)
+        return;
+    if (std::strcmp(kind.kind, "law") == 0 || std::strcmp(kind.kind, "law_group") == 0) {
+        ContentAfterInsertLawAndGroup(kind, registry, object);
+        return;
+    }
+    if (std::strcmp(kind.kind, "job_title") != 0)
         return;
     auto* database = static_cast<unsigned char*>(registry) - kind.registry.add;
     auto* title = static_cast<unsigned char*>(object);

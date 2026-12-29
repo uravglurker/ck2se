@@ -649,6 +649,16 @@ std::uintptr_t __cdecl StubLookup(std::uint64_t id) {
             return g_missingDecisionCtor
                        ? 0
                        : reinterpret_cast<std::uintptr_t>(&StandInDecisionCtor);
+        case 0x140463BD0:
+            return reinterpret_cast<std::uintptr_t>(&StandInLawGroupCtor);
+        case 0x14046DA30:
+            return reinterpret_cast<std::uintptr_t>(&StandInLawGroupInsert);
+        case 0x14046DAD0:
+            return reinterpret_cast<std::uintptr_t>(&StandInLawGroupFind);
+        case 0x14046B770:
+            return reinterpret_cast<std::uintptr_t>(&StandInLawAttachParent);
+        case 0x1404650A0:
+            return reinterpret_cast<std::uintptr_t>(&StandInLawAttachDefault);
         case 0x14102C7D8: return reinterpret_cast<std::uintptr_t>(g_decisionVtable);
         case 0x14017C680: return reinterpret_cast<std::uintptr_t>(&TestDecisionMapInsert);
         case 0x1400CEFF0: return reinterpret_cast<std::uintptr_t>(&TestDecisionVectorPush);

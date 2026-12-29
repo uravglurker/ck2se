@@ -441,6 +441,13 @@ namespace Ck2Net.Api
                 return;
             }
 
+            if (definition is Law lawDefinition && lawDefinition.DefaultSelection != null)
+            {
+                LogLine(LogLevelError,
+                    $"ck2net: law '{name}' (mod '{modId}') refused: field 'default_selection' is a weighted block not implemented in this build");
+                return;
+            }
+
             var values = new Dictionary<string, ContentValue>(StringComparer.Ordinal);
             int order = 0;
             bool hasOrder = false;

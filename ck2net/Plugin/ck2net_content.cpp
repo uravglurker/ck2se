@@ -125,6 +125,8 @@ constexpr ContentKindDef kContentKindDefs[] = {
     {"opinion_modifiers", "opinion_modifier", "opinion_modifier"},
     {"minor_titles", "minor_title", "minor_title"},
     {"job_titles", "job_title", "job_title"},
+    {"law_groups", "law_group", "law_group"},
+    {"laws", "law", "law"},
     {"game_rules", "game_rule", "game_rule"},
     {"nicknames", "nickname", "nickname"},
     {"defined_text", "defined_text", nullptr},
@@ -337,6 +339,19 @@ int __cdecl TableDeclareContent(const char* kind, const char* modId, const char*
                 name, modId, kind);
             return 0;
         }
+        if (std::strcmp(kind, "law") == 0 &&
+            (std::strcmp(wire.field, "default_selection") == 0 ||
+             std::strcmp(wire.field, "ai_will_revoke") == 0 ||
+             std::strcmp(wire.field, "ai_vassal_will_do") == 0 ||
+             std::strcmp(wire.field, "command_modifier") == 0)) {
+            Log(2, "law '%s' (mod '%s') refused: field '%s' is %s", name, modId, wire.field,
+                std::strcmp(wire.field, "default_selection") == 0
+                    ? "a weighted block not implemented in this build"
+                    : std::strcmp(wire.field, "command_modifier") == 0
+                          ? "out of scope (no writer)"
+                          : "accepted and discarded by the engine's parser");
+            return 0;
+        }
         if (const ModifierSlotRow* row = FindKindBlockField(kind, wire.field)) {
             AppendBlockValue(declaration, kind, modId, name, *row, wire);
             continue;
@@ -429,6 +444,22 @@ void ContentConstruct(const ck2net::Ck2NetKindDesc& kind, void* object, const ch
 // A zeroed string says capacity 0, which makes assign reallocate; 15 keeps a short name inline.
     *reinterpret_cast<std::size_t*>(text + 0x18) = 15;
     assign(text, name, std::strlen(name));
+
+    // The law ctor (FUN_140464340, 8838) takes the name plus 13 one-byte section flags
+    // (0x140464340#L104-L116). The manifest's one ctor value is the section selector:
+    // 0 laws -> +0x910=1, 1 succession_laws -> +0x911=1, 2 gender_laws -> +0x912=1,
+    // 3 de_jure_laws -> +0x913=1 (0x14046BE80#L559-L581).
+    if (std::strcmp(kind.kind, "law") == 0) {
+        const std::uint32_t section = valueCount > 0 ? static_cast<std::uint32_t>(values[0]) : 0u;
+        auto lawCtor = reinterpret_cast<void(__cdecl*)(
+            void*, void*, std::uint32_t, std::uint32_t, std::uint32_t, std::uint32_t,
+            std::uint32_t, std::uint32_t, std::uint32_t, std::uint32_t, std::uint32_t,
+            std::uint32_t, std::uint32_t, std::uint32_t, std::uint32_t)>(ctor);
+        lawCtor(object, text, 1u, section == 1 ? 1u : 0u, section == 2 ? 1u : 0u,
+                section == 3 ? 1u : 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u);
+        WriteDefinitionModifierBlock(kind, object, name);
+        return;
+    }
 
     // `$id`: the ctor takes the object's identity and nothing else. The identity is the token id
     // of the name (0x140C37D50), which is the word the kind's registry searches on (game_rule:
@@ -784,6 +815,27 @@ bool ContentWriteField(const ck2net::Ck2NetKindDesc& kind, void* object,
         }
         std::memcpy(static_cast<unsigned char*>(object) + field.offset, &value.integer,
                     field.width);
+        // The law parser mirrors is_high_prio (+0x91d) into +0x91e (0x140466370#L197-L204).
+        if (std::strcmp(kind.kind, "law") == 0 &&
+            std::strcmp(field.script, "is_high_prio") == 0 &&
+            field.offset + 0x1 < kind.size) {
+            const unsigned char highPriority = static_cast<unsigned char>(value.integer != 0);
+            static_cast<unsigned char*>(object)[0x91e] = highPriority;
+        }
+        return true;
+    }
+    if (writer == "parent-name")
+        return true;
+    if (writer == "constant-int32") {
+        if (field.offset + sizeof(std::int32_t) > kind.size) {
+            std::snprintf(error, capacity, "constant field exceeds the object");
+            return false;
+        }
+        const char* constantText = field.defaultValue != nullptr ? field.defaultValue : "";
+        const std::int32_t constant = static_cast<std::int32_t>(
+            std::strtol(constantText[0] != '\0' ? constantText : "0", nullptr, 0));
+        std::memcpy(static_cast<unsigned char*>(object) + field.offset, &constant,
+                    sizeof(constant));
         return true;
     }
     if (writer == "engine-string" || writer == "loc-key")
@@ -821,6 +873,16 @@ void* ContentFindName(const ck2net::Ck2NetKindDesc& kind, void* registry, const 
         if (intern == nullptr || byId == nullptr)
             return nullptr;
         return byId(registry, intern(text), 1);
+    }
+
+    if (std::strcmp(kind.kind, "law_group") == 0) {
+        // The group hash has its own finder (FUN_14046DAD0) reading the name std::string at +0x28;
+        // the generic building-shaped finder's vtable name getter is not that (0x14046DAD0#L20-L63).
+        auto find = reinterpret_cast<void*(__cdecl*)(void*, void*)>(
+            ContentResolveId(kIdLawGroupFindName));
+        if (find == nullptr)
+            return nullptr;
+        return find(registry, text);
     }
 
     // job_title and minor_title are two name hashes in the same shared title DB; the same finder
@@ -1163,6 +1225,7 @@ void ApplyContent() {
     host.engine.finalise = &ContentFinalise;
     host.engine.finaliseCollection = &ContentFinaliseCollection;
     host.engine.afterInsert = &ContentAfterInsert;
+    host.engine.linkParent = &ContentLinkParent;
     host.engine.writeField = &ContentWriteField;
     host.engine.findName = &ContentFindName;
     host.engine.maxOrdinal = &ContentMaxOrdinal;

@@ -66,6 +66,12 @@ namespace Ck2Net.Api
         /// <summary>Records one minor title definition for the native loader, with its four clause bodies.</summary>
         string MinorTitle(string name, Action<MinorTitle> body);
 
+        /// <summary>Records one law group definition for the native loader: its type, slider strings and councillor flag.</summary>
+        string LawGroup(string name, Action<LawGroup> body);
+
+        /// <summary>Records one law definition for the native loader: section, group and scalar fields. A name the registry already answers writes its scalar fields into that law; section and group changes are refused.</summary>
+        string Law(string name, Action<Law> body);
+
         /// <summary>Records one job title definition for the native loader, with its six clause bodies. A name the registry already answers writes the fields into that definition; identity, ordinal, action-list and loader-cached flag changes are refused.</summary>
         string JobTitle(string name, Action<JobTitle> body);
 
@@ -243,6 +249,28 @@ namespace Ck2Net.Api
             ArgumentNullException.ThrowIfNull(body);
 
             var definition = new MinorTitle(name);
+            body(definition);
+            Ck2NetRuntime.DeclareContent(name, definition);
+            return name;
+        }
+
+        public string LawGroup(string name, Action<LawGroup> body)
+        {
+            ArgumentNullException.ThrowIfNull(name);
+            ArgumentNullException.ThrowIfNull(body);
+
+            var definition = new LawGroup(name);
+            body(definition);
+            Ck2NetRuntime.DeclareContent(name, definition);
+            return name;
+        }
+
+        public string Law(string name, Action<Law> body)
+        {
+            ArgumentNullException.ThrowIfNull(name);
+            ArgumentNullException.ThrowIfNull(body);
+
+            var definition = new Law(name);
             body(definition);
             Ck2NetRuntime.DeclareContent(name, definition);
             return name;

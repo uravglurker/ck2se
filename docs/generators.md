@@ -17,11 +17,19 @@ and a CK2 3.3.3 `CK2game.exe` (`--exe` or `CK2_GAME_EXE`). It writes
 
 - `ck2net/gen/`: hand-curated contract tables `abi.csv`, `kinds.csv`,
   `fields.csv`, `enums.csv`. `fields.csv` accepts the closed field types and
-  writers, including `action-list` with its `job-title-action-list` writer and
-  the `create-only` access token for fields that cannot change on an existing
-  definition. A `requires` entry naming `job_actions` is satisfied by the
-  engine-loaded job-action registry before the append window; any other kind
-  missing from `kinds.csv` still refuses the dependent kind.
+  writers, including `action-list` with its `job-title-action-list` writer,
+  `parent-name` with the `parent-name` writer (shape D parent references),
+  `const-int32` with the `constant-int32` writer (keys the engine parser maps
+  to a fixed word) and the `create-only` access token for fields that cannot
+  change on an existing definition. `kinds.csv` shape D rows form a parent and
+  child pair: the parent row leaves `parent_*` empty, the child row names
+  `parent_kind`, `parent_create_id`, `parent_container` and `parent_field` and
+  uses `insert=parent`, which emits the `Ck2NetParentDesc` fields of
+  `Ck2NetKindDesc` and runs the link callback before the child's hash+vector
+  insert. A `requires` entry naming `job_actions` is satisfied by the
+  engine-loaded job-action registry before the append window; `law` requires
+  `law_group`, which the applier applies first even though `law` sorts before
+  it. Any other kind missing from `kinds.csv` still refuses the dependent kind.
 - `ck2net/gen/base/`: inputs `bases.csv`, `overrides.csv`, `seeds.csv`,
   `shared-paths.csv`, `enums.csv`, `exemptions.csv`; generated
   `members.csv`, `modifier-keys.csv`, `native-keys.csv`. A content override

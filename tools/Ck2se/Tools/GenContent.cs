@@ -30,7 +30,7 @@ public static class GenContent
     private static readonly HashSet<string> Writers = new(StringComparer.Ordinal)
     {
         "raw", "engine-string", "engine-string-list", "engine-option-list", "clause-into-compound", "loc-key",
-        "job-title-action-list",
+        "job-title-action-list", "parent-name", "constant-int32",
     };
 
     private static readonly Dictionary<string, string> ExpectedWriter = new(StringComparer.Ordinal)
@@ -48,6 +48,8 @@ public static class GenContent
         ["clause-effect"] = "clause-into-compound",
         ["action-list"] = "job-title-action-list",
         ["loc-key"] = "loc-key",
+        ["parent-name"] = "parent-name",
+        ["const-int32"] = "constant-int32",
     };
 
     private static readonly string[] EnumColumns = { "enum", "name", "value", "locator", "status" };
@@ -124,6 +126,8 @@ public static class GenContent
         ["option-list"] = new("OptionList", "IList<string>"),
         ["loc-key-list"] = new("LocKeyList", "IList<string>"),
         ["action-list"] = new("ActionList", "IList<string>"),
+        ["parent-name"] = new("ParentName", "string"),
+        ["const-int32"] = new("Int32", "int"),
     };
 
     private sealed record FieldType(string Cpp, string? Cs, string? EnumName = null);
@@ -197,6 +201,10 @@ public static class GenContent
         public string Consumer = "";
         public string AfterInsert = "";
         public string Requires = "";
+        public string ParentKind = "";
+        public long? ParentCreateId;
+        public string ParentContainer = "";
+        public long ParentField;
         public string Status = "";
         public string Locators = "";
         public string Note = "";
@@ -749,14 +757,72 @@ public static class GenContent
 
             foreach (string column in new[]
                      {
-                         "category_field", "category_base", "category_stride", "parent_kind",
-                         "parent_create_id", "parent_container", "parent_field",
+                         "category_field", "category_base", "category_stride",
                      })
             {
                 if (OptionalText(row, column) != "")
                 {
-                    Fail(row["#source"] + " row " + row["#line"] + ": '" + column + "' is set but shapes C and D are not implemented by this generator");
+                    Fail(row["#source"] + " row " + row["#line"] + ": '" + column + "' is set but shape C is not implemented by this generator");
                 }
+            }
+
+            string parentKind = OptionalText(row, "parent_kind");
+            string parentContainer = OptionalText(row, "parent_container");
+            long? parentCreateId = OptionalText(row, "parent_create_id") == ""
+                ? null
+                : ParseNumber(row, "parent_create_id");
+            long parentField = OptionalText(row, "parent_field") == ""
+                ? 0
+                : ParseNumber(row, "parent_field");
+            bool hasParent = parentKind != "" || parentContainer != "" || parentCreateId != null ||
+                             parentField != 0;
+            if (shape == "D")
+            {
+                // Shape D is a pair: the parent row (law_group) carries no parent columns, the
+                // child row (law) names its parent kind and links through the parent adapter.
+                if (!hasParent)
+                {
+                    if (insert == "Parent")
+                    {
+                        Fail(row["#source"] + " row " + row["#line"] + ": insert 'parent' needs the parent_* columns");
+                    }
+                }
+                else
+                {
+                    if (parentKind == "")
+                    {
+                        Fail(row["#source"] + " row " + row["#line"] + ": the child half of shape D requires 'parent_kind'");
+                    }
+
+                    if (parentField == 0)
+                    {
+                        Fail(row["#source"] + " row " + row["#line"] + ": the child half of shape D requires 'parent_field'");
+                    }
+
+                    if (parentCreateId == null)
+                    {
+                        Fail(row["#source"] + " row " + row["#line"] + ": the child half of shape D requires 'parent_create_id'");
+                    }
+
+                    if (!kindNames.Contains(parentKind))
+                    {
+                        Fail(row["#source"] + " row " + row["#line"] + ": parent_kind '" + parentKind + "' has no row in kinds.csv");
+                    }
+
+                    if (parentKind == kindName)
+                    {
+                        Fail(row["#source"] + " row " + row["#line"] + ": kind cannot be its own parent");
+                    }
+
+                    if (insert != "Parent")
+                    {
+                        Fail(row["#source"] + " row " + row["#line"] + ": the child half of shape D requires insert 'parent'");
+                    }
+                }
+            }
+            else if (hasParent)
+            {
+                Fail(row["#source"] + " row " + row["#line"] + ": parent columns are set but shape '" + shape + "' has no parent (only shape D does)");
             }
 
             if (ctorArgs.Contains("$id") && OptionalText(row, "id_rule") != "none")
@@ -795,6 +861,10 @@ public static class GenContent
                 Consumer = RequireText(row, "consumer"),
                 AfterInsert = MapValue(AfterInsert, RequireText(row, "engine_after_insert"), row, "engine_after_insert"),
                 Requires = OptionalText(row, "requires"),
+                ParentKind = parentKind,
+                ParentCreateId = parentCreateId,
+                ParentContainer = parentContainer,
+                ParentField = parentField,
                 Status = MapValue(Statuses, RequireText(row, "status"), row, "status"),
                 Locators = RequireText(row, "locators"),
                 Note = RequireText(row, "note"),
@@ -874,6 +944,9 @@ public static class GenContent
                 "        inline constexpr std::uint32_t kIdField = " + HexLiteral(kind.IdField) + ";",
                 "        inline constexpr std::uint32_t kIdWidth = " + HexLiteral(kind.IdWidth) + ";",
                 "        inline constexpr std::uint32_t kIdVector = " + HexLiteral(kind.IdVector) + ";",
+                "        inline constexpr Ck2NetId kParentCreateId = " +
+                (kind.ParentCreateId == null ? "0u" : HexLiteral(kind.ParentCreateId.Value)) + ";",
+                "        inline constexpr std::uint32_t kParentField = " + HexLiteral(kind.ParentField) + ";",
                 "",
             };
             foreach (Field field in fields)
@@ -956,6 +1029,8 @@ public static class GenContent
             body.Add("            " + Quote(kind.Requires) + ",");
             body.Add("            Ck2NetStatus::" + kind.Status + ",");
             body.Add("            " + Quote(string.Join(",", kind.CtorArgs)) + ",");
+            body.Add("            { " + Quote(kind.ParentKind) + ", kParentCreateId, " +
+                     Quote(kind.ParentContainer) + ", kParentField },");
             body.Add("        };");
             body.Add("    }");
             return string.Join("\n", body);
@@ -991,6 +1066,7 @@ public static class GenContent
             "        OptionList = 11,",
             "        LocKeyList = 12,",
             "        ActionList = 13,",
+            "        ParentName = 14,",
             "    };",
             "",
             "    inline constexpr std::uint8_t kCtorArg = 1u << 0;",
@@ -1046,6 +1122,14 @@ public static class GenContent
             "        Ck2NetId push;",
             "    };",
             "",
+            "    struct Ck2NetParentDesc",
+            "    {",
+            "        const char* kind;       // the parent kind name, empty when none",
+            "        Ck2NetId createId;      // the loader's find-or-create+attach helper",
+            "        const char* container;  // the parent registry, as manifest text",
+            "        std::uint32_t field;    // the child object's parent pointer field",
+            "    };",
+            "",
             "    struct Ck2NetKindDesc",
             "    {",
             "        const char* kind;",
@@ -1074,6 +1158,7 @@ public static class GenContent
             "        const char* requiresKinds; // a semicolon list; named so it is not the requires keyword",
             "        Ck2NetStatus status;",
             "        const char* ctorArgs;      // the ctor's argument list: $name, $ordinal, $id, then fields",
+            "        Ck2NetParentDesc parent;   // shape D: the parent kind and the link helper",
             "    };",
             "",
             "    static_assert(std::is_standard_layout_v<Ck2NetFieldDesc>);",
@@ -1082,6 +1167,8 @@ public static class GenContent
             "    static_assert(std::is_trivially_copyable_v<Ck2NetRegistryDesc>);",
             "    static_assert(std::is_standard_layout_v<Ck2NetInsertDesc>);",
             "    static_assert(std::is_trivially_copyable_v<Ck2NetInsertDesc>);",
+            "    static_assert(std::is_standard_layout_v<Ck2NetParentDesc>);",
+            "    static_assert(std::is_trivially_copyable_v<Ck2NetParentDesc>);",
             "    static_assert(std::is_standard_layout_v<Ck2NetKindDesc>);",
             "    static_assert(std::is_trivially_copyable_v<Ck2NetKindDesc>);",
             "",

@@ -44,10 +44,16 @@ namespace Ck2Net.Api
         }
 
 
-        public uint LawType
+        public bool AllowedForCouncillors
         {
-            get => GetBag<uint>("law_type", default(uint));
-            set => Set("law_type", value);
+            get => GetBag<bool>("allowed_for_councillors", false);
+            set => Set("allowed_for_councillors", value);
+        }
+
+        public LawType LawType
+        {
+            get => GetBag<LawType>("law_type", (LawType)0);
+            set => Set("law_type", (int)value);
         }
 
         public string LeftValue

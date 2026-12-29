@@ -78,6 +78,12 @@ namespace content
         // the loader's own post-insert fan-out (job_title's cached pointers and voter lists).
         void (*afterInsert)(const Ck2NetKindDesc& kind, void* registry, void* object);
 
+        // Shape D: links a child to its parent after the construct and field writes, before the
+        // insert. parentName is the declaration's parent-kind name (null for a kind whose
+        // default parent applies, such as a law with no group).
+        bool (*linkParent)(const Ck2NetKindDesc& kind, void* registry, void* object,
+                           const char* parentName);
+
         bool (*writeField)(const Ck2NetKindDesc& kind, void* object,
                            const Ck2NetFieldDesc& field, const DeclaredField& value,
                            char* error, std::size_t capacity);
@@ -167,6 +173,9 @@ namespace content
                             const std::unordered_set<std::string>& declaredNames,
                             const char* ownName, const char* field, const char* reference,
                             const char* modId) const;
+        bool ResolveKindRegistry(const Ck2NetKindDesc& kind, void*& registry) const;
+        bool CheckParentReference(const Ck2NetKindDesc& kind, const char* ownName, const char* field,
+                                  const char* reference, const char* modId) const;
         void RefuseKind(const Ck2NetKindDesc& kind, const char* modId, const char* what);
         void LogLine(int level, const char* line) const;
         void Logf(int level, const char* format, ...) const;

@@ -1415,8 +1415,22 @@ public static class ImportBaseMembersRows
 
             if (sources.Text(overrideRow, "status") == "proved")
             {
+                string overridePath = sources.Text(overrideRow, "path");
                 row.Status = "proved";
                 row.Exemption = "";
+                row.Get = "bag";
+                row.Set = "bag";
+                row.Access = "get+set";
+                if (overridePath != "")
+                {
+                    row.Path = overridePath;
+                }
+
+                if (row.GetWitness == "0")
+                {
+                    row.GetWitness = sources.WitnessOf(sources.AddressOf(row.Locator)!.Value,
+                        "override '" + row.Script + "'").ToString();
+                }
             }
 
             if (sources.Text(overrideRow, "status") == "hand")

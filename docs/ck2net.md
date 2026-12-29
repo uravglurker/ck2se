@@ -1,6 +1,6 @@
 # CK2NET: writing a C# mod
 
-CK2NET is the C# mod layer for Crusader Kings II 3.3.3. A mod is one C# class library compiled against the host's `ck2net.api.dll` and loaded by the CK2NET core plugin. It registers script triggers and effects, defines decisions, events and content (buildings, minor titles, job titles, opinion and event modifiers, nicknames, game rules and `defined_text` providers), listens to on_actions, can override or wrap existing script keys, and can serve its own HTTP routes. A `.txt` file then uses a registered key the way it uses a shipped one. The author writes no offset, pointer cast or `ck2se` header unless they opt into Tier 3 (`Pointer`).
+CK2NET is the C# mod layer for Crusader Kings II 3.3.3. A mod is one C# class library compiled against the host's `ck2net.api.dll` and loaded by the CK2NET core plugin. It registers script triggers and effects, defines decisions, events and content (buildings, minor titles, job titles, law groups and laws, opinion and event modifiers, nicknames, game rules and `defined_text` providers), listens to on_actions, can override or wrap existing script keys, and can serve its own HTTP routes. A `.txt` file then uses a registered key the way it uses a shipped one. The author writes no offset, pointer cast or `ck2se` header unless they opt into Tier 3 (`Pointer`).
 
 Related documents: [ck2net-templates.md](ck2net-templates.md) (scaffold, project layout, build, deploy - start here), [samples/hearthlight.md](samples/hearthlight.md) (worked sample), [samples/ck2net_verify.md](samples/ck2net_verify.md) (probe and HTTP route sample), [ck2net-http.md](ck2net-http.md) (HTTP API and routes), [ck2net-webui.md](ck2net-webui.md) (web UI API contract), [testing.md](testing.md) and [build.md](build.md) (running a game, build verbs, test tiers), [ABI.md](ABI.md) (native host table; maintainers only), [README.md](../README.md), [ck2se.md](ck2se.md), [plugins/wasd-pan.md](plugins/wasd-pan.md).
 
@@ -399,7 +399,7 @@ This is bucket A of the engine's factory (the one the engine's own bodies read),
 
 ## The registry
 
-`Trigger`, `Effect`, `OnAction`, `AddActionEvent`, `Decision`, `Namespace`, `Building`, `MinorTitle`, `OpinionModifier`, `EventModifier`, `Nickname`, `Artifact`, `GameRule`, `DefinedText`, the four override methods, `Log` and `HttpApi` live on the `ICk2Net` object `Configure` receives:
+`Trigger`, `Effect`, `OnAction`, `AddActionEvent`, `Decision`, `Namespace`, `Building`, `MinorTitle`, `JobTitle`, `LawGroup`, `Law`, `OpinionModifier`, `EventModifier`, `Nickname`, `Artifact`, `GameRule`, `DefinedText`, the four override methods, `Log` and `HttpApi` live on the `ICk2Net` object `Configure` receives:
 
 | Call | What script writes or does |
 | --- | --- |
@@ -425,7 +425,7 @@ The key must be written `key = <value>` in one statement: a block body, a missin
 
 ## Defining content
 
-A registration answers the identifier the engine files the definition under, and that is what a reference elsewhere uses. A trigger is a function script calls. A decision and an event are objects the engine lists and opens, so they are defined rather than hooked: `net.Decision` and `net.Namespace(...).Event` build and register the object, which the engine reads like one parsed from `.txt`. Each call goes in `Configure`. Content definitions are a third shape: `net.Building`, `net.MinorTitle`, `net.JobTitle`, `net.OpinionModifier`, `net.EventModifier`, `net.Nickname`, `net.GameRule` and `net.DefinedText` record one definition and its fields; the host applies them after `Configure` at the content append window, in deterministic mod order.
+A registration answers the identifier the engine files the definition under, and that is what a reference elsewhere uses. A trigger is a function script calls. A decision and an event are objects the engine lists and opens, so they are defined rather than hooked: `net.Decision` and `net.Namespace(...).Event` build and register the object, which the engine reads like one parsed from `.txt`. Each call goes in `Configure`. Content definitions are a third shape: `net.Building`, `net.MinorTitle`, `net.JobTitle`, `net.LawGroup`, `net.Law`, `net.OpinionModifier`, `net.EventModifier`, `net.Nickname`, `net.GameRule` and `net.DefinedText` record one definition and its fields; the host applies them after `Configure` at the content append window, in deterministic mod order.
 
 ### Decision
 
@@ -615,7 +615,7 @@ Scope discipline: `from_potential` runs in the **deciding character's** scope be
 
 One type per content kind: `Ck2Net.Api.Building` (and `MinorTitle`, `OpinionModifier`, `EventModifier`, `Nickname`, `GameRule`, `DefinedText`, `Artifact`) is a field bag: base properties record `(script name, value)` pairs; a clause slot holds a delegate with one parameter, so a definition declared from C# carries no script text. `ContentDefinition.Values` is what a loader receives; `ContentDefinition.List` is the shared list helper (one `string[]` snapshot per assignment).
 
-The kinds this build applies are **building, minor_title, job_title, opinion_modifier, event_modifier, game_rule, nickname and defined_text**. `net.Artifact` is declared on the Api but this build has no artifact kind descriptor, so a declaration is skipped with one line at the append. A kind whose save form includes the ordinal carries one set-only `Order` that records the deterministic append index the save depends on: `Building` has it; `MinorTitle`, `JobTitle`, `OpinionModifier`, `EventModifier`, `Nickname` and `GameRule` do not. `Order` is required for a kind saved by ordinal, and each mod's orders must be unique (a duplicate refuses the kind).
+The kinds this build applies are **building, minor_title, job_title, law_group, law, opinion_modifier, event_modifier, game_rule, nickname and defined_text**. `net.Artifact` is declared on the Api but this build has no artifact kind descriptor, so a declaration is skipped with one line at the append. A kind whose save form includes the ordinal carries one set-only `Order` that records the deterministic append index the save depends on: `Building` has it; `MinorTitle`, `JobTitle`, `OpinionModifier`, `EventModifier`, `Nickname` and `GameRule` do not. `Order` is required for a kind saved by ordinal, and each mod's orders must be unique (a duplicate refuses the kind). `law_group` is saved by name and `law` inherits its parent's save form, so neither carries `Order`.
 
 **Fields each kind carries, and what an unknown one does:**
 
@@ -624,7 +624,7 @@ The kinds this build applies are **building, minor_title, job_title, opinion_mod
 - The generic kinds (`net.OpinionModifier`, `net.EventModifier`, `net.GameRule`, `net.Nickname`) record their fields at `Configure`; the shared applier validates them at the append and refuses the whole kind at the first field not in its descriptor (`field '<x>' is not in the descriptor`), or marked loader-owned. A modifier-block key on `event_modifier` goes to the block; an unplaced modifier key is logged and left out; every other key is a descriptor field. A nickname's generated `Chance` property records `chance`, which no descriptor row carries, so setting it refuses the nickname at the append.
 - A host that is not the game refuses content by name: each descriptor's registry address is checked against the main module image, so in a non-game host the registry resolves to nothing and the kind answers 0 with one line naming it.
 
-The native loader is wired for three kinds with clause slots (`net.Building`, `net.MinorTitle` and `net.JobTitle`) plus the bespoke `net.DefinedText`; for the other kinds `DeclareContent` records the declaration and setting a member records the field. Regenerate with `gen-content` in `tools/Ck2se/Tools`; `--check` runs before the ck2net build and fails on drift (see [generators.md](generators.md) and [build.md](build.md)).
+The native loader is wired for three kinds with clause slots (`net.Building`, `net.MinorTitle` and `net.JobTitle`) plus the bespoke `net.DefinedText` and the descriptor-driven `net.LawGroup` and `net.Law`; for the other kinds `DeclareContent` records the declaration and setting a member records the field. Regenerate with `gen-content` in `tools/Ck2se/Tools`; `--check` runs before the ck2net build and fails on drift (see [generators.md](generators.md) and [build.md](build.md)).
 
 ### A building definition and its clauses
 
@@ -695,6 +695,61 @@ The four clauses are the engine's own: `AllowedToHold` (`allowed_to_hold`) and `
 | `GainEffect`, `LoseEffect`, `RetireEffect`, `DeathEffect` | `gain_effect`, `lose_effect`, `retire_effect`, `death_effect` | `Action<Character>` effect clauses (embedded blocks at `+0x118`, `+0x178`, `+0x1d8`, `+0x238`) |
 
 There is **no modifier block** in a job title: the base ctor never builds one and the parser rejects unknown keys, so only these rows are carried. Clause slots set on the body attach after the append (`Attach` order); an explicit `net.JobTitleClause` call can replace a slot. A field the loader caches or owns - the identity/ordinal, the `Actions` list and the flags mirrored into `DB+0x130..0x158` / `DB+0xb0` / `DB+0xc0` - is create-only: a declaration naming a shipped job title writes its other scalar/string fields into that object instead of inserting a second one, and refuses a create-only field with one line naming mod, kind, declaration and field.
+
+### A law group and a law definition
+
+`net.LawGroup("hearthlight_hearth_law", g => { ... })` and
+`net.Law("hearthlight_hearth_law_1", l => { ... })` declare the two halves of the game's law
+registry: a law_group is the shape-D parent (0xd8 bytes in the decision manager at +0x268/+0x278)
+and a law is the shape-D child (the shared 0x940 `CDecision` class at +0x218/+0x228 with the group
+back-pointer at +0x398). A law declaration requires `law_group`: the applier applies the required
+kind first even though `law` sorts before `law_group` in the generated table.
+
+#### `LawGroup`
+
+| Member | Key | Meaning |
+| --- | --- | --- |
+| `LawType` | `law_type` | `LawType` enum of the RHS token ids: `Realm` (`realm`, 0x2ba2), `Council` (`council`, 0x3352), `Obligations` (`obligations`, 0x3353) |
+| `LeftValue`, `RightValue` | `left_value`, `right_value` | `string`, localisation-key strings |
+| `SliderSprite` | `slider_sprite` | `string`, GFX name |
+| `AllowedForCouncillors` | `allowed_for_councillors` | `bool`; a declared group with yes is appended to the council list at `manager+0x290` |
+
+#### `Law`
+
+| Member | Key | Meaning |
+| --- | --- | --- |
+| `Section` | `section` | `LawSection`: `Laws` (the default), `SuccessionLaws`, `GenderLaws`, `DeJureLaws`; the ctor's flags at `+0x910..+0x913` |
+| `Group` | `group` | parent law_group name, resolved in the group registry (or the same batch); required for a new `Laws` or `DeJureLaws` law, optional for `SuccessionLaws`/`GenderLaws` (they attach the default law group) |
+| `Icon` | `icon` | `int`, ctor default -1 |
+| `ShowAsTitle`, `Major` | `show_as_title`, `major` | `bool` |
+| `Default` | `default` | `bool`; the law's "default" marker also set by the weighted block's parse |
+| `IsHighPrio` | `is_high_prio` | `bool`; written to `+0x91d` and mirrored to `+0x91e` |
+| `HideInDecisionsList`, `IsInSociety`, `IsMercenary` | `hide_in_decisions_list`, `is_in_society`, `is_mercenary` | `bool`; an `IsMercenary` law also joins `manager+0x2a8` |
+| `ShowThirdPartyScore`, `ShowThirdPartyPotential`, `Ai` | `show_third_party_score`, `show_third_party_potential`, `ai` | `bool` |
+| `AiCheckInterval`, `DemesneSize`, `VassalLimit`, `ThirdParty` | `ai_check_interval`, `demesne_size`, `vassal_limit`, `third_party` | `int` |
+| `AiTargetFilter`, `AiThirdPartyFilter`, `Filter`, `ThirdPartyFilter`, `ButtonName` | `ai_target_filter`, `ai_third_party_filter`, `filter`, `third_party_filter`, `button_name` | `int` (filters are scope/filter ids; `button_name` is the interned token id) |
+| `OnlyRulers`, `OnlyIndependent`, `OnlyPlayable` | `only_rulers`, `only_independent`, `only_playable` | mode words sharing `+0x8b0`; the engine's parser ignores the RHS and writes the constants 1, 3 and 2 respectively, and the applier writes the same constant |
+| `FeudalOpinion`, `CityOpinion`, `TempleOpinion`, `RelHeadOpinion`, `DynastyOpinion`, `VassalOpinion`, `ChildOpinion`, `OldestChildOpinion`, `YoungestChildOpinion`, `FreeInvestVassalOpinion`, `MaleDynastyOpinion`, `FemaleDynastyOpinion`, `TempleAllOpinion`, `TribalOpinion`, `UnreformedTribalOpinion` | the script keys | `int` opinion modifiers |
+| `DiplomacyIcon` | `diplomacy_icon` | `string` |
+| `IconReligion` | `icon_religion` | `long`, opaque pointer to the religion-group record (no name adapter) |
+| `Modifiers` | the modifier block | the 191 built-in modifier slots (for example `CastleVassalMinLevy`), stored x1000 at `+0x28 + 4*slot` and clearing the has-value byte `+0x391` |
+
+`DefaultSelection` is the weighted `default_selection` block at `+0x698` (int factor at `+0x88`),
+not the generated byte at `+0x921`; this build exposes `DecisionScore? DefaultSelection` on the
+surface but refuses a declaration that sets it with one line, because the weighted law blocks
+arrive with the law clauses. `ai_will_revoke`, `ai_vassal_will_do` (accepted and discarded by the
+engine's parser) and `command_modifier` (a `0xc0` allocated object, out of scope) are refused with
+one line as well.
+
+**A name the registry already answers is written into.** A `net.Law` or `net.LawGroup` naming a
+shipped definition skips the construct and insert and writes its scalar fields onto the existing
+object; a `Section` or `Group` supplied for an existing law is refused with one line (the engine
+has no proved removal step for a law's group list, and changing the section flags on a live object
+would not repair the section lists). A new law under one of the 12 cached law names
+(`agnatic_succession`, `cognatic_succession`, ..., `request_sponsored_baptism`) also writes the
+cached pointer slot in the decision manager; a new `crown_authority` group writes the default
+group pointer at `manager+0x320`. The group link uses the engine's own `FUN_14046B770` and the
+default group `DAT_141665E70` is attached when a succession or gender law carries no group.
 
 ### Installing a clause on an existing definition
 

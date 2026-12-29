@@ -52,6 +52,9 @@ namespace content
         case Ck2NetValueType::LocKeyList:
             return {CheckShape::Unverifiable,
                     "a list of localisation keys is read by the localisation lookup, not a trigger"};
+        case Ck2NetValueType::ParentName:
+            return {CheckShape::Unverifiable,
+                    "the parent adapter owns the layout; there is no scalar at a single offset"};
         default:
             break;
         }

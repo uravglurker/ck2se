@@ -65,3 +65,20 @@ content,job_title,gain_effect,GainEffect,Action<Character>?,hand,,compound,,"the
 content,job_title,lose_effect,LoseEffect,Action<Character>?,hand,,compound,,"the embedded effect clause at job title+0x178, key lose_effect (token 0x2a89): the shared title handler 0x140A439F0#L52-L55; the ctor builds it at 0x140A435B0#L61; the host installs the delegate through the job-title clause seam",hand,0x140A439F0#L52-L55,
 content,job_title,retire_effect,RetireEffect,Action<Character>?,hand,,compound,,"the embedded effect clause at job title+0x1d8, key retire_effect (token 0x3386): the shared title handler 0x140A439F0#L78-L81; the ctor builds it at 0x140A435B0#L62; the host installs the delegate through the job-title clause seam",hand,0x140A439F0#L78-L81,
 content,job_title,death_effect,DeathEffect,Action<Character>?,hand,,compound,,"the embedded effect clause at job title+0x238, key death_effect (token 0x35b2): the shared title handler 0x140A439F0#L90-L93; the ctor builds it at 0x140A435B0#L63; the host installs the delegate through the job-title clause seam",hand,0x140A439F0#L90-L93,
+content,law_group,law_type,LawType,LawType,,,,,"enum values are the RHS token ids: realm 0x2ba2, council 0x3352, obligations 0x3353",,,
+content,law_group,allowed_for_councillors,AllowedForCouncillors,bool,,,,,"bool at +0xd0, token 0x3360; a declared group with yes joins the council list at manager+0x290 on append",proved,0x1404640A0#L55-L63,@0xd0:u8
+content,law,ai_target_filter,AiTargetFilter,int,,,,,,,,
+content,law,ai_third_party_filter,AiThirdPartyFilter,int,,,,,,,,
+content,law,filter,Filter,int,,,,,,,,
+content,law,third_party_filter,ThirdPartyFilter,int,,,,,,,,
+content,law,third_party,ThirdParty,int,,,,,,,,
+content,law,only_independent,OnlyIndependent,int,,,,,,,,
+content,law,only_playable,OnlyPlayable,int,,,,,,,,
+content,law,only_rulers,OnlyRulers,int,,,,,,,,
+content,law,show_as_title,ShowAsTitle,bool,,,,,"bool at +0x392, token 0x2cf4 (shared handler 0x14086D420#L33-L39)",proved,0x14086D420#L33-L39,@0x392:u8
+content,law,major,Major,bool,,,,,"bool at +0x393, token 0x2ac9 (shared handler 0x14086D420#L41-L48)",proved,0x14086D420#L41-L48,@0x393:u8
+content,law,icon,Icon,int,,,,,"int32 at +0x340, token 0xb3; ctor default -1 (0x14086CD20#L59)",proved,0x14086D420#L28-L32,@0x340:i32
+content,law,button_name,ButtonName,int,,,,,"token id at +0x930, token 0x2a88; the parser interns the string with FUN_140c37d50 and stores the id",proved,0x140466370#L357-L373,@0x930:i32
+content,law,section,Section,LawSection,hand,,compound,,"section selector mapped to the four ctor flags +0x910..+0x913 (0 laws, 1 succession_laws, 2 gender_laws, 3 de_jure_laws); refused on an existing law",hand,0x140464340#L104-L116,
+content,law,group,Group,string,hand,,compound,,"law_group name linked through FUN_14046B770 (pointer at +0x398); required for a new laws or de_jure_laws law, optional for succession/gender; refused on an existing law",hand,0x140466370#L48-L68,
+content,law,default_selection,DefaultSelection,DecisionScore?,hand,,compound,,"the fourth weighted block at +0x698 (int factor at +0x88, trigger at +0x28), whose parse also sets +0x921=1; refused in this build by DeclareContent and the native table, not exposed as the census byte",hand,0x140466370#L295-L298,

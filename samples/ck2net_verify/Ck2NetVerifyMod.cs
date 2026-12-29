@@ -23,6 +23,9 @@ namespace Ck2NetVerify
             probes.Register(new Probe("job_titles",
                 "Job title declaration, shipped-title clause attach and replace", true,
                 JobTitleProbe.Run));
+            probes.Register(new Probe("law_definition",
+                "Law group and law declaration with scalar fields, plus a shipped-law scalar write",
+                true, LawDefinitionProbe.Run));
 
             net.EventModifier(DeclaredEventModifier, m =>
             {
@@ -51,10 +54,43 @@ namespace Ck2NetVerify
             net.JobTitleClause(JobTitleProbe.ShippedJobTitle, JobTitleClauseField.GainEffect,
                 ClauseInstall.Replace, me => me.SetFlag("ck2net_verify_probe_job_replaced"));
 
+            net.LawGroup(LawDefinitionProbe.DeclaredLawGroup, g =>
+            {
+                g.LawType = LawType.Realm;
+                g.LeftValue = "ck2net_verify_probe_law_left";
+                g.RightValue = "ck2net_verify_probe_law_right";
+                g.SliderSprite = "GFX_law_default";
+                g.AllowedForCouncillors = false;
+            });
+            net.Law(LawDefinitionProbe.DeclaredLaw, l =>
+            {
+                l.Section = LawSection.Laws;
+                l.Group = LawDefinitionProbe.DeclaredLawGroup;
+                l.Icon = 5;
+                l.ShowAsTitle = true;
+                l.Major = true;
+                l.Default = true;
+                l.IsHighPrio = true;
+                l.Ai = true;
+                l.AiCheckInterval = 120;
+                l.DemesneSize = 4;
+                l.VassalLimit = 2;
+                l.FeudalOpinion = 10;
+                l.CityOpinion = -5;
+                l.VassalOpinion = 8;
+                l.OnlyRulers = 1;
+                l.Modifiers.CastleVassalMinLevy = 0.02f;
+            });
+            net.Law(LawDefinitionProbe.ShippedLaw, l =>
+            {
+                l.VassalOpinion = 15;
+                l.CityOpinion = 12;
+            });
+
             ProbeRoutes.Register(net, probes);
             VerifyHooks.Register(net);
             net.Log("ck2net_verify: registered " + probes.Count + " probes, 2 HTTP routes, "
-                + "6 trigger/effect keys, 1 event modifier and 1 job title");
+                + "7 trigger/effect keys, 1 event modifier, 1 job title, 1 law group and 1 law");
         }
     }
 }

@@ -879,6 +879,11 @@ constexpr std::uint64_t kIdContentIdentityGrow = 3101;    // 0x1400EB840 vector<
 constexpr std::uint64_t kIdGameRuleOptionGrow = 13372;    // 0x140732810 vector<option> grow
 constexpr std::uint64_t kIdGameRuleOptionVtableRva = 0x1067290; // 0x141067290 the option class
 constexpr std::uint64_t kIdContentAppendWindow = 7296;    // 0x140387290 the append window
+// law / law_group (kinds.csv): the law-group finder in manager+0x268, the default-group attach
+// and the default law group sentinel cell at DAT_141665E70.
+constexpr std::uint64_t kIdLawGroupFindName = 8897;       // 0x14046DAD0 law-group name finder
+constexpr std::uint64_t kIdLawAttachDefaultGroup = 8846;  // 0x1404650A0 law -> group pointer and flags
+constexpr std::uint32_t kLawDefaultGroupCellRva = 0x1665E70; // DAT_141665E70, a cell to the default group
 
 // defined_text: the loader builds the 0x58 provider inline (0x140463530#L208-L216),
 // so there is no provider ctor id; the 0x120 entry keeps its own ctor (0x140462AC0, 8820) and the
@@ -1403,6 +1408,8 @@ unsigned char __cdecl TableSetDefinitionClause(const char* kind, const char* mod
 void ApplyPendingDefinitionClauses();
 const ck2net::Ck2NetKindDesc* ContentKindDesc(const char* kind);
 void ContentAfterInsert(const ck2net::Ck2NetKindDesc& kind, void* registry, void* object);
+bool ContentLinkParent(const ck2net::Ck2NetKindDesc& kind, void* registry, void* object, const char* parentName);
+void ContentAfterInsertLawAndGroup(const ck2net::Ck2NetKindDesc& kind, void* registry, void* object);
 unsigned char __cdecl TableRegisterDefinedText(const char* kind, const char* modId, const char* name, const DefinedTextEntrySpec* entries, int entryCount, const char* fallbackKey, unsigned char random);
 void BuildDefinedTexts();
 bool InstallContentWindow();

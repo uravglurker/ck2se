@@ -849,6 +849,24 @@ void* FindMinorTitleStandIn(const char* name);
 void* FindJobTitleStandIn(const char* name);
 void* JobTitleStandInDatabase();
 
+// The law/law_group manager stand-in: the 0x328 decision manager behind the pointer cell, with
+// the law pair at +0x218, the group pair at +0x268, the council list at +0x290, the cached law
+// slots at +0x2c0..+0x318 and the default law group at DAT_141665E70.
+void* LawManagerSlot();
+void* LawManagerBase();
+void* LawDefaultGroupCell();
+void* LawDefaultGroupObject();
+void ResetLawStandIn();
+void* SeedLawGroupStandIn(const char* name);
+void* SeedLawStandIn(const char* name, int section);
+void* LawManagerVectorAt(std::size_t offset, int index);
+int LawManagerVectorCount(std::size_t offset);
+void* __cdecl StandInLawGroupCtor(void* self, void* text);
+void* __cdecl StandInLawGroupInsert(void* registry, void* object);
+void* __cdecl StandInLawGroupFind(void* hash, void* name);
+void __cdecl StandInLawAttachDefault(void* law, void* group);
+void __cdecl StandInLawAttachParent(void* manager, void* law, void* nameString);
+
 // The opinion-modifier registry stand-in: the 0x290 opinion manager's name hash and vector at
 // +0x240. The ctor writes the name std::string at +0x10 and the loader ordinal at +0x50; the
 // key handler's opinion value is the int at +0x54 (0x1408B1130#L31-L33).
@@ -1244,6 +1262,7 @@ void RunContentManifestTests(HMODULE module);
 void RunDefinedTextTests(HMODULE module);
 void RunMinorTitleTests(HMODULE module);
 void RunJobTitleTests(HMODULE module);
+void RunLawTests(HMODULE module);
 void RunOpinionModifierTests(HMODULE module);
 void RunEventModifierTests(HMODULE module);
 void RunGameRuleTests(HMODULE module);

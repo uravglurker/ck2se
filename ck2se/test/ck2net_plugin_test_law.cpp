@@ -1,0 +1,466 @@
+// The law_group and law content kinds (definition part): descriptor, parent insert,
+// scalar fields, refusals and the modify-existing path.
+#include "ck2net_plugin_test_fixture.h"
+
+namespace ck2net_test {
+
+namespace {
+
+const ck2net::Ck2NetFieldDesc* LawField(const ck2net::Ck2NetKindDesc& kind, const char* script) {
+    for (std::uint32_t index = 0; index < kind.fieldCount; ++index) {
+        if (std::strcmp(kind.fields[index].script, script) == 0) return &kind.fields[index];
+    }
+    return nullptr;
+}
+
+std::string LawObjectString(void* object, std::size_t offset) {
+    return std::string(MsStringText(static_cast<unsigned char*>(object) + offset));
+}
+
+int VectorCountAt(void* header) {
+    auto* fields = static_cast<void***>(header);
+    void** begin = fields[0];
+    void** end = fields[1];
+    if (begin == nullptr || end == nullptr || end < begin) return 0;
+    return static_cast<int>(end - begin);
+}
+
+bool VectorHasPointer(void* header, void* value) {
+    auto* fields = static_cast<void***>(header);
+    void** begin = fields[0];
+    void** end = fields[1];
+    for (void** entry = begin; begin != nullptr && end != nullptr && entry < end; ++entry) {
+        if (*entry == value) return true;
+    }
+    return false;
+}
+
+struct WireFields {
+    ck2net::content::DeclaredField fields[32] = {};
+    int count = 0;
+
+    void integer(const char* name, long long value,
+                 std::uint32_t type = static_cast<std::uint32_t>(ck2net::Ck2NetValueType::Int32)) {
+        fields[count].field = name;
+        fields[count].type = type;
+        fields[count].integer = value;
+        ++count;
+    }
+
+    void boolean(const char* name, bool value) {
+        integer(name, value ? 1 : 0, static_cast<std::uint32_t>(ck2net::Ck2NetValueType::Bool));
+    }
+
+    void text(const char* name, const char* value) {
+        fields[count].field = name;
+        fields[count].type = static_cast<std::uint32_t>(ck2net::Ck2NetValueType::String);
+        fields[count].text = value;
+        ++count;
+    }
+
+    void single(const char* name, float value) {
+        std::int32_t bits = 0;
+        std::memcpy(&bits, &value, sizeof(bits));
+        fields[count].field = name;
+        fields[count].type = static_cast<std::uint32_t>(ck2net::Ck2NetValueType::Float);
+        fields[count].integer = bits;
+        ++count;
+    }
+};
+
+}  // namespace
+
+void RunLawTests(HMODULE module) {
+    std::printf("\n[law_group and law: content kinds, parent insert, scalar fields and modify-existing]\n");
+    using namespace ck2net;
+    using namespace ck2net::content;
+
+    auto declareContent = reinterpret_cast<int (*)(const char*, const char*, const char*, int,
+                                                    int, const DeclaredField*, int)>(
+        GetProcAddress(module, "Ck2NetTest_DeclareContent"));
+    auto applyContent = reinterpret_cast<int (*)()>(
+        GetProcAddress(module, "Ck2NetTest_ApplyContent"));
+    auto resetApplied = reinterpret_cast<void (*)()>(
+        GetProcAddress(module, "Ck2NetTest_ResetContentApplied"));
+    auto clearPending = reinterpret_cast<void (*)()>(
+        GetProcAddress(module, "Ck2NetTest_ClearPendingContent"));
+    auto setContentRegistry = reinterpret_cast<void (*)(void*)>(
+        GetProcAddress(module, "Ck2NetTest_SetContentRegistry"));
+    auto setContentRva = reinterpret_cast<void (*)(std::uint32_t, void*)>(
+        GetProcAddress(module, "Ck2NetTest_SetContentRva"));
+    Check(declareContent != nullptr && applyContent != nullptr && resetApplied != nullptr &&
+              clearPending != nullptr && setContentRegistry != nullptr && setContentRva != nullptr,
+          "the law content seams are exported");
+    if (declareContent == nullptr || applyContent == nullptr || resetApplied == nullptr ||
+        clearPending == nullptr || setContentRegistry == nullptr || setContentRva == nullptr)
+        return;
+
+    auto resetAll = [&]() {
+        ResetLawStandIn();
+        setContentRegistry(LawManagerSlot());
+        setContentRva(0x1665e70u, LawDefaultGroupCell());
+        clearPending();
+        resetApplied();
+    };
+    auto findLaw = [&](const char* name) -> void* {
+        for (int index = 0; index < LawManagerVectorCount(0x228); ++index) {
+            void* object = LawManagerVectorAt(0x228, index);
+            if (object != nullptr && LawObjectString(object, 0x368) == name) return object;
+        }
+        return nullptr;
+    };
+    auto findGroup = [&](const char* name) -> void* {
+        for (int index = 0; index < LawManagerVectorCount(0x278); ++index) {
+            void* object = LawManagerVectorAt(0x278, index);
+            if (object != nullptr && LawObjectString(object, 0x28) == name) return object;
+        }
+        return nullptr;
+    };
+
+    // Descriptor and fields: shape D pair, parent fields, offsets and the closed field rows.
+    {
+        const Ck2NetKindDesc& groupKind = law_group::kKind;
+        Check(groupKind.size == 0xd8u && groupKind.ctor == 8829u &&
+                  groupKind.registry.rva == 0x176dad8u && groupKind.registry.indirect == 1u &&
+                  groupKind.registry.add == 0x268u && groupKind.nameOffset == 0x28u &&
+                  groupKind.insert.kind == Ck2NetInsert::HashVector &&
+                  groupKind.insert.helper == 8896u && groupKind.insert.push == 2900u &&
+                  std::strcmp(groupKind.parent.kind, "") == 0,
+              "descriptor: law_group is shape D parent, 0xd8, ctor 8829, manager+0x268/+0x278");
+        Check(groupKind.fieldCount == 5u &&
+                  LawField(groupKind, "law_type") != nullptr &&
+                  LawField(groupKind, "law_type")->offset == 0x68u &&
+                  LawField(groupKind, "law_type")->type == Ck2NetValueType::Enum &&
+                  LawField(groupKind, "allowed_for_councillors") != nullptr &&
+                  LawField(groupKind, "allowed_for_councillors")->offset == 0xd0u,
+              "descriptor: law_group carries law_type (enum at +0x68) and allowed_for_councillors (+0xd0)");
+
+        const Ck2NetKindDesc& lawKind = law::kKind;
+        Check(lawKind.size == 0x940u && lawKind.ctor == 8838u &&
+                  lawKind.shape == Ck2NetShape::D && lawKind.insert.kind == Ck2NetInsert::Parent &&
+                  lawKind.insert.helper == 4121u && lawKind.insert.push == 2900u &&
+                  lawKind.registry.rva == 0x176dad8u && lawKind.registry.add == 0x218u &&
+                  lawKind.nameOffset == 0x368u && std::strcmp(lawKind.requiresKinds, "law_group") == 0,
+              "descriptor: law is the shape D child, 0x940, ctor 8838, manager+0x218/+0x228, requires law_group");
+        Check(std::strcmp(lawKind.parent.kind, "law_group") == 0 &&
+                  lawKind.parent.createId == 8884u && lawKind.parent.field == 0x398u &&
+                  std::strcmp(lawKind.parent.container, "manager+0x268 hash / manager+0x278 vector") == 0,
+              "descriptor: law's parent is law_group linked by 8884 into +0x398");
+        const Ck2NetFieldDesc* section = LawField(lawKind, "section");
+        const Ck2NetFieldDesc* group = LawField(lawKind, "group");
+        const Ck2NetFieldDesc* icon = LawField(lawKind, "icon");
+        const Ck2NetFieldDesc* onlyRulers = LawField(lawKind, "only_rulers");
+        const Ck2NetFieldDesc* highPrio = LawField(lawKind, "is_high_prio");
+        const Ck2NetFieldDesc* vassal = LawField(lawKind, "vassal_opinion");
+        Check(lawKind.fieldCount == 42u && section != nullptr &&
+                  section->offset == 0x910u && section->width == 1u &&
+                  (section->access & kCtorArg) != 0 &&
+                  group != nullptr && group->offset == 0x398u &&
+                  group->type == Ck2NetValueType::ParentName &&
+                  icon != nullptr && icon->offset == 0x340u &&
+                  std::strcmp(icon->defaultValue, "-1") == 0 &&
+                  onlyRulers != nullptr && onlyRulers->offset == 0x8b0u &&
+                  onlyRulers->width == 0u && std::strcmp(onlyRulers->write, "constant-int32") == 0 &&
+                  highPrio != nullptr && highPrio->offset == 0x91du &&
+                  vassal != nullptr && vassal->offset == 0x8dcu,
+              "descriptor: law carries section (ctor at +0x910), group (parent-name at +0x398), "
+              "icon (+0x340 default -1), only_* constants and the opinion fields");
+        KindAudit audit = AuditKind(lawKind);
+        KindAudit groupAudit = AuditKind(groupKind);
+        Check(!audit.failed && !groupAudit.failed,
+              (std::string("descriptor: both law rows pass the layout audit (") + audit.line +
+               groupAudit.line + ")").c_str());
+        Check(law::kKind.registry.add == 0x218u && law_group::kKind.registry.add == 0x268u,
+              "descriptor: the two kinds share DAT_14176DAD8 at +0x218 and +0x268");
+    }
+
+    // Create: declare a group and a law with scalars, a modifier key, the parent link and the
+    // after-insert lists.
+    {
+        resetAll();
+        WireFields groupFields;
+        groupFields.integer("law_type", 11170, static_cast<std::uint32_t>(Ck2NetValueType::Enum));
+        groupFields.text("left_value", "PROBE_LEFT");
+        groupFields.text("right_value", "PROBE_RIGHT");
+        groupFields.text("slider_sprite", "GFX_probe_law");
+        groupFields.boolean("allowed_for_councillors", true);
+        Check(declareContent("law_group", "testmod", "probe_group", 0, 0, groupFields.fields,
+                             groupFields.count) == 1,
+              "create: a law_group declaration records");
+
+        WireFields lawFields;
+        lawFields.integer("section", 0);
+        lawFields.text("group", "probe_group");
+        lawFields.integer("icon", 7);
+        lawFields.boolean("show_as_title", true);
+        lawFields.boolean("major", true);
+        lawFields.boolean("default", true);
+        lawFields.boolean("is_high_prio", true);
+        lawFields.integer("only_rulers", 1);
+        lawFields.integer("vassal_opinion", 15);
+        lawFields.integer("city_opinion", 12);
+        lawFields.integer("demesne_size", 4);
+        lawFields.boolean("ai", true);
+        lawFields.integer("button_name", 1234);
+        lawFields.text("diplomacy_icon", "GFX_diplomacy_probe");
+        lawFields.boolean("is_mercenary", true);
+        lawFields.single("castle_vassal_min_levy", 0.02f);
+        Check(declareContent("law", "testmod", "probe_law", 0, 0, lawFields.fields,
+                             lawFields.count) == 1,
+              "create: a law declaration with section, group, scalars and a modifier key records");
+
+        applyContent();
+        Check(PluginLogged("content append:"), "create: the real applier runs the declarations");
+        void* group = findGroup("probe_group");
+        void* lawObject = findLaw("probe_law");
+        Check(group != nullptr && lawObject != nullptr,
+              "create: both the group and the law are in the manager's registry vectors");
+        if (group != nullptr) {
+            auto* bytes = static_cast<unsigned char*>(group);
+            std::int32_t lawType = 0;
+            std::memcpy(&lawType, bytes + 0x68, sizeof(lawType));
+            Check(lawType == 11170, "create: law_type stores the RHS token id 0x2ba2");
+            Check(LawObjectString(group, 0x70) == "PROBE_LEFT" &&
+                      LawObjectString(group, 0x90) == "PROBE_RIGHT" &&
+                      LawObjectString(group, 0xb0) == "GFX_probe_law",
+                  "create: left_value, right_value and slider_sprite land at their offsets");
+            Check(bytes[0xd0] == 1, "create: allowed_for_councillors is the byte at +0xd0");
+            Check(LawManagerVectorCount(0x290) == 1,
+                  "create: the council list vector has one entry");
+            void* listed = LawManagerVectorAt(0x290, 0);
+            Check(listed == group, "create: the allowed group joins manager+0x290");
+        }
+        if (lawObject != nullptr) {
+            auto* bytes = static_cast<unsigned char*>(lawObject);
+            std::int32_t value = 0;
+            Check(bytes[0x910] == 1 && bytes[0x911] == 0 && bytes[0x912] == 0 &&
+                      bytes[0x913] == 0,
+                  "create: section 0 sets the four ctor flags +0x910=1 only");
+            std::memcpy(&value, bytes + 0x340, sizeof(value));
+            Check(value == 7 && bytes[0x392] == 1 && bytes[0x393] == 1 && bytes[0x921] == 1,
+                  "create: icon (+0x340), show_as_title (+0x392), major (+0x393) and default (+0x921) land");
+            Check(bytes[0x91d] == 1 && bytes[0x91e] == 1,
+                  "create: is_high_prio writes +0x91d and its +0x91e mirror");
+            std::memcpy(&value, bytes + 0x8b0, sizeof(value));
+            Check(value == 1, "create: only_rulers writes the constant 1 to +0x8b0");
+            std::int32_t vassal = 0, city = 0, demesne = 0, button = 0;
+            std::memcpy(&vassal, bytes + 0x8dc, sizeof(vassal));
+            std::memcpy(&city, bytes + 0x8e8, sizeof(city));
+            std::memcpy(&demesne, bytes + 0x908, sizeof(demesne));
+            std::memcpy(&button, bytes + 0x930, sizeof(button));
+            Check(vassal == 15 && city == 12 && demesne == 4 && button == 1234 && bytes[0x93a] == 1,
+                  "create: vassal/city opinion, demesne_size, button_name and ai land");
+            Check(LawObjectString(lawObject, 0x890) == "GFX_diplomacy_probe",
+                  "create: diplomacy_icon is the string at +0x890");
+            void* parent = nullptr;
+            std::memcpy(&parent, bytes + 0x398, sizeof(parent));
+            Check(parent == group && group != nullptr,
+                  "create: the parent link stores the group pointer at +0x398");
+            if (group != nullptr)
+                Check(VectorCountAt(static_cast<unsigned char*>(group) + 0x10) == 1 &&
+                          VectorHasPointer(static_cast<unsigned char*>(group) + 0x10, lawObject),
+                      "create: FUN_14046B770's group vector at +0x10 holds the new law");
+            std::int32_t levy = 0;
+            std::memcpy(&levy, bytes + 0x28 + 4 * 22, sizeof(levy));
+            Check(levy == 20 && bytes[0x391] == 0,
+                  "create: castle_vassal_min_levy stores x1000 in slot 22 and clears +0x391");
+            Check(LawManagerVectorCount(0x2a8) == 1 && LawManagerVectorAt(0x2a8, 0) == lawObject,
+                  "create: an is_mercenary law joins the vector at manager+0x2a8");
+        }
+        clearPending();
+        resetApplied();
+    }
+
+    // Modify-existing: a shipped name writes its fields into the existing object; section and
+    // group changes are refused; the group's councillor flag updates manager+0x290.
+    {
+        resetAll();
+        void* existing = SeedLawStandIn("existing_law", 0);
+        void* group = SeedLawGroupStandIn("probe_group");
+        Check(existing != nullptr && group != nullptr, "modify: the shipped stand-ins seed");
+        clearPending();
+        resetApplied();
+
+        WireFields scalars;
+        scalars.integer("vassal_opinion", 42);
+        scalars.integer("city_opinion", 7);
+        Check(declareContent("law", "testmod", "existing_law", 0, 0, scalars.fields,
+                             scalars.count) == 1,
+              "modify: a declaration naming a shipped law records");
+        applyContent();
+        void* still = findLaw("existing_law");
+        auto* bytes = static_cast<unsigned char*>(existing);
+        std::int32_t vassal = 0, city = 0;
+        std::memcpy(&vassal, bytes + 0x8dc, sizeof(vassal));
+        std::memcpy(&city, bytes + 0x8e8, sizeof(city));
+        Check(still == existing && LawManagerVectorCount(0x228) == 1 && vassal == 42 && city == 7,
+              "modify: the shipped object is still the only law and its scalar fields changed");
+        Check(PluginLogged("written into the object the registry already answers"),
+              "modify: the write-into is one line");
+
+        clearPending();
+        resetApplied();
+        WireFields sectionChange;
+        sectionChange.integer("section", 1);
+        Check(declareContent("law", "testmod", "existing_law", 0, 0, sectionChange.fields,
+                             sectionChange.count) == 1,
+              "modify: a section declaration on an existing law records");
+        applyContent();
+        Check(PluginLogged("field 'section' cannot change on an existing law"),
+              "modify: a section change on an existing law is refused with one line");
+
+        clearPending();
+        resetApplied();
+        WireFields groupChange;
+        groupChange.text("group", "probe_group");
+        Check(declareContent("law", "testmod", "existing_law", 0, 0, groupChange.fields,
+                             groupChange.count) == 1,
+              "modify: a group declaration on an existing law records");
+        applyContent();
+        Check(PluginLogged("field 'group' cannot change on an existing law"),
+              "modify: a group change on an existing law is refused with one line");
+
+        clearPending();
+        resetApplied();
+        WireFields allowGroup;
+        allowGroup.boolean("allowed_for_councillors", true);
+        Check(declareContent("law_group", "testmod", "probe_group", 0, 0, allowGroup.fields,
+                             allowGroup.count) == 1,
+              "modify: a law_group declaration naming a shipped group records");
+        applyContent();
+        Check(LawManagerVectorCount(0x278) == 1 && findGroup("probe_group") == group,
+              "modify: the shipped group is the only one under that name");
+        Check(LawManagerVectorCount(0x290) == 1 && LawManagerVectorAt(0x290, 0) == group,
+              "modify: setting allowed_for_councillors adds the group to manager+0x290");
+        clearPending();
+        resetApplied();
+    }
+
+    // Refusals: missing group, unknown group and the out-of-scope law keys.
+    {
+        resetAll();
+        WireFields noGroup;
+        noGroup.integer("section", 0);
+        Check(declareContent("law", "testmod", "no_group_law", 0, 0, noGroup.fields,
+                             noGroup.count) == 1,
+              "refusal: a plain law without a group records");
+        applyContent();
+        Check(PluginLogged("a new laws law requires a group") &&
+                  LawManagerVectorCount(0x228) == 0,
+              "refusal: a new laws law without a group is refused before construct");
+
+        clearPending();
+        resetApplied();
+        WireFields noGroupDejure;
+        noGroupDejure.integer("section", 3);
+        Check(declareContent("law", "testmod", "no_group_dejure", 0, 0, noGroupDejure.fields,
+                             noGroupDejure.count) == 1,
+              "refusal: a de_jure law without a group records");
+        applyContent();
+        Check(PluginLogged("a new de_jure_laws law requires a group") &&
+                  LawManagerVectorCount(0x228) == 0,
+              "refusal: a new de_jure_laws law without a group is refused");
+
+        clearPending();
+        resetApplied();
+        WireFields unknownGroup;
+        unknownGroup.integer("section", 0);
+        unknownGroup.text("group", "missing_group");
+        Check(declareContent("law", "testmod", "unknown_group_law", 0, 0, unknownGroup.fields,
+                             unknownGroup.count) == 1,
+              "refusal: a law naming an unknown group records");
+        applyContent();
+        Check(PluginLogged("names unknown law_group 'missing_group'") &&
+                  LawManagerVectorCount(0x228) == 0,
+              "refusal: a new law naming an unknown group is refused");
+
+        for (const char* key : {"default_selection", "ai_will_revoke", "ai_vassal_will_do",
+                                "command_modifier"}) {
+            clearPending();
+            resetApplied();
+            WireFields refused;
+            refused.integer(key, 0);
+            Check(declareContent("law", "testmod", "refused_law", 0, 0, refused.fields,
+                                 refused.count) == 0,
+                  (std::string("refusal: the key '") + key + "' is refused at the table").c_str());
+            const std::string needle = std::string("field '") + key + "'";
+            Check(PluginLogged(needle.c_str()),
+                  (std::string("refusal: the key '") + key + "' names the field in one line").c_str());
+        }
+        clearPending();
+        resetApplied();
+    }
+
+    // Serialized names: a new succession law takes the cached slot, keeps the default group when
+    // no group is declared and sets the expected section flags.
+    {
+        resetAll();
+        WireFields succession;
+        succession.integer("section", 1);
+        Check(declareContent("law", "testmod", "agnatic_succession", 0, 0, succession.fields,
+                             succession.count) == 1,
+              "cached name: a new succession law records");
+        applyContent();
+        void* lawObject = findLaw("agnatic_succession");
+        Check(lawObject != nullptr, "cached name: the law is appended");
+        if (lawObject != nullptr) {
+            auto* bytes = static_cast<unsigned char*>(lawObject);
+            void* cached = nullptr;
+            std::memcpy(&cached, static_cast<unsigned char*>(LawManagerBase()) + 0x2c0,
+                        sizeof(cached));
+            void* parent = nullptr;
+            std::memcpy(&parent, bytes + 0x398, sizeof(parent));
+            Check(cached == lawObject,
+                  "cached name: agnatic_succession writes the cached pointer at manager+0x2c0");
+            Check(parent == LawDefaultGroupObject(),
+                  "cached name: a succession law with no group attaches the default group");
+            Check(bytes[0x910] == 1 && bytes[0x911] == 1 && bytes[0x912] == 0 &&
+                      bytes[0x913] == 0,
+                  "cached name: succession_laws sets +0x911 with +0x910");
+        }
+        clearPending();
+        resetApplied();
+    }
+
+    // Special group name crown_authority: the group pointer lands at manager+0x320 and the law
+    // carries the +0x927 flag.
+    {
+        resetAll();
+        WireFields groupDecl;
+        groupDecl.integer("law_type", 11170, static_cast<std::uint32_t>(Ck2NetValueType::Enum));
+        Check(declareContent("law_group", "testmod", "crown_authority", 0, 0, groupDecl.fields,
+                             groupDecl.count) == 1,
+              "special name: a crown_authority law_group declaration records");
+        WireFields lawDecl;
+        lawDecl.integer("section", 0);
+        lawDecl.text("group", "crown_authority");
+        Check(declareContent("law", "testmod", "crown_law", 0, 0, lawDecl.fields,
+                             lawDecl.count) == 1,
+              "special name: a law pointing at crown_authority records");
+        applyContent();
+        void* group = findGroup("crown_authority");
+        void* lawObject = findLaw("crown_law");
+        Check(group != nullptr && lawObject != nullptr,
+              "special name: both definitions append");
+        if (group != nullptr) {
+            void* defaultGroup = nullptr;
+            std::memcpy(&defaultGroup, static_cast<unsigned char*>(LawManagerBase()) + 0x320,
+                        sizeof(defaultGroup));
+            Check(defaultGroup == group,
+                  "special name: crown_authority writes the manager+0x320 default group pointer");
+        }
+        if (lawObject != nullptr)
+            Check(static_cast<unsigned char*>(lawObject)[0x927] == 1,
+                  "special name: the law carries the crown_authority flag at +0x927");
+        clearPending();
+        resetApplied();
+    }
+
+    setContentRegistry(nullptr);
+    setContentRva(0, nullptr);
+    ResetLawStandIn();
+    // The law ctor is the shared 0x940 class; later tests count that stand-in from zero.
+    g_decisionCtors = 0;
+}
+
+}  // namespace ck2net_test
