@@ -176,8 +176,11 @@ samples\ck2net_verify\mod.json                               -> <ModsRoot>\ck2ne
 
 Enable the assembly when launching through CK2SE with `-mod ck2net_verify` (bare mod name,
 last on the command line), and tick CK2NET Verify in the launcher's Mods tab so the game
-mounts its localisation. `CK2NET` is a core plugin beside `ck2se.dll`; there is no separate
-`ck2net` mod.
+mounts its localisation and `common/scripted_score_values`. `-mod` alone loads the managed
+assembly; when the game already has a `last_mods=` list it does not mount the mod's `.txt`
+files, and the score-value override is refused (`score value
+'ck2net_verify_probe_score' ... is not defined in common/scripted_score_values - refused`).
+`CK2NET` is a core plugin beside `ck2se.dll`; there is no separate `ck2net` mod.
 
 Overriding the Api folder for a build:
 
@@ -199,10 +202,24 @@ curl.exe -s -X POST http://127.0.0.1:1066/ck2net_verify/run
 ```
 
 The six observable probes must answer `"pass": true` in the live game once their prerequisites hold
-(a granted job title for `job_titles`, a title holding one of the two laws for `law_definition` and
-`law_clauses`, the placeholder `.txt` mounted for `scripted_score_values`). The `succession_voting`
-probe reports the registration-only boundary and needs the live game for any engine resolution
-check.
+(a character holding a job title for `job_titles`, a character whose realm holds one of the two laws
+for `law_definition` and `law_clauses`, the placeholder `.txt` mounted for `scripted_score_values`).
+The two law probes pass when the target character's realm holds either the declared law or the
+modified shipped `crown_authority_2`; `job_titles` passes when the target holds either the declared
+job title or `job_chancellor`. Those are separate roles: when the active player holds neither, pass
+a character id whose precondition holds, or switch the active player with
+`POST /game/character/{id}/play`.
+The `succession_voting` probe reports the registration-only boundary and needs the live game for any
+engine resolution check; it always answers `"pass": false` in this build, and its detail is static
+(it does not inspect the registry, so it reports the same boundary even when a declaration is
+omitted).
+Known live failure: declaring the shipped `feudal_elective` `ElectorSelection` replacement
+(`net.SuccessionVoting("feudal_elective", v => { v.ElectorSelection = new ElectorSelection
+{ Factor = 1, MaxAmount = 7 }; })`) crashes `CK2game.exe` during the launch tick after
+`POST /game/load`, after `ck2net: game load launch: ... armed the frontend launch`. The declared
+`ck2net_verify_probe_voting` definition and the `candidate_trigger` Attach load cleanly. Until the
+shipped-block replacement is fixed, omit that one declaration in a diagnostic run to exercise the
+other probes.
 The modifier probe's detail also records whether `add_character_modifier` accepted the declared
 event modifier `ck2net_verify_probe_modifier`; when it does not, the probe reports
 `"pass": false` with the observed booleans in `detail`. The job-title probe passes when the
