@@ -1,0 +1,3 @@
+#CODE;ENGLISH;FRENCH;GERMAN;;SPANISH;;;;;;;;;x
+ck2net_verify_probe_modifier;Verification Probe Modifier;;;;;;;;;;;;;x
+ck2net_verify_probe_modifier_desc;A modifier declared with net.EventModifier and probed through add_character_modifier.;;;;;;;;;;;;;x

@@ -30,6 +30,7 @@ public sealed partial class BuildContext
             new HostFixture("ui", PathOf("ck2net", "Host", "test-mods", "Ui", "Ui.csproj"), "Ui", Array.Empty<string>(), false),
             new HostFixture("keybind", PathOf("ck2net", "Host", "test-mods", "Keybind", "Keybind.csproj"), "Keybind", Array.Empty<string>(), false),
             new HostFixture("hearthlight", PathOf("samples", "Hearthlight", "Hearthlight.csproj"), "Hearthlight", Array.Empty<string>(), false),
+            new HostFixture("ck2net_verify", PathOf("samples", "ck2net_verify", "ck2net_verify.csproj"), "ck2net_verify", Array.Empty<string>(), false),
         };
     }
 
@@ -380,7 +381,7 @@ public sealed partial class BuildContext
         }
 
         string fixturesFingerprint = ComputeTreeFingerprint(
-            new[] { "ck2net/Host/test-mods", "samples/Hearthlight", "ck2net/Api" },
+            new[] { "ck2net/Host/test-mods", "samples/Hearthlight", "samples/ck2net_verify", "ck2net/Api" },
             null,
             new[] { "Directory.Build.props", "global.json", "VERSION" },
             "dotnet=" + Toolchain.DotnetVersion);
@@ -709,6 +710,7 @@ public sealed partial class BuildContext
         }
 
         string sampleLog = Path.Combine(Path.GetTempPath(), "hearthlight-host-run.log");
+        string verifyLog = Path.Combine(Path.GetTempPath(), "ck2net-verify-host-run.log");
 
         void Step(FixtureGroup group, string label, string exe, string[] args,
             Dictionary<string, string?>? environment = null, string? logPath = null,
@@ -772,6 +774,15 @@ public sealed partial class BuildContext
             group.Text.Append("[ck2net] sample witness: the sample's declarations against what its Configure registered\n");
             Step(group, "dotnet Ck2Net.Surface --sample-witness", Toolchain.DotnetExe,
                 new[] { Toolchain.SurfaceDll, "--sample-witness", PathOf("samples", "Hearthlight"), sampleLog },
+                null, null, false);
+
+            group.Text.Append("[ck2net] run: the ck2net_verify sample (probe registry, routes and script keys)\n");
+            Step(group, "test-host mods\\ck2net_verify", harness,
+                new[] { "mods\\ck2net_verify" }, simpleEnv, verifyLog);
+
+            group.Text.Append("[ck2net] sample witness: the ck2net_verify declarations against what its Configure registered\n");
+            Step(group, "dotnet Ck2Net.Surface --sample-witness ck2net_verify", Toolchain.DotnetExe,
+                new[] { Toolchain.SurfaceDll, "--sample-witness", PathOf("samples", "ck2net_verify"), verifyLog },
                 null, null, false);
 
             group.Text.Append("[ck2net] run: event-target round trip across a fire\n");

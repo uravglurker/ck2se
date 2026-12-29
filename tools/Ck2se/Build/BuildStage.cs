@@ -1019,6 +1019,7 @@ public sealed partial class BuildContext
             ("dotnet build ck2net host", PathOf("ck2net", "Host", "Managed", "CK2NET.Host.csproj")),
             ("dotnet build CompatHarness legacy mod", PathOf("ck2net", "test", "compat", "LegacyV1", "LegacyV1.csproj")),
             ("dotnet build Hearthlight sample", PathOf("samples", "Hearthlight", "Hearthlight.csproj")),
+            ("dotnet build ck2net_verify sample", PathOf("samples", "ck2net_verify", "ck2net_verify.csproj")),
         };
         var builds = new (string Label, string[] Args)[]
         {
@@ -1054,7 +1055,7 @@ public sealed partial class BuildContext
             new[]
             {
                 "ck2net/Surface", "ck2net/Api", "samples/Hearthlight", "samples/HearthlightTests",
-                "ck2net/test/compat", "ck2net/Host/Managed",
+                "samples/ck2net_verify", "ck2net/test/compat", "ck2net/Host/Managed",
             },
             null,
             new[] { "Directory.Build.props", "global.json", "VERSION" },
@@ -1067,6 +1068,8 @@ public sealed partial class BuildContext
             PathOf("ck2net", "test", "compat", "CompatHarness", "bin", Toolchain.DotnetConfig, "net10.0", "mods", "legacy", "LegacyV1.dll"),
             PathOf("samples", "Hearthlight", "bin", Toolchain.DotnetConfig, "net10.0", "Hearthlight.dll"),
             PathOf("samples", "Hearthlight", "bin", Toolchain.DotnetConfig, "net10.0", "Hearthlight.deps.json"),
+            PathOf("samples", "ck2net_verify", "bin", Toolchain.DotnetConfig, "net10.0", "ck2net_verify.dll"),
+            PathOf("samples", "ck2net_verify", "bin", Toolchain.DotnetConfig, "net10.0", "ck2net_verify.deps.json"),
         };
         if (TryUseStamp("samples", fingerprint, outputs))
         {
@@ -1104,24 +1107,31 @@ public sealed partial class BuildContext
             SaveStamp("samples", fingerprint);
         }
 
-        string localisation = PathOf("samples", "Hearthlight", "localisation");
-        string[] csvs = Directory.Exists(localisation)
-            ? Directory.GetFiles(localisation, "*.csv", SearchOption.TopDirectoryOnly)
-            : Array.Empty<string>();
-        if (csvs.Length != 1 ||
-            !string.Equals(Path.GetFileName(csvs[0]), "hearthlight.csv", StringComparison.OrdinalIgnoreCase))
+        foreach ((string folder, string csv, string assembly) in new[]
+                 {
+                     ("Hearthlight", "hearthlight.csv", "Hearthlight"),
+                     ("ck2net_verify", "ck2net_verify.csv", "ck2net_verify"),
+                 })
         {
-            throw new BuildException(
-                "samples\\Hearthlight\\localisation must hold only hearthlight.csv; update the sample build and its documentation together.");
-        }
-
-        string sampleOut = PathOf("samples", "Hearthlight", "bin", Toolchain.DotnetConfig, "net10.0");
-        foreach (string file in new[] { "Hearthlight.dll", "Hearthlight.deps.json" })
-        {
-            string path = Path.Combine(sampleOut, file);
-            if (!File.Exists(path))
+            string localisation = PathOf("samples", folder, "localisation");
+            string[] csvs = Directory.Exists(localisation)
+                ? Directory.GetFiles(localisation, "*.csv", SearchOption.TopDirectoryOnly)
+                : Array.Empty<string>();
+            if (csvs.Length != 1 ||
+                !string.Equals(Path.GetFileName(csvs[0]), csv, StringComparison.OrdinalIgnoreCase))
             {
-                throw new BuildException($"expected sample build output '{path}' is missing.");
+                throw new BuildException(
+                    $"samples\\{folder}\\localisation must hold only {csv}; update the sample build and its documentation together.");
+            }
+
+            string sampleOut = PathOf("samples", folder, "bin", Toolchain.DotnetConfig, "net10.0");
+            foreach (string file in new[] { assembly + ".dll", assembly + ".deps.json" })
+            {
+                string path = Path.Combine(sampleOut, file);
+                if (!File.Exists(path))
+                {
+                    throw new BuildException($"expected sample build output '{path}' is missing.");
+                }
             }
         }
     }
