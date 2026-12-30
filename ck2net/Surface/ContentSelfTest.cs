@@ -14,6 +14,7 @@ internal static class ContentSelfTest
     internal static int Run()
     {
         CheckBuildingSurfaceEndToEnd();
+        CheckGeneratedListMutation();
         CheckBuildingUnits();
         CheckBagStrictRead();
         CheckOrderRecordsTheAppendIndex();
@@ -70,6 +71,49 @@ internal static class ContentSelfTest
         // After every read above: the getters recorded nothing.
         Check(building.Values.Count == 3,
             "three assignments record exactly three pairs (" + building.Values.Count + ")");
+    }
+
+    /// <summary>A list member is a live mutable list even when unset: Add records one snapshot,
+    /// the setter still snapshots an array, and reading records nothing.</summary>
+    private static void CheckGeneratedListMutation()
+    {
+        var building = new Building("ca_mut");
+        Check(building.Prerequisites.Count == 0 && !building.Prerequisites.IsReadOnly,
+            "an unset Prerequisites list is an empty mutable list");
+        Check(building.Values.Count == 0, "reading an unset list records nothing");
+        building.Prerequisites.Add("ca_wall_1");
+        Check(Recorded(building, "prerequisites") is string[] { Length: 1 } first &&
+              first[0] == "ca_wall_1" && building.Values.Count == 1,
+            "Prerequisites.Add on an unset list records one snapshot");
+        building.Prerequisites.Add("ca_wall_2");
+        Check(Recorded(building, "prerequisites") is string[] { Length: 2 } both &&
+              both[0] == "ca_wall_1" && both[1] == "ca_wall_2" &&
+              building.Prerequisites.Count == 2 && building.Values.Count == 2,
+            "a second Add grows the same live list and records the whole snapshot");
+        Check(ReferenceEquals(building.Prerequisites, building.Prerequisites),
+            "Prerequisites returns the same mutable list on every read");
+
+        building.NotIfXExists = new[] { "ca_wall_3" };
+        int recorded = building.Values.Count;
+        building.NotIfXExists.Add("ca_wall_4");
+        Check(Recorded(building, "not_if_x_exists") is string[] { Length: 2 } cleared &&
+              cleared[0] == "ca_wall_3" && cleared[1] == "ca_wall_4" &&
+              building.Values.Count == recorded + 1,
+            "the setter still snapshots an array and later Add appends to that snapshot");
+
+        var trait = new Trait("ca_list_trait");
+        Check(trait.Opposites is not null && trait.Opposites.Count == 0,
+            "an unset Trait.Opposites is an empty mutable list, not null");
+        trait.Opposites!.Add("craven");
+        Check(Recorded(trait, "opposites") is string[] { Length: 1 } opposites &&
+              opposites[0] == "craven",
+            "Trait.Opposites.Add records one snapshot of the opposite names");
+
+        var government = new Government("ca_list_gov");
+        government.BuildsWithPrestige.Add(5);
+        Check(Recorded(government, "builds_with_prestige") is int[] { Length: 1 } prestige &&
+              prestige[0] == 5,
+            "an IList<int> member (Government.BuildsWithPrestige) is also mutable when unset");
     }
 
     /// <summary>The building numbers in script units.</summary>

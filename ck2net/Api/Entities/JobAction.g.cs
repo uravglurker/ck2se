@@ -63,7 +63,7 @@ namespace Ck2Net.Api
 
         public IList<string> Events
         {
-            get => GetBag<IList<string>>("events", Array.Empty<string>());
+            get => List("events");
             set => Set("events", System.Linq.Enumerable.ToArray(value));
         }
 

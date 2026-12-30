@@ -522,6 +522,19 @@ internal static class BaseTypesTests
             Check.Match(building, @"GetBag<HoldingCategory>\(""holding_type""");
         });
 
+        runner.Add("temp manifest: a list member reads through the mutable List helper", () =>
+        {
+            using Fixture fixture = MakeFixture(
+                members: Members +
+                         ContentMemberRow("Prerequisites", "prerequisites", "IList<string>", "") +
+                         ContentMemberRow("BuildsWithPrestige", "builds_with_prestige", "IList<int>", ""));
+            string building = BuildingText(BuildTemp(fixture));
+            Check.Match(building, @"get => List\(""prerequisites""\);");
+            Check.Match(building, @"set => Set\(""prerequisites"", System\.Linq\.Enumerable\.ToArray\(value\)\);");
+            Check.Match(building, @"get => ListOf<int>\(""builds_with_prestige""\);");
+            Check.DoesNotMatch(building, @"Array\.Empty<", "a list getter never falls back to a fixed-size array");
+        });
+
         runner.Add("temp manifest: a mixed Base fails with the instance-split instruction", () =>
         {
             using Fixture fixture = MakeFixture(

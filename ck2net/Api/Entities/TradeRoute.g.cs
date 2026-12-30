@@ -55,7 +55,7 @@ namespace Ck2Net.Api
 
         public IList<string> Start
         {
-            get => GetBag<IList<string>>("start", Array.Empty<string>());
+            get => List("start");
             set => Set("start", System.Linq.Enumerable.ToArray(value));
         }
 

@@ -236,9 +236,19 @@ public static class GenBaseTypesRender
                       ? " // plain days in both directions: not the x1000 members; proved by " + member.Locator
                       : ""));
         lines.Add("        {");
-        lines.Add("            get => GetBag<" + GenBaseTypesRules.ContentBagType(member) + ">(" +
-                  GenBaseTypesRules.Quote(WireScript(member.Script)) +
-                  ", " + GenBaseTypesRules.CsFallback(member.CsType, member.Default, context.WithLabel(GenBaseTypesRules.MemberLabel(member))) + ");");
+        if (member.CsType.StartsWith("IList<", StringComparison.Ordinal))
+        {
+            string element = member.CsType.Substring("IList<".Length, member.CsType.Length - "IList<".Length - 1);
+            string call = (element == "string" ? "List" : "ListOf<" + element + ">") +
+                          "(" + GenBaseTypesRules.Quote(WireScript(member.Script)) + ")";
+            lines.Add("            get => " + call + ";");
+        }
+        else
+        {
+            lines.Add("            get => GetBag<" + GenBaseTypesRules.ContentBagType(member) + ">(" +
+                      GenBaseTypesRules.Quote(WireScript(member.Script)) +
+                      ", " + GenBaseTypesRules.CsFallback(member.CsType, member.Default, context.WithLabel(GenBaseTypesRules.MemberLabel(member))) + ");");
+        }
         if (member.Set.Kind == "refuse")
         {
             lines.Add("            set => TrySet" + member.Name + "(value);");

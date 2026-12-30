@@ -85,7 +85,7 @@ namespace Ck2Net.Api
 
         public IList<string> FemaleNames
         {
-            get => GetBag<IList<string>>("female_names", Array.Empty<string>());
+            get => List("female_names");
             set => Set("female_names", System.Linq.Enumerable.ToArray(value));
         }
 
@@ -133,13 +133,13 @@ namespace Ck2Net.Api
 
         public IList<string> InterfaceSkin
         {
-            get => GetBag<IList<string>>("interface_skin", Array.Empty<string>());
+            get => List("interface_skin");
             set => Set("interface_skin", System.Linq.Enumerable.ToArray(value));
         }
 
         public IList<string> MaleNames
         {
-            get => GetBag<IList<string>>("male_names", Array.Empty<string>());
+            get => List("male_names");
             set => Set("male_names", System.Linq.Enumerable.ToArray(value));
         }
 

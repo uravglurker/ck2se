@@ -67,7 +67,7 @@ namespace Ck2Net.Api
 
         public IList<string> Ambitions
         {
-            get => GetBag<IList<string>>("ambitions", Array.Empty<string>());
+            get => List("ambitions");
             set => Set("ambitions", System.Linq.Enumerable.ToArray(value));
         }
 
@@ -127,7 +127,7 @@ namespace Ck2Net.Api
 
         public IList<string> Plots
         {
-            get => GetBag<IList<string>>("plots", Array.Empty<string>());
+            get => List("plots");
             set => Set("plots", System.Linq.Enumerable.ToArray(value));
         }
 

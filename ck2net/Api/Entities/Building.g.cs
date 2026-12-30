@@ -267,7 +267,7 @@ namespace Ck2Net.Api
 
         public IList<string> NotIfXExists
         {
-            get => GetBag<IList<string>>("not_if_x_exists", Array.Empty<string>());
+            get => List("not_if_x_exists");
             set => Set("not_if_x_exists", System.Linq.Enumerable.ToArray(value));
         }
 
@@ -291,7 +291,7 @@ namespace Ck2Net.Api
 
         public IList<string> Prerequisites
         {
-            get => GetBag<IList<string>>("prerequisites", Array.Empty<string>());
+            get => List("prerequisites");
             set => Set("prerequisites", System.Linq.Enumerable.ToArray(value));
         }
 

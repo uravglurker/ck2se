@@ -61,7 +61,7 @@ namespace Ck2Net.Api
         /// list. Create-only: a shipped trait's opposites are already resolved at load.</summary>
         public IList<string>? Opposites
         {
-            get => GetBag<IList<string>?>("opposites", null);
+            get => List("opposites");
             set => Set("opposites", value is null ? null : System.Linq.Enumerable.ToArray(value));
         }
 

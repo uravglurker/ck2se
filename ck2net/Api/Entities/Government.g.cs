@@ -51,25 +51,25 @@ namespace Ck2Net.Api
 
         public IList<string> AcceptsLiegeGovernments
         {
-            get => GetBag<IList<string>>("accepts_liege_governments", Array.Empty<string>());
+            get => List("accepts_liege_governments");
             set => Set("accepts_liege_governments", System.Linq.Enumerable.ToArray(value));
         }
 
         public IList<string> AcceptsLiegeGovernmentsCulture
         {
-            get => GetBag<IList<string>>("accepts_liege_governments_culture", Array.Empty<string>());
+            get => List("accepts_liege_governments_culture");
             set => Set("accepts_liege_governments_culture", System.Linq.Enumerable.ToArray(value));
         }
 
         public IList<string> AcceptsLiegeGovernmentsCultureAndReligion
         {
-            get => GetBag<IList<string>>("accepts_liege_governments_culture_and_religion", Array.Empty<string>());
+            get => List("accepts_liege_governments_culture_and_religion");
             set => Set("accepts_liege_governments_culture_and_religion", System.Linq.Enumerable.ToArray(value));
         }
 
         public IList<string> AcceptsLiegeGovernmentsReligion
         {
-            get => GetBag<IList<string>>("accepts_liege_governments_religion", Array.Empty<string>());
+            get => List("accepts_liege_governments_religion");
             set => Set("accepts_liege_governments_religion", System.Linq.Enumerable.ToArray(value));
         }
 
@@ -87,7 +87,7 @@ namespace Ck2Net.Api
 
         public IList<int> BuildsWithPrestige
         {
-            get => GetBag<IList<int>>("builds_with_prestige", Array.Empty<int>());
+            get => ListOf<int>("builds_with_prestige");
             set => Set("builds_with_prestige", System.Linq.Enumerable.ToArray(value));
         }
 
@@ -147,7 +147,7 @@ namespace Ck2Net.Api
 
         public IList<string> ForcedContract
         {
-            get => GetBag<IList<string>>("forced_contract", Array.Empty<string>());
+            get => List("forced_contract");
             set => Set("forced_contract", System.Linq.Enumerable.ToArray(value));
         }
 
@@ -165,25 +165,25 @@ namespace Ck2Net.Api
 
         public IList<string> FreeRevokeOnGovernments
         {
-            get => GetBag<IList<string>>("free_revoke_on_governments", Array.Empty<string>());
+            get => List("free_revoke_on_governments");
             set => Set("free_revoke_on_governments", System.Linq.Enumerable.ToArray(value));
         }
 
         public IList<string> FreeRevokeOnGovernmentsCulture
         {
-            get => GetBag<IList<string>>("free_revoke_on_governments_culture", Array.Empty<string>());
+            get => List("free_revoke_on_governments_culture");
             set => Set("free_revoke_on_governments_culture", System.Linq.Enumerable.ToArray(value));
         }
 
         public IList<string> FreeRevokeOnGovernmentsCultureAndReligion
         {
-            get => GetBag<IList<string>>("free_revoke_on_governments_culture_and_religion", Array.Empty<string>());
+            get => List("free_revoke_on_governments_culture_and_religion");
             set => Set("free_revoke_on_governments_culture_and_religion", System.Linq.Enumerable.ToArray(value));
         }
 
         public IList<string> FreeRevokeOnGovernmentsReligion
         {
-            get => GetBag<IList<string>>("free_revoke_on_governments_religion", Array.Empty<string>());
+            get => List("free_revoke_on_governments_religion");
             set => Set("free_revoke_on_governments_religion", System.Linq.Enumerable.ToArray(value));
         }
 
@@ -201,7 +201,7 @@ namespace Ck2Net.Api
 
         public IList<string> IgnoreInVassalLimitCalculation
         {
-            get => GetBag<IList<string>>("ignore_in_vassal_limit_calculation", Array.Empty<string>());
+            get => List("ignore_in_vassal_limit_calculation");
             set => Set("ignore_in_vassal_limit_calculation", System.Linq.Enumerable.ToArray(value));
         }
 
@@ -237,7 +237,7 @@ namespace Ck2Net.Api
 
         public IList<string> NoVassalTax
         {
-            get => GetBag<IList<string>>("no_vassal_tax", Array.Empty<string>());
+            get => List("no_vassal_tax");
             set => Set("no_vassal_tax", System.Linq.Enumerable.ToArray(value));
         }
 
@@ -267,7 +267,7 @@ namespace Ck2Net.Api
 
         public IList<string> VassalCallToArms
         {
-            get => GetBag<IList<string>>("vassal_call_to_arms", Array.Empty<string>());
+            get => List("vassal_call_to_arms");
             set => Set("vassal_call_to_arms", System.Linq.Enumerable.ToArray(value));
         }
 

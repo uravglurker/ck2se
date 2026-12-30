@@ -89,8 +89,8 @@ namespace Ck2Net.Api.Content
     public abstract class ContentDefinition
     {
         private readonly List<ContentValue> _values = new List<ContentValue>();
-        private readonly Dictionary<string, ContentStringList> _lists =
-            new Dictionary<string, ContentStringList>(StringComparer.Ordinal);
+        private readonly Dictionary<string, IContentList> _lists =
+            new Dictionary<string, IContentList>(StringComparer.Ordinal);
 
         protected ContentDefinition(string contentKind)
         {
@@ -111,32 +111,68 @@ namespace Ck2Net.Api.Content
 
         internal void SealPrefill() => PrefillBaseline = _values.Count;
 
-        protected void Set(string field, object? value) => _values.Add(new ContentValue(field, value));
-
-        protected IList<string> List(string field)
+        protected void Set(string field, object? value)
         {
-            if (!_lists.TryGetValue(field, out ContentStringList? list))
+            _values.Add(new ContentValue(field, value));
+            if (_lists.TryGetValue(field, out IContentList? list))
+                list.Sync(value);
+        }
+
+        protected IList<string> List(string field) => ListOf<string>(field);
+
+        protected IList<T> ListOf<T>(string field)
+        {
+            if (_lists.TryGetValue(field, out IContentList? existing))
             {
-                list = new ContentStringList(this, field);
-                _lists.Add(field, list);
+                if (existing is ContentList<T> typed)
+                    return typed;
+                throw new InvalidOperationException("ck2net: list field '" + field +
+                    "' is already held as " + existing.GetType().Name + ", not IList<" +
+                    typeof(T).Name + ">");
             }
 
+            var list = new ContentList<T>(this, field, LatestRecorded<T>(field));
+            _lists.Add(field, list);
             return list;
         }
 
-        private sealed class ContentStringList : IList<string>
+        private T[]? LatestRecorded<T>(string field)
+        {
+            for (int index = _values.Count - 1; index >= 0; index -= 1)
+            {
+                if (!string.Equals(_values[index].Field, field, StringComparison.Ordinal))
+                    continue;
+                object? recorded = _values[index].Value;
+                if (recorded is T[] items)
+                    return items;
+                if (recorded == null)
+                    return null;
+                throw new InvalidCastException("ck2net: " + field + " recorded " +
+                    recorded.GetType().Name + ", not " + typeof(T[]).Name);
+            }
+            return null;
+        }
+
+        private interface IContentList
+        {
+            void Sync(object? value);
+        }
+
+        private sealed class ContentList<T> : IList<T>, IContentList
         {
             private readonly ContentDefinition _owner;
             private readonly string _field;
-            private readonly List<string> _items = new List<string>();
+            private readonly List<T> _items = new List<T>();
 
-            internal ContentStringList(ContentDefinition owner, string field)
+            internal ContentList(ContentDefinition owner, string field, T[]? initial)
             {
                 _owner = owner;
                 _field = field;
+                if (initial != null)
+                    _items.AddRange(initial);
             }
 
-            public string this[int index]
+            public T this[int index]
             {
                 get => _items[index];
                 set
@@ -150,7 +186,7 @@ namespace Ck2Net.Api.Content
 
             public bool IsReadOnly => false;
 
-            public void Add(string item)
+            public void Add(T item)
             {
                 _items.Add(item);
                 Record();
@@ -162,21 +198,21 @@ namespace Ck2Net.Api.Content
                 Record();
             }
 
-            public bool Contains(string item) => _items.Contains(item);
+            public bool Contains(T item) => _items.Contains(item);
 
-            public void CopyTo(string[] array, int arrayIndex) => _items.CopyTo(array, arrayIndex);
+            public void CopyTo(T[] array, int arrayIndex) => _items.CopyTo(array, arrayIndex);
 
-            public IEnumerator<string> GetEnumerator() => _items.GetEnumerator();
+            public IEnumerator<T> GetEnumerator() => _items.GetEnumerator();
 
-            public int IndexOf(string item) => _items.IndexOf(item);
+            public int IndexOf(T item) => _items.IndexOf(item);
 
-            public void Insert(int index, string item)
+            public void Insert(int index, T item)
             {
                 _items.Insert(index, item);
                 Record();
             }
 
-            public bool Remove(string item)
+            public bool Remove(T item)
             {
                 bool removed = _items.Remove(item);
                 if (removed)
@@ -191,6 +227,21 @@ namespace Ck2Net.Api.Content
             }
 
             IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+
+            public void Sync(object? value)
+            {
+                if (value == null)
+                {
+                    _items.Clear();
+                    return;
+                }
+
+                if (value is T[] items)
+                {
+                    _items.Clear();
+                    _items.AddRange(items);
+                }
+            }
 
             private void Record() => _owner.Set(_field, _items.ToArray());
         }

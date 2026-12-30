@@ -38,6 +38,8 @@ internal static class GenContentTests
                 string cs = Temp.Read(Path.Combine(root, "ck2net", "Api", "Content", "ContentDefinitions.g.cs"));
                 Check.Match(cs, "public abstract class ContentDefinition");
                 Check.Match(cs, "public readonly struct ContentValue");
+                Check.Match(cs, @"protected IList<T> ListOf<T>\(string field\)");
+                Check.Match(cs, @"private sealed class ContentList<T> : IList<T>, IContentList");
                 Check.Match(cs, "public enum HoldingCategory");
                 Check.DoesNotMatch(cs, @"public sealed class \w+Definition : ContentDefinition",
                     "no kind class is emitted: the Base is the type");

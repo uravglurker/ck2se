@@ -1489,8 +1489,7 @@ internal static unsafe class RegistrationSelfTest
             "(got " + CapturedInt("gold_cost") + ", fields " + _declaredFields.Count + ")");
 
         _declaredFields.Clear();
-        net.Building("ca_wall_1", b =>
-            b.Prerequisites = new List<string>(b.Prerequisites) { "ca_wall_3" });
+        net.Building("ca_wall_1", b => b.Prerequisites.Add("ca_wall_3"));
         CapturedField prerequisites = CapturedFieldNamed("prerequisites");
         Check(_declaredFields.Count == 1 && prerequisites.Name == "prerequisites" &&
               prerequisites.Type == ValueTypeStringList && prerequisites.Items is { Length: 3 } &&
@@ -1564,6 +1563,24 @@ internal static unsafe class RegistrationSelfTest
               _declaredFields.Count == 1 && CapturedInt("gold_cost") == 7000,
             "a name with no existing definition starts from defaults and sends only what the " +
             "builder set (gold_cost 7000)");
+        _declaredFields.Clear();
+        _contentReadCalls = 0;
+        int unsetCount = -1;
+        net.Building("ca_list_wall", b =>
+        {
+            unsetCount = b.Prerequisites.Count;
+            b.Prerequisites.Add("ca_wall_1");
+            b.NotIfXExists.Add("ca_wall_2");
+        });
+        CapturedField freshPrerequisites = CapturedFieldNamed("prerequisites");
+        CapturedField freshNotIf = CapturedFieldNamed("not_if_x_exists");
+        Check(unsetCount == 0 && _declaredFields.Count == 2 &&
+              freshPrerequisites.Type == ValueTypeStringList &&
+              freshPrerequisites.Items is { Length: 1 } && freshPrerequisites.Items[0] == "ca_wall_1" &&
+              freshNotIf.Type == ValueTypeStringList &&
+              freshNotIf.Items is { Length: 1 } && freshNotIf.Items[0] == "ca_wall_2",
+            "Add on unset list members reaches the host as string-list fields with their items " +
+            "(unset count " + unsetCount + ", fields " + _declaredFields.Count + ")");
         _contentReadBuffer = Array.Empty<byte>();
     }
 
