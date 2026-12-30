@@ -1095,6 +1095,7 @@ internal static unsafe class RegistrationSelfTest
                 "an empty composed option body still registers and writes no line");
 
             CheckArtifactRegistration(net);
+            CheckCouncilVotingRegistration(net);
             CheckObjectiveExecutionRegistration(net);
             CheckTraitRegistration(net);
             CheckJobActionRegistration(net);
@@ -1806,6 +1807,63 @@ internal static unsafe class RegistrationSelfTest
               _contentBlockMod == "regtest" && _contentBlockName == "probe_method" &&
               _contentBlockField == "weight_multiplier" && _contentBlockFactor == 4,
             "ExecutionMethod.WeightMultiplier goes to SetContentWeightedBlock (int factor)");
+    }
+
+    /// <summary>The council_voting path: icon and pattern_type reach DeclareContent, each
+    /// Triggers entry goes to the definition clause seam as triggers.<key> in Replace mode, an
+    /// empty list sends no clause, and a refused declaration emits none of the follow-up calls.</summary>
+    private static void CheckCouncilVotingRegistration(ICk2Net net)
+    {
+        _accept = true;
+        _declaredFields.Clear();
+        _declaredCalls = 0;
+        _definitionClauseCalls = 0;
+        _definitionClauseKind = "";
+        _definitionClauseMod = "";
+        _definitionClauseName = "";
+        _definitionClauseField = "";
+        _definitionClauseMode = -1;
+        string votingName = net.CouncilVoting("loyalist_pattern_for", v =>
+        {
+            v.Icon = 4;
+            v.PatternType = PatternType.Against;
+            v.Triggers.Add(new CouncilVotingTrigger { Name = "default", Trigger = me => me.IsLanded });
+            v.Triggers.Add(new CouncilVotingTrigger { Name = "declare_war_interaction", Trigger = me => me.IsLanded });
+        });
+        Check(votingName == "loyalist_pattern_for" && _declaredCalls == 1 &&
+              _declaredKind == "council_voting" && _declaredName == "loyalist_pattern_for" &&
+              _declaredHasOrder == 0,
+            "net.CouncilVoting answers the name and files the council_voting declaration");
+        Check(CapturedInt("icon") == 4 && CapturedFieldType("icon") == ValueTypeInt32 &&
+              CapturedInt("pattern_type") == (int)PatternType.Against &&
+              CapturedFieldType("pattern_type") == ValueTypeInt32,
+            "CouncilVoting.Icon and PatternType reach the host as Int32 values");
+        Check(_definitionClauseCalls == 2 && _definitionClauseKind == "council_voting" &&
+              _definitionClauseName == "loyalist_pattern_for" &&
+              _definitionClauseField == "triggers.declare_war_interaction" &&
+              _definitionClauseMode == (int)ClauseInstall.Replace,
+            "CouncilVoting.Triggers entries go to SetDefinitionClause as triggers.<key> in Replace mode");
+
+        _declaredCalls = 0;
+        _definitionClauseCalls = 0;
+        _declaredFields.Clear();
+        net.CouncilVoting("plain_pattern", v => { v.Icon = 2; });
+        Check(_declaredCalls == 1 && _definitionClauseCalls == 0,
+            "a council_voting body with no Triggers sends only DeclareContent");
+
+        _accept = false;
+        _declaredCalls = 0;
+        _definitionClauseCalls = 0;
+        _declaredFields.Clear();
+        net.CouncilVoting("refused_pattern", v =>
+        {
+            v.Icon = 1;
+            v.Triggers.Add(new CouncilVotingTrigger { Name = "default", Trigger = me => true });
+        });
+        Check(_declaredCalls == 1 && _definitionClauseCalls == 0,
+            "a refused CouncilVoting declaration emits no clause call");
+        _accept = true;
+        _logLines.Clear();
     }
 
     /// <summary>The succession_voting content path: hand members reach their block, stance and

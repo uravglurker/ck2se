@@ -105,7 +105,7 @@ namespace Ck2Net.Api
         /// <summary>Records one job_action definition for the native loader: its embedded modifier block, the two trigger clauses and the scalar fields. A name the registry already answers starts prefilled from that definition's readable fields and writes only what the builder sets; events and liege_modifier stay create-only.</summary>
         string JobAction(string name, Action<JobAction> body);
 
-        /// <summary>Records one council_position definition for the native loader: icon and may_request_law_change, the two pointer-stored trigger clauses (Potential, WarTarget) and the two int-factor weighted blocks (Selection, DefaultSelection). A name the registry already answers starts prefilled from that position's readable fields and writes only what the builder sets; voting_patterns and the keyed override map are refused.</summary>
+        /// <summary>Records one council_position definition for the native loader: icon and may_request_law_change, the two pointer-stored trigger clauses (Potential, WarTarget) and the two int-factor weighted blocks (Selection, DefaultSelection). A name the registry already answers starts prefilled from that position's readable fields and writes only what the builder sets; voting_patterns resolves names against the council_voting registry and the keyed override map at +0x1a0 is refused.</summary>
         string CouncilPosition(string name, Action<CouncilPosition> body);
 
         /// <summary>Records one cb_type definition for the native loader: its scalars, five embedded trigger clauses, eighteen effect blocks and five float-factor weighted blocks. A name the registry already answers starts prefilled from that casus belli's readable fields and writes only what the builder sets; is_permanent, is_revolt_cb and can_call_vassals stay create-only, and third_party_portrait is not carried.</summary>
@@ -204,6 +204,9 @@ namespace Ck2Net.Api
 
         /// <summary>Records one execution method definition for the native loader: the death key token, the trigger, the int-factor weight_multiplier block and the extra_effect. The kind has no name or identity in the engine (a plain vector), so the declaration name is only a mod-unique declaration key and the surface is append-only: a second declaration always appends a new vector entry and no existing method can be modified by name.</summary>
         string ExecutionMethod(string name, Action<ExecutionMethod> body);
+
+        /// <summary>Records one council voting pattern definition for the native loader: icon (default 1), pattern_type (for/against/abstain, default 3 unset) and the keyed trigger map (Triggers: block key -> trigger, the key default goes to +0x50 and others to the vector at +0x38). A name the registry (manager+0x28) already answers starts prefilled from that pattern's readable fields and writes only what the builder sets; the trigger map is per-key overwrite/append and never removes keys it does not name.</summary>
+        string CouncilVoting(string name, Action<CouncilVoting> body);
 
         /// <summary>Records one game rule for the native loader: its title key, its groups and at least one option. `has_game_rule` answers the option the player holds.</summary>
         string GameRule(string name, Action<GameRule> body);
@@ -856,6 +859,18 @@ namespace Ck2Net.Api
             ArgumentNullException.ThrowIfNull(body);
 
             var definition = new ExecutionMethod();
+            body(definition);
+            Ck2NetRuntime.DeclareContent(name, definition);
+            return name;
+        }
+
+        public string CouncilVoting(string name, Action<CouncilVoting> body)
+        {
+            ArgumentNullException.ThrowIfNull(name);
+            ArgumentNullException.ThrowIfNull(body);
+
+            var definition = new CouncilVoting(name);
+            Ck2NetRuntime.PrefillContent("council_voting", name, definition);
             body(definition);
             Ck2NetRuntime.DeclareContent(name, definition);
             return name;

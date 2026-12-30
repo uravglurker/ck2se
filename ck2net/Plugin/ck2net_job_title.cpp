@@ -434,6 +434,29 @@ void ApplyPendingDefinitionClauses() {
                 break;
             }
         }
+        // council_voting's keyed trigger map: each entry arrives as triggers.<key> and maps to
+        // the descriptor's trigger-map row at +0x38 (the key default lives at +0x50).
+        const bool councilTrigger =
+            std::strcmp(pending.kind.c_str(), "council_voting") == 0 &&
+            std::strncmp(pending.field.c_str(), "triggers.", 9) == 0;
+        std::string triggerKey;
+        if (councilTrigger) {
+            triggerKey = pending.field.substr(9);
+            const ck2net::Ck2NetFieldDesc* mapRow = nullptr;
+            for (std::uint32_t index = 0; index < kind->fieldCount; ++index) {
+                if (std::strcmp(kind->fields[index].script, "triggers") == 0) {
+                    mapRow = &kind->fields[index];
+                    break;
+                }
+            }
+            if (mapRow == nullptr ||
+                mapRow->type != ck2net::Ck2NetValueType::TriggerMap || triggerKey.empty()) {
+                ClauseRefuse(pending.modId.c_str(), pending.kind.c_str(), pending.name.c_str(),
+                             pending.field.c_str(), "is not a valid council_voting trigger-map key");
+                continue;
+            }
+            row = mapRow;
+        }
         if (row == nullptr) {
             ClauseRefuse(pending.modId.c_str(), pending.kind.c_str(), pending.name.c_str(),
                          pending.field.c_str(), "is not a field of the kind's descriptor");
@@ -441,7 +464,8 @@ void ApplyPendingDefinitionClauses() {
         }
         const bool pointerTrigger =
             row->type == ck2net::Ck2NetValueType::ClauseTriggerPointer;
-        if (row->type != ck2net::Ck2NetValueType::ClauseTrigger &&
+        if (!councilTrigger &&
+            row->type != ck2net::Ck2NetValueType::ClauseTrigger &&
             row->type != ck2net::Ck2NetValueType::ClauseEffect && !pointerTrigger) {
             ClauseRefuse(pending.modId.c_str(), pending.kind.c_str(), pending.name.c_str(),
                          pending.field.c_str(), "is not an embedded trigger or effect clause slot");
@@ -453,7 +477,7 @@ void ApplyPendingDefinitionClauses() {
              pending.kind == "trait" || pending.kind == "council_position" ||
              pending.kind == "cb_type" || pending.kind == "objective" ||
              pending.kind == "execution_method" || pending.kind == "artifact" ||
-             pending.kind == "bloodline") &&
+             pending.kind == "bloodline" || pending.kind == "council_voting") &&
             !ContentDeclarationAccepted(pending.kind.c_str(), pending.modId.c_str(),
                                         pending.name.c_str())) {
             Log(1, "%s '%s' (mod '%s'): clause '%s' not applied because its declaration "
@@ -483,14 +507,20 @@ void ApplyPendingDefinitionClauses() {
             continue;
         }
         const bool installed =
-            pointerTrigger
-                ? ContentInstallPointerTrigger(static_cast<unsigned char*>(object),
-                                               pending.modId.c_str(), pending.kind.c_str(),
-                                               pending.name.c_str(), row->script, row->offset,
-                                               pending.body, pending.state, pending.mode == 1)
-                : InstallClauseOnObject(*kind, object, *row, pending.modId.c_str(),
-                                        pending.name.c_str(), pending.mode, pending.body,
-                                        pending.state);
+            councilTrigger
+                ? InstallCouncilVotingTrigger(static_cast<unsigned char*>(object),
+                                              pending.modId.c_str(), pending.name.c_str(),
+                                              triggerKey.c_str(), pending.body, pending.state,
+                                              pending.mode == 1)
+                : pointerTrigger
+                      ? ContentInstallPointerTrigger(static_cast<unsigned char*>(object),
+                                                     pending.modId.c_str(), pending.kind.c_str(),
+                                                     pending.name.c_str(), row->script, row->offset,
+                                                     pending.body, pending.state,
+                                                     pending.mode == 1)
+                      : InstallClauseOnObject(*kind, object, *row, pending.modId.c_str(),
+                                              pending.name.c_str(), pending.mode, pending.body,
+                                              pending.state);
         if (installed) g_definitionClausesApplied += 1;
     }
 }

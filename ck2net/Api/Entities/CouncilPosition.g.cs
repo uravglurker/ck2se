@@ -11,8 +11,8 @@ namespace Ck2Net.Api
     public sealed partial class CouncilPosition : ContentDefinition
     {
         internal const int kEntityCouncilPosition = 9;
-        internal const int kExpectedHandMembers = 4;
-        internal static readonly string[] kHandMemberNames = { "DefaultSelection", "Potential", "Selection", "WarTarget" };
+        internal const int kExpectedHandMembers = 5;
+        internal static readonly string[] kHandMemberNames = { "DefaultSelection", "Potential", "Selection", "VotingPatterns", "WarTarget" };
 
         private readonly string _name = "";
 
@@ -29,7 +29,7 @@ namespace Ck2Net.Api
 
         public string Description => _name + "_desc"; // localisation key, not text
 
-        // 4 hand members live in CouncilPosition.cs; ck2net/gen/base/members.csv names them.
+        // 5 hand members live in CouncilPosition.cs; ck2net/gen/base/members.csv names them.
 
         private T GetBag<T>(string field, T fallback)
         {

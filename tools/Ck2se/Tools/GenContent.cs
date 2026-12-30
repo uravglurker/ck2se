@@ -38,7 +38,7 @@ public static class GenContent
         "bit-flag", "holding-index-list", "tier-list", "cost-flag",
         "token-list", "upgrade-ref-list", "stage-list", "string-map",
         "int-token-list", "int-list", "int-list-list", "token-id-string", "date-string",
-        "object-list", "sub-object", "pointer-ref", "trait-list",
+        "object-list", "sub-object", "pointer-ref", "trait-list", "trigger-map",
     };
 
     // Alias writers share an engine slot with a canonical width>0 row, so they are accepted on
@@ -94,6 +94,7 @@ public static class GenContent
         ["sub-object"] = "sub-object",
         ["pointer-ref"] = "pointer-ref",
         ["trait-list"] = "trait-list",
+        ["trigger-map"] = "trigger-map",
     };
 
     private static readonly string[] EnumColumns = { "enum", "name", "value", "locator", "status" };
@@ -208,6 +209,7 @@ public static class GenContent
         ["sub-object"] = new("SubObject", "object"),
         ["pointer-ref"] = new("PointerRef", "string"),
         ["trait-list"] = new("TraitList", "IList<string>"),
+        ["trigger-map"] = new("TriggerMap", "IList<CouncilVotingTrigger>"),
     };
 
     private sealed record FieldType(string Cpp, string? Cs, string? EnumName = null, int Bit = -1);
@@ -1302,6 +1304,7 @@ public static class GenContent
             "        SubObject = 36,",
             "        PointerRef = 37,",
             "        TraitList = 38,",
+            "        TriggerMap = 39,",
             "    };",
             "",
             "    inline constexpr std::uint8_t kCtorArg = 1u << 0;",

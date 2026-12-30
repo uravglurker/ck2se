@@ -2244,6 +2244,13 @@ CK2SE_PLUGIN_EXPORT void* Ck2NetTest_ObjectiveObject(const char* name) {
     return ContentFindName(ck2net::content::objective::kKind, registry, name);
 }
 
+CK2SE_PLUGIN_EXPORT void* Ck2NetTest_CouncilVotingObject(const char* name) {
+    if (name == nullptr) return nullptr;
+    void* registry = ContentResolveRegistry(ck2net::content::council_voting::kKind);
+    if (registry == nullptr) return nullptr;
+    return ContentFindName(ck2net::content::council_voting::kKind, registry, name);
+}
+
 CK2SE_PLUGIN_EXPORT void* Ck2NetTest_ExecutionMethodObject(const char* name) {
     if (name == nullptr) return nullptr;
     void* registry = ContentResolveRegistry(ck2net::content::execution_method::kKind);

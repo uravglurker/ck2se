@@ -31,6 +31,7 @@ internal static class ContentSelfTest
         CheckWonderSurface();
         CheckTradeRouteOffmapSurface();
         CheckArtifactBloodlineSurface();
+        CheckCouncilVotingSurface();
         CheckObjectiveExecutionSurface();
         CheckHoldingTypeSurface();
         CheckTraitSurface();
@@ -295,12 +296,13 @@ internal static class ContentSelfTest
               typeof(CouncilPosition).GetProperty("DefaultSelection")?.PropertyType ==
                   typeof(ScoreBlock),
             "CouncilPosition exposes Potential, WarTarget, Selection and DefaultSelection");
-        Check(typeof(CouncilPosition).GetProperty("VotingPatterns") is null,
-            "CouncilPosition carries no VotingPatterns member (council_voting is not a carried kind)");
+        Check(typeof(CouncilPosition).GetProperty("VotingPatterns")?.PropertyType ==
+                  typeof(IList<string>),
+            "CouncilPosition exposes VotingPatterns as IList<string>");
         FieldInfo? expected = typeof(CouncilPosition).GetField("kExpectedHandMembers",
             BindingFlags.NonPublic | BindingFlags.Static);
-        Check(expected is not null && (int)expected.GetRawConstantValue()! == 4,
-            "CouncilPosition carries four hand members");
+        Check(expected is not null && (int)expected.GetRawConstantValue()! == 5,
+            "CouncilPosition carries five hand members");
     }
 
     /// <summary>The trait surface: the content ctor shares the handle type, the enum types and
@@ -875,6 +877,37 @@ internal static class ContentSelfTest
         Check(typeof(ICk2Net).GetMethod("Artifact") is not null &&
               typeof(ICk2Net).GetMethod("Bloodline") is not null,
             "ICk2Net carries the Artifact and Bloodline declaration methods");
+    }
+
+    /// <summary>The council_voting surface: icon, the pattern_type enum and the keyed trigger map.</summary>
+    private static void CheckCouncilVotingSurface()
+    {
+        var voting = new CouncilVoting("loyalist_pattern_for");
+        Check(voting.ContentKind == "council_voting" && voting.Name == "loyalist_pattern_for" &&
+              voting.Title == "loyalist_pattern_for" && voting.Description == "loyalist_pattern_for_desc" &&
+              typeof(CouncilVoting).GetProperty("Order") is null,
+            "CouncilVoting.ContentKind is 'council_voting', the loc keys derive from the name and it has no Order");
+        Check(voting.Icon == 1 && (int)voting.PatternType == 3,
+            "CouncilVoting defaults read icon 1 and pattern_type 3 (unset)");
+        voting.Icon = 4;
+        voting.PatternType = PatternType.Against;
+        voting.Triggers.Add(new CouncilVotingTrigger { Name = "default", Trigger = me => true });
+        Check(Recorded(voting, "icon") is int icon && icon == 4 &&
+              Recorded(voting, "pattern_type") is int pattern && pattern == (int)PatternType.Against &&
+              voting.Triggers.Count == 1 && voting.Triggers[0].Name == "default" &&
+              voting.Triggers[0].Trigger != null,
+            "CouncilVoting records icon, the pattern_type enum and the Triggers map entries");
+        Check(typeof(CouncilVoting).GetProperty("Icon")?.PropertyType == typeof(int) &&
+              typeof(CouncilVoting).GetProperty("PatternType")?.PropertyType == typeof(PatternType) &&
+              typeof(CouncilVoting).GetProperty("Triggers")?.PropertyType ==
+                  typeof(IList<CouncilVotingTrigger>),
+            "CouncilVoting exposes int Icon, PatternType PatternType and IList<CouncilVotingTrigger> Triggers");
+        FieldInfo? hand = typeof(CouncilVoting).GetField("kExpectedHandMembers",
+            BindingFlags.NonPublic | BindingFlags.Static);
+        Check(hand is not null && (int)hand.GetRawConstantValue()! == 1,
+            "CouncilVoting carries one hand member (Triggers)");
+        Check(typeof(ICk2Net).GetMethod("CouncilVoting") is not null,
+            "ICk2Net carries the CouncilVoting declaration method");
     }
 
     /// <summary>The objective and execution_method surfaces: the ordinal-saved objective with

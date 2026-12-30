@@ -1933,6 +1933,11 @@ alignas(16) unsigned char g_councilPositionManager[0x50];
 alignas(16) unsigned char
     g_councilPositionObjects[kStandInCouncilPositionCount][kStandInCouncilPositionSize];
 void* g_councilPositionBuckets[kStandInCouncilPositionBucketCount];
+void* g_councilVotingBuckets[kStandInCouncilPositionBucketCount];
+constexpr std::size_t kStandInCouncilVotingSize = 0x60;
+constexpr std::size_t kStandInCouncilVotingCount = 16;
+alignas(16) unsigned char g_councilVotingObjects[kStandInCouncilVotingCount][kStandInCouncilVotingSize];
+std::size_t g_councilVotingObjectCount = 0;
 std::size_t g_councilPositionObjectCount = 0;
 void* g_councilPositionManagerSlot = nullptr;
 std::uintptr_t g_councilPositionVtable[16];
@@ -1951,14 +1956,22 @@ void ResetCouncilPositionStandIn() {
     std::memset(g_councilPositionManager, 0, sizeof(g_councilPositionManager));
     std::memset(g_councilPositionObjects, 0, sizeof(g_councilPositionObjects));
     std::memset(g_councilPositionBuckets, 0, sizeof(g_councilPositionBuckets));
+    std::memset(g_councilVotingBuckets, 0, sizeof(g_councilVotingBuckets));
+    std::memset(g_councilVotingObjects, 0, sizeof(g_councilVotingObjects));
     std::memset(g_councilPositionVtable, 0, sizeof(g_councilPositionVtable));
     std::memset(g_councilPositionBlockVtable, 0, sizeof(g_councilPositionBlockVtable));
     g_councilPositionObjectCount = 0;
+    g_councilVotingObjectCount = 0;
     g_councilPositionCtorCalls = 0;
     const int buckets = kStandInCouncilPositionBucketCount;
     std::memcpy(g_councilPositionManager + 4, &buckets, sizeof(buckets));
     void* bucketArray = g_councilPositionBuckets;
     std::memcpy(g_councilPositionManager + 8, &bucketArray, sizeof(bucketArray));
+    // second pair (council_voting hash at +0x28, buckets 0x1ff at +0x2c, array at +0x30,
+    // vector +0x38/+0x40/+0x48).
+    std::memcpy(g_councilPositionManager + 0x2c, &buckets, sizeof(buckets));
+    void* votingBuckets = g_councilVotingBuckets;
+    std::memcpy(g_councilPositionManager + 0x30, &votingBuckets, sizeof(votingBuckets));
     g_councilPositionVtable[6] = reinterpret_cast<std::uintptr_t>(&StandInCouncilPositionValid);
 }
 
@@ -2023,6 +2036,42 @@ int CouncilPositionStandInVectorCount() {
     auto** end = *reinterpret_cast<void***>(g_councilPositionManager + 0x18);
     if (begin == nullptr || end == nullptr || end < begin) return 0;
     return static_cast<int>(end - begin);
+}
+
+void* CouncilVotingStandInSlot() { return CouncilPositionStandInSlot(); }
+void* SeedCouncilVotingStandIn(const char* name) {
+    if (name == nullptr || g_councilVotingObjectCount >= kStandInCouncilVotingCount)
+        return nullptr;
+    auto* object = g_councilVotingObjects[g_councilVotingObjectCount++];
+    std::memset(object, 0, kStandInCouncilVotingSize);
+    const std::uint32_t stamp = 0x18e;
+    std::memcpy(object + 0x08, &stamp, sizeof(stamp));
+    WriteStandInStringAt(object, 0x10, name);
+    const std::int32_t icon = 1;
+    const std::int32_t patternType = 3;
+    std::memcpy(object + 0x30, &icon, sizeof(icon));
+    std::memcpy(object + 0x34, &patternType, sizeof(patternType));
+    StandInOpinionModifierInsert(g_councilPositionManager + 0x28, object);
+    void* element = object;
+    TestPushBack(g_councilPositionManager + 0x38, &element);
+    return object;
+}
+void* FindCouncilVotingStandIn(const char* name) {
+    if (name == nullptr) return nullptr;
+    std::string key(name);
+    return StandInOpinionModifierFind(g_councilPositionManager + 0x28, &key);
+}
+int CouncilVotingStandInVectorCount() {
+    auto** begin = *reinterpret_cast<void***>(g_councilPositionManager + 0x38);
+    auto** end = *reinterpret_cast<void***>(g_councilPositionManager + 0x40);
+    if (begin == nullptr || end == nullptr || end < begin) return 0;
+    return static_cast<int>(end - begin);
+}
+void* CouncilVotingStandInVectorAt(int index) {
+    auto** begin = *reinterpret_cast<void***>(g_councilPositionManager + 0x38);
+    auto** end = *reinterpret_cast<void***>(g_councilPositionManager + 0x40);
+    if (begin == nullptr || end == nullptr || index < 0 || begin + index >= end) return nullptr;
+    return begin[index];
 }
 
 // --- cb_type content-kind stand-ins -------------------------------------------------------

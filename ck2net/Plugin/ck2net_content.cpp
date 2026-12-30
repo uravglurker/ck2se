@@ -251,6 +251,7 @@ constexpr ContentKindDef kContentKindDefs[] = {
     {"objectives", "objective", "objective"},
     {"execution_methods", "execution_method", "execution_method"},
     {"succession_voting", "succession_voting", "succession_voting"},
+    {"council_voting", "council_voting", "council_voting"},
     {"game_rules", "game_rule", "game_rule"},
     {"nicknames", "nickname", "nickname"},
     {"defined_text", "defined_text", nullptr},
@@ -690,22 +691,16 @@ int __cdecl TableDeclareContent(const char* kind, const char* modId, const char*
             return 0;
         }
         if (std::strcmp(kind, "council_position") == 0) {
-            if (std::strcmp(wire.field, "voting_patterns") == 0) {
-                Log(2, "ck2se: content: mod '%s' kind 'council_position' declaration '%s' refused: "
-                       "field 'voting_patterns' is a council_voting name list, which needs the "
-                       "council_voting content kind (not carried in this build) - refused",
-                    modId, name);
-                return 0;
-            }
             if (std::strcmp(wire.field, "icon") != 0 &&
                 std::strcmp(wire.field, "may_request_law_change") != 0 &&
                 std::strcmp(wire.field, "potential") != 0 &&
                 std::strcmp(wire.field, "war_target") != 0 &&
                 std::strcmp(wire.field, "selection") != 0 &&
-                std::strcmp(wire.field, "default_selection") != 0) {
+                std::strcmp(wire.field, "default_selection") != 0 &&
+                std::strcmp(wire.field, "voting_patterns") != 0) {
                 Log(2, "ck2se: content: mod '%s' kind 'council_position' declaration '%s' refused: "
                        "field '%s' is not carried; the keyed voting-pattern override map at +0x1a0 "
-                       "is refused because council_voting is not a carried content kind",
+                       "is not carried in this build",
                     modId, name, wire.field);
                 return 0;
             }
@@ -922,8 +917,28 @@ void ContentConstruct(const ck2net::Ck2NetKindDesc& kind, void* object, const ch
                       std::uint32_t valueCount) {
     auto assign = reinterpret_cast<void(__cdecl*)(void*, const char*, std::size_t)>(
         ContentResolveId(kIdContentStringAssign));
+    if (assign == nullptr)
+        return;
+    // council_voting has no ctor function: the loader builds the 0x60 object inline
+    // (0x140409450#L252-L311): vtable 0x1410292D0, class 0x18E at +0x08, name string at +0x10,
+    // icon 1 at +0x30, pattern_type 3 at +0x34, empty trigger vector +0x38..+0x48, null +0x50.
+    if (std::strcmp(kind.kind, "council_voting") == 0) {
+        std::memset(object, 0, kind.size);
+        auto* bytes = static_cast<unsigned char*>(object);
+        void* vtable = ContentResolveRva(0x10292d0u);
+        if (vtable != nullptr) std::memcpy(bytes, &vtable, sizeof(vtable));
+        const std::uint32_t classWord = 0x18eu;
+        std::memcpy(bytes + 0x08, &classWord, sizeof(classWord));
+        *reinterpret_cast<std::size_t*>(bytes + 0x10 + 0x18) = 15;
+        assign(bytes + 0x10, name, std::strlen(name));
+        const std::int32_t icon = 1;
+        const std::int32_t patternType = 3;
+        std::memcpy(bytes + 0x30, &icon, sizeof(icon));
+        std::memcpy(bytes + 0x34, &patternType, sizeof(patternType));
+        return;
+    }
     void* ctor = ContentResolveId(kind.ctor);
-    if (assign == nullptr || ctor == nullptr)
+    if (ctor == nullptr)
         return;
 
     alignas(16) unsigned char text[0x20] = {};
@@ -1695,9 +1710,46 @@ bool ContentWriteField(const ck2net::Ck2NetKindDesc& kind, void* object,
         return false;
     }
     if (writer == "council-voting-list") {
+        // council_position voting_patterns (+0x188): pointer vector of council_voting objects;
+        // names resolve through FUN_1401AC900 on the shared manager +0x28 (the carried
+        // council_voting registry) and a miss stores the sentinel DAT_141665E40. Replace the
+        // vector wholesale, as the parser does (FUN_140409b20 then fills every slot).
+        if (field.offset + 0x18u > kind.size) {
+            std::snprintf(error, capacity, "the council-voting-list vector header exceeds the object");
+            return false;
+        }
+        const ck2net::Ck2NetKindDesc* votingKind = ContentKindDesc("council_voting");
+        void* votingRegistry = votingKind != nullptr ? ContentResolveRegistry(*votingKind)
+                                                     : nullptr;
+        auto push = reinterpret_cast<void(__cdecl*)(void*, void*)>(ContentResolveId(2710));
+        if (votingKind == nullptr || votingRegistry == nullptr || push == nullptr) {
+            std::snprintf(error, capacity,
+                          "the council_voting registry or list adapter is not in this host");
+            return false;
+        }
+        auto* base = static_cast<unsigned char*>(object) + field.offset;
+        unsigned char* begin = nullptr;
+        std::memcpy(&begin, base, sizeof(begin));
+        std::memcpy(base + 0x08, &begin, sizeof(begin));
+        for (std::uint32_t index = 0; index < value.itemCount; ++index) {
+            const char* name = value.items != nullptr && value.items[index] != nullptr
+                                   ? value.items[index]
+                                   : "";
+            if (name[0] == '\0') continue;
+            void* found = ContentFindName(*votingKind, votingRegistry, name);
+            if (found == nullptr) {
+                if (auto** cell = static_cast<void**>(ContentResolveRva(0x1665e40u)))
+                    found = *cell;
+            }
+            void* element = found;
+            push(base, &element);
+        }
+        return true;
+    }
+    if (writer == "trigger-map") {
         std::snprintf(error, capacity,
-                      "is a council_voting name list; council_voting is not a carried content "
-                      "kind in this build");
+                      "is a keyed trigger map; set it through the trigger-map entry "
+                      "(triggers.<key>), not the scalar field bag");
         return false;
     }
     if (writer == "bit-flag") {

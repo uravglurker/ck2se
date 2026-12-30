@@ -395,17 +395,20 @@ bool Applier::Bind(const Ck2NetKindDesc& kind, const char* modId, void*& registr
     }
     if (kind.ctor == 0)
     {
-        // A kind whose object is built by code inlined in its loader (defined_text is the case:
-        // 0x140463530#L208-L216) has no standalone ctor id for the generic seam to resolve. Such a
-        // kind needs a bespoke builder; none is in this build.
-        Logf(kLogError,
-             "ck2se: content: mod '%s' kind '%s' skipped: the descriptor names no in-place "
-             "constructor (the loader builds the object inline) and this build has no bespoke "
-             "builder for it - nothing of this kind is built",
-             modId, kind.kind);
-        return false;
+        // council_voting has no ctor function: the plugin's ContentConstruct replicates the
+        // loader's inline creation (0x140409450#L252-L311). Any other kind built inline in its
+        // loader (defined_text is the case: 0x140463530#L208-L216) has no bespoke builder here.
+        if (std::strcmp(kind.kind, "council_voting") != 0)
+        {
+            Logf(kLogError,
+                 "ck2se: content: mod '%s' kind '%s' skipped: the descriptor names no in-place "
+                 "constructor (the loader builds the object inline) and this build has no bespoke "
+                 "builder for it - nothing of this kind is built",
+                 modId, kind.kind);
+            return false;
+        }
     }
-    if (engine.resolveId(kind.ctor) == nullptr)
+    else if (engine.resolveId(kind.ctor) == nullptr)
     {
         Logf(kLogError,
              "ck2se: content: mod '%s' kind '%s' skipped: ctor id %u unresolved in this build",

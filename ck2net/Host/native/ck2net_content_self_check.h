@@ -79,6 +79,9 @@ namespace content
         case Ck2NetValueType::CouncilVotingList:
             return {CheckShape::Unverifiable,
                     "a council-voting name list resolves to pointer entries; there is no scalar view"};
+        case Ck2NetValueType::TriggerMap:
+            return {CheckShape::Unverifiable,
+                    "a keyed trigger map owns 0x70 trigger wrappers and a default pointer; there is no scalar view"};
         case Ck2NetValueType::SpecialTroopName:
             return {CheckShape::Unverifiable,
                     "a special-troop name resolves to an engine pointer; there is no scalar view"};

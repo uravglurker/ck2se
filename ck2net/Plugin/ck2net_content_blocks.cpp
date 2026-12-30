@@ -343,4 +343,142 @@ void ApplyPendingContentWeightedBlocks() {
     }
 }
 
+bool ContentInstallEmbeddedTrigger(unsigned char* container, const char* modId, const char* kind,
+                                   const char* name, const char* field, void* body, void* state,
+                                   bool replace) {
+    if (container == nullptr || body == nullptr || state == nullptr) {
+        BlockRefuse(modId, kind, name, field, "needs a managed body and its state");
+        return false;
+    }
+    if (g_pushBack == nullptr) {
+        BlockRefuse(modId, kind, name, field,
+                    "cannot build a clause (the children push_back did not resolve)");
+        return false;
+    }
+    std::uint32_t stamp = 0;
+    std::memcpy(&stamp, container + 0x08, sizeof(stamp));
+    if (stamp != 0x18eu) {
+        BlockRefuse(modId, kind, name, field,
+                    "the trigger block has no 0x18e class word - bad clause target");
+        return false;
+    }
+#if defined(CK2NET_TEST_SEAMS)
+    const bool skipVtable = g_contentRegistryOverride != nullptr;
+#else
+    const bool skipVtable = false;
+#endif
+    void* expected = ContentResolveId(kIdEventPreTriggerVtable);
+    void* actual = *reinterpret_cast<void**>(container);
+    if (!skipVtable && expected != nullptr && actual != expected) {
+        BlockRefuse(modId, kind, name, field,
+                    "the trigger block has a foreign vtable - bad clause target");
+        return false;
+    }
+    if (replace) DestroyClauseChildren(container);
+    unsigned char token[ck2net::kTokenRecordSize] = {};
+    const std::int32_t unknownKind = ck2net::kUnknownWordKind;
+    std::memcpy(token, &unknownKind, sizeof(unknownKind));
+    std::snprintf(reinterpret_cast<char*>(token) + sizeof(unknownKind),
+                  ck2net::kTokenRecordSize - sizeof(unknownKind), "%s", name);
+    void* clause = MakeNamedClause(modId, name, CK2NET_CLAUSE_TRIGGER, body, state, token);
+    if (clause == nullptr) {
+        BlockRefuse(modId, kind, name, field, "could not be built as a managed clause");
+        return false;
+    }
+    void* child = clause;
+    g_pushBack(container + kBlockChildrenOffset, &child);
+    if (!VectorHas(container + kBlockChildrenOffset, clause)) {
+        DestroyDecisionClause(clause);
+        BlockRefuse(modId, kind, name, field,
+                    "was not appended to its trigger block - bad clause target");
+        return false;
+    }
+    return true;
+}
+
+// council_voting trigger map (0x1404078E0#L65-L119): the block key is interned
+// (FUN_140C37D50) and stored with an inline 0x60 trigger in one 0x70 wrapper (vtable
+// 0x1410292C8, key token at +0x08, trigger at +0x10 vtable 0x140FF2D40). The key default
+// (token 0x2D9F) lives at object+0x50; every other key joins the pointer vector at +0x38.
+bool InstallCouncilVotingTrigger(unsigned char* object, const char* modId, const char* name,
+                                 const char* key, void* body, void* state, bool replace) {
+    if (object == nullptr || key == nullptr || key[0] == '\0') {
+        BlockRefuse(modId, "council_voting", name, "triggers", "has no trigger key");
+        return false;
+    }
+    if (body == nullptr || state == nullptr) {
+        BlockRefuse(modId, "council_voting", name, "triggers", "needs a managed body and its state");
+        return false;
+    }
+    auto intern = reinterpret_cast<std::uint32_t(__cdecl*)(void*)>(ContentResolveId(kIdTokenId));
+    auto assign = reinterpret_cast<void(__cdecl*)(void*, const char*, std::size_t)>(
+        ContentResolveId(kIdContentStringAssign));
+    auto allocate = reinterpret_cast<void*(__cdecl*)(std::size_t)>(
+        ContentResolveId(kIdContentOperatorNew));
+    auto push = reinterpret_cast<void(__cdecl*)(void*, void*)>(ContentResolveId(kIdPushBack));
+    if (intern == nullptr || assign == nullptr || allocate == nullptr || push == nullptr) {
+        BlockRefuse(modId, "council_voting", name, "triggers",
+                    "the trigger-map adapter (interner, allocator or push) is not resolved");
+        return false;
+    }
+    alignas(16) unsigned char keyText[0x20] = {};
+    *reinterpret_cast<std::size_t*>(keyText + 0x18) = 15;
+    assign(keyText, key, std::strlen(key));
+    const std::uint32_t token = intern(keyText);
+    const bool isDefault = token == 0x2d9fu || std::strcmp(key, "default") == 0;
+
+    unsigned char* wrapper = nullptr;
+    if (isDefault) {
+        std::memcpy(&wrapper, object + 0x50, sizeof(wrapper));
+    } else {
+        unsigned char* begin = nullptr;
+        unsigned char* end = nullptr;
+        std::memcpy(&begin, object + 0x38, sizeof(begin));
+        std::memcpy(&end, object + 0x40, sizeof(end));
+        for (unsigned char* cursor = begin; cursor != nullptr && cursor + 8 <= end; cursor += 8) {
+            unsigned char* candidate = nullptr;
+            std::memcpy(&candidate, cursor, sizeof(candidate));
+            if (candidate == nullptr) continue;
+            std::uint32_t existing = 0;
+            std::memcpy(&existing, candidate + 0x08, sizeof(existing));
+            if (existing == token) {
+                wrapper = candidate;
+                break;
+            }
+        }
+    }
+    if (wrapper == nullptr) {
+        wrapper = static_cast<unsigned char*>(allocate(0x70));
+        if (wrapper == nullptr) {
+            BlockRefuse(modId, "council_voting", name, "triggers",
+                        "has no memory for the 0x70 trigger wrapper");
+            return false;
+        }
+        std::memset(wrapper, 0, 0x70);
+        void* vtable = ContentResolveRva(0x10292c8u);
+        if (vtable != nullptr) std::memcpy(wrapper, &vtable, sizeof(vtable));
+        std::memcpy(wrapper + 0x08, &token, sizeof(token));
+        auto triggerCtor = reinterpret_cast<void*(__cdecl*)(void*, int)>(
+            ContentResolveId(kIdTier2TriggerCtor));
+        if (triggerCtor != nullptr) triggerCtor(wrapper + 0x10, -1);
+        void* triggerVtable = ContentResolveId(kIdEventPreTriggerVtable);
+        if (triggerVtable != nullptr)
+            std::memcpy(wrapper + 0x10, &triggerVtable, sizeof(triggerVtable));
+        if (isDefault) {
+            void* stored = wrapper;
+            std::memcpy(object + 0x50, &stored, sizeof(stored));
+        } else {
+            void* element = wrapper;
+            push(object + 0x38, &element);
+        }
+    }
+    if (!ContentInstallEmbeddedTrigger(wrapper + 0x10, modId, "council_voting", name, "triggers",
+                                       body, state, replace)) {
+        return false;
+    }
+    Log(0, "council_voting '%s' (mod '%s'): trigger '%s' installed (%s)", name, modId, key,
+        isDefault ? "default at +0x50" : "vector at +0x38");
+    return true;
+}
+
 }  // namespace ck2net_internal

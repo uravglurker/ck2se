@@ -441,25 +441,26 @@ void RunCouncilPositionTests(HMODULE module) {
         resetApplied();
     }
 
-    // Refusals: voting_patterns and the override map are refused one line; a raw scalar field
-    // bag cannot carry a pointer clause or a weighted block.
+    // Refusals: the override map is refused one line; a raw scalar field bag cannot carry a
+    // pointer clause or a weighted block. voting_patterns is carried now (see the
+    // council_voting suite for the name resolution).
     {
         resetAll();
         const char* emptyList[1] = {nullptr};
         FieldBuilder voting;
         voting.List("voting_patterns", emptyList, 0);
-        Check(declareContent("council_position", "testmod", "refused_voting", 0, 0, voting.fields,
-                             voting.count) == 0 &&
-                  PluginLogged("field 'voting_patterns' is a council_voting name list") &&
-                  PluginLogged("council_voting content kind"),
-              "refusal: voting_patterns is refused one line naming council_voting");
+        Check(declareContent("council_position", "testmod", "accepted_voting", 0, 0,
+                             voting.fields, voting.count) == 1,
+              "voting_patterns: the declaration records (carried now council_voting exists)");
+        clearPending();
+        resetApplied();
         FieldBuilder overrideMap;
         overrideMap.List("some_topic_key", emptyList, 0);
         Check(declareContent("council_position", "testmod", "refused_override", 0, 0,
                              overrideMap.fields, overrideMap.count) == 0 &&
                   PluginLogged("keyed voting-pattern override map") &&
-                  PluginLogged("council_voting is not a carried content kind"),
-              "refusal: an override-map key is refused one line naming the map and council_voting");
+                  PluginLogged("is not carried in this build"),
+              "refusal: an override-map key is refused one line naming the map");
 
         DeclaredField potential{};
         potential.field = "potential";

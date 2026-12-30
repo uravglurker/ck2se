@@ -640,7 +640,7 @@ Scope discipline: `from_potential` runs in the **deciding character's** scope be
 
 One type per content kind: `Ck2Net.Api.Building` (and `MinorTitle`, `JobTitle`, `JobAction`, `CouncilPosition`, `CbType`, `Mercenary`, `Government`, `RetinueSubunit`, `Wonder`, `WonderUpgrade`, `TradeRoute`, `OffmapPower`, `OffmapPolicy`, `OffmapStatus`, `Artifact`, `Bloodline`, `Objective`, `ExecutionMethod`, `Trait`, `CultureGroup`, `Culture`, `ReligionGroup`, `Religion`, `ReligionModifier`, `LawGroup`, `Law`, `OpinionModifier`, `EventModifier`, `Nickname`, `GameRule`, `DefinedText`, `SuccessionVoting`) is a field bag: base properties record `(script name, value)` pairs; a clause slot holds a delegate with one parameter, so a definition declared from C# carries no script text. `ContentDefinition.Values` is what a loader receives; `ContentDefinition.List` is the shared list helper: one live mutable wrapper per field that records a whole-array snapshot on every mutation, so generated list properties such as `b.Prerequisites.Add("ca_wall_1")` work on an unset definition and the setter still records an array snapshot.
 
-The kinds this build applies are **building, minor_title, job_title, job_action, council_position, cb_type, mercenary, government, retinue_subunit, wonder, wonder_upgrade, trade_route, offmap_power, offmap_policy, offmap_status, artifact, bloodline, objective, execution_method, holding_type (modify-only: no append), trait, culture_group, culture, religion_group, religion, religion_modifier, law_group, law, succession_voting, opinion_modifier, event_modifier, game_rule, nickname and defined_text**. `net.ReligionFeature` has no descriptor in this build (see below), so its declaration is skipped with one line naming the kind. A kind whose save form includes the ordinal carries one set-only `Order` that records the deterministic append index the save depends on: `Building`, `Trait` and `Objective` have it; `MinorTitle`, `JobTitle`, `JobAction`, `OpinionModifier`, `EventModifier`, `Nickname`, `GameRule`, `Artifact`, `Bloodline` and `ExecutionMethod` do not. `Order` is required for a kind saved by ordinal - on a modify-existing declaration too - and each mod's orders must be unique (a duplicate refuses the kind). `objective` is saved by ordinal (`last_objective` on the character record, and the loader fan-out rewrites the stored ordinal to the category's own vector index), while `execution_method` is never saved. `law_group` is never saved (save=none), and `law`, `job_action`, `artifact` and `bloodline` are saved by name (save=name), so none of those carries `Order`.
+The kinds this build applies are **building, minor_title, job_title, job_action, council_position, cb_type, mercenary, government, retinue_subunit, wonder, wonder_upgrade, trade_route, offmap_power, offmap_policy, offmap_status, artifact, bloodline, objective, execution_method, holding_type (modify-only: no append), trait, culture_group, culture, religion_group, religion, religion_modifier, law_group, law, succession_voting, council_voting, opinion_modifier, event_modifier, game_rule, nickname and defined_text**. `net.ReligionFeature` has no descriptor in this build (see below), so its declaration is skipped with one line naming the kind. A kind whose save form includes the ordinal carries one set-only `Order` that records the deterministic append index the save depends on: `Building`, `Trait` and `Objective` have it; `MinorTitle`, `JobTitle`, `JobAction`, `OpinionModifier`, `EventModifier`, `Nickname`, `GameRule`, `Artifact`, `Bloodline` and `ExecutionMethod` do not. `Order` is required for a kind saved by ordinal - on a modify-existing declaration too - and each mod's orders must be unique (a duplicate refuses the kind). `objective` is saved by ordinal (`last_objective` on the character record, and the loader fan-out rewrites the stored ordinal to the category's own vector index), while `execution_method` is never saved. `law_group` is never saved (save=none), and `law`, `job_action`, `artifact` and `bloodline` are saved by name (save=name), so none of those carries `Order`.
 
 **Fields each kind carries, and what an unknown one does:**
 
@@ -649,7 +649,7 @@ The kinds this build applies are **building, minor_title, job_title, job_action,
 - The generic kinds (`net.OpinionModifier`, `net.EventModifier`, `net.GameRule`, `net.Nickname`) record their fields at `Configure`; the shared applier validates them at the append and refuses the whole kind at the first field not in its descriptor (`field '<x>' is not in the descriptor`), or marked loader-owned. A modifier-block key on `event_modifier` goes to the block; an unplaced modifier key is logged and left out; every other key is a descriptor field. A nickname's generated `Chance` property records `chance`, which no descriptor row carries, so setting it refuses the nickname at the append.
 - `net.Trait` records a modifier-block key for the embedded block (and writes it on a new and on an existing trait), a descriptor field for any of its 74 rows, and refuses the engine-only keys it does not carry (`opinions`, `country`, `province`, `congenital`, `tolerates_<religion>`) with one line at `Configure`. Create-only fields are refused at the append on a shipped trait with one line; the remaining descriptor fields are written into it.
 - `net.JobAction` records a modifier-block key for the embedded block at `+0x188`, a descriptor field for any of its 7 rows (`attribute`, `attribute_cap`, `events`, `liege_modifier`, `offmap`, `trigger`, `potential`), and refuses `display_on_map` at `Configure` with one line: the item parser `0x140334360` is absent from the corpus, so the 0xb8-byte item list is not guessed. `Events` and `LiegeModifier` are create-only; `Attribute`, `AttributeCap`, `Offmap` and the embedded block are safe on an existing action, and the two clause delegates go through the generic `DefinitionClause` seam in Replace mode.
-- `net.CouncilPosition` records a descriptor field for its two scalar rows (`icon`, `may_request_law_change`), its two pointer-stored trigger clauses (`potential` at `+0x58`, `war_target` at `+0x180`) through `DefinitionClause` in Replace mode, and its two weighted blocks (`selection` at `+0x60`, `default_selection` at `+0xf0`) through the generic `SetContentWeightedBlock` entry; `voting_patterns` and any other key (the keyed override map at `+0x1a0`) are refused at `Configure` with one line naming `council_voting` (not a carried kind in this build). The two clauses and two blocks are rewritable on an existing position; `Icon` and `MayRequestLawChange` are prefilled.
+- `net.CouncilPosition` records a descriptor field for its two scalar rows (`icon`, `may_request_law_change`), its `voting_patterns` name list, its two pointer-stored trigger clauses (`potential` at `+0x58`, `war_target` at `+0x180`) through `DefinitionClause` in Replace mode, and its two weighted blocks (`selection` at `+0x60`, `default_selection` at `+0xf0`) through the generic `SetContentWeightedBlock` entry; the keyed override map at `+0x1a0` (any other key) is refused at `Configure` with one line. `voting_patterns` resolves names through `FUN_1401AC900` on the council_voting registry at manager `+0x28` (a missing name stores the sentinel `DAT_141665E40`) and replaces the vector wholesale. The two clauses and two blocks are rewritable on an existing position; `Icon` and `MayRequestLawChange` are prefilled.
 - `net.CultureGroup` records a descriptor field for any of its 6 rows (`graphical_cultures`, `graphical_culture`, `second_graphical_culture`, `unit_graphical_culture`, `unit_graphical_cultures`, `alternate_start`). `graphical_cultures`/`unit_graphical_cultures` resolve their names through `FUN_1407BA2E0` into the 8-byte pointer vector (`graphical_culture` replaces it with one pointer, `second_graphical_culture` appends one); `alternate_start` is a clause row installed through `net.DefinitionClause`, not a bag field.
 - `net.Culture` records a modifier-block key for the embedded block at `+0x400`, a descriptor field for any of its 42 rows (`group`, `parent`, `modifier`, `secondary_event_pictures`, the free-text patronym/prefix/suffix keys, `tribal_name`, the flags, `grammar_transform` (`CultureGrammarTransform`), the six name chances, `male_names`/`female_names`, `graphical*`, `alternate_start`), and resolves `group` through the culture_group finder and `parent` through the culture finder. `Group`, `Parent`, `MaleNames` and `FemaleNames` are create-only; an unknown key on a kind with a modifier block is treated as an unplaced modifier key and logged, while `color` on `culture_group` (no modifier block) is refused at the append as not in the descriptor.
 - `net.ReligionGroup` records a descriptor field for any of its 18 rows (`graphical_culture`, `alternate_start`, `male_names`/`female_names`, `piety_name`, `crusade_cb`, the booleans, `ai_convert_*`, `religious_clothing_*`, `interface_skin`, `merge_republic_interface`); its `alternate_start` clause row goes through `net.DefinitionClause("religion_group", name, "alternate_start", ...)`. A name the registry answers writes into the group in place.
@@ -1012,13 +1012,12 @@ refill through `SetScoreBlock` with `factorIsFloat=true` and writes the float at
 a fixed-point int; the descriptor row type is the same `weighted-block` in both cases. All entries
 apply after the content append window. Omitted members send nothing.
 
-`voting_patterns` (`+0x188`, a vector of resolved `council_voting*` from manager `+0x28`) and the
-parser's default-arm keyed override map (`+0x1a0`) are **refused one line** when supplied: they
-resolve names in the `council_voting` registry, whose content kind is not carried in this build,
-and no `council_voting` kind is invented here. A declaration key that is not one of
-the seven descriptor fields is refused as an override-map key for the same reason; the
-`VotingPatterns` field row remains in the descriptor with the `council-voting-list` type and is
-write-only and refused.
+`VotingPatterns` (`voting_patterns`, `+0x188`) is the pointer vector of resolved `council_voting*`
+objects from manager `+0x28`, written through the `council-voting-list` writer: each name resolves
+through `FUN_1401AC900` on the carried `council_voting` registry and a missing name stores the
+sentinel `DAT_141665E40`; the vector is replaced wholesale (matching the parser's resize-and-fill).
+The parser's default-arm keyed override map (`+0x1a0`) is still **refused one line** and a
+declaration key that is not one of the descriptor fields is refused as an override-map key.
 
 **A name the registry already answers is written into.** The engine's own duplicate parse writes
 into the existing object (`0x140408d00#L283-L341`), so a `net.CouncilPosition` naming a shipped
@@ -1028,6 +1027,39 @@ pointer clauses and weighted blocks are write-only, so a supplied clause or bloc
 field's block and omitted ones stay as parsed. No finaliser runs and the loader's
 missing-localisation post-pass is warning-only (nothing to reproduce); the ctor resolves the
 display string at `+0x30` from localisation at construction.
+
+### Council voting definitions and the trigger map
+
+`net.CouncilVoting("hearthlight_probe_pattern", v => { ... })` defines a `council_voting` pattern
+(19 shipped definitions in `common/council_voting/*.txt`). It is **shape A1 on the second pair of
+the shared 0x50 manager `DAT_141665E38`**: the positions occupy the first pair (`+0x00/+0x10`) and
+`council_voting` is the second pair (registry root `rva:0x1665e38` indirect, **`add=0x28`**, hash at
+manager `+0x28` count `+0`/bucket count `0x1ff` `+4`/buckets `+8`, vector
+`+0x38/+0x40/+0x48`). Loader `FUN_140409450` (id 8247, W3, dir `0x33`), block parser
+`FUN_1404078e0` (id 8227), hash insert `FUN_1401ac860` (id 4373), push `FUN_1400b21e0` (id 2710),
+name finder `FUN_1401ac900` (id 4374) on manager `+0x28`, no finaliser, no save. **There is no ctor
+function**: the loader builds the `0x60`-byte object inline (`0x140409450#L252-L311`) and
+`ContentConstruct` replicates it: vtable `0x1410292D0`, class word `0x18E` at `+0x08`, name
+`std::string` at `+0x10`, `icon` default 1 at `+0x30`, `pattern_type` default 3 at `+0x34`, zero
+pointer vector `+0x38/+0x40/+0x48`, null `+0x50`. The applier's `Bind` accepts the descriptor's
+`ctor_id = 0` only for this kind; duplicate names merge into the existing object like the loader.
+
+| Member | Key | Meaning |
+| --- | --- | --- |
+| `Icon` | `icon` | `int` at `+0x30` (default 1, token `0xb3`) |
+| `PatternType` | `pattern_type` | `PatternType` enum `for` 0 / `against` 1 / `abstain` 2 at `+0x34` (default 3 unset; token `0x330a`) |
+| `Triggers` | `<block key>` | `IList<CouncilVotingTrigger>`: each entry has a `Name` (block key) and a `Trigger` delegate. A block key is interned (`FUN_140C37D50`) into a 0x70 wrapper (vtable `0x1410292C8`, key token at `+0x08`, inline trigger at `+0x10` vtable `0x140FF2D40`); the key `default` (token `0x2D9F`) is stored at object `+0x50` and every other key is appended to the pointer vector at `+0x38`. |
+
+The trigger map is a new `trigger-map` field type (`Ck2NetValueType::TriggerMap`): the descriptor
+row is `triggers` at `+0x38` and the writer refuses it in the scalar field bag. In C# each
+`Triggers` entry is sent through the definition clause seam as field `triggers.<key>` in Replace
+mode; `ApplyPendingDefinitionClauses` maps that prefix to the trigger-map row, builds or reuses the
+matching 0x70 wrapper and installs the managed trigger child through the shared embedded-trigger
+installer. Existing keys not named in the list are left alone (per-key overwrite/append, not a
+wholesale map clear). A name the registry already answers writes `Icon`/`PatternType` into the
+existing object and installs only the supplied trigger keys; there is no `Order` and no save form.
+The wrappers' triggers are evaluated by the engine's council voting code, which was not traced in
+the findings; the `Trigger` delegate receives the voter handle.
 
 ### Casus belli (cb_type) definitions and float weighted blocks
 

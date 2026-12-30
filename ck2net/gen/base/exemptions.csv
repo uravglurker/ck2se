@@ -21,7 +21,6 @@ content,combat_tactics,end_effect,0x1403bf6d0,no handler read,"the census names 
 content,combat_tactics,enemy,0x1403bf6d0,no handler read,"the census names the field but not its type (unknown), so there is no typed read"
 content,combat_tactics,mean_time_to_happen,0x1403bf6d0,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
 content,combat_tactics,trigger,0x1403bf6d0,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
-content,council_positions,voting_patterns,0x140408250,no handler read,"the census names the field but not its type (unknown), so there is no typed read; refused in this build because council_voting is not a carried kind"
 content,council_voting,default,0x1404078e0,no handler read,the census did not resolve a handler field for this key
 content,cultures,alternate_start,0x14045d030,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
 content,cultures,file,0x14045d030,no handler read,the census did not resolve a handler field for this key

@@ -38,7 +38,10 @@ and a CK2 3.3.3 `CK2game.exe` (`--exe` or `CK2_GAME_EXE`). It writes
   and `can_build_holdings` writes its four bits together), `holding-index-list` / `tier-list` with
   their writers (names interned and mapped through `FUN_1409FA640` / `FUN_140A4E9D0` into an int
   vector), `council-voting-list` with
-  the `council-voting-list` writer (declared but refused: council_voting is not a carried kind)
+  the `council-voting-list` writer (a pointer vector of `council_voting` objects resolved through
+  `FUN_1401AC900` on manager `+0x28`, a miss storing the sentinel `DAT_141665E40`), `trigger-map`
+  with the `trigger-map` writer (the keyed council_voting trigger map: `Ck2NetValueType::TriggerMap`,
+  C# `IList<CouncilVotingTrigger>`, entries sent as `triggers.<key>` through the clause seam)
   and `special-troop-name` with the `special-troop-name` writer (a special-troops registry name
   resolved through `FUN_1401AC900` on `DAT_1416674C0` into the 8-byte type pointer at `+0x60`),
   `cost-flag` with the `cost-flag` writer (a `bool` row at a shared cost-enum slot: yes stores
@@ -121,6 +124,12 @@ and a CK2 3.3.3 `CK2game.exe` (`--exe` or `CK2_GAME_EXE`). It writes
   (`council_positions` family, the shared manager registry at `rva:0x1665e38` +0, no finaliser and
   no save; its pointer trigger fields and weighted blocks look their offsets up in the descriptor
   and are applied by the generic clause and weighted-block entries rather than per-kind slots),
+  plus `council_voting` (`council_voting` family, `A1` on the shared manager `rva:0x1665e38` indirect
+  `add=0x28` (second pair: hash `+0x28`, vector `+0x38/+0x40/+0x48`), size `0x60`, `ctor_id` 0 and
+  `$name` (inline creation in `ContentConstruct`: vtable `0x1410292D0`, class `0x18E`, name `+0x10`,
+  icon 1 `+0x30`, pattern_type 3 `+0x34`), loader 8247, dir `0x33`, insert 4373, push 2710, find
+  4374, save none; 3 field rows: icon int32, the new `pattern_type` enum (`for`/`against`/`abstain`)
+  and the `trigger-map` row `triggers` at `+0x38`),
   plus `cb_type` (`cb_types` family, `A1` on the 0xb0 manager `rva:0x1665d90` indirect; size `0xcd8`,
   ctor 4361, insert 4373, push 2710, find 4374, no finaliser, save none; the extra `is_permanent`
   vector at `+0x28` and the 14 cached pointers `+0x40..+0xa8` are a hand after-insert fan-out in

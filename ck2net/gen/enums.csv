@@ -69,3 +69,6 @@ objective_type,realm_characters_plus,11,0x140369010#L4-L44; 0x1403690E0#L112-L11
 objective_type,independent_rulers,12,0x140369010#L4-L44; 0x1403690E0#L112-L116,proved
 objective_type,liege_titles_w_claimant,13,0x140369010#L4-L44; 0x1403690E0#L112-L116,proved
 objective_type,rep_trade_posts,14,0x140369010#L4-L44; 0x1403690E0#L112-L116,proved
+pattern_type,for,0,0x1404078E0#L39-L64,proved
+pattern_type,against,1,0x1404078E0#L39-L64,proved
+pattern_type,abstain,2,0x1404078E0#L39-L64,proved

@@ -1016,6 +1016,12 @@ int ExecutionMethodStandInCount();
 void* ExecutionMethodStandInAt(int index);
 extern int g_executionMethodCtorCalls;
 void RunObjectiveExecutionTests(HMODULE module);
+void* CouncilVotingStandInSlot();
+void* SeedCouncilVotingStandIn(const char* name);
+void* FindCouncilVotingStandIn(const char* name);
+int CouncilVotingStandInVectorCount();
+void* CouncilVotingStandInVectorAt(int index);
+void RunCouncilVotingTests(HMODULE module);
 
 // The holding_type modify-only stand-in: the fixed 9-slot pointer array behind DAT_1416674A0
 // and the nine 0x78 objects (class 0x18E, trigger clause at +0x10, slot index at +0x70).

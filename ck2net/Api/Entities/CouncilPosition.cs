@@ -1,9 +1,10 @@
 using System;
+using System.Collections.Generic;
 using Ck2Net.Api.Content;
 
 namespace Ck2Net.Api
 {
-    /// <summary>The hand part of CouncilPosition: the two pointer-stored trigger clauses and the two weighted score blocks; voting_patterns and the override map are refused until council_voting is a carried kind.</summary>
+    /// <summary>The hand part of CouncilPosition: the two pointer-stored trigger clauses, the two weighted score blocks and the voting-pattern name list; the keyed voting-pattern override map at +0x1a0 is not carried.</summary>
     public sealed partial class CouncilPosition
     {
         public CouncilPosition()
@@ -11,7 +12,7 @@ namespace Ck2Net.Api
         {
         }
 
-        internal const int kHandMembers = 4;
+        internal const int kHandMembers = 5;
 
         /// <summary>The pointer-stored trigger clause at +0x58 (key potential, token 0x2aa1): whether this position is available. The parser lazily allocates a 0x60 trigger block (vtable 0x140ff2d40); a supplied clause creates or replaces that block and its managed child. Omit to leave a shipped position's clause alone.</summary>
         public Func<Character, bool>? Potential { get; set; }
@@ -24,5 +25,8 @@ namespace Ck2Net.Api
 
         /// <summary>The int-factor weighted block at +0xf0 (key default_selection, token 0x32f5): the default score for the position. Supplying a block replaces the parsed trigger, entries and factor wholesale; omitting it leaves the block alone.</summary>
         public ScoreBlock? DefaultSelection { get; set; }
+
+        /// <summary>The voting-pattern name list at +0x188 (key voting_patterns, token 0x330c): names resolved against the council_voting registry at manager+0x28; a missing name stores the engine sentinel. Replaces the vector wholesale; an empty list leaves the existing patterns (the writer is only called when the list is recorded).</summary>
+        public IList<string> VotingPatterns => List("voting_patterns");
     }
 }

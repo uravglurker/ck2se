@@ -822,6 +822,8 @@ namespace Ck2Net.Api
                         DeclareSuccessionVotingBlocks(name, voting);
                     if (declared != 0 && definition is CouncilPosition position)
                         DeclareCouncilPositionBlocks(modId, name, position);
+                    if (declared != 0 && definition is CouncilVoting councilVoting)
+                        DeclareCouncilVotingMembers(name, councilVoting);
                     if (declared != 0 && definition is CbType cbType)
                         DeclareCbTypeMembers(modId, name, cbType);
                     if (declared != 0 && definition is Government government)
@@ -1094,6 +1096,17 @@ namespace Ck2Net.Api
             if (position.DefaultSelection != null)
                 SetContentWeightedBlock(modId, "council_position", name, "default_selection",
                     position.DefaultSelection);
+        }
+
+        private static void DeclareCouncilVotingMembers(string name, CouncilVoting voting)
+        {
+            foreach (CouncilVotingTrigger trigger in voting.Triggers)
+            {
+                if (trigger == null || string.IsNullOrEmpty(trigger.Name) || trigger.Trigger == null)
+                    continue;
+                SetDefinitionClause("council_voting", name, "triggers." + trigger.Name,
+                    ClauseInstall.Replace, trigger.Trigger);
+            }
         }
 
         private static unsafe void SetContentWeightedBlock(string modId, string kind, string name,

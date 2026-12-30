@@ -1562,6 +1562,11 @@ void ContentAfterInsertTrait(const ck2net::Ck2NetKindDesc& kind, void* registry,
 void ContentAfterInsertObjective(const ck2net::Ck2NetKindDesc& kind, void* registry, void* object);
 void ContentDiscardContent(const ck2net::Ck2NetKindDesc& kind, const char* name);
 void ContentClearExecutionMethodNames();
+bool ContentInstallEmbeddedTrigger(unsigned char* container, const char* modId, const char* kind,
+                                   const char* name, const char* field, void* body, void* state,
+                                   bool replace);
+bool InstallCouncilVotingTrigger(unsigned char* object, const char* modId, const char* name,
+                                 const char* key, void* body, void* state, bool replace);
 void ContentAfterInsertCbType(const ck2net::Ck2NetKindDesc& kind, void* registry, void* object);
 void ContentAfterInsertCulture(const ck2net::Ck2NetKindDesc& kind, void* registry, void* object);
 void ContentAfterInsertReligion(const ck2net::Ck2NetKindDesc& kind, void* registry, void* object, bool existing);
