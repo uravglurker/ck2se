@@ -594,6 +594,9 @@ void RunReligionTests(HMODULE module) {
               "finaliser 16819, find 16866, requires religion_group, 96 fields");
         const Ck2NetFieldDesc* intermarry = ReligionField(religion, "intermarry");
         const Ck2NetFieldDesc* parent = ReligionField(religion, "parent");
+        const Ck2NetFieldDesc* originalParent = ReligionField(religion, "original_parent");
+        const Ck2NetFieldDesc* reformed = ReligionField(religion, "reformed");
+        const Ck2NetFieldDesc* originalReformed = ReligionField(religion, "original_reformed");
         const Ck2NetFieldDesc* groupField = ReligionField(religion, "group");
         const Ck2NetFieldDesc* aggression = ReligionField(religion, "aggression");
         const Ck2NetFieldDesc* crosses = ReligionField(religion, "can_excommunicate");
@@ -604,13 +607,21 @@ void RunReligionTests(HMODULE module) {
                   parent != nullptr && parent->offset == 0x140u &&
                   parent->type == Ck2NetValueType::String &&
                   (parent->access & kCreateOnly) != 0 &&
+                  originalParent != nullptr && originalParent->offset == 0x160u &&
+                  originalParent->type == Ck2NetValueType::String &&
+                  (originalParent->access & kCreateOnly) != 0 &&
+                  reformed != nullptr && reformed->offset == 0x180u &&
+                  (reformed->access & kCreateOnly) != 0 &&
+                  originalReformed != nullptr && originalReformed->offset == 0x1a0u &&
+                  originalReformed->type == Ck2NetValueType::String &&
+                  (originalReformed->access & kCreateOnly) != 0 &&
                   groupField != nullptr && groupField->type == Ck2NetValueType::ParentName &&
                   (groupField->access & kCreateOnly) != 0 &&
                   aggression != nullptr && aggression->offset == 0xb78u &&
                   crosses != nullptr && crosses->offset == 0xb91u &&
                   graphical != nullptr && graphical->type == Ck2NetValueType::GraphicalCultureRef,
-              "fields: intermarry/parent/group create-only, aggression and flags at their offsets, "
-              "graphical culture ref");
+              "fields: intermarry/parent/original_parent/reformed/original_reformed/group create-only, "
+              "aggression and flags at their offsets, graphical culture ref");
         const KindAudit groupAudit = AuditKind(group);
         const KindAudit religionAudit = AuditKind(religion);
         Check(!groupAudit.failed && groupAudit.fieldCount == 18 &&
@@ -654,7 +665,10 @@ void RunReligionTests(HMODULE module) {
         fields.Int("aggression", 1250);
         fields.List("intermarry", intermarryItems, 2);
         fields.Float("province.martial", 1.5f);
+        fields.Float("character.martial", 0.75f);
         fields.Float("unit_modifier.martial", 0.25f);
+        fields.Float("unit_home_modifier.martial", 0.5f);
+        fields.Float("character_modifier.martial", 0.25f);
         int declaredReligion = declareContent("religion", "testmod", "probe_religion", 0, 0,
                                               fields.fields, fields.count);
         Check(declaredGroup == 1 && declaredReligion == 1,
@@ -716,13 +730,17 @@ void RunReligionTests(HMODULE module) {
             Check(cloneBytes[0xba5] == 1 && cloneBytes[0xb9b] == 1 && cloneBytes[0xb9c] == 1 &&
                       cloneBytes[0xb9e] == 1,
                   "create: the parser mirrors land (can_demand -> +0xba5, pentarchy OR, viking copy)");
-            Check(ReligionSlot(clone, 0x338, 85) == 1500 && ReligionSlot(clone, 0xbb8, 85) == 250 &&
-                      ReligionSlot(clone, 0x758, 85) == 0 && ReligionSlot(clone, 0xfd8, 85) == 0 &&
-                      ReligionSlot(clone, 0x13f8, 85) == 0,
-                  "create: the province and unit_modifier blocks took martial, the other three stay zero");
+            Check(ReligionSlot(clone, 0x338, 85) == 1500 && ReligionSlot(clone, 0x758, 85) == 750 &&
+                      ReligionSlot(clone, 0xbb8, 85) == 250 &&
+                      ReligionSlot(clone, 0xfd8, 85) == 500 &&
+                      ReligionSlot(clone, 0x13f8, 85) == 250,
+                  "create: all five embedded blocks took their named martial slot");
             Check(PluginLogged("written into the embedded modifier block at +0x4b4") &&
-                      PluginLogged("written into the embedded modifier block at +0xd34"),
-                  "create: the base-aware block writer logs the province and unit_modifier offsets");
+                      PluginLogged("written into the embedded modifier block at +0x8d4") &&
+                      PluginLogged("written into the embedded modifier block at +0xd34") &&
+                      PluginLogged("written into the embedded modifier block at +0x1154") &&
+                      PluginLogged("written into the embedded modifier block at +0x1574"),
+                  "create: the base-aware block writer logs all five block offsets");
             std::vector<void*> marriedReligions = ReadPointerVectorAt(clone, 0xd0);
             std::vector<void*> marriedGroups = ReadPointerVectorAt(clone, 0xe8);
             Check(marriedReligions == std::vector<void*>{shippedReligion} &&
@@ -800,7 +818,9 @@ void RunReligionTests(HMODULE module) {
         const Refused refused[] = {
             {"group", "shipped_group", false},
             {"parent", "other_religion", false},
+            {"original_parent", "other_religion", false},
             {"reformed", "other_religion", false},
+            {"original_reformed", "other_religion", false},
             {"intermarry", nullptr, true},
         };
         for (const Refused& entry : refused) {
