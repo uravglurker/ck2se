@@ -471,14 +471,10 @@ void ApplyPendingDefinitionClauses() {
                          pending.field.c_str(), "is not an embedded trigger or effect clause slot");
             continue;
         }
-        if ((pending.kind == "law" || pending.kind == "government" ||
-             pending.kind == "retinue_subunit" || pending.kind == "wonder" ||
-             pending.kind == "wonder_upgrade" || pending.kind == "succession_voting" ||
-             pending.kind == "trait" || pending.kind == "council_position" ||
-             pending.kind == "cb_type" || pending.kind == "objective" ||
-             pending.kind == "execution_method" || pending.kind == "artifact" ||
-             pending.kind == "bloodline" || pending.kind == "council_voting") &&
-            !ContentDeclarationAccepted(pending.kind.c_str(), pending.modId.c_str(),
+        // Gate every kind: an explicit clause install with no matching content declaration
+        // passes ContentDeclarationAccepted, while a clause attached to a refused declaration
+        // must not land on a shipped object.
+        if (!ContentDeclarationAccepted(pending.kind.c_str(), pending.modId.c_str(),
                                         pending.name.c_str())) {
             Log(1, "%s '%s' (mod '%s'): clause '%s' not applied because its declaration "
                    "was refused",

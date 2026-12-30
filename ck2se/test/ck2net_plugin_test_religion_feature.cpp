@@ -315,13 +315,20 @@ void RunReligionFeatureTests(HMODULE module) {
         void* childB = SeedReligionFeatureChildStandIn(groupB, "religion_peaceful");
         FieldList wrongGroup;
         wrongGroup.Text("group", "religion_doctrine");
+        int wrongTriggerBody = 7;
+        int wrongTriggerState = 8;
         Check(declareContent("religion_feature", "testmod", "religion_peaceful", 0, 0,
-                             wrongGroup.fields, wrongGroup.count) == 1,
-              "modify wrong group: the declaration records");
+                             wrongGroup.fields, wrongGroup.count) == 1 &&
+                  setDefinitionClause("religion_feature", "testmod", "religion_peaceful",
+                                      "trigger", 0, &wrongTriggerBody, &wrongTriggerState) == 1,
+              "modify wrong group: the declaration and its trigger clause record");
         applyContent();
         Check(childB != nullptr && featureObject("religion_peaceful") == childB &&
-                  PluginLogged("is not in group 'religion_doctrine'"),
-              "modify wrong group: a different parent group on an existing child is refused");
+                  ClauseChildren(childB, 0x38) == 0 &&
+                  PluginLogged("is not in group 'religion_doctrine'") &&
+                  PluginLogged("not applied because its declaration was refused"),
+              "modify wrong group: a different parent group on an existing child is refused "
+              "and its trigger clause is not installed");
         clearPending();
         resetApplied();
     }
