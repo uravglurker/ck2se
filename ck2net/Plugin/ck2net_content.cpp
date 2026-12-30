@@ -126,6 +126,13 @@ constexpr std::size_t kModifierBlockKindRows =
 // for the clause and weighted-block entries of the same declaration.
 std::unordered_map<std::string, void*> g_executionMethodByName;
 
+void ContentDiscardContent(const ck2net::Ck2NetKindDesc& kind, const char* name) {
+    if (name != nullptr && std::strcmp(kind.kind, "execution_method") == 0)
+        g_executionMethodByName.erase(name);
+}
+
+void ContentClearExecutionMethodNames() { g_executionMethodByName.clear(); }
+
 // A kind that embeds several named 0x420 blocks (religion: province, character,
 // unit_modifier, unit_home_modifier, character_modifier). A declaration key is "<block>.<slot>"
 // and each block has its own base offset; the slot is the shared modifier vocabulary.
@@ -2867,6 +2874,7 @@ void ApplyContent() {
 // No reset: the engine discards the shipped objects too; a finaliser failure marks the kind partial.
     host.engine.reset = nullptr;
     host.engine.writeExistingBlock = &WriteDefinitionModifierBlock;
+    host.engine.discardContent = &ContentDiscardContent;
     host.log = &ContentLog;
 
     ck2net::content::Applier applier(host);

@@ -99,6 +99,10 @@ namespace content
         // registry already answers. Called after the descriptor fields on the modify-existing path
         // only; a constructed object gets its block from construct.
         void (*writeExistingBlock)(const Ck2NetKindDesc& kind, void* object, const char* name);
+
+        // Drops any plugin state keyed by this declaration (the execution_method declaration
+        // key -> object map) after a constructed object is discarded on a failed build.
+        void (*discardContent)(const Ck2NetKindDesc& kind, const char* name);
     };
 
     struct Host

@@ -1582,6 +1582,7 @@ CK2SE_PLUGIN_EXPORT void Ck2NetTest_ResetContentApplied() {
     g_contentAppendRan.store(false, std::memory_order_release);
     g_contentAppendStates.clear();
     g_definitionClausesApplied = 0;
+    ContentClearExecutionMethodNames();
 }
 
 CK2SE_PLUGIN_EXPORT unsigned char Ck2NetTest_ReadContent(const char* kindUtf8, void* outBuffer,

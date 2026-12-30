@@ -1131,7 +1131,18 @@ bool Applier::Build(const Ck2NetKindDesc& kind,
 {
     Engine& engine = _host.engine;
     std::vector<void*> written;
+    std::vector<std::string> objectNames;
     std::vector<std::string> parentNames;
+    auto discardBuilt = [&]() {
+        if (engine.discardContent != nullptr) {
+            for (std::size_t index = 0; index < objects.size(); ++index)
+                engine.discardContent(kind, objectNames[index].c_str());
+        }
+        for (void* built : objects)
+            engine.deallocate(built);
+        objects.clear();
+        objectNames.clear();
+    };
 
     for (const ResolvedDeclaration& item : resolved)
     {
@@ -1181,9 +1192,7 @@ bool Applier::Build(const Ck2NetKindDesc& kind,
             Logf(kLogError,
                  "ck2se: content: mod '%s' kind '%s' declaration '%s' refused: allocation of %u bytes failed",
                  item.stored->modId.c_str(), kind.kind, item.stored->name.c_str(), kind.size);
-            for (void* built : objects)
-                engine.deallocate(built);
-            objects.clear();
+            discardBuilt();
             return false;
         }
 
@@ -1221,9 +1230,7 @@ bool Applier::Build(const Ck2NetKindDesc& kind,
         if (!okay)
         {
             engine.deallocate(object);
-            for (void* built : objects)
-                engine.deallocate(built);
-            objects.clear();
+            discardBuilt();
             return false;
         }
 
@@ -1241,15 +1248,16 @@ bool Applier::Build(const Ck2NetKindDesc& kind,
 
         if (!WriteFields(kind, item, object, false))
         {
+            if (engine.discardContent != nullptr)
+                engine.discardContent(kind, item.stored->name.c_str());
             engine.deallocate(object);
-            for (void* built : objects)
-                engine.deallocate(built);
-            objects.clear();
+            discardBuilt();
             return false;
         }
 
         parentNames.push_back(parentName);
         objects.push_back(object);
+        objectNames.push_back(item.stored->name);
     }
 
     if (kind.insert.kind == Ck2NetInsert::Parent)
@@ -1259,9 +1267,7 @@ bool Applier::Build(const Ck2NetKindDesc& kind,
             Logf(kLogError,
                  "ck2se: content: kind '%s' skipped: the host does not supply the parent link",
                  kind.kind);
-            for (void* built : objects)
-                engine.deallocate(built);
-            objects.clear();
+            discardBuilt();
             return false;
         }
         for (std::size_t index = 0; index < objects.size(); ++index)
@@ -1280,9 +1286,7 @@ bool Applier::Build(const Ck2NetKindDesc& kind,
                          "ck2se: content: kind '%s' declaration refused: could not attach the "
                          "default parent of kind '%s'",
                          kind.kind, kind.parent.kind);
-                for (void* built : objects)
-                    engine.deallocate(built);
-                objects.clear();
+                discardBuilt();
                 return false;
             }
         }

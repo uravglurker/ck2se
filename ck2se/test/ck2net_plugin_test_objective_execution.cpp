@@ -133,6 +133,8 @@ void RunObjectiveExecutionTests(HMODULE module) {
         GetProcAddress(module, "Ck2NetTest_SetContentRva"));
     auto objectiveObject = reinterpret_cast<void* (*)(const char*)>(
         GetProcAddress(module, "Ck2NetTest_ObjectiveObject"));
+    auto executionMethodObject = reinterpret_cast<void* (*)(const char*)>(
+        GetProcAddress(module, "Ck2NetTest_ExecutionMethodObject"));
     auto setDefinitionClause = reinterpret_cast<int (*)(const char*, const char*, const char*,
                                                         const char*, int, void*, void*)>(
         GetProcAddress(module, "Ck2NetTest_SetDefinitionClause"));
@@ -150,13 +152,15 @@ void RunObjectiveExecutionTests(HMODULE module) {
     Check(declareContent != nullptr && applyContent != nullptr && resetApplied != nullptr &&
               clearPending != nullptr && setContentRegistry != nullptr &&
               setContentRva != nullptr && objectiveObject != nullptr &&
+              executionMethodObject != nullptr &&
               setDefinitionClause != nullptr && applyPendingClauses != nullptr &&
               destroyClauseSlot != nullptr && clauseLive != nullptr &&
               setContentBlock != nullptr && applyPendingBlocks != nullptr,
           "the objective and execution_method content seams are exported");
     if (declareContent == nullptr || applyContent == nullptr || resetApplied == nullptr ||
         clearPending == nullptr || setContentRegistry == nullptr || setContentRva == nullptr ||
-        objectiveObject == nullptr || setDefinitionClause == nullptr ||
+        objectiveObject == nullptr || executionMethodObject == nullptr ||
+        setDefinitionClause == nullptr ||
         applyPendingClauses == nullptr || destroyClauseSlot == nullptr || clauseLive == nullptr ||
         setContentBlock == nullptr || applyPendingBlocks == nullptr)
         return;
@@ -468,10 +472,9 @@ void RunObjectiveExecutionTests(HMODULE module) {
                       ClauseChildren(method, 0x108) == 1,
                   "execution_method create: the interned death token, int weight factor 4 at "
                   "+0x100 and both managed clauses land at their offsets");
-            int d1 = destroyClauseSlot(method, 0x18);
-            int d2 = destroyClauseSlot(method, 0x108);
-            std::printf("      debug2: d1=%d d2=%d live=%d before=%d\n", d1, d2, clauseLive(), liveBefore);
-            Check(d1 == 1 && d2 == 1 && clauseLive() == liveBefore,
+            Check(destroyClauseSlot(method, 0x18) == 1 &&
+                      destroyClauseSlot(method, 0x108) == 1 &&
+                      clauseLive() == liveBefore,
                   "execution_method create: the two managed clauses tear down cleanly");
         }
         clearPending();
@@ -512,6 +515,95 @@ void RunObjectiveExecutionTests(HMODULE module) {
                   ExecutionMethodStandInCount() == 0,
               "execution_method unknown field: a modifier key is not carried (no modifier block) "
               "and the declaration is refused");
+        clearPending();
+        resetApplied();
+    }
+
+    // Missing trait: the trait-list writer refuses the declaration.
+    {
+        ResetObjectiveStandIn();
+        ResetTraitStandIn();
+        setContentRegistry(ObjectiveStandInSlot());
+        setContentRva(0x1667540u, TraitStandInSlot());
+        clearPending();
+        resetApplied();
+        const char* traitItems[1] = {"no_such_trait"};
+        FieldList fields;
+        fields.Int("type", 0);
+        fields.List("potential_traits", traitItems, 1);
+        Check(declareContent("objective", "testmod", "plot_missing_trait", 1, 1, fields.fields,
+                             fields.count) == 1,
+              "missing trait: the declaration records");
+        applyContent();
+        Check(objectiveObject("plot_missing_trait") == nullptr &&
+                  ObjectiveStandInCount(0x28) == 1 &&
+                  PluginLogged("trait 'no_such_trait' does not resolve"),
+              "missing trait: an unresolved trait name refuses the objective declaration and "
+              "nothing is appended");
+        clearPending();
+        resetApplied();
+    }
+
+    // A refused declaration leaves its pending clause and weighted block unapplied.
+    {
+        ResetObjectiveStandIn();
+        setContentRegistry(ObjectiveStandInSlot());
+        setContentRva(0x1667540u, TraitStandInSlot());
+        clearPending();
+        resetApplied();
+        void* seeded = SeedObjectiveStandIn("plot_refused_gate", 0x28);
+        FieldList plain;
+        plain.Int("type", 0);
+        int body = 11;
+        int state = 12;
+        Check(declareContent("objective", "testmod", "plot_refused_gate", 0, 0, plain.fields,
+                             plain.count) == 1 &&
+                  setDefinitionClause("objective", "testmod", "plot_refused_gate", "allow", 0,
+                                      &body, &state) == 1 &&
+                  setContentBlock("objective", "testmod", "plot_refused_gate", "chance", 5,
+                                  nullptr, nullptr, nullptr, 0) == 1,
+              "refused declaration gate: the no-Order declaration, clause and block record");
+        applyContent();
+        Check(seeded != nullptr && ClauseChildren(seeded, 0x588) == 0 &&
+                  TWord(seeded, 0x4d8) == 1 &&
+                  PluginLogged("clause 'allow' not applied because its declaration was refused"),
+              "refused declaration gate: a pending clause and weighted block do not install on "
+              "the existing object when the declaration is refused");
+        clearPending();
+        resetApplied();
+    }
+
+    // A reused execution_method declaration name after ResetContentApplied resolves to the
+    // new object (the declaration-key map is cleared on reset).
+    {
+        ResetExecutionMethodStandIn();
+        setContentRegistry(ExecutionMethodStandInRegistry());
+        clearPending();
+        resetApplied();
+        FieldList first;
+        first.Text("death", "death_execution_crushing");
+        Check(declareContent("execution_method", "testmod", "reused_method", 0, 0, first.fields,
+                             first.count) == 1,
+              "reused method: the first declaration records");
+        applyContent();
+        void* firstObject = ExecutionMethodStandInAt(0);
+        Check(firstObject != nullptr && executionMethodObject("reused_method") == firstObject,
+              "reused method: the first object resolves under the declaration key");
+        clearPending();
+        resetApplied();
+        ResetExecutionMethodStandIn();
+        setContentRegistry(ExecutionMethodStandInRegistry());
+        FieldList second;
+        second.Text("death", "death_execution_hanging");
+        Check(declareContent("execution_method", "testmod", "reused_method", 0, 0, second.fields,
+                             second.count) == 1,
+              "reused method: the second declaration records after reset");
+        applyContent();
+        void* secondObject = ExecutionMethodStandInAt(0);
+        Check(secondObject != nullptr && ExecutionMethodStandInCount() == 1 &&
+                  executionMethodObject("reused_method") == secondObject,
+              "reused method: after ResetContentApplied the reused declaration key resolves to "
+              "the new object, not a stale map entry");
         clearPending();
         resetApplied();
     }
