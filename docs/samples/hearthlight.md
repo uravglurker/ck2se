@@ -26,8 +26,8 @@ the court around it.
 | Minor title: grant/hold conditions, gain/lose effects, salary and prestige | `Content/HearthMinorTitles.cs` |
 | Nickname | `Content/HearthNicknames.cs` |
 | Game rule (read through `HasGameRule`) | `Content/HearthGameRules.cs` |
-| `defined_text` providers (triggered entries, weights, fallback, `Random`) | `Content/HearthDefinedText.cs` |
-| Localisation, including `[GetHearthGuest]` | `localisation/hearthlight.csv` |
+| `defined_text` providers (inline text, scope-to-string entry with a trigger, weights, fallback, `Random`; no CSV rows) | `Content/HearthDefinedText.cs` |
+| Localisation for the keyed content, including `[GetHearthGuest]` in event 2 | `localisation/hearthlight.csv` |
 | Helper vocabulary: drawing from a `CharacterSpan`, weighted list | `Vocabulary/Pick.cs`, `Vocabulary/WeightedList.cs` |
 | Unit tests for the helper vocabulary | `samples/HearthlightTests/` |
 | Build, unit tests, test-host run and sample witness | root `ck2se` CLI (`test`, `host --run`) |
