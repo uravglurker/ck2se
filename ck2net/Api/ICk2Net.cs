@@ -108,6 +108,9 @@ namespace Ck2Net.Api
         /// <summary>Records one council_position definition for the native loader: icon and may_request_law_change, the two pointer-stored trigger clauses (Potential, WarTarget) and the two int-factor weighted blocks (Selection, DefaultSelection). A name the registry already answers starts prefilled from that position's readable fields and writes only what the builder sets; voting_patterns and the keyed override map are refused.</summary>
         string CouncilPosition(string name, Action<CouncilPosition> body);
 
+        /// <summary>Records one cb_type definition for the native loader: its scalars, five embedded trigger clauses, eighteen effect blocks and five float-factor weighted blocks. A name the registry already answers starts prefilled from that casus belli's readable fields and writes only what the builder sets; is_permanent, is_revolt_cb and can_call_vassals stay create-only, and third_party_portrait is not carried.</summary>
+        string CbType(string name, Action<CbType> body);
+
         /// <summary>Records one trait definition for the native loader. A name the registry already answers starts prefilled from that shipped trait's readable fields and writes only what the builder sets; identity, ordinal, category-driving flags, opposites and loader-derived values are refused on an existing trait. Order is required on every declaration (a trait is saved by ordinal).</summary>
         string Trait(string name, Action<Trait> body);
 
@@ -432,6 +435,18 @@ namespace Ck2Net.Api
 
             var definition = new CouncilPosition(name);
             Ck2NetRuntime.PrefillContent("council_position", name, definition);
+            body(definition);
+            Ck2NetRuntime.DeclareContent(name, definition);
+            return name;
+        }
+
+        public string CbType(string name, Action<CbType> body)
+        {
+            ArgumentNullException.ThrowIfNull(name);
+            ArgumentNullException.ThrowIfNull(body);
+
+            var definition = new CbType(name);
+            Ck2NetRuntime.PrefillContent("cb_type", name, definition);
             body(definition);
             Ck2NetRuntime.DeclareContent(name, definition);
             return name;

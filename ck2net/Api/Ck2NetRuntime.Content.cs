@@ -811,6 +811,8 @@ namespace Ck2Net.Api
                         DeclareSuccessionVotingBlocks(name, voting);
                     if (declared != 0 && definition is CouncilPosition position)
                         DeclareCouncilPositionBlocks(modId, name, position);
+                    if (declared != 0 && definition is CbType cbType)
+                        DeclareCbTypeMembers(modId, name, cbType);
                     return declared != 0 ? 1 : 0;
                 }
             }
@@ -956,6 +958,75 @@ namespace Ck2Net.Api
             fixed (byte* fieldUtf8 = Utf8Z(field))
             {
                 recorded = Host.SetContentWeightedBlock((nint)kindUtf8, (nint)modUtf8,
+                    (nint)nameUtf8, (nint)fieldUtf8, block.Factor, body, state,
+                    count > 0 ? (nint)specs : 0, count);
+            }
+            if (recorded == 0)
+            {
+                foreach ((nint failed, _) in states)
+                    ReleaseState(failed);
+                return;
+            }
+            foreach ((nint owned, string slotLabel) in states)
+                RecordSlot(owned, kind, name, slotLabel);
+        }
+
+        /// <summary>Records the hand members of a CbType declaration after its field bag: the five trigger clauses and eighteen effect blocks go through the clause seam in Replace mode and the five float-factor weighted blocks go to the descriptor-driven float weighted-block entry. Omitted members send nothing, so an existing casus belli keeps its parsed clauses and blocks.</summary>
+        private static void DeclareCbTypeMembers(string modId, string name, CbType cb)
+        {
+            if (cb.IsValid != null) SetDefinitionClause("cb_type", name, "is_valid", ClauseInstall.Replace, cb.IsValid);
+            if (cb.IsValidTitle != null) SetDefinitionClause("cb_type", name, "is_valid_title", ClauseInstall.Replace, cb.IsValidTitle);
+            if (cb.CanUse != null) SetDefinitionClause("cb_type", name, "can_use", ClauseInstall.Replace, cb.CanUse);
+            if (cb.CanUseGui != null) SetDefinitionClause("cb_type", name, "can_use_gui", ClauseInstall.Replace, cb.CanUseGui);
+            if (cb.CanUseTitle != null) SetDefinitionClause("cb_type", name, "can_use_title", ClauseInstall.Replace, cb.CanUseTitle);
+            if (cb.OnAdd != null) SetDefinitionClause("cb_type", name, "on_add", ClauseInstall.Replace, cb.OnAdd);
+            if (cb.OnAddTitle != null) SetDefinitionClause("cb_type", name, "on_add_title", ClauseInstall.Replace, cb.OnAddTitle);
+            if (cb.OnAddPosttitle != null) SetDefinitionClause("cb_type", name, "on_add_posttitle", ClauseInstall.Replace, cb.OnAddPosttitle);
+            if (cb.OnSuccess != null) SetDefinitionClause("cb_type", name, "on_success", ClauseInstall.Replace, cb.OnSuccess);
+            if (cb.OnSuccessTitle != null) SetDefinitionClause("cb_type", name, "on_success_title", ClauseInstall.Replace, cb.OnSuccessTitle);
+            if (cb.OnSuccessPosttitle != null) SetDefinitionClause("cb_type", name, "on_success_posttitle", ClauseInstall.Replace, cb.OnSuccessPosttitle);
+            if (cb.OnFail != null) SetDefinitionClause("cb_type", name, "on_fail", ClauseInstall.Replace, cb.OnFail);
+            if (cb.OnFailTitle != null) SetDefinitionClause("cb_type", name, "on_fail_title", ClauseInstall.Replace, cb.OnFailTitle);
+            if (cb.OnFailPosttitle != null) SetDefinitionClause("cb_type", name, "on_fail_posttitle", ClauseInstall.Replace, cb.OnFailPosttitle);
+            if (cb.OnReverseDemand != null) SetDefinitionClause("cb_type", name, "on_reverse_demand", ClauseInstall.Replace, cb.OnReverseDemand);
+            if (cb.OnReverseDemandTitle != null) SetDefinitionClause("cb_type", name, "on_reverse_demand_title", ClauseInstall.Replace, cb.OnReverseDemandTitle);
+            if (cb.OnReverseDemandPosttitle != null) SetDefinitionClause("cb_type", name, "on_reverse_demand_posttitle", ClauseInstall.Replace, cb.OnReverseDemandPosttitle);
+            if (cb.OnAttackerLeaderDeath != null) SetDefinitionClause("cb_type", name, "on_attacker_leader_death", ClauseInstall.Replace, cb.OnAttackerLeaderDeath);
+            if (cb.OnDefenderLeaderDeath != null) SetDefinitionClause("cb_type", name, "on_defender_leader_death", ClauseInstall.Replace, cb.OnDefenderLeaderDeath);
+            if (cb.OnThirdpartyDeath != null) SetDefinitionClause("cb_type", name, "on_thirdparty_death", ClauseInstall.Replace, cb.OnThirdpartyDeath);
+            if (cb.OnInvalidation != null) SetDefinitionClause("cb_type", name, "on_invalidation", ClauseInstall.Replace, cb.OnInvalidation);
+            if (cb.OnInvalidationTitle != null) SetDefinitionClause("cb_type", name, "on_invalidation_title", ClauseInstall.Replace, cb.OnInvalidationTitle);
+            if (cb.OnInvalidationPosttitle != null) SetDefinitionClause("cb_type", name, "on_invalidation_posttitle", ClauseInstall.Replace, cb.OnInvalidationPosttitle);
+            if (cb.AttackerAiVictoryWorth != null) SetContentWeightedBlockFloat(modId, "cb_type", name, "attacker_ai_victory_worth", cb.AttackerAiVictoryWorth);
+            if (cb.AttackerAiDefeatWorth != null) SetContentWeightedBlockFloat(modId, "cb_type", name, "attacker_ai_defeat_worth", cb.AttackerAiDefeatWorth);
+            if (cb.DefenderAiVictoryWorth != null) SetContentWeightedBlockFloat(modId, "cb_type", name, "defender_ai_victory_worth", cb.DefenderAiVictoryWorth);
+            if (cb.DefenderAiDefeatWorth != null) SetContentWeightedBlockFloat(modId, "cb_type", name, "defender_ai_defeat_worth", cb.DefenderAiDefeatWorth);
+            if (cb.AiWillDo != null) SetContentWeightedBlockFloat(modId, "cb_type", name, "ai_will_do", cb.AiWillDo);
+        }
+
+        private static unsafe void SetContentWeightedBlockFloat(string modId, string kind, string name,
+            string field, FloatScoreBlock block)
+        {
+            var states = new List<(nint State, string Slot)>();
+            nint body = 0;
+            nint state = 0;
+            if (block.Trigger != null)
+            {
+                body = TriggerBody(ValueKind.None);
+                state = Store(block.Trigger);
+                states.Add((state, field + " trigger"));
+            }
+            int count = block.Modifier.Count;
+            EventTimeModifierSpec* specs = stackalloc EventTimeModifierSpec[count];
+            for (int index = 0; index < count; ++index)
+                FillScoreSpec(block.Modifier[index], specs + index, index, field, states);
+            byte recorded;
+            fixed (byte* kindUtf8 = Utf8Z(kind))
+            fixed (byte* modUtf8 = Utf8Z(modId))
+            fixed (byte* nameUtf8 = Utf8Z(name))
+            fixed (byte* fieldUtf8 = Utf8Z(field))
+            {
+                recorded = Host.SetContentWeightedBlockFloat((nint)kindUtf8, (nint)modUtf8,
                     (nint)nameUtf8, (nint)fieldUtf8, block.Factor, body, state,
                     count > 0 ? (nint)specs : 0, count);
             }

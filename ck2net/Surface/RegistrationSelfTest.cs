@@ -144,6 +144,12 @@ internal static unsafe class RegistrationSelfTest
     private static string _contentBlockName = "";
     private static string _contentBlockField = "";
     private static int _contentBlockFactor = -1;
+    private static int _contentBlockFloatCalls;
+    private static string _contentBlockFloatKind = "";
+    private static string _contentBlockFloatMod = "";
+    private static string _contentBlockFloatName = "";
+    private static string _contentBlockFloatField = "";
+    private static float _contentBlockFloatFactor = -1f;
 
     private static int _scoreValueCalls;
     private static int _scoreValueMode = -1;
@@ -243,6 +249,8 @@ internal static unsafe class RegistrationSelfTest
                     (delegate* unmanaged[Cdecl]<nint, nint, nint, int, byte>)&StandInSetSuccessionVotingStances,
                 SetContentWeightedBlock =
                     (delegate* unmanaged[Cdecl]<nint, nint, nint, nint, int, nint, nint, nint, int, byte>)&StandInSetContentWeightedBlock,
+                SetContentWeightedBlockFloat =
+                    (delegate* unmanaged[Cdecl]<nint, nint, nint, nint, float, nint, nint, nint, int, byte>)&StandInSetContentWeightedBlockFloat,
                 RegisterScoreValue =
                     (delegate* unmanaged[Cdecl]<nint, int, nint, nint, byte>)&StandInRegisterScoreValue,
                 HasScoreValue =
@@ -1089,6 +1097,7 @@ internal static unsafe class RegistrationSelfTest
             CheckTraitRegistration(net);
             CheckJobActionRegistration(net);
             CheckCouncilPositionRegistration(net);
+            CheckCbTypeRegistration(net);
             CheckLawRegistration(net);
             CheckSuccessionVotingRegistration(net);
             CheckBuildingRegistration(net);
@@ -1315,6 +1324,86 @@ internal static unsafe class RegistrationSelfTest
         });
         Check(_declaredCalls == 1 && _definitionClauseCalls == 0 && _contentBlockCalls == 0,
             "a refused CouncilPosition declaration emits no clause or block call");
+        _accept = true;
+        _logLines.Clear();
+    }
+
+    /// <summary>The cb_type content path: scalar fields reach DeclareContent, every supplied clause
+    /// goes to SetDefinitionClause in Replace mode, every supplied float-factor weighted block goes
+    /// to SetContentWeightedBlockFloat, omitted members send nothing, and a refused declaration
+    /// emits none of the follow-up calls.</summary>
+    private static void CheckCbTypeRegistration(ICk2Net net)
+    {
+        _accept = true;
+        _declaredFields.Clear();
+        _declaredCalls = 0;
+        _definitionClauseCalls = 0;
+        _definitionClauseKind = "";
+        _definitionClauseMod = "";
+        _definitionClauseName = "";
+        _definitionClauseField = "";
+        _definitionClauseMode = -1;
+        _contentBlockFloatCalls = 0;
+        _contentBlockFloatKind = "";
+        _contentBlockFloatMod = "";
+        _contentBlockFloatName = "";
+        _contentBlockFloatField = "";
+        _contentBlockFloatFactor = -1f;
+        string cbName = net.CbType("probe_cb", cb =>
+        {
+            cb.TitleKey = "CB_NAME_PROBE";
+            cb.Sprite = 2;
+            cb.TruceDays = 365;
+            cb.IsPermanent = true;
+            cb.CheckDeJureTier = CbDeJureTier.Duke;
+            cb.IsValid = me => me.IsLanded;
+            cb.CanUse = me => me.IsLanded;
+            cb.OnAdd = me => me.SetFlag("probe_cb_added");
+            cb.AttackerAiVictoryWorth = new FloatScoreBlock { Factor = 1.5f };
+            cb.AiWillDo = new FloatScoreBlock { Factor = 0.5f };
+        });
+        Check(cbName == "probe_cb" && _declaredCalls == 1 &&
+              _declaredKind == "cb_type" && _declaredMod == "regtest" &&
+              _declaredName == "probe_cb",
+            "net.CbType answers the name and files the cb_type declaration with DeclareContent");
+        Check(CapturedFieldType("name") == ValueTypeString &&
+              CapturedFieldNamed("name").Text == "CB_NAME_PROBE" &&
+              CapturedFieldType("sprite") == ValueTypeInt32 &&
+              CapturedInt("sprite") == 2 &&
+              CapturedInt("truce_days") == 365 &&
+              CapturedFieldType("is_permanent") == ValueTypeBool &&
+              CapturedInt("is_permanent") == 1 &&
+              CapturedInt("check_de_jure_tier") == 3,
+            "CbType.TitleKey, Sprite, TruceDays, IsPermanent and CheckDeJureTier reach the host");
+        Check(_definitionClauseCalls == 3 && _definitionClauseKind == "cb_type" &&
+              _definitionClauseName == "probe_cb" &&
+              _definitionClauseMode == (int)ClauseInstall.Replace,
+            "CbType.IsValid, CanUse and OnAdd go to SetDefinitionClause in Replace mode");
+        Check(_contentBlockFloatCalls == 2 && _contentBlockFloatKind == "cb_type" &&
+              _contentBlockFloatMod == "regtest" && _contentBlockFloatName == "probe_cb" &&
+              _contentBlockFloatField == "ai_will_do" && _contentBlockFloatFactor == 0.5f,
+            "CbType.AttackerAiVictoryWorth and AiWillDo go to SetContentWeightedBlockFloat");
+
+        _declaredCalls = 0;
+        _definitionClauseCalls = 0;
+        _contentBlockFloatCalls = 0;
+        _declaredFields.Clear();
+        net.CbType("probe_cb_plain", cb => { cb.Sprite = 4; });
+        Check(_declaredCalls == 1 && _definitionClauseCalls == 0 && _contentBlockFloatCalls == 0,
+            "a cb_type without clauses or blocks sends only DeclareContent");
+
+        _accept = false;
+        _declaredCalls = 0;
+        _definitionClauseCalls = 0;
+        _contentBlockFloatCalls = 0;
+        _declaredFields.Clear();
+        net.CbType("refused_cb", cb =>
+        {
+            cb.IsValid = me => true;
+            cb.AiWillDo = new FloatScoreBlock { Factor = 1f };
+        });
+        Check(_declaredCalls == 1 && _definitionClauseCalls == 0 && _contentBlockFloatCalls == 0,
+            "a refused CbType declaration emits no clause or block call");
         _accept = true;
         _logLines.Clear();
     }
@@ -2007,6 +2096,21 @@ internal static unsafe class RegistrationSelfTest
         _contentBlockName = Marshal.PtrToStringUTF8(name) ?? "";
         _contentBlockField = Marshal.PtrToStringUTF8(field) ?? "";
         _contentBlockFactor = factor;
+        return count >= 0 && (count == 0 || specs != 0) && (body == 0) == (state == 0)
+            ? (byte)1
+            : (byte)0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte StandInSetContentWeightedBlockFloat(nint kind, nint modId, nint name,
+        nint field, float factor, nint body, nint state, nint specs, int count)
+    {
+        _contentBlockFloatCalls += 1;
+        _contentBlockFloatKind = Marshal.PtrToStringUTF8(kind) ?? "";
+        _contentBlockFloatMod = Marshal.PtrToStringUTF8(modId) ?? "";
+        _contentBlockFloatName = Marshal.PtrToStringUTF8(name) ?? "";
+        _contentBlockFloatField = Marshal.PtrToStringUTF8(field) ?? "";
+        _contentBlockFloatFactor = factor;
         return count >= 0 && (count == 0 || specs != 0) && (body == 0) == (state == 0)
             ? (byte)1
             : (byte)0;

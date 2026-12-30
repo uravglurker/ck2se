@@ -753,7 +753,7 @@ the declared/recorded/applied counts and item names/ids, whether content append 
 mod's namespace ranges. Read-only; no body context and no game phase (launcher, mainMenu, inGame answer alike). Kind
 filter: path segment (`/game/content/events`) or query (`/game/content?kind=events`); path wins; case-insensitive on
 the canonical name or singular alias; the reply reports the canonical name; anything else is `400` on the HTTP thread.
-Without a filter every mod's `kinds` array holds all twenty-four kinds in this order, zero-filled; a filter narrows
+Without a filter every mod's `kinds` array holds all twenty-five kinds in this order, zero-filled; a filter narrows
 only `kinds`, while `namespaces` stays.
 
 | canonical | alias | kind |
@@ -768,6 +768,7 @@ only `kinds`, while `namespaces` stays.
 | `job_titles` | `job_title` | append window (`job_title`) |
 | `job_actions` | `job_action` | append window (`job_action`) |
 | `council_positions` | `council_position` | append window (`council_position`) |
+| `cb_types` | `cb_type` | append window (`cb_type`) |
 | `culture_groups` | `culture_group` | append window (`culture_group`) |
 | `cultures` | `culture` | append window (`culture`) |
 | `religion_groups` | `religion_group` | append window (`religion_group`) |

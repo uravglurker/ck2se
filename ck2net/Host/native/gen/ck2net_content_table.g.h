@@ -1,6 +1,6 @@
 // GENERATED FILE - do not edit. Regenerate with: dotnet tools/Ck2se/Tools/bin/Release/net10.0/Ck2se.Tools.dll gen-content
-// Source: ck2net/gen/kinds.csv 2cb9dcfec2ac81c838180bfe1575e096d1518fa0b4e74ab0b038552067739aa7, fields.csv 86d1ec5ac699b8c693eb702e49114b6cf14c91ee737606a4e68cc91602eea565, enums.csv 097a3437fd8cd0357d68eb25fcad13624b439a3f0e66e5fccfaffbd95ac66496.
-// manifest sha256 47d96fcf1c4e0ed0b8bee26d3795a7c542bd6afb0b387bcc62328fd22f74f938; kinds 19, fields 386, enums 7.
+// Source: ck2net/gen/kinds.csv 5ecc3de756d8f6ca5892486d8678ed02807c46c7ace6d4c29e6e0d090e401a1a, fields.csv a905aec05b6283a35bdf4dc32b752073e6307462dba64b5da6e7e53f32b51355, enums.csv a15a0303f49488da4a826a7c850086e38b6471ca2591b3f3c85a21a0b3ce75e7.
+// manifest sha256 c6fb56911ac2ac0602af68eaaceb50c9bf0f5a371eebbd7dfe8787c435b753d2; kinds 20, fields 465, enums 8.
 
 #ifndef CK2NET_CONTENT_TABLE_G_H
 #define CK2NET_CONTENT_TABLE_G_H
@@ -293,6 +293,435 @@ namespace ck2net
             "",
             Ck2NetStatus::Proved,
             "$name,$ordinal,holding_type",
+            { "", kParentCreateId, "", kParentField },
+            Ck2NetFind::NameHash,
+            kFindId,
+        };
+    }
+
+    namespace cb_type
+    {
+        inline constexpr Ck2NetId kLoaderId = 0x1112u;
+        inline constexpr Ck2NetWrapper kWrapper = Ck2NetWrapper::W4;
+        inline constexpr std::uint32_t kDirIndex = 0x20u;
+        inline constexpr Ck2NetId kCtorId = 0x1109u;
+        inline constexpr Ck2NetId kPrepareId = 0u;
+        inline constexpr Ck2NetId kInsertId = 0x1115u;
+        inline constexpr Ck2NetId kPushId = 0xa96u;
+        inline constexpr Ck2NetId kFinaliseId = 0u;
+        inline constexpr std::uint32_t kSize = 0xcd8u;
+        inline constexpr std::uint32_t kRegistryRva = 0x1665d90u;
+        inline constexpr std::uint32_t kNameOffset = 0x10u;
+        inline constexpr std::uint32_t kIdField = 0x0u;
+        inline constexpr std::uint32_t kIdWidth = 0x4u;
+        inline constexpr std::uint32_t kIdVector = 0x0u;
+        inline constexpr Ck2NetId kParentCreateId = 0u;
+        inline constexpr std::uint32_t kParentField = 0x0u;
+        inline constexpr Ck2NetId kFindId = 0x1116u;
+
+        inline constexpr std::uint32_t kOffsetSprite = 0x38u;
+        inline constexpr std::uint32_t kWidthSprite = 0x4u;
+        inline constexpr std::uint32_t kOffsetTruceDays = 0x3cu;
+        inline constexpr std::uint32_t kWidthTruceDays = 0x4u;
+        inline constexpr std::uint32_t kOffsetWarName = 0x40u;
+        inline constexpr std::uint32_t kWidthWarName = 0x20u;
+        inline constexpr std::uint32_t kOffsetTitleKey = 0x60u;
+        inline constexpr std::uint32_t kWidthTitleKey = 0x20u;
+        inline constexpr std::uint32_t kOffsetIsValid = 0x80u;
+        inline constexpr std::uint32_t kWidthIsValid = 0x0u;
+        inline constexpr std::uint32_t kOffsetIsValidTitle = 0xe0u;
+        inline constexpr std::uint32_t kWidthIsValidTitle = 0x0u;
+        inline constexpr std::uint32_t kOffsetCanUse = 0x140u;
+        inline constexpr std::uint32_t kWidthCanUse = 0x0u;
+        inline constexpr std::uint32_t kOffsetCanUseGui = 0x1a0u;
+        inline constexpr std::uint32_t kWidthCanUseGui = 0x0u;
+        inline constexpr std::uint32_t kOffsetCanUseTitle = 0x200u;
+        inline constexpr std::uint32_t kWidthCanUseTitle = 0x0u;
+        inline constexpr std::uint32_t kOffsetOnAdd = 0x260u;
+        inline constexpr std::uint32_t kWidthOnAdd = 0x0u;
+        inline constexpr std::uint32_t kOffsetOnAddTitle = 0x2c0u;
+        inline constexpr std::uint32_t kWidthOnAddTitle = 0x0u;
+        inline constexpr std::uint32_t kOffsetOnAddPosttitle = 0x320u;
+        inline constexpr std::uint32_t kWidthOnAddPosttitle = 0x0u;
+        inline constexpr std::uint32_t kOffsetOnSuccess = 0x380u;
+        inline constexpr std::uint32_t kWidthOnSuccess = 0x0u;
+        inline constexpr std::uint32_t kOffsetOnSuccessTitle = 0x3e0u;
+        inline constexpr std::uint32_t kWidthOnSuccessTitle = 0x0u;
+        inline constexpr std::uint32_t kOffsetOnSuccessPosttitle = 0x440u;
+        inline constexpr std::uint32_t kWidthOnSuccessPosttitle = 0x0u;
+        inline constexpr std::uint32_t kOffsetOnFail = 0x4a0u;
+        inline constexpr std::uint32_t kWidthOnFail = 0x0u;
+        inline constexpr std::uint32_t kOffsetOnFailTitle = 0x500u;
+        inline constexpr std::uint32_t kWidthOnFailTitle = 0x0u;
+        inline constexpr std::uint32_t kOffsetOnFailPosttitle = 0x560u;
+        inline constexpr std::uint32_t kWidthOnFailPosttitle = 0x0u;
+        inline constexpr std::uint32_t kOffsetOnReverseDemand = 0x5c0u;
+        inline constexpr std::uint32_t kWidthOnReverseDemand = 0x0u;
+        inline constexpr std::uint32_t kOffsetOnReverseDemandTitle = 0x620u;
+        inline constexpr std::uint32_t kWidthOnReverseDemandTitle = 0x0u;
+        inline constexpr std::uint32_t kOffsetOnReverseDemandPosttitle = 0x680u;
+        inline constexpr std::uint32_t kWidthOnReverseDemandPosttitle = 0x0u;
+        inline constexpr std::uint32_t kOffsetOnAttackerLeaderDeath = 0x6e0u;
+        inline constexpr std::uint32_t kWidthOnAttackerLeaderDeath = 0x0u;
+        inline constexpr std::uint32_t kOffsetOnDefenderLeaderDeath = 0x740u;
+        inline constexpr std::uint32_t kWidthOnDefenderLeaderDeath = 0x0u;
+        inline constexpr std::uint32_t kOffsetOnThirdpartyDeath = 0x7a0u;
+        inline constexpr std::uint32_t kWidthOnThirdpartyDeath = 0x0u;
+        inline constexpr std::uint32_t kOffsetOnInvalidation = 0x800u;
+        inline constexpr std::uint32_t kWidthOnInvalidation = 0x0u;
+        inline constexpr std::uint32_t kOffsetOnInvalidationTitle = 0x860u;
+        inline constexpr std::uint32_t kWidthOnInvalidationTitle = 0x0u;
+        inline constexpr std::uint32_t kOffsetOnInvalidationPosttitle = 0x8c0u;
+        inline constexpr std::uint32_t kWidthOnInvalidationPosttitle = 0x0u;
+        inline constexpr std::uint32_t kOffsetAttackerAiVictoryWorth = 0x920u;
+        inline constexpr std::uint32_t kWidthAttackerAiVictoryWorth = 0x0u;
+        inline constexpr std::uint32_t kOffsetAttackerAiDefeatWorth = 0x9b0u;
+        inline constexpr std::uint32_t kWidthAttackerAiDefeatWorth = 0x0u;
+        inline constexpr std::uint32_t kOffsetDefenderAiVictoryWorth = 0xa40u;
+        inline constexpr std::uint32_t kWidthDefenderAiVictoryWorth = 0x0u;
+        inline constexpr std::uint32_t kOffsetDefenderAiDefeatWorth = 0xad0u;
+        inline constexpr std::uint32_t kWidthDefenderAiDefeatWorth = 0x0u;
+        inline constexpr std::uint32_t kOffsetIsPermanent = 0xbb0u;
+        inline constexpr std::uint32_t kWidthIsPermanent = 0x1u;
+        inline constexpr std::uint32_t kOffsetOtherDeJureClaim = 0xbb1u;
+        inline constexpr std::uint32_t kWidthOtherDeJureClaim = 0x1u;
+        inline constexpr std::uint32_t kOffsetIsRevoltCb = 0xbb4u;
+        inline constexpr std::uint32_t kWidthIsRevoltCb = 0x1u;
+        inline constexpr std::uint32_t kOffsetIsTyrannyCb = 0xbb5u;
+        inline constexpr std::uint32_t kWidthIsTyrannyCb = 0x1u;
+        inline constexpr std::uint32_t kOffsetAllowWhitepeace = 0xbb8u;
+        inline constexpr std::uint32_t kWidthAllowWhitepeace = 0x1u;
+        inline constexpr std::uint32_t kOffsetHostileAgainstOthers = 0xbb9u;
+        inline constexpr std::uint32_t kWidthHostileAgainstOthers = 0x1u;
+        inline constexpr std::uint32_t kOffsetFullHostility = 0xbbau;
+        inline constexpr std::uint32_t kWidthFullHostility = 0x1u;
+        inline constexpr std::uint32_t kOffsetPressClaim = 0xbbbu;
+        inline constexpr std::uint32_t kWidthPressClaim = 0x1u;
+        inline constexpr std::uint32_t kOffsetCheckAllTitles = 0xbc0u;
+        inline constexpr std::uint32_t kWidthCheckAllTitles = 0x1u;
+        inline constexpr std::uint32_t kOffsetCheckAllTradePosts = 0xbc1u;
+        inline constexpr std::uint32_t kWidthCheckAllTradePosts = 0x1u;
+        inline constexpr std::uint32_t kOffsetCheckActorDirectVassals = 0xbc2u;
+        inline constexpr std::uint32_t kWidthCheckActorDirectVassals = 0x1u;
+        inline constexpr std::uint32_t kOffsetCheckDeJureTier = 0xbc4u;
+        inline constexpr std::uint32_t kWidthCheckDeJureTier = 0x4u;
+        inline constexpr std::uint32_t kOffsetCanCallVassals = 0xbc8u;
+        inline constexpr std::uint32_t kWidthCanCallVassals = 0x1u;
+        inline constexpr std::uint32_t kOffsetCanAskToJoinWar = 0xbc9u;
+        inline constexpr std::uint32_t kWidthCanAskToJoinWar = 0x1u;
+        inline constexpr std::uint32_t kOffsetReflectTitleholderChange = 0xbcau;
+        inline constexpr std::uint32_t kWidthReflectTitleholderChange = 0x1u;
+        inline constexpr std::uint32_t kOffsetCanCallAllies = 0xbcbu;
+        inline constexpr std::uint32_t kWidthCanCallAllies = 0x1u;
+        inline constexpr std::uint32_t kOffsetDefenderCanCallAllies = 0xbccu;
+        inline constexpr std::uint32_t kWidthDefenderCanCallAllies = 0x1u;
+        inline constexpr std::uint32_t kOffsetCanAttackVassals = 0xbcdu;
+        inline constexpr std::uint32_t kWidthCanAttackVassals = 0x1u;
+        inline constexpr std::uint32_t kOffsetIsCrusade = 0xbd1u;
+        inline constexpr std::uint32_t kWidthIsCrusade = 0x1u;
+        inline constexpr std::uint32_t kOffsetIsClaimAll = 0xbd4u;
+        inline constexpr std::uint32_t kWidthIsClaimAll = 0x1u;
+        inline constexpr std::uint32_t kOffsetMajorRevolt = 0xbdcu;
+        inline constexpr std::uint32_t kWidthMajorRevolt = 0x1u;
+        inline constexpr std::uint32_t kOffsetIsHolyWar = 0xbddu;
+        inline constexpr std::uint32_t kWidthIsHolyWar = 0x1u;
+        inline constexpr std::uint32_t kOffsetIsIndependence = 0xbdeu;
+        inline constexpr std::uint32_t kWidthIsIndependence = 0x1u;
+        inline constexpr std::uint32_t kOffsetAllowDistant = 0xbe0u;
+        inline constexpr std::uint32_t kWidthAllowDistant = 0x1u;
+        inline constexpr std::uint32_t kOffsetApplyShortOccMod = 0xbe1u;
+        inline constexpr std::uint32_t kWidthApplyShortOccMod = 0x1u;
+        inline constexpr std::uint32_t kOffsetApplyLongOccMod = 0xbe2u;
+        inline constexpr std::uint32_t kWidthApplyLongOccMod = 0x1u;
+        inline constexpr std::uint32_t kOffsetAttackerRelHeadIsAlly = 0xbe3u;
+        inline constexpr std::uint32_t kWidthAttackerRelHeadIsAlly = 0x1u;
+        inline constexpr std::uint32_t kOffsetDefenderRelHeadIsAlly = 0xbe4u;
+        inline constexpr std::uint32_t kWidthDefenderRelHeadIsAlly = 0x1u;
+        inline constexpr std::uint32_t kOffsetDisplayOnMap = 0xbe5u;
+        inline constexpr std::uint32_t kWidthDisplayOnMap = 0x1u;
+        inline constexpr std::uint32_t kOffsetAllowedToTargetTributaries = 0xbe6u;
+        inline constexpr std::uint32_t kWidthAllowedToTargetTributaries = 0x1u;
+        inline constexpr std::uint32_t kOffsetHostagesBlockCb = 0xbe7u;
+        inline constexpr std::uint32_t kWidthHostagesBlockCb = 0x1u;
+        inline constexpr std::uint32_t kOffsetCapturingAttackerIsCompleteVictory = 0xbe8u;
+        inline constexpr std::uint32_t kWidthCapturingAttackerIsCompleteVictory = 0x1u;
+        inline constexpr std::uint32_t kOffsetCapturingDefenderIsCompleteVictory = 0xbe9u;
+        inline constexpr std::uint32_t kWidthCapturingDefenderIsCompleteVictory = 0x1u;
+        inline constexpr std::uint32_t kOffsetPietyCost = 0xbecu;
+        inline constexpr std::uint32_t kWidthPietyCost = 0x4u;
+        inline constexpr std::uint32_t kOffsetPrestigeCost = 0xbf0u;
+        inline constexpr std::uint32_t kWidthPrestigeCost = 0x4u;
+        inline constexpr std::uint32_t kOffsetBattleWarscoreMult = 0xbf4u;
+        inline constexpr std::uint32_t kWidthBattleWarscoreMult = 0x4u;
+        inline constexpr std::uint32_t kOffsetAttTickingWarScoreMultiplier = 0xbf8u;
+        inline constexpr std::uint32_t kWidthAttTickingWarScoreMultiplier = 0x4u;
+        inline constexpr std::uint32_t kOffsetDefTickingWarScoreMultiplier = 0xbfcu;
+        inline constexpr std::uint32_t kWidthDefTickingWarScoreMultiplier = 0x4u;
+        inline constexpr std::uint32_t kOffsetMaxDefenderOccupationScore = 0xc00u;
+        inline constexpr std::uint32_t kWidthMaxDefenderOccupationScore = 0x4u;
+        inline constexpr std::uint32_t kOffsetMaxAttackerOccupationScore = 0xc04u;
+        inline constexpr std::uint32_t kWidthMaxAttackerOccupationScore = 0x4u;
+        inline constexpr std::uint32_t kOffsetMaxDefenderBattleScore = 0xc08u;
+        inline constexpr std::uint32_t kWidthMaxDefenderBattleScore = 0x4u;
+        inline constexpr std::uint32_t kOffsetMaxAttackerBattleScore = 0xc0cu;
+        inline constexpr std::uint32_t kWidthMaxAttackerBattleScore = 0x4u;
+        inline constexpr std::uint32_t kOffsetSortPriority = 0xc10u;
+        inline constexpr std::uint32_t kWidthSortPriority = 0x4u;
+        inline constexpr std::uint32_t kOffsetDiploViewRegion = 0xc18u;
+        inline constexpr std::uint32_t kWidthDiploViewRegion = 0x20u;
+        inline constexpr std::uint32_t kOffsetInfamyModifier = 0xc38u;
+        inline constexpr std::uint32_t kWidthInfamyModifier = 0x4u;
+        inline constexpr std::uint32_t kOffsetAiWillDo = 0xc40u;
+        inline constexpr std::uint32_t kWidthAiWillDo = 0x0u;
+        inline constexpr std::uint32_t kOffsetDefenderUnoccupiedWarscore = 0xcd0u;
+        inline constexpr std::uint32_t kWidthDefenderUnoccupiedWarscore = 0x4u;
+        inline constexpr std::uint32_t kOffsetAttackerUnoccupiedWarscore = 0xcd4u;
+        inline constexpr std::uint32_t kWidthAttackerUnoccupiedWarscore = 0x4u;
+        inline constexpr Ck2NetFieldDesc kFields[] = {
+            { "sprite", "Sprite", 0x38u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1401AAB80#L42-L46" },
+            { "truce_days", "TruceDays", 0x3cu, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1401AAB80#L184-L186" },
+            { "war_name", "WarName", 0x40u, 0x20u, Ck2NetValueType::LocKey, kMod, Ck2NetStatus::Proved, "loc-key", "", "", "0x1401AAB80#L122-L133" },
+            { "name", "TitleKey", 0x60u, 0x20u, Ck2NetValueType::LocKey, kMod, Ck2NetStatus::Proved, "loc-key", "", "", "0x1401AAB80#L29-L41" },
+            { "is_valid", "IsValid", 0x80u, 0x0u, Ck2NetValueType::ClauseTrigger, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "0", "0x1401AAB80#L113-L117" },
+            { "is_valid_title", "IsValidTitle", 0xe0u, 0x0u, Ck2NetValueType::ClauseTrigger, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "0", "0x1401AAB80#L108-L112" },
+            { "can_use", "CanUse", 0x140u, 0x0u, Ck2NetValueType::ClauseTrigger, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "0", "0x1401AAB80#L193-L197" },
+            { "can_use_gui", "CanUseGui", 0x1a0u, 0x0u, Ck2NetValueType::ClauseTrigger, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "0", "0x1401AAB80#L198-L202" },
+            { "can_use_title", "CanUseTitle", 0x200u, 0x0u, Ck2NetValueType::ClauseTrigger, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "0", "0x1401AAB80#L203-L207" },
+            { "on_add", "OnAdd", 0x260u, 0x0u, Ck2NetValueType::ClauseEffect, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "0", "0x1401AAB80#L21-L26" },
+            { "on_add_title", "OnAddTitle", 0x2c0u, 0x0u, Ck2NetValueType::ClauseEffect, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "0", "0x1401AAB80#L88-L92" },
+            { "on_add_posttitle", "OnAddPosttitle", 0x320u, 0x0u, Ck2NetValueType::ClauseEffect, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "0", "0x1401AAB80#L230-L234" },
+            { "on_success", "OnSuccess", 0x380u, 0x0u, Ck2NetValueType::ClauseEffect, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "0", "0x1401AAB80#L73-L77" },
+            { "on_success_title", "OnSuccessTitle", 0x3e0u, 0x0u, Ck2NetValueType::ClauseEffect, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "0", "0x1401AAB80#L93-L97" },
+            { "on_success_posttitle", "OnSuccessPosttitle", 0x440u, 0x0u, Ck2NetValueType::ClauseEffect, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "0", "0x1401AAB80#L235-L239" },
+            { "on_fail", "OnFail", 0x4a0u, 0x0u, Ck2NetValueType::ClauseEffect, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "0", "0x1401AAB80#L78-L82" },
+            { "on_fail_title", "OnFailTitle", 0x500u, 0x0u, Ck2NetValueType::ClauseEffect, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "0", "0x1401AAB80#L98-L102" },
+            { "on_fail_posttitle", "OnFailPosttitle", 0x560u, 0x0u, Ck2NetValueType::ClauseEffect, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "0", "0x1401AAB80#L240-L244" },
+            { "on_reverse_demand", "OnReverseDemand", 0x5c0u, 0x0u, Ck2NetValueType::ClauseEffect, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "0", "0x1401AAB80#L83-L87" },
+            { "on_reverse_demand_title", "OnReverseDemandTitle", 0x620u, 0x0u, Ck2NetValueType::ClauseEffect, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "0", "0x1401AAB80#L103-L107" },
+            { "on_reverse_demand_posttitle", "OnReverseDemandPosttitle", 0x680u, 0x0u, Ck2NetValueType::ClauseEffect, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "0", "0x1401AAB80#L245-L249" },
+            { "on_attacker_leader_death", "OnAttackerLeaderDeath", 0x6e0u, 0x0u, Ck2NetValueType::ClauseEffect, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "0", "0x1401AAB80#L143-L147" },
+            { "on_defender_leader_death", "OnDefenderLeaderDeath", 0x740u, 0x0u, Ck2NetValueType::ClauseEffect, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "0", "0x1401AAB80#L148-L152" },
+            { "on_thirdparty_death", "OnThirdpartyDeath", 0x7a0u, 0x0u, Ck2NetValueType::ClauseEffect, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "0", "0x1401AAB80#L153-L157" },
+            { "on_invalidation", "OnInvalidation", 0x800u, 0x0u, Ck2NetValueType::ClauseEffect, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "0", "0x1401AAB80#L322-L327" },
+            { "on_invalidation_title", "OnInvalidationTitle", 0x860u, 0x0u, Ck2NetValueType::ClauseEffect, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "0", "0x1401AAB80#L356-L361" },
+            { "on_invalidation_posttitle", "OnInvalidationPosttitle", 0x8c0u, 0x0u, Ck2NetValueType::ClauseEffect, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "0", "0x1401AAB80#L362-L365" },
+            { "attacker_ai_victory_worth", "AttackerAiVictoryWorth", 0x920u, 0x0u, Ck2NetValueType::WeightedBlock, kMod, Ck2NetStatus::Proved, "weighted-block", "", "1", "0x1401AAB80#L66-L71" },
+            { "attacker_ai_defeat_worth", "AttackerAiDefeatWorth", 0x9b0u, 0x0u, Ck2NetValueType::WeightedBlock, kMod, Ck2NetStatus::Proved, "weighted-block", "", "1", "0x1401AAB80#L167-L171" },
+            { "defender_ai_victory_worth", "DefenderAiVictoryWorth", 0xa40u, 0x0u, Ck2NetValueType::WeightedBlock, kMod, Ck2NetStatus::Proved, "weighted-block", "", "1", "0x1401AAB80#L172-L176" },
+            { "defender_ai_defeat_worth", "DefenderAiDefeatWorth", 0xad0u, 0x0u, Ck2NetValueType::WeightedBlock, kMod, Ck2NetStatus::Proved, "weighted-block", "", "1", "0x1401AAB80#L177-L181" },
+            { "is_permanent", "IsPermanent", 0xbb0u, 0x1u, Ck2NetValueType::Bool, kMod | kCreateOnly, Ck2NetStatus::Proved, "raw", "", "0", "0x1401AAB80#L134-L136" },
+            { "other_de_jure_claim", "OtherDeJureClaim", 0xbb1u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1401AAB80#L137-L139" },
+            { "is_revolt_cb", "IsRevoltCb", 0xbb4u, 0x1u, Ck2NetValueType::Bool, kMod | kCreateOnly, Ck2NetStatus::Proved, "raw", "", "0", "0x1401AAB80#L161-L163" },
+            { "is_tyranny_cb", "IsTyrannyCb", 0xbb5u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1401AAB80#L332-L340" },
+            { "allow_whitepeace", "AllowWhitepeace", 0xbb8u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "1", "0x1401AAB80#L140-L142" },
+            { "hostile_against_others", "HostileAgainstOthers", 0xbb9u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1401AAB80#L187-L189" },
+            { "full_hostility", "FullHostility", 0xbbau, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1401AAB80#L368-L369" },
+            { "press_claim", "PressClaim", 0xbbbu, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1401AAB80#L190-L192" },
+            { "check_all_titles", "CheckAllTitles", 0xbc0u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1401AAB80#L208-L210" },
+            { "check_all_trade_posts", "CheckAllTradePosts", 0xbc1u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1401AAB80#L211-L213" },
+            { "check_actor_direct_vassals", "CheckActorDirectVassals", 0xbc2u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1401AAB80#L255-L257" },
+            { "check_de_jure_tier", "CheckDeJureTier", 0xbc4u, 0x4u, Ck2NetValueType::Enum, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1401AAB80#L214-L217" },
+            { "can_call_vassals", "CanCallVassals", 0xbc8u, 0x1u, Ck2NetValueType::Bool, kMod | kCreateOnly, Ck2NetStatus::Proved, "raw", "", "0", "0x1401AAB80#L218-L220" },
+            { "can_ask_to_join_war", "CanAskToJoinWar", 0xbc9u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "1", "0x1401AAB80#L262-L264" },
+            { "reflect_titleholder_change", "ReflectTitleholderChange", 0xbcau, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "1", "0x1401AAB80#L250-L252" },
+            { "can_call_allies", "CanCallAllies", 0xbcbu, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "1", "0x1401AAB80#L258-L261" },
+            { "defender_can_call_allies", "DefenderCanCallAllies", 0xbccu, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "1", "0x1401AAB80#L317" },
+            { "can_attack_vassals", "CanAttackVassals", 0xbcdu, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1401AAB80#L265-L267" },
+            { "is_crusade", "IsCrusade", 0xbd1u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1401AAB80#L17-L19" },
+            { "is_claim_all", "IsClaimAll", 0xbd4u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1401AAB80#L61-L62" },
+            { "major_revolt", "MajorRevolt", 0xbdcu, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1401AAB80#L271-L273" },
+            { "is_holy_war", "IsHolyWar", 0xbddu, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1401AAB80#L225-L228" },
+            { "is_independence", "IsIndependence", 0xbdeu, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1401AAB80#L158-L160" },
+            { "allow_distant", "AllowDistant", 0xbe0u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1401AAB80#L268-L270" },
+            { "apply_short_occ_mod", "ApplyShortOccMod", 0xbe1u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "1", "0x1401AAB80#L57-L59" },
+            { "apply_long_occ_mod", "ApplyLongOccMod", 0xbe2u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "1", "0x1401AAB80#L55" },
+            { "attacker_rel_head_is_ally", "AttackerRelHeadIsAlly", 0xbe3u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1401AAB80#L308-L310" },
+            { "defender_rel_head_is_ally", "DefenderRelHeadIsAlly", 0xbe4u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1401AAB80#L311-L313" },
+            { "display_on_map", "DisplayOnMap", 0xbe5u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "1", "0x1401AAB80#L300-L302" },
+            { "allowed_to_target_tributaries", "AllowedToTargetTributaries", 0xbe6u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "1", "0x1401AAB80#L328-L330" },
+            { "hostages_block_cb", "HostagesBlockCb", 0xbe7u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "1", "0x1401AAB80#L378-L380" },
+            { "capturing_attacker_is_complete_victory", "CapturingAttackerIsCompleteVictory", 0xbe8u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "1", "0x1401AAB80#L428-L430" },
+            { "capturing_defender_is_complete_victory", "CapturingDefenderIsCompleteVictory", 0xbe9u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "1", "0x1401AAB80#L431-L433" },
+            { "piety_cost", "PietyCost", 0xbecu, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1401AAB80#L274-L283" },
+            { "prestige_cost", "PrestigeCost", 0xbf0u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1401AAB80#L284-L286" },
+            { "battle_warscore_mult", "BattleWarscoreMult", 0xbf4u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "1000", "0x1401AAB80#L304-L307" },
+            { "att_ticking_war_score_multiplier", "AttTickingWarScoreMultiplier", 0xbf8u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "1000", "0x1401AAB80#L381-L388" },
+            { "def_ticking_war_score_multiplier", "DefTickingWarScoreMultiplier", 0xbfcu, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "1000", "0x1401AAB80#L389-L391" },
+            { "max_defender_occupation_score", "MaxDefenderOccupationScore", 0xc00u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "100", "0x1401AAB80#L295-L298" },
+            { "max_attacker_occupation_score", "MaxAttackerOccupationScore", 0xc04u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "100", "0x1401AAB80#L373-L375" },
+            { "max_defender_battle_score", "MaxDefenderBattleScore", 0xc08u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "-1", "0x1401AAB80#L422-L427" },
+            { "max_attacker_battle_score", "MaxAttackerBattleScore", 0xc0cu, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "-1", "0x1401AAB80#L422-L427" },
+            { "sort_priority", "SortPriority", 0xc10u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1401AAB80#L436" },
+            { "diplo_view_region", "DiploViewRegion", 0xc18u, 0x20u, Ck2NetValueType::LocKey, kMod, Ck2NetStatus::Proved, "loc-key", "", "", "0x1401AAB80#L362-L365" },
+            { "infamy_modifier", "InfamyModifier", 0xc38u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "1000", "0x1401AAB80#L333-L336" },
+            { "ai_will_do", "AiWillDo", 0xc40u, 0x0u, Ck2NetValueType::WeightedBlock, kMod, Ck2NetStatus::Proved, "weighted-block", "", "1", "0x1401AAB80#L47-L51" },
+            { "defender_unoccupied_warscore", "DefenderUnoccupiedWarscore", 0xcd0u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "2", "0x1401AAB80#L408-L421" },
+            { "attacker_unoccupied_warscore", "AttackerUnoccupiedWarscore", 0xcd4u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "2", "0x1401AAB80#L394-L407" },
+        };
+        inline constexpr std::uint32_t kFieldCount = 79u;
+
+        static_assert(sizeof(kFields) / sizeof(kFields[0]) == kFieldCount, "field table length does not match kFieldCount");
+        static_assert(kNameOffset + 0x20u <= kSize, "name_offset plus 0x20 exceeds kSize");
+        static_assert(kRegistryRva != 0u, "registry root must be non-zero");
+        static_assert(IsValidFieldWidth(kWidthSprite), "sprite has an invalid width");
+        static_assert(kOffsetSprite + kWidthSprite <= kSize, "sprite exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthTruceDays), "truce_days has an invalid width");
+        static_assert(kOffsetTruceDays + kWidthTruceDays <= kSize, "truce_days exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthWarName), "war_name has an invalid width");
+        static_assert(kOffsetWarName + kWidthWarName <= kSize, "war_name exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthTitleKey), "name has an invalid width");
+        static_assert(kOffsetTitleKey + kWidthTitleKey <= kSize, "name exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthIsValid), "is_valid has an invalid width");
+        static_assert(IsValidFieldWidth(kWidthIsValidTitle), "is_valid_title has an invalid width");
+        static_assert(IsValidFieldWidth(kWidthCanUse), "can_use has an invalid width");
+        static_assert(IsValidFieldWidth(kWidthCanUseGui), "can_use_gui has an invalid width");
+        static_assert(IsValidFieldWidth(kWidthCanUseTitle), "can_use_title has an invalid width");
+        static_assert(IsValidFieldWidth(kWidthOnAdd), "on_add has an invalid width");
+        static_assert(IsValidFieldWidth(kWidthOnAddTitle), "on_add_title has an invalid width");
+        static_assert(IsValidFieldWidth(kWidthOnAddPosttitle), "on_add_posttitle has an invalid width");
+        static_assert(IsValidFieldWidth(kWidthOnSuccess), "on_success has an invalid width");
+        static_assert(IsValidFieldWidth(kWidthOnSuccessTitle), "on_success_title has an invalid width");
+        static_assert(IsValidFieldWidth(kWidthOnSuccessPosttitle), "on_success_posttitle has an invalid width");
+        static_assert(IsValidFieldWidth(kWidthOnFail), "on_fail has an invalid width");
+        static_assert(IsValidFieldWidth(kWidthOnFailTitle), "on_fail_title has an invalid width");
+        static_assert(IsValidFieldWidth(kWidthOnFailPosttitle), "on_fail_posttitle has an invalid width");
+        static_assert(IsValidFieldWidth(kWidthOnReverseDemand), "on_reverse_demand has an invalid width");
+        static_assert(IsValidFieldWidth(kWidthOnReverseDemandTitle), "on_reverse_demand_title has an invalid width");
+        static_assert(IsValidFieldWidth(kWidthOnReverseDemandPosttitle), "on_reverse_demand_posttitle has an invalid width");
+        static_assert(IsValidFieldWidth(kWidthOnAttackerLeaderDeath), "on_attacker_leader_death has an invalid width");
+        static_assert(IsValidFieldWidth(kWidthOnDefenderLeaderDeath), "on_defender_leader_death has an invalid width");
+        static_assert(IsValidFieldWidth(kWidthOnThirdpartyDeath), "on_thirdparty_death has an invalid width");
+        static_assert(IsValidFieldWidth(kWidthOnInvalidation), "on_invalidation has an invalid width");
+        static_assert(IsValidFieldWidth(kWidthOnInvalidationTitle), "on_invalidation_title has an invalid width");
+        static_assert(IsValidFieldWidth(kWidthOnInvalidationPosttitle), "on_invalidation_posttitle has an invalid width");
+        static_assert(IsValidFieldWidth(kWidthAttackerAiVictoryWorth), "attacker_ai_victory_worth has an invalid width");
+        static_assert(IsValidFieldWidth(kWidthAttackerAiDefeatWorth), "attacker_ai_defeat_worth has an invalid width");
+        static_assert(IsValidFieldWidth(kWidthDefenderAiVictoryWorth), "defender_ai_victory_worth has an invalid width");
+        static_assert(IsValidFieldWidth(kWidthDefenderAiDefeatWorth), "defender_ai_defeat_worth has an invalid width");
+        static_assert(IsValidFieldWidth(kWidthIsPermanent), "is_permanent has an invalid width");
+        static_assert(kOffsetIsPermanent + kWidthIsPermanent <= kSize, "is_permanent exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthOtherDeJureClaim), "other_de_jure_claim has an invalid width");
+        static_assert(kOffsetOtherDeJureClaim + kWidthOtherDeJureClaim <= kSize, "other_de_jure_claim exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthIsRevoltCb), "is_revolt_cb has an invalid width");
+        static_assert(kOffsetIsRevoltCb + kWidthIsRevoltCb <= kSize, "is_revolt_cb exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthIsTyrannyCb), "is_tyranny_cb has an invalid width");
+        static_assert(kOffsetIsTyrannyCb + kWidthIsTyrannyCb <= kSize, "is_tyranny_cb exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthAllowWhitepeace), "allow_whitepeace has an invalid width");
+        static_assert(kOffsetAllowWhitepeace + kWidthAllowWhitepeace <= kSize, "allow_whitepeace exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthHostileAgainstOthers), "hostile_against_others has an invalid width");
+        static_assert(kOffsetHostileAgainstOthers + kWidthHostileAgainstOthers <= kSize, "hostile_against_others exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthFullHostility), "full_hostility has an invalid width");
+        static_assert(kOffsetFullHostility + kWidthFullHostility <= kSize, "full_hostility exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthPressClaim), "press_claim has an invalid width");
+        static_assert(kOffsetPressClaim + kWidthPressClaim <= kSize, "press_claim exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthCheckAllTitles), "check_all_titles has an invalid width");
+        static_assert(kOffsetCheckAllTitles + kWidthCheckAllTitles <= kSize, "check_all_titles exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthCheckAllTradePosts), "check_all_trade_posts has an invalid width");
+        static_assert(kOffsetCheckAllTradePosts + kWidthCheckAllTradePosts <= kSize, "check_all_trade_posts exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthCheckActorDirectVassals), "check_actor_direct_vassals has an invalid width");
+        static_assert(kOffsetCheckActorDirectVassals + kWidthCheckActorDirectVassals <= kSize, "check_actor_direct_vassals exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthCheckDeJureTier), "check_de_jure_tier has an invalid width");
+        static_assert(kOffsetCheckDeJureTier + kWidthCheckDeJureTier <= kSize, "check_de_jure_tier exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthCanCallVassals), "can_call_vassals has an invalid width");
+        static_assert(kOffsetCanCallVassals + kWidthCanCallVassals <= kSize, "can_call_vassals exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthCanAskToJoinWar), "can_ask_to_join_war has an invalid width");
+        static_assert(kOffsetCanAskToJoinWar + kWidthCanAskToJoinWar <= kSize, "can_ask_to_join_war exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthReflectTitleholderChange), "reflect_titleholder_change has an invalid width");
+        static_assert(kOffsetReflectTitleholderChange + kWidthReflectTitleholderChange <= kSize, "reflect_titleholder_change exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthCanCallAllies), "can_call_allies has an invalid width");
+        static_assert(kOffsetCanCallAllies + kWidthCanCallAllies <= kSize, "can_call_allies exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthDefenderCanCallAllies), "defender_can_call_allies has an invalid width");
+        static_assert(kOffsetDefenderCanCallAllies + kWidthDefenderCanCallAllies <= kSize, "defender_can_call_allies exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthCanAttackVassals), "can_attack_vassals has an invalid width");
+        static_assert(kOffsetCanAttackVassals + kWidthCanAttackVassals <= kSize, "can_attack_vassals exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthIsCrusade), "is_crusade has an invalid width");
+        static_assert(kOffsetIsCrusade + kWidthIsCrusade <= kSize, "is_crusade exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthIsClaimAll), "is_claim_all has an invalid width");
+        static_assert(kOffsetIsClaimAll + kWidthIsClaimAll <= kSize, "is_claim_all exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthMajorRevolt), "major_revolt has an invalid width");
+        static_assert(kOffsetMajorRevolt + kWidthMajorRevolt <= kSize, "major_revolt exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthIsHolyWar), "is_holy_war has an invalid width");
+        static_assert(kOffsetIsHolyWar + kWidthIsHolyWar <= kSize, "is_holy_war exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthIsIndependence), "is_independence has an invalid width");
+        static_assert(kOffsetIsIndependence + kWidthIsIndependence <= kSize, "is_independence exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthAllowDistant), "allow_distant has an invalid width");
+        static_assert(kOffsetAllowDistant + kWidthAllowDistant <= kSize, "allow_distant exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthApplyShortOccMod), "apply_short_occ_mod has an invalid width");
+        static_assert(kOffsetApplyShortOccMod + kWidthApplyShortOccMod <= kSize, "apply_short_occ_mod exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthApplyLongOccMod), "apply_long_occ_mod has an invalid width");
+        static_assert(kOffsetApplyLongOccMod + kWidthApplyLongOccMod <= kSize, "apply_long_occ_mod exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthAttackerRelHeadIsAlly), "attacker_rel_head_is_ally has an invalid width");
+        static_assert(kOffsetAttackerRelHeadIsAlly + kWidthAttackerRelHeadIsAlly <= kSize, "attacker_rel_head_is_ally exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthDefenderRelHeadIsAlly), "defender_rel_head_is_ally has an invalid width");
+        static_assert(kOffsetDefenderRelHeadIsAlly + kWidthDefenderRelHeadIsAlly <= kSize, "defender_rel_head_is_ally exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthDisplayOnMap), "display_on_map has an invalid width");
+        static_assert(kOffsetDisplayOnMap + kWidthDisplayOnMap <= kSize, "display_on_map exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthAllowedToTargetTributaries), "allowed_to_target_tributaries has an invalid width");
+        static_assert(kOffsetAllowedToTargetTributaries + kWidthAllowedToTargetTributaries <= kSize, "allowed_to_target_tributaries exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthHostagesBlockCb), "hostages_block_cb has an invalid width");
+        static_assert(kOffsetHostagesBlockCb + kWidthHostagesBlockCb <= kSize, "hostages_block_cb exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthCapturingAttackerIsCompleteVictory), "capturing_attacker_is_complete_victory has an invalid width");
+        static_assert(kOffsetCapturingAttackerIsCompleteVictory + kWidthCapturingAttackerIsCompleteVictory <= kSize, "capturing_attacker_is_complete_victory exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthCapturingDefenderIsCompleteVictory), "capturing_defender_is_complete_victory has an invalid width");
+        static_assert(kOffsetCapturingDefenderIsCompleteVictory + kWidthCapturingDefenderIsCompleteVictory <= kSize, "capturing_defender_is_complete_victory exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthPietyCost), "piety_cost has an invalid width");
+        static_assert(kOffsetPietyCost + kWidthPietyCost <= kSize, "piety_cost exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthPrestigeCost), "prestige_cost has an invalid width");
+        static_assert(kOffsetPrestigeCost + kWidthPrestigeCost <= kSize, "prestige_cost exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthBattleWarscoreMult), "battle_warscore_mult has an invalid width");
+        static_assert(kOffsetBattleWarscoreMult + kWidthBattleWarscoreMult <= kSize, "battle_warscore_mult exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthAttTickingWarScoreMultiplier), "att_ticking_war_score_multiplier has an invalid width");
+        static_assert(kOffsetAttTickingWarScoreMultiplier + kWidthAttTickingWarScoreMultiplier <= kSize, "att_ticking_war_score_multiplier exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthDefTickingWarScoreMultiplier), "def_ticking_war_score_multiplier has an invalid width");
+        static_assert(kOffsetDefTickingWarScoreMultiplier + kWidthDefTickingWarScoreMultiplier <= kSize, "def_ticking_war_score_multiplier exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthMaxDefenderOccupationScore), "max_defender_occupation_score has an invalid width");
+        static_assert(kOffsetMaxDefenderOccupationScore + kWidthMaxDefenderOccupationScore <= kSize, "max_defender_occupation_score exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthMaxAttackerOccupationScore), "max_attacker_occupation_score has an invalid width");
+        static_assert(kOffsetMaxAttackerOccupationScore + kWidthMaxAttackerOccupationScore <= kSize, "max_attacker_occupation_score exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthMaxDefenderBattleScore), "max_defender_battle_score has an invalid width");
+        static_assert(kOffsetMaxDefenderBattleScore + kWidthMaxDefenderBattleScore <= kSize, "max_defender_battle_score exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthMaxAttackerBattleScore), "max_attacker_battle_score has an invalid width");
+        static_assert(kOffsetMaxAttackerBattleScore + kWidthMaxAttackerBattleScore <= kSize, "max_attacker_battle_score exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthSortPriority), "sort_priority has an invalid width");
+        static_assert(kOffsetSortPriority + kWidthSortPriority <= kSize, "sort_priority exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthDiploViewRegion), "diplo_view_region has an invalid width");
+        static_assert(kOffsetDiploViewRegion + kWidthDiploViewRegion <= kSize, "diplo_view_region exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthInfamyModifier), "infamy_modifier has an invalid width");
+        static_assert(kOffsetInfamyModifier + kWidthInfamyModifier <= kSize, "infamy_modifier exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthAiWillDo), "ai_will_do has an invalid width");
+        static_assert(IsValidFieldWidth(kWidthDefenderUnoccupiedWarscore), "defender_unoccupied_warscore has an invalid width");
+        static_assert(kOffsetDefenderUnoccupiedWarscore + kWidthDefenderUnoccupiedWarscore <= kSize, "defender_unoccupied_warscore exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthAttackerUnoccupiedWarscore), "attacker_unoccupied_warscore has an invalid width");
+        static_assert(kOffsetAttackerUnoccupiedWarscore + kWidthAttackerUnoccupiedWarscore <= kSize, "attacker_unoccupied_warscore exceeds kSize");
+
+        inline constexpr Ck2NetKindDesc kKind = {
+            "cb_type",
+            "cb_types",
+            kLoaderId,
+            kWrapper,
+            kDirIndex,
+            Ck2NetShape::A1,
+            Ck2NetNest::None,
+            kSize,
+            kCtorId,
+            kPrepareId,
+            kFinaliseId,
+            Ck2NetScope::None,
+            { kRegistryRva, 0x1u, 0x0u, 0x0u, 0x4u, 0x8u, 0x10u, 0x18u, 0x20u },
+            { Ck2NetInsert::HashVector, kInsertId, kPushId },
+            Ck2NetIdRule::None,
+            kIdField,
+            kIdWidth,
+            kIdVector,
+            Ck2NetIdScan::None,
+            kNameOffset,
+            Ck2NetSave::None,
+            Ck2NetAfterInsert::ParseVtable3,
+            kFields,
+            kFieldCount,
+            "",
+            Ck2NetStatus::Proved,
+            "$name",
             { "", kParentCreateId, "", kParentField },
             Ck2NetFind::NameHash,
             kFindId,
@@ -3223,6 +3652,7 @@ namespace ck2net
 
         inline constexpr const Ck2NetKindDesc* kKinds[] = {
             &building::kKind,
+            &cb_type::kKind,
             &council_position::kKind,
             &culture::kKind,
             &culture_group::kKind,
@@ -3242,7 +3672,7 @@ namespace ck2net
             &succession_voting::kKind,
             &trait::kKind,
         };
-        inline constexpr std::uint32_t kKindCount = 19u;
+        inline constexpr std::uint32_t kKindCount = 20u;
     }
 }
 

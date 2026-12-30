@@ -884,6 +884,24 @@ extern int g_councilPositionCtorCalls;
 
 void RunCouncilPositionTests(HMODULE module);
 
+// The cb_type content kind stand-in: the 0xb0 manager behind DAT_141665D90 (name hash, main
+// vector +0x10, is_permanent vector +0x28, cached pointers +0x40..+0xa8) and the 0xcd8 object
+// (name +0x10, 5 trigger clauses, 18 effect clauses, 5 float-factor weighted blocks, scalars
+// +0xbb0..+0xcd4); ctor 4361 and the shared hash insert/find.
+void ResetCbTypeStandIn();
+void* CbTypeStandInSlot();
+void* SeedCbTypeStandIn(const char* name);
+void* FindCbTypeStandIn(const char* name);
+void* __cdecl StandInCbTypeCtor(void* self, void* text, unsigned int param3);
+void* CbTypeStandInVectorAt(int index);
+int CbTypeStandInVectorCount();
+void* CbTypeStandInPermanentAt(int index);
+int CbTypeStandInPermanentCount();
+void* CbTypeStandInCached(std::size_t offset);
+extern int g_cbTypeCtorCalls;
+
+void RunCbTypeTests(HMODULE module);
+
 // The trait content kind's registry stand-in: the 0x258-byte DB with the 18 category vectors,
 // 19 cached pointers and name hash; the 0xfb0 objects with the script name at +0x368 and id at
 // +0xe8c; the ctor, hash insert, name finder and object finaliser the applier resolves.

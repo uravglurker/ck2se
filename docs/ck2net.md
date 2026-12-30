@@ -638,9 +638,9 @@ Scope discipline: `from_potential` runs in the **deciding character's** scope be
 
 ### Generated content types (content kinds)
 
-One type per content kind: `Ck2Net.Api.Building` (and `MinorTitle`, `JobTitle`, `JobAction`, `CouncilPosition`, `Trait`, `CultureGroup`, `Culture`, `ReligionGroup`, `Religion`, `ReligionModifier`, `LawGroup`, `Law`, `OpinionModifier`, `EventModifier`, `Nickname`, `GameRule`, `DefinedText`, `Artifact`, `SuccessionVoting`) is a field bag: base properties record `(script name, value)` pairs; a clause slot holds a delegate with one parameter, so a definition declared from C# carries no script text. `ContentDefinition.Values` is what a loader receives; `ContentDefinition.List` is the shared list helper: one live mutable wrapper per field that records a whole-array snapshot on every mutation, so generated list properties such as `b.Prerequisites.Add("ca_wall_1")` work on an unset definition and the setter still records an array snapshot.
+One type per content kind: `Ck2Net.Api.Building` (and `MinorTitle`, `JobTitle`, `JobAction`, `CouncilPosition`, `CbType`, `Trait`, `CultureGroup`, `Culture`, `ReligionGroup`, `Religion`, `ReligionModifier`, `LawGroup`, `Law`, `OpinionModifier`, `EventModifier`, `Nickname`, `GameRule`, `DefinedText`, `Artifact`, `SuccessionVoting`) is a field bag: base properties record `(script name, value)` pairs; a clause slot holds a delegate with one parameter, so a definition declared from C# carries no script text. `ContentDefinition.Values` is what a loader receives; `ContentDefinition.List` is the shared list helper: one live mutable wrapper per field that records a whole-array snapshot on every mutation, so generated list properties such as `b.Prerequisites.Add("ca_wall_1")` work on an unset definition and the setter still records an array snapshot.
 
-The kinds this build applies are **building, minor_title, job_title, job_action, council_position, trait, culture_group, culture, religion_group, religion, religion_modifier, law_group, law, succession_voting, opinion_modifier, event_modifier, game_rule, nickname and defined_text**. `net.Artifact` is declared on the Api but this build has no artifact kind descriptor, so a declaration is skipped with one line at the append; `net.ReligionFeature` is the same shape - the kind has no descriptor in this build (see below) - so its declaration is skipped with one line naming the kind. A kind whose save form includes the ordinal carries one set-only `Order` that records the deterministic append index the save depends on: `Building` and `Trait` have it; `MinorTitle`, `JobTitle`, `JobAction`, `OpinionModifier`, `EventModifier`, `Nickname` and `GameRule` do not. `Order` is required for a kind saved by ordinal - on a modify-existing declaration too - and each mod's orders must be unique (a duplicate refuses the kind). `law_group` is never saved (save=none), `law` and `job_action` are saved by name (save=name), so none of those carries `Order`.
+The kinds this build applies are **building, minor_title, job_title, job_action, council_position, cb_type, trait, culture_group, culture, religion_group, religion, religion_modifier, law_group, law, succession_voting, opinion_modifier, event_modifier, game_rule, nickname and defined_text**. `net.Artifact` is declared on the Api but this build has no artifact kind descriptor, so a declaration is skipped with one line at the append; `net.ReligionFeature` is the same shape - the kind has no descriptor in this build (see below) - so its declaration is skipped with one line naming the kind. A kind whose save form includes the ordinal carries one set-only `Order` that records the deterministic append index the save depends on: `Building` and `Trait` have it; `MinorTitle`, `JobTitle`, `JobAction`, `OpinionModifier`, `EventModifier`, `Nickname` and `GameRule` do not. `Order` is required for a kind saved by ordinal - on a modify-existing declaration too - and each mod's orders must be unique (a duplicate refuses the kind). `law_group` is never saved (save=none), `law` and `job_action` are saved by name (save=name), so none of those carries `Order`.
 
 **Fields each kind carries, and what an unknown one does:**
 
@@ -1029,9 +1029,79 @@ field's block and omitted ones stay as parsed. No finaliser runs and the loader'
 missing-localisation post-pass is warning-only (nothing to reproduce); the ctor resolves the
 display string at `+0x30` from localisation at construction.
 
+### Casus belli (cb_type) definitions and float weighted blocks
+
+`net.CbType("hearthlight_probe_cb", cb => { ... })` defines a `cb_type` (the 107 shipped
+definitions in `common/cb_types/*.txt`). The descriptor row is shape A1 on the 0xb0-byte heap
+manager behind `DAT_141665d90`: name hash at `+0x00` (`0x1ff` buckets), main vector at
+`+0x10/+0x18/+0x20`, the extra `is_permanent` vector at `+0x28/+0x30/+0x38` and 14 cached
+pointers at `+0x40..+0xa8`; the object is `0xcd8` bytes (ctor `FUN_1401a9de0`, id 4361), the
+script name is the `std::string` at `+0x10`, the loader is `FUN_1401abec0` (dir `0x20`, W4 task
+`LoadCBsTask`), the name finder is `FUN_1401ac900` (id 4374), the hash insert is
+`FUN_1401ac860` (id 4373), and there is no finaliser and no observed save form.
+
+The object embeds **5 trigger clauses** (`+0x80/+0xe0/+0x140/+0x1a0/+0x200`, 0x60, vtable
+`0x140ff2d40`), **18 effect blocks** (`+0x260..+0x8c0`, 0x60, vtable `0x14103e330`) and **5
+float-factor weighted blocks** (`+0x920/+0x9b0/+0xa40/+0xad0/+0xc40`, 0x90, vtable `0x141072238`,
+factor at block `+0x88` default `1.0f`). The scalar/bool fields sit at `+0xbb0..+0xcd4`; costs and
+multipliers (`piety_cost`, `prestige_cost`, `battle_warscore_mult`, the two ticking multipliers,
+`infamy_modifier`) are engine thousandths (script units via `ScriptUnits`). The display
+localisation key is the script `name` key at `+0x60` (`TitleKey`); `Title`/`Description` read that
+key when set and fall back to the block name. The 32 plain bools and 15 ints/enums are bag
+properties; the `check_de_jure_tier` enum is `CbDeJureTier` (`none` 0, `baron` 1, `count` 2,
+`duke` 3, `king` 4, `emperor` 5; parser mapping `0x140A4E9D0`).
+
+| Member | Key | Meaning |
+| --- | --- | --- |
+| `TitleKey` | `name` | `string` localisation key at `+0x60` (parser case 0x1b); C# `Name` is the block identity |
+| `Sprite` | `sprite` | `int` at `+0x38` (parser case 0x3d); `Sprite`/`sprite` is the shipped key |
+| `TruceDays` | `truce_days` | `int` at `+0x3c` |
+| `WarName` | `war_name` | loc-key at `+0x40` |
+| `DiploViewRegion` | `diplo_view_region` | loc-key at `+0xc18` |
+| `IsPermanent` | `is_permanent` | create-only bool at `+0xbb0`: the loader pushes the object into the manager's `+0x28` vector |
+| `IsRevoltCb` | `is_revolt_cb` | create-only bool at `+0xbb4`: feeds the cached `+0x40`/`+0x48` pointer split with `CanCallVassals` |
+| `CanCallVassals` | `can_call_vassals` | create-only bool at `+0xbc8` |
+| `IsValid`, `IsValidTitle`, `CanUse`, `CanUseGui`, `CanUseTitle` | `is_valid`, `is_valid_title`, `can_use`, `can_use_gui`, `can_use_title` | `Func<Character, bool>?` embedded trigger clauses at `+0x80/+0xe0/+0x140/+0x1a0/+0x200` |
+| `OnAdd` ... `OnInvalidationPosttitle` | eighteen `on_*` keys | `Action<Character>?` embedded effect blocks at `+0x260..+0x8c0` |
+| `AttackerAiVictoryWorth`, `AttackerAiDefeatWorth`, `DefenderAiVictoryWorth`, `DefenderAiDefeatWorth`, `AiWillDo` | the five worth keys | `FloatScoreBlock?` float-factor weighted blocks at `+0x920/+0x9b0/+0xa40/+0xad0/+0xc40` |
+
+The clauses install through `SetDefinitionClause` (ABI 197) in Replace mode after the content
+window; the weighted blocks use `SetContentWeightedBlockFloat` (ABI 205), which clears the old
+plugin-owned base trigger and entries and writes the 32-bit float factor at `+0x88` plus the base
+trigger and 0x68-byte entries through `SetScoreBlock` with `factorIsFloat=true`. The generic
+`weighted-block` descriptor row carries the offset; omitted members send nothing and leave the
+parsed clause or block alone. `FloatScoreBlock` carries `float Factor` (default 1.0), `Trigger` and
+`Modifier` (the shared `EventTimeModifier` entries). `third_party_portrait` is a sub-object
+(`+0xb60`) with no writer in this build and is not a field: a declaration naming it is refused one
+line. `threatening` is accepted and discarded by the parser and the `attacker_can_call_allies`
+alias writes `can_call_allies`; neither is a field row.
+
+**A name the registry already answers is written into.** A `net.CbType` naming a shipped casus
+belli (for example `claim`) skips construct and insert and writes only what the builder sets; the
+readable scalar/string fields are prefilled, so only changed values are sent. `is_permanent`,
+`is_revolt_cb` and `can_call_vassals` are create-only: setting one on an existing cb is refused one
+line because the `+0x28` vector and the cached pointer split are not rebuilt. The ctor-derived name
+flags (`claim`, `other_claim`, `invasion`, `depose_liege`, `embargo_cb`, `viking_invasion`,
+`cb_install_khan`, ...) are not field rows. On a new object the applier hand-writes the loader's
+post-insert fan-out (`ContentAfterInsertCbType`, called once from `ContentAfterInsert` for new
+objects only): `is_permanent` pushes into manager `+0x28`, and the flags write the cached pointers
+at `+0x40..+0xa8` (`+0x40`/`+0x48` revolt cb split, `+0x50` bid_for_independence, `+0x58`
+cb_faction_independence, `+0x60` depose_liege, `+0x68` claim, `+0x70` other_claim, `+0x78`
+claim_on_liege, `+0x80` other_claim_on_liege, `+0x88` invasion, `+0x90` tribal_invasion, `+0x98`
+embargo_cb, `+0xa0` viking_invasion, `+0xa8` cb_install_khan). The modify-existing path never
+re-runs the fan-out; the cached pointer keeps the shipped object.
+
+The census key-token-map syntax family (`FUN_1400d38a0`) was one token id ahead of the parser arms:
+`name` is token 27 (0x1b) and `sprite` is token 61 (0x3d), so the census rows (and the cb_type
+`File`/`Sprites` members) are corrected to the shipped key names. `third_party_portrait` and the
+`on_*` effect execution paths, the `sprite`/`sort_priority` readers and the cb save form are open
+(see the `cb_types`/`mercenaries` finding): a script `casus_belli` integer resolves a **vector
+index**, so a save that stores an index would make append order observable; no save sample has a cb
+instance yet.
+
 ### Installing a clause on an existing definition
 
-`net.JobTitleClause("job_chancellor", JobTitleClauseField.Allow, ClauseInstall.Attach, me => ...)` installs a managed clause onto an existing job title. The cross-cutting form `net.DefinitionClause(kind, name, field, mode, body)` uses the same native seam (`SetDefinitionClause`) for any kind whose manifest carries an embedded compound clause field: building (`potential`, `trigger`), minor title (`allowed_to_hold`, `allowed_to_grant`, `gain_effect`, `lose_effect`), job title (`allow`, `dismiss_trigger`, `gain_effect`, `lose_effect`, `retire_effect`, `death_effect`), trait (`potential`), law (`allow`, `revoke_allowed`, `third_party_allow`, `effect`, `revoke_effect`, `pass_effect`), succession voting (`candidate_trigger`) and council position (`potential`, `war_target` - pointer-stored fields, where the seam creates or reuses the 0x60 trigger block at the field offset instead of writing an embedded compound). Any other kind or field is refused one line. Each call records a clause install at `Configure` and applies it after the content append window. A `net.Trait` body's `Potential` member goes through the same seam after its content declaration, with `PotentialInstall` choosing `Attach` or `Replace`.
+`net.JobTitleClause("job_chancellor", JobTitleClauseField.Allow, ClauseInstall.Attach, me => ...)` installs a managed clause onto an existing job title. The cross-cutting form `net.DefinitionClause(kind, name, field, mode, body)` uses the same native seam (`SetDefinitionClause`) for any kind whose manifest carries an embedded compound clause field: building (`potential`, `trigger`), minor title (`allowed_to_hold`, `allowed_to_grant`, `gain_effect`, `lose_effect`), job title (`allow`, `dismiss_trigger`, `gain_effect`, `lose_effect`, `retire_effect`, `death_effect`), trait (`potential`), law (`allow`, `revoke_allowed`, `third_party_allow`, `effect`, `revoke_effect`, `pass_effect`), succession voting (`candidate_trigger`), council position (`potential`, `war_target` - pointer-stored fields, where the seam creates or reuses the 0x60 trigger block at the field offset instead of writing an embedded compound) and cb_type (`is_valid`, `is_valid_title`, `can_use`, `can_use_gui`, `can_use_title` and the eighteen `on_*` effect blocks). Any other kind or field is refused one line. Each call records a clause install at `Configure` and applies it after the content append window. A `net.Trait` body's `Potential` member goes through the same seam after its content declaration, with `PotentialInstall` choosing `Attach` or `Replace`.
 
 | Mode | Trigger slot | Effect slot |
 | --- | --- | --- |

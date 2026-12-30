@@ -654,6 +654,10 @@ std::uintptr_t __cdecl StubLookup(std::uint64_t id) {
     if (address == 0x140407FD0) {
         return reinterpret_cast<std::uintptr_t>(&StandInCouncilPositionCtor);
     }
+    // The cb_type object ctor (id 4361).
+    if (address == 0x1401A9DE0) {
+        return reinterpret_cast<std::uintptr_t>(&StandInCbTypeCtor);
+    }
     // The trait ctor, hash insert, name finder and object finaliser (ids 18399, 18443, 18444
     // and 18424): the harness drives the real content applier and fan-out over this registry.
     if (address == 0x140AA4300) {

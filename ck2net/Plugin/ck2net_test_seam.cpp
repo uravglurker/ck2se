@@ -2115,6 +2115,51 @@ CK2SE_PLUGIN_EXPORT int Ck2NetTest_DestroyCouncilPositionClauses(void* object) {
     return destroyed;
 }
 
+// The cb_type the manager's name finder answers.
+CK2SE_PLUGIN_EXPORT void* Ck2NetTest_CbTypeObject(const char* name) {
+    if (name == nullptr) return nullptr;
+    void* registry = ContentResolveRegistry(ck2net::content::cb_type::kKind);
+    if (registry == nullptr) return nullptr;
+    return ContentFindName(ck2net::content::cb_type::kKind, registry, name);
+}
+
+// Tears down every managed child a cb_type carries across its five embedded trigger clauses,
+// eighteen effect blocks and five weighted blocks (base trigger and entry children), so the
+// clause live count closes.
+CK2SE_PLUGIN_EXPORT int Ck2NetTest_DestroyCbTypeClauses(void* object) {
+    if (object == nullptr) return -1;
+    auto* bytes = static_cast<unsigned char*>(object);
+    int destroyed = 0;
+    auto clearChildren = [&destroyed](unsigned char* container) {
+        auto** begin = *reinterpret_cast<void***>(container + kBlockChildrenOffset);
+        auto** end = *reinterpret_cast<void***>(container + kBlockChildrenOffset + 8);
+        if (begin == nullptr || end == nullptr || end < begin) return;
+        for (auto** child = begin; child < end; ++child) {
+            if (*child == nullptr) continue;
+            DestroyDecisionClause(*child);
+            ++destroyed;
+        }
+        VectorTruncate(container + kBlockChildrenOffset, 0);
+    };
+    for (std::size_t index = 0; index < 5; ++index)
+        clearChildren(bytes + 0x80 + index * 0x60);
+    for (std::size_t index = 0; index < 18; ++index)
+        clearChildren(bytes + 0x260 + index * 0x60);
+    const std::size_t blockOffsets[5] = {0x920, 0x9b0, 0xa40, 0xad0, 0xc40};
+    for (std::size_t offset : blockOffsets) {
+        auto* block = bytes + offset;
+        clearChildren(block + kEventModifierTriggerOffset);
+        auto** entries = *reinterpret_cast<void***>(block + kEventModifierEntriesOffset);
+        auto** entriesEnd = *reinterpret_cast<void***>(block + kEventModifierEntriesOffset + 8);
+        for (auto** entry = entries; entries != nullptr && entriesEnd != nullptr &&
+                                     entry < entriesEnd; ++entry) {
+            if (*entry != nullptr)
+                clearChildren(static_cast<unsigned char*>(*entry));
+        }
+    }
+    return destroyed;
+}
+
 CK2SE_PLUGIN_EXPORT void* Ck2NetTest_TraitObject(const char* name) {
     if (name == nullptr) return nullptr;
     void* registry = ContentResolveRegistry(ck2net::content::trait::kKind);

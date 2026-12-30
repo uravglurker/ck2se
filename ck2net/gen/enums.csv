@@ -37,3 +37,9 @@ culture_grammar_transform,french,1,0x14045EAC0#L353-L384,proved
 culture_grammar_transform,greek,2,0x14045EAC0#L353-L384,proved
 culture_grammar_transform,russian,3,0x14045EAC0#L353-L384,proved
 culture_grammar_transform,none,4,0x14045EAC0#L353-L384,proved
+cb_de_jure_tier,none,0,0x140A4E9D0#L8-L23,proved
+cb_de_jure_tier,baron,1,0x140A4E9D0#L11-L12,proved
+cb_de_jure_tier,count,2,0x140A4E9D0#L8-L9,proved
+cb_de_jure_tier,duke,3,0x140A4E9D0#L14-L16,proved
+cb_de_jure_tier,king,4,0x140A4E9D0#L17-L19,proved
+cb_de_jure_tier,emperor,5,0x140A4E9D0#L20-L22,proved

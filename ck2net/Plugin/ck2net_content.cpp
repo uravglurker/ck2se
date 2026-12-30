@@ -179,6 +179,7 @@ constexpr ContentKindDef kContentKindDefs[] = {
     {"job_titles", "job_title", "job_title"},
     {"job_actions", "job_action", "job_action"},
     {"council_positions", "council_position", "council_position"},
+    {"cb_types", "cb_type", "cb_type"},
     {"culture_groups", "culture_group", "culture_group"},
     {"cultures", "culture", "culture"},
     {"religion_groups", "religion_group", "religion_group"},

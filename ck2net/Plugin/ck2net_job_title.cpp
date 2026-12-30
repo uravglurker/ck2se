@@ -202,6 +202,10 @@ void ContentAfterInsert(const ck2net::Ck2NetKindDesc& kind, void* registry, void
         ContentAfterInsertTrait(kind, registry, object);
         return;
     }
+    if (std::strcmp(kind.kind, "cb_type") == 0) {
+        ContentAfterInsertCbType(kind, registry, object);
+        return;
+    }
     if (std::strcmp(kind.kind, "job_title") != 0)
         return;
     auto* database = static_cast<unsigned char*>(registry) - kind.registry.add;
@@ -436,7 +440,8 @@ void ApplyPendingDefinitionClauses() {
             continue;
         }
         if ((pending.kind == "law" || pending.kind == "succession_voting" ||
-             pending.kind == "trait" || pending.kind == "council_position") &&
+             pending.kind == "trait" || pending.kind == "council_position" ||
+             pending.kind == "cb_type") &&
             !ContentDeclarationAccepted(pending.kind.c_str(), pending.modId.c_str(),
                                         pending.name.c_str())) {
             Log(1, "%s '%s' (mod '%s'): clause '%s' not applied because its declaration "

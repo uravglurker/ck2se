@@ -1840,6 +1840,183 @@ int CouncilPositionStandInVectorCount() {
     return static_cast<int>(end - begin);
 }
 
+// --- cb_type content-kind stand-ins -------------------------------------------------------
+// The cb_type registry is the 0xb0-byte manager behind DAT_141665D90: name hash count at +0,
+// 0x1ff bucket count at +4, bucket table at +8, main vector at +0x10/+0x18/+0x20, the extra
+// is_permanent vector at +0x28/+0x30/+0x38 and 14 cached pointers at +0x40..+0xa8. The object
+// is 0xcd8 bytes (ctor 0x1401A9DE0): name std::string at +0x10, 5 trigger clauses at 0x80..,
+// 18 effect clauses at 0x260.., 5 float-factor weighted blocks at 0x920.. and the scalar/bool
+// block at +0xbb0..+0xcd4.
+constexpr std::size_t kStandInCbTypeSize = 0xcd8;
+constexpr std::size_t kStandInCbTypeCount = 8;
+constexpr int kStandInCbTypeBucketCount = 0x1ff;
+alignas(16) unsigned char g_cbTypeManager[0xb0];
+alignas(16) unsigned char g_cbTypeObjects[kStandInCbTypeCount][kStandInCbTypeSize];
+void* g_cbTypeBuckets[kStandInCbTypeBucketCount];
+std::size_t g_cbTypeObjectCount = 0;
+void* g_cbTypeManagerSlot = nullptr;
+std::uintptr_t g_cbTypeVtable[16];
+std::uintptr_t g_cbTypeTriggerVtable[16];
+std::uintptr_t g_cbTypeEffectVtable[16];
+std::uintptr_t g_cbTypeBlockVtable[24];
+int g_cbTypeCtorCalls = 0;
+
+unsigned char __cdecl StandInCbTypeValid(void*) { return 1; }
+
+void* CbTypeStandInSlot() {
+    if (g_cbTypeManagerSlot == nullptr)
+        g_cbTypeManagerSlot = g_cbTypeManager;
+    return &g_cbTypeManagerSlot;
+}
+
+void ResetCbTypeStandIn() {
+    std::memset(g_cbTypeManager, 0, sizeof(g_cbTypeManager));
+    std::memset(g_cbTypeObjects, 0, sizeof(g_cbTypeObjects));
+    std::memset(g_cbTypeBuckets, 0, sizeof(g_cbTypeBuckets));
+    std::memset(g_cbTypeVtable, 0, sizeof(g_cbTypeVtable));
+    std::memset(g_cbTypeTriggerVtable, 0, sizeof(g_cbTypeTriggerVtable));
+    std::memset(g_cbTypeEffectVtable, 0, sizeof(g_cbTypeEffectVtable));
+    std::memset(g_cbTypeBlockVtable, 0, sizeof(g_cbTypeBlockVtable));
+    g_cbTypeObjectCount = 0;
+    g_cbTypeCtorCalls = 0;
+    const int buckets = kStandInCbTypeBucketCount;
+    std::memcpy(g_cbTypeManager + 4, &buckets, sizeof(buckets));
+    void* bucketArray = g_cbTypeBuckets;
+    std::memcpy(g_cbTypeManager + 8, &bucketArray, sizeof(bucketArray));
+    g_cbTypeVtable[6] = reinterpret_cast<std::uintptr_t>(&StandInCbTypeValid);
+}
+
+void* __cdecl StandInCbTypeCtor(void* self, void* text, unsigned int param3) {
+    if (self == nullptr) return nullptr;
+    ++g_cbTypeCtorCalls;
+    std::memset(self, 0, kStandInCbTypeSize);
+    auto* bytes = static_cast<unsigned char*>(self);
+    void* vtable = g_cbTypeVtable;
+    std::memcpy(bytes, &vtable, sizeof(vtable));
+    const std::uint32_t stamp = 0x18e;
+    std::memcpy(bytes + 0x08, &stamp, sizeof(stamp));
+    const char* name = text != nullptr ? MsStringText(text) : "";
+    WriteStandInStringAt(self, 0x10, name);
+    std::uint32_t arg = param3;
+    std::memcpy(bytes + 0x34, &arg, sizeof(arg));
+    bytes[0xbb8] = 1;
+    bytes[0xbc9] = 1;
+    bytes[0xbca] = 1;
+    bytes[0xbcb] = 1;
+    bytes[0xbcc] = 1;
+    bytes[0xbe1] = 1;
+    bytes[0xbe2] = 1;
+    bytes[0xbe5] = 1;
+    bytes[0xbe6] = 1;
+    bytes[0xbe7] = 1;
+    bytes[0xbe8] = 1;
+    bytes[0xbe9] = 1;
+    const std::int32_t thousand = 1000;
+    std::memcpy(bytes + 0xbf4, &thousand, sizeof(thousand));
+    std::memcpy(bytes + 0xbf8, &thousand, sizeof(thousand));
+    std::memcpy(bytes + 0xbfc, &thousand, sizeof(thousand));
+    const std::int32_t hundred = 100;
+    std::memcpy(bytes + 0xc00, &hundred, sizeof(hundred));
+    std::memcpy(bytes + 0xc04, &hundred, sizeof(hundred));
+    const std::int32_t minusOne = -1;
+    std::memcpy(bytes + 0xc08, &minusOne, sizeof(minusOne));
+    std::memcpy(bytes + 0xc0c, &minusOne, sizeof(minusOne));
+    std::memcpy(bytes + 0xc38, &thousand, sizeof(thousand));
+    const std::int32_t unset = 2;
+    std::memcpy(bytes + 0xcd0, &unset, sizeof(unset));
+    std::memcpy(bytes + 0xcd4, &unset, sizeof(unset));
+    auto flag = [&](const char* expected, std::size_t offset) {
+        if (std::strcmp(name, expected) == 0) bytes[offset] = 1;
+    };
+    flag("bid_for_independence", 0xbb2);
+    flag("cb_faction_independence", 0xbb3);
+    flag("claim", 0xbbc);
+    flag("other_claim", 0xbbd);
+    flag("claim_on_liege", 0xbbe);
+    flag("other_claim_on_liege", 0xbbf);
+    flag("invasion", 0xbce);
+    flag("tribal_invasion", 0xbcf);
+    flag("depose_liege", 0xbd3);
+    flag("embargo_cb", 0xbd6);
+    flag("viking_invasion", 0xbda);
+    flag("cb_install_khan", 0xbdf);
+    for (std::size_t index = 0; index < 5; ++index) {
+        const std::size_t offset = 0x80 + index * 0x60;
+        void* triggerVtable = g_cbTypeTriggerVtable;
+        std::memcpy(bytes + offset, &triggerVtable, sizeof(triggerVtable));
+        std::memcpy(bytes + offset + 0x08, &stamp, sizeof(stamp));
+    }
+    for (std::size_t index = 0; index < 18; ++index) {
+        const std::size_t offset = 0x260 + index * 0x60;
+        void* effectVtable = g_cbTypeEffectVtable;
+        std::memcpy(bytes + offset, &effectVtable, sizeof(effectVtable));
+        std::memcpy(bytes + offset + 0x08, &stamp, sizeof(stamp));
+    }
+    const std::size_t blockOffsets[5] = {0x920, 0x9b0, 0xa40, 0xad0, 0xc40};
+    for (std::size_t offset : blockOffsets) {
+        void* blockVtable = g_cbTypeBlockVtable;
+        std::memcpy(bytes + offset, &blockVtable, sizeof(blockVtable));
+        std::memcpy(bytes + offset + 0x08, &stamp, sizeof(stamp));
+        void* triggerVtable = g_allowBlockVtable;
+        std::memcpy(bytes + offset + 0x28, &triggerVtable, sizeof(triggerVtable));
+        std::memcpy(bytes + offset + 0x30, &stamp, sizeof(stamp));
+        const float factor = 1.0f;
+        std::memcpy(bytes + offset + 0x88, &factor, sizeof(factor));
+    }
+    return self;
+}
+
+void* SeedCbTypeStandIn(const char* name) {
+    if (name == nullptr || g_cbTypeObjectCount >= kStandInCbTypeCount) return nullptr;
+    auto* object = g_cbTypeObjects[g_cbTypeObjectCount++];
+    std::string storage(name);
+    StandInCbTypeCtor(object, &storage, 0);
+    void* element = object;
+    TestPushBack(g_cbTypeManager + 0x10, &element);
+    StandInOpinionModifierInsert(g_cbTypeManager, object);
+    return object;
+}
+
+void* FindCbTypeStandIn(const char* name) {
+    if (name == nullptr) return nullptr;
+    std::string key(name);
+    return StandInOpinionModifierFind(g_cbTypeManager, &key);
+}
+
+void* CbTypeStandInVectorAt(int index) {
+    auto** begin = *reinterpret_cast<void***>(g_cbTypeManager + 0x10);
+    auto** end = *reinterpret_cast<void***>(g_cbTypeManager + 0x18);
+    if (begin == nullptr || end == nullptr || index < 0 || begin + index >= end) return nullptr;
+    return begin[index];
+}
+
+int CbTypeStandInVectorCount() {
+    auto** begin = *reinterpret_cast<void***>(g_cbTypeManager + 0x10);
+    auto** end = *reinterpret_cast<void***>(g_cbTypeManager + 0x18);
+    if (begin == nullptr || end == nullptr || end < begin) return 0;
+    return static_cast<int>(end - begin);
+}
+
+void* CbTypeStandInPermanentAt(int index) {
+    auto** begin = *reinterpret_cast<void***>(g_cbTypeManager + 0x28);
+    auto** end = *reinterpret_cast<void***>(g_cbTypeManager + 0x30);
+    if (begin == nullptr || end == nullptr || index < 0 || begin + index >= end) return nullptr;
+    return begin[index];
+}
+
+int CbTypeStandInPermanentCount() {
+    auto** begin = *reinterpret_cast<void***>(g_cbTypeManager + 0x28);
+    auto** end = *reinterpret_cast<void***>(g_cbTypeManager + 0x30);
+    if (begin == nullptr || end == nullptr || end < begin) return 0;
+    return static_cast<int>(end - begin);
+}
+
+void* CbTypeStandInCached(std::size_t offset) {
+    void* value = nullptr;
+    std::memcpy(&value, g_cbTypeManager + offset, sizeof(value));
+    return value;
+}
+
 // --- trait content-kind stand-ins ---------------------------------------------------------
 // The trait registry is the 0x258-byte object (0x140AA9690#L12-L94): name hash count at +0,
 // 0x1ff bucket count at +4, bucket table at +8, the 18 category vectors at +0x10..+0x1a8 and 19

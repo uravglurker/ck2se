@@ -48,7 +48,19 @@ and a CK2 3.3.3 `CK2game.exe` (`--exe` or `CK2_GAME_EXE`). It writes
   by the plugin's named-block table to that block's base offset), plus `council_position`
   (`council_positions` family, the shared manager registry at `rva:0x1665e38` +0, no finaliser and
   no save; its pointer trigger fields and weighted blocks look their offsets up in the descriptor
-  and are applied by the generic clause and weighted-block entries rather than per-kind slots)
+  and are applied by the generic clause and weighted-block entries rather than per-kind slots),
+  plus `cb_type` (`cb_types` family, `A1` on the 0xb0 manager `rva:0x1665d90` indirect; size `0xcd8`,
+  ctor 4361, insert 4373, push 2710, find 4374, no finaliser, save none; the extra `is_permanent`
+  vector at `+0x28` and the 14 cached pointers `+0x40..+0xa8` are a hand after-insert fan-out in
+  `ContentAfterInsertCbType` for new objects only, like trait; 79 field rows carrying 5 trigger and
+  18 effect clause rows and 5 `weighted-block` rows whose float factor is written by the
+  `SetContentWeightedBlockFloat` entry; `is_permanent`, `is_revolt_cb` and `can_call_vassals` are
+  `mod+create-only`; `third_party_portrait`/`threatening`/`attacker_can_call_allies` are not
+  fields), `enum:cb_de_jure_tier` rows 0..5, and the syntax-family census correction: the
+  `FUN_1400d38a0` key-token-map rows are one id ahead of the parser arms, so `name` is token 27
+  (0x1b) and `sprite` is token 61 (0x3d); the cb_type/mercenary `name` and cb_type `sprite`
+  content-fields rows and members follow the shipped keys (`File` -> `name`/`TitleKey`, `Sprites`
+  -> `Sprite`)
   and the `create-only` access token for fields that cannot
   change on an existing definition. Width-0 alias rows may use the
   `trait-visibility` writer (the two visibility spellings sharing `+0xe88`) or
@@ -141,19 +153,19 @@ and a CK2 3.3.3 `CK2game.exe` (`--exe` or `CK2_GAME_EXE`). It writes
 
 | Census file | Bytes | SHA-256 |
 | --- | ---: | --- |
-| `content-fields-2026-11-30.csv` | 91606 | `a7a9988a4961127c417fcc09e739df276caf9928f8987a3c4577b4ee1269d8b6` |
+| `content-fields-2026-11-30.csv` | 91605 | `c10b85089270af49918d2a199676a4f86c228ad56fa56bd5ee9aaf5d14296e47` |
 | `content-kinds-2026-11-30.csv` | 12066 | `e57b316fc4ae44fd7146fad1bded5728350a4f361fd5e5441964108cb620c599` |
 | `events-decisions-2026-12-01.csv` | 25917 | `21daf85c5d4cb89a73eec70f55b246b297fc62415f1cdd855906c2cfce6d8592` |
 | `factory-arms.csv` | 20998 | `2b06ad3201c607393c6fd353b707377bcc09d6ed50a8e3775872574a20969d40` |
 | `key-dispatch.csv` | 808861 | `b9cb232c9ff35b31435840f19f8614868461fcfdec1cf6bc4882287d6edafc4b` |
-| `key-token-map.csv` | 242030 | `eb0cdfc7599db37c4660e51db9bdd2b49e21b81be55cd3b44095ceb14fc1c909` |
+| `key-token-map.csv` | 242030 | `41c19cb523d90d883d05245456147212da22d093477a7c931d6313dfb2501c04` |
 | `modifier-keys-2026-12-01.csv` | 145946 | `88d73d6706fda2ad71f749c6dcae081a9445dba77fa7dde05c73328c79379668` |
 | `runtime-members-2026-11-30.csv` | 2388890 | `24085dad770ed8e41d1e9e42a9142ce52b5182f0031c21498fedf99ea59f9dc1` |
 | `scope-links-2026-11-30.csv` | 75113 | `2d50f7674807bf9e22b2e41babf82a6f15dab4ce16f89043ecbc7ea866589338` |
 | `vtable-classes.csv` | 7792429 | `f30c8faabd4702a2d2bc67fd347083afa1a1099e6d521c25c9e3592c0f814064` |
 | `writer-bodies.csv` | 240 | `6e5dff223daee21ffe29a7f19dcbfd0a381d3d447505cf9f8f3e011e4faf2a7b` |
 
-Total tracked size of `ck2net/gen/census/`: 11,603,997 bytes.
+Total tracked size of `ck2net/gen/census/`: 11,603,996 bytes.
 
 ## Commands
 

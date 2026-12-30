@@ -24,6 +24,7 @@ internal static class ContentSelfTest
         CheckJobTitleSurface();
         CheckJobActionSurface();
         CheckCouncilPositionSurface();
+        CheckCbTypeSurface();
         CheckTraitSurface();
         CheckLawSurface();
         CheckSuccessionVotingSurface();
@@ -434,6 +435,55 @@ internal static class ContentSelfTest
             BindingFlags.NonPublic | BindingFlags.Static);
         Check(expected is not null && (int)expected.GetRawConstantValue()! == 15,
             "Law carries fifteen hand members");
+    }
+
+    /// <summary>The cb_type surface: the corrected name key (TitleKey) and Title/Description
+    /// fallback, the scalar/string/enum bag fields, the five trigger clauses, eighteen effect
+    /// blocks and five float-factor weighted blocks as hand members, and the removed File/Sprites names.</summary>
+    private static void CheckCbTypeSurface()
+    {
+        var cb = new CbType("claim");
+        Check(cb.ContentKind == "cb_type", "CbType.ContentKind is the manifest id 'cb_type'");
+        Check(cb.Title == "claim" && cb.Description == "claim_desc",
+            "CbType.Title and Description fall back to the block name when no name key is set");
+        cb.TitleKey = "CB_NAME_CLAIM";
+        Check(cb.Title == "CB_NAME_CLAIM" && cb.Description == "CB_NAME_CLAIM_desc",
+            "CbType.Title and Description read the script name key when set");
+        Check(Recorded(cb, "name") is string title && title == "CB_NAME_CLAIM",
+            "CbType.TitleKey records the script name key as 'name'");
+        cb.Sprite = 2;
+        cb.TruceDays = 365;
+        cb.IsPermanent = true;
+        cb.CheckDeJureTier = CbDeJureTier.Duke;
+        cb.InfamyModifier = 0.85;
+        Check(Recorded(cb, "sprite") is int sprite && sprite == 2 &&
+              Recorded(cb, "truce_days") is int truce && truce == 365 &&
+              Recorded(cb, "is_permanent") is bool permanent && permanent &&
+              Recorded(cb, "check_de_jure_tier") is int tier && tier == 3,
+            "CbType records Sprite, TruceDays, IsPermanent and the CheckDeJureTier enum value");
+        Check(Recorded(cb, "infamy_modifier") is int infamy && infamy == 850,
+            "CbType.InfamyModifier is script units and records millis (0.85 -> 850)");
+        Check(typeof(CbType).GetProperty("TitleKey")?.PropertyType == typeof(string) &&
+              typeof(CbType).GetProperty("Sprite")?.PropertyType == typeof(int) &&
+              typeof(CbType).GetProperty("CheckDeJureTier")?.PropertyType == typeof(CbDeJureTier),
+            "CbType carries TitleKey, Sprite and CheckDeJureTier as typed members");
+        Check(typeof(CbType).GetProperty("File") is null &&
+              typeof(CbType).GetProperty("Sprites") is null &&
+              typeof(CbType).GetProperty("ThirdPartyPortrait") is null,
+            "CbType carries no File, Sprites or ThirdPartyPortrait property");
+        Check(typeof(CbType).GetProperty("IsValid")?.PropertyType == typeof(Func<Character, bool>) &&
+              typeof(CbType).GetProperty("CanUseTitle")?.PropertyType == typeof(Func<Character, bool>) &&
+              typeof(CbType).GetProperty("OnAdd")?.PropertyType == typeof(Action<Character>) &&
+              typeof(CbType).GetProperty("OnInvalidationPosttitle")?.PropertyType == typeof(Action<Character>),
+            "CbType exposes the embedded trigger and effect clauses as delegate members");
+        Check(typeof(CbType).GetProperty("AttackerAiVictoryWorth")?.PropertyType == typeof(FloatScoreBlock) &&
+              typeof(CbType).GetProperty("AiWillDo")?.PropertyType == typeof(FloatScoreBlock) &&
+              typeof(FloatScoreBlock).GetProperty("Factor")?.PropertyType == typeof(float),
+            "CbType exposes the five float-factor weighted blocks as FloatScoreBlock members");
+        FieldInfo? expected = typeof(CbType).GetField("kExpectedHandMembers",
+            BindingFlags.NonPublic | BindingFlags.Static);
+        Check(expected is not null && (int)expected.GetRawConstantValue()! == 28,
+            "CbType carries twenty-eight hand members (5 triggers, 18 effects, 5 weighted blocks)");
     }
 
     /// <summary>Records a field the way the loader does: into the definition's own values, in the unit the engine holds.</summary>

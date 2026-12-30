@@ -57,12 +57,6 @@ namespace Ck2Net.Api
             set => Set("father", value);
         }
 
-        public string File
-        {
-            get => GetBag<string>("file", default!);
-            set => Set("file", value);
-        }
-
         public int HeavyInfantry
         {
             get => GetBag<int>("heavy_infantry", default(int));
@@ -133,6 +127,12 @@ namespace Ck2Net.Api
                 BaseLog.Refuse("Mercenary.LightInfantry", "no-mutator");
             }
             return false;
+        }
+
+        public string Name
+        {
+            get => GetBag<string>("name", default!);
+            set => Set("name", value);
         }
 
         public uint NumSubunits
