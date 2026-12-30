@@ -1026,6 +1026,8 @@ bool Applier::Build(const Ck2NetKindDesc& kind,
                     objects.clear();
                     return false;
                 }
+                if (engine.writeExistingBlock != nullptr)
+                    engine.writeExistingBlock(kind, existing, item.stored->name.c_str());
                 // job_title's post-insert fan-out (voter hash/vector, cached pointers) is not
                 // idempotent, so the modify path re-runs it only for the law kinds whose
                 // after-insert pass is.

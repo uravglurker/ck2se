@@ -342,6 +342,7 @@ if(CK2SE_NETHOST_DIR)
     ck2net_plugin_test_succession_voting.cpp
     ck2net_plugin_test_opinion_modifier.cpp
     ck2net_plugin_test_event_modifier.cpp
+    ck2net_plugin_test_modifier_block.cpp
     ck2net_plugin_test_game_rule.cpp
     ck2net_plugin_test_nickname.cpp
     ck2net_plugin_test_screenshot.cpp

@@ -74,6 +74,8 @@ int wmain(int argc, wchar_t** argv) {
         dbgClones = g_scopeClones; dbgResolves = g_scopeResolves;
         RunEventModifierTests(module);
         dbgClones = g_scopeClones; dbgResolves = g_scopeResolves;
+        RunModifierBlockTests(module);
+        dbgClones = g_scopeClones; dbgResolves = g_scopeResolves;
         RunGameRuleTests(module);
         dbgClones = g_scopeClones; dbgResolves = g_scopeResolves;
         RunNicknameTests(module);

@@ -1306,6 +1306,7 @@ void ApplyContent() {
     host.engine.maxOrdinal = &ContentMaxOrdinal;
 // No reset: the engine discards the shipped objects too; a finaliser failure marks the kind partial.
     host.engine.reset = nullptr;
+    host.engine.writeExistingBlock = &WriteDefinitionModifierBlock;
     host.log = &ContentLog;
 
     ck2net::content::Applier applier(host);

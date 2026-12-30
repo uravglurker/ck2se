@@ -230,6 +230,16 @@ namespace
         return true;
     }
 
+    void FixtureWriteExistingBlock(const Ck2NetKindDesc& kind, void* /*object*/,
+                                   const char* name)
+    {
+        if (g_fixture == nullptr)
+            return;
+        ++g_fixture->writeExistingCalls;
+        g_fixture->writeExistingKind = kind.kind != nullptr ? kind.kind : "";
+        g_fixture->writeExistingName = name != nullptr ? name : "";
+    }
+
     void* FixtureFindName(const Ck2NetKindDesc& kind, void* registry, const char* name)
     {
         (void)kind;
@@ -363,6 +373,7 @@ Host ContentFixture::MakeHost()
     host.engine.finalise = &FixtureFinalise;
     host.engine.finaliseCollection = &FixtureFinaliseCollection;
     host.engine.writeField = &FixtureWriteField;
+    host.engine.writeExistingBlock = &FixtureWriteExistingBlock;
     host.engine.findName = &FixtureFindName;
     host.engine.maxOrdinal = &FixtureMaxOrdinal;
     host.engine.reset = &FixtureReset;
@@ -408,6 +419,9 @@ void ContentFixture::Reset()
     finaliseCalls = 0;
     writeCalls = 0;
     resetCalls = 0;
+    writeExistingCalls = 0;
+    writeExistingKind.clear();
+    writeExistingName.clear();
 }
 
 std::uint32_t ContentFixture::MaxOrdinal(const Ck2NetKindDesc& kind) const

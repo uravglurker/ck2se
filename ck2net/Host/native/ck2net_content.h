@@ -91,6 +91,11 @@ namespace content
         void* (*findName)(const Ck2NetKindDesc& kind, void* registry, const char* name);
         std::uint32_t (*maxOrdinal)(const Ck2NetKindDesc& kind, void* registry);
         void (*reset)(const Ck2NetKindDesc& kind, void* registry);
+
+        // Writes a declaration's embedded payload (the modifier block) onto the parsed object the
+        // registry already answers. Called after the descriptor fields on the modify-existing path
+        // only; a constructed object gets its block from construct.
+        void (*writeExistingBlock)(const Ck2NetKindDesc& kind, void* object, const char* name);
     };
 
     struct Host

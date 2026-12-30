@@ -450,6 +450,8 @@ void RunContentTests() {
                   fixture.calls[3] == "hash:ca_wall_2" && fixture.calls[4] == "push:ca_wall_2" &&
                   fixture.calls[5] == "finalise:ca_wall_2",
               "content: build, prepare, fields, insert, finalise is the order");
+        Check(fixture.writeExistingCalls == 0,
+              "content: the construct path never calls the existing-object block seam");
     }
 
     {
@@ -525,6 +527,9 @@ void RunContentTests() {
         Check(fixture.writeCalls == 1 && fixture.calls.size() == 1 &&
                   fixture.calls[0] == "write:holding_type",
               "content: the declared field is written onto the parsed object");
+        Check(fixture.writeExistingCalls == 1 && fixture.writeExistingKind == "building" &&
+                  fixture.writeExistingName == "ca_wall_2",
+              "content: the existing-object block seam runs once with the kind and name");
         Check(fixture.Find("ca_wall_2") == parsed && fixture.registry.listed.size() == 1,
               "content: the registry still answers one object, and it is the parsed one");
         Check(fixture.finaliseCalls == 0,

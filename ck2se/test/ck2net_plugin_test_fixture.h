@@ -1287,6 +1287,7 @@ void RunLawTests(HMODULE module);
 void RunSuccessionVotingTests(HMODULE module);
 void RunOpinionModifierTests(HMODULE module);
 void RunEventModifierTests(HMODULE module);
+void RunModifierBlockTests(HMODULE module);
 void RunGameRuleTests(HMODULE module);
 void RunNicknameTests(HMODULE module);
 
