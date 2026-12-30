@@ -142,17 +142,21 @@ void RunCouncilVotingTests(HMODULE module) {
         GetProcAddress(module, "Ck2NetTest_DestroyClauseSlot"));
     auto clauseLive = reinterpret_cast<int (*)()>(GetProcAddress(module, "Ck2NetTest_ClauseLive"));
     auto clauseFrees = reinterpret_cast<int (*)()>(GetProcAddress(module, "Ck2NetTest_ClauseFrees"));
+    auto clauseAllocations = reinterpret_cast<int (*)()>(
+        GetProcAddress(module, "Ck2NetTest_ClauseAllocations"));
     Check(declareContent != nullptr && applyContent != nullptr && resetApplied != nullptr &&
               clearPending != nullptr && setContentRegistry != nullptr &&
               setContentRva != nullptr && votingObject != nullptr && positionObject != nullptr &&
               setDefinitionClause != nullptr && applyPendingClauses != nullptr &&
-              destroyClauseSlot != nullptr && clauseLive != nullptr && clauseFrees != nullptr,
+              destroyClauseSlot != nullptr && clauseLive != nullptr && clauseFrees != nullptr &&
+              clauseAllocations != nullptr,
           "the council_voting content and clause seams are exported");
     if (declareContent == nullptr || applyContent == nullptr || resetApplied == nullptr ||
         clearPending == nullptr || setContentRegistry == nullptr || setContentRva == nullptr ||
         votingObject == nullptr || positionObject == nullptr ||
         setDefinitionClause == nullptr || applyPendingClauses == nullptr ||
-        destroyClauseSlot == nullptr || clauseLive == nullptr || clauseFrees == nullptr)
+        destroyClauseSlot == nullptr || clauseLive == nullptr || clauseFrees == nullptr ||
+        clauseAllocations == nullptr)
         return;
     const int liveStart = clauseLive();
 
@@ -370,8 +374,6 @@ void RunCouncilVotingTests(HMODULE module) {
             std::memcpy(&defaultWrapper, static_cast<unsigned char*>(object) + 0x50,
                         sizeof(defaultWrapper));
         void* namedWrapper = PtrAt(object, 0x38, 0);
-        void* oldDefaultChild = FirstChild(defaultWrapper);
-        void* oldNamedChild = FirstChild(namedWrapper);
         Check(object != nullptr && defaultWrapper != nullptr && namedWrapper != nullptr &&
                   PtrCount(object, 0x38) == 1 && WrapperChildren(defaultWrapper) == 1 &&
                   WrapperChildren(namedWrapper) == 1,
@@ -379,6 +381,7 @@ void RunCouncilVotingTests(HMODULE module) {
         clearPending();
         resetApplied();
         const int freesBefore = clauseFrees();
+        const int allocationsBefore = clauseAllocations();
         Check(declareContent("council_voting", "testmod", "reuse_pattern", 0, 0, fields.fields,
                              fields.count) == 1 &&
                   setDefinitionClause("council_voting", "testmod", "reuse_pattern",
@@ -396,8 +399,8 @@ void RunCouncilVotingTests(HMODULE module) {
                   replacedDefault == defaultWrapper &&
                   WrapperChildren(defaultWrapper) == 1 && WrapperChildren(namedWrapper) == 1 &&
                   clauseFrees() == freesBefore + 2 &&
-                  FirstChild(defaultWrapper) != oldDefaultChild &&
-                  FirstChild(namedWrapper) != oldNamedChild,
+                  clauseAllocations() == allocationsBefore + 2 &&
+                  FirstChild(defaultWrapper) != nullptr && FirstChild(namedWrapper) != nullptr,
               "reuse: Replace finds the existing named wrapper in +0x38 and the default wrapper "
               "at +0x50 (same pointers, no duplicate entry), destroys both old children and "
               "installs one new child in each");
