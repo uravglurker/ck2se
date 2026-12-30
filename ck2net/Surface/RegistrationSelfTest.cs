@@ -1095,6 +1095,7 @@ internal static unsafe class RegistrationSelfTest
                 "an empty composed option body still registers and writes no line");
 
             CheckArtifactRegistration(net);
+            CheckObjectiveExecutionRegistration(net);
             CheckTraitRegistration(net);
             CheckJobActionRegistration(net);
             CheckCouncilPositionRegistration(net);
@@ -1723,6 +1724,88 @@ internal static unsafe class RegistrationSelfTest
               _definitionClauseField == "active" &&
               _definitionClauseMode == (int)ClauseInstall.Replace,
             "Bloodline.Active goes to SetDefinitionClause for bloodline/active in Replace mode");
+    }
+
+    /// <summary>The objective and execution_method registration path: objective fields, Order,
+    /// clauses and int-factor weighted blocks reach their seams; execution_method appends a
+    /// nameless vector entry with its clause and weighted block and sends no name.</summary>
+    private static void CheckObjectiveExecutionRegistration(ICk2Net net)
+    {
+        _accept = true;
+        _declaredFields.Clear();
+        _declaredCalls = 0;
+        _declaredHasOrder = 0;
+        _declaredOrder = 0;
+        _definitionClauseCalls = 0;
+        _definitionClauseKind = "";
+        _definitionClauseMod = "";
+        _definitionClauseName = "";
+        _definitionClauseField = "";
+        _definitionClauseMode = -1;
+        _contentBlockCalls = 0;
+        _contentBlockKind = "";
+        _contentBlockMod = "";
+        _contentBlockName = "";
+        _contentBlockField = "";
+        _contentBlockFactor = -1;
+        string objectiveName = net.Objective("plot_probe", o =>
+        {
+            o.Order = 7;
+            o.Type = ObjectiveType.LiegeTitles;
+            o.WarningLevel = 0.7;
+            o.PotentialTraits.Add("brave");
+            o.Allow = me => me.IsLanded;
+            o.Effect = me => { };
+            o.Chance = new ScoreBlock { Factor = 2 };
+            o.Membership = new ScoreBlock { Factor = 3 };
+        });
+        Check(objectiveName == "plot_probe" && _declaredCalls == 1 &&
+              _declaredKind == "objective" && _declaredName == "plot_probe" &&
+              _declaredHasOrder == 1 && _declaredOrder == 7,
+            "net.Objective answers the name and files the ordinal-saved objective with its Order");
+        Check(CapturedInt("type") == (int)ObjectiveType.LiegeTitles &&
+              CapturedInt("warning_level") == 700 &&
+              CapturedFieldType("potential_traits") == ValueTypeStringList,
+            "Objective type, milli warning_level and trait list reach the host under their script keys");
+        Check(_definitionClauseCalls == 2 && _definitionClauseKind == "objective" &&
+              _definitionClauseName == "plot_probe" &&
+              _definitionClauseField == "effect" &&
+              _definitionClauseMode == (int)ClauseInstall.Replace,
+            "Objective.Allow and Effect go to SetDefinitionClause in Replace mode");
+        Check(_contentBlockCalls == 2 && _contentBlockKind == "objective" &&
+              _contentBlockMod == "regtest" && _contentBlockName == "plot_probe" &&
+              _contentBlockField == "membership" && _contentBlockFactor == 3,
+            "Objective.Chance and Membership go to SetContentWeightedBlock (int factor)");
+
+        _accept = true;
+        _declaredFields.Clear();
+        _declaredCalls = 0;
+        _declaredHasOrder = 0;
+        _definitionClauseCalls = 0;
+        _contentBlockCalls = 0;
+        string methodName = net.ExecutionMethod("probe_method", m =>
+        {
+            m.Death = "death_execution_crushing";
+            m.Trigger = me => me.IsLanded;
+            m.ExtraEffect = me => { };
+            m.WeightMultiplier = new ScoreBlock { Factor = 4 };
+        });
+        Check(methodName == "probe_method" && _declaredCalls == 1 &&
+              _declaredKind == "execution_method" && _declaredName == "probe_method" &&
+              _declaredHasOrder == 0,
+            "net.ExecutionMethod answers the declaration key and files execution_method with no Order");
+        Check(CapturedFieldType("death") == ValueTypeString &&
+              CapturedFieldNamed("death").Text == "death_execution_crushing",
+            "ExecutionMethod.Death reaches the host as a String token name");
+        Check(_definitionClauseCalls == 2 && _definitionClauseKind == "execution_method" &&
+              _definitionClauseName == "probe_method" &&
+              _definitionClauseField == "extra_effect" &&
+              _definitionClauseMode == (int)ClauseInstall.Replace,
+            "ExecutionMethod.Trigger and ExtraEffect go to SetDefinitionClause in Replace mode");
+        Check(_contentBlockCalls == 1 && _contentBlockKind == "execution_method" &&
+              _contentBlockMod == "regtest" && _contentBlockName == "probe_method" &&
+              _contentBlockField == "weight_multiplier" && _contentBlockFactor == 4,
+            "ExecutionMethod.WeightMultiplier goes to SetContentWeightedBlock (int factor)");
     }
 
     /// <summary>The succession_voting content path: hand members reach their block, stance and

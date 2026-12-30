@@ -347,6 +347,7 @@ if(CK2SE_NETHOST_DIR)
     ck2net_plugin_test_wonder.cpp
     ck2net_plugin_test_trade_offmap.cpp
     ck2net_plugin_test_artifact_bloodline.cpp
+    ck2net_plugin_test_objective_execution.cpp
     ck2net_plugin_test_holding_type.cpp
     ck2net_plugin_test_culture.cpp
     ck2net_plugin_test_religion.cpp

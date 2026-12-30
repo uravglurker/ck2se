@@ -54,3 +54,18 @@ bloodline_inheritance,all_descendants,0,0x140181B40#L47-L76,proved
 bloodline_inheritance,matrilineal,1,0x140181B40#L47-L76,proved
 bloodline_inheritance,patrilineal,2,0x140181B40#L47-L76,proved
 bloodline_inheritance,no_inheritance,3,0x140181B40#L47-L76,proved
+objective_type,character,0,0x140369010#L4-L44; 0x1403690E0#L112-L116,proved
+objective_type,spouse,1,0x140369010#L4-L44; 0x1403690E0#L112-L116,proved
+objective_type,rivals,2,0x140369010#L4-L44; 0x1403690E0#L112-L116,proved
+objective_type,friends,3,0x140369010#L4-L44; 0x1403690E0#L112-L116,proved
+objective_type,children,4,0x140369010#L4-L44; 0x1403690E0#L112-L116,proved
+objective_type,siblings,5,0x140369010#L4-L44; 0x1403690E0#L112-L116,proved
+objective_type,liege_titles,6,0x140369010#L4-L44; 0x1403690E0#L112-L116,proved
+objective_type,vassal_titles,7,0x140369010#L4-L44; 0x1403690E0#L112-L116,proved
+objective_type,realm_titles,8,0x140369010#L4-L44; 0x1403690E0#L112-L116,proved
+objective_type,independent_titles,9,0x140369010#L4-L44; 0x1403690E0#L112-L116,proved
+objective_type,realm_characters,10,0x140369010#L4-L44; 0x1403690E0#L112-L116,proved
+objective_type,realm_characters_plus,11,0x140369010#L4-L44; 0x1403690E0#L112-L116,proved
+objective_type,independent_rulers,12,0x140369010#L4-L44; 0x1403690E0#L112-L116,proved
+objective_type,liege_titles_w_claimant,13,0x140369010#L4-L44; 0x1403690E0#L112-L116,proved
+objective_type,rep_trade_posts,14,0x140369010#L4-L44; 0x1403690E0#L112-L116,proved

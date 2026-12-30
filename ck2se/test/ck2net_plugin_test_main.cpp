@@ -76,6 +76,7 @@ int wmain(int argc, wchar_t** argv) {
         RunWonderTests(module);
         RunTradeRouteOffmapTests(module);
         RunArtifactBloodlineTests(module);
+        RunObjectiveExecutionTests(module);
         RunHoldingTypeTests(module);
         RunCultureTests(module);
         RunReligionTests(module);

@@ -199,6 +199,12 @@ namespace Ck2Net.Api
         /// <summary>Records one bloodline definition for the native loader: picture, stacking, allow_bastards, matrilineal_override, the inheritance enum, the shared modifier block at +0, the flags token list and the active clause. A name the registry already answers starts prefilled from that bloodline's readable fields and writes only what the builder sets; flags stays create-only and the identity name/description are never rewritten.</summary>
         string Bloodline(string name, Action<Bloodline> body);
 
+        /// <summary>Records one objective definition for the native loader: type, modifier_name, diplomacy_icon, warning_level, the plot/focus bools (exclusive, can_cancel, is_job_ambition included), the shared modifier block at +0, the three trait-id lists, the chance/membership int-factor weighted blocks and the abort/potential/target_potential/allow/allow_join/player_allow/success/society_plot triggers and effect/abort_effect/creation_effect effects. The category comes from the name prefix before '_' at load (plot/faction/focus, else Ambition) and the per-category ordinal at +0x398 is assigned by the loader fan-out; the definition is saved by ordinal, so the declaration needs Order. A name the registry already answers starts prefilled from that objective's readable fields and writes only what the builder sets; the trait lists stay create-only and the identity name/description and category/ordinal are never rewritten.</summary>
+        string Objective(string name, Action<Objective> body);
+
+        /// <summary>Records one execution method definition for the native loader: the death key token, the trigger, the int-factor weight_multiplier block and the extra_effect. The kind has no name or identity in the engine (a plain vector), so the declaration name is only a mod-unique declaration key and the surface is append-only: a second declaration always appends a new vector entry and no existing method can be modified by name.</summary>
+        string ExecutionMethod(string name, Action<ExecutionMethod> body);
+
         /// <summary>Records one game rule for the native loader: its title key, its groups and at least one option. `has_game_rule` answers the option the player holds.</summary>
         string GameRule(string name, Action<GameRule> body);
 
@@ -827,6 +833,29 @@ namespace Ck2Net.Api
 
             var definition = new Bloodline(name);
             Ck2NetRuntime.PrefillContent("bloodline", name, definition);
+            body(definition);
+            Ck2NetRuntime.DeclareContent(name, definition);
+            return name;
+        }
+
+        public string Objective(string name, Action<Objective> body)
+        {
+            ArgumentNullException.ThrowIfNull(name);
+            ArgumentNullException.ThrowIfNull(body);
+
+            var definition = new Objective(name);
+            Ck2NetRuntime.PrefillContent("objective", name, definition);
+            body(definition);
+            Ck2NetRuntime.DeclareContent(name, definition);
+            return name;
+        }
+
+        public string ExecutionMethod(string name, Action<ExecutionMethod> body)
+        {
+            ArgumentNullException.ThrowIfNull(name);
+            ArgumentNullException.ThrowIfNull(body);
+
+            var definition = new ExecutionMethod();
             body(definition);
             Ck2NetRuntime.DeclareContent(name, definition);
             return name;

@@ -90,7 +90,19 @@ and a CK2 3.3.3 `CK2game.exe` (`--exe` or `CK2_GAME_EXE`). It writes
   11 + 7 field rows including the `int-token-list` flag lists, the `token-id-string` slot, the
   `clause-trigger-pointer` artifact clauses, the `bloodline_inheritance` enum and the base-block
   `is_visible`/`static_modifier_cap` rows; `artifact` ships 416 definitions (the two `slots`
-  blocks excluded).
+  blocks excluded). `objective` is shape C (`rva:0x176c2b0`, indirect, pair 0 offsets
+  `count=0x0/bucket=0x4/buckets=0x8/begin=0x10/end=0x18/cap=0x20`; the hand fan-out
+  `ContentAfterInsertObjective` picks the category pair from the name prefix, sets the category
+  flag and the per-category ordinal at `+0x398`), size `0x8a8`, ctor 7050, loader 7075, insert
+  4121, push 2710, find 4122, save `ordinal` (so `Order` is required), 32 field rows and the new
+  `trait-list` type/writer (`Ck2NetValueType::TraitList`, trait names resolved through the trait
+  finder into `std::vector<int>`), the `objective_type` 15-value enum, the `weighted-block` chance
+  and membership rows and the clause rows; `objectives` adds the `modifier-kinds.csv` row for the
+  shared block at `+0`. `execution_method` is shape A2 (`rva:0x13d6bf8` direct, vector
+  `+0x10/+0x18/+0x20`), size `0x168`, ctor 6923 with empty `ctor_args` (no name: a `ctor_args`
+  row may be empty, with `name_offset` 0), loader 6933, insert `vector` push 2710, find `none`,
+  save `none`, 4 field rows (death token, trigger, int-factor `weight_multiplier`, extra_effect);
+  the declaration key is only the mod-side handle and the surface is append-only.
   wonder_upgrade's milli gold costs and its `ai_will_do` int-factor weighted block at `+0x170`;
   wonder_upgrade's `local_modifier`/`owner_modifier` blocks at `+0x218`/`+0x5b0` are hand
   `ModifierBlock` members with prefixed keys and named-block rows, and `wonder_stage` has a base

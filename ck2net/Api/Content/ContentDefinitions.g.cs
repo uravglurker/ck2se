@@ -1,6 +1,6 @@
 // GENERATED FILE - do not edit. Regenerate with: dotnet tools/Ck2se/Tools/bin/Release/net10.0/Ck2se.Tools.dll gen-content
-// Source: ck2net/gen/kinds.csv 0a62184afeeb4d8f03fa73781126368e3793df64f92fd243358bba582dd46b28, fields.csv 8b8b6b1fd0316bc551c65b0b273742d2c9d1f5aee167f02d42c1cd36472a59d1, enums.csv ef62678146bed63a092714190fd486c33b7dabe18d5844687a3f77c9f7d47ba8.
-// manifest sha256 8577f920012c5e29f3dbc9782c6b406e1b5f0d221eda94fe1fa73fd787114c74; kinds 32, fields 656, enums 10.
+// Source: ck2net/gen/kinds.csv 5daf98567b52507d0912f56175eb597b5bfe3bc653e34ed6d5a131af9efc6af2, fields.csv 8cdf2d5af86a8ec1b6c4e93edf5a539c6ced0fee8d56b6e259521225ce4ff4da, enums.csv 31b8a0b49d4691e6eb848d545384fcbf0fcee5e37c2810d05c5e91e89fc188ee.
+// manifest sha256 617cc12d5ab8aee4ef0a939485daab1e72dd2f95cb49fe6596ead7fc89d9a786; kinds 34, fields 692, enums 11.
 
 #nullable enable
 
@@ -113,6 +113,26 @@ namespace Ck2Net.Api.Content
         Matrilineal = 1,
         Patrilineal = 2,
         NoInheritance = 3,
+    }
+
+    /// <summary>ObjectiveType values; one locator covers all of them: 0x140369010#L4-L44; 0x1403690E0#L112-L116. Proved or inferred status and each locator live in ck2net/gen/enums.csv.</summary>
+    public enum ObjectiveType
+    {
+        Character = 0,
+        Spouse = 1,
+        Rivals = 2,
+        Friends = 3,
+        Children = 4,
+        Siblings = 5,
+        LiegeTitles = 6,
+        VassalTitles = 7,
+        RealmTitles = 8,
+        IndependentTitles = 9,
+        RealmCharacters = 10,
+        RealmCharactersPlus = 11,
+        IndependentRulers = 12,
+        LiegeTitlesWClaimant = 13,
+        RepTradePosts = 14,
     }
 
     public readonly struct ContentValue

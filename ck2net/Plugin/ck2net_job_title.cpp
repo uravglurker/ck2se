@@ -210,6 +210,10 @@ void ContentAfterInsert(const ck2net::Ck2NetKindDesc& kind, void* registry, void
         ContentAfterInsertCbType(kind, registry, object);
         return;
     }
+    if (std::strcmp(kind.kind, "objective") == 0) {
+        ContentAfterInsertObjective(kind, registry, object);
+        return;
+    }
     if (std::strcmp(kind.kind, "job_title") != 0)
         return;
     auto* database = static_cast<unsigned char*>(registry) - kind.registry.add;

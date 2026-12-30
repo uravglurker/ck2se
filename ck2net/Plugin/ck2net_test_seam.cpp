@@ -2236,6 +2236,20 @@ CK2SE_PLUGIN_EXPORT void* Ck2NetTest_BloodlineObject(const char* name) {
     return ContentFindName(ck2net::content::bloodline::kKind, registry, name);
 }
 
+CK2SE_PLUGIN_EXPORT void* Ck2NetTest_ObjectiveObject(const char* name) {
+    if (name == nullptr) return nullptr;
+    void* registry = ContentResolveRegistry(ck2net::content::objective::kKind);
+    if (registry == nullptr) return nullptr;
+    return ContentFindName(ck2net::content::objective::kKind, registry, name);
+}
+
+CK2SE_PLUGIN_EXPORT void* Ck2NetTest_ExecutionMethodObject(const char* name) {
+    if (name == nullptr) return nullptr;
+    void* registry = ContentResolveRegistry(ck2net::content::execution_method::kKind);
+    if (registry == nullptr) return nullptr;
+    return ContentFindName(ck2net::content::execution_method::kKind, registry, name);
+}
+
 // Tears down the managed children of the wonder's two embedded clauses (+0x58, +0x128).
 CK2SE_PLUGIN_EXPORT int Ck2NetTest_DestroyWonderClauses(void* object) {
     if (object == nullptr) return 0;

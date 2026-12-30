@@ -844,6 +844,10 @@ namespace Ck2Net.Api
                         DeclareArtifactMembers(name, artifact);
                     if (declared != 0 && definition is Bloodline bloodline)
                         DeclareBloodlineMembers(name, bloodline);
+                    if (declared != 0 && definition is Objective objective)
+                        DeclareObjectiveMembers(CurrentModId, name, objective);
+                    if (declared != 0 && definition is ExecutionMethod executionMethod)
+                        DeclareExecutionMethodMembers(name, executionMethod);
                     return declared != 0 ? 1 : 0;
                 }
             }
@@ -1034,6 +1038,30 @@ namespace Ck2Net.Api
             if (bloodline.Active != null)
                 SetDefinitionClause("bloodline", name, "active", ClauseInstall.Replace,
                     bloodline.Active);
+        }
+
+        private static void DeclareObjectiveMembers(string modId, string name, Objective objective)
+        {
+            if (objective.Abort != null) SetDefinitionClause("objective", name, "abort", ClauseInstall.Replace, objective.Abort);
+            if (objective.Potential != null) SetDefinitionClause("objective", name, "potential", ClauseInstall.Replace, objective.Potential);
+            if (objective.TargetPotential != null) SetDefinitionClause("objective", name, "target_potential", ClauseInstall.Replace, objective.TargetPotential);
+            if (objective.Allow != null) SetDefinitionClause("objective", name, "allow", ClauseInstall.Replace, objective.Allow);
+            if (objective.AllowJoin != null) SetDefinitionClause("objective", name, "allow_join", ClauseInstall.Replace, objective.AllowJoin);
+            if (objective.PlayerAllow != null) SetDefinitionClause("objective", name, "player_allow", ClauseInstall.Replace, objective.PlayerAllow);
+            if (objective.Success != null) SetDefinitionClause("objective", name, "success", ClauseInstall.Replace, objective.Success);
+            if (objective.SocietyPlot != null) SetDefinitionClause("objective", name, "society_plot", ClauseInstall.Replace, objective.SocietyPlot);
+            if (objective.Effect != null) SetDefinitionClause("objective", name, "effect", ClauseInstall.Replace, objective.Effect);
+            if (objective.AbortEffect != null) SetDefinitionClause("objective", name, "abort_effect", ClauseInstall.Replace, objective.AbortEffect);
+            if (objective.CreationEffect != null) SetDefinitionClause("objective", name, "creation_effect", ClauseInstall.Replace, objective.CreationEffect);
+            if (objective.Chance != null) SetContentWeightedBlock(modId, "objective", name, "chance", objective.Chance);
+            if (objective.Membership != null) SetContentWeightedBlock(modId, "objective", name, "membership", objective.Membership);
+        }
+
+        private static void DeclareExecutionMethodMembers(string name, ExecutionMethod method)
+        {
+            if (method.Trigger != null) SetDefinitionClause("execution_method", name, "trigger", ClauseInstall.Replace, method.Trigger);
+            if (method.ExtraEffect != null) SetDefinitionClause("execution_method", name, "extra_effect", ClauseInstall.Replace, method.ExtraEffect);
+            if (method.WeightMultiplier != null) SetContentWeightedBlock(CurrentModId, "execution_method", name, "weight_multiplier", method.WeightMultiplier);
         }
 
         /// <summary>Records the hand clause members of a Government declaration after its field bag: the base 0x940 clauses go through the clause seam in Replace mode (the pointer-stored triggers create or reuse their 0x60 block; the embedded triggers/effects join their compound). Omitted members send nothing, so an existing government keeps its parsed clauses.</summary>

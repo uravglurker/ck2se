@@ -97,8 +97,9 @@ void __cdecl TestDecisionFree(void* block) { ::operator delete(block); }
 extern alignas(16) unsigned char g_lawManagerStandIn[0x328];
 
 bool IsOffmapHashRegistry(void* map);
+bool IsObjectiveHashRegistry(void* map);
 void* __cdecl TestDecisionMapInsert(void* map, void* decision) {
-    if (IsOffmapHashRegistry(map)) {
+    if (IsOffmapHashRegistry(map) || IsObjectiveHashRegistry(map)) {
         if (map != nullptr) ++*static_cast<std::uint32_t*>(map);
         return decision;
     }
@@ -212,9 +213,28 @@ void* LawManagerBase() { return g_lawManagerStandIn; }
 void* LawDefaultGroupCell() { return &g_lawDefaultGroupPointer; }
 void* LawDefaultGroupObject() { return g_lawDefaultGroupStandIn; }
 
+// objective manager (0xa0 bytes: four {hash 0x28, vector 0x18} pairs at +0x00/+0x28/+0x50/+0x78)
+alignas(16) unsigned char g_objectiveManager[0xa0];
+// execution_method registry (0x1413d6bf8 direct): plain vector at +0x10/+0x18/+0x20
+alignas(16) unsigned char g_executionMethodRegistry[0x28];
+
 void* __cdecl StandInLawFind(void* registry, const void* name) {
     if (name == nullptr) return nullptr;
     const char* text = MsStringText(name);
+    static constexpr std::size_t kObjectivePairs[4] = {0x00, 0x28, 0x50, 0x78};
+    for (std::size_t pair : kObjectivePairs) {
+        if (registry == g_objectiveManager + pair) {
+            auto** begin = *reinterpret_cast<void***>(g_objectiveManager + pair + 0x10);
+            auto** end = *reinterpret_cast<void***>(g_objectiveManager + pair + 0x18);
+            for (auto** entry = begin; begin != nullptr && entry < end; ++entry) {
+                if (*entry == nullptr) continue;
+                if (std::strcmp(MsStringText(static_cast<unsigned char*>(*entry) + 0x368), text) ==
+                    0)
+                    return *entry;
+            }
+            return nullptr;
+        }
+    }
     if (registry == g_offmapPolicyRegistry + 0x18 || registry == g_offmapStatusRegistry + 0x18 ||
         registry == g_artifactRegistry + 0x18 ||
         registry == g_bloodlineRegistry + 0x18) {
@@ -3895,9 +3915,177 @@ int ArtifactStandInVectorCount() { return OffmapKindStandInVectorCount(g_artifac
 void* ArtifactStandInVectorAt(int index) {
     return OffmapKindStandInVectorAt(g_artifactRegistry, index);
 }
+bool IsObjectiveHashRegistry(void* map) {
+    const auto address = reinterpret_cast<std::uintptr_t>(map);
+    const auto begin = reinterpret_cast<std::uintptr_t>(g_objectiveManager);
+    return map != nullptr && address >= begin && address < begin + sizeof(g_objectiveManager);
+}
 int BloodlineStandInVectorCount() { return OffmapKindStandInVectorCount(g_bloodlineRegistry); }
 void* BloodlineStandInVectorAt(int index) {
     return OffmapKindStandInVectorAt(g_bloodlineRegistry, index);
+}
+
+// --- objective / execution_method content-kind stand-ins -----------------------------------
+constexpr std::size_t kStandInObjectiveSize = 0x8a8;
+constexpr std::size_t kStandInObjectiveCount = 24;
+alignas(16) unsigned char g_objectiveObjects[kStandInObjectiveCount][kStandInObjectiveSize];
+alignas(16) unsigned char g_objectiveSentinel[kStandInObjectiveSize];
+alignas(16) unsigned char g_objectiveClauseClass[0x60];
+alignas(16) unsigned char g_objectiveBlockClass[0x90];
+void* g_objectiveManagerSlot = nullptr;
+std::size_t g_objectiveObjectCount = 0;
+int g_objectiveCtorCalls = 0;
+
+void* ObjectiveStandInSlot() { return &g_objectiveManagerSlot; }
+void* ObjectiveStandInManager() { return g_objectiveManager; }
+
+void ResetObjectiveStandIn() {
+    std::memset(g_objectiveManager, 0, sizeof(g_objectiveManager));
+    std::memset(g_objectiveObjects, 0, sizeof(g_objectiveObjects));
+    std::memset(g_objectiveSentinel, 0, sizeof(g_objectiveSentinel));
+    std::memset(g_objectiveClauseClass, 0, sizeof(g_objectiveClauseClass));
+    std::memset(g_objectiveBlockClass, 0, sizeof(g_objectiveBlockClass));
+    g_objectiveObjectCount = 0;
+    g_objectiveCtorCalls = 0;
+    g_objectiveManagerSlot = g_objectiveManager;
+    const std::size_t capacity = 15;
+    std::memcpy(g_objectiveSentinel + 0x348 + 0x18, &capacity, sizeof(capacity));
+    std::memcpy(g_objectiveSentinel + 0x368 + 0x18, &capacity, sizeof(capacity));
+    std::memcpy(g_objectiveSentinel + 0x398 + 0x18, &capacity, sizeof(capacity));
+    g_objectiveSentinel[0x391] = 1;
+    static constexpr std::size_t kPairs[4] = {0x00, 0x28, 0x50, 0x78};
+    for (std::size_t pair : kPairs) {
+        void* sentinel = g_objectiveSentinel;
+        TestPushBack(g_objectiveManager + pair + 0x10, &sentinel);
+    }
+}
+
+void* __cdecl StandInObjectiveCtor(void* self, void* text, unsigned int ordinal) {
+    (void)ordinal;
+    if (self == nullptr) return nullptr;
+    ++g_objectiveCtorCalls;
+    std::memset(self, 0, kStandInObjectiveSize);
+    auto* bytes = static_cast<unsigned char*>(self);
+    const std::uint32_t stamp = 0x18e;
+    auto* vtable = g_objectiveClauseClass;
+    std::memcpy(bytes, &vtable, sizeof(vtable));
+    std::memcpy(bytes + 0x08, &stamp, sizeof(stamp));
+    const char* name = text != nullptr ? MsStringText(text) : "";
+    WriteStandInStringAt(self, 0x348, "");
+    WriteStandInStringAt(self, 0x368, name);
+    WriteStandInStringAt(self, 0x398, "");
+    WriteStandInStringAt(self, 0x3a0, "");
+    WriteStandInStringAt(self, 0x3c0, "");
+    WriteStandInStringAt(self, 0x3e0, "");
+    bytes[0x391] = 1;
+    bytes[0x89c] = 1;
+    static constexpr std::size_t kClauses[8] = {0x588, 0x5e8, 0x648, 0x6a8,
+                                                0x708, 0x768, 0x7c8, 0x828};
+    for (std::size_t offset : kClauses) {
+        void* clause = g_objectiveClauseClass;
+        std::memcpy(bytes + offset, &clause, sizeof(clause));
+        std::memcpy(bytes + offset + 0x08, &stamp, sizeof(stamp));
+    }
+    static constexpr std::size_t kBlocks[2] = {0x450, 0x4e0};
+    for (std::size_t offset : kBlocks) {
+        void* block = g_objectiveBlockClass;
+        std::memcpy(bytes + offset, &block, sizeof(block));
+        std::memcpy(bytes + offset + 0x08, &stamp, sizeof(stamp));
+        const std::int32_t factor = 1;
+        std::memcpy(bytes + offset + 0x88, &factor, sizeof(factor));
+    }
+    return self;
+}
+
+int ObjectiveStandInCount(std::size_t pairOffset);
+void* SeedObjectiveStandIn(const char* name, std::size_t pairOffset) {
+    if (name == nullptr || g_objectiveObjectCount >= kStandInObjectiveCount) return nullptr;
+    auto* object = g_objectiveObjects[g_objectiveObjectCount++];
+    std::string storage(name);
+    StandInObjectiveCtor(object, &storage, 0);
+    void* element = object;
+    TestPushBack(g_objectiveManager + pairOffset + 0x10, &element);
+    const int count = ObjectiveStandInCount(pairOffset);
+    const std::int32_t ordinal = count - 1;
+    std::memcpy(object + 0x398, &ordinal, sizeof(ordinal));
+    return object;
+}
+
+int ObjectiveStandInCount(std::size_t pairOffset) {
+    auto** begin = *reinterpret_cast<void***>(g_objectiveManager + pairOffset + 0x10);
+    auto** end = *reinterpret_cast<void***>(g_objectiveManager + pairOffset + 0x18);
+    if (begin == nullptr || end == nullptr || end < begin) return 0;
+    return static_cast<int>(end - begin);
+}
+void* ObjectiveStandInAt(std::size_t pairOffset, int index) {
+    auto** begin = *reinterpret_cast<void***>(g_objectiveManager + pairOffset + 0x10);
+    auto** end = *reinterpret_cast<void***>(g_objectiveManager + pairOffset + 0x18);
+    if (begin == nullptr || end == nullptr || index < 0 || begin + index >= end) return nullptr;
+    return begin[index];
+}
+
+// execution_method: the fixed 0x13d6bf8 object with a plain vector at +0x10/+0x18/+0x20.
+constexpr std::size_t kStandInExecutionMethodSize = 0x168;
+constexpr std::size_t kStandInExecutionMethodCount = 8;
+alignas(16) unsigned char g_executionMethodObjects[kStandInExecutionMethodCount]
+                                                   [kStandInExecutionMethodSize];
+alignas(16) unsigned char g_executionMethodClauseClass[0x60];
+alignas(16) unsigned char g_executionMethodBlockClass[0x90];
+std::size_t g_executionMethodObjectCount = 0;
+int g_executionMethodCtorCalls = 0;
+
+void ResetExecutionMethodStandIn() {
+    std::memset(g_executionMethodRegistry, 0, sizeof(g_executionMethodRegistry));
+    std::memset(g_executionMethodObjects, 0, sizeof(g_executionMethodObjects));
+    std::memset(g_executionMethodClauseClass, 0, sizeof(g_executionMethodClauseClass));
+    std::memset(g_executionMethodBlockClass, 0, sizeof(g_executionMethodBlockClass));
+    g_executionMethodObjectCount = 0;
+    g_executionMethodCtorCalls = 0;
+}
+void* ExecutionMethodStandInRegistry() { return g_executionMethodRegistry; }
+int ExecutionMethodStandInCount() {
+    auto** begin = *reinterpret_cast<void***>(g_executionMethodRegistry + 0x10);
+    auto** end = *reinterpret_cast<void***>(g_executionMethodRegistry + 0x18);
+    if (begin == nullptr || end == nullptr || end < begin) return 0;
+    return static_cast<int>(end - begin);
+}
+void* ExecutionMethodStandInAt(int index) {
+    auto** begin = *reinterpret_cast<void***>(g_executionMethodRegistry + 0x10);
+    auto** end = *reinterpret_cast<void***>(g_executionMethodRegistry + 0x18);
+    if (begin == nullptr || end == nullptr || index < 0 || begin + index >= end) return nullptr;
+    return begin[index];
+}
+void* __cdecl StandInExecutionMethodCtor(void* self) {
+    if (self == nullptr) return nullptr;
+    ++g_executionMethodCtorCalls;
+    std::memset(self, 0, kStandInExecutionMethodSize);
+    auto* bytes = static_cast<unsigned char*>(self);
+    const std::uint32_t stamp = 0x18e;
+    auto* vtable = g_executionMethodClauseClass;
+    std::memcpy(bytes, &vtable, sizeof(vtable));
+    std::memcpy(bytes + 0x08, &stamp, sizeof(stamp));
+    const std::uint32_t death = 0x2e5au;
+    std::memcpy(bytes + 0x10, &death, sizeof(death));
+    void* clause = g_executionMethodClauseClass;
+    std::memcpy(bytes + 0x18, &clause, sizeof(clause));
+    std::memcpy(bytes + 0x18 + 0x08, &stamp, sizeof(stamp));
+    void* block = g_executionMethodBlockClass;
+    std::memcpy(bytes + 0x78, &block, sizeof(block));
+    std::memcpy(bytes + 0x78 + 0x08, &stamp, sizeof(stamp));
+    const std::int32_t factor = 1;
+    std::memcpy(bytes + 0x78 + 0x88, &factor, sizeof(factor));
+    void* effect = g_executionMethodClauseClass;
+    std::memcpy(bytes + 0x108, &effect, sizeof(effect));
+    std::memcpy(bytes + 0x108 + 0x08, &stamp, sizeof(stamp));
+    return self;
+}
+void* SeedExecutionMethodStandIn() {
+    if (g_executionMethodObjectCount >= kStandInExecutionMethodCount) return nullptr;
+    auto* object = g_executionMethodObjects[g_executionMethodObjectCount++];
+    StandInExecutionMethodCtor(object);
+    void* element = object;
+    TestPushBack(g_executionMethodRegistry + 0x10, &element);
+    return object;
 }
 
 // The plain std::vector<int> grow (FUN_1400EB7B0, id 3100): reserve size+count elements (4 bytes

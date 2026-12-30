@@ -38,7 +38,7 @@ public static class GenContent
         "bit-flag", "holding-index-list", "tier-list", "cost-flag",
         "token-list", "upgrade-ref-list", "stage-list", "string-map",
         "int-token-list", "int-list", "int-list-list", "token-id-string", "date-string",
-        "object-list", "sub-object", "pointer-ref",
+        "object-list", "sub-object", "pointer-ref", "trait-list",
     };
 
     // Alias writers share an engine slot with a canonical width>0 row, so they are accepted on
@@ -93,6 +93,7 @@ public static class GenContent
         ["object-list"] = "object-list",
         ["sub-object"] = "sub-object",
         ["pointer-ref"] = "pointer-ref",
+        ["trait-list"] = "trait-list",
     };
 
     private static readonly string[] EnumColumns = { "enum", "name", "value", "locator", "status" };
@@ -206,6 +207,7 @@ public static class GenContent
         ["object-list"] = new("ObjectList", "object"),
         ["sub-object"] = new("SubObject", "object"),
         ["pointer-ref"] = new("PointerRef", "string"),
+        ["trait-list"] = new("TraitList", "IList<string>"),
     };
 
     private sealed record FieldType(string Cpp, string? Cs, string? EnumName = null, int Bit = -1);
@@ -831,8 +833,14 @@ public static class GenContent
                 return string.CompareOrdinal(left.Script, right.Script) < 0 ? -1 : 1;
             });
 
-            List<string> ctorArgs = RequireText(row, "ctor_args")
+            // A kind whose constructor takes neither the name nor an ordinal leaves ctor_args
+            // empty (execution_method: FUN_140354810(obj) only; the object has no name field).
+            List<string> ctorArgs = OptionalText(row, "ctor_args")
                 .Split(',').Select(token => token.Trim()).Where(token => token != "").ToList();
+            if (ctorArgs.Count == 0 && ParseNumber(row, "name_offset") != 0)
+            {
+                Fail(row["#source"] + " row " + row["#line"] + ": an empty ctor_args means the ctor takes no name, so name_offset must be 0");
+            }
             var ctorFields = new List<string>();
             foreach (string token in ctorArgs)
             {
@@ -1293,6 +1301,7 @@ public static class GenContent
             "        ObjectList = 35,",
             "        SubObject = 36,",
             "        PointerRef = 37,",
+            "        TraitList = 38,",
             "    };",
             "",
             "    inline constexpr std::uint8_t kCtorArg = 1u << 0;",

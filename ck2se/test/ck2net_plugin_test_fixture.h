@@ -1000,6 +1000,23 @@ int BloodlineStandInVectorCount();
 void* BloodlineStandInVectorAt(int index);
 void RunArtifactBloodlineTests(HMODULE module);
 
+// objective / execution_method content-kind stand-ins.
+void ResetObjectiveStandIn();
+void* ObjectiveStandInSlot();
+void* ObjectiveStandInManager();
+void* __cdecl StandInObjectiveCtor(void* self, void* text, unsigned int ordinal);
+void* SeedObjectiveStandIn(const char* name, std::size_t pairOffset);
+int ObjectiveStandInCount(std::size_t pairOffset);
+void* ObjectiveStandInAt(std::size_t pairOffset, int index);
+void ResetExecutionMethodStandIn();
+void* ExecutionMethodStandInRegistry();
+void* __cdecl StandInExecutionMethodCtor(void* self);
+void* SeedExecutionMethodStandIn();
+int ExecutionMethodStandInCount();
+void* ExecutionMethodStandInAt(int index);
+extern int g_executionMethodCtorCalls;
+void RunObjectiveExecutionTests(HMODULE module);
+
 // The holding_type modify-only stand-in: the fixed 9-slot pointer array behind DAT_1416674A0
 // and the nine 0x78 objects (class 0x18E, trigger clause at +0x10, slot index at +0x70).
 void ResetHoldingTypeStandIn();

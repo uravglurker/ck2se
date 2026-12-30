@@ -31,6 +31,7 @@ internal static class ContentSelfTest
         CheckWonderSurface();
         CheckTradeRouteOffmapSurface();
         CheckArtifactBloodlineSurface();
+        CheckObjectiveExecutionSurface();
         CheckHoldingTypeSurface();
         CheckTraitSurface();
         CheckLawSurface();
@@ -874,6 +875,92 @@ internal static class ContentSelfTest
         Check(typeof(ICk2Net).GetMethod("Artifact") is not null &&
               typeof(ICk2Net).GetMethod("Bloodline") is not null,
             "ICk2Net carries the Artifact and Bloodline declaration methods");
+    }
+
+    /// <summary>The objective and execution_method surfaces: the ordinal-saved objective with
+    /// its shared modifier block, enum type, trait lists, weighted blocks and clauses, and the
+    /// nameless append-only execution_method.</summary>
+    private static void CheckObjectiveExecutionSurface()
+    {
+        var objective = new Objective("plot_probe");
+        Check(objective.ContentKind == "objective" && objective.Name == "plot_probe" &&
+              objective.Title == "plot_probe" && objective.Description == "plot_probe_desc",
+            "Objective.ContentKind is 'objective' and the loc keys derive from the name");
+        objective.Order = 7;
+        objective.Type = ObjectiveType.LiegeTitles;
+        objective.WarningLevel = 0.7;
+        objective.Exclusive = true;
+        objective.IsJobAmbition = true;
+        objective.DiplomacyIcon = "GFX_probe";
+        objective.PotentialTraits.Add("brave");
+        objective.GoodTraits.Add("genius");
+        objective.BadTraits.Add("lunatic");
+        objective.Chance = new ScoreBlock { Factor = 2 };
+        objective.Membership = new ScoreBlock { Factor = 3 };
+        objective.Abort = me => true;
+        objective.Potential = me => true;
+        objective.TargetPotential = me => true;
+        objective.Allow = me => true;
+        objective.AllowJoin = me => true;
+        objective.PlayerAllow = me => true;
+        objective.Success = me => true;
+        objective.SocietyPlot = me => true;
+        objective.Effect = me => { };
+        objective.AbortEffect = me => { };
+        objective.CreationEffect = me => { };
+        objective.Modifiers.Martial = 1.5f;
+        Check(Recorded(objective, "type") is int typeValue &&
+              typeValue == (int)ObjectiveType.LiegeTitles &&
+              Recorded(objective, "warning_level") is int warning && warning == 700 &&
+              Recorded(objective, "exclusive") is bool exclusive && exclusive &&
+              Recorded(objective, "is_job_ambition") is bool job && job &&
+              Recorded(objective, "diplomacy_icon") is string icon && icon == "GFX_probe" &&
+              Recorded(objective, "potential_traits") is string[] potential &&
+              potential.Length == 1 && potential[0] == "brave" &&
+              Recorded(objective, "good_traits") is string[] good && good.Length == 1 &&
+              Recorded(objective, "bad_traits") is string[] bad && bad.Length == 1 &&
+              Recorded(objective, "martial") is float martial && martial == 1.5f,
+            "Objective records the enum type, milli warning_level, bools, strings, the three trait lists and the shared modifier block");
+        Check(typeof(Objective).GetProperty("Type")?.PropertyType == typeof(ObjectiveType) &&
+              typeof(Objective).GetProperty("WarningLevel")?.PropertyType == typeof(double) &&
+              typeof(Objective).GetProperty("PotentialTraits")?.PropertyType == typeof(IList<string>) &&
+              typeof(Objective).GetProperty("Chance")?.PropertyType == typeof(ScoreBlock) &&
+              typeof(Objective).GetProperty("Membership")?.PropertyType == typeof(ScoreBlock) &&
+              typeof(Objective).GetProperty("Abort")?.PropertyType == typeof(Func<Character, bool>) &&
+              typeof(Objective).GetProperty("Effect")?.PropertyType == typeof(Action<Character>) &&
+              typeof(Objective).GetProperty("Modifiers")?.PropertyType == typeof(ModifierBlock),
+            "Objective exposes the type enum, milli warning_level, trait lists, weighted blocks, clauses and Modifiers");
+        FieldInfo? objectiveHand = typeof(Objective).GetField("kExpectedHandMembers",
+            BindingFlags.NonPublic | BindingFlags.Static);
+        Check(objectiveHand is not null && (int)objectiveHand.GetRawConstantValue()! == 16,
+            "Objective carries sixteen hand members (3 trait lists, 2 weighted blocks, 11 clauses)");
+        Check(typeof(Objective).GetProperty("Order") is not null,
+            "Objective carries the set-only Order (save form ordinal)");
+
+        var method = new ExecutionMethod();
+        Check(method.ContentKind == "execution_method" && typeof(ExecutionMethod).GetProperty("Name") is null &&
+              typeof(ExecutionMethod).GetProperty("Order") is null,
+            "ExecutionMethod.ContentKind is 'execution_method' and it has no Name or Order");
+        method.Death = "death_execution_crushing";
+        method.Trigger = me => true;
+        method.WeightMultiplier = new ScoreBlock { Factor = 4 };
+        method.ExtraEffect = me => { };
+        Check(Recorded(method, "death") is string death && death == "death_execution_crushing" &&
+              method.WeightMultiplier is { Factor: 4 } &&
+              method.Trigger != null && method.ExtraEffect != null,
+            "ExecutionMethod records the death token, the weight block and both clauses");
+        Check(typeof(ExecutionMethod).GetProperty("Death")?.PropertyType == typeof(string) &&
+              typeof(ExecutionMethod).GetProperty("Trigger")?.PropertyType == typeof(Func<Character, bool>) &&
+              typeof(ExecutionMethod).GetProperty("WeightMultiplier")?.PropertyType == typeof(ScoreBlock) &&
+              typeof(ExecutionMethod).GetProperty("ExtraEffect")?.PropertyType == typeof(Action<Character>),
+            "ExecutionMethod exposes the string death token, trigger, weighted block and extra_effect");
+        FieldInfo? methodHand = typeof(ExecutionMethod).GetField("kExpectedHandMembers",
+            BindingFlags.NonPublic | BindingFlags.Static);
+        Check(methodHand is not null && (int)methodHand.GetRawConstantValue()! == 3,
+            "ExecutionMethod carries three hand members (ExtraEffect, Trigger, WeightMultiplier)");
+        Check(typeof(ICk2Net).GetMethod("Objective") is not null &&
+              typeof(ICk2Net).GetMethod("ExecutionMethod") is not null,
+            "ICk2Net carries the Objective and ExecutionMethod declaration methods");
     }
 
     /// <summary>The modify-only holding_type surface: the fixed-slot name loc keys, the trigger

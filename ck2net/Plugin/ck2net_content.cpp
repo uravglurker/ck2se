@@ -79,6 +79,10 @@ constexpr ModifierBlockKindRow kModifierBlockKinds[] = {
      "just allocated) -> 0x1408700E0#L19 (FUN_14086cd20(param_1), so the block is at +0); "
      "0x140897EC0#L222 (the handler's default arm tail-jumps through the shim 0x140870C40 to "
      "FUN_14086D420, store #L91)"},
+    {"objective",
+     "0x140367250#L6-L14 (the objective ctor calls FUN_14086CD20 on the object and resets the "
+     "191 i32 slots at +0x28), so the 0x420 modifier block is at +0; 0x1403690E0#L91-L93 (the "
+     "parser's default arm hands any other key to FUN_14086D420, store #L91)"},
     {"society",
      "0x140367250#L28 (the ctor calls FUN_14086cd20 on the object, so the block is at +0); "
      "0x1403690E0#L92 (the handler's default arm calls FUN_14086D420, store #L91)"},
@@ -118,6 +122,9 @@ constexpr ModifierBlockKindRow kModifierBlockKinds[] = {
 };
 constexpr std::size_t kModifierBlockKindRows =
     sizeof(kModifierBlockKinds) / sizeof(kModifierBlockKinds[0]);
+// execution_method has no name identity; its declaration key maps to the appended vector entry
+// for the clause and weighted-block entries of the same declaration.
+std::unordered_map<std::string, void*> g_executionMethodByName;
 
 // A kind that embeds several named 0x420 blocks (religion: province, character,
 // unit_modifier, unit_home_modifier, character_modifier). A declaration key is "<block>.<slot>"
@@ -234,6 +241,8 @@ constexpr ContentKindDef kContentKindDefs[] = {
     {"offmap_statuses", "offmap_status", "offmap_status"},
     {"artifacts", "artifact", "artifact"},
     {"bloodlines", "bloodline", "bloodline"},
+    {"objectives", "objective", "objective"},
+    {"execution_methods", "execution_method", "execution_method"},
     {"succession_voting", "succession_voting", "succession_voting"},
     {"game_rules", "game_rule", "game_rule"},
     {"nicknames", "nickname", "nickname"},
@@ -1067,6 +1076,18 @@ void ContentConstruct(const ck2net::Ck2NetKindDesc& kind, void* object, const ch
         return;
     }
 
+    // execution_method: the ctor FUN_140354810(obj) takes no name and no ordinal, and the kind
+    // has no modifier block (no kModifierBlockKinds row) - the declaration name is only the
+    // module-side key and is never written into the object.
+    if (std::strcmp(kind.kind, "execution_method") == 0) {
+        reinterpret_cast<void(__cdecl*)(void*)>(ctor)(object);
+        // The object has no name field; remember the declaration key so the clause and
+        // weighted-block entries that run after the append window can reach this entry.
+        if (name != nullptr && name[0] != '\0')
+            g_executionMethodByName[name] = object;
+        return;
+    }
+
     // `$id`: the ctor takes the object's identity and nothing else. The identity is the token id
     // of the name (0x140C37D50), which is the word the kind's registry searches on (game_rule:
     // the binary search over +0x10 at 0x140730270#L17-L40).
@@ -1116,6 +1137,9 @@ void ContentPrepare(const ck2net::Ck2NetKindDesc& kind, void* object) {
 }
 
 void ContentInsertHash(const ck2net::Ck2NetKindDesc& kind, void* registry, void* object) {
+    // objective: the generic hash header is pair 0 only; ContentAfterInsertObjective picks the
+    // category pair from the name prefix and inserts into that pair's hash.
+    if (std::strcmp(kind.kind, "objective") == 0) return;
     if (kind.insert.kind == ck2net::Ck2NetInsert::TokenHashVector) {
         // The loader's bespoke token-keyed insert (0x140A2DEC0#L243-L251): prepend a 0x10-byte
         // {object, next} node into buckets[id % bucketCount] and increment count, where the id
@@ -1175,6 +1199,9 @@ void ContentInsertVector(const ck2net::Ck2NetKindDesc& kind, void* registry, voi
     // A religion's clone already sits in DB+0x28 through FUN_140991270; the generic push would
     // file the 0x1a50 source beside it and the source is not what finders answer.
     if (std::strcmp(kind.kind, "religion") == 0) return;
+    // objective: the generic push would file every objective into the Ambition pair; the hand
+    // fan-out picks the pair from the name prefix.
+    if (std::strcmp(kind.kind, "objective") == 0) return;
     if (kind.insert.kind == ck2net::Ck2NetInsert::Value) {
         // Shape E: the vector holds the record itself, so the append copies `size` bytes into
         // `end` after growing, and the same identity id goes into the parallel u32 vector the
@@ -1895,6 +1922,55 @@ bool ContentWriteField(const ck2net::Ck2NetKindDesc& kind, void* object,
         }
         return true;
     }
+    if (writer == "trait-list") {
+        // objective potential_traits/good_traits/bad_traits (+0x408/+0x420/+0x438):
+        // std::vector<int> of trait ids; each name resolves through the trait name finder
+        // FUN_140AAB200 (trait kind find 18444) and reads the id at trait+0xe8c; grow through
+        // FUN_1400EB7B0 (id 3100) exactly as the int-token list.
+        if (field.offset + 0x18u > kind.size) {
+            std::snprintf(error, capacity, "the trait-list vector header exceeds the object");
+            return false;
+        }
+        const ck2net::Ck2NetKindDesc* traitKind = ContentKindDesc("trait");
+        void* traitRegistry = traitKind != nullptr ? ContentResolveRegistry(*traitKind) : nullptr;
+        auto grow = reinterpret_cast<void(__cdecl*)(void*, std::size_t)>(ContentResolveId(3100));
+        if (traitKind == nullptr || traitRegistry == nullptr || grow == nullptr) {
+            std::snprintf(error, capacity,
+                          "the trait registry or trait-list adapter is not in this host");
+            return false;
+        }
+        auto* base = static_cast<unsigned char*>(object) + field.offset;
+        for (std::uint32_t index = 0; index < value.itemCount; ++index) {
+            const char* name = value.items != nullptr && value.items[index] != nullptr
+                                   ? value.items[index]
+                                   : "";
+            if (name[0] == '\0') continue;
+            void* trait = ContentFindName(*traitKind, traitRegistry, name);
+            if (trait == nullptr) {
+                std::snprintf(error, capacity, "trait '%s' does not resolve", name);
+                return false;
+            }
+            std::int32_t id = 0;
+            std::memcpy(&id, static_cast<unsigned char*>(trait) + 0xe8cu, sizeof(id));
+            unsigned char* end = nullptr;
+            unsigned char* cap = nullptr;
+            std::memcpy(&end, base + 0x8, sizeof(end));
+            std::memcpy(&cap, base + 0x10, sizeof(cap));
+            if (end == cap) {
+                grow(base, 1);
+                std::memcpy(&end, base + 0x8, sizeof(end));
+                std::memcpy(&cap, base + 0x10, sizeof(cap));
+                if (end == cap) {
+                    std::snprintf(error, capacity, "the trait-list vector did not grow");
+                    return false;
+                }
+            }
+            std::memcpy(end, &id, sizeof(id));
+            end += sizeof(id);
+            std::memcpy(base + 0x8, &end, sizeof(end));
+        }
+        return true;
+    }
     if (writer == "int-list") {
         // trade_route start (+0x798): std::vector<int> of province ids, create-only.
         if (field.offset + 0x18u > kind.size) {
@@ -2105,7 +2181,45 @@ void* ContentFindName(const ck2net::Ck2NetKindDesc& kind, void* registry, const 
         }
         return nullptr;
     }
-    if (kind.find == ck2net::Ck2NetFind::None || kind.findId == 0) return nullptr;
+    if (kind.find == ck2net::Ck2NetFind::None || kind.findId == 0) {
+        // execution_method is addressed by its declaration key (append-only); there is no
+        // engine name lookup or identity field.
+        if (std::strcmp(kind.kind, "execution_method") == 0) {
+            const auto found = g_executionMethodByName.find(name);
+            if (found != g_executionMethodByName.end()) return found->second;
+        }
+        return nullptr;
+    }
+    if (std::strcmp(kind.kind, "objective") == 0) {
+        // The four category pairs hold separate name hashes (0x00 Ambition, 0x28 Plot,
+        // 0x50 Faction, 0x78 Focus); the block-name prefix before '_' picks the pair, the same
+        // rule the loader fan-out applies (0x14036BE20#L570-L632).
+        auto find = reinterpret_cast<void*(__cdecl*)(void*, void*)>(
+            ContentResolveId(kind.findId));
+        auto assign = reinterpret_cast<void(__cdecl*)(void*, const char*, std::size_t)>(
+            ContentResolveId(kIdContentStringAssign));
+        if (find == nullptr || assign == nullptr) return nullptr;
+        alignas(16) unsigned char text[0x20] = {};
+        *reinterpret_cast<std::size_t*>(text + 0x18) = 15;
+        assign(text, name, std::strlen(name));
+        const std::size_t prefix = std::strcspn(name, "_");
+        std::size_t pairOffset = 0;
+        if (prefix == 4 && std::strncmp(name, "plot", 4) == 0) pairOffset = 0x28;
+        else if (prefix == 7 && std::strncmp(name, "faction", 7) == 0) pairOffset = 0x50;
+        else if (prefix == 5 && std::strncmp(name, "focus", 5) == 0) pairOffset = 0x78;
+        void* found = find(static_cast<unsigned char*>(registry) + pairOffset, text);
+        if (found == nullptr && pairOffset != 0) {
+            // A name whose prefix says one category but which an existing tool put in another
+            // pair: fall back to the other three hashes so modify-existing never duplicates.
+            static constexpr std::size_t kPairs[4] = {0x00, 0x28, 0x50, 0x78};
+            for (std::size_t offset : kPairs) {
+                if (offset == pairOffset) continue;
+                found = find(static_cast<unsigned char*>(registry) + offset, text);
+                if (found != nullptr) break;
+            }
+        }
+        return found;
+    }
     auto assign = reinterpret_cast<void(__cdecl*)(void*, const char*, std::size_t)>(
         ContentResolveId(kIdContentStringAssign));
     if (assign == nullptr) return nullptr;
@@ -2373,6 +2487,51 @@ std::uint32_t ContentMaxOrdinal(const ck2net::Ck2NetKindDesc& kind, void* regist
             maximum = value;
     }
     return maximum;
+}
+
+// The objective loader's after-insert fan-out (0x14036BE20#L556-L633): choose the category pair
+// by the block-name prefix before '_' (plot/faction/focus, else Ambition), insert the hash
+// (FUN_14017C680) and push the vector (FUN_1400B21E0) into that pair, set the category flag
+// (+0x888 plot, +0x889 faction, +0x88a focus, +0x88b ambition) and write the per-category
+// ordinal index at +0x398.
+void ContentAfterInsertObjective(const ck2net::Ck2NetKindDesc& kind, void* registry,
+                                 void* object) {
+    if (registry == nullptr || object == nullptr) return;
+    auto* manager = static_cast<unsigned char*>(registry);
+    auto* objective = static_cast<unsigned char*>(object);
+    const std::string name = ReadContentObjectString(object, kind.nameOffset);
+    const std::size_t prefix = name.find('_');
+    const std::string head = prefix == std::string::npos ? name : name.substr(0, prefix);
+    std::size_t pairOffset = 0x00;
+    std::size_t flagOffset = 0x88b;
+    if (head == "plot") {
+        pairOffset = 0x28;
+        flagOffset = 0x888;
+    } else if (head == "faction") {
+        pairOffset = 0x50;
+        flagOffset = 0x889;
+    } else if (head == "focus") {
+        pairOffset = 0x78;
+        flagOffset = 0x88a;
+    }
+    auto insertHash = reinterpret_cast<void(__cdecl*)(void*, void*)>(
+        ContentResolveId(kind.insert.helper));
+    auto push = reinterpret_cast<void(__cdecl*)(void*, void*)>(
+        ContentResolveId(kind.insert.push));
+    if (insertHash != nullptr) insertHash(manager + pairOffset, object);
+    if (push != nullptr) {
+        void* value = object;
+        push(manager + pairOffset + 0x10, &value);
+    }
+    objective[flagOffset] = 1;
+    unsigned char* begin = nullptr;
+    unsigned char* end = nullptr;
+    std::memcpy(&begin, manager + pairOffset + 0x10, sizeof(begin));
+    std::memcpy(&end, manager + pairOffset + 0x18, sizeof(end));
+    std::int32_t ordinal = 0;
+    if (begin != nullptr && end != nullptr && end >= begin)
+        ordinal = static_cast<std::int32_t>((end - begin) / 8) - 1;
+    std::memcpy(objective + kind.idField, &ordinal, sizeof(ordinal));
 }
 
 void ContentAfterInsertOffmapPower(const ck2net::Ck2NetKindDesc& kind, void* registry,

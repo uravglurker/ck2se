@@ -556,6 +556,13 @@ std::uintptr_t __cdecl StubLookup(std::uint64_t id) {
     if (address == 0x140A7A340) {
         return reinterpret_cast<std::uintptr_t>(&StandInMinorTitleCtor);
     }
+    // objective and execution_method content-kind ctors (ids 7050 and 6923).
+    if (address == 0x140367250) {
+        return reinterpret_cast<std::uintptr_t>(&StandInObjectiveCtor);
+    }
+    if (address == 0x140354810) {
+        return reinterpret_cast<std::uintptr_t>(&StandInExecutionMethodCtor);
+    }
     if (address == 0x140A874E0) {
         return reinterpret_cast<std::uintptr_t>(&StandInMinorTitleInsert);
     }

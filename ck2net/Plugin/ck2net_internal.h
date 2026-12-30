@@ -1559,6 +1559,7 @@ bool ContentLinkParent(const ck2net::Ck2NetKindDesc& kind, void* registry, void*
 bool ContentLinkParentCulture(const ck2net::Ck2NetKindDesc& kind, void* registry, void* object, const char* parentName);
 void ContentAfterInsertLawAndGroup(const ck2net::Ck2NetKindDesc& kind, void* registry, void* object);
 void ContentAfterInsertTrait(const ck2net::Ck2NetKindDesc& kind, void* registry, void* object);
+void ContentAfterInsertObjective(const ck2net::Ck2NetKindDesc& kind, void* registry, void* object);
 void ContentAfterInsertCbType(const ck2net::Ck2NetKindDesc& kind, void* registry, void* object);
 void ContentAfterInsertCulture(const ck2net::Ck2NetKindDesc& kind, void* registry, void* object);
 void ContentAfterInsertReligion(const ck2net::Ck2NetKindDesc& kind, void* registry, void* object, bool existing);
