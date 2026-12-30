@@ -180,6 +180,7 @@ constexpr ContentKindDef kContentKindDefs[] = {
     {"job_actions", "job_action", "job_action"},
     {"council_positions", "council_position", "council_position"},
     {"cb_types", "cb_type", "cb_type"},
+    {"mercenaries", "mercenary", "mercenary"},
     {"culture_groups", "culture_group", "culture_group"},
     {"cultures", "culture", "culture"},
     {"religion_groups", "religion_group", "religion_group"},
@@ -1417,6 +1418,44 @@ bool ContentWriteField(const ck2net::Ck2NetKindDesc& kind, void* object,
                       "is a council_voting name list; council_voting is not a carried content "
                       "kind in this build");
         return false;
+    }
+    if (writer == "special-troop-name") {
+        // The mercenary parser's default arm resolves a special-troop key against the W1
+        // special_troops registry (DAT_1416674c0, hash at +0, finder FUN_1401ac900) and stores
+        // the type pointer at +0x60 (0x14082FB20#L88-L92).
+        if (field.offset + sizeof(void*) > kind.size) {
+            std::snprintf(error, capacity, "special-troop-name field exceeds the object");
+            return false;
+        }
+        const char* name = value.text != nullptr ? value.text : "";
+        if (name[0] == '\0') {
+            std::snprintf(error, capacity, "the special-troop name is empty");
+            return false;
+        }
+        auto root = static_cast<void**>(ContentResolveRva(0x16674c0u));
+        void* manager = root != nullptr ? *root : nullptr;
+        if (manager == nullptr) {
+            std::snprintf(error, capacity,
+                          "the special_troops registry is not in this process");
+            return false;
+        }
+        auto findByName = reinterpret_cast<void*(__cdecl*)(void*, void*)>(
+            ContentResolveId(4374));
+        if (findByName == nullptr) {
+            std::snprintf(error, capacity,
+                          "the special_troops name finder is not resolved in this host");
+            return false;
+        }
+        alignas(16) unsigned char text[0x20] = {};
+        FillContentString(text, name, std::strlen(name));
+        void* resolved = findByName(manager, text);
+        if (resolved == nullptr) {
+            std::snprintf(error, capacity, "special troop '%s' does not resolve", name);
+            return false;
+        }
+        std::memcpy(static_cast<unsigned char*>(object) + field.offset, &resolved,
+                    sizeof(resolved));
+        return true;
     }
     if (writer == "event-modifier-name") {
         if (field.offset + sizeof(void*) > kind.size) {

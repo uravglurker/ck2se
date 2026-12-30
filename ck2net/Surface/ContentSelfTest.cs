@@ -25,6 +25,7 @@ internal static class ContentSelfTest
         CheckJobActionSurface();
         CheckCouncilPositionSurface();
         CheckCbTypeSurface();
+        CheckMercenarySurface();
         CheckTraitSurface();
         CheckLawSurface();
         CheckSuccessionVotingSurface();
@@ -484,6 +485,54 @@ internal static class ContentSelfTest
             BindingFlags.NonPublic | BindingFlags.Static);
         Check(expected is not null && (int)expected.GetRawConstantValue()! == 28,
             "CbType carries twenty-eight hand members (5 triggers, 18 effects, 5 weighted blocks)");
+    }
+
+    /// <summary>The mercenary surface: the x1000 script-unit composition members, the raw
+    /// num_subunits int, the special-troop name/count pair, and the removed Father/File names.</summary>
+    private static void CheckMercenarySurface()
+    {
+        var merc = new Mercenary("probe_merc");
+        Check(merc.ContentKind == "mercenary", "Mercenary.ContentKind is the manifest id 'mercenary'");
+        Check(merc.Name == "probe_merc", "Mercenary.Name is the block identity");
+        merc.LevySize = 4;
+        merc.LightInfantry = 1.5;
+        merc.HeavyInfantry = 3;
+        merc.Pikemen = 500;
+        merc.LightCavalry = 0.5;
+        merc.Knights = 0.2;
+        merc.Archers = 300;
+        merc.Galleys = 50;
+        merc.NumSubunits = 4;
+        merc.SpecialTroop = "horse_archers";
+        merc.SpecialTroopCount = 1.5;
+        Check(Recorded(merc, "levy_size") is int levy && levy == 4000 &&
+              Recorded(merc, "light_infantry") is int light && light == 1500 &&
+              Recorded(merc, "heavy_infantry") is int heavy && heavy == 3000 &&
+              Recorded(merc, "pikemen") is int pike && pike == 500000 &&
+              Recorded(merc, "light_cavalry") is int cav && cav == 500 &&
+              Recorded(merc, "knights") is int knights && knights == 200 &&
+              Recorded(merc, "archers") is int archers && archers == 300000 &&
+              Recorded(merc, "galleys") is int galleys && galleys == 50000 &&
+              Recorded(merc, "num_subunits") is int subunits && subunits == 4 &&
+              Recorded(merc, "special_troop") is string troop && troop == "horse_archers" &&
+              Recorded(merc, "special_troop_count") is int troopCount && troopCount == 1500,
+            "Mercenary records x1000 script units, raw num_subunits, the special-troop name and its x1000 count");
+        Check(merc.LevySize == 4 && merc.Pikemen == 500 && merc.SpecialTroop == "horse_archers",
+            "Mercenary reads the script-unit values back");
+        Check(typeof(Mercenary).GetProperty("LevySize")?.PropertyType == typeof(double) &&
+              typeof(Mercenary).GetProperty("LightInfantry")?.PropertyType == typeof(double) &&
+              typeof(Mercenary).GetProperty("Galleys")?.PropertyType == typeof(double) &&
+              typeof(Mercenary).GetProperty("NumSubunits")?.PropertyType == typeof(int) &&
+              typeof(Mercenary).GetProperty("SpecialTroop")?.PropertyType == typeof(string) &&
+              typeof(Mercenary).GetProperty("SpecialTroopCount")?.PropertyType == typeof(double),
+            "Mercenary carries the composition members as double (x1000), NumSubunits int and the special-troop pair");
+        Check(typeof(Mercenary).GetProperty("Father") is null &&
+              typeof(Mercenary).GetProperty("File") is null,
+            "Mercenary carries no Father or File property (the name is the identity surface)");
+        FieldInfo? expected = typeof(Mercenary).GetField("kExpectedHandMembers",
+            BindingFlags.NonPublic | BindingFlags.Static);
+        Check(expected is not null && (int)expected.GetRawConstantValue()! == 0,
+            "Mercenary carries no hand members");
     }
 
     /// <summary>Records a field the way the loader does: into the definition's own values, in the unit the engine holds.</summary>

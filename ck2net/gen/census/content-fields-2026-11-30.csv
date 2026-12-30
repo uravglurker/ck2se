@@ -391,7 +391,7 @@ cb_types,0x20,0x1401aab80,truce_days,0x3c,4,int,,FUN_1401561c0,0x1401AAB80#L184;
 cb_types,0x20,0x1401aab80,war_name,0x40,0x20,string,,FUN_1400b1240,0x1401AAB80#L122; 0x1401AAB80#L125; 0x1401AAB80#L1; 0x1400B1240#L1,proved,
 mercenaries,0x22,0x14082fb20,,,,,,,0x14082FB20#L1,kind-summary,keys_found=9; keys_with_offset=9; shipped=107; census_status=proved
 mercenaries,0x22,0x14082fb20,archers,0x50,4,int,,base-shift+FUN_140c344c0,0x14082FB20#L65; 0x14082FB20#L66; 0x14082FB20#L1; 0x140C344C0#L1,partial,shared tail
-mercenaries,0x22,0x14082fb20,father,0x68,4,undefined4,,raw-store,0x14082FB20#L35; 0x14082FB20#L52; 0x14082FB20#L1,proved,
+mercenaries,0x22,0x14082fb20,father,0x68,4,undefined4,,raw-store,0x14082FB20#L35; 0x14082FB20#L52; 0x14082FB20#L1,unresolved,"token 0x2725 is an unproved runtime/legacy link (pointer at +0x68 with dwords +0x70/+0x74), not a father field; no shipped block uses it"
 mercenaries,0x22,0x14082fb20,name,0x10,0x20,string,,FUN_140c34030,0x14082FB20#L31; 0x14082FB20#L32; 0x14082FB20#L1; 0x140C34030#L1,proved,
 mercenaries,0x22,0x14082fb20,heavy_infantry,0x40,4,int,,base-shift+FUN_140c344c0,0x14082FB20#L62; 0x14082FB20#L63; 0x14082FB20#L1; 0x140C344C0#L1,partial,shared tail
 mercenaries,0x22,0x14082fb20,knights,0x4c,4,int,,base-shift+FUN_140c344c0,0x14082FB20#L104; 0x14082FB20#L105; 0x14082FB20#L1; 0x140C344C0#L1,partial,shared tail

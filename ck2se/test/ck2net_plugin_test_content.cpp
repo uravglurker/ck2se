@@ -1518,8 +1518,8 @@ void RunContentManifestTests(HMODULE module) {
         const int modsOffset = intAt(bytes, 12);
         Check(stringAt(bytes, intAt(bytes, modsOffset)) == "testmod",
               "the mod is named testmod");
-        Check(intAt(bytes, modsOffset + 4) == 25,
-              "the unfiltered manifest lists all twenty-five content kinds");
+        Check(intAt(bytes, modsOffset + 4) == 26,
+              "the unfiltered manifest lists all twenty-six content kinds");
         KindRow row;
         findKind(bytes, "event_modifiers", row);
         Check(row.found && row.declared == 1 && row.recorded == 1 && row.applied == 0,
@@ -1664,6 +1664,30 @@ void RunContentManifestTests(HMODULE module) {
         firstItem(bytes, row, name, id, stage);
         Check(name == "manifest_position" && stage == 2,
               "the council_position item carries its name and stage recorded (2)");
+    }
+
+    // A mercenary declaration is in the content manifest under mercenaries and answers both the
+    // canonical family filter and its singular alias.
+    clearPending();
+    resetApplied();
+    setContentRegistry(nullptr);
+    Check(declareContent("mercenary", "testmod", "manifest_merc", 0, 0, nullptr, 0) == 1,
+          "a mercenary declaration is accepted for the append window");
+    {
+        std::vector<unsigned char> bytes;
+        Check(loadManifest("mercenaries", bytes) == 0 &&
+                  loadManifest("mercenary", bytes) == 0,
+              "the mercenaries canonical name and mercenary alias both filter");
+        KindRow row;
+        findKind(bytes, "mercenaries", row);
+        Check(row.found && row.declared == 1 && row.recorded == 1 && row.applied == 0,
+              "the manifest lists mercenaries with the declared and recorded declaration");
+        std::string name;
+        int id = 0;
+        int stage = 0;
+        firstItem(bytes, row, name, id, stage);
+        Check(name == "manifest_merc" && stage == 2,
+              "the mercenary item carries its name and stage recorded (2)");
     }
 
     // The culture_group, culture, religion_group, religion and religion_modifier declarations

@@ -2017,6 +2017,134 @@ void* CbTypeStandInCached(std::size_t offset) {
     return value;
 }
 
+// --- mercenary content-kind stand-ins -----------------------------------------------------
+// The mercenary registry is the 0x28-byte manager behind DAT_141666D38: name hash count at +0,
+// 0x1ff bucket count at +4, bucket table at +8 and the vector at +0x10/+0x18/+0x20. The object
+// is 0x80 bytes (ctor 0x14082F990): name std::string at +0x10, u16 tag at +0x34, levy_size +0x38,
+// unit counts +0x3c..+0x58, num_subunits +0x5c (ctor default 3), special-troop pointer +0x60
+// (sentinel default), runtime links +0x68..+0x78.
+constexpr std::size_t kStandInMercenarySize = 0x80;
+constexpr std::size_t kStandInMercenaryCount = 8;
+constexpr int kStandInMercenaryBucketCount = 0x1ff;
+alignas(16) unsigned char g_mercenaryManager[0x28];
+alignas(16) unsigned char g_mercenaryObjects[kStandInMercenaryCount][kStandInMercenarySize];
+void* g_mercenaryBuckets[kStandInMercenaryBucketCount];
+std::size_t g_mercenaryObjectCount = 0;
+void* g_mercenaryManagerSlot = nullptr;
+alignas(16) unsigned char g_mercenaryLinkStandIn[0x20];
+alignas(16) unsigned char g_mercenaryRuntimeStandIn[0x20];
+int g_mercenaryCtorCalls = 0;
+
+// The special_troops registry (DAT_1416674C0) and its sentinel (DAT_1416674B8): the same 0x28
+// A1 layout; the mercenary special-troop writer resolves a name through finder 4374.
+alignas(16) unsigned char g_specialTroopManager[0x28];
+void* g_specialTroopBuckets[kStandInMercenaryBucketCount];
+alignas(16) unsigned char g_specialTroopSentinel[0x20];
+void* g_specialTroopSlot = nullptr;
+constexpr std::size_t kStandInSpecialTroopSize = 0x70;
+constexpr std::size_t kStandInSpecialTroopCount = 8;
+alignas(16) unsigned char g_specialTroopObjects[kStandInSpecialTroopCount][kStandInSpecialTroopSize];
+std::size_t g_specialTroopObjectCount = 0;
+
+void ResetSpecialTroopStandIn() {
+    std::memset(g_specialTroopManager, 0, sizeof(g_specialTroopManager));
+    std::memset(g_specialTroopBuckets, 0, sizeof(g_specialTroopBuckets));
+    std::memset(g_specialTroopSentinel, 0, sizeof(g_specialTroopSentinel));
+    std::memset(g_specialTroopObjects, 0, sizeof(g_specialTroopObjects));
+    g_specialTroopObjectCount = 0;
+    const int buckets = kStandInMercenaryBucketCount;
+    std::memcpy(g_specialTroopManager + 4, &buckets, sizeof(buckets));
+    void* bucketArray = g_specialTroopBuckets;
+    std::memcpy(g_specialTroopManager + 8, &bucketArray, sizeof(bucketArray));
+    g_specialTroopSlot = g_specialTroopManager;
+}
+
+void* SpecialTroopStandInSlot() { return &g_specialTroopSlot; }
+
+void* SpecialTroopSentinelStandIn() { return g_specialTroopSentinel; }
+
+void* SeedSpecialTroopStandIn(const char* name) {
+    if (name == nullptr || g_specialTroopObjectCount >= kStandInSpecialTroopCount) return nullptr;
+    auto* object = g_specialTroopObjects[g_specialTroopObjectCount++];
+    std::memset(object, 0, kStandInSpecialTroopSize);
+    WriteStandInStringAt(object, 0x10, name);
+    StandInOpinionModifierInsert(g_specialTroopManager, object);
+    return object;
+}
+
+void* MercenaryStandInSlot() {
+    if (g_mercenaryManagerSlot == nullptr) g_mercenaryManagerSlot = g_mercenaryManager;
+    return &g_mercenaryManagerSlot;
+}
+
+void ResetMercenaryStandIn() {
+    std::memset(g_mercenaryManager, 0, sizeof(g_mercenaryManager));
+    std::memset(g_mercenaryObjects, 0, sizeof(g_mercenaryObjects));
+    std::memset(g_mercenaryBuckets, 0, sizeof(g_mercenaryBuckets));
+    std::memset(g_mercenaryLinkStandIn, 0, sizeof(g_mercenaryLinkStandIn));
+    std::memset(g_mercenaryRuntimeStandIn, 0, sizeof(g_mercenaryRuntimeStandIn));
+    g_mercenaryObjectCount = 0;
+    g_mercenaryCtorCalls = 0;
+    const int buckets = kStandInMercenaryBucketCount;
+    std::memcpy(g_mercenaryManager + 4, &buckets, sizeof(buckets));
+    void* bucketArray = g_mercenaryBuckets;
+    std::memcpy(g_mercenaryManager + 8, &bucketArray, sizeof(bucketArray));
+    const int linkWord0 = 7;
+    const int linkWord1 = 9;
+    std::memcpy(g_mercenaryLinkStandIn + 0x10, &linkWord0, sizeof(linkWord0));
+    std::memcpy(g_mercenaryLinkStandIn + 0x14, &linkWord1, sizeof(linkWord1));
+    ResetSpecialTroopStandIn();
+}
+
+void* __cdecl StandInMercenaryCtor(void* self, void* text, unsigned int param3) {
+    if (self == nullptr) return nullptr;
+    ++g_mercenaryCtorCalls;
+    std::memset(self, 0, kStandInMercenarySize);
+    auto* bytes = static_cast<unsigned char*>(self);
+    const char* name = text != nullptr ? MsStringText(text) : "";
+    WriteStandInStringAt(self, 0x10, name);
+    const std::uint16_t tag = static_cast<std::uint16_t>(param3);
+    std::memcpy(bytes + 0x34, &tag, sizeof(tag));
+    const std::int32_t subunits = 3;
+    std::memcpy(bytes + 0x5c, &subunits, sizeof(subunits));
+    void* special = g_specialTroopSentinel;
+    std::memcpy(bytes + 0x60, &special, sizeof(special));
+    void* link = g_mercenaryLinkStandIn;
+    std::memcpy(bytes + 0x68, &link, sizeof(link));
+    const std::int32_t word0 = 7;
+    const std::int32_t word1 = 9;
+    std::memcpy(bytes + 0x70, &word0, sizeof(word0));
+    std::memcpy(bytes + 0x74, &word1, sizeof(word1));
+    void* runtime = g_mercenaryRuntimeStandIn;
+    std::memcpy(bytes + 0x78, &runtime, sizeof(runtime));
+    return self;
+}
+
+void* SeedMercenaryStandIn(const char* name) {
+    if (name == nullptr || g_mercenaryObjectCount >= kStandInMercenaryCount) return nullptr;
+    auto* object = g_mercenaryObjects[g_mercenaryObjectCount++];
+    std::string storage(name);
+    StandInMercenaryCtor(object, &storage, 0);
+    void* element = object;
+    TestPushBack(g_mercenaryManager + 0x10, &element);
+    StandInOpinionModifierInsert(g_mercenaryManager, object);
+    return object;
+}
+
+void* MercenaryStandInVectorAt(int index) {
+    auto** begin = *reinterpret_cast<void***>(g_mercenaryManager + 0x10);
+    auto** end = *reinterpret_cast<void***>(g_mercenaryManager + 0x18);
+    if (begin == nullptr || end == nullptr || index < 0 || begin + index >= end) return nullptr;
+    return begin[index];
+}
+
+int MercenaryStandInVectorCount() {
+    auto** begin = *reinterpret_cast<void***>(g_mercenaryManager + 0x10);
+    auto** end = *reinterpret_cast<void***>(g_mercenaryManager + 0x18);
+    if (begin == nullptr || end == nullptr || end < begin) return 0;
+    return static_cast<int>(end - begin);
+}
+
 // --- trait content-kind stand-ins ---------------------------------------------------------
 // The trait registry is the 0x258-byte object (0x140AA9690#L12-L94): name hash count at +0,
 // 0x1ff bucket count at +4, bucket table at +8, the 18 category vectors at +0x10..+0x1a8 and 19

@@ -638,9 +638,9 @@ Scope discipline: `from_potential` runs in the **deciding character's** scope be
 
 ### Generated content types (content kinds)
 
-One type per content kind: `Ck2Net.Api.Building` (and `MinorTitle`, `JobTitle`, `JobAction`, `CouncilPosition`, `CbType`, `Trait`, `CultureGroup`, `Culture`, `ReligionGroup`, `Religion`, `ReligionModifier`, `LawGroup`, `Law`, `OpinionModifier`, `EventModifier`, `Nickname`, `GameRule`, `DefinedText`, `Artifact`, `SuccessionVoting`) is a field bag: base properties record `(script name, value)` pairs; a clause slot holds a delegate with one parameter, so a definition declared from C# carries no script text. `ContentDefinition.Values` is what a loader receives; `ContentDefinition.List` is the shared list helper: one live mutable wrapper per field that records a whole-array snapshot on every mutation, so generated list properties such as `b.Prerequisites.Add("ca_wall_1")` work on an unset definition and the setter still records an array snapshot.
+One type per content kind: `Ck2Net.Api.Building` (and `MinorTitle`, `JobTitle`, `JobAction`, `CouncilPosition`, `CbType`, `Mercenary`, `Trait`, `CultureGroup`, `Culture`, `ReligionGroup`, `Religion`, `ReligionModifier`, `LawGroup`, `Law`, `OpinionModifier`, `EventModifier`, `Nickname`, `GameRule`, `DefinedText`, `Artifact`, `SuccessionVoting`) is a field bag: base properties record `(script name, value)` pairs; a clause slot holds a delegate with one parameter, so a definition declared from C# carries no script text. `ContentDefinition.Values` is what a loader receives; `ContentDefinition.List` is the shared list helper: one live mutable wrapper per field that records a whole-array snapshot on every mutation, so generated list properties such as `b.Prerequisites.Add("ca_wall_1")` work on an unset definition and the setter still records an array snapshot.
 
-The kinds this build applies are **building, minor_title, job_title, job_action, council_position, cb_type, trait, culture_group, culture, religion_group, religion, religion_modifier, law_group, law, succession_voting, opinion_modifier, event_modifier, game_rule, nickname and defined_text**. `net.Artifact` is declared on the Api but this build has no artifact kind descriptor, so a declaration is skipped with one line at the append; `net.ReligionFeature` is the same shape - the kind has no descriptor in this build (see below) - so its declaration is skipped with one line naming the kind. A kind whose save form includes the ordinal carries one set-only `Order` that records the deterministic append index the save depends on: `Building` and `Trait` have it; `MinorTitle`, `JobTitle`, `JobAction`, `OpinionModifier`, `EventModifier`, `Nickname` and `GameRule` do not. `Order` is required for a kind saved by ordinal - on a modify-existing declaration too - and each mod's orders must be unique (a duplicate refuses the kind). `law_group` is never saved (save=none), `law` and `job_action` are saved by name (save=name), so none of those carries `Order`.
+The kinds this build applies are **building, minor_title, job_title, job_action, council_position, cb_type, mercenary, trait, culture_group, culture, religion_group, religion, religion_modifier, law_group, law, succession_voting, opinion_modifier, event_modifier, game_rule, nickname and defined_text**. `net.Artifact` is declared on the Api but this build has no artifact kind descriptor, so a declaration is skipped with one line at the append; `net.ReligionFeature` is the same shape - the kind has no descriptor in this build (see below) - so its declaration is skipped with one line naming the kind. A kind whose save form includes the ordinal carries one set-only `Order` that records the deterministic append index the save depends on: `Building` and `Trait` have it; `MinorTitle`, `JobTitle`, `JobAction`, `OpinionModifier`, `EventModifier`, `Nickname` and `GameRule` do not. `Order` is required for a kind saved by ordinal - on a modify-existing declaration too - and each mod's orders must be unique (a duplicate refuses the kind). `law_group` is never saved (save=none), `law` and `job_action` are saved by name (save=name), so none of those carries `Order`.
 
 **Fields each kind carries, and what an unknown one does:**
 
@@ -1098,6 +1098,43 @@ The census key-token-map syntax family (`FUN_1400d38a0`) was one token id ahead 
 (see the `cb_types`/`mercenaries` finding): a script `casus_belli` integer resolves a **vector
 index**, so a save that stores an index would make append order observable; no save sample has a cb
 instance yet.
+
+### Mercenary definitions
+
+`net.Mercenary("hearthlight_probe_merc", m => { ... })` defines a `mercenary` (the 107 shipped
+definitions in `common/mercenaries/00_mercenaries.txt`). The descriptor row is shape A1 on the
+0x28-byte heap manager behind `DAT_141666d38` (name hash at `+0x00`, 0x1ff buckets, main vector at
+`+0x10/+0x18/+0x20`; the census called it A2 vector-only but the hash is real); the object is
+`0x80` bytes (ctor `FUN_14082f990`, id 14899), the script name is the `std::string` at `+0x10`
+(and the identity: `Name`), the loader is `FUN_140830620` (dir `0x22`, W3 direct call), the hash
+insert is `FUN_140831770` (id 14912), the name finder is `FUN_140431cc0` (id 8446), the sentinel
+`DAT_141666d40` is vector index 0 (not hash-inserted), and there is no finaliser, no fan-out and
+no observed save form.
+
+| Member | Key | Meaning |
+| --- | --- | --- |
+| `LevySize` | `levy_size` | `double` at `+0x38`, script units (stored x1000); also mutated at runtime by the engine |
+| `LightInfantry`, `HeavyInfantry`, `Pikemen`, `LightCavalry`, `Knights`, `Archers` | the six unit keys | `double`, script units (stored x1000) at `+0x3c/+0x40/+0x44/+0x48/+0x4c/+0x50` |
+| `Galleys` | `galleys` | `double` at `+0x58`, script units (stored x1000) |
+| `NumSubunits` | `num_subunits` | `int` at `+0x5c` (plain raw int, ctor default 3) |
+| `SpecialTroop` | `special_troop` | `string` at `+0x60`: the special-troops registry name (finder `FUN_1401ac900` on `DAT_1416674c0`), resolved to the type pointer; create-only |
+| `SpecialTroopCount` | `special_troop_count` | `double` at `+0x54`, script units (stored x1000); create-only |
+
+The unit counts and `levy_size` are thousandths: the C# properties are script units (via
+`ScriptUnits`), so `m.Pikemen = 500` records `500000`. The engine parser's special-troop default
+arm takes an arbitrary special-troop registry key whose value is its count; this build carries
+that one slot as the `SpecialTroop` name (resolved through the registry, refused one line if the
+name misses) plus `SpecialTroopCount` (a block with two special-troop keys keeps only the last).
+Both special-troop rows are create-only: a declaration setting either on an existing mercenary
+is refused one line because the slot is not re-resolved. The unknown `father` token
+(`0x2725`) is a runtime/legacy link and is not a field.
+
+**A name the registry already answers is written into.** A `net.Mercenary` naming a shipped
+mercenary (for example `papal_guard_composition`) skips construct and insert and writes only what
+the builder sets; the readable composition fields are prefilled, and the create-only special-troop
+rows are refused if set. The runtime links at `+0x68..+0x78` (title pointer, id pair and the
+engine-managed `+0x78`) and the identity name are never written. Appended objects continue above
+the shipped vector; runtime band objects share the registry and are not carried as fields.
 
 ### Installing a clause on an existing definition
 

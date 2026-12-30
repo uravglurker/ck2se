@@ -1098,6 +1098,7 @@ internal static unsafe class RegistrationSelfTest
             CheckJobActionRegistration(net);
             CheckCouncilPositionRegistration(net);
             CheckCbTypeRegistration(net);
+            CheckMercenaryRegistration(net);
             CheckLawRegistration(net);
             CheckSuccessionVotingRegistration(net);
             CheckBuildingRegistration(net);
@@ -1404,6 +1405,57 @@ internal static unsafe class RegistrationSelfTest
         });
         Check(_declaredCalls == 1 && _definitionClauseCalls == 0 && _contentBlockFloatCalls == 0,
             "a refused CbType declaration emits no clause or block call");
+        _accept = true;
+        _logLines.Clear();
+    }
+
+    /// <summary>The mercenary content path: the x1000 composition fields, the raw num_subunits
+    /// int, the special-troop name and count reach DeclareContent, and a refused declaration
+    /// stops there.</summary>
+    private static void CheckMercenaryRegistration(ICk2Net net)
+    {
+        _accept = true;
+        _declaredFields.Clear();
+        _declaredCalls = 0;
+        string mercName = net.Mercenary("probe_merc", m =>
+        {
+            m.LevySize = 3;
+            m.Pikemen = 500;
+            m.Archers = 0.25;
+            m.Galleys = 50;
+            m.NumSubunits = 4;
+            m.SpecialTroop = "horse_archers";
+            m.SpecialTroopCount = 2;
+        });
+        Check(mercName == "probe_merc" && _declaredCalls == 1 &&
+              _declaredKind == "mercenary" && _declaredMod == "regtest" &&
+              _declaredName == "probe_merc",
+            "net.Mercenary answers the name and files the mercenary declaration with DeclareContent");
+        Check(CapturedFieldType("levy_size") == ValueTypeInt32 &&
+              CapturedInt("levy_size") == 3000 &&
+              CapturedInt("pikemen") == 500000 &&
+              CapturedInt("archers") == 250 &&
+              CapturedInt("galleys") == 50000 &&
+              CapturedFieldType("num_subunits") == ValueTypeInt32 &&
+              CapturedInt("num_subunits") == 4 &&
+              CapturedFieldType("special_troop") == ValueTypeString &&
+              CapturedFieldNamed("special_troop").Text == "horse_archers" &&
+              CapturedInt("special_troop_count") == 2000,
+            "Mercenary composition counts, num_subunits, the special-troop name and count reach the host");
+
+        _declaredCalls = 0;
+        _declaredFields.Clear();
+        net.Mercenary("probe_merc_plain", m => { m.NumSubunits = 3; });
+        Check(_declaredCalls == 1 && CapturedInt("num_subunits") == 3 &&
+              _declaredFields.Count == 1,
+            "a mercenary declaration sends only the fields the builder sets");
+
+        _accept = false;
+        _declaredCalls = 0;
+        _declaredFields.Clear();
+        net.Mercenary("refused_merc", m => { m.LevySize = 1; });
+        Check(_declaredCalls == 1 && _declaredFields.Count == 1,
+            "a refused Mercenary declaration still files once and stops at DeclareContent");
         _accept = true;
         _logLines.Clear();
     }

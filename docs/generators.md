@@ -33,8 +33,10 @@ and a CK2 3.3.3 `CK2game.exe` (`--exe` or `CK2_GAME_EXE`). It writes
   seam), `weighted-block` with the `weighted-block` writer (a 0x90-byte weighted block applied
   through the shared block writer at the descriptor offset; the int-factor entry `SetContentWeightedBlock`
   writes an int at `+0x88`, the float-factor entry `SetContentWeightedBlockFloat` writes the 32-bit
-  float at `+0x88`) and `council-voting-list` with
-  the `council-voting-list` writer (declared but refused: council_voting is not a carried kind),
+  float at `+0x88`), `council-voting-list` with
+  the `council-voting-list` writer (declared but refused: council_voting is not a carried kind)
+  and `special-troop-name` with the `special-troop-name` writer (a special-troops registry name
+  resolved through `FUN_1401AC900` on `DAT_1416674C0` into the 8-byte type pointer at `+0x60`),
   `religion_modifier` (the opinion manager's second A1 registry at
   `+0x268`; ctor `15649`, insert `4373`, push `2710`, `id_rule=next_ordinal` because the
   loader passes its running `r12d` index at `0x1408B39BD`), plus
@@ -56,7 +58,13 @@ and a CK2 3.3.3 `CK2game.exe` (`--exe` or `CK2_GAME_EXE`). It writes
   18 effect clause rows and 5 `weighted-block` rows whose float factor is written by the
   `SetContentWeightedBlockFloat` entry; `is_permanent`, `is_revolt_cb` and `can_call_vassals` are
   `mod+create-only`; `third_party_portrait`/`threatening`/`attacker_can_call_allies` are not
-  fields), `enum:cb_de_jure_tier` rows 0..5, and the syntax-family census correction: the
+  fields), plus `mercenary` (`mercenaries` family, `A1` on the 0x28 manager `rva:0x1666d38`
+  indirect; size `0x80`, ctor 14899, insert 14912, push 2710, find 8446, no finaliser, no fan-out,
+  save none; 11 field rows: the x1000 `levy_size` + six unit counts + `galleys`, the raw
+  `num_subunits` default 3, and the create-only special-troop pair `special_troop_count` (+0x54)
+  and `special_troop` (+0x60, the `special-troop-name` writer); the census `father` row is
+  corrected to unresolved because token `0x2725` is an unproved runtime link),
+  `enum:cb_de_jure_tier` rows 0..5, and the syntax-family census correction: the
   `FUN_1400d38a0` key-token-map rows are one id ahead of the parser arms, so `name` is token 27
   (0x1b) and `sprite` is token 61 (0x3d); the cb_type/mercenary `name` and cb_type `sprite`
   content-fields rows and members follow the shipped keys (`File` -> `name`/`TitleKey`, `Sprites`

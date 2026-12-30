@@ -20,6 +20,8 @@ content,buildings,start,0x140189df0,no handler read,"the census names the field 
 content,cb_types,attacker_can_call_allies,0x1401aab80,no handler read,the census did not resolve a handler field for this key
 content,cb_types,third_party_portrait,0x1401aab80,no handler read,"the census names the field but not its type (unknown), so there is no typed read"
 content,cb_types,threatening,0x1401aab80,no handler read,the census did not resolve a handler field for this key
+content,mercenaries,father,0x14082fb20,not a field,"token 0x2725 is an unproved runtime/legacy link (pointer at +0x68 with dwords +0x70/+0x74), not a father field; no shipped block uses it"
+content,mercenaries,name,0x14082fb20,not a field,"the key is the kind's identity (bases.csv identity=Name), carried by the Name surface"
 content,combat_tactics,effect,0x1403bf6d0,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
 content,combat_tactics,end_effect,0x1403bf6d0,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
 content,combat_tactics,enemy,0x1403bf6d0,no handler read,"the census names the field but not its type (unknown), so there is no typed read"

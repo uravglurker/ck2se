@@ -111,6 +111,9 @@ namespace Ck2Net.Api
         /// <summary>Records one cb_type definition for the native loader: its scalars, five embedded trigger clauses, eighteen effect blocks and five float-factor weighted blocks. A name the registry already answers starts prefilled from that casus belli's readable fields and writes only what the builder sets; is_permanent, is_revolt_cb and can_call_vassals stay create-only, and third_party_portrait is not carried.</summary>
         string CbType(string name, Action<CbType> body);
 
+        /// <summary>Records one mercenary definition for the native loader: levy_size, the seven unit counts (x1000 script units), num_subunits and the one special-troop slot (the special-troops registry name and its count). A name the registry already answers starts prefilled from that mercenary's readable fields and writes only what the builder sets; the special-troop slot stays create-only.</summary>
+        string Mercenary(string name, Action<Mercenary> body);
+
         /// <summary>Records one trait definition for the native loader. A name the registry already answers starts prefilled from that shipped trait's readable fields and writes only what the builder sets; identity, ordinal, category-driving flags, opposites and loader-derived values are refused on an existing trait. Order is required on every declaration (a trait is saved by ordinal).</summary>
         string Trait(string name, Action<Trait> body);
 
@@ -447,6 +450,18 @@ namespace Ck2Net.Api
 
             var definition = new CbType(name);
             Ck2NetRuntime.PrefillContent("cb_type", name, definition);
+            body(definition);
+            Ck2NetRuntime.DeclareContent(name, definition);
+            return name;
+        }
+
+        public string Mercenary(string name, Action<Mercenary> body)
+        {
+            ArgumentNullException.ThrowIfNull(name);
+            ArgumentNullException.ThrowIfNull(body);
+
+            var definition = new Mercenary(name);
+            Ck2NetRuntime.PrefillContent("mercenary", name, definition);
             body(definition);
             Ck2NetRuntime.DeclareContent(name, definition);
             return name;

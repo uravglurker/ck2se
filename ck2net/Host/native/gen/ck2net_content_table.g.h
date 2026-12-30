@@ -1,6 +1,6 @@
 // GENERATED FILE - do not edit. Regenerate with: dotnet tools/Ck2se/Tools/bin/Release/net10.0/Ck2se.Tools.dll gen-content
-// Source: ck2net/gen/kinds.csv 5ecc3de756d8f6ca5892486d8678ed02807c46c7ace6d4c29e6e0d090e401a1a, fields.csv a905aec05b6283a35bdf4dc32b752073e6307462dba64b5da6e7e53f32b51355, enums.csv a15a0303f49488da4a826a7c850086e38b6471ca2591b3f3c85a21a0b3ce75e7.
-// manifest sha256 c6fb56911ac2ac0602af68eaaceb50c9bf0f5a371eebbd7dfe8787c435b753d2; kinds 20, fields 465, enums 8.
+// Source: ck2net/gen/kinds.csv 1a17a656db4a24ee91c3f9d2224f2d30365a2acc184a86faeb56f7887ca21cbb, fields.csv 5d39d6019dbec8dba7313760b49423a81e891e6acac6ed000375bc902bb7a40d, enums.csv a15a0303f49488da4a826a7c850086e38b6471ca2591b3f3c85a21a0b3ce75e7.
+// manifest sha256 2f888a7ed89d96a762028c43d243f29fc84433e49f900324cef52dda9a3ba6ef; kinds 21, fields 476, enums 8.
 
 #ifndef CK2NET_CONTENT_TABLE_G_H
 #define CK2NET_CONTENT_TABLE_G_H
@@ -37,6 +37,7 @@ namespace ck2net
         ClauseTriggerPointer = 20,
         WeightedBlock = 21,
         CouncilVotingList = 22,
+        SpecialTroopName = 23,
     };
 
     inline constexpr std::uint8_t kCtorArg = 1u << 0;
@@ -2050,6 +2051,123 @@ namespace ck2net
         };
     }
 
+    namespace mercenary
+    {
+        inline constexpr Ck2NetId kLoaderId = 0x3a3bu;
+        inline constexpr Ck2NetWrapper kWrapper = Ck2NetWrapper::W3;
+        inline constexpr std::uint32_t kDirIndex = 0x22u;
+        inline constexpr Ck2NetId kCtorId = 0x3a33u;
+        inline constexpr Ck2NetId kPrepareId = 0u;
+        inline constexpr Ck2NetId kInsertId = 0x3a40u;
+        inline constexpr Ck2NetId kPushId = 0xa96u;
+        inline constexpr Ck2NetId kFinaliseId = 0u;
+        inline constexpr std::uint32_t kSize = 0x80u;
+        inline constexpr std::uint32_t kRegistryRva = 0x1666d38u;
+        inline constexpr std::uint32_t kNameOffset = 0x10u;
+        inline constexpr std::uint32_t kIdField = 0x0u;
+        inline constexpr std::uint32_t kIdWidth = 0x4u;
+        inline constexpr std::uint32_t kIdVector = 0x0u;
+        inline constexpr Ck2NetId kParentCreateId = 0u;
+        inline constexpr std::uint32_t kParentField = 0x0u;
+        inline constexpr Ck2NetId kFindId = 0x20feu;
+
+        inline constexpr std::uint32_t kOffsetLevySize = 0x38u;
+        inline constexpr std::uint32_t kWidthLevySize = 0x4u;
+        inline constexpr std::uint32_t kOffsetLightInfantry = 0x3cu;
+        inline constexpr std::uint32_t kWidthLightInfantry = 0x4u;
+        inline constexpr std::uint32_t kOffsetHeavyInfantry = 0x40u;
+        inline constexpr std::uint32_t kWidthHeavyInfantry = 0x4u;
+        inline constexpr std::uint32_t kOffsetPikemen = 0x44u;
+        inline constexpr std::uint32_t kWidthPikemen = 0x4u;
+        inline constexpr std::uint32_t kOffsetLightCavalry = 0x48u;
+        inline constexpr std::uint32_t kWidthLightCavalry = 0x4u;
+        inline constexpr std::uint32_t kOffsetKnights = 0x4cu;
+        inline constexpr std::uint32_t kWidthKnights = 0x4u;
+        inline constexpr std::uint32_t kOffsetArchers = 0x50u;
+        inline constexpr std::uint32_t kWidthArchers = 0x4u;
+        inline constexpr std::uint32_t kOffsetSpecialTroopCount = 0x54u;
+        inline constexpr std::uint32_t kWidthSpecialTroopCount = 0x4u;
+        inline constexpr std::uint32_t kOffsetGalleys = 0x58u;
+        inline constexpr std::uint32_t kWidthGalleys = 0x4u;
+        inline constexpr std::uint32_t kOffsetNumSubunits = 0x5cu;
+        inline constexpr std::uint32_t kWidthNumSubunits = 0x4u;
+        inline constexpr std::uint32_t kOffsetSpecialTroop = 0x60u;
+        inline constexpr std::uint32_t kWidthSpecialTroop = 0x8u;
+        inline constexpr Ck2NetFieldDesc kFields[] = {
+            { "levy_size", "LevySize", 0x38u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14082FB20#L96-L99" },
+            { "light_infantry", "LightInfantry", 0x3cu, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14082FB20#L101-L102" },
+            { "heavy_infantry", "HeavyInfantry", 0x40u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14082FB20#L62-L64" },
+            { "pikemen", "Pikemen", 0x44u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14082FB20#L107-L109" },
+            { "light_cavalry", "LightCavalry", 0x48u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14082FB20#L27-L28" },
+            { "knights", "Knights", 0x4cu, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14082FB20#L104-L106" },
+            { "archers", "Archers", 0x50u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14082FB20#L65-L67" },
+            { "special_troop_count", "SpecialTroopCount", 0x54u, 0x4u, Ck2NetValueType::Int32, kMod | kCreateOnly, Ck2NetStatus::Proved, "raw", "", "0", "0x14082FB20#L88-L92" },
+            { "galleys", "Galleys", 0x58u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14082FB20#L111-L118" },
+            { "num_subunits", "NumSubunits", 0x5cu, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "3", "0x14082FB20#L112-L114" },
+            { "special_troop", "SpecialTroop", 0x60u, 0x8u, Ck2NetValueType::SpecialTroopName, kMod | kCreateOnly, Ck2NetStatus::Proved, "special-troop-name", "", "", "0x14082FB20#L88-L92" },
+        };
+        inline constexpr std::uint32_t kFieldCount = 11u;
+
+        static_assert(sizeof(kFields) / sizeof(kFields[0]) == kFieldCount, "field table length does not match kFieldCount");
+        static_assert(kNameOffset + 0x20u <= kSize, "name_offset plus 0x20 exceeds kSize");
+        static_assert(kRegistryRva != 0u, "registry root must be non-zero");
+        static_assert(IsValidFieldWidth(kWidthLevySize), "levy_size has an invalid width");
+        static_assert(kOffsetLevySize + kWidthLevySize <= kSize, "levy_size exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthLightInfantry), "light_infantry has an invalid width");
+        static_assert(kOffsetLightInfantry + kWidthLightInfantry <= kSize, "light_infantry exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthHeavyInfantry), "heavy_infantry has an invalid width");
+        static_assert(kOffsetHeavyInfantry + kWidthHeavyInfantry <= kSize, "heavy_infantry exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthPikemen), "pikemen has an invalid width");
+        static_assert(kOffsetPikemen + kWidthPikemen <= kSize, "pikemen exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthLightCavalry), "light_cavalry has an invalid width");
+        static_assert(kOffsetLightCavalry + kWidthLightCavalry <= kSize, "light_cavalry exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthKnights), "knights has an invalid width");
+        static_assert(kOffsetKnights + kWidthKnights <= kSize, "knights exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthArchers), "archers has an invalid width");
+        static_assert(kOffsetArchers + kWidthArchers <= kSize, "archers exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthSpecialTroopCount), "special_troop_count has an invalid width");
+        static_assert(kOffsetSpecialTroopCount + kWidthSpecialTroopCount <= kSize, "special_troop_count exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthGalleys), "galleys has an invalid width");
+        static_assert(kOffsetGalleys + kWidthGalleys <= kSize, "galleys exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthNumSubunits), "num_subunits has an invalid width");
+        static_assert(kOffsetNumSubunits + kWidthNumSubunits <= kSize, "num_subunits exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthSpecialTroop), "special_troop has an invalid width");
+        static_assert(kOffsetSpecialTroop + kWidthSpecialTroop <= kSize, "special_troop exceeds kSize");
+
+        inline constexpr Ck2NetKindDesc kKind = {
+            "mercenary",
+            "mercenaries",
+            kLoaderId,
+            kWrapper,
+            kDirIndex,
+            Ck2NetShape::A1,
+            Ck2NetNest::None,
+            kSize,
+            kCtorId,
+            kPrepareId,
+            kFinaliseId,
+            Ck2NetScope::None,
+            { kRegistryRva, 0x1u, 0x0u, 0x0u, 0x4u, 0x8u, 0x10u, 0x18u, 0x20u },
+            { Ck2NetInsert::HashVector, kInsertId, kPushId },
+            Ck2NetIdRule::None,
+            kIdField,
+            kIdWidth,
+            kIdVector,
+            Ck2NetIdScan::None,
+            kNameOffset,
+            Ck2NetSave::None,
+            Ck2NetAfterInsert::ParseVtable3,
+            kFields,
+            kFieldCount,
+            "",
+            Ck2NetStatus::Proved,
+            "$name",
+            { "", kParentCreateId, "", kParentField },
+            Ck2NetFind::NameHash,
+            kFindId,
+        };
+    }
+
     namespace minor_title
     {
         inline constexpr Ck2NetId kLoaderId = 0x46bbu;
@@ -3663,6 +3781,7 @@ namespace ck2net
             &job_title::kKind,
             &law::kKind,
             &law_group::kKind,
+            &mercenary::kKind,
             &minor_title::kKind,
             &nickname::kKind,
             &opinion_modifier::kKind,
@@ -3672,7 +3791,7 @@ namespace ck2net
             &succession_voting::kKind,
             &trait::kKind,
         };
-        inline constexpr std::uint32_t kKindCount = 20u;
+        inline constexpr std::uint32_t kKindCount = 21u;
     }
 }
 

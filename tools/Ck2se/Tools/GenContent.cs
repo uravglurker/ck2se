@@ -34,7 +34,7 @@ public static class GenContent
         "trait-visibility", "trait-string-alias", "event-modifier-name", "int32-alias", "years-alias",
         "graphical-culture-list", "graphical-culture-single", "graphical-culture-append",
         "culture-name-list", "culture-ref", "pointer-trigger", "weighted-block",
-        "council-voting-list",
+        "council-voting-list", "special-troop-name",
     };
 
     // Alias writers share an engine slot with a canonical width>0 row, so they are accepted on
@@ -71,6 +71,7 @@ public static class GenContent
         ["clause-trigger-pointer"] = "pointer-trigger",
         ["weighted-block"] = "weighted-block",
         ["council-voting-list"] = "council-voting-list",
+        ["special-troop-name"] = "special-troop-name",
     };
 
     private static readonly string[] EnumColumns = { "enum", "name", "value", "locator", "status" };
@@ -165,6 +166,7 @@ public static class GenContent
         ["clause-trigger-pointer"] = new("ClauseTriggerPointer", "string"),
         ["weighted-block"] = new("WeightedBlock", "string"),
         ["council-voting-list"] = new("CouncilVotingList", "IList<string>"),
+        ["special-troop-name"] = new("SpecialTroopName", "string"),
     };
 
     private sealed record FieldType(string Cpp, string? Cs, string? EnumName = null);
@@ -1207,6 +1209,7 @@ public static class GenContent
             "        ClauseTriggerPointer = 20,",
             "        WeightedBlock = 21,",
             "        CouncilVotingList = 22,",
+            "        SpecialTroopName = 23,",
             "    };",
             "",
             "    inline constexpr std::uint8_t kCtorArg = 1u << 0;",

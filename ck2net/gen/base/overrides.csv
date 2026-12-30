@@ -380,3 +380,14 @@ content,cb_type,defender_ai_victory_worth,DefenderAiVictoryWorth,FloatScoreBlock
 content,cb_type,defender_ai_defeat_worth,DefenderAiDefeatWorth,FloatScoreBlock?,hand,,compound,,"float-factor weighted block at +0xad0 (0x90, vtable 0x141072238, float factor at block+0x88 default 1.0f); token 0x2ce0",hand,0x1401AAB80#L177-L181,
 content,cb_type,ai_will_do,AiWillDo,FloatScoreBlock?,hand,,compound,,"float-factor weighted block at +0xc40 (0x90, vtable 0x141072238, float factor at block+0x88 default 1.0f); token 0x293e",hand,0x1401AAB80#L47-L51,
 content,cb_type,att_ticking_war_score_multiplier,AttTickingWarScoreMultiplier,int,bag,,,,"token 0x35ef; int32 milli, ctor default 1000",proved,0x1401AAB80#L381-L388,@0xbf8:i32
+content,mercenary,levy_size,LevySize,int,bag,,,,token 0x2b04 (11012); unit milli; ctor default 0; also mutated at runtime by 0x1405D3340#L44-L58,proved,"0x14082FB20#L96-L99",@0x38:i32
+content,mercenary,light_infantry,LightInfantry,int,bag,,,,token 0x2c03 (11267); unit array index 0; unit milli,proved,"0x14082FB20#L101-L102",@0x3c:i32
+content,mercenary,heavy_infantry,HeavyInfantry,int,bag,,,,token 0x27d5 (10197); unit array index 1; unit milli,proved,0x14082FB20#L62-L64,@0x40:i32
+content,mercenary,pikemen,Pikemen,int,bag,,,,token 0x2c05 (11269); unit array index 2; unit milli,proved,0x14082FB20#L107-L109,@0x44:i32
+content,mercenary,light_cavalry,LightCavalry,int,bag,,,,token 0x2c02 (11266); unit array index 3; unit milli,proved,"0x14082FB20#L27-L28",@0x48:i32
+content,mercenary,knights,Knights,int,bag,,,,token 0x2c04 (11268); unit array index 4; unit milli,proved,0x14082FB20#L104-L106,@0x4c:i32
+content,mercenary,archers,Archers,int,bag,,,,token 0x27d8 (10200); unit array index 5; unit milli,proved,0x14082FB20#L65-L67,@0x50:i32
+content,mercenary,galleys,Galleys,int,bag,,,,token 0x2c06 (11270); unit array index 7; unit milli,proved,0x14082FB20#L111-L118,@0x58:i32
+content,mercenary,num_subunits,NumSubunits,int,bag,,,,"token 0x2f7a (12154); sscanf %u raw int, not scaled; ctor default 3 (0x14082F990#L47); reader not isolated",proved,0x14082FB20#L112-L114,@0x5c:i32
+content,mercenary,special_troop_count,SpecialTroopCount,int,bag,,,,the engine parser's default arm stores a special-troop key's count at +0x54 (x1000 via FUN_140c344c0) and its resolved type pointer at +0x60; one slot only; create-only because the special-troop slot is not re-resolved on an existing mercenary,proved,0x14082FB20#L88-L92,@0x54:i32
+content,mercenary,special_troop,SpecialTroop,string,bag,,,,"the engine parser's default arm resolves an unknown key as a special_troops registry name (DAT_1416674c0, finder 4374) into +0x60; this row names that type for the C# surface (one slot only, paired with special_troop_count); shipped keys horse_archers, war_elephants, camel_cavalry; create-only because the special-troop slot is not re-resolved on an existing mercenary",proved,0x14082FB20#L88-L92,

@@ -902,6 +902,26 @@ extern int g_cbTypeCtorCalls;
 
 void RunCbTypeTests(HMODULE module);
 
+// The mercenary content kind stand-in: the 0x28 manager behind DAT_141666D38 (name hash, vector
+// +0x10) and the 0x80 object (name +0x10, composition counts +0x38..+0x58, num_subunits +0x5c,
+// special-troop pointer +0x60, runtime links +0x68..+0x78); ctor 14899, insert 14912, find 8446.
+void ResetMercenaryStandIn();
+void* MercenaryStandInSlot();
+void* SeedMercenaryStandIn(const char* name);
+void* __cdecl StandInMercenaryCtor(void* self, void* text, unsigned int param3);
+void* MercenaryStandInVectorAt(int index);
+int MercenaryStandInVectorCount();
+extern int g_mercenaryCtorCalls;
+
+// The special_troops registry stand-in behind DAT_1416674C0 (hash at +0, same 0x28 layout) and
+// its sentinel DAT_1416674B8.
+void ResetSpecialTroopStandIn();
+void* SpecialTroopStandInSlot();
+void* SpecialTroopSentinelStandIn();
+void* SeedSpecialTroopStandIn(const char* name);
+
+void RunMercenaryTests(HMODULE module);
+
 // The trait content kind's registry stand-in: the 0x258-byte DB with the 18 category vectors,
 // 19 cached pointers and name hash; the 0xfb0 objects with the script name at +0x368 and id at
 // +0xe8c; the ctor, hash insert, name finder and object finaliser the applier resolves.

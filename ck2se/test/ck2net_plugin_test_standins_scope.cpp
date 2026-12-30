@@ -658,6 +658,17 @@ std::uintptr_t __cdecl StubLookup(std::uint64_t id) {
     if (address == 0x1401A9DE0) {
         return reinterpret_cast<std::uintptr_t>(&StandInCbTypeCtor);
     }
+    // The mercenary object ctor (id 14899), bespoke hash insert (id 14912) and name finder
+    // (id 8446): the harness drives the real content applier over the mercenary stand-in.
+    if (address == 0x14082F990) {
+        return reinterpret_cast<std::uintptr_t>(&StandInMercenaryCtor);
+    }
+    if (address == 0x140831770) {
+        return reinterpret_cast<std::uintptr_t>(&StandInOpinionModifierInsert);
+    }
+    if (address == 0x140431CC0) {
+        return reinterpret_cast<std::uintptr_t>(&StandInOpinionModifierFind);
+    }
     // The trait ctor, hash insert, name finder and object finaliser (ids 18399, 18443, 18444
     // and 18424): the harness drives the real content applier and fan-out over this registry.
     if (address == 0x140AA4300) {
