@@ -736,6 +736,18 @@ bool ContentWriteStringList(const ck2net::Ck2NetKindDesc& kind, void* object,
         header->end >= header->begin)
         existingCount = static_cast<std::uint32_t>((header->end - header->begin) / 0x20);
 
+    // Resolve the destructor before touching the live vector: a shrink with no destructor must
+    // refuse without partially rewriting the kept elements.
+    void(__cdecl* destroy)(void*) = nullptr;
+    if (value.itemCount < existingCount) {
+        destroy = reinterpret_cast<void(__cdecl*)(void*)>(
+            ContentResolveId(kIdContentStringDestroy));
+        if (destroy == nullptr) {
+            std::snprintf(error, capacity, "the engine string destructor is not resolved");
+            return false;
+        }
+    }
+
     const std::uint32_t keep = existingCount < value.itemCount ? existingCount : value.itemCount;
     for (std::uint32_t index = 0; index < keep; ++index) {
         const char* item = value.items != nullptr ? value.items[index] : "";
@@ -743,12 +755,6 @@ bool ContentWriteStringList(const ck2net::Ck2NetKindDesc& kind, void* object,
                std::strlen(item));
     }
     if (value.itemCount < existingCount) {
-        auto destroy = reinterpret_cast<void(__cdecl*)(void*)>(
-            ContentResolveId(kIdContentStringDestroy));
-        if (destroy == nullptr) {
-            std::snprintf(error, capacity, "the engine string destructor is not resolved");
-            return false;
-        }
         for (std::uint32_t index = value.itemCount; index < existingCount; ++index) {
             unsigned char* slot = header->begin + static_cast<std::size_t>(index) * 0x20;
             destroy(slot);

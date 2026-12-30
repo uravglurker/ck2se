@@ -1778,7 +1778,8 @@ void RunContentOverrideTests(HMODULE module) {
               "an action list is not");
     }
 
-    // Building: read the seeded object's fields and replace a string list in place.
+    // Building: read the seeded object's fields; scalar RMW writes, prerequisite list changes
+    // are refused on an existing building (the resolved pointer vector would go stale).
     {
         const std::size_t savedNames = g_buildingNames.size();
         const int savedConstructs = g_buildingConstructs;
@@ -1845,60 +1846,60 @@ void RunContentOverrideTests(HMODULE module) {
                   readContentFields("building", nullptr, buffer.data(), required, &required) == 6,
               "read: an unknown kind or missing name answers 6");
 
-        // Apply the read-modify-write result: one scalar changes, the list grows by one item.
-        DeclaredField fieldsWire[3] = {};
-        fieldsWire[0].field = "holding_type";
-        fieldsWire[0].type = static_cast<std::uint32_t>(Ck2NetValueType::Enum);
-        fieldsWire[0].integer = ProbeRead<std::int32_t>(existing, 0x480);
-        fieldsWire[1].field = "gold_cost";
-        fieldsWire[1].type = static_cast<std::uint32_t>(Ck2NetValueType::Int32);
-        fieldsWire[1].integer = 5500;
-        const char* grown[3] = {"ca_wall_1", "ca_wall_2", "ca_wall_3"};
-        fieldsWire[2].field = "prerequisites";
-        fieldsWire[2].type = static_cast<std::uint32_t>(Ck2NetValueType::StringList);
-        fieldsWire[2].items = grown;
-        fieldsWire[2].itemCount = 3;
-        Check(declareContent("building", "testmod", "override_wall", 100, 1, fieldsWire, 3) == 1,
-              "override: a declaration with the read-modify-write fields records");
+        // Scalar read-modify-write: gold_cost changes, build_time and the list stay.
+        DeclaredField scalarFields[2] = {};
+        scalarFields[0].field = "holding_type";
+        scalarFields[0].type = static_cast<std::uint32_t>(Ck2NetValueType::Enum);
+        scalarFields[0].integer = ProbeRead<std::int32_t>(existing, 0x480);
+        scalarFields[1].field = "gold_cost";
+        scalarFields[1].type = static_cast<std::uint32_t>(Ck2NetValueType::Int32);
+        scalarFields[1].integer = 5500;
+        Check(declareContent("building", "testmod", "override_wall", 100, 1, scalarFields, 2) == 1,
+              "override: a declaration with the scalar read-modify-write fields records");
         applyContent();
         std::int32_t dropped = 0;
         std::memcpy(&dropped, existing + 0x46c, sizeof(dropped));
         std::memcpy(&buildTime, existing + 0x478, sizeof(buildTime));
-        void* newEnd = nullptr;
-        std::memcpy(&newEnd, existing + 0x698, sizeof(newEnd));
-        const std::size_t countAfter =
-            static_cast<std::size_t>(static_cast<unsigned char*>(newEnd) - listStorage) / 0x20;
-        auto* lastSlot = static_cast<unsigned char*>(newEnd) - 0x20;
-        const std::string third(reinterpret_cast<const char*>(lastSlot),
-                                ProbeRead<std::size_t>(lastSlot + 0x10, 0));
-        Check(dropped == 5500 && buildTime == 77 && countAfter == 3 &&
-                  std::string(MsStringText(listStorage)) == "ca_wall_1" &&
-                  third == "ca_wall_3",
-              "override: gold_cost lands, untouched build_time stays, and the list grows in place "
-              "to three items");
+        void* endAfterScalar = nullptr;
+        std::memcpy(&endAfterScalar, existing + 0x698, sizeof(endAfterScalar));
+        Check(dropped == 5500 && buildTime == 77 && endAfterScalar == listEnd &&
+                  std::string(MsStringText(listStorage)) == "ca_wall_1",
+              "override: gold_cost lands, untouched build_time and the list stay");
         Check(g_buildingConstructs == constructsAfterSeed &&
                   buildingObject("override_wall") == existing &&
                   g_buildingPrepares == savedPrepares && g_buildingFinalises == savedFinalises,
               "override: the existing building is written, nothing constructed or finalised");
 
-        // A shorter list destroys the trailing elements and shortens the vector.
+        // A prerequisite list change on an existing building is refused before the write.
         clearPending();
         resetApplied();
-        DeclaredField shrink[2] = {};
-        shrink[0] = fieldsWire[0];
-        const char* only[1] = {"ca_wall_1"};
-        shrink[1].field = "prerequisites";
-        shrink[1].type = static_cast<std::uint32_t>(Ck2NetValueType::StringList);
-        shrink[1].items = only;
-        shrink[1].itemCount = 1;
-        Check(declareContent("building", "testmod", "override_wall", 101, 1, shrink, 2) == 1,
-              "override: a shorter list declaration records");
+        const char* changed[1] = {"ca_wall_3"};
+        DeclaredField listFields[2] = {};
+        listFields[0] = scalarFields[0];
+        listFields[1].field = "prerequisites";
+        listFields[1].type = static_cast<std::uint32_t>(Ck2NetValueType::StringList);
+        listFields[1].items = changed;
+        listFields[1].itemCount = 1;
+        Check(declareContent("building", "testmod", "override_wall", 101, 1, listFields, 2) == 1,
+              "override: a prerequisite change on an existing building records");
         applyContent();
-        std::memcpy(&newEnd, existing + 0x698, sizeof(newEnd));
-        const std::size_t countShrunk =
-            static_cast<std::size_t>(static_cast<unsigned char*>(newEnd) - listStorage) / 0x20;
-        Check(countShrunk == 1 && std::string(MsStringText(listStorage)) == "ca_wall_1",
-              "override: a shorter list drops its tail and keeps the first item");
+        std::memcpy(&endAfterScalar, existing + 0x698, sizeof(endAfterScalar));
+        Check(PluginLogged("field 'prerequisites' cannot change on an existing building") &&
+                  endAfterScalar == listEnd && std::string(MsStringText(listStorage)) == "ca_wall_1",
+              "override: changing prerequisites on an existing building is one refusal line and "
+              "leaves the list untouched");
+
+        clearPending();
+        resetApplied();
+        DeclaredField notIfFields[2] = {};
+        notIfFields[0] = scalarFields[0];
+        notIfFields[1] = listFields[1];
+        notIfFields[1].field = "not_if_x_exists";
+        Check(declareContent("building", "testmod", "override_wall", 102, 1, notIfFields, 2) == 1,
+              "override: a not_if_x_exists change on an existing building records");
+        applyContent();
+        Check(PluginLogged("field 'not_if_x_exists' cannot change on an existing building"),
+              "override: changing not_if_x_exists on an existing building is one refusal line");
 
         clearPending();
         resetApplied();
@@ -1909,6 +1910,129 @@ void RunContentOverrideTests(HMODULE module) {
         g_buildingConstructs = savedConstructs;
         g_buildingPrepares = savedPrepares;
         g_buildingFinalises = savedFinalises;
+    }
+
+    // String-list replace on an existing object through a synthetic descriptor: the building kind
+    // refuses its own prerequisite lists, so probe the generic list writer with that same field row.
+    {
+        auto setContentKinds = reinterpret_cast<int (*)(const Ck2NetKindDesc* const*, int)>(
+            GetProcAddress(module, "Ck2NetTest_SetContentKinds"));
+        Check(setContentKinds != nullptr, "the synthetic content-kind seam is exported");
+        if (setContentKinds != nullptr) {
+            const Ck2NetFieldDesc* prereqRow = nullptr;
+            for (std::uint32_t index = 0; index < building::kKind.fieldCount; ++index) {
+                if (std::strcmp(building::kKind.fields[index].script, "prerequisites") == 0)
+                    prereqRow = &building::kKind.fields[index];
+            }
+            Ck2NetFieldDesc listField = prereqRow != nullptr ? *prereqRow : Ck2NetFieldDesc{};
+            Ck2NetKindDesc listKind = building::kKind;
+            listKind.kind = "probe_list";
+            listKind.ctorArgs = "$name,$ordinal";
+            listKind.fields = &listField;
+            listKind.fieldCount = 1;
+            const Ck2NetKindDesc* kinds[1] = {&listKind};
+
+            const std::size_t savedNames = g_buildingNames.size();
+            const int savedConstructs = g_buildingConstructs;
+            const int savedPrepares = g_buildingPrepares;
+            const int savedFinalises = g_buildingFinalises;
+            void* savedLast = g_lastBuildingObject;
+            setContentRegistry(BuildingRegistrySlot());
+            ResetContentStringListStandIn();
+            clearPending();
+            resetApplied();
+            setContentKinds(kinds, 1);
+
+            alignas(16) unsigned char existing[0x7a8] = {};
+            std::string name("override_list");
+            StandInBuildingCtor(existing, &name, 7, 1);
+            g_buildingNames.push_back("changed_first");
+            g_buildingNames.push_back("attempted_new_value");
+            const int constructsAfterSeed = g_buildingConstructs;
+            alignas(16) unsigned char listStorage[0x20 * 4] = {};
+            new (listStorage) std::string("keep_short");
+            new (listStorage + 0x20) std::string("long_heap_allocated_tail_one");
+            new (listStorage + 0x40) std::string("long_heap_allocated_tail_two");
+            void* listBegin = listStorage;
+            void* listEnd = listStorage + 0x60;
+            void* listCap = listStorage + 0x80;
+            std::memcpy(existing + 0x690, &listBegin, sizeof(listBegin));
+            std::memcpy(existing + 0x698, &listEnd, sizeof(listEnd));
+            std::memcpy(existing + 0x6a0, &listCap, sizeof(listCap));
+            g_missingEngineStringDestroy = false;
+            g_engineStringDestroyCalls = 0;
+
+            const char* shrunk[1] = {"changed_first"};
+            DeclaredField shrink[1] = {};
+            shrink[0].field = "prerequisites";
+            shrink[0].type = static_cast<std::uint32_t>(Ck2NetValueType::StringList);
+            shrink[0].items = shrunk;
+            shrink[0].itemCount = 1;
+            Check(declareContent("probe_list", "testmod", "override_list", 10, 1, shrink, 1) == 1,
+                  "list probe: a shrink declaration on an existing object records");
+            applyContent();
+            void* newEnd = nullptr;
+            std::memcpy(&newEnd, existing + 0x698, sizeof(newEnd));
+            const std::size_t countAfter =
+                static_cast<std::size_t>(static_cast<unsigned char*>(newEnd) - listStorage) / 0x20;
+            Check(countAfter == 1 && std::string(MsStringText(listStorage)) == "changed_first" &&
+                      g_engineStringDestroyCalls == 2,
+                  "list probe: shrink updates the kept element, drops two tail elements and "
+                  "calls the destructor once per dropped element");
+            Check(g_buildingConstructs == constructsAfterSeed &&
+                      buildingObject("override_list") == existing,
+                  "list probe: the existing object is written, nothing constructed");
+
+            // Unresolved destructor: refusal comes before the kept element is touched.
+            clearPending();
+            resetApplied();
+            alignas(16) unsigned char existing2[0x7a8] = {};
+            std::string name2("override_miss");
+            StandInBuildingCtor(existing2, &name2, 8, 1);
+            alignas(16) unsigned char listStorage2[0x20 * 4] = {};
+            new (listStorage2) std::string("KEPT_LONG_VALUE_BEFORE");
+            new (listStorage2 + 0x20) std::string("TAIL_LONG_VALUE_DROP");
+            void* begin2 = listStorage2;
+            void* end2 = listStorage2 + 0x40;
+            void* cap2 = listStorage2 + 0x80;
+            std::memcpy(existing2 + 0x690, &begin2, sizeof(begin2));
+            std::memcpy(existing2 + 0x698, &end2, sizeof(end2));
+            std::memcpy(existing2 + 0x6a0, &cap2, sizeof(cap2));
+            g_engineStringDestroyCalls = 0;
+            g_missingEngineStringDestroy = true;
+            const char* attempted[1] = {"attempted_new_value"};
+            DeclaredField attempt[1] = {};
+            attempt[0].field = "prerequisites";
+            attempt[0].type = static_cast<std::uint32_t>(Ck2NetValueType::StringList);
+            attempt[0].items = attempted;
+            attempt[0].itemCount = 1;
+            Check(declareContent("probe_list", "testmod", "override_miss", 11, 1,
+                                 attempt, 1) == 1,
+                  "list probe: a shrink declaration with the destructor unresolved records");
+            applyContent();
+            void* endAfter = nullptr;
+            std::memcpy(&endAfter, existing2 + 0x698, sizeof(endAfter));
+            const std::size_t countStill =
+                static_cast<std::size_t>(static_cast<unsigned char*>(endAfter) - listStorage2) / 0x20;
+            Check(countStill == 2 &&
+                      std::string(MsStringText(listStorage2)) == "KEPT_LONG_VALUE_BEFORE" &&
+                      g_engineStringDestroyCalls == 0 &&
+                      PluginLogged("the engine string destructor is not resolved"),
+                  "list probe: an unresolved string destructor refuses a shrink with one line "
+                  "before the kept element is changed");
+            g_missingEngineStringDestroy = false;
+
+            clearPending();
+            resetApplied();
+            setContentKinds(nullptr, 0);
+            setContentRegistry(nullptr);
+            ResetContentStringListStandIn();
+            g_buildingNames.resize(savedNames);
+            g_lastBuildingObject = savedLast;
+            g_buildingConstructs = savedConstructs;
+            g_buildingPrepares = savedPrepares;
+            g_buildingFinalises = savedFinalises;
+        }
     }
 
     // Trait: readable create-only fields are prefilled, untouched fields stay on write.

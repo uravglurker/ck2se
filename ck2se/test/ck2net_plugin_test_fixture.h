@@ -757,6 +757,8 @@ void BuildStandInEngine();
 extern std::vector<std::string> g_pluginLog;
 extern bool g_loggingProvided;
 extern bool g_addressLibraryProvided;
+extern bool g_missingEngineStringDestroy;
+extern int g_engineStringDestroyCalls;
 extern bool g_trampolineProvided;
 extern bool g_userDirectoryProvided;
 extern int g_installedId;

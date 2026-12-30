@@ -1,7 +1,7 @@
 // GENERATED FILE - do not edit. Regenerate with: dotnet tools/Ck2se/Tools/bin/Release/net10.0/Ck2se.Tools.dll gen-abi
 //
 // Source: ck2net/gen/abi.csv
-//   sha256 1f5135b8efafb9677bdfb10c4fa3ce3e66e3da3ac856e0f017c31a31890398bc; one assignment per table word to the image host's <Name>Entry handler.
+//   sha256 f16e597bbe6446274609bb500f3f46baa7357d40a0d02cbaa378817ff4aba436; one assignment per table word to the image host's <Name>Entry handler.
 //   Every word is set before Bind checks that none is zero and throws otherwise.
 
 using Ck2Net.Api;

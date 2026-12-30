@@ -1,7 +1,7 @@
 // GENERATED FILE - do not edit. Regenerate with: dotnet tools/Ck2se/Tools/bin/Release/net10.0/Ck2se.Tools.dll gen-abi
 //
 // Source: ck2net/gen/abi.csv
-//   sha256 1f5135b8efafb9677bdfb10c4fa3ce3e66e3da3ac856e0f017c31a31890398bc; 203 table words, ABI version 104, 1624 bytes on x64.
+//   sha256 f16e597bbe6446274609bb500f3f46baa7357d40a0d02cbaa378817ff4aba436; 203 table words, ABI version 104, 1624 bytes on x64.
 
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -426,7 +426,7 @@ namespace Ck2Net.Api
             public delegate* unmanaged[Cdecl]<nint, int, nint, nint, byte> RegisterScoreValue;
             // HasScoreValue: Answers whether the engine score-value name map holds the exact name at the singleton plus 0x480; a lookup miss is told apart from a real object by its class vtable, with no log line.
             public delegate* unmanaged[Cdecl]<nint, byte> HasScoreValue;
-            // ReadContentFields: Reads an existing definition's readable descriptor fields (plain scalar, enum, bool, float, std::string/loc-key and string-list rows stored at a declared offset; clause delegates, weighted blocks, option/action lists, parent links and constant-int32 mode words are excluded) so a net.Thing(name, builder) declaration starts from the .txt-loaded values; resolves the kind through the content descriptor, the registry through its rva and the object through the descriptor find shape (name hash, token hash or token search); writes a flat buffer of a 16-byte header (version 1, headerSize 16, fieldCount, reserved) and 32-byte field records (nameOffset, type Ck2NetValueType, int64 integer or float bits, textOffset -1 none, itemsOffset -1 none, itemCount, reserved) followed by trailing NUL-terminated UTF-8 names and strings and each string list's int32 string offsets at itemsOffset; unknown or missing kind/name answers 6; no existing definition or no registry in this process answers 1; buffer too small writes the required byte count and nothing else and answers 4; the string assign helper unresolved answers 5; read-only, plain copied values only, never a handle.
+            // ReadContentFields: Reads an existing definition's readable descriptor fields (plain scalar, enum, bool, float, std::string/loc-key and string-list rows stored at a declared offset; clause delegates, weighted blocks, option/action lists, parent links and constant-int32 mode words are excluded) so a net.Thing(name, builder) declaration starts from the .txt-loaded values; resolves the kind through the content descriptor, the registry through its rva and the object through the descriptor find shape (name hash, token hash or token search); writes a flat buffer of a 16-byte header (version 1, headerSize 16, fieldCount, reserved) and 32-byte field records (nameOffset, type Ck2NetValueType, int64 integer or float bits, textOffset -1 none, itemsOffset -1 none, itemCount, reserved) followed by trailing NUL-terminated UTF-8 names and strings and each string list's int32 string offsets at itemsOffset; a readable field with no managed bag member (for example succession_voting max_amount) is still read into the bag and stays inert; unknown or missing kind/name answers 6; no existing definition or no registry in this process answers 1; buffer too small writes the required byte count and nothing else and answers 4; the string assign helper unresolved answers 5; read-only, plain copied values only, never a handle.
             public delegate* unmanaged[Cdecl]<nint, nint, nint, int, int*, byte> ReadContentFields;
         }
 

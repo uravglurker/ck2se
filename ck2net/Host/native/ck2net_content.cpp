@@ -761,6 +761,26 @@ bool Applier::Validate(const Ck2NetKindDesc& kind,
             }
         }
 
+        if (std::strcmp(kind.kind, "building") == 0)
+        {
+            const bool exists = engine.findName != nullptr &&
+                engine.findName(kind, registry, declaration->name.c_str()) != nullptr;
+            if (exists)
+            {
+                for (const char* refused : {"prerequisites", "not_if_x_exists"})
+                {
+                    if (byName.find(refused) == byName.end())
+                        continue;
+                    Logf(kLogError,
+                         "ck2se: content: mod '%s' kind 'building' declaration '%s' refused: field "
+                         "'%s' cannot change on an existing building (the resolved prerequisite "
+                         "pointers are not refreshed)",
+                         declaration->modId.c_str(), declaration->name.c_str(), refused);
+                    return false;
+                }
+            }
+        }
+
         for (const auto& entry : byName)
         {
             const Ck2NetFieldDesc* desc = FindField(kind, entry.first.c_str());

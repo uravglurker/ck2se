@@ -491,7 +491,11 @@ void StubClearOverrideClasses() { g_stubOverrideClassCount = 0; }
 
 // The engine string destructor (id 2640 / 0x1400AF430) the content string-list writer calls when a
 // shorter list drops trailing elements on an existing definition.
+bool g_missingEngineStringDestroy = false;
+int g_engineStringDestroyCalls = 0;
+
 void __cdecl StandInEngineStringDestroy(void* at) {
+    ++g_engineStringDestroyCalls;
     if (at == nullptr) return;
     reinterpret_cast<std::string*>(at)->~basic_string();
     std::memset(at, 0, 0x20);
@@ -711,7 +715,9 @@ std::uintptr_t __cdecl StubLookup(std::uint64_t id) {
         case 0x1406996A0:
             return address;
         case 0x1400AF430:
-            return reinterpret_cast<std::uintptr_t>(&StandInEngineStringDestroy);
+            return g_missingEngineStringDestroy
+                       ? 0
+                       : reinterpret_cast<std::uintptr_t>(&StandInEngineStringDestroy);
         case 0x1406CC120: return reinterpret_cast<std::uintptr_t>(&StandInEventManager);
         case 0x1406C6610:
             return g_missingEventCtor
