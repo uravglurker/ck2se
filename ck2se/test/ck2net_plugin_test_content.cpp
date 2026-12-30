@@ -1518,8 +1518,8 @@ void RunContentManifestTests(HMODULE module) {
         const int modsOffset = intAt(bytes, 12);
         Check(stringAt(bytes, intAt(bytes, modsOffset)) == "testmod",
               "the mod is named testmod");
-        Check(intAt(bytes, modsOffset + 4) == 19,
-              "the unfiltered manifest lists all nineteen content kinds");
+        Check(intAt(bytes, modsOffset + 4) == 24,
+              "the unfiltered manifest lists all twenty-four content kinds");
         KindRow row;
         findKind(bytes, "event_modifiers", row);
         Check(row.found && row.declared == 1 && row.recorded == 1 && row.applied == 0,
@@ -1664,6 +1664,47 @@ void RunContentManifestTests(HMODULE module) {
         firstItem(bytes, row, name, id, stage);
         Check(name == "manifest_position" && stage == 2,
               "the council_position item carries its name and stage recorded (2)");
+    }
+
+    // The culture_group, culture, religion_group, religion and religion_modifier declarations
+    // each land in the manifest under their own canonical family and answer their singular alias.
+    clearPending();
+    resetApplied();
+    setContentRegistry(nullptr);
+    Check(declareContent("culture_group", "testmod", "manifest_culture_group", 0, 0, nullptr, 0) ==
+                  1 &&
+              declareContent("culture", "testmod", "manifest_culture", 0, 0, nullptr, 0) == 1 &&
+              declareContent("religion_group", "testmod", "manifest_religion_group", 0, 0,
+                             nullptr, 0) == 1 &&
+              declareContent("religion", "testmod", "manifest_religion", 0, 0, nullptr, 0) == 1 &&
+              declareContent("religion_modifier", "testmod", "manifest_religion_modifier", 0, 0,
+                             nullptr, 0) == 1,
+          "the culture and religion declarations are accepted for the append window");
+    {
+        std::vector<unsigned char> bytes;
+        Check(loadManifest(nullptr, bytes) == 0, "the manifest reads after culture/religion");
+        const char* const canonicals[] = {"culture_groups", "cultures", "religion_groups",
+                                          "religions", "religion_modifiers"};
+        const char* const aliases[] = {"culture_group", "culture", "religion_group",
+                                       "religion", "religion_modifier"};
+        const char* const names[] = {"manifest_culture_group", "manifest_culture",
+                                     "manifest_religion_group", "manifest_religion",
+                                     "manifest_religion_modifier"};
+        for (int index = 0; index < 5; ++index) {
+            Check(loadManifest(canonicals[index], bytes) == 0 &&
+                      loadManifest(aliases[index], bytes) == 0,
+                  "the canonical culture/religion name and its singular alias both filter");
+            KindRow row;
+            findKind(bytes, canonicals[index], row);
+            Check(row.found && row.declared == 1 && row.recorded == 1 && row.applied == 0,
+                  "the manifest lists the culture/religion kind with its declaration");
+            std::string name;
+            int id = 0;
+            int stage = 0;
+            firstItem(bytes, row, name, id, stage);
+            Check(name == names[index] && stage == 2,
+                  "the culture/religion item carries its name and stage recorded (2)");
+        }
     }
 
     clearPending();
