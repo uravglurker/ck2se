@@ -913,7 +913,9 @@ bool Applier::Validate(const Ck2NetKindDesc& kind,
                      !(std::strcmp(kind.kind, "government") == 0 && IsStringLike(desc->type)) &&
                      !(std::strcmp(kind.kind, "wonder") == 0) &&
                      !(std::strcmp(kind.kind, "wonder_upgrade") == 0) &&
-                     !(std::strcmp(kind.kind, "offmap_power") == 0))
+                     !(std::strcmp(kind.kind, "offmap_power") == 0) &&
+                     !(std::strcmp(kind.kind, "artifact") == 0) &&
+                     !(std::strcmp(kind.kind, "bloodline") == 0))
             {
                 // The job_action events list names events resolved by the object finaliser against
                 // the event manager, not definitions in the kind's own registry.

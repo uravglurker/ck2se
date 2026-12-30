@@ -1635,13 +1635,19 @@ internal static unsafe class RegistrationSelfTest
     {
         _declaredFields.Clear();
         _declaredCalls = 0;
+        _definitionClauseCalls = 0;
+        _definitionClauseKind = "";
+        _definitionClauseName = "";
+        _definitionClauseField = "";
+        _definitionClauseMode = -1;
         Artifact? built = null;
         string artifactName = net.Artifact("loot_axe", artifact =>
         {
             built = artifact;
             artifact.Quality = 3;
+            artifact.Flags.Add("unique");
+            artifact.IsVisible = me => me.IsLanded;
             artifact.Modifiers.Martial = 2f;
-            artifact.Order = 7;
         });
 
         Check(artifactName == "loot_axe" && _declaredName == artifactName,
@@ -1661,11 +1667,12 @@ internal static unsafe class RegistrationSelfTest
         Check(built is not null && built.Modifiers.Martial == 2f,
             "the modifier reads back through the modifier block");
 
-        Check(_declaredHasOrder == 1 && _declaredOrder == 7,
-            "artifact is saved by ordinal, so the append index reaches the host");
+        Check(_declaredHasOrder == 0,
+            "artifact is saved by name, so no append index reaches the host");
 
         bool quality = false;
         bool martial = false;
+        bool flags = false;
         foreach (CapturedField field in _declaredFields)
         {
             if (field.Name == "quality")
@@ -1673,10 +1680,49 @@ internal static unsafe class RegistrationSelfTest
             else if (field.Name == "martial")
                 martial = field.Type == ValueTypeFloat &&
                     BitConverter.Int32BitsToSingle((int)field.Integer) == 2f;
+            else if (field.Name == "flags")
+                flags = field.Type == ValueTypeStringList &&
+                    field.Items is { Length: 1 } items && items[0] == "unique";
         }
-        Check(_declaredFields.Count == 2 && quality,
+        Check(_declaredFields.Count == 3 && quality,
             "the int field reaches the host as Int32 under its script key");
         Check(martial, "the modifier reaches the host as Float under its script key, in script units");
+        Check(flags, "Artifact.Flags reaches the host as a StringList under flags");
+        Check(_definitionClauseCalls == 1 && _definitionClauseKind == "artifact" &&
+              _definitionClauseField == "is_visible" &&
+              _definitionClauseMode == (int)ClauseInstall.Replace,
+            "Artifact.IsVisible goes to SetDefinitionClause for artifact/is_visible in Replace mode");
+
+        _accept = true;
+        _declaredFields.Clear();
+        _declaredCalls = 0;
+        _definitionClauseCalls = 0;
+        _definitionClauseKind = "";
+        _definitionClauseName = "";
+        _definitionClauseField = "";
+        _definitionClauseMode = -1;
+        Bloodline? builtBloodline = null;
+        string bloodlineName = net.Bloodline("probe_bloodline", bloodline =>
+        {
+            builtBloodline = bloodline;
+            bloodline.AllowBastards = true;
+            bloodline.Inheritance = BloodlineInheritance.Patrilineal;
+            bloodline.Flags.Add("historical_bloodline");
+            bloodline.Active = me => me.IsLanded;
+        });
+        Check(bloodlineName == "probe_bloodline" && _declaredCalls == 1 &&
+              _declaredKind == "bloodline" && _declaredName == "probe_bloodline" &&
+              _declaredHasOrder == 0,
+            "net.Bloodline answers the name and files the name-saved kind 'bloodline'");
+        Check(builtBloodline is not null && builtBloodline.Name == "probe_bloodline" &&
+              builtBloodline.Title == "probe_bloodline" &&
+              builtBloodline.Description == "probe_bloodline_desc" &&
+              builtBloodline.Inheritance == BloodlineInheritance.Patrilineal,
+            "the bloodline's identity and inheritance enum read back through the generated members");
+        Check(_definitionClauseCalls == 1 && _definitionClauseKind == "bloodline" &&
+              _definitionClauseField == "active" &&
+              _definitionClauseMode == (int)ClauseInstall.Replace,
+            "Bloodline.Active goes to SetDefinitionClause for bloodline/active in Replace mode");
     }
 
     /// <summary>The succession_voting content path: hand members reach their block, stance and

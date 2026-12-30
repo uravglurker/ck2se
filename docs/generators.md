@@ -81,7 +81,16 @@ and a CK2 3.3.3 `CK2game.exe` (`--exe` or `CK2_GAME_EXE`). It writes
   `begin=0`), size `0x440`, ctor 15264 with a `ContentConstruct` loader tail, insert 4121,
   find 4122, name `0x368`, save name. The census corrections: `offmap_powers` `file` ->
   `name` (token `0x1b`, key-token-map names it `name`), and `offmap_policies` shipped count 9 -> 3
-  (3 definitions ship in `00_offmap_policies.txt`).
+  (3 definitions ship in `00_offmap_policies.txt`). `artifact`/`bloodline` are A1 on
+  `rva:0x1665d78`/`rva:0x1665d80` with the vector at `+0` and the **name hash at `+0x18`**
+  (`count=0x18`), sizes `0x480`/`0x4c0`, ctor 15264 (the named block ctor) with a
+  `ContentConstruct` defaults pass (artifact vtable `0x141004F60` and defaults at
+  `+0x420..+0x478`; bloodline vtable `0x141005678`, default picture, `+0x458..+0x45c`, active
+  clause built with ctor 18599), insert 4121, push 2710, find 4122, name `0x368`, save name;
+  11 + 7 field rows including the `int-token-list` flag lists, the `token-id-string` slot, the
+  `clause-trigger-pointer` artifact clauses, the `bloodline_inheritance` enum and the base-block
+  `is_visible`/`static_modifier_cap` rows; `artifact` ships 416 definitions (the two `slots`
+  blocks excluded).
   wonder_upgrade's milli gold costs and its `ai_will_do` int-factor weighted block at `+0x170`;
   wonder_upgrade's `local_modifier`/`owner_modifier` blocks at `+0x218`/`+0x5b0` are hand
   `ModifierBlock` members with prefixed keys and named-block rows, and `wonder_stage` has a base

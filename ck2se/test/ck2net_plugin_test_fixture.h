@@ -988,6 +988,18 @@ extern int g_tradeRouteCtorCalls;
 extern int g_offmapPowerCtorCalls;
 void RunTradeRouteOffmapTests(HMODULE module);
 
+// artifact / bloodline content-kind stand-ins.
+void ResetArtifactBloodlineStandIn();
+void* ArtifactStandInSlot();
+void* BloodlineStandInSlot();
+void* SeedArtifactStandIn(const char* name);
+void* SeedBloodlineStandIn(const char* name);
+int ArtifactStandInVectorCount();
+void* ArtifactStandInVectorAt(int index);
+int BloodlineStandInVectorCount();
+void* BloodlineStandInVectorAt(int index);
+void RunArtifactBloodlineTests(HMODULE module);
+
 // The holding_type modify-only stand-in: the fixed 9-slot pointer array behind DAT_1416674A0
 // and the nine 0x78 objects (class 0x18E, trigger clause at +0x10, slot index at +0x70).
 void ResetHoldingTypeStandIn();

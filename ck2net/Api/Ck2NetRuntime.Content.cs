@@ -840,6 +840,10 @@ namespace Ck2Net.Api
                         DeclareOffmapPolicyMembers(name, offmapPolicy);
                     if (declared != 0 && definition is OffmapStatus offmapStatus)
                         DeclareOffmapStatusMembers(name, offmapStatus);
+                    if (declared != 0 && definition is Artifact artifact)
+                        DeclareArtifactMembers(name, artifact);
+                    if (declared != 0 && definition is Bloodline bloodline)
+                        DeclareBloodlineMembers(name, bloodline);
                     return declared != 0 ? 1 : 0;
                 }
             }
@@ -1010,6 +1014,26 @@ namespace Ck2Net.Api
             if (status.IsVisible != null)
                 SetDefinitionClause("offmap_status", name, "is_visible", ClauseInstall.Replace,
                     status.IsVisible);
+        }
+
+        private static void DeclareArtifactMembers(string name, Artifact artifact)
+        {
+            if (artifact.IsVisible != null)
+                SetDefinitionClause("artifact", name, "is_visible", ClauseInstall.Replace,
+                    artifact.IsVisible);
+            if (artifact.Active != null)
+                SetDefinitionClause("artifact", name, "active", ClauseInstall.Replace,
+                    artifact.Active);
+            if (artifact.AllowedGift != null)
+                SetDefinitionClause("artifact", name, "allowed_gift", ClauseInstall.Replace,
+                    artifact.AllowedGift);
+        }
+
+        private static void DeclareBloodlineMembers(string name, Bloodline bloodline)
+        {
+            if (bloodline.Active != null)
+                SetDefinitionClause("bloodline", name, "active", ClauseInstall.Replace,
+                    bloodline.Active);
         }
 
         /// <summary>Records the hand clause members of a Government declaration after its field bag: the base 0x940 clauses go through the clause seam in Replace mode (the pointer-stored triggers create or reuse their 0x60 block; the embedded triggers/effects join their compound). Omitted members send nothing, so an existing government keeps its parsed clauses.</summary>

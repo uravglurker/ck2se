@@ -224,6 +224,9 @@ internal static unsafe partial class BaseSelfTest
         CheckReadOnly(typeof(Artifact), "Name", typeof(string));
         CheckReadOnly(typeof(Artifact), "Title", typeof(string));
         CheckReadOnly(typeof(Artifact), "Description", typeof(string));
+        CheckReadOnly(typeof(Bloodline), "Name", typeof(string));
+        CheckReadOnly(typeof(Bloodline), "Title", typeof(string));
+        CheckReadOnly(typeof(Bloodline), "Description", typeof(string));
         CheckReadOnly(typeof(Building), "Name", typeof(string));
         CheckReadOnly(typeof(Building), "Title", typeof(string));
         CheckReadOnly(typeof(Building), "Description", typeof(string));

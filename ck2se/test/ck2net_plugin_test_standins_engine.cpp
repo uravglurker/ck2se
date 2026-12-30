@@ -193,8 +193,12 @@ extern char g_plotDefinitionName[64];
 alignas(16) unsigned char g_lawManagerStandIn[0x328];
 alignas(16) unsigned char g_offmapPolicyRegistry[0x28];
 alignas(16) unsigned char g_offmapStatusRegistry[0x28];
+// artifact (0x68 bytes: vector +0x00, hash +0x18, slots settings +0x28) and bloodline (0x28).
+alignas(16) unsigned char g_artifactRegistry[0x68];
+alignas(16) unsigned char g_bloodlineRegistry[0x28];
 bool IsOffmapHashRegistry(void* map) {
-    return map == g_offmapPolicyRegistry + 0x18 || map == g_offmapStatusRegistry + 0x18;
+    return map == g_offmapPolicyRegistry + 0x18 || map == g_offmapStatusRegistry + 0x18 ||
+           map == g_artifactRegistry + 0x18 || map == g_bloodlineRegistry + 0x18;
 }
 void* g_lawManagerSlot = nullptr;
 alignas(16) unsigned char g_lawDefaultGroupStandIn[0xd8];
@@ -211,7 +215,9 @@ void* LawDefaultGroupObject() { return g_lawDefaultGroupStandIn; }
 void* __cdecl StandInLawFind(void* registry, const void* name) {
     if (name == nullptr) return nullptr;
     const char* text = MsStringText(name);
-    if (registry == g_offmapPolicyRegistry + 0x18 || registry == g_offmapStatusRegistry + 0x18) {
+    if (registry == g_offmapPolicyRegistry + 0x18 || registry == g_offmapStatusRegistry + 0x18 ||
+        registry == g_artifactRegistry + 0x18 ||
+        registry == g_bloodlineRegistry + 0x18) {
         auto* reg = static_cast<unsigned char*>(registry) - 0x18;
         auto** begin = *reinterpret_cast<void***>(reg);
         auto** end = *reinterpret_cast<void***>(reg + 8);
@@ -3838,6 +3844,61 @@ int OffmapPolicyStandInVectorCount() { return OffmapKindStandInVectorCount(g_off
 void* OffmapPolicyStandInVectorAt(int index) { return OffmapKindStandInVectorAt(g_offmapPolicyRegistry, index); }
 int OffmapStatusStandInVectorCount() { return OffmapKindStandInVectorCount(g_offmapStatusRegistry); }
 void* OffmapStatusStandInVectorAt(int index) { return OffmapKindStandInVectorAt(g_offmapStatusRegistry, index); }
+
+// --- artifact / bloodline content-kind stand-ins -------------------------------------------
+constexpr std::size_t kStandInArtifactSize = 0x480;
+constexpr std::size_t kStandInBloodlineSize = 0x4c0;
+constexpr std::size_t kStandInArtifactCount = 16;
+alignas(16) unsigned char g_artifactObjects[kStandInArtifactCount][kStandInArtifactSize];
+alignas(16) unsigned char g_bloodlineObjects[kStandInArtifactCount][kStandInBloodlineSize];
+void* g_artifactRegistrySlot = nullptr;
+void* g_bloodlineRegistrySlot = nullptr;
+std::size_t g_artifactObjectCount = 0;
+std::size_t g_bloodlineObjectCount = 0;
+
+void ResetArtifactBloodlineStandIn() {
+    std::memset(g_artifactRegistry, 0, sizeof(g_artifactRegistry));
+    std::memset(g_bloodlineRegistry, 0, sizeof(g_bloodlineRegistry));
+    std::memset(g_artifactObjects, 0, sizeof(g_artifactObjects));
+    std::memset(g_bloodlineObjects, 0, sizeof(g_bloodlineObjects));
+    g_artifactObjectCount = 0;
+    g_bloodlineObjectCount = 0;
+    g_artifactRegistrySlot = g_artifactRegistry;
+    g_bloodlineRegistrySlot = g_bloodlineRegistry;
+}
+void* ArtifactStandInSlot() { return &g_artifactRegistrySlot; }
+void* BloodlineStandInSlot() { return &g_bloodlineRegistrySlot; }
+
+void* SeedArtifactKindStandIn(unsigned char* objects, std::size_t stride, std::size_t& count,
+                              unsigned char* registry, const char* name, std::size_t size) {
+    if (name == nullptr || count >= kStandInArtifactCount) return nullptr;
+    auto* object = objects + count * stride;
+    ++count;
+    std::memset(object, 0, size);
+    WriteStandInStringAt(object, 0x368, name);
+    WriteStandInStringAt(object, size == kStandInArtifactSize ? 0x458 : 0x438, "");
+    void* element = object;
+    TestPushBack(registry, &element);
+    return object;
+}
+void* SeedArtifactStandIn(const char* name) {
+    return SeedArtifactKindStandIn(&g_artifactObjects[0][0], kStandInArtifactSize,
+                                   g_artifactObjectCount, g_artifactRegistry, name,
+                                   kStandInArtifactSize);
+}
+void* SeedBloodlineStandIn(const char* name) {
+    return SeedArtifactKindStandIn(&g_bloodlineObjects[0][0], kStandInBloodlineSize,
+                                   g_bloodlineObjectCount, g_bloodlineRegistry, name,
+                                   kStandInBloodlineSize);
+}
+int ArtifactStandInVectorCount() { return OffmapKindStandInVectorCount(g_artifactRegistry); }
+void* ArtifactStandInVectorAt(int index) {
+    return OffmapKindStandInVectorAt(g_artifactRegistry, index);
+}
+int BloodlineStandInVectorCount() { return OffmapKindStandInVectorCount(g_bloodlineRegistry); }
+void* BloodlineStandInVectorAt(int index) {
+    return OffmapKindStandInVectorAt(g_bloodlineRegistry, index);
+}
 
 // The plain std::vector<int> grow (FUN_1400EB7B0, id 3100): reserve size+count elements (4 bytes
 // each), keep existing content, update begin/end/cap.

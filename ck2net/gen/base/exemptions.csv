@@ -4,13 +4,7 @@ content,alternate_start,gui,0x14016eee0,no handler read,the census did not resol
 content,alternate_start,l_swedish,0x14016eee0,no handler read,the census did not resolve a handler field for this key
 content,alternate_start,potential,0x14016eee0,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
 content,alternate_start,trigger,0x14016eee0,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
-content,artifacts,active,0x140177e70,no handler read,the census did not resolve a handler field for this key
-content,artifacts,allowed_gift,0x140177e70,no handler read,the census did not resolve a handler field for this key
-content,artifacts,flags,0x140177e70,no handler read,the census did not resolve a handler field for this key
-content,artifacts,is_visible,0x140177e70,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
 content,artifacts,key,0x140177e70,no handler read,the census did not resolve a handler field for this key
-content,bloodlines,active,0x140181b40,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
-content,bloodlines,flags,0x140181b40,no handler read,the census did not resolve a handler field for this key
 content,bookmarks,character,0x140185080,no handler read,the census did not resolve a handler field for this key
 content,bookmarks,era,0x140185080,no handler read,"the census names the field but not its type (empty), so there is no typed read"
 content,bookmarks,selectable_character,0x140185080,no handler read,the census did not resolve a handler field for this key

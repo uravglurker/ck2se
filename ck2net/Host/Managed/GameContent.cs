@@ -30,7 +30,8 @@ namespace Ck2Net.Host
             "council_positions", "cb_types", "mercenaries", "culture_groups", "cultures",
             "religion_groups", "religions", "religion_modifiers", "law_groups", "laws",
             "governments", "retinue_subunits", "wonders", "wonder_upgrades", "trade_routes",
-            "offmap_powers", "offmap_policies", "offmap_statuses", "succession_voting",
+            "offmap_powers", "offmap_policies", "offmap_statuses", "artifacts", "bloodlines",
+            "succession_voting",
             "game_rules", "nicknames",
             "defined_text",
             "traits", "on_actions", "namespaces",
@@ -205,6 +206,8 @@ namespace Ck2Net.Host
             Add("offmap_powers", "offmap_power");
             Add("offmap_policies", "offmap_policy");
             Add("offmap_statuses", "offmap_status");
+            Add("artifacts", "artifact");
+            Add("bloodlines", "bloodline");
             Add("succession_voting", "succession_voting");
             Add("game_rules", "game_rule");
             Add("nicknames", "nickname");

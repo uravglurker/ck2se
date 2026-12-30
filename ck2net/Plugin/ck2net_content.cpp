@@ -232,6 +232,8 @@ constexpr ContentKindDef kContentKindDefs[] = {
     {"offmap_powers", "offmap_power", "offmap_power"},
     {"offmap_policies", "offmap_policy", "offmap_policy"},
     {"offmap_statuses", "offmap_status", "offmap_status"},
+    {"artifacts", "artifact", "artifact"},
+    {"bloodlines", "bloodline", "bloodline"},
     {"succession_voting", "succession_voting", "succession_voting"},
     {"game_rules", "game_rule", "game_rule"},
     {"nicknames", "nickname", "nickname"},
@@ -1004,6 +1006,63 @@ void ContentConstruct(const ck2net::Ck2NetKindDesc& kind, void* object, const ch
         std::memcpy(bytes + 0x438, &frame, sizeof(frame));
         if (void* vtable = ContentResolveRva(0x101fa98u))
             std::memcpy(bytes, &vtable, sizeof(vtable));
+        WriteDefinitionModifierBlock(kind, object, name);
+        return;
+    }
+
+    // artifact: the named block ctor FUN_1408700E0 builds the shared 0x420 block (name +0x368,
+    // desc +0x398, is_visible clause +0x3b8, int -1 +0x418); the artifact defaults follow
+    // (0x140177430#L5-L22): vtable 0x141004F60, active/allowed_gift pointers zero, quality 0,
+    // flags vector zero, indestructible 0, stacking 1, history 1, picture empty, slot token none.
+    if (std::strcmp(kind.kind, "artifact") == 0) {
+        reinterpret_cast<void(__cdecl*)(void*, void*, std::uint32_t)>(ctor)(object, text, ordinal);
+        auto* bytes = static_cast<unsigned char*>(object);
+        if (void* vtable = ContentResolveRva(0x1004f60u))
+            std::memcpy(bytes, &vtable, sizeof(vtable));
+        std::memset(bytes + 0x420, 0, 0x10);
+        const std::uint32_t quality = 0;
+        std::memcpy(bytes + 0x430, &quality, sizeof(quality));
+        std::memset(bytes + 0x438, 0, 0x18);
+        bytes[0x450] = 0;
+        bytes[0x451] = 1;
+        bytes[0x452] = 1;
+        std::memset(bytes + 0x458, 0, 0x10);
+        const std::uint64_t length = 0, capacity = 15;
+        std::memcpy(bytes + 0x468, &length, sizeof(length));
+        std::memcpy(bytes + 0x470, &capacity, sizeof(capacity));
+        const std::uint32_t slot = 0x18eu;
+        std::memcpy(bytes + 0x478, &slot, sizeof(slot));
+        WriteDefinitionModifierBlock(kind, object, name);
+        return;
+    }
+
+    // bloodline: the named block ctor FUN_1408700E0 builds the shared 0x420 block; the bloodline
+    // defaults follow (0x1401816D0#L5-L33): vtable 0x141005678, zero flags vector, the default
+    // picture string, stacking 1, allow_bastards 0, matrilineal_override 1, inheritance 0
+    // (all_descendants), and the active inline trigger clause at +0x460 (CClause ctor 18599,
+    // vtable 0x140FF2D40).
+    if (std::strcmp(kind.kind, "bloodline") == 0) {
+        reinterpret_cast<void(__cdecl*)(void*, void*, std::uint32_t)>(ctor)(object, text, ordinal);
+        auto* bytes = static_cast<unsigned char*>(object);
+        if (void* vtable = ContentResolveRva(0x1005678u))
+            std::memcpy(bytes, &vtable, sizeof(vtable));
+        std::memset(bytes + 0x420, 0, 0x18);
+        std::memset(bytes + 0x438, 0, 0x10);
+        const std::uint64_t length = 0, capacity = 15;
+        std::memcpy(bytes + 0x448, &length, sizeof(length));
+        std::memcpy(bytes + 0x450, &capacity, sizeof(capacity));
+        const char* defaultPicture = "GFX_bloodlines_placeholder_symbol";
+        assign(bytes + 0x438, defaultPicture, std::strlen(defaultPicture));
+        bytes[0x458] = 1;
+        bytes[0x459] = 0;
+        bytes[0x45a] = 1;
+        const std::uint32_t inheritance = 0;
+        std::memcpy(bytes + 0x45c, &inheritance, sizeof(inheritance));
+        if (auto* clauseCtor = reinterpret_cast<void* (__cdecl*)(void*, int)>(ContentResolveId(18599))) {
+            clauseCtor(bytes + 0x460, -1);
+            if (void* clauseVtable = ContentResolveRva(0xff2d40u))
+                std::memcpy(bytes + 0x460, &clauseVtable, sizeof(clauseVtable));
+        }
         WriteDefinitionModifierBlock(kind, object, name);
         return;
     }

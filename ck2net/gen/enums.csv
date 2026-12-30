@@ -50,3 +50,7 @@ retinue_unit_type,light_cavalry,3,0x1409D2130#L13-L32; game:common/retinue_subun
 retinue_unit_type,heavy_cavalry,4,0x1409D2130#L13-L32; game:common/retinue_subunits/00_retinue_subunits.txt#L1-L8,proved
 retinue_unit_type,archers,5,0x1409D2130#L13-L32; game:common/retinue_subunits/00_retinue_subunits.txt#L1-L8,proved
 retinue_unit_type,special_troops,6,0x1409D2130#L13-L32; game:common/retinue_subunits/00_retinue_subunits.txt#L1-L8,proved
+bloodline_inheritance,all_descendants,0,0x140181B40#L47-L76,proved
+bloodline_inheritance,matrilineal,1,0x140181B40#L47-L76,proved
+bloodline_inheritance,patrilineal,2,0x140181B40#L47-L76,proved
+bloodline_inheritance,no_inheritance,3,0x140181B40#L47-L76,proved

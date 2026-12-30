@@ -30,6 +30,7 @@ internal static class ContentSelfTest
         CheckRetinueSubunitSurface();
         CheckWonderSurface();
         CheckTradeRouteOffmapSurface();
+        CheckArtifactBloodlineSurface();
         CheckHoldingTypeSurface();
         CheckTraitSurface();
         CheckLawSurface();
@@ -792,6 +793,89 @@ internal static class ContentSelfTest
             "ICk2Net carries the Wonder/TradeRoute/OffmapPower/OffmapPolicy/OffmapStatus declaration methods");
     }
 
+    /// <summary>The artifact and bloodline surfaces: the name-saved definitions, the shared
+    /// modifier block, the flag lists, the token-id slot, the inheritance enum and the clauses.</summary>
+    private static void CheckArtifactBloodlineSurface()
+    {
+        var artifact = new Artifact("probe_artifact");
+        Check(artifact.ContentKind == "artifact" && artifact.Name == "probe_artifact" &&
+              artifact.Title == "probe_artifact" && artifact.Description == "probe_artifact_desc" &&
+              typeof(Artifact).GetProperty("Order") is null,
+            "Artifact.ContentKind is 'artifact', the loc keys derive from the name and a name-saved artifact has no Order");
+        artifact.Picture = "GFX_probe_artifact";
+        artifact.Quality = 3;
+        artifact.Slot = "weapon";
+        artifact.Stacking = false;
+        artifact.History = false;
+        artifact.Indestructible = true;
+        artifact.StaticModifierCap = 5;
+        artifact.Flags.Add("unique");
+        artifact.IsVisible = me => true;
+        artifact.Active = me => true;
+        artifact.AllowedGift = me => true;
+        artifact.Modifiers.Martial = 1.5f;
+        Check(Recorded(artifact, "picture") is string picture && picture == "GFX_probe_artifact" &&
+              Recorded(artifact, "quality") is int quality && quality == 3 &&
+              Recorded(artifact, "slot") is string slot && slot == "weapon" &&
+              Recorded(artifact, "stacking") is bool stacking && !stacking &&
+              Recorded(artifact, "history") is bool history && !history &&
+              Recorded(artifact, "indestructible") is bool indestructible && indestructible &&
+              Recorded(artifact, "static_modifier_cap") is int cap && cap == 5 &&
+              Recorded(artifact, "flags") is string[] flags && flags.Length == 1 && flags[0] == "unique" &&
+              Recorded(artifact, "martial") is float martial && martial == 1.5f &&
+              artifact.IsVisible != null && artifact.Active != null && artifact.AllowedGift != null,
+            "Artifact records its fields, flags list, clauses and the shared modifier block");
+        Check(typeof(Artifact).GetProperty("Picture")?.PropertyType == typeof(string) &&
+              typeof(Artifact).GetProperty("Quality")?.PropertyType == typeof(int) &&
+              typeof(Artifact).GetProperty("Slot")?.PropertyType == typeof(string) &&
+              typeof(Artifact).GetProperty("Flags")?.PropertyType == typeof(IList<string>) &&
+              typeof(Artifact).GetProperty("IsVisible")?.PropertyType == typeof(Func<Character, bool>) &&
+              typeof(Artifact).GetProperty("Active")?.PropertyType == typeof(Func<Character, bool>) &&
+              typeof(Artifact).GetProperty("AllowedGift")?.PropertyType == typeof(Func<Character, bool>) &&
+              typeof(Artifact).GetProperty("Modifiers")?.PropertyType == typeof(ModifierBlock),
+            "Artifact exposes the string slot key, flags list, three clauses and Modifiers");
+        FieldInfo? artifactHand = typeof(Artifact).GetField("kExpectedHandMembers",
+            BindingFlags.NonPublic | BindingFlags.Static);
+        Check(artifactHand is not null && (int)artifactHand.GetRawConstantValue()! == 4,
+            "Artifact carries four hand members (Active, AllowedGift, Flags, IsVisible)");
+
+        var bloodline = new Bloodline("probe_bloodline");
+        Check(bloodline.ContentKind == "bloodline" && bloodline.Name == "probe_bloodline" &&
+              bloodline.Title == "probe_bloodline" && bloodline.Description == "probe_bloodline_desc" &&
+              typeof(Bloodline).GetProperty("Order") is null,
+            "Bloodline.ContentKind is 'bloodline', the loc keys derive from the name and a name-saved bloodline has no Order");
+        bloodline.Picture = "GFX_probe_bloodline";
+        bloodline.Stacking = false;
+        bloodline.AllowBastards = true;
+        bloodline.MatrilinealOverride = false;
+        bloodline.Inheritance = BloodlineInheritance.Patrilineal;
+        bloodline.Flags.Add("historical_bloodline");
+        bloodline.Active = me => true;
+        bloodline.Modifiers.CombatRating = 5f;
+        Check(Recorded(bloodline, "picture") is string bPicture && bPicture == "GFX_probe_bloodline" &&
+              Recorded(bloodline, "stacking") is bool bStacking && !bStacking &&
+              Recorded(bloodline, "allow_bastards") is bool allow && allow &&
+              Recorded(bloodline, "matrilineal_override") is bool matri && !matri &&
+              Recorded(bloodline, "inheritance") is int inheritance && inheritance == (int)BloodlineInheritance.Patrilineal &&
+              Recorded(bloodline, "flags") is string[] bFlags && bFlags.Length == 1 && bFlags[0] == "historical_bloodline" &&
+              Recorded(bloodline, "combat_rating") is float combat && combat == 5f &&
+              bloodline.Active != null &&
+              bloodline.Inheritance == BloodlineInheritance.Patrilineal,
+            "Bloodline records its fields, inheritance enum, flags list, active clause and the shared modifier block");
+        Check(typeof(Bloodline).GetProperty("Inheritance")?.PropertyType == typeof(BloodlineInheritance) &&
+              typeof(Bloodline).GetProperty("Flags")?.PropertyType == typeof(IList<string>) &&
+              typeof(Bloodline).GetProperty("Active")?.PropertyType == typeof(Func<Character, bool>) &&
+              typeof(Bloodline).GetProperty("Modifiers")?.PropertyType == typeof(ModifierBlock),
+            "Bloodline exposes the inheritance enum, flags list, active clause and Modifiers");
+        FieldInfo? bloodlineHand = typeof(Bloodline).GetField("kExpectedHandMembers",
+            BindingFlags.NonPublic | BindingFlags.Static);
+        Check(bloodlineHand is not null && (int)bloodlineHand.GetRawConstantValue()! == 2,
+            "Bloodline carries two hand members (Active, Flags)");
+        Check(typeof(ICk2Net).GetMethod("Artifact") is not null &&
+              typeof(ICk2Net).GetMethod("Bloodline") is not null,
+            "ICk2Net carries the Artifact and Bloodline declaration methods");
+    }
+
     /// <summary>The modify-only holding_type surface: the fixed-slot name loc keys, the trigger
     /// clause hand member and the Replace mode default.</summary>
     private static void CheckHoldingTypeSurface()
@@ -825,8 +909,7 @@ internal static class ContentSelfTest
     {
         Type[] ordinalKinds =
         {
-            typeof(Building), typeof(Trait), typeof(Artifact),
-            typeof(Society), typeof(Objective), typeof(Bloodline),
+            typeof(Building), typeof(Trait), typeof(Society), typeof(Objective),
         };
         foreach (Type type in ordinalKinds)
         {
@@ -845,7 +928,7 @@ internal static class ContentSelfTest
     /// <summary>The other half of the rule: a kind whose save form is name (or none) gets no member at all, so the asymmetry is a compile-time fact.</summary>
     private static void CheckNameSavedKindHasNoOrder()
     {
-        foreach (Type type in new[] { typeof(Law), typeof(Culture), typeof(Wonder), typeof(WonderUpgrade) })
+        foreach (Type type in new[] { typeof(Law), typeof(Culture), typeof(Wonder), typeof(WonderUpgrade), typeof(Artifact), typeof(Bloodline) })
         {
             Check(type.GetProperty("Order", BindingFlags.Public | BindingFlags.Instance) is null,
                 "a name-saved kind has no Order (" + type.Name + ")");

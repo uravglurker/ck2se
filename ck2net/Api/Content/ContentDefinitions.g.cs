@@ -1,6 +1,6 @@
 // GENERATED FILE - do not edit. Regenerate with: dotnet tools/Ck2se/Tools/bin/Release/net10.0/Ck2se.Tools.dll gen-content
-// Source: ck2net/gen/kinds.csv 393af0593b3d644988806235530119ceb9057a0a8671657963589db5c17f7bf2, fields.csv fd74020045fab4752db7bdea144e90f7a56569e9389534e93dc376be59b64049, enums.csv 06862a184d8e0604c7fe353ce5c932a6993c0fa604c6442914409f3b6c465ebb.
-// manifest sha256 63ecf8cee62962433651f0e8e4a7b7521498147e0a618d52aee379742d1a2de2; kinds 30, fields 638, enums 9.
+// Source: ck2net/gen/kinds.csv 0a62184afeeb4d8f03fa73781126368e3793df64f92fd243358bba582dd46b28, fields.csv 8b8b6b1fd0316bc551c65b0b273742d2c9d1f5aee167f02d42c1cd36472a59d1, enums.csv ef62678146bed63a092714190fd486c33b7dabe18d5844687a3f77c9f7d47ba8.
+// manifest sha256 8577f920012c5e29f3dbc9782c6b406e1b5f0d221eda94fe1fa73fd787114c74; kinds 32, fields 656, enums 10.
 
 #nullable enable
 
@@ -104,6 +104,15 @@ namespace Ck2Net.Api.Content
         HeavyCavalry = 4,
         Archers = 5,
         SpecialTroops = 6,
+    }
+
+    /// <summary>BloodlineInheritance values; one locator covers all of them: 0x140181B40#L47-L76. Proved or inferred status and each locator live in ck2net/gen/enums.csv.</summary>
+    public enum BloodlineInheritance
+    {
+        AllDescendants = 0,
+        Matrilineal = 1,
+        Patrilineal = 2,
+        NoInheritance = 3,
     }
 
     public readonly struct ContentValue

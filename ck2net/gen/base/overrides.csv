@@ -518,3 +518,21 @@ content,offmap_policy,static_modifier_cap,StaticModifierCap,int,bag,,,,token 0x3
 content,offmap_status,flags,Flags,IList<string>,hand,,compound,,"int-token vector at +0x420 (token 0x28c2); names intern to flag tokens, deduplicated; safe on existing (appends missing tokens)",hand,0x140897EC0#L49-L252,
 content,offmap_status,is_visible,IsVisible,"Func<Character, bool>?",hand,,compound,,"embedded trigger clause at +0x3b8 (token 0x34af, vtable 0x140FF2D40); installed through the DefinitionClause seam",hand,0x140870C40#L14-L18,
 content,offmap_status,static_modifier_cap,StaticModifierCap,int,bag,,,,token 0x34f7; int default -1,proved,0x140870C40#L20-L23,@0x418:i32
+content,artifact,is_visible,IsVisible,"Func<Character, bool>?",hand,,compound,,"embedded trigger clause at artifact+0x3b8 (token 0x34af, vtable 0x140FF2D40); base block clause built by FUN_1408700E0#L31-L33; installed through the DefinitionClause seam",hand,0x140177E70#L239-L242,
+content,artifact,static_modifier_cap,StaticModifierCap,int,bag,,,,token 0x34f7; int default -1 (base ctor FUN_14086FFD0#L33),proved,0x140177E70#L243-L247,@0x418:i32
+content,artifact,active,Active,"Func<Character, bool>?",hand,,compound,,"pointer-stored trigger clause at +0x420 (token 0x29d5, lazily allocated 0x60 block vtable 0x140FF2D40); installed through the DefinitionClause seam",hand,0x140177E70#L220-L233,
+content,artifact,allowed_gift,AllowedGift,"Func<Character, bool>?",hand,,compound,,"pointer-stored trigger clause at +0x428 (token 0x355d, lazily allocated 0x60 block vtable 0x140FF2D40); installed through the DefinitionClause seam",hand,0x140177E70#L265-L278,
+content,artifact,quality,Quality,int,bag,,,,token 0x348b; int (FUN_1409097A0 %i),proved,0x140177E70#L255-L258,@0x430:i32
+content,artifact,flags,Flags,IList<string>,hand,,compound,,"int-token vector at +0x438 (token 0x28c2); names intern to flag tokens, deduplicated; create-only (artifact instances copy flags at creation 0x140178C00#L15-L27)",hand,0x140177E70#L63-L249,
+content,artifact,indestructible,Indestructible,bool,bag,,,,token 0x3501; bool default 0,proved,0x140177E70#L280-L283,@0x450:u8
+content,artifact,stacking,Stacking,bool,bag,,,,token 0x3216; bool default 1,proved,0x140177E70#L43-L46,@0x451:u8
+content,artifact,history,History,bool,bag,,,,token 0x2783; bool default 1; the census missed it,proved,0x140177E70#L251-L253,@0x452:u8
+content,artifact,picture,Picture,string,bag,,,,token 0x1e4; picture GFX key,proved,0x140177E70#L48-L61,
+content,artifact,slot,Slot,string,bag,,,,token 0x3552; interned slot key token (token-id-string writer; default token none 0x18e),proved,0x140177E70#L261-L264,
+content,bloodline,flags,Flags,IList<string>,hand,,compound,,"int-token vector at +0x420 (token 0x28c2); names intern to flag tokens, deduplicated; create-only (bloodline instances copy flags at creation)",hand,0x140181B40#L91-L247,
+content,bloodline,picture,Picture,string,bag,,,,token 0x1e4; picture GFX key default GFX_bloodlines_placeholder_symbol,proved,0x140181B40#L77-L90,
+content,bloodline,stacking,Stacking,bool,bag,,,,token 0x3216; bool default 1,proved,0x140181B40#L256-L258,@0x458:u8
+content,bloodline,allow_bastards,AllowBastards,bool,bag,,,,token 0x3678; bool default 0,proved,0x140181B40#L259-L261,@0x459:u8
+content,bloodline,matrilineal_override,MatrilinealOverride,bool,bag,,,,token 0x3771; bool default 1; the census missed it,proved,0x140181B40#L263-L265,@0x45a:u8
+content,bloodline,inheritance,Inheritance,BloodlineInheritance,bag,,,,"token 0x307f; enum:bloodline_inheritance (all_descendants 0, matrilineal 1, patrilineal 2, no_inheritance 3); default 0",proved,0x140181B40#L47-L76,@0x45c:i32
+content,bloodline,active,Active,"Func<Character, bool>?",hand,,compound,,"embedded trigger clause at bloodline+0x460 (token 0x29d5, vtable 0x140FF2D40); installed through the DefinitionClause seam",hand,0x140181B40#L248-L251,

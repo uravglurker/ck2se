@@ -193,8 +193,11 @@ namespace Ck2Net.Api
         /// <summary>Records one nickname definition for the native loader: the name is the whole definition and its localisation key.</summary>
         string Nickname(string name, Action<Nickname> body);
 
-        /// <summary>Records one artifact definition for the native loader.</summary>
+        /// <summary>Records one artifact definition for the native loader: picture, quality, the slot key, history/indestructible/stacking, static_modifier_cap, the shared modifier block at +0, the flags token list and the is_visible/active/allowed_gift clauses. A name the registry already answers starts prefilled from that artifact's readable fields and writes only what the builder sets; flags stays create-only and the identity name/description are never rewritten.</summary>
         string Artifact(string name, Action<Artifact> body);
+
+        /// <summary>Records one bloodline definition for the native loader: picture, stacking, allow_bastards, matrilineal_override, the inheritance enum, the shared modifier block at +0, the flags token list and the active clause. A name the registry already answers starts prefilled from that bloodline's readable fields and writes only what the builder sets; flags stays create-only and the identity name/description are never rewritten.</summary>
+        string Bloodline(string name, Action<Bloodline> body);
 
         /// <summary>Records one game rule for the native loader: its title key, its groups and at least one option. `has_game_rule` answers the option the player holds.</summary>
         string GameRule(string name, Action<GameRule> body);
@@ -812,6 +815,18 @@ namespace Ck2Net.Api
 
             var definition = new Artifact(name);
             Ck2NetRuntime.PrefillContent("artifact", name, definition);
+            body(definition);
+            Ck2NetRuntime.DeclareContent(name, definition);
+            return name;
+        }
+
+        public string Bloodline(string name, Action<Bloodline> body)
+        {
+            ArgumentNullException.ThrowIfNull(name);
+            ArgumentNullException.ThrowIfNull(body);
+
+            var definition = new Bloodline(name);
+            Ck2NetRuntime.PrefillContent("bloodline", name, definition);
             body(definition);
             Ck2NetRuntime.DeclareContent(name, definition);
             return name;
