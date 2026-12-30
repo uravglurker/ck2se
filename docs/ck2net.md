@@ -1441,10 +1441,10 @@ Text has two forms, told apart by the overload:
 ```csharp
 net.DefinedText("GetHearthGuest", d =>
 {
-    d.Entry("A kind guest.", when: me => me.HasTrait("kind") || me.HasTrait("charitable"), weight: 2);
-    d.Entry(me => $"A guest aged {me.Age}.", when: me => me.HasTrait("proud"), weight: 1);
-    d.Entry("hearthlight_guest_plain", when: me => !me.IsAi);
-    d.Fallback("A stranger.");
+    d.Entry("Kindly Traveller", when: me => me.HasTrait("kind") || me.HasTrait("charitable"), weight: 2);
+    d.Entry(me => $"Proud wanderer, age {me.Age}", when: me => me.HasTrait("proud"), weight: 1);
+    d.Entry("Quiet Traveller", when: me => !me.IsAi);
+    d.Fallback("a stranger");
     d.Random = false;
 });
 ```
