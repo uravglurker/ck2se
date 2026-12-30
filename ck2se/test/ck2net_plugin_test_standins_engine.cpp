@@ -2008,8 +2008,45 @@ std::uintptr_t g_successionVotingObjectVtable[8];
 std::uintptr_t g_successionVotingBlockVtable[24];
 std::uintptr_t g_successionVotingSelectionVtable[24];
 std::uintptr_t g_successionVotingStanceVtable[24];
+// A compiled scripted-trigger clause as the weighted-block parser pushes it into block+0x10: a
+// shared clause (not a modifier entry) with its own child trigger, owned by the trigger definition.
+std::uintptr_t g_successionVotingSharedVtable[24];
+std::uintptr_t g_successionVotingSharedChildVtable[24];
+alignas(16) unsigned char g_successionVotingSharedEntries[8][0x90];
+alignas(16) unsigned char g_successionVotingSharedChildren[8][0x70];
+int g_successionVotingSharedEntryCount = 0;
+int g_successionVotingSharedChildCount = 0;
+int g_successionVotingSharedClauseDestroys = 0;
+int g_successionVotingSharedChildDestroys = 0;
+
+unsigned char __cdecl StandInSuccessionVotingSharedDestroy(void* self, int) {
+    ++g_successionVotingSharedClauseDestroys;
+    void* reset = g_successionVotingObjectVtable;  // a marker no live vtable carries
+    std::memcpy(self, &reset, sizeof(reset));
+    return 0;
+}
+
+unsigned char __cdecl StandInSuccessionVotingSharedChildDestroy(void* self, int) {
+    (void)self;
+    ++g_successionVotingSharedChildDestroys;
+    return 0;
+}
 
 void ResetSuccessionVotingStandIn() {
+    g_successionVotingSharedEntryCount = 0;
+    g_successionVotingSharedChildCount = 0;
+    g_successionVotingSharedClauseDestroys = 0;
+    g_successionVotingSharedChildDestroys = 0;
+    for (std::uintptr_t& slot : g_successionVotingSharedVtable)
+        slot = reinterpret_cast<std::uintptr_t>(&StandInBool);
+    g_successionVotingSharedVtable[0] =
+        reinterpret_cast<std::uintptr_t>(&StandInSuccessionVotingSharedDestroy);
+    g_successionVotingSharedVtable[6] =
+        reinterpret_cast<std::uintptr_t>(&StandInEvaluateChildrenAnd);
+    for (std::uintptr_t& slot : g_successionVotingSharedChildVtable)
+        slot = reinterpret_cast<std::uintptr_t>(&StandInBool);
+    g_successionVotingSharedChildVtable[0] =
+        reinterpret_cast<std::uintptr_t>(&StandInSuccessionVotingSharedChildDestroy);
     std::memset(g_successionVotingRegistry, 0, sizeof(g_successionVotingRegistry));
     std::memset(g_successionVotingPool, 0, sizeof(g_successionVotingPool));
     std::memset(g_successionVotingBuckets, 0, sizeof(g_successionVotingBuckets));
@@ -2156,5 +2193,42 @@ void* FindSuccessionVotingStandIn(const char* name) {
 }
 
 int SuccessionVotingStanceDestroys() { return g_successionVotingStanceDestroys; }
+
+// Puts one shared scripted-trigger clause (with one child trigger) into a block's entries vector,
+// the way a parsed weighted block carries a scripted trigger named directly in the block body.
+void* SeedSuccessionVotingSharedEntry(void* object, std::size_t blockOffset) {
+    if (object == nullptr || g_successionVotingSharedEntryCount >= 8 ||
+        g_successionVotingSharedChildCount >= 8)
+        return nullptr;
+    auto* block = static_cast<unsigned char*>(object) + blockOffset;
+    auto* entry = g_successionVotingSharedEntries[g_successionVotingSharedEntryCount++];
+    std::memset(entry, 0, 0x90);
+    void* vtable = g_successionVotingSharedVtable;
+    std::memcpy(entry, &vtable, sizeof(vtable));
+    const std::uint32_t stamp = 0x18e;
+    std::memcpy(entry + 0x08, &stamp, sizeof(stamp));
+    auto* child = g_successionVotingSharedChildren[g_successionVotingSharedChildCount++];
+    std::memset(child, 0, 0x70);
+    void* childVtable = g_successionVotingSharedChildVtable;
+    std::memcpy(child, &childVtable, sizeof(childVtable));
+    std::memcpy(child + 0x08, &stamp, sizeof(stamp));
+    void* value = child;
+    TestPushBack(entry + 0x10, &value);
+    value = entry;
+    TestPushBack(block + 0x10, &value);
+    return entry;
+}
+
+int SuccessionVotingSharedClauseDestroys() { return g_successionVotingSharedClauseDestroys; }
+int SuccessionVotingSharedChildDestroys() { return g_successionVotingSharedChildDestroys; }
+void* SuccessionVotingSharedVtable() { return g_successionVotingSharedVtable; }
+
+int SuccessionVotingClauseChildCount(void* clause) {
+    if (clause == nullptr) return -1;
+    auto** begin = *reinterpret_cast<void***>(static_cast<unsigned char*>(clause) + 0x10);
+    auto** end = *reinterpret_cast<void***>(static_cast<unsigned char*>(clause) + 0x18);
+    if (begin == nullptr || end == nullptr || end < begin) return 0;
+    return static_cast<int>(end - begin);
+}
 
 }  // namespace ck2net_test

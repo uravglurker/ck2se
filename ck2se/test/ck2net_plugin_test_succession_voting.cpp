@@ -353,6 +353,59 @@ void RunSuccessionVotingTests(HMODULE module) {
         resetApplied();
     }
 
+    // A parsed block's entries vector can also carry entries owned by a scripted_score_value:
+    // the weighted-block parser pushes those shared entry pointers (0x14082DCE0#L95-L117) straight
+    // into block+0x10. They have the same weighted-entry layout as the block's own modifier
+    // entries, so replacement must drop the pointers without destroying the shared entry or its
+    // child, tearing down only entries the plugin itself built.
+    {
+        resetAll();
+        void* object = SeedSuccessionVotingStandIn("feudal_elective");
+        Check(object != nullptr, "parsed layout: the shipped feudal_elective seeds");
+        auto* bytes = static_cast<unsigned char*>(object);
+        void* selectionVtable = nullptr;
+        void* blockVtable = nullptr;
+        std::memcpy(&selectionVtable, bytes + 0xa8, sizeof(selectionVtable));
+        std::memcpy(&blockVtable, bytes + 0x18, sizeof(blockVtable));
+        void* shared = SeedSuccessionVotingSharedEntry(object, 0xa8);
+        Check(shared != nullptr && VotingEntries(object, 0xa8) == 1 &&
+                  VotingChildren(shared, 0) == 1 &&
+                  SuccessionVotingClauseChildCount(shared) == 1,
+              "parsed layout: elector_selection holds one shared scripted_score_value entry with its child");
+        int body = 21;
+        int state = 22;
+        Spec plain{600, 0, nullptr, nullptr};
+        Spec entries[1] = {plain};
+        Check(setVotingBlock("testmod", "feudal_elective", 1, 5, 1, 4, &body, &state, entries,
+                             1) == 1,
+              "parsed layout: an elector_selection replacement records");
+        applyContent();
+        int factor = 0;
+        int maxAmount = 0;
+        std::memcpy(&factor, bytes + 0xa8 + 0x88, sizeof(factor));
+        std::memcpy(&maxAmount, bytes + 0x138, sizeof(maxAmount));
+        void* selectionAfter = nullptr;
+        std::memcpy(&selectionAfter, bytes + 0xa8, sizeof(selectionAfter));
+        Check(factor == 5 && maxAmount == 4 && selectionAfter == selectionVtable &&
+                  selectionAfter != blockVtable && VotingBlockChildren(object, 0xa8) == 1 &&
+                  VotingEntries(object, 0xa8) == 1 &&
+                  VotingEntryFactor(object, 0xa8, 0) == 600,
+              "parsed layout: the subclass block is refilled with the new factor, trigger and entry and keeps its vtable");
+        void* sharedVtable = nullptr;
+        std::memcpy(&sharedVtable, shared, sizeof(sharedVtable));
+        Check(SuccessionVotingSharedClauseDestroys() == 0 &&
+                  SuccessionVotingSharedChildDestroys() == 0 &&
+                  sharedVtable == SuccessionVotingSharedVtable() &&
+                  SuccessionVotingClauseChildCount(shared) == 1,
+              "parsed layout: the shared scripted_score_value entry and its child survive the replacement untouched");
+        Check(clauseLive() == liveStart + 1,
+              "parsed layout: the base trigger's managed clause is live");
+        clearPending();
+        resetApplied();
+        Check(destroyClauses(object) >= 0 && clauseLive() == liveStart,
+              "parsed layout: teardown closes the clause balance");
+    }
+
     // Stances: the owned 0xb8 list is replaced wholesale, destroying the old objects first.
     {
         resetAll();

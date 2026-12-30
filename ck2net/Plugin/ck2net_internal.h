@@ -1516,6 +1516,10 @@ unsigned char __cdecl TableRegisterEvent(const char* name, const char* title, co
 unsigned char __cdecl TableRegisterEventAt(const char* name, const char* namespaceName, int ordinal, const char* title, const char* desc, void* triggerBody, void* triggerState, int hideWindow, const EventOptionSpec* options, int optionCount);
 unsigned char __cdecl TableSetEventTimeModifiers(const char* name, const EventTimeModifierSpec* specs, int count);
 bool SetScoreBlock(void* blockVoid, const char* name, const char* slotName, const char* modId, float factor, void* body, void* state, const EventTimeModifierSpec* specs, int count, bool factorIsFloat = true);
+// Whether the entry was created by this plugin's SetScoreBlock (and is removed from that set).
+// Parsed weighted blocks also push shared scripted_score_value entries into block+0x10; those are
+// not owned by the block and must not be destroyed on replacement.
+bool TakeOwnedScoreEntry(void* entry);
 unsigned char __cdecl TableSetDecisionExtra(const char* name, int slotKind, float factor, void* body, void* state, const EventTimeModifierSpec* specs, int count);
 unsigned char __cdecl TableSetEventOptionScore(const char* name, int optionIndex, float factor, void* body, void* state, const EventTimeModifierSpec* specs, int count);
 bool RebuildEventIndex();

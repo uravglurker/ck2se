@@ -655,6 +655,30 @@ unsigned char __cdecl TableSetEventTimeModifiers(const char* name,
     return 1;
 }
 
+// Entries created by SetScoreBlock (the plugin's own weighted-block builder) are the only entries
+// a replacement may destroy. A parsed weighted block's entries vector also holds pointers to
+// scripted_score_values entries shared with every other block that references the score value
+// (0x14082DCE0#L95-L117 pushes those entries straight into block+0x10); the engine's own block
+// destructor (0x14082DC40) never destroys entries, it only frees the pointer array.
+namespace {
+std::vector<void*> g_ownedScoreEntries;
+
+void RememberOwnedScoreEntry(void* entry) {
+    if (entry != nullptr) g_ownedScoreEntries.push_back(entry);
+}
+}  // namespace
+
+bool TakeOwnedScoreEntry(void* entry) {
+    if (entry == nullptr) return false;
+    for (auto it = g_ownedScoreEntries.begin(); it != g_ownedScoreEntries.end(); ++it) {
+        if (*it == entry) {
+            g_ownedScoreEntries.erase(it);
+            return true;
+        }
+    }
+    return false;
+}
+
 // A weighted CEventModifier: base float at +0x88, base trigger at +0x28, 0x68 entries at +0x10.
 // ai_will_do's own parser writes the float (0x14082EEE0); third_party_score and ai_acceptance
 // share the class shape but their parser writes an int at the same +0x88 (0x14082ED00#L49; the
@@ -785,6 +809,7 @@ bool SetScoreBlock(void* blockVoid, const char* name, const char* slotName, cons
         *reinterpret_cast<std::int32_t*>(block + kEventModifierBaseOffset) =
             static_cast<std::int32_t>(factor);
     }
+    for (int index = 0; index < appended; ++index) RememberOwnedScoreEntry(entries[index]);
     return true;
 }
 

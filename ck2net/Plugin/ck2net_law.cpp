@@ -168,16 +168,18 @@ void DestroyClauseChildren(unsigned char* container) {
     if (begin != nullptr) *reinterpret_cast<void***>(container + kBlockChildrenOffset + 8) = begin;
 }
 
-// A weighted block replacement: destroys the old base-trigger children and the old 0x68 entries
-// (each child first, then the entry through its vtable slot 0), then leaves the vectors empty for
-// SetScoreBlock to fill.
+// A weighted block replacement: destroys the old base-trigger children and any modifier entries
+// this plugin built (each child first, then the entry through its vtable slot 0), then leaves the
+// vectors empty for SetScoreBlock to fill. A scripted_score_value named in the block puts the
+// value's shared entry pointers into the same entries vector; those are only dropped, never
+// destroyed (the engine's block destructor 0x14082DC40 does not destroy entries either).
 void ClearScoreBlock(unsigned char* block) {
     DestroyClauseChildren(block + kEventModifierTriggerOffset);
     auto** begin = *reinterpret_cast<void***>(block + kEventModifierEntriesOffset);
     auto** end = *reinterpret_cast<void***>(block + kEventModifierEntriesOffset + 8);
     if (begin != nullptr && end != nullptr && end >= begin) {
         for (auto** entry = begin; entry < end; ++entry) {
-            if (*entry == nullptr) continue;
+            if (!TakeOwnedScoreEntry(*entry)) continue;
             auto* entryBytes = static_cast<unsigned char*>(*entry);
             DestroyClauseChildren(entryBytes);
             void** vtable = *reinterpret_cast<void***>(*entry);

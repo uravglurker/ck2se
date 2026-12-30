@@ -213,13 +213,12 @@ The `succession_voting` probe reports the registration-only boundary and needs t
 engine resolution check; it always answers `"pass": false` in this build, and its detail is static
 (it does not inspect the registry, so it reports the same boundary even when a declaration is
 omitted).
-Known live failure: declaring the shipped `feudal_elective` `ElectorSelection` replacement
+The shipped `feudal_elective` `ElectorSelection` replacement
 (`net.SuccessionVoting("feudal_elective", v => { v.ElectorSelection = new ElectorSelection
-{ Factor = 1, MaxAmount = 7 }; })`) crashes `CK2game.exe` during the launch tick after
-`POST /game/load`, after `ck2net: game load launch: ... armed the frontend launch`. The declared
-`ck2net_verify_probe_voting` definition and the `candidate_trigger` Attach load cleanly. Until the
-shipped-block replacement is fixed, omit that one declaration in a diagnostic run to exercise the
-other probes.
+{ Factor = 1, MaxAmount = 7 }; })`) is safe to declare: a parsed weighted block's entries vector
+can hold entries owned by `scripted_score_values` definitions and shared with every block that
+references them (the parser pushes those entry pointers into the block's entries vector), so
+replacement drops the pointers and destroys only entries the plugin built, never the shared ones.
 The modifier probe's detail also records whether `add_character_modifier` accepted the declared
 event modifier `ck2net_verify_probe_modifier`; when it does not, the probe reports
 `"pass": false` with the observed booleans in `detail`. The job-title probe passes when the

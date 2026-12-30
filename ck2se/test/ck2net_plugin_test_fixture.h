@@ -864,6 +864,11 @@ unsigned char __cdecl StandInSuccessionVotingStanceDestroy(void* self, int flags
 void* __cdecl StandInSuccessionVotingFind(void* registry, unsigned int id);
 int SuccessionVotingStanceDestroys();
 extern int g_successionVotingStanceCtors;
+void* SeedSuccessionVotingSharedEntry(void* object, std::size_t blockOffset);
+int SuccessionVotingSharedClauseDestroys();
+int SuccessionVotingSharedChildDestroys();
+void* SuccessionVotingSharedVtable();
+int SuccessionVotingClauseChildCount(void* clause);
 
 // The law/law_group manager stand-in: the 0x328 decision manager behind the pointer cell, with
 // the law pair at +0x218, the group pair at +0x268, the council list at +0x290, the cached law
