@@ -3749,8 +3749,13 @@ void* __cdecl StandInOffmapPowerCtor(void* self, unsigned int token) {
     return self;
 }
 
+alignas(16) unsigned char g_offmapPowerSentinel[0x10];
+void* g_offmapPowerSentinelCell = g_offmapPowerSentinel;
+void* OffmapPowerStandInSentinelCell() { return &g_offmapPowerSentinelCell; }
+void* OffmapPowerStandInSentinel() { return g_offmapPowerSentinel; }
+
 void* __cdecl StandInOffmapPowerFind(void* vector, unsigned int token) {
-    if (vector == nullptr) return nullptr;
+    if (vector == nullptr) return g_offmapPowerSentinel;
     auto** begin = *reinterpret_cast<void***>(vector);
     auto** end = *reinterpret_cast<void***>(static_cast<unsigned char*>(vector) + 8);
     for (auto** entry = begin; begin != nullptr && entry < end; ++entry) {
@@ -3759,7 +3764,14 @@ void* __cdecl StandInOffmapPowerFind(void* vector, unsigned int token) {
         std::memcpy(&stored, static_cast<unsigned char*>(*entry) + 0x20, sizeof(stored));
         if (stored == token) return *entry;
     }
-    return nullptr;
+    return g_offmapPowerSentinel;
+}
+
+void* OffmapPowerStandInFindRaw(const char* name) {
+    if (name == nullptr) return g_offmapPowerSentinel;
+    std::string storage(name);
+    return StandInOffmapPowerFind(g_offmapPowerRegistry,
+                                  static_cast<unsigned int>(StandInTokenId(&storage)));
 }
 
 void* SeedOffmapPowerStandIn(const char* name) {

@@ -149,7 +149,9 @@ and a CK2 3.3.3 `CK2game.exe` (`--exe` or `CK2_GAME_EXE`). It writes
   serves every kind instead of per-kind branches; `name-scan` is the linear-scan finder whose result is checked
   against the name because a miss returns the default sentinel; `linear-scan` is the plugin-side
   A3 vector walk that needs no engine finder id (`find_id` is empty); `token-scan` is the 2-arg
-  `FUN_1408A2500` token scan (`offmap_power`, `find_id` 15563). A kind whose base type carries
+  `FUN_1408A2500` token scan (`offmap_power`, `find_id` 15563) whose miss returns the sentinel
+  `DAT_14185A6D8` (rva 0x185a6d8) and is rejected by name so a new definition is not treated as
+  an existing one. A kind whose base type carries
   hand `ModifierBlock` members for named embedded blocks records its keys in the bag as
   `<block>.<slot>`; the plugin routes those prefixes to the block base offset before descriptor
   validation, so the bare block key stays an unlisted field and refuses. `engine_after_insert`
@@ -229,7 +231,7 @@ refuses it, so the kind is modify-only and only its clause row is used) and `tok
 | Census file | Bytes | SHA-256 |
 | --- | ---: | --- |
 | `content-fields-2026-11-30.csv` | 91747 | `688ca5af8afbce8c671fe91ee5afcac38586d9b720f9d3888ce6e68fd0f23848` |
-| `content-kinds-2026-11-30.csv` | 12066 | `75f7313286693c6c966ad33f81c9d7233d53aa00a246b5a359972814f410dc18` |
+| `content-kinds-2026-11-30.csv` | 12086 | `0a8575ad65b0c779fd4b3c8687cc45233c747e147061796ca817214ea65e95a6` |
 | `events-decisions-2026-12-01.csv` | 25917 | `21daf85c5d4cb89a73eec70f55b246b297fc62415f1cdd855906c2cfce6d8592` |
 | `factory-arms.csv` | 20998 | `2b06ad3201c607393c6fd353b707377bcc09d6ed50a8e3775872574a20969d40` |
 | `key-dispatch.csv` | 808861 | `b9cb232c9ff35b31435840f19f8614868461fcfdec1cf6bc4882287d6edafc4b` |
@@ -240,7 +242,7 @@ refuses it, so the kind is modify-only and only its clause row is used) and `tok
 | `vtable-classes.csv` | 7792429 | `f30c8faabd4702a2d2bc67fd347083afa1a1099e6d521c25c9e3592c0f814064` |
 | `writer-bodies.csv` | 240 | `6e5dff223daee21ffe29a7f19dcbfd0a381d3d447505cf9f8f3e011e4faf2a7b` |
 
-Total tracked size of `ck2net/gen/census/`: 11,604,237 bytes.
+Total tracked size of `ck2net/gen/census/`: 11,604,257 bytes.
 
 ## Commands
 

@@ -120,6 +120,8 @@ void RunTradeRouteOffmapTests(HMODULE module) {
         GetProcAddress(module, "Ck2NetTest_ClearPendingContent"));
     auto setContentRegistry = reinterpret_cast<void (*)(void*)>(
         GetProcAddress(module, "Ck2NetTest_SetContentRegistry"));
+    auto setContentRva = reinterpret_cast<void (*)(std::uint32_t, void*)>(
+        GetProcAddress(module, "Ck2NetTest_SetContentRva"));
     auto tradeRouteObject = reinterpret_cast<void* (*)(const char*)>(
         GetProcAddress(module, "Ck2NetTest_TradeRouteObject"));
     auto offmapPowerObject = reinterpret_cast<void* (*)(const char*)>(
@@ -130,14 +132,17 @@ void RunTradeRouteOffmapTests(HMODULE module) {
         GetProcAddress(module, "Ck2NetTest_OffmapStatusObject"));
     Check(declareContent != nullptr && applyContent != nullptr && resetApplied != nullptr &&
               clearPending != nullptr && setContentRegistry != nullptr &&
-              tradeRouteObject != nullptr && offmapPowerObject != nullptr &&
+              setContentRva != nullptr && tradeRouteObject != nullptr && offmapPowerObject != nullptr &&
               offmapPolicyObject != nullptr && offmapStatusObject != nullptr,
           "the trade_route and offmap content seams are exported");
     if (declareContent == nullptr || applyContent == nullptr || resetApplied == nullptr ||
-        clearPending == nullptr || setContentRegistry == nullptr || tradeRouteObject == nullptr ||
+        clearPending == nullptr || setContentRegistry == nullptr || setContentRva == nullptr ||
+        tradeRouteObject == nullptr ||
         offmapPowerObject == nullptr || offmapPolicyObject == nullptr ||
         offmapStatusObject == nullptr)
         return;
+
+    setContentRva(0x185a6d8u, OffmapPowerStandInSentinelCell());
 
     // Descriptors and fields.
     {
@@ -377,11 +382,14 @@ void RunTradeRouteOffmapTests(HMODULE module) {
               "create offmap_power: the declaration records");
         applyContent();
         void* object = offmapPowerObject("probe_power");
+        void* sentinel = OffmapPowerStandInSentinel();
+        void* missed = OffmapPowerStandInFindRaw("missing_power");
         Check(object != nullptr && OffmapPowerStandInVectorCount() == 2 &&
                   OffmapPowerStandInVectorAt(1) == object && g_offmapPowerCtorCalls == 2 &&
+                  sentinel != nullptr && missed == sentinel &&
                   offmapPowerObject("missing_power") == nullptr,
-              "create offmap_power: the power is appended and the 2-arg token-scan finder answers "
-              "only the interned block name");
+              "create offmap_power: the power is appended; the 2-arg token-scan finder answers "
+              "the sentinel on a miss and the plugin rejects it (null, not modify-existing)");
         if (object != nullptr) {
             Check(TWord(object, 0x20) != 0 && TString(object, 0x28) == "probe_china" &&
                       TString(object, 0xa8) == "probe_window" &&
@@ -448,6 +456,7 @@ void RunTradeRouteOffmapTests(HMODULE module) {
         resetApplied();
     }
 
+    setContentRva(0x185a6d8u, nullptr);
     setContentRegistry(nullptr);
     ResetTradeOffmapStandIn();
 }

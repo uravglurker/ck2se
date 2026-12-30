@@ -2071,11 +2071,18 @@ void* ContentFindName(const ck2net::Ck2NetKindDesc& kind, void* registry, const 
     if (intern == nullptr) return nullptr;
     const std::uint32_t id = intern(text);
     if (kind.find == ck2net::Ck2NetFind::TokenScan) {
-        // offmap_power: FUN_1408A2500 (id 15563) is a 2-arg linear token scan (registry, id);
-        // the product TokenSearch passes a third validity flag that function does not take.
+        // offmap_power: FUN_1408A2500 (id 15563) is a 2-arg linear token scan (registry, id) that
+        // answers the sentinel DAT_14185A6D8 on a miss (0x1408A2500#L19-L25); reject it like the
+        // NameScan branch so a new name never takes the modify-existing path.
         auto byId = reinterpret_cast<void*(__cdecl*)(void*, std::uint32_t)>(
             ContentResolveId(kind.findId));
-        return byId != nullptr ? byId(registry, id) : nullptr;
+        if (byId == nullptr) return nullptr;
+        void* found = byId(registry, id);
+        if (found == nullptr) return nullptr;
+        void* sentinel = nullptr;
+        if (auto** cell = static_cast<void**>(ContentResolveRva(0x185a6d8u)))
+            sentinel = *cell;
+        return found == sentinel ? nullptr : found;
     }
     if (kind.find == ck2net::Ck2NetFind::TokenHash) {
         auto byId = reinterpret_cast<void*(__cdecl*)(void*, std::uint32_t)>(
