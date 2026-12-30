@@ -2930,8 +2930,9 @@ bool InvokeDefinedTextCallback(const DefinedTextCallbackRecord& record, void* ch
 }
 
 // A failed callback behaves like a failed clause: the provider's fallback text answers, or an
-// empty string when there is none (or the fallback callback itself fails).
-void ApplyDefinedTextFallback(void* provider, const DefinedTextCallbackRecord& failed,
+// empty string when there is none (or the fallback callback itself fails). An assignment that
+// does not land counts as a failure too, so the marker key never survives in out.
+bool ApplyDefinedTextFallback(void* provider, const DefinedTextCallbackRecord& failed,
                               void* character, void* out) {
     if (provider != nullptr) {
         void* fallback = ReadDefinedTextPointer(provider, kDefinedTextFallbackOffset);
@@ -2943,21 +2944,19 @@ void ApplyDefinedTextFallback(void* provider, const DefinedTextCallbackRecord& f
             if (fallbackRecord != nullptr) {
                 if (!failed.fallback && fallbackRecord->marker != failed.marker) {
                     std::string answer;
-                    if (InvokeDefinedTextCallback(*fallbackRecord, character, answer)) {
-                        AssignDefinedTextString(out, answer);
-                        return;
+                    if (InvokeDefinedTextCallback(*fallbackRecord, character, answer) &&
+                        AssignDefinedTextString(out, answer)) {
+                        return true;
                     }
                 }
-                AssignDefinedTextString(out, "");
-                return;
+                return AssignDefinedTextString(out, "");
             }
-            if (!fallbackKey.empty()) {
-                AssignDefinedTextString(out, fallbackKey);
-                return;
+            if (!fallbackKey.empty() && AssignDefinedTextString(out, fallbackKey)) {
+                return true;
             }
         }
     }
-    AssignDefinedTextString(out, "");
+    return AssignDefinedTextString(out, "");
 }
 
 bool DefinedTextProviderExists(void* registry, const std::string& name) {
@@ -3020,11 +3019,10 @@ void* __cdecl DefinedTextEvaluateDetour(void* provider, void* out, void* context
     if (record == nullptr) return result;
     void* character = DefinedTextScopeCharacter(context);
     std::string answer;
-    if (!InvokeDefinedTextCallback(*record, character, answer)) {
+    if (!InvokeDefinedTextCallback(*record, character, answer) ||
+        !AssignDefinedTextString(out, answer)) {
         ApplyDefinedTextFallback(provider, *record, character, out);
-        return result;
     }
-    AssignDefinedTextString(out, answer);
     return result;
 }
 
@@ -3179,9 +3177,15 @@ unsigned char __cdecl TableRegisterDefinedTextV2(
             return 0;
         }
         if (!hasBody && !hasText) {
-            Log(2, "defined_text '%s' (mod '%s') refused: entry %d has neither text nor a text "
-                   "callback",
-                name, modId, index + 1);
+            if (entry.text != nullptr) {
+                Log(2, "defined_text '%s' (mod '%s') refused: entry %d has an empty static text "
+                       "string and no text callback",
+                    name, modId, index + 1);
+            } else {
+                Log(2, "defined_text '%s' (mod '%s') refused: entry %d has neither text nor a text "
+                       "callback",
+                    name, modId, index + 1);
+            }
             return 0;
         }
         if (hasBody) usesCallback = true;
