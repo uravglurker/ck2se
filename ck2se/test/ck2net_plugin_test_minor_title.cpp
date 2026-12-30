@@ -35,17 +35,26 @@ void RunMinorTitleTests(HMODULE module) {
         GetProcAddress(module, "Ck2NetTest_Invoke"));
     auto load = reinterpret_cast<bool (*)(const Ck2seInterface*)>(
         GetProcAddress(module, "Ck2sePlugin_Load"));
+    auto setDefinitionClause = reinterpret_cast<int (*)(const char*, const char*, const char*,
+                                                        const char*, int, void*, void*)>(
+        GetProcAddress(module, "Ck2NetTest_SetDefinitionClause"));
+    auto applyPendingClauses = reinterpret_cast<int (*)()>(
+        GetProcAddress(module, "Ck2NetTest_ApplyPendingDefinitionClauses"));
+    auto clauseFrees = reinterpret_cast<int (*)()>(
+        GetProcAddress(module, "Ck2NetTest_ClauseFrees"));
     Check(registerTitle != nullptr && attach != nullptr && findAddress != nullptr &&
               setContentRegistry != nullptr && clauseLive != nullptr && clearPending != nullptr &&
               destroyClauses != nullptr && applyContent != nullptr && resetApplied != nullptr &&
               setTitleDatabase != nullptr && grantTitle != nullptr && invoke != nullptr &&
-              load != nullptr,
+              load != nullptr && setDefinitionClause != nullptr &&
+              applyPendingClauses != nullptr && clauseFrees != nullptr,
           "the minor-title seams are exported");
     if (registerTitle == nullptr || attach == nullptr || findAddress == nullptr ||
         setContentRegistry == nullptr || clauseLive == nullptr || clearPending == nullptr ||
         destroyClauses == nullptr || applyContent == nullptr || resetApplied == nullptr ||
         setTitleDatabase == nullptr || grantTitle == nullptr || invoke == nullptr ||
-        load == nullptr)
+        load == nullptr || setDefinitionClause == nullptr || applyPendingClauses == nullptr ||
+        clauseFrees == nullptr)
         return;
     clearPending();
 
@@ -193,6 +202,72 @@ void RunMinorTitleTests(HMODULE module) {
           "the four attached clauses are destroyed, leaving no live clause behind");
     clearPending();
     Check(attach() == 0, "the harness leaves the pending window empty for the next Configure");
+
+    // The minor-title descriptor carries the four clause rows, so the generic DefinitionClause
+    // seam reaches the same slots the hand members attach to: Attach appends, Replace destroys
+    // the existing children first, and a clause key sent as a field is refused at registration.
+    {
+        ResetMinorTitleStandIn();
+        SeedMinorTitleStandIn("title_regent", 24, 1, 0);
+        void* probe = SeedMinorTitleStandIn("title_court_healer", 62, 0, 0);
+        setContentRegistry(MinorTitleStandInSlot());
+        Check(probe != nullptr, "clause: the shipped-shaped minor title seeds");
+
+        DeclaredField clauseAsField{};
+        clauseAsField.field = "gain_effect";
+        clauseAsField.type = static_cast<std::uint32_t>(Ck2NetValueType::ClauseEffect);
+        Check(registerTitle("testmod", "title_court_healer", 100, &clauseAsField, 1, nullptr,
+                            nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr) == 0 &&
+                  PluginLogged("field 'gain_effect' is a clause slot; set the clause body "
+                               "instead of a field"),
+              "clause: a clause key sent as a field is refused at registration");
+
+        int probeState = 21;
+        int probeBody = 22;
+        const int probeLive = clauseLive();
+        Check(setDefinitionClause("minor_title", "testmod", "title_court_healer", "gain_effect", 0,
+                                  &probeBody, &probeState) == 1 &&
+                  setDefinitionClause("minor_title", "testmod", "title_court_healer",
+                                      "allowed_to_hold", 0, &probeBody, &probeState) == 1,
+              "clause: DefinitionClause records an effect and a trigger slot on a minor title");
+        Check(applyPendingClauses() == 2 && MinorTitleStandInChildren(probe, 0x118) == 1 &&
+                  MinorTitleStandInChildren(probe, 0x2f8) == 1 &&
+                  clauseLive() == probeLive + 2,
+              "clause attach: the generic seam installs into the effect and trigger blocks");
+        Check(PluginLogged("gain_effect effect clause installed in the block at +0x118") &&
+                  PluginLogged("allowed_to_hold trigger clause installed in the block at +0x2f8"),
+              "clause attach: each install names the slot and offset");
+
+        clearPending();
+        int probeBody2 = 23;
+        const int freesBefore = clauseFrees();
+        Check(setDefinitionClause("minor_title", "testmod", "title_court_healer", "gain_effect", 1,
+                                  &probeBody2, &probeState) == 1 &&
+                  applyPendingClauses() == 1 &&
+                  MinorTitleStandInChildren(probe, 0x118) == 1 &&
+                  clauseFrees() == freesBefore + 1,
+              "clause replace: the existing child is destroyed and one managed clause installed");
+
+        clearPending();
+        int probeHand = 24;
+        Check(registerTitle("testmod", "title_court_healer", 100, nullptr, 0, &probeHand,
+                            &probeState, nullptr, nullptr, &probeHand, &probeState, nullptr,
+                            nullptr) == 1 &&
+                  attach() == 1,
+              "hand path: a minor title still registers and attaches its own clause bodies");
+        Check(MinorTitleStandInChildren(probe, 0x2f8) == 2 &&
+                  MinorTitleStandInChildren(probe, 0x358) == 0 &&
+                  MinorTitleStandInChildren(probe, 0x118) == 2,
+              "hand path: the hand allowed_to_hold and gain_effect bodies append beside the "
+              "generic installs");
+
+        const int probeDestroyed = destroyClauses(probe);
+        Check(probeDestroyed == 4 && clauseLive() == probeLive,
+              "clause: tearing the blocks down leaves the clause balance closed");
+        clearPending();
+        setContentRegistry(nullptr);
+        ResetMinorTitleStandIn();
+    }
 
     // `has_job_title`, `has_plot` and `num_of_count_titles`: the three reads beside the minor
     // title, over the same stand-in database and the fixtures' record/realm.

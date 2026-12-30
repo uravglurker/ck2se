@@ -1231,6 +1231,12 @@ void SetMinorTitleStandInBlockClass(void* object) {
     for (std::size_t offset : kMinorTitleClauseOffsets) {
         void* blockClass = g_minorTitleBlockClass;
         std::memcpy(bytes + offset, &blockClass, sizeof(blockClass));
+        const std::uint32_t stamp = 0x18e;
+        std::memcpy(bytes + offset + 0x08, &stamp, sizeof(stamp));
+        void* empty = nullptr;
+        std::memcpy(bytes + offset + 0x10, &empty, sizeof(empty));
+        std::memcpy(bytes + offset + 0x18, &empty, sizeof(empty));
+        std::memcpy(bytes + offset + 0x20, &empty, sizeof(empty));
     }
 }
 

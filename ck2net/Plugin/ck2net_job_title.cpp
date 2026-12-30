@@ -167,8 +167,8 @@ bool InstallClauseOnObject(const ck2net::Ck2NetKindDesc& kind, void* object, con
                      "was not appended to its embedded clause block - bad clause target");
         return false;
     }
-    Log(0, "job_title '%s' (mod '%s'): %s %s clause installed in the block at +0x%zx (mode %s)",
-        name, modId, field.script, trigger ? "trigger" : "effect",
+    Log(0, "%s '%s' (mod '%s'): %s %s clause installed in the block at +0x%zx (mode %s)",
+        kind.kind, name, modId, field.script, trigger ? "trigger" : "effect",
         static_cast<std::size_t>(field.offset), mode == 0 ? "attach" : "replace");
     return true;
 }

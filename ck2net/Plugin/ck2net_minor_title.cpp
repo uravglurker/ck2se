@@ -9,12 +9,13 @@ bool MinorTitleBodiesPaired(void* body, void* state) {
 
 // A field row this build's table does not carry cannot be written: the applier would refuse the
 // whole kind, so the registration is refused here, one line, with the key named.
-bool MinorTitleFieldIsWritable(const char* name) {
-    if (name == nullptr) return false;
+const ck2net::Ck2NetFieldDesc* FindMinorTitleField(const char* name) {
+    if (name == nullptr) return nullptr;
     for (std::uint32_t index = 0; index < minortitlekind::kFieldCount; ++index) {
-        if (std::strcmp(minortitlekind::kFields[index].script, name) == 0) return true;
+        if (std::strcmp(minortitlekind::kFields[index].script, name) == 0)
+            return &minortitlekind::kFields[index];
     }
-    return false;
+    return nullptr;
 }
 
 // The destination classes the applier and the attach below both need: the ctor, the hash insert,
@@ -205,9 +206,17 @@ unsigned char __cdecl TableRegisterMinorTitle(const char* kind, const char* modI
             Log(2, "minor title '%s' (mod '%s') refused: a field has no name", name, modId);
             return 0;
         }
-        if (!MinorTitleFieldIsWritable(wire.field)) {
+        const ck2net::Ck2NetFieldDesc* row = FindMinorTitleField(wire.field);
+        if (row == nullptr) {
             Log(2, "minor title '%s' (mod '%s') refused: field '%s' has no row in the minor_title "
                    "content table, so nothing can place it",
+                name, modId, wire.field);
+            return 0;
+        }
+        if (row->type == ck2net::Ck2NetValueType::ClauseTrigger ||
+            row->type == ck2net::Ck2NetValueType::ClauseEffect) {
+            Log(2, "minor title '%s' (mod '%s') refused: field '%s' is a clause slot; set the "
+                   "clause body instead of a field",
                 name, modId, wire.field);
             return 0;
         }

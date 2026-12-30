@@ -1,6 +1,6 @@
 // GENERATED FILE - do not edit. Regenerate with: dotnet tools/Ck2se/Tools/bin/Release/net10.0/Ck2se.Tools.dll gen-content
-// Source: ck2net/gen/kinds.csv 61e8473eb30b1530ac1ace1d7f32bcea3a8d609844bccc436b56ed8399643dc8, fields.csv 1f601bada0d8839bf172b0dcc8dadab97308498a093e81cf162ad3b3377a7d24, enums.csv a5ad404f5a103275e94cb62c304bb42ecd2bfee86f55f192bcc77330e51fc488.
-// manifest sha256 826dc42cd41a7b51da951bc175fb00055fd8d2f13f35359681ad4e3c1d61d409; kinds 12, fields 183, enums 6.
+// Source: ck2net/gen/kinds.csv 61e8473eb30b1530ac1ace1d7f32bcea3a8d609844bccc436b56ed8399643dc8, fields.csv 8db6dae756e78f4a859f80a7b8eea36301ea5cc7e0e0adb1a2471a01d372bd9a, enums.csv a5ad404f5a103275e94cb62c304bb42ecd2bfee86f55f192bcc77330e51fc488.
+// manifest sha256 50e075365a98f0c1be0db0179cd9473dbb333ac73da3aabdc58ebc5d99c5cc10; kinds 12, fields 187, enums 6.
 
 #ifndef CK2NET_CONTENT_TABLE_G_H
 #define CK2NET_CONTENT_TABLE_G_H
@@ -1072,6 +1072,10 @@ namespace ck2net
         inline constexpr std::uint32_t kParentField = 0x0u;
         inline constexpr Ck2NetId kFindId = 0x46e3u;
 
+        inline constexpr std::uint32_t kOffsetGainEffect = 0x118u;
+        inline constexpr std::uint32_t kWidthGainEffect = 0x0u;
+        inline constexpr std::uint32_t kOffsetLoseEffect = 0x178u;
+        inline constexpr std::uint32_t kWidthLoseEffect = 0x0u;
         inline constexpr std::uint32_t kOffsetGrantLimit = 0x2d0u;
         inline constexpr std::uint32_t kWidthGrantLimit = 0x4u;
         inline constexpr std::uint32_t kOffsetRealmInName = 0x2d5u;
@@ -1086,7 +1090,13 @@ namespace ck2net
         inline constexpr std::uint32_t kWidthMonthlySalary = 0x8u;
         inline constexpr std::uint32_t kOffsetMonthlyPrestige = 0x2f0u;
         inline constexpr std::uint32_t kWidthMonthlyPrestige = 0x4u;
+        inline constexpr std::uint32_t kOffsetAllowedToHold = 0x2f8u;
+        inline constexpr std::uint32_t kWidthAllowedToHold = 0x0u;
+        inline constexpr std::uint32_t kOffsetAllowedToGrant = 0x358u;
+        inline constexpr std::uint32_t kWidthAllowedToGrant = 0x0u;
         inline constexpr Ck2NetFieldDesc kFields[] = {
+            { "gain_effect", "GainEffect", 0x118u, 0x0u, Ck2NetValueType::ClauseEffect, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "", "0x140A439F0#L56-L59; 0x140A435B0#L60" },
+            { "lose_effect", "LoseEffect", 0x178u, 0x0u, Ck2NetValueType::ClauseEffect, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "", "0x140A439F0#L52-L55; 0x140A435B0#L61" },
             { "grant_limit", "GrantLimit", 0x2d0u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "", "0x140A7C820#L66-L68 (key 10933 = 0x2ab5: FID_conflict_atoi then a store at param_1+0x2d0)" },
             { "realm_in_name", "RealmInName", 0x2d5u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140A7C820#L31-L32 (key 11199 = 0x2bbf: the shared boolean store at +0x2d5); ctor default 0 - 0x140A7A340#L18 writes 0x10000 across +0x2d4..+0x2db, so only +0x2d6 (revoke_allowed) starts set" },
             { "show_as_title", "ShowAsTitle", 0x2d7u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "", "0x140A7C820#L119-L121 (key 11508 = 0x2cf4: the shared boolean store at +0x2d7)" },
@@ -1094,13 +1104,17 @@ namespace ck2net
             { "opinion_effect", "OpinionEffect", 0x2e0u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "", "0x140A7C820#L47-L49 (key 11452 = 0x2cbc: FID_conflict_atoi then a store at +0x2e0)" },
             { "monthly_salary", "MonthlySalary", 0x2e8u, 0x8u, Ck2NetValueType::Int64, kMod, Ck2NetStatus::Proved, "raw", "", "", "0x140A7C820#L52-L53 (key 11455 = 0x2cbf: FUN_140c34530); an integer is stored <<15 and a decimal as trunc(value x 32768 + signal 0.5), so the store is Q15 rounded away from zero - 0x140C354A0#L113, #L108, constants DAT_1410f5620 = 32768.0, DAT_1410f54d8 = +0.5, DAT_1410f57a8 = -0.5" },
             { "monthly_prestige", "MonthlyPrestige", 0x2f0u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "", "0x140A7C820#L104-L107 (key 11456 = 0x2cc0: FUN_1409097a0 checks the number then FUN_140c352d0 stores value x1000)" },
+            { "allowed_to_hold", "AllowedToHold", 0x2f8u, 0x0u, Ck2NetValueType::ClauseTrigger, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "", "0x140A7C820#L150-L155; 0x140A7A340#L25-L29" },
+            { "allowed_to_grant", "AllowedToGrant", 0x358u, 0x0u, Ck2NetValueType::ClauseTrigger, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "", "0x140A7C820#L156-L159; 0x140A7A340#L27-L31" },
         };
-        inline constexpr std::uint32_t kFieldCount = 7u;
+        inline constexpr std::uint32_t kFieldCount = 11u;
 
         static_assert(sizeof(kFields) / sizeof(kFields[0]) == kFieldCount, "field table length does not match kFieldCount");
         static_assert(kNameOffset + 0x20u <= kSize, "name_offset plus 0x20 exceeds kSize");
         static_assert(kRegistryRva != 0u, "registry root must be non-zero");
         static_assert(kIdField + kIdWidth <= kSize, "the ordinal runs past kSize");
+        static_assert(IsValidFieldWidth(kWidthGainEffect), "gain_effect has an invalid width");
+        static_assert(IsValidFieldWidth(kWidthLoseEffect), "lose_effect has an invalid width");
         static_assert(IsValidFieldWidth(kWidthGrantLimit), "grant_limit has an invalid width");
         static_assert(kOffsetGrantLimit + kWidthGrantLimit <= kSize, "grant_limit exceeds kSize");
         static_assert(IsValidFieldWidth(kWidthRealmInName), "realm_in_name has an invalid width");
@@ -1115,6 +1129,8 @@ namespace ck2net
         static_assert(kOffsetMonthlySalary + kWidthMonthlySalary <= kSize, "monthly_salary exceeds kSize");
         static_assert(IsValidFieldWidth(kWidthMonthlyPrestige), "monthly_prestige has an invalid width");
         static_assert(kOffsetMonthlyPrestige + kWidthMonthlyPrestige <= kSize, "monthly_prestige exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthAllowedToHold), "allowed_to_hold has an invalid width");
+        static_assert(IsValidFieldWidth(kWidthAllowedToGrant), "allowed_to_grant has an invalid width");
 
         inline constexpr Ck2NetKindDesc kKind = {
             "minor_title",
