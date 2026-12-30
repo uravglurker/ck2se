@@ -75,7 +75,9 @@ namespace ck2net
         kEntityCultureInstance = 59,
         kEntityReligionInstance = 60,
         kEntityDefinedText = 61,
-        kBaseEntityCount = 62,
+        kEntityCultureGroup = 62,
+        kEntityReligionGroup = 63,
+        kBaseEntityCount = 64,
     };
 
     // kBaseMemberCount is the native row count; kBaseManifestMemberCount adds every

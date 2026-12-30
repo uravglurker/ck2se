@@ -214,7 +214,7 @@ internal static unsafe partial class BaseSelfTest
                     type.Name + "." + name + " is declared by the hand partial (the manifest names it hand)");
             }
         }
-        Check(entities == 62, "the assembly declares 62 entity types with a hand-count pair (" + entities + ")");
+        Check(entities == 64, "the assembly declares 64 entity types with a hand-count pair (" + entities + ")");
     }
 
     /// <summary>The identity each kind's bases.csv row declares, as a public read-only member: Id is the seeded runtime id, Name the registry key.</summary>
