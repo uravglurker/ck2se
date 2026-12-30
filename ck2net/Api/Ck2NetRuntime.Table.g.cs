@@ -1,7 +1,7 @@
 // GENERATED FILE - do not edit. Regenerate with: dotnet tools/Ck2se/Tools/bin/Release/net10.0/Ck2se.Tools.dll gen-abi
 //
 // Source: ck2net/gen/abi.csv
-//   sha256 a6f7a66c41dd299ee749f4ff45c69273c089d9fba93e57a358d423c45099c2d4; 207 table words, ABI version 107, 1656 bytes on x64.
+//   sha256 3535fb8fda2dd097eee47c456474db985ab3951b70c568523aa80814ffd2df43; 208 table words, ABI version 107, 1664 bytes on x64.
 
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -12,11 +12,11 @@ namespace Ck2Net.Api
     {
         internal const int Version = 107;
 
-        internal const int TableWords = 207;
+        internal const int TableWords = 208;
 
-        internal const int TableBytes = 1656;
+        internal const int TableBytes = 1664;
 
-        internal const int EntryCount = 206;
+        internal const int EntryCount = 207;
 
         /// <summary>The host's function table. Append, never insert or reorder.</summary>
         [StructLayout(LayoutKind.Sequential)]
@@ -436,6 +436,8 @@ namespace Ck2Net.Api
             public delegate* unmanaged[Cdecl]<nint, nint, nint, nint, int, nint, nint, nint, byte, byte> RegisterDefinedTextV2;
             // CharacterName: Writes the character's own name (the MSVC std::string at character+0x38) decoded from Windows-1252 to UTF-8 into the buffer and nul-terminates it; 0 and an empty string for the empty handle; -1 for a null buffer, non-positive capacity, an undefined byte or a bad string layout.
             public delegate* unmanaged[Cdecl]<nint, byte*, int, int> CharacterName;
+            // CharacterPrimaryTitle: Returns the character's primary landed title through the resolved engine primary-title body FUN_140200870 when the character is live and the returned title passes its own IsValid (+0x40); null for an empty or dead handle, an unlanded character (the empty-title singleton), an unresolved body or a fault; the argument is the character handle.
+            public delegate* unmanaged[Cdecl]<nint, nint> CharacterPrimaryTitle;
         }
 
         /// <summary>Fills every null table word with a fail-closed stub so no bound table has a null word.</summary>
@@ -853,6 +855,8 @@ namespace Ck2Net.Api
                 table.RegisterDefinedTextV2 = &RefuseAbiWord_82;
             if (table.CharacterName == null)
                 table.CharacterName = &RefuseAbiWord_25;
+            if (table.CharacterPrimaryTitle == null)
+                table.CharacterPrimaryTitle = &RefuseAbiWord_10;
         }
 
         /// <summary>True when every function word of the table is non-null.</summary>
@@ -1063,7 +1067,8 @@ namespace Ck2Net.Api
                    table.SetContentWeightedBlock != null &&
                    table.SetContentWeightedBlockFloat != null &&
                    table.RegisterDefinedTextV2 != null &&
-                   table.CharacterName != null;
+                   table.CharacterName != null &&
+                   table.CharacterPrimaryTitle != null;
         }
 
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]

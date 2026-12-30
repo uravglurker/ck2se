@@ -105,6 +105,19 @@ namespace TestMods
                 me.HasTier(TitleRank.Duchy) && me.CapitalHolding.Id == 1 &&
                 me.Capital.TechLevel("TECH_CONSTRUCTION") == 3);
 
+            // The landed fixture's primary title is the county title; the liege (FakeLiege) holds
+            // none and the empty handle (me.Root) is no character, so both answer the empty Title.
+            net.Trigger("good_primary_title", (Character me) =>
+            {
+                Title landed = me.PrimaryTitle;
+                Title unlanded = me.Scope<Character>("liege").PrimaryTitle;
+                Title empty = me.Root.PrimaryTitle;
+                return landed.IsValid && landed.Id == 0 && landed.Name == "Mopsouest\u00eda" &&
+                       landed.Rank == TitleRank.County &&
+                       !unlanded.IsValid && unlanded.Id == -1 && unlanded.Name == null &&
+                       !empty.IsValid && empty.Id == -1 && empty.Name == null;
+            });
+
             net.Trigger("good_liege_chain", (Character me) =>
             {
                 Character liege = me.Scope<Character>("liege");

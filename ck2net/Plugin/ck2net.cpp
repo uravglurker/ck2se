@@ -330,6 +330,8 @@ void FillTable(Table* table, int version) {
     // The explicit character scope for work outside a body (ABI 99).
     table->PushCharacterScope = &TablePushCharacterScope;
     table->PopCharacterScope = &TablePopCharacterScope;
+    // Character.PrimaryTitle: the primary landed title through the resolved engine body (ABI 107).
+    table->CharacterPrimaryTitle = &ck2net::CharacterPrimaryTitle;
 }
 }  // namespace ck2net_internal
 
