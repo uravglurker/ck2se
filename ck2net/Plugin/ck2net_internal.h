@@ -1202,6 +1202,25 @@ struct PendingContentWeightedBlock {
 inline std::vector<PendingContentWeightedBlock> g_pendingContentWeightedBlocks;
 inline int g_contentWeightedBlocksApplied = 0;
 
+// The deferred content queues are recorded at Configure time and drained by the content window;
+// a rejected mod's records are trimmed back to the mark taken before its Configure ran.
+struct ContentPendingMark {
+    std::size_t content = 0;
+    std::size_t buildings = 0;
+    std::size_t minorTitles = 0;
+    std::size_t jobTitles = 0;
+    std::size_t definitionClauses = 0;
+    std::size_t lawClauses = 0;
+    std::size_t successionBlocks = 0;
+    std::size_t successionStances = 0;
+    std::size_t weightedBlocks = 0;
+    std::size_t definedTexts = 0;
+    std::size_t ledger = 0;
+};
+
+ContentPendingMark ContentPendingMarkNow();
+std::size_t ContentPendingRollback(const ContentPendingMark& mark);
+
 // The load epoch: the world ctor runs again on every load (0x140389BB0#L76), even at a reused address.
 using WorldCtorFn = void(__cdecl*)();
 inline ck2se::HookHandle g_worldCtorHook{};

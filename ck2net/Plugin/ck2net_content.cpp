@@ -320,6 +320,44 @@ void AppendLedgerItem(const char* modId, const char* kind, const char* name, int
     g_contentLedger.push_back(std::move(item));
 }
 
+ContentPendingMark ContentPendingMarkNow() {
+    ContentPendingMark mark;
+    mark.content = g_pendingContent.size();
+    mark.buildings = g_pendingBuildings.size();
+    mark.minorTitles = g_pendingMinorTitles.size();
+    mark.jobTitles = g_pendingJobTitles.size();
+    mark.definitionClauses = g_pendingDefinitionClauses.size();
+    mark.lawClauses = g_pendingLawClauses.size();
+    mark.successionBlocks = g_pendingSuccessionVotingBlocks.size();
+    mark.successionStances = g_pendingSuccessionVotingStances.size();
+    mark.weightedBlocks = g_pendingContentWeightedBlocks.size();
+    mark.definedTexts = g_pendingDefinedTexts.size();
+    mark.ledger = g_contentLedger.size();
+    return mark;
+}
+
+std::size_t ContentPendingRollback(const ContentPendingMark& mark) {
+    std::size_t dropped = 0;
+    auto trim = [&dropped](auto& values, std::size_t keep) {
+        if (values.size() <= keep) return;
+        dropped += values.size() - keep;
+        values.resize(keep);
+    };
+    trim(g_pendingContent, mark.content);
+    trim(g_pendingBuildings, mark.buildings);
+    trim(g_pendingMinorTitles, mark.minorTitles);
+    trim(g_pendingJobTitles, mark.jobTitles);
+    trim(g_pendingDefinitionClauses, mark.definitionClauses);
+    trim(g_pendingLawClauses, mark.lawClauses);
+    trim(g_pendingSuccessionVotingBlocks, mark.successionBlocks);
+    trim(g_pendingSuccessionVotingStances, mark.successionStances);
+    trim(g_pendingContentWeightedBlocks, mark.weightedBlocks);
+    trim(g_pendingDefinedTexts, mark.definedTexts);
+    // The manifest mirrors what a mod recorded; drop its declared/recorded rows with the queues.
+    if (g_contentLedger.size() > mark.ledger) g_contentLedger.resize(mark.ledger);
+    return dropped;
+}
+
 void NoteContentDeclared(const char* modId, const char* kind, const char* name, int id) {
     if (kind == nullptr || kind[0] == '\0' || name == nullptr || name[0] == '\0') return;
     AppendLedgerItem(modId, kind, name, kContentStageDeclared, id);

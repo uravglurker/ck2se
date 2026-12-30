@@ -569,6 +569,7 @@ bool ManagedHost::Load(HMODULE module, const wchar_t* goodNet, const wchar_t* ba
     char badUtf8[MAX_PATH * 4];
     WideCharToMultiByte(CP_UTF8, 0, goodNet, -1, goodUtf8, sizeof(goodUtf8), nullptr, nullptr);
     WideCharToMultiByte(CP_UTF8, 0, badNet, -1, badUtf8, sizeof(badUtf8), nullptr, nullptr);
+    std::snprintf(this->badUtf8, sizeof(this->badUtf8), "%s", badUtf8);
 
     std::string list(goodUtf8);
     list.push_back('\0');
@@ -731,6 +732,100 @@ bool ManagedHost::Load(HMODULE module, const wchar_t* goodNet, const wchar_t* ba
     Check(wouldServeEffect("rejected_bad_leak") == 0,
           "the rejected mod's effect key is not served either");
     Check(PluginLogged("registration(s) dropped"), "the rollback is logged");
+    Check(PluginLogged("content record(s) dropped"),
+          "the rejected mod's recorded content is dropped too");
+
+    {
+        auto pendingContentCount = reinterpret_cast<int (*)()>(
+            GetProcAddress(module, "Ck2NetTest_PendingContentCount"));
+        auto pendingContentName = reinterpret_cast<const char* (*)(int)>(
+            GetProcAddress(module, "Ck2NetTest_PendingContentName"));
+        auto pendingClauseCount = reinterpret_cast<int (*)()>(
+            GetProcAddress(module, "Ck2NetTest_PendingDefinitionClauseCount"));
+        auto pendingWeightedCount = reinterpret_cast<int (*)()>(
+            GetProcAddress(module, "Ck2NetTest_PendingContentWeightedBlockCount"));
+        Check(pendingContentCount != nullptr && pendingContentName != nullptr &&
+                  pendingClauseCount != nullptr && pendingWeightedCount != nullptr,
+              "the pending content queues are exported");
+        if (pendingContentCount != nullptr && pendingContentName != nullptr &&
+            pendingClauseCount != nullptr && pendingWeightedCount != nullptr) {
+            const int pendingCount = pendingContentCount();
+            const char* pendingFirst = pendingContentName(0);
+            const int clauseCount = pendingClauseCount();
+            const int weightedCount = pendingWeightedCount();
+            const std::string pendingDetail =
+                std::string("the rejected mod's religion_feature declarations, clause and weighted block ") +
+                "were dropped and no pending content remains (content " +
+                std::to_string(pendingCount) + " '" +
+                (pendingFirst != nullptr ? pendingFirst : "<null>") + "', clauses " +
+                std::to_string(clauseCount) + ", weighted " + std::to_string(weightedCount) +
+                "; the good mod's building was refused for the missing game registry)";
+            Check(pendingCount == 0 && clauseCount == 0 && weightedCount == 0 &&
+                      PluginLogged("4 content record(s) dropped"),
+                  pendingDetail.c_str());
+            Check(PluginLogged("clause install recorded: mod 'bad'") &&
+                      PluginLogged("weighted block recorded: mod 'bad'"),
+                  "the rejected mod recorded a clause and a weighted block before it threw");
+        }
+    }
+
+    {
+        // A second rejection with a shipped religion feature seeded: the rejected mod's
+        // content, clause and weighted block must leave the object untouched when the content
+        // window runs.
+        auto resetContentApplied = reinterpret_cast<void (*)()>(
+            GetProcAddress(module, "Ck2NetTest_ResetContentApplied"));
+        auto applyPendingWeighted = reinterpret_cast<int (*)()>(
+            GetProcAddress(module, "Ck2NetTest_ApplyPendingContentWeightedBlocks"));
+        Check(resetContentApplied != nullptr && applyPendingWeighted != nullptr &&
+                  clearPending != nullptr && setContentRegistry != nullptr &&
+                  applyContent != nullptr,
+              "the content apply seams are exported for the rejected-mod check");
+        if (resetContentApplied != nullptr && applyPendingWeighted != nullptr &&
+            clearPending != nullptr && setContentRegistry != nullptr &&
+            applyContent != nullptr) {
+            const std::vector<std::string> savedLog = g_pluginLog;
+            clearPending();
+            resetContentApplied();
+            ResetReligionFeatureStandIn();
+            setContentRegistry(ReligionFeatureDbSlot());
+            void* group = SeedReligionFeatureGroupStandIn("religion_nature");
+            void* child = SeedReligionFeatureChildStandIn(group, "religion_peaceful");
+
+            g_pluginLog.clear();
+            char badList[MAX_PATH * 4 + 2] = {};
+            const std::size_t badLength = std::strlen(this->badUtf8);
+            std::memcpy(badList, this->badUtf8, badLength);
+            badList[badLength] = '\0';
+            badList[badLength + 1] = '\0';
+            const int configured = configureList(badList, static_cast<int>(badLength) + 2);
+            Check(configured == 0 && PluginLogged("mod folder rejected"),
+                  "the bad folder is rejected again with the content target seeded");
+            Check(PluginLogged("clause install recorded: mod 'bad'") &&
+                      PluginLogged("weighted block recorded: mod 'bad'") &&
+                      PluginLogged("content record(s) dropped"),
+                  "the rejected Configure recorded content, clause and weighted block, then dropped them");
+
+            applyContent();
+            applyPendingWeighted();
+            std::uint32_t flag = 0;
+            std::size_t pictureSize = 0;
+            if (child != nullptr) {
+                std::memcpy(&flag, static_cast<unsigned char*>(child) + 0x1e0, sizeof(flag));
+                std::memcpy(&pictureSize, static_cast<unsigned char*>(child) + 0x18 + 0x10,
+                            sizeof(pictureSize));
+            }
+            Check(group != nullptr && child != nullptr &&
+                      ReligionFeatureGroupChildCount(group) == 1 &&
+                      pictureSize == 0 && flag == 1 &&
+                      ClauseChildren(static_cast<unsigned char*>(child) + 0x38) == 0,
+                  "the rejected mod's content, clause and weighted block left the shipped "
+                  "religion feature untouched");
+            setContentRegistry(nullptr);
+            ResetReligionFeatureStandIn();
+            g_pluginLog = savedLog;
+        }
+    }
 
     auto gameWorkExecutorInstalled = reinterpret_cast<int (*)()>(
         GetProcAddress(module, "Ck2NetTest_GameWorkExecutorInstalled"));

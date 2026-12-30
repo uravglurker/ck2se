@@ -1721,6 +1721,23 @@ CK2SE_PLUGIN_EXPORT int Ck2NetTest_DestroyDefinedTextClauses(void* provider) {
     return destroyed;
 }
 
+CK2SE_PLUGIN_EXPORT int Ck2NetTest_PendingContentCount() {
+    return static_cast<int>(g_pendingContent.size());
+}
+
+CK2SE_PLUGIN_EXPORT const char* Ck2NetTest_PendingContentName(int index) {
+    if (index < 0 || static_cast<std::size_t>(index) >= g_pendingContent.size()) return nullptr;
+    return g_pendingContent[static_cast<std::size_t>(index)].name.c_str();
+}
+
+CK2SE_PLUGIN_EXPORT int Ck2NetTest_PendingDefinitionClauseCount() {
+    return static_cast<int>(g_pendingDefinitionClauses.size());
+}
+
+CK2SE_PLUGIN_EXPORT int Ck2NetTest_PendingContentWeightedBlockCount() {
+    return static_cast<int>(g_pendingContentWeightedBlocks.size());
+}
+
 // Drops what a harness recorded, so a later Configure starts from the same empty window.
 CK2SE_PLUGIN_EXPORT void Ck2NetTest_ClearPendingContent() {
     g_pendingContent.clear();

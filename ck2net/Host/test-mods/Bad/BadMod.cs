@@ -11,6 +11,15 @@ namespace TestMods
         {
             net.Trigger("bad_half_wired", (Character me) => false);
             net.Effect("bad_leak", (Character me) => me.SetFlag("bad_leak"));
+            net.ReligionFeature("religion_nature", g =>
+            {
+                g.Feature("religion_peaceful", f =>
+                {
+                    f.Picture = "GFX_bad_rejected";
+                    f.Trigger = me => true;
+                    f.AiWillDo = new ScoreBlock { Factor = 9 };
+                });
+            });
             throw new InvalidOperationException("bad mod: Configure throws after registering (harness fixture)");
         }
     }

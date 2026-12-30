@@ -18,6 +18,7 @@ struct ManagedHost {
     int counterBeforeConfigure = 0;
     // the mod folder the handshake converts once and the guarded hop reuses
     char goodUtf8[MAX_PATH * 4] = {};
+    char badUtf8[MAX_PATH * 4] = {};
 
     int (*configureList)(const char*, int);
     void (*setFolderList)(const char*, int);
