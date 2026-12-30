@@ -170,6 +170,7 @@ internal static unsafe class RegistrationSelfTest
     private static nint _buildingTriggerState;
 
     private const int ValueTypeInt32 = 1;
+    private const int ValueTypeInt64 = 2;
     private const int ValueTypeBool = 3;
     private const int ValueTypeFloat = 4;
     private const int ValueTypeString = 5;
@@ -1100,6 +1101,7 @@ internal static unsafe class RegistrationSelfTest
             CheckCbTypeRegistration(net);
             CheckMercenaryRegistration(net);
             CheckGovernmentRegistration(net);
+            CheckRetinueSubunitRegistration(net);
             CheckLawRegistration(net);
             CheckSuccessionVotingRegistration(net);
             CheckBuildingRegistration(net);
@@ -1507,6 +1509,77 @@ internal static unsafe class RegistrationSelfTest
         net.Government("refused_gov", g => { g.Aggression = 2; });
         Check(_declaredCalls == 1 && _declaredFields.Count == 1,
             "a refused Government declaration still files once and stops at DeclareContent");
+        _accept = true;
+        _logLines.Clear();
+    }
+
+    /// <summary>The retinue_subunit content path: the enum types, Q15 costs, shared cost flag,
+    /// special-troop name, modifier block key and the potential clause reach DeclareContent and
+    /// SetDefinitionClause; a refused declaration stops there.</summary>
+    private static void CheckRetinueSubunitRegistration(ICk2Net net)
+    {
+        _accept = true;
+        _declaredFields.Clear();
+        _declaredCalls = 0;
+        _definitionClauseCalls = 0;
+        _definitionClauseKind = "";
+        _definitionClauseMod = "";
+        _definitionClauseName = "";
+        _definitionClauseField = "";
+        _definitionClauseMode = -1;
+        string retinueName = net.RetinueSubunit("probe_ret", r =>
+        {
+            r.FirstType = RetinueUnitType.HeavyInfantry;
+            r.FirstAmount = 150;
+            r.SecondType = RetinueUnitType.Archers;
+            r.SecondAmount = 50;
+            r.HireCost = 75;
+            r.MaintenanceMultiplier = 0.75;
+            r.CostsPrestige = true;
+            r.SpecialTroops = "horse_archers";
+            r.Modifiers.Martial = 0.2f;
+            r.Potential = me => true;
+        });
+        Check(retinueName == "probe_ret" && _declaredCalls == 1 &&
+              _declaredKind == "retinue_subunit" && _declaredMod == "regtest" &&
+              _declaredName == "probe_ret",
+            "net.RetinueSubunit answers the name and files the retinue declaration with DeclareContent");
+        Check(CapturedFieldType("first_type") == ValueTypeInt32 &&
+              CapturedInt("first_type") == (int)RetinueUnitType.HeavyInfantry &&
+              CapturedFieldType("second_type") == ValueTypeInt32 &&
+              CapturedInt("second_type") == (int)RetinueUnitType.Archers &&
+              CapturedInt("first_amount") == 150 && CapturedInt("second_amount") == 50 &&
+              CapturedFieldType("hire_cost") == ValueTypeInt64 &&
+              CapturedInt("hire_cost") == 75L * 0x8000 &&
+              CapturedFieldType("maintenance_multiplier") == ValueTypeInt64 &&
+              CapturedInt("maintenance_multiplier") == 0x8000L * 3 / 4 &&
+              CapturedFieldType("costs_prestige") == ValueTypeBool &&
+              CapturedInt("costs_prestige") == 1 &&
+              CapturedFieldNamed("special_troops").Type == ValueTypeString &&
+              CapturedFieldNamed("special_troops").Text == "horse_archers" &&
+              CapturedFieldType("martial") == ValueTypeFloat,
+            "RetinueSubunit types, amounts, Q15 costs, cost flag, special-troop name and modifier key reach the host");
+        Check(_definitionClauseCalls == 1 && _definitionClauseKind == "retinue_subunit" &&
+              _definitionClauseName == "probe_ret" &&
+              _definitionClauseField == "potential" &&
+              _definitionClauseMode == (int)ClauseInstall.Replace,
+            "RetinueSubunit.Potential goes to the definition clause seam in Replace mode");
+
+        _declaredCalls = 0;
+        _declaredFields.Clear();
+        _definitionClauseCalls = 0;
+        net.RetinueSubunit("probe_ret_plain", r => { r.FirstAmount = 10; });
+        Check(_declaredCalls == 1 && _declaredFields.Count == 1 &&
+              CapturedInt("first_amount") == 10 && _definitionClauseCalls == 0,
+            "a retinue declaration sends only the fields the builder sets and no clause when Potential is null");
+
+        _accept = false;
+        _declaredCalls = 0;
+        _declaredFields.Clear();
+        _definitionClauseCalls = 0;
+        net.RetinueSubunit("refused_ret", r => { r.FirstAmount = 1; r.Potential = me => true; });
+        Check(_declaredCalls == 1 && _declaredFields.Count == 1 && _definitionClauseCalls == 0,
+            "a refused RetinueSubunit declaration emits no clause call");
         _accept = true;
         _logLines.Clear();
     }

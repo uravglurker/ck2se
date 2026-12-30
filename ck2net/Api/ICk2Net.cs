@@ -120,6 +120,9 @@ namespace Ck2Net.Api
         /// <summary>Records one government definition in the named section (the ctor's five section flags at 0x196c bits 0..4). The section is create-only: naming an existing government with a section refuses the declaration.</summary>
         string Government(string name, GovernmentSection section, Action<Government> body);
 
+        /// <summary>Records one retinue_subunit definition for the native loader: the two unit types and amounts, the Q15 hire_cost and maintenance_multiplier, the shared cost enum flags (costs_prestige/costs_piety), the special-troop name, the embedded modifier block at +0x48 and the potential clause. A name the registry already answers starts prefilled from that subunit's readable fields and writes only what the builder sets; special_troops stays create-only, and both cost flags at once are refused.</summary>
+        string RetinueSubunit(string name, Action<RetinueSubunit> body);
+
         /// <summary>Records one trait definition for the native loader. A name the registry already answers starts prefilled from that shipped trait's readable fields and writes only what the builder sets; identity, ordinal, category-driving flags, opposites and loader-derived values are refused on an existing trait. Order is required on every declaration (a trait is saved by ordinal).</summary>
         string Trait(string name, Action<Trait> body);
 
@@ -493,6 +496,18 @@ namespace Ck2Net.Api
             var definition = new Government(name);
             Ck2NetRuntime.PrefillContent("government", name, definition);
             definition.Section = section;
+            body(definition);
+            Ck2NetRuntime.DeclareContent(name, definition);
+            return name;
+        }
+
+        public string RetinueSubunit(string name, Action<RetinueSubunit> body)
+        {
+            ArgumentNullException.ThrowIfNull(name);
+            ArgumentNullException.ThrowIfNull(body);
+
+            var definition = new RetinueSubunit(name);
+            Ck2NetRuntime.PrefillContent("retinue_subunit", name, definition);
             body(definition);
             Ck2NetRuntime.DeclareContent(name, definition);
             return name;

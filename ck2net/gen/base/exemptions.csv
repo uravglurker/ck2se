@@ -76,8 +76,7 @@ content,offmap_statuses,flags,0x140897ec0,no handler read,the census did not res
 content,religions,alternate_start,0x140993a20,no handler read,the census did not resolve a handler field for this key
 content,religions,corneredTileSpriteType,0x140993a20,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
 content,religions,name,0x140993a20,no handler read,token 0x1b is proved to be the script key name (0x140993a20#L104 -> FUN_1409933f0 string at +0x48); the member is deferred
-content,retinue_subunits,modifier,0x1409d1cc0,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
-content,retinue_subunits,potential,0x1409d1cc0,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
+content,retinue_subunits,modifier,0x1409d1cc0,no handler read,"the census names the field but not its type (embedded-clause); the block is carried by the generated Modifiers property from modifier-kinds.csv (kModifierBlockKinds blockOffset 0x48)"
 content,societies,active,0x140a10f50,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
 content,societies,can_join_society,0x140a10f50,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
 content,societies,criminal,0x140a10f50,no handler read,the census did not resolve a handler field for this key

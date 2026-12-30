@@ -2123,6 +2123,33 @@ CK2SE_PLUGIN_EXPORT void* Ck2NetTest_MercenaryObject(const char* name) {
     return ContentFindName(ck2net::content::mercenary::kKind, registry, name);
 }
 
+// The retinue_subunit the vector's linear-scan finder answers.
+CK2SE_PLUGIN_EXPORT void* Ck2NetTest_RetinueSubunitObject(const char* name) {
+    if (name == nullptr) return nullptr;
+    void* registry = ContentResolveRegistry(ck2net::content::retinue_subunit::kKind);
+    if (registry == nullptr) return nullptr;
+    return ContentFindName(ck2net::content::retinue_subunit::kKind, registry, name);
+}
+
+// Tears down the managed child the retinue_subunit's potential clause (object+0x468) carries so
+// the clause live count closes.
+CK2SE_PLUGIN_EXPORT int Ck2NetTest_DestroyRetinueSubunitClauses(void* object) {
+    if (object == nullptr) return 0;
+    auto* container = static_cast<unsigned char*>(object) + 0x468;
+    auto** begin = *reinterpret_cast<void***>(container + kBlockChildrenOffset);
+    auto** end = *reinterpret_cast<void***>(container + kBlockChildrenOffset + 8);
+    int destroyed = 0;
+    if (begin != nullptr && end != nullptr && end >= begin) {
+        for (auto** child = begin; child < end; ++child) {
+            if (*child == nullptr) continue;
+            DestroyDecisionClause(*child);
+            ++destroyed;
+        }
+    }
+    VectorTruncate(container + kBlockChildrenOffset, 0);
+    return destroyed;
+}
+
 // The government the manager's name finder answers.
 CK2SE_PLUGIN_EXPORT void* Ck2NetTest_GovernmentObject(const char* name) {
     if (name == nullptr) return nullptr;

@@ -27,6 +27,7 @@ internal static class ContentSelfTest
         CheckCbTypeSurface();
         CheckMercenarySurface();
         CheckGovernmentSurface();
+        CheckRetinueSubunitSurface();
         CheckTraitSurface();
         CheckLawSurface();
         CheckSuccessionVotingSurface();
@@ -594,6 +595,56 @@ internal static class ContentSelfTest
             BindingFlags.NonPublic | BindingFlags.Static);
         Check(expected is not null && (int)expected.GetRawConstantValue()! == 66,
             "Government carries 66 hand members");
+    }
+
+    /// <summary>The retinue_subunit surface: the enum types/amounts, the Q15 cost members, the shared
+    /// cost-flag booleans, the special-troop name, the embedded modifier block and the potential clause.</summary>
+    private static void CheckRetinueSubunitSurface()
+    {
+        var retinue = new RetinueSubunit("probe_ret");
+        Check(retinue.ContentKind == "retinue_subunit" && retinue.Name == "probe_ret",
+            "RetinueSubunit.ContentKind is the manifest id 'retinue_subunit' and Name is the block identity");
+        retinue.FirstType = RetinueUnitType.HeavyInfantry;
+        retinue.FirstAmount = 150;
+        retinue.SecondType = RetinueUnitType.Archers;
+        retinue.SecondAmount = 50;
+        retinue.HireCost = 75;
+        retinue.MaintenanceMultiplier = 0.75;
+        retinue.CostsPrestige = true;
+        retinue.SpecialTroops = "horse_archers";
+        retinue.Modifiers.Martial = 0.2f;
+        retinue.Potential = me => true;
+        Check(Recorded(retinue, "first_type") is int firstType && firstType == (int)RetinueUnitType.HeavyInfantry &&
+              Recorded(retinue, "second_type") is int secondType && secondType == (int)RetinueUnitType.Archers &&
+              Recorded(retinue, "first_amount") is int firstAmount && firstAmount == 150 &&
+              Recorded(retinue, "second_amount") is int secondAmount && secondAmount == 50 &&
+              Recorded(retinue, "hire_cost") is long hire && hire == 75L * 0x8000 &&
+              Recorded(retinue, "maintenance_multiplier") is long maintenance && maintenance == 0x8000L * 3 / 4 &&
+              Recorded(retinue, "costs_prestige") is bool prestige && prestige &&
+              Recorded(retinue, "special_troops") is string special && special == "horse_archers" &&
+              Recorded(retinue, "martial") is float martial && martial == 0.2f &&
+              retinue.Potential != null,
+            "RetinueSubunit records the enum types, amounts, Q15 costs, cost flag, special-troop name, modifier key and potential clause");
+        Check(retinue.FirstType == RetinueUnitType.HeavyInfantry &&
+              retinue.SecondType == RetinueUnitType.Archers &&
+              retinue.FirstAmount == 150 && retinue.SecondAmount == 50 &&
+              retinue.HireCost == 75 && retinue.MaintenanceMultiplier == 0.75 &&
+              retinue.CostsPrestige && !retinue.CostsPiety &&
+              retinue.SpecialTroops == "horse_archers",
+            "RetinueSubunit reads the script-unit values back");
+        Check(typeof(RetinueSubunit).GetProperty("FirstType")?.PropertyType == typeof(RetinueUnitType) &&
+              typeof(RetinueSubunit).GetProperty("HireCost")?.PropertyType == typeof(double) &&
+              typeof(RetinueSubunit).GetProperty("MaintenanceMultiplier")?.PropertyType == typeof(double) &&
+              typeof(RetinueSubunit).GetProperty("CostsPrestige")?.PropertyType == typeof(bool) &&
+              typeof(RetinueSubunit).GetProperty("CostsPiety")?.PropertyType == typeof(bool) &&
+              typeof(RetinueSubunit).GetProperty("SpecialTroops")?.PropertyType == typeof(string) &&
+              typeof(RetinueSubunit).GetProperty("Modifiers")?.PropertyType == typeof(ModifierBlock) &&
+              typeof(RetinueSubunit).GetProperty("Potential")?.PropertyType == typeof(Func<Character, bool>),
+            "RetinueSubunit exposes enum types, Q15 doubles, bool cost flags, the special-troop name, Modifiers and Potential");
+        FieldInfo? expected = typeof(RetinueSubunit).GetField("kExpectedHandMembers",
+            BindingFlags.NonPublic | BindingFlags.Static);
+        Check(expected is not null && (int)expected.GetRawConstantValue()! == 3,
+            "RetinueSubunit carries three hand members (CostsPiety, CostsPrestige, Potential)");
     }
 
     /// <summary>Records a field the way the loader does: into the definition's own values, in the unit the engine holds.</summary>

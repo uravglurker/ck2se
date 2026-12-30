@@ -43,3 +43,10 @@ cb_de_jure_tier,count,2,0x140A4E9D0#L8-L9,proved
 cb_de_jure_tier,duke,3,0x140A4E9D0#L14-L16,proved
 cb_de_jure_tier,king,4,0x140A4E9D0#L17-L19,proved
 cb_de_jure_tier,emperor,5,0x140A4E9D0#L20-L22,proved
+retinue_unit_type,light_infantry,0,0x1409D2130#L13-L32; game:common/retinue_subunits/00_retinue_subunits.txt#L1-L8,proved
+retinue_unit_type,heavy_infantry,1,0x1409D2130#L13-L32; game:common/retinue_subunits/00_retinue_subunits.txt#L1-L8,proved
+retinue_unit_type,pikemen,2,0x1409D2130#L13-L32; game:common/retinue_subunits/00_retinue_subunits.txt#L1-L8,proved
+retinue_unit_type,light_cavalry,3,0x1409D2130#L13-L32; game:common/retinue_subunits/00_retinue_subunits.txt#L1-L8,proved
+retinue_unit_type,heavy_cavalry,4,0x1409D2130#L13-L32; game:common/retinue_subunits/00_retinue_subunits.txt#L1-L8,proved
+retinue_unit_type,archers,5,0x1409D2130#L13-L32; game:common/retinue_subunits/00_retinue_subunits.txt#L1-L8,proved
+retinue_unit_type,special_troops,6,0x1409D2130#L13-L32; game:common/retinue_subunits/00_retinue_subunits.txt#L1-L8,proved

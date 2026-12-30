@@ -92,6 +92,13 @@ constexpr ModifierBlockKindRow kModifierBlockKinds[] = {
      "0x140874280#L340 (the loader calls FUN_1408700e0(obj, name) on the 0x4e8 object it "
      "just allocated) -> 0x1408700E0#L19 (FUN_14086cd20(param_1), so the block is at +0); "
      "0x140873EA0#L37 (the handler's default arm calls FUN_14086D420, store #L91)"},
+    {"retinue_subunit",
+     "0x1409D1AE0#L42 (the ctor calls FUN_14086FFD0 on object+0x48) -> 0x14086FFD0#L19 "
+     "(FUN_14086cd20(param_1), so the 0x420 block is at +0x48); 0x1409D1CC0#L30-L33 "
+     "(the parser arm hands the block to its handler vtable slot 0x18, which reaches "
+     "FUN_14086D420's store at #L91); the ctor names it from the retinue name via "
+     "FUN_140870910 at #L52; the has-value byte is at object+0x3d9",
+     0x48u},
 };
 constexpr std::size_t kModifierBlockKindRows =
     sizeof(kModifierBlockKinds) / sizeof(kModifierBlockKinds[0]);
@@ -198,6 +205,7 @@ constexpr ContentKindDef kContentKindDefs[] = {
     {"law_groups", "law_group", "law_group"},
     {"laws", "law", "law"},
     {"governments", "government", "government"},
+    {"retinue_subunits", "retinue_subunit", "retinue_subunit"},
     {"succession_voting", "succession_voting", "succession_voting"},
     {"game_rules", "game_rule", "game_rule"},
     {"nicknames", "nickname", "nickname"},
@@ -681,6 +689,16 @@ int __cdecl TableDeclareContent(const char* kind, const char* modId, const char*
                 return 0;
             }
         }
+        if (std::strcmp(kind, "retinue_subunit") == 0) {
+            if ((std::strcmp(wire.field, "first_type") == 0 ||
+                 std::strcmp(wire.field, "second_type") == 0) &&
+                (wire.integer < 0 || wire.integer > 6)) {
+                Log(2, "ck2se: content: mod '%s' kind 'retinue_subunit' declaration '%s' refused: "
+                       "field '%s' value %lld is outside the unit-type enum 0..6",
+                    modId, name, wire.field, static_cast<long long>(wire.integer));
+                return 0;
+            }
+        }
         if (std::strcmp(kind, "law") == 0 &&
             (std::strcmp(wire.field, "default_selection") == 0 ||
              std::strcmp(wire.field, "ai_will_revoke") == 0 ||
@@ -723,6 +741,22 @@ int __cdecl TableDeclareContent(const char* kind, const char* modId, const char*
                 field.items.emplace_back(wire.items[item]);
         }
         declaration.fields.push_back(std::move(field));
+    }
+    if (std::strcmp(kind, "retinue_subunit") == 0) {
+        bool prestige = false;
+        bool piety = false;
+        for (const PendingContentField& field : declaration.fields) {
+            if (field.integer == 0) continue;
+            if (field.field == "costs_prestige") prestige = true;
+            if (field.field == "costs_piety") piety = true;
+        }
+        if (prestige && piety) {
+            Log(2, "ck2se: content: mod '%s' kind 'retinue_subunit' declaration '%s' refused: "
+                   "fields 'costs_prestige' and 'costs_piety' share the +0x4d8 cost enum - write "
+                   "one flag only",
+                modId, name);
+            return 0;
+        }
     }
 
     g_pendingContent.push_back(std::move(declaration));
@@ -1555,6 +1589,28 @@ bool ContentWriteField(const ck2net::Ck2NetKindDesc& kind, void* object,
             std::int32_t stored = mapped;
             push(header, &stored);
         }
+        return true;
+    }
+    if (writer == "cost-flag") {
+        // costs_prestige (0x32a6) and costs_piety (0x371a) share the int32 enum at +0x4d8
+        // (0 gold, 1 prestige, 2 piety). The parser stores the enum only for yes and leaves the
+        // slot unchanged for no (0x1409D1CC0#L111-L125); the enum stores one value per key.
+        if (field.offset + sizeof(std::int32_t) > kind.size) {
+            std::snprintf(error, capacity, "cost-flag field exceeds the object");
+            return false;
+        }
+        if (value.integer == 0)
+            return true;
+        std::int32_t stored = 0;
+        if (std::strcmp(field.script, "costs_prestige") == 0)
+            stored = 1;
+        else if (std::strcmp(field.script, "costs_piety") == 0)
+            stored = 2;
+        else {
+            std::snprintf(error, capacity, "cost-flag writer called for '%s'", field.script);
+            return false;
+        }
+        std::memcpy(static_cast<unsigned char*>(object) + field.offset, &stored, sizeof(stored));
         return true;
     }
     if (writer == "special-troop-name") {

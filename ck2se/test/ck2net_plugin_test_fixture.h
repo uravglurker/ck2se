@@ -922,6 +922,20 @@ void* SeedSpecialTroopStandIn(const char* name);
 
 void RunMercenaryTests(HMODULE module);
 
+// The retinue_subunit content kind stand-in: the heap vector behind DAT_141667448 (shape A2,
+// begin/end/cap at +0/+8/+0x10), the 0x4e0 objects (name +0x10, types/amounts +0x30..+0x3c,
+// special_troops +0x40, modifier block +0x48, potential clause +0x468, costs +0x4c8/+0x4d0/+0x4d8),
+// ctor 17095 and the linear-scan finder 17108 (sentinel on a miss).
+void ResetRetinueStandIn();
+void* RetinueStandInSlot();
+void* SeedRetinueStandIn(const char* name);
+void* __cdecl StandInRetinueCtor(void* self, void* text, unsigned int ordinal);
+void* __cdecl StandInRetinueFind(void* vector, void* nameString);
+void* RetinueStandInVectorAt(int index);
+int RetinueStandInVectorCount();
+extern int g_retinueCtorCalls;
+void RunRetinueSubunitTests(HMODULE module);
+
 // The government content kind: 0x1978 object on the shared decision manager +0x240/+0x250; the
 // ctor FUN_1407AE330 with five section flags; 0x196c..0x1971 bit-packed flags; three embedded
 // modifier blocks at +0xc88/+0x10a8/+0x14c8; holding/tier/string lists at +0x940..+0xc70.

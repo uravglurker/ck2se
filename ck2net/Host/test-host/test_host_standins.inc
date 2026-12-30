@@ -3616,8 +3616,8 @@
             "opinion_modifiers", "minor_titles", "job_titles", "job_actions",
             "council_positions", "cb_types", "mercenaries", "culture_groups", "cultures",
             "religion_groups", "religions", "religion_modifiers", "law_groups", "laws",
-            "governments", "succession_voting", "game_rules", "nicknames", "defined_text",
-            "traits", "on_actions", "namespaces",
+            "governments", "retinue_subunits", "succession_voting", "game_rules", "nicknames",
+            "defined_text", "traits", "on_actions", "namespaces",
         };
         const std::string filter = kindUtf8 != nullptr ? kindUtf8 : "";
         if (!filter.empty())

@@ -1,6 +1,6 @@
 // GENERATED FILE - do not edit. Regenerate with: dotnet tools/Ck2se/Tools/bin/Release/net10.0/Ck2se.Tools.dll gen-content
-// Source: ck2net/gen/kinds.csv aed09c873e9927208afb49e1936c712493840ca261a180da6dbbc4ca45dcf7df, fields.csv ebad12cb119caf18c4365dc1f2992e893458564eeda54d4483962d7e3987a941, enums.csv a15a0303f49488da4a826a7c850086e38b6471ca2591b3f3c85a21a0b3ce75e7.
-// manifest sha256 fbe042f0e15f60b5b274faddabb0d8f2ce9752929b35778f7e99d7d7c0181111; kinds 22, fields 564, enums 8.
+// Source: ck2net/gen/kinds.csv c537d0c0ec9074ef59f7dc969386cd64268c571a4286ebba78a2cc8d4a56d796, fields.csv 73831f11eed734027c3028c4518c2bcd22713cac3d3427af208f03ecdf1878ea, enums.csv 06862a184d8e0604c7fe353ce5c932a6993c0fa604c6442914409f3b6c465ebb.
+// manifest sha256 60180d5efc5eea6c9ba1a7366cc0f44891372f873a63a679629c66c39e1f1436; kinds 23, fields 574, enums 9.
 
 #ifndef CK2NET_CONTENT_TABLE_G_H
 #define CK2NET_CONTENT_TABLE_G_H
@@ -3722,6 +3722,115 @@ namespace ck2net
         };
     }
 
+    namespace retinue_subunit
+    {
+        inline constexpr Ck2NetId kLoaderId = 0x42d3u;
+        inline constexpr Ck2NetWrapper kWrapper = Ck2NetWrapper::W4;
+        inline constexpr std::uint32_t kDirIndex = 0x1eu;
+        inline constexpr Ck2NetId kCtorId = 0x42c7u;
+        inline constexpr Ck2NetId kPrepareId = 0u;
+        inline constexpr Ck2NetId kInsertId = 0x0u;
+        inline constexpr Ck2NetId kPushId = 0xa96u;
+        inline constexpr Ck2NetId kFinaliseId = 0u;
+        inline constexpr std::uint32_t kSize = 0x4e0u;
+        inline constexpr std::uint32_t kRegistryRva = 0x1667448u;
+        inline constexpr std::uint32_t kNameOffset = 0x10u;
+        inline constexpr std::uint32_t kIdField = 0x0u;
+        inline constexpr std::uint32_t kIdWidth = 0x4u;
+        inline constexpr std::uint32_t kIdVector = 0x0u;
+        inline constexpr Ck2NetId kParentCreateId = 0u;
+        inline constexpr std::uint32_t kParentField = 0x0u;
+        inline constexpr Ck2NetId kFindId = 0x42d4u;
+
+        inline constexpr std::uint32_t kOffsetFirstType = 0x30u;
+        inline constexpr std::uint32_t kWidthFirstType = 0x4u;
+        inline constexpr std::uint32_t kOffsetSecondType = 0x34u;
+        inline constexpr std::uint32_t kWidthSecondType = 0x4u;
+        inline constexpr std::uint32_t kOffsetFirstAmount = 0x38u;
+        inline constexpr std::uint32_t kWidthFirstAmount = 0x4u;
+        inline constexpr std::uint32_t kOffsetSecondAmount = 0x3cu;
+        inline constexpr std::uint32_t kWidthSecondAmount = 0x4u;
+        inline constexpr std::uint32_t kOffsetSpecialTroops = 0x40u;
+        inline constexpr std::uint32_t kWidthSpecialTroops = 0x8u;
+        inline constexpr std::uint32_t kOffsetPotential = 0x468u;
+        inline constexpr std::uint32_t kWidthPotential = 0x0u;
+        inline constexpr std::uint32_t kOffsetHireCost = 0x4c8u;
+        inline constexpr std::uint32_t kWidthHireCost = 0x8u;
+        inline constexpr std::uint32_t kOffsetMaintenanceMultiplier = 0x4d0u;
+        inline constexpr std::uint32_t kWidthMaintenanceMultiplier = 0x8u;
+        inline constexpr std::uint32_t kOffsetCostsPiety = 0x4d8u;
+        inline constexpr std::uint32_t kWidthCostsPiety = 0x0u;
+        inline constexpr std::uint32_t kOffsetCostsPrestige = 0x4d8u;
+        inline constexpr std::uint32_t kWidthCostsPrestige = 0x0u;
+        inline constexpr Ck2NetFieldDesc kFields[] = {
+            { "first_type", "FirstType", 0x30u, 0x4u, 0x0u, Ck2NetValueType::Enum, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1409D1CC0#L38-L45" },
+            { "second_type", "SecondType", 0x34u, 0x4u, 0x0u, Ck2NetValueType::Enum, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1409D1CC0#L46-L53" },
+            { "first_amount", "FirstAmount", 0x38u, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1409D1CC0#L54-L57" },
+            { "second_amount", "SecondAmount", 0x3cu, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1409D1CC0#L22-L29" },
+            { "special_troops", "SpecialTroops", 0x40u, 0x8u, 0x0u, Ck2NetValueType::SpecialTroopName, kMod | kCreateOnly, Ck2NetStatus::Proved, "special-troop-name", "", "", "0x1409D1CC0#L60-L101" },
+            { "potential", "Potential", 0x468u, 0x0u, 0x0u, Ck2NetValueType::ClauseTrigger, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "", "0x1409D1CC0#L34-L37; 0x1409D1AE0#L43-L44" },
+            { "hire_cost", "HireCost", 0x4c8u, 0x8u, 0x0u, Ck2NetValueType::Int64, kMod, Ck2NetStatus::Proved, "raw", "", "", "0x1409D1CC0#L107-L109" },
+            { "maintenance_multiplier", "MaintenanceMultiplier", 0x4d0u, 0x8u, 0x0u, Ck2NetValueType::Int64, kMod, Ck2NetStatus::Proved, "raw", "", "", "0x1409D1CC0#L103-L105" },
+            { "costs_piety", "CostsPiety", 0x4d8u, 0x0u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "cost-flag", "", "0", "0x1409D1CC0#L111-L125" },
+            { "costs_prestige", "CostsPrestige", 0x4d8u, 0x0u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "cost-flag", "", "0", "0x1409D1CC0#L111-L125" },
+        };
+        inline constexpr std::uint32_t kFieldCount = 10u;
+
+        static_assert(sizeof(kFields) / sizeof(kFields[0]) == kFieldCount, "field table length does not match kFieldCount");
+        static_assert(kNameOffset + 0x20u <= kSize, "name_offset plus 0x20 exceeds kSize");
+        static_assert(kRegistryRva != 0u, "registry root must be non-zero");
+        static_assert(IsValidFieldWidth(kWidthFirstType), "first_type has an invalid width");
+        static_assert(kOffsetFirstType + kWidthFirstType <= kSize, "first_type exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthSecondType), "second_type has an invalid width");
+        static_assert(kOffsetSecondType + kWidthSecondType <= kSize, "second_type exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthFirstAmount), "first_amount has an invalid width");
+        static_assert(kOffsetFirstAmount + kWidthFirstAmount <= kSize, "first_amount exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthSecondAmount), "second_amount has an invalid width");
+        static_assert(kOffsetSecondAmount + kWidthSecondAmount <= kSize, "second_amount exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthSpecialTroops), "special_troops has an invalid width");
+        static_assert(kOffsetSpecialTroops + kWidthSpecialTroops <= kSize, "special_troops exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthPotential), "potential has an invalid width");
+        static_assert(IsValidFieldWidth(kWidthHireCost), "hire_cost has an invalid width");
+        static_assert(kOffsetHireCost + kWidthHireCost <= kSize, "hire_cost exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthMaintenanceMultiplier), "maintenance_multiplier has an invalid width");
+        static_assert(kOffsetMaintenanceMultiplier + kWidthMaintenanceMultiplier <= kSize, "maintenance_multiplier exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthCostsPiety), "costs_piety has an invalid width");
+        static_assert(IsValidFieldWidth(kWidthCostsPrestige), "costs_prestige has an invalid width");
+
+        inline constexpr Ck2NetKindDesc kKind = {
+            "retinue_subunit",
+            "retinue_subunits",
+            kLoaderId,
+            kWrapper,
+            kDirIndex,
+            Ck2NetShape::A2,
+            Ck2NetNest::None,
+            kSize,
+            kCtorId,
+            kPrepareId,
+            kFinaliseId,
+            Ck2NetScope::None,
+            { kRegistryRva, 0x1u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x8u, 0x10u },
+            { Ck2NetInsert::Vector, kInsertId, kPushId },
+            Ck2NetIdRule::None,
+            kIdField,
+            kIdWidth,
+            kIdVector,
+            Ck2NetIdScan::None,
+            kNameOffset,
+            Ck2NetSave::Name,
+            Ck2NetAfterInsert::ParseVtable3,
+            kFields,
+            kFieldCount,
+            "",
+            Ck2NetStatus::Proved,
+            "$name",
+            { "", kParentCreateId, "", kParentField },
+            Ck2NetFind::NameScan,
+            kFindId,
+        };
+    }
+
     namespace succession_voting
     {
         inline constexpr Ck2NetId kLoaderId = 0x452cu;
@@ -4243,10 +4352,11 @@ namespace ck2net
             &religion::kKind,
             &religion_group::kKind,
             &religion_modifier::kKind,
+            &retinue_subunit::kKind,
             &succession_voting::kKind,
             &trait::kKind,
         };
-        inline constexpr std::uint32_t kKindCount = 22u;
+        inline constexpr std::uint32_t kKindCount = 23u;
     }
 }
 

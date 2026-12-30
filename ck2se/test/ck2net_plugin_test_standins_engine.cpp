@@ -2283,6 +2283,104 @@ int MercenaryStandInVectorCount() {
     return static_cast<int>(end - begin);
 }
 
+// --- retinue_subunit content-kind stand-ins -----------------------------------------------
+// Shape A2: the heap std::vector<RetinueSubunit*> lives behind DAT_141667448 (0x18 bytes:
+// begin at +0, end at +8, cap at +0x10), no name hash. The 0x4e0 object (ctor 0x1409D1AE0) has
+// the name at +0x10, the unit types/amounts at +0x30..+0x3c, the special-troop pointer at +0x40
+// (sentinel default), the embedded event_modifier at +0x48, the embedded trigger clause at
+// +0x468, hire_cost +0x4c8, maintenance_multiplier +0x4d0 and the cost enum +0x4d8. The finder
+// 0x1409D2EB0 (id 17108) compares the name at +0x10 and answers the sentinel on a miss.
+constexpr std::size_t kStandInRetinueSize = 0x4e0;
+constexpr std::size_t kStandInRetinueCount = 16;
+alignas(16) unsigned char g_retinueVector[0x18];
+void* g_retinueSlot = nullptr;
+alignas(16) unsigned char g_retinueObjects[kStandInRetinueCount][kStandInRetinueSize];
+alignas(16) unsigned char g_retinueSentinel[kStandInRetinueSize];
+std::size_t g_retinueObjectCount = 0;
+int g_retinueCtorCalls = 0;
+alignas(16) unsigned char g_retinueBlockClass[0x60];
+alignas(16) unsigned char g_retinueClauseClass[0x60];
+
+void ResetRetinueStandIn() {
+    std::memset(g_retinueVector, 0, sizeof(g_retinueVector));
+    std::memset(g_retinueObjects, 0, sizeof(g_retinueObjects));
+    std::memset(g_retinueSentinel, 0, sizeof(g_retinueSentinel));
+    std::memset(g_retinueBlockClass, 0, sizeof(g_retinueBlockClass));
+    std::memset(g_retinueClauseClass, 0, sizeof(g_retinueClauseClass));
+    g_retinueObjectCount = 0;
+    g_retinueCtorCalls = 0;
+    g_retinueSlot = g_retinueVector;
+    WriteStandInStringAt(g_retinueSentinel, 0x10, "");
+    const std::size_t capacity = 15;
+    std::memcpy(g_retinueSentinel + 0x10 + 0x18, &capacity, sizeof(capacity));
+    ResetSpecialTroopStandIn();
+}
+
+void* RetinueStandInSlot() { return &g_retinueSlot; }
+
+void* __cdecl StandInRetinueCtor(void* self, void* text, unsigned int ordinal) {
+    (void)ordinal;
+    if (self == nullptr) return nullptr;
+    ++g_retinueCtorCalls;
+    std::memset(self, 0, kStandInRetinueSize);
+    auto* bytes = static_cast<unsigned char*>(self);
+    const std::uint32_t stamp = 0x18e;
+    std::memcpy(bytes + 0x08, &stamp, sizeof(stamp));
+    const char* name = text != nullptr ? MsStringText(text) : "";
+    WriteStandInStringAt(self, 0x10, name);
+    void* special = g_specialTroopSentinel;
+    std::memcpy(bytes + 0x40, &special, sizeof(special));
+    // The embedded 0x420 event_modifier at +0x48 (has-value byte at 0x48+0x391 = 0x3d9).
+    void* block = g_retinueBlockClass;
+    std::memcpy(bytes + 0x48, &block, sizeof(block));
+    std::memcpy(bytes + 0x48 + 0x08, &stamp, sizeof(stamp));
+    bytes[0x48 + 0x391] = 1;
+    // The embedded 0x60 trigger clause at +0x468.
+    void* clause = g_retinueClauseClass;
+    std::memcpy(bytes + 0x468, &clause, sizeof(clause));
+    std::memcpy(bytes + 0x468 + 0x08, &stamp, sizeof(stamp));
+    return self;
+}
+
+void* SeedRetinueStandIn(const char* name) {
+    if (name == nullptr || g_retinueObjectCount >= kStandInRetinueCount) return nullptr;
+    auto* object = g_retinueObjects[g_retinueObjectCount++];
+    std::string storage(name);
+    StandInRetinueCtor(object, &storage, 0);
+    void* element = object;
+    TestPushBack(g_retinueVector, &element);
+    return object;
+}
+
+void* RetinueStandInVectorAt(int index) {
+    auto** begin = *reinterpret_cast<void***>(g_retinueVector);
+    auto** end = *reinterpret_cast<void***>(g_retinueVector + 8);
+    if (begin == nullptr || end == nullptr || index < 0 || begin + index >= end) return nullptr;
+    return begin[index];
+}
+
+int RetinueStandInVectorCount() {
+    auto** begin = *reinterpret_cast<void***>(g_retinueVector);
+    auto** end = *reinterpret_cast<void***>(g_retinueVector + 8);
+    if (begin == nullptr || end == nullptr || end < begin) return 0;
+    return static_cast<int>(end - begin);
+}
+
+// The linear scan (0x1409D2EB0, id 17108): compare each object's name std::string at +0x10;
+// a miss returns the sentinel, whose short empty name the plugin's name check rejects.
+void* __cdecl StandInRetinueFind(void* vector, void* nameString) {
+    if (vector == nullptr || nameString == nullptr) return g_retinueSentinel;
+    const char* key = MsStringText(nameString);
+    auto** begin = *reinterpret_cast<void***>(vector);
+    auto** end = *reinterpret_cast<void***>(static_cast<unsigned char*>(vector) + 8);
+    for (auto** cursor = begin; cursor != nullptr && cursor < end; ++cursor) {
+        if (*cursor == nullptr) continue;
+        if (std::strcmp(MsStringText(static_cast<unsigned char*>(*cursor) + 0x10), key) == 0)
+            return *cursor;
+    }
+    return g_retinueSentinel;
+}
+
 // --- trait content-kind stand-ins ---------------------------------------------------------
 // The trait registry is the 0x258-byte object (0x140AA9690#L12-L94): name hash count at +0,
 // 0x1ff bucket count at +4, bucket table at +8, the 18 category vectors at +0x10..+0x1a8 and 19

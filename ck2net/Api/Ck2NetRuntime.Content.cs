@@ -815,6 +815,8 @@ namespace Ck2Net.Api
                         DeclareCbTypeMembers(modId, name, cbType);
                     if (declared != 0 && definition is Government government)
                         DeclareGovernmentMembers(name, government);
+                    if (declared != 0 && definition is RetinueSubunit retinue)
+                        DeclareRetinueSubunitMembers(name, retinue);
                     return declared != 0 ? 1 : 0;
                 }
             }
@@ -917,6 +919,14 @@ namespace Ck2Net.Api
             }
             foreach ((nint owned, string slotLabel) in states)
                 RecordSlot(owned, "law", name, slotLabel);
+        }
+
+        /// <summary>Records the hand clause member of a RetinueSubunit declaration after its field bag: the embedded potential clause at +0x468 goes through the clause seam in Replace mode. Omitted, nothing is sent, so an existing subunit keeps its parsed clause.</summary>
+        private static void DeclareRetinueSubunitMembers(string name, RetinueSubunit retinue)
+        {
+            if (retinue.Potential != null)
+                SetDefinitionClause("retinue_subunit", name, "potential", ClauseInstall.Replace,
+                    retinue.Potential);
         }
 
         /// <summary>Records the hand clause members of a Government declaration after its field bag: the base 0x940 clauses go through the clause seam in Replace mode (the pointer-stored triggers create or reuse their 0x60 block; the embedded triggers/effects join their compound). Omitted members send nothing, so an existing government keeps its parsed clauses.</summary>

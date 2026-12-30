@@ -35,7 +35,7 @@ public static class GenContent
         "graphical-culture-list", "graphical-culture-single", "graphical-culture-append",
         "culture-name-list", "culture-ref", "pointer-trigger", "weighted-block",
         "council-voting-list", "special-troop-name",
-        "bit-flag", "holding-index-list", "tier-list",
+        "bit-flag", "holding-index-list", "tier-list", "cost-flag",
     };
 
     // Alias writers share an engine slot with a canonical width>0 row, so they are accepted on
@@ -76,6 +76,7 @@ public static class GenContent
         ["bit-flag"] = "bit-flag",
         ["holding-index-list"] = "holding-index-list",
         ["tier-list"] = "tier-list",
+        ["cost-flag"] = "cost-flag",
     };
 
     private static readonly string[] EnumColumns = { "enum", "name", "value", "locator", "status" };
@@ -174,6 +175,7 @@ public static class GenContent
         ["bit-flag"] = new("BitFlag", "bool"),
         ["holding-index-list"] = new("HoldingIndexList", "IList<string>"),
         ["tier-list"] = new("TierList", "IList<string>"),
+        ["cost-flag"] = new("Bool", "bool"),
     };
 
     private sealed record FieldType(string Cpp, string? Cs, string? EnumName = null, int Bit = -1);
@@ -693,6 +695,10 @@ public static class GenContent
             if (shape == "A1" && insert != "HashVector" && insert != "TokenHashVector")
             {
                 Fail(row["#source"] + " row " + row["#line"] + ": shape A1 requires insert 'hash+vector' or 'token-hash+vector'");
+            }
+            if (shape == "A2" && insert != "Vector")
+            {
+                Fail(row["#source"] + " row " + row["#line"] + ": shape A2 (heap vector, no name hash) requires insert 'vector'");
             }
 
             long size = ParseNumber(row, "size");

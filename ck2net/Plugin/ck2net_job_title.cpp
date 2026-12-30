@@ -440,8 +440,9 @@ void ApplyPendingDefinitionClauses() {
             continue;
         }
         if ((pending.kind == "law" || pending.kind == "government" ||
-             pending.kind == "succession_voting" || pending.kind == "trait" ||
-             pending.kind == "council_position" || pending.kind == "cb_type") &&
+             pending.kind == "retinue_subunit" || pending.kind == "succession_voting" ||
+             pending.kind == "trait" || pending.kind == "council_position" ||
+             pending.kind == "cb_type") &&
             !ContentDeclarationAccepted(pending.kind.c_str(), pending.modId.c_str(),
                                         pending.name.c_str())) {
             Log(1, "%s '%s' (mod '%s'): clause '%s' not applied because its declaration "

@@ -663,6 +663,13 @@ std::uintptr_t __cdecl StubLookup(std::uint64_t id) {
     if (address == 0x14082F990) {
         return reinterpret_cast<std::uintptr_t>(&StandInMercenaryCtor);
     }
+    // The retinue_subunit object ctor (id 17095) and linear-scan finder (id 17108).
+    if (address == 0x1409D1AE0) {
+        return reinterpret_cast<std::uintptr_t>(&StandInRetinueCtor);
+    }
+    if (address == 0x1409D2EB0) {
+        return reinterpret_cast<std::uintptr_t>(&StandInRetinueFind);
+    }
     // The government object ctor (id 14070), its holding/tier index maps (ids 17322/17933).
     if (address == 0x1407AE330) {
         return reinterpret_cast<std::uintptr_t>(&StandInGovernmentCtor);

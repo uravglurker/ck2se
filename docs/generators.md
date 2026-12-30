@@ -41,6 +41,18 @@ and a CK2 3.3.3 `CK2game.exe` (`--exe` or `CK2_GAME_EXE`). It writes
   the `council-voting-list` writer (declared but refused: council_voting is not a carried kind)
   and `special-troop-name` with the `special-troop-name` writer (a special-troops registry name
   resolved through `FUN_1401AC900` on `DAT_1416674C0` into the 8-byte type pointer at `+0x60`),
+  `cost-flag` with the `cost-flag` writer (a `bool` row at a shared cost-enum slot: yes stores
+  1 for `costs_prestige` / 2 for `costs_piety` at `+0x4d8`, no leaves the slot unchanged; width 0
+  so the two rows share the slot without an overlap audit failure),
+  `retinue_subunit` (`retinue_subunits` family, **shape A2**: the heap `std::vector<RetinueSubunit*>`
+  behind `rva:0x1667448` indirect, no hash, `count=0/bucket=0/buckets=0/begin=0/end=0x8/cap=0x10`;
+  size `0x4e0`, ctor 17095, loader 17107, push 2710, `find=name-scan` 17108, save name, no finaliser;
+  10 field rows: the `RetinueUnitType` enum types at `+0x30/+0x34`, amounts `+0x38/+0x3c`, the
+  create-only `special-troops` name at `+0x40`, the Q15 `hire_cost`/`maintenance_multiplier` at
+  `+0x4c8/+0x4d0`, the shared-enum `costs_prestige`/`costs_piety` rows at `+0x4d8` through the
+  `cost-flag` writer (one value per declaration, both refused), and the `potential` clause at
+  `+0x468`; the embedded modifier block at `+0x48` is the `retinue_subunit` row in
+  `modifier-kinds.csv` and `kModifierBlockKinds` with `blockOffset=0x48`),
   `religion_modifier` (the opinion manager's second A1 registry at
   `+0x268`; ctor `15649`, insert `4373`, push `2710`, `id_rule=next_ordinal` because the
   loader passes its running `r12d` index at `0x1408B39BD`), plus
@@ -133,9 +145,9 @@ and a CK2 3.3.3 `CK2game.exe` (`--exe` or `CK2_GAME_EXE`). It writes
   member the partial C# file declares. `modifier-kinds.csv` names content
   kinds beyond the census `applies_to` list that accept the shared modifier
   vocabulary (and supplies the row locator/note for their generated
-  `modifier-keys.csv` rows); `job_action` adds its 415 rows that way, and `governments` adds the base decision/law block at
-  offset 0. Its
-  optional `entity` column selects a specific `bases.csv` entity when several
+  `modifier-keys.csv` rows); `job_action` adds its 415 rows that way, `governments` adds the base decision/law block at
+  offset 0, and `retinue_subunits` adds its 415 rows for the embedded modifier block at `+0x48`.
+  The optional `entity` column selects a specific `bases.csv` entity when several
   bases share the kind's `content_kind` (`cultures` maps to `culture_group` by
   the census owner, so the `culture` row names `entity=culture`).
 - Content kinds map to `Base` types through two keys, not through `family`.

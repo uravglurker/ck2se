@@ -29,7 +29,8 @@ namespace Ck2Net.Host
             "opinion_modifiers", "minor_titles", "job_titles", "job_actions",
             "council_positions", "cb_types", "mercenaries", "culture_groups", "cultures",
             "religion_groups", "religions", "religion_modifiers", "law_groups", "laws",
-            "governments", "succession_voting", "game_rules", "nicknames", "defined_text",
+            "governments", "retinue_subunits", "succession_voting", "game_rules", "nicknames",
+            "defined_text",
             "traits", "on_actions", "namespaces",
         };
 
@@ -195,6 +196,7 @@ namespace Ck2Net.Host
             Add("law_groups", "law_group");
             Add("laws", "law");
             Add("governments", "government");
+            Add("retinue_subunits", "retinue_subunit");
             Add("succession_voting", "succession_voting");
             Add("game_rules", "game_rule");
             Add("nicknames", "nickname");
