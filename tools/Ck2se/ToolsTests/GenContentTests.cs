@@ -96,5 +96,35 @@ internal static class GenContentTests
                 Directory.Delete(root, true);
             }
         });
+
+        runner.Add("content: a requires token matching more than one kind or family is refused", () =>
+        {
+            string root = MakeTree();
+            try
+            {
+                string kinds = Path.Combine(root, "ck2net", "gen", "kinds.csv");
+                string text = Temp.Read(kinds);
+                Check.Match(text, "law,laws,", "the fixture relies on the law row's family");
+                Check.Match(text, "job_title,job_titles,", "the fixture relies on the job_title requires row");
+                Temp.Write(kinds, text.Replace("law,laws,", "law,job_actions,", StringComparison.Ordinal));
+                try
+                {
+                    GenContent.Run(root, Array.Empty<string>());
+                    throw new Exception("expected the generator to refuse the ambiguous requires target");
+                }
+                catch (ToolException ex)
+                {
+                    Check.Match(ex.Message, @"kind 'job_title': requires 'job_actions' is ambiguous, matching kinds job_action, law");
+                    Check.Match(ex.Message, "a requires target must name one kind or one unique family");
+                }
+
+                Temp.Write(kinds, text.Replace("law,laws,", "law,job_titles,", StringComparison.Ordinal));
+                Check.Equal(0, GenContent.Run(root, Array.Empty<string>()));
+            }
+            finally
+            {
+                Directory.Delete(root, true);
+            }
+        });
     }
 }

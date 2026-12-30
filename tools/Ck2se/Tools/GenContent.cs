@@ -967,6 +967,54 @@ public static class GenContent
             kindByBase[kind.Base] = kind.KindName;
         }
 
+        var kindsByRequiresToken = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        void AddRequiresTarget(string token, string kindName)
+        {
+            if (token == "")
+            {
+                return;
+            }
+
+            if (!kindsByRequiresToken.TryGetValue(token, out List<string>? targets))
+            {
+                targets = new List<string>();
+                kindsByRequiresToken[token] = targets;
+            }
+
+            if (!targets.Contains(kindName))
+            {
+                targets.Add(kindName);
+            }
+        }
+
+        foreach (Kind kind in kinds)
+        {
+            AddRequiresTarget(kind.KindName, kind.KindName);
+            AddRequiresTarget(kind.Family, kind.KindName);
+        }
+
+        foreach (Kind kind in kinds)
+        {
+            if (kind.Requires == "")
+            {
+                continue;
+            }
+
+            foreach (string part in kind.Requires.Split(';'))
+            {
+                string token = part.Trim();
+                if (token == "" || !kindsByRequiresToken.TryGetValue(token, out List<string>? targets) ||
+                    targets.Count <= 1)
+                {
+                    continue;
+                }
+
+                Fail("ck2net/gen/kinds.csv kind '" + kind.KindName + "': requires '" + token +
+                     "' is ambiguous, matching kinds " + string.Join(", ", targets) +
+                     "; a requires target must name one kind or one unique family");
+            }
+        }
+
         string Banner(string comment)
         {
             var lines = new List<string>
