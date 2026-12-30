@@ -123,6 +123,12 @@ namespace Ck2Net.Api
         /// <summary>Records one retinue_subunit definition for the native loader: the two unit types and amounts, the Q15 hire_cost and maintenance_multiplier, the shared cost enum flags (costs_prestige/costs_piety), the special-troop name, the embedded modifier block at +0x48 and the potential clause. A name the registry already answers starts prefilled from that subunit's readable fields and writes only what the builder sets; special_troops stays create-only, and both cost flags at once are refused.</summary>
         string RetinueSubunit(string name, Action<RetinueSubunit> body);
 
+        /// <summary>Records one wonder definition for the native loader: picture, model, the default-picture-stage offset, the four flag bytes, potential/active clauses and (create-only) the flag token list and available_upgrades name list. A name the registry already answers starts prefilled from that wonder's readable fields and writes only what the builder sets; stage and background_overrides are refused first cut, and flags/available_upgrades stay create-only.</summary>
+        string Wonder(string name, Action<Wonder> body);
+
+        /// <summary>Records one wonder_upgrade definition for the native loader: picture, build_time, the milli gold costs, show_in_history, the three clauses, the int-factor ai_will_do block, the two named modifier blocks and the create-only flag token list. A name the registry already answers starts prefilled from that upgrade's readable fields and writes only what the builder sets; flags stays create-only.</summary>
+        string WonderUpgrade(string name, Action<WonderUpgrade> body);
+
         /// <summary>Rewrites the trigger clause (+0x10) on one of the nine fixed holding_type slots (castle, city, temple, trade_post, family_palace, tribal, nomad, fort, hospital). Modify-only: a holding type cannot be added - a new name is refused with one line (the fixed 9-slot array); Trigger goes to the clause seam in TriggerInstall mode (Replace by default). A body that sets no Trigger sends nothing.</summary>
         string HoldingType(string name, Action<HoldingType> body);
 
@@ -511,6 +517,30 @@ namespace Ck2Net.Api
 
             var definition = new RetinueSubunit(name);
             Ck2NetRuntime.PrefillContent("retinue_subunit", name, definition);
+            body(definition);
+            Ck2NetRuntime.DeclareContent(name, definition);
+            return name;
+        }
+
+        public string Wonder(string name, Action<Wonder> body)
+        {
+            ArgumentNullException.ThrowIfNull(name);
+            ArgumentNullException.ThrowIfNull(body);
+
+            var definition = new Wonder(name);
+            Ck2NetRuntime.PrefillContent("wonder", name, definition);
+            body(definition);
+            Ck2NetRuntime.DeclareContent(name, definition);
+            return name;
+        }
+
+        public string WonderUpgrade(string name, Action<WonderUpgrade> body)
+        {
+            ArgumentNullException.ThrowIfNull(name);
+            ArgumentNullException.ThrowIfNull(body);
+
+            var definition = new WonderUpgrade(name);
+            Ck2NetRuntime.PrefillContent("wonder_upgrade", name, definition);
             body(definition);
             Ck2NetRuntime.DeclareContent(name, definition);
             return name;

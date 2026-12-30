@@ -936,6 +936,27 @@ int RetinueStandInVectorCount();
 extern int g_retinueCtorCalls;
 void RunRetinueSubunitTests(HMODULE module);
 
+// wonder/wonder_upgrade content-kind stand-ins: two shape-A3 database objects (0x48 bytes with
+// the vector header at +0x30/+0x38/+0x40), 0x280 wonder objects (name +0x10, clauses +0x58/+0x128)
+// and 0x970 wonder_upgrade objects (name +0x10, clauses +0x50/+0xb0/+0x110, modifier blocks
+// +0x218/+0x5b0), constructors 21629/21752 and the plugin-side linear name scan.
+void ResetWonderStandIn();
+void* WonderStandInSlot();
+void* WonderUpgradeStandInSlot();
+void* SeedWonderStandIn(const char* name);
+void* SeedWonderUpgradeStandIn(const char* name);
+void* __cdecl StandInWonderCtor(void* self, unsigned int ordinal, void* text);
+void* __cdecl StandInWonderUpgradeCtor(void* self, unsigned int ordinal, void* text);
+void* WonderStandInVectorAt(int index);
+int WonderStandInVectorCount();
+void* WonderUpgradeStandInVectorAt(int index);
+int WonderUpgradeStandInVectorCount();
+void* __cdecl StandInTokenListAppend(void* collection, unsigned int count, const void* value);
+void* __cdecl StandInUpgradeRefAppend(void* collection, unsigned int count, const void* value);
+extern int g_wonderCtorCalls;
+extern int g_wonderUpgradeCtorCalls;
+void RunWonderTests(HMODULE module);
+
 // The holding_type modify-only stand-in: the fixed 9-slot pointer array behind DAT_1416674A0
 // and the nine 0x78 objects (class 0x18E, trigger clause at +0x10, slot index at +0x70).
 void ResetHoldingTypeStandIn();

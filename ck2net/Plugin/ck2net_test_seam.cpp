@@ -2178,6 +2178,73 @@ CK2SE_PLUGIN_EXPORT int Ck2NetTest_DestroyHoldingTypeClauses(void* object) {
     return destroyed;
 }
 
+// The wonder the plugin-side linear name scan answers.
+CK2SE_PLUGIN_EXPORT void* Ck2NetTest_WonderObject(const char* name) {
+    if (name == nullptr) return nullptr;
+    void* registry = ContentResolveRegistry(ck2net::content::wonder::kKind);
+    if (registry == nullptr) return nullptr;
+    return ContentFindName(ck2net::content::wonder::kKind, registry, name);
+}
+
+// The wonder_upgrade the plugin-side linear name scan answers.
+CK2SE_PLUGIN_EXPORT void* Ck2NetTest_WonderUpgradeObject(const char* name) {
+    if (name == nullptr) return nullptr;
+    void* registry = ContentResolveRegistry(ck2net::content::wonder_upgrade::kKind);
+    if (registry == nullptr) return nullptr;
+    return ContentFindName(ck2net::content::wonder_upgrade::kKind, registry, name);
+}
+
+// Tears down the managed children of the wonder's two embedded clauses (+0x58, +0x128).
+CK2SE_PLUGIN_EXPORT int Ck2NetTest_DestroyWonderClauses(void* object) {
+    if (object == nullptr) return 0;
+    int destroyed = 0;
+    for (std::size_t offset : {std::size_t{0x58}, std::size_t{0x128}}) {
+        auto* container = static_cast<unsigned char*>(object) + offset;
+        auto** begin = *reinterpret_cast<void***>(container + kBlockChildrenOffset);
+        auto** end = *reinterpret_cast<void***>(container + kBlockChildrenOffset + 8);
+        if (begin != nullptr && end != nullptr && end >= begin) {
+            for (auto** child = begin; child < end; ++child) {
+                if (*child == nullptr) continue;
+                DestroyDecisionClause(*child);
+                ++destroyed;
+            }
+        }
+        VectorTruncate(container + kBlockChildrenOffset, 0);
+    }
+    return destroyed;
+}
+
+// Tears down the managed children of the wonder_upgrade's three embedded clauses (+0x50,
+// +0xB0, +0x110) and its weighted block (+0x170) so the clause live count closes.
+CK2SE_PLUGIN_EXPORT int Ck2NetTest_DestroyWonderUpgradeClauses(void* object) {
+    if (object == nullptr) return 0;
+    int destroyed = 0;
+    auto clearChildren = [&destroyed](unsigned char* container, std::size_t childrenOffset) {
+        auto** begin = *reinterpret_cast<void***>(container + childrenOffset);
+        auto** end = *reinterpret_cast<void***>(container + childrenOffset + 8);
+        if (begin != nullptr && end != nullptr && end >= begin) {
+            for (auto** child = begin; child < end; ++child) {
+                if (*child == nullptr) continue;
+                DestroyDecisionClause(*child);
+                ++destroyed;
+            }
+        }
+        VectorTruncate(container + childrenOffset, 0);
+    };
+    for (std::size_t offset : {std::size_t{0x50}, std::size_t{0xb0}, std::size_t{0x110}})
+        clearChildren(static_cast<unsigned char*>(object) + offset, kBlockChildrenOffset);
+    auto* block = static_cast<unsigned char*>(object) + 0x170;
+    clearChildren(block + kEventModifierTriggerOffset, kBlockChildrenOffset);
+    auto** begin = *reinterpret_cast<void***>(block + kEventModifierEntriesOffset);
+    auto** end = *reinterpret_cast<void***>(block + kEventModifierEntriesOffset + 8);
+    for (auto** entry = begin; entry != nullptr && end != nullptr && entry < end; ++entry) {
+        if (*entry == nullptr) continue;
+        clearChildren(static_cast<unsigned char*>(*entry), kBlockChildrenOffset);
+    }
+    VectorTruncate(block + kEventModifierEntriesOffset, 0);
+    return destroyed;
+}
+
 // The government the manager's name finder answers.
 CK2SE_PLUGIN_EXPORT void* Ck2NetTest_GovernmentObject(const char* name) {
     if (name == nullptr) return nullptr;

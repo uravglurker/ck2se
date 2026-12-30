@@ -831,6 +831,20 @@ bool Applier::Validate(const Ck2NetKindDesc& kind,
             }
         }
 
+        if (std::strcmp(kind.kind, "wonder") == 0)
+        {
+            for (const char* refused : {"stage", "background_overrides"})
+            {
+                if (byName.find(refused) == byName.end())
+                    continue;
+                Logf(kLogError,
+                     "ck2se: content: mod '%s' kind 'wonder' declaration '%s' refused: field '%s' "
+                     "is refused first cut",
+                     declaration->modId.c_str(), declaration->name.c_str(), refused);
+                return false;
+            }
+        }
+
         for (const auto& entry : byName)
         {
             const Ck2NetFieldDesc* desc = FindField(kind, entry.first.c_str());
@@ -871,7 +885,9 @@ bool Applier::Validate(const Ck2NetKindDesc& kind,
                        IsCultureFreeText(desc->script)) &&
                      !(std::strcmp(kind.kind, "religion") == 0 &&
                        std::strcmp(desc->script, "intermarry") == 0) &&
-                     !(std::strcmp(kind.kind, "government") == 0 && IsStringLike(desc->type)))
+                     !(std::strcmp(kind.kind, "government") == 0 && IsStringLike(desc->type)) &&
+                     !(std::strcmp(kind.kind, "wonder") == 0) &&
+                     !(std::strcmp(kind.kind, "wonder_upgrade") == 0))
             {
                 // The job_action events list names events resolved by the object finaliser against
                 // the event manager, not definitions in the kind's own registry.

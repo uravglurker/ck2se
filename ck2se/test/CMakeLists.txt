@@ -344,6 +344,7 @@ if(CK2SE_NETHOST_DIR)
     ck2net_plugin_test_mercenary.cpp
     ck2net_plugin_test_government.cpp
     ck2net_plugin_test_retinue_subunit.cpp
+    ck2net_plugin_test_wonder.cpp
     ck2net_plugin_test_holding_type.cpp
     ck2net_plugin_test_culture.cpp
     ck2net_plugin_test_religion.cpp

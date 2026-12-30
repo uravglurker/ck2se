@@ -36,6 +36,7 @@ public static class GenContent
         "culture-name-list", "culture-ref", "pointer-trigger", "weighted-block",
         "council-voting-list", "special-troop-name",
         "bit-flag", "holding-index-list", "tier-list", "cost-flag",
+        "token-list", "upgrade-ref-list", "stage-list", "string-map",
     };
 
     // Alias writers share an engine slot with a canonical width>0 row, so they are accepted on
@@ -77,6 +78,10 @@ public static class GenContent
         ["holding-index-list"] = "holding-index-list",
         ["tier-list"] = "tier-list",
         ["cost-flag"] = "cost-flag",
+        ["token-list"] = "token-list",
+        ["upgrade-ref-list"] = "upgrade-ref-list",
+        ["stage-list"] = "stage-list",
+        ["string-map"] = "string-map",
     };
 
     private static readonly string[] EnumColumns = { "enum", "name", "value", "locator", "status" };
@@ -128,6 +133,7 @@ public static class GenContent
     {
         ["none"] = "None", ["name-hash"] = "NameHash", ["name-scan"] = "NameScan",
         ["token-hash"] = "TokenHash", ["token-search"] = "TokenSearch",
+        ["linear-scan"] = "LinearScan",
     };
 
     private static readonly Dictionary<string, string> Statuses = new(StringComparer.Ordinal)
@@ -176,6 +182,10 @@ public static class GenContent
         ["holding-index-list"] = new("HoldingIndexList", "IList<string>"),
         ["tier-list"] = new("TierList", "IList<string>"),
         ["cost-flag"] = new("Bool", "bool"),
+        ["token-list"] = new("TokenList", "IList<string>"),
+        ["upgrade-ref-list"] = new("UpgradeRefList", "IList<string>"),
+        ["stage-list"] = new("StageList", "object"),
+        ["string-map"] = new("StringMap", "object"),
     };
 
     private sealed record FieldType(string Cpp, string? Cs, string? EnumName = null, int Bit = -1);
@@ -921,7 +931,12 @@ public static class GenContent
                 Fail(row["#source"] + " row " + row["#line"] + ": find 'none' carries no find_id");
             }
 
-            if (find != "None" && findId == null)
+            if (find == "LinearScan" && findId != null)
+            {
+                Fail(row["#source"] + " row " + row["#line"] + ": find 'linear-scan' is the plugin-side scan and carries no find_id");
+            }
+
+            if (find != "None" && find != "LinearScan" && findId == null)
             {
                 Fail(row["#source"] + " row " + row["#line"] + ": find '" + find + "' requires find_id");
             }
@@ -1247,6 +1262,10 @@ public static class GenContent
             "        BitFlag = 24,",
             "        HoldingIndexList = 25,",
             "        TierList = 26,",
+            "        TokenList = 27,",
+            "        UpgradeRefList = 28,",
+            "        StageList = 29,",
+            "        StringMap = 30,",
             "    };",
             "",
             "    inline constexpr std::uint8_t kCtorArg = 1u << 0;",
@@ -1264,7 +1283,7 @@ public static class GenContent
             "    enum class Ck2NetIdScan : std::uint8_t { None = 0, Vector = 1, Family = 2 };",
             "    enum class Ck2NetSave : std::uint8_t { None = 0, Name = 1, Ordinal = 2, NameAndOrdinal = 3 };",
             "    enum class Ck2NetAfterInsert : std::uint8_t { None = 0, ParseVtable3 = 1, CultureAliasMaps = 2 };",
-            "    enum class Ck2NetFind : std::uint8_t { None = 0, NameHash = 1, TokenHash = 2, TokenSearch = 3, NameScan = 4 };",
+            "    enum class Ck2NetFind : std::uint8_t { None = 0, NameHash = 1, TokenHash = 2, TokenSearch = 3, NameScan = 4, LinearScan = 5 };",
             "    enum class Ck2NetWrapper : std::uint8_t { W0 = 0, W1 = 1, W2 = 2, W3 = 3, W4 = 4, W5 = 5 };",
             "    enum class Ck2NetStatus : std::uint8_t { Proved = 0, Inferred = 1 };",
             "",

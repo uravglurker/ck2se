@@ -2419,6 +2419,200 @@ void* HoldingTypeStandInObject(int slot) {
     return slot >= 0 && slot < kStandInHoldingCount ? g_holdingArray[slot] : nullptr;
 }
 
+// --- wonder / wonder_upgrade content-kind stand-ins ----------------------------------------
+// Shape A3: two database objects (0x48 bytes, vector header at +0x30/+0x38/+0x40), no hash.
+// The 0x280 wonder (ctor 0x140BF7C20) has the name at +0x10, clauses at +0x58/+0x128, the
+// token-list collection at +0x110 and the upgrade-pointer collection at +0xB8. The 0x970
+// wonder_upgrade (ctor 0x140C0AA60) has clauses at +0x50/+0xB0/+0x110, weighted block at +0x170,
+// token-list at +0x200 and the two modifier blocks at +0x218/+0x5b0.
+constexpr std::size_t kStandInWonderSize = 0x280;
+constexpr std::size_t kStandInWonderUpgradeSize = 0x970;
+constexpr std::size_t kStandInWonderCount = 16;
+alignas(16) unsigned char g_wonderDb[0x48];
+alignas(16) unsigned char g_wonderUpgradeDb[0x48];
+void* g_wonderDbSlot = nullptr;
+void* g_wonderUpgradeDbSlot = nullptr;
+alignas(16) unsigned char g_wonderObjects[kStandInWonderCount][kStandInWonderSize];
+alignas(16) unsigned char g_wonderUpgradeObjects[kStandInWonderCount][kStandInWonderUpgradeSize];
+std::size_t g_wonderObjectCount = 0;
+std::size_t g_wonderUpgradeObjectCount = 0;
+int g_wonderCtorCalls = 0;
+int g_wonderUpgradeCtorCalls = 0;
+alignas(16) unsigned char g_wonderClauseStub[0x10];
+
+void ResetWonderStandIn() {
+    std::memset(g_wonderDb, 0, sizeof(g_wonderDb));
+    std::memset(g_wonderUpgradeDb, 0, sizeof(g_wonderUpgradeDb));
+    std::memset(g_wonderObjects, 0, sizeof(g_wonderObjects));
+    std::memset(g_wonderUpgradeObjects, 0, sizeof(g_wonderUpgradeObjects));
+    std::memset(g_wonderClauseStub, 0, sizeof(g_wonderClauseStub));
+    g_wonderObjectCount = 0;
+    g_wonderUpgradeObjectCount = 0;
+    g_wonderCtorCalls = 0;
+    g_wonderUpgradeCtorCalls = 0;
+    g_wonderDbSlot = g_wonderDb;
+    g_wonderUpgradeDbSlot = g_wonderUpgradeDb;
+}
+
+void* WonderStandInSlot() { return &g_wonderDbSlot; }
+void* WonderUpgradeStandInSlot() { return &g_wonderUpgradeDbSlot; }
+
+void* __cdecl StandInWonderCtor(void* self, unsigned int ordinal, void* text) {
+    if (self == nullptr) return nullptr;
+    ++g_wonderCtorCalls;
+    std::memset(self, 0, kStandInWonderSize);
+    auto* bytes = static_cast<unsigned char*>(self);
+    std::memcpy(bytes + 0x08, &ordinal, sizeof(ordinal));
+    const char* name = text != nullptr ? MsStringText(text) : "";
+    WriteStandInStringAt(self, 0x10, name);
+    WriteStandInStringAt(self, 0xd0, "");
+    WriteStandInStringAt(self, 0xf0, "wonder_generic");
+    WriteStandInStringAt(self, 0x260, "");
+    const std::uint32_t stamp = 0x18e;
+    std::memcpy(bytes + 0x38, &stamp, sizeof(stamp));
+    // Embedded 0x60 trigger clauses at +0x58 (potential) and +0x128 (active).
+    void* clause = g_wonderClauseStub;
+    for (std::size_t offset : {std::size_t{0x58}, std::size_t{0x128}}) {
+        std::memcpy(bytes + offset, &clause, sizeof(clause));
+        std::memcpy(bytes + offset + 0x08, &stamp, sizeof(stamp));
+    }
+    bytes[0x21a] = 1;  // allow_construction default 1
+    bytes[0x21b] = 1;  // show_model default 1
+    const std::int32_t pictureStage = 4;
+    std::memcpy(bytes + 0x21c, &pictureStage, sizeof(pictureStage));
+    return self;
+}
+
+void* __cdecl StandInWonderUpgradeCtor(void* self, unsigned int ordinal, void* text) {
+    if (self == nullptr) return nullptr;
+    ++g_wonderUpgradeCtorCalls;
+    std::memset(self, 0, kStandInWonderUpgradeSize);
+    auto* bytes = static_cast<unsigned char*>(self);
+    std::memcpy(bytes + 0x08, &ordinal, sizeof(ordinal));
+    const char* name = text != nullptr ? MsStringText(text) : "";
+    WriteStandInStringAt(self, 0x10, name);
+    WriteStandInStringAt(self, 0x948, "");
+    const std::uint32_t stamp = 0x18e;
+    std::memcpy(bytes + 0x38, &stamp, sizeof(stamp));
+    void* clause = g_wonderClauseStub;
+    for (std::size_t offset : {std::size_t{0x50}, std::size_t{0xb0}, std::size_t{0x110}}) {
+        std::memcpy(bytes + offset, &clause, sizeof(clause));
+        std::memcpy(bytes + offset + 0x08, &stamp, sizeof(stamp));
+    }
+    const std::int32_t factor = 1;
+    std::memcpy(bytes + 0x170 + 0x88, &factor, sizeof(factor));
+    bytes[0x218 + 0x391] = 1;
+    bytes[0x5b0 + 0x391] = 1;
+    bytes[0x968] = 1;  // show_in_history default 1
+    return self;
+}
+
+void* SeedWonderStandIn(const char* name) {
+    if (name == nullptr || g_wonderObjectCount >= kStandInWonderCount) return nullptr;
+    auto* object = g_wonderObjects[g_wonderObjectCount++];
+    std::string storage(name);
+    StandInWonderCtor(object, static_cast<unsigned int>(g_wonderObjectCount - 1), &storage);
+    void* element = object;
+    TestPushBack(g_wonderDb + 0x30, &element);
+    return object;
+}
+
+void* SeedWonderUpgradeStandIn(const char* name) {
+    if (name == nullptr || g_wonderUpgradeObjectCount >= kStandInWonderCount) return nullptr;
+    auto* object = g_wonderUpgradeObjects[g_wonderUpgradeObjectCount++];
+    std::string storage(name);
+    StandInWonderUpgradeCtor(object, static_cast<unsigned int>(g_wonderUpgradeObjectCount - 1),
+                             &storage);
+    void* element = object;
+    TestPushBack(g_wonderUpgradeDb + 0x30, &element);
+    return object;
+}
+
+void* WonderStandInVectorAt(int index) {
+    auto** begin = *reinterpret_cast<void***>(g_wonderDb + 0x30);
+    auto** end = *reinterpret_cast<void***>(g_wonderDb + 0x38);
+    if (begin == nullptr || end == nullptr || index < 0 || begin + index >= end) return nullptr;
+    return begin[index];
+}
+
+int WonderStandInVectorCount() {
+    auto** begin = *reinterpret_cast<void***>(g_wonderDb + 0x30);
+    auto** end = *reinterpret_cast<void***>(g_wonderDb + 0x38);
+    if (begin == nullptr || end == nullptr || end < begin) return 0;
+    return static_cast<int>(end - begin);
+}
+
+void* WonderUpgradeStandInVectorAt(int index) {
+    auto** begin = *reinterpret_cast<void***>(g_wonderUpgradeDb + 0x30);
+    auto** end = *reinterpret_cast<void***>(g_wonderUpgradeDb + 0x38);
+    if (begin == nullptr || end == nullptr || index < 0 || begin + index >= end) return nullptr;
+    return begin[index];
+}
+
+int WonderUpgradeStandInVectorCount() {
+    auto** begin = *reinterpret_cast<void***>(g_wonderUpgradeDb + 0x30);
+    auto** end = *reinterpret_cast<void***>(g_wonderUpgradeDb + 0x38);
+    if (begin == nullptr || end == nullptr || end < begin) return 0;
+    return static_cast<int>(end - begin);
+}
+
+// The flags/upgrade-ref collection append helpers (FUN_140C09450 id 21734, FUN_14026F4F0 id
+// 5289): grow a 0x18 collection header {vtable, data +8, cap +0x10, count +0x14}, write the
+// value into every slot from the old count up to param_2-1, and set count = param_2.
+void* __cdecl StandInTokenListAppend(void* collection, unsigned int target, const void* value) {
+    if (collection == nullptr || value == nullptr) return nullptr;
+    auto* bytes = static_cast<unsigned char*>(collection);
+    unsigned char* data = nullptr;
+    std::uint32_t cap = 0;
+    std::uint32_t count = 0;
+    std::memcpy(&data, bytes + 0x8, sizeof(data));
+    std::memcpy(&cap, bytes + 0x10, sizeof(cap));
+    std::memcpy(&count, bytes + 0x14, sizeof(count));
+    if (cap < target) {
+        const std::uint32_t nextCap = cap * 2 < target ? target : cap * 2;
+        auto* grown = static_cast<unsigned char*>(std::calloc(nextCap, 4));
+        if (grown == nullptr) return nullptr;
+        if (data != nullptr && count > 0) std::memcpy(grown, data, count * 4);
+        std::free(data);
+        data = grown;
+        cap = nextCap;
+        std::memcpy(bytes + 0x8, &data, sizeof(data));
+        std::memcpy(bytes + 0x10, &cap, sizeof(cap));
+    }
+    const std::uint32_t* cell = static_cast<const std::uint32_t*>(value);
+    for (std::uint32_t slot = count; slot < target; ++slot)
+        std::memcpy(data + slot * 4, cell, 4);
+    std::memcpy(bytes + 0x14, &target, sizeof(target));
+    return collection;
+}
+
+void* __cdecl StandInUpgradeRefAppend(void* collection, unsigned int target, const void* value) {
+    if (collection == nullptr || value == nullptr) return nullptr;
+    auto* bytes = static_cast<unsigned char*>(collection);
+    unsigned char* data = nullptr;
+    std::uint32_t cap = 0;
+    std::uint32_t count = 0;
+    std::memcpy(&data, bytes + 0x8, sizeof(data));
+    std::memcpy(&cap, bytes + 0x10, sizeof(cap));
+    std::memcpy(&count, bytes + 0x14, sizeof(count));
+    if (cap < target) {
+        const std::uint32_t nextCap = cap * 2 < target ? target : cap * 2;
+        auto* grown = static_cast<unsigned char*>(std::calloc(nextCap, 8));
+        if (grown == nullptr) return nullptr;
+        if (data != nullptr && count > 0) std::memcpy(grown, data, count * 8);
+        std::free(data);
+        data = grown;
+        cap = nextCap;
+        std::memcpy(bytes + 0x8, &data, sizeof(data));
+        std::memcpy(bytes + 0x10, &cap, sizeof(cap));
+    }
+    const void* const* cell = static_cast<const void* const*>(value);
+    for (std::uint32_t slot = count; slot < target; ++slot)
+        std::memcpy(data + slot * 8, cell, 8);
+    std::memcpy(bytes + 0x14, &target, sizeof(target));
+    return collection;
+}
+
 // --- trait content-kind stand-ins ---------------------------------------------------------
 // The trait registry is the 0x258-byte object (0x140AA9690#L12-L94): name hash count at +0,
 // 0x1ff bucket count at +4, bucket table at +8, the 18 category vectors at +0x10..+0x1a8 and 19

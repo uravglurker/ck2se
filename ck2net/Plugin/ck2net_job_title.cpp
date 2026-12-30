@@ -440,7 +440,8 @@ void ApplyPendingDefinitionClauses() {
             continue;
         }
         if ((pending.kind == "law" || pending.kind == "government" ||
-             pending.kind == "retinue_subunit" || pending.kind == "succession_voting" ||
+             pending.kind == "retinue_subunit" || pending.kind == "wonder" ||
+             pending.kind == "wonder_upgrade" || pending.kind == "succession_voting" ||
              pending.kind == "trait" || pending.kind == "council_position" ||
              pending.kind == "cb_type") &&
             !ContentDeclarationAccepted(pending.kind.c_str(), pending.modId.c_str(),

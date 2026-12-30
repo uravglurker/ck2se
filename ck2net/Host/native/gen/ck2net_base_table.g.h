@@ -77,13 +77,14 @@ namespace ck2net
         kEntityDefinedText = 61,
         kEntityCultureGroup = 62,
         kEntityReligionGroup = 63,
-        kBaseEntityCount = 64,
+        kEntityWonderStage = 64,
+        kBaseEntityCount = 65,
     };
 
     // kBaseMemberCount is the native row count; kBaseManifestMemberCount adds every
     // content and hand member, which has no row here.
     inline constexpr int kBaseMemberCount = 76;
-    inline constexpr int kBaseManifestMemberCount = 1407;
+    inline constexpr int kBaseManifestMemberCount = 1430;
 
     static_assert(BaseRowsFit(kBaseMemberCount), "the Base table outgrew kBaseMaxRows");
     static_assert(kBaseManifestMemberCount >= kBaseMemberCount, "the manifest has fewer attributed members than native rows");

@@ -817,6 +817,10 @@ namespace Ck2Net.Api
                         DeclareGovernmentMembers(name, government);
                     if (declared != 0 && definition is RetinueSubunit retinue)
                         DeclareRetinueSubunitMembers(name, retinue);
+                    if (declared != 0 && definition is Wonder wonder)
+                        DeclareWonderMembers(name, wonder);
+                    if (declared != 0 && definition is WonderUpgrade upgrade)
+                        DeclareWonderUpgradeMembers(modId, name, upgrade);
                     return declared != 0 ? 1 : 0;
                 }
             }
@@ -927,6 +931,29 @@ namespace Ck2Net.Api
             if (retinue.Potential != null)
                 SetDefinitionClause("retinue_subunit", name, "potential", ClauseInstall.Replace,
                     retinue.Potential);
+        }
+
+        /// <summary>Records the hand clause members of a Wonder declaration after its field bag: potential and active go through the clause seam in Replace mode. Omitted members send nothing, so an existing wonder keeps its parsed clauses; flags and available_upgrades record through the bag list helper and stay create-only.</summary>
+        private static void DeclareWonderMembers(string name, Wonder wonder)
+        {
+            if (wonder.Potential != null)
+                SetDefinitionClause("wonder", name, "potential", ClauseInstall.Replace, wonder.Potential);
+            if (wonder.Active != null)
+                SetDefinitionClause("wonder", name, "active", ClauseInstall.Replace, wonder.Active);
+        }
+
+        /// <summary>Records the hand members of a WonderUpgrade declaration after its field bag: allow, potential and active go through the clause seam in Replace mode and ai_will_do goes to the int-factor weighted-block entry. Omitted members send nothing, so an existing upgrade keeps its parsed clauses and block; flags stays create-only.</summary>
+        private static void DeclareWonderUpgradeMembers(string modId, string name,
+            WonderUpgrade upgrade)
+        {
+            if (upgrade.Allow != null)
+                SetDefinitionClause("wonder_upgrade", name, "allow", ClauseInstall.Replace, upgrade.Allow);
+            if (upgrade.Potential != null)
+                SetDefinitionClause("wonder_upgrade", name, "potential", ClauseInstall.Replace, upgrade.Potential);
+            if (upgrade.Active != null)
+                SetDefinitionClause("wonder_upgrade", name, "active", ClauseInstall.Replace, upgrade.Active);
+            if (upgrade.AiWillDo != null)
+                SetContentWeightedBlock(modId, "wonder_upgrade", name, "ai_will_do", upgrade.AiWillDo);
         }
 
         /// <summary>Records the hand clause members of a Government declaration after its field bag: the base 0x940 clauses go through the clause seam in Replace mode (the pointer-stored triggers create or reuse their 0x60 block; the embedded triggers/effects join their compound). Omitted members send nothing, so an existing government keeps its parsed clauses.</summary>

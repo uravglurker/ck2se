@@ -28,6 +28,7 @@ internal static class ContentSelfTest
         CheckMercenarySurface();
         CheckGovernmentSurface();
         CheckRetinueSubunitSurface();
+        CheckWonderSurface();
         CheckHoldingTypeSurface();
         CheckTraitSurface();
         CheckLawSurface();
@@ -648,6 +649,80 @@ internal static class ContentSelfTest
             "RetinueSubunit carries three hand members (CostsPiety, CostsPrestige, Potential)");
     }
 
+    /// <summary>The wonder and wonder_upgrade surfaces: the bag fields, the create-only lists, the
+    /// clauses and the named modifier blocks.</summary>
+    private static void CheckWonderSurface()
+    {
+        var wonder = new Wonder("probe_wonder");
+        Check(wonder.ContentKind == "wonder" && wonder.Name == "probe_wonder" &&
+              typeof(Wonder).GetProperty("Order") is null,
+            "Wonder.ContentKind is 'wonder', Name is the block identity and a name-saved wonder has no Order");
+        wonder.Picture = "GFX_probe";
+        wonder.Model = "probe_model";
+        wonder.DefaultPictureStage = 3;
+        wonder.IsInWater = true;
+        wonder.AllowCoastal = true;
+        wonder.AllowConstruction = false;
+        wonder.ShowModel = false;
+        wonder.Flags.Add("holy_building");
+        wonder.AvailableUpgrades.Add("upgrade_roads");
+        wonder.Potential = me => true;
+        wonder.Active = me => true;
+        Check(Recorded(wonder, "picture") is string picture && picture == "GFX_probe" &&
+              Recorded(wonder, "model") is string model && model == "probe_model" &&
+              Recorded(wonder, "default_picture_stage") is int stage && stage == 3 &&
+              Recorded(wonder, "is_in_water") is bool water && water &&
+              Recorded(wonder, "allow_coastal") is bool coastal && coastal &&
+              Recorded(wonder, "allow_construction") is bool construction && !construction &&
+              Recorded(wonder, "show_model") is bool show && !show &&
+              Recorded(wonder, "flags") is string[] flags && flags.Length == 1 && flags[0] == "holy_building" &&
+              Recorded(wonder, "available_upgrades") is string[] upgrades && upgrades.Length == 1 &&
+              upgrades[0] == "upgrade_roads" &&
+              wonder.Potential != null && wonder.Active != null,
+            "Wonder records its strings, scalars, flags list, upgrade list and clauses");
+        Check(typeof(Wonder).GetProperty("DefaultPictureStage")?.PropertyType == typeof(int) &&
+              typeof(Wonder).GetProperty("Flags")?.PropertyType == typeof(IList<string>) &&
+              typeof(Wonder).GetProperty("AvailableUpgrades")?.PropertyType == typeof(IList<string>) &&
+              typeof(Wonder).GetProperty("Potential")?.PropertyType == typeof(Func<Character, bool>) &&
+              typeof(Wonder).GetProperty("Active")?.PropertyType == typeof(Func<Character, bool>),
+            "Wonder exposes the picture-stage int, the two lists and the two clause members");
+        FieldInfo? wonderHand = typeof(Wonder).GetField("kExpectedHandMembers",
+            BindingFlags.NonPublic | BindingFlags.Static);
+        Check(wonderHand is not null && (int)wonderHand.GetRawConstantValue()! == 4,
+            "Wonder carries four hand members (Active, AvailableUpgrades, Flags, Potential)");
+
+        var upgrade = new WonderUpgrade("probe_upgrade");
+        upgrade.Picture = "GFX_upgrade";
+        upgrade.BuildTime = 30;
+        upgrade.GoldCostFlat = 450;
+        upgrade.GoldCostTicking = 1.5;
+        upgrade.ShowInHistory = false;
+        upgrade.Flags.Add("is_plural");
+        upgrade.Allow = me => true;
+        upgrade.Potential = me => true;
+        upgrade.Active = me => true;
+        upgrade.AiWillDo = new ScoreBlock { Factor = 2 };
+        upgrade.LocalModifier.Martial = 0.25f;
+        upgrade.OwnerModifier.Martial = 0.5f;
+        Check(Recorded(upgrade, "picture") is string upgradePicture && upgradePicture == "GFX_upgrade" &&
+              Recorded(upgrade, "build_time") is int buildTime && buildTime == 30 &&
+              Recorded(upgrade, "gold_cost_flat") is int flat && flat == 450000 &&
+              Recorded(upgrade, "gold_cost_ticking") is int ticking && ticking == 1500 &&
+              Recorded(upgrade, "show_in_history") is bool history && !history &&
+              Recorded(upgrade, "flags") is string[] upgradeFlags && upgradeFlags.Length == 1 &&
+              Recorded(upgrade, "local_modifier.martial") is float local && local == 0.25f &&
+              Recorded(upgrade, "owner_modifier.martial") is float owner && owner == 0.5f,
+            "WonderUpgrade records picture, build_time, milli gold costs, show_in_history, flags and the two prefixed modifier blocks");
+        Check(upgrade.GoldCostFlat == 450 && upgrade.GoldCostTicking == 1.5 &&
+              upgrade.Allow != null && upgrade.Potential != null && upgrade.Active != null &&
+              upgrade.AiWillDo != null,
+            "WonderUpgrade reads the script-unit costs back and holds the three clauses and the score block");
+        FieldInfo? upgradeHand = typeof(WonderUpgrade).GetField("kExpectedHandMembers",
+            BindingFlags.NonPublic | BindingFlags.Static);
+        Check(upgradeHand is not null && (int)upgradeHand.GetRawConstantValue()! == 7,
+            "WonderUpgrade carries seven hand members (Active, AiWillDo, Allow, Flags, LocalModifier, OwnerModifier, Potential)");
+    }
+
     /// <summary>The modify-only holding_type surface: the fixed-slot name loc keys, the trigger
     /// clause hand member and the Replace mode default.</summary>
     private static void CheckHoldingTypeSurface()
@@ -681,7 +756,7 @@ internal static class ContentSelfTest
     {
         Type[] ordinalKinds =
         {
-            typeof(Building), typeof(Trait), typeof(Artifact), typeof(Wonder),
+            typeof(Building), typeof(Trait), typeof(Artifact),
             typeof(Society), typeof(Objective), typeof(Bloodline),
         };
         foreach (Type type in ordinalKinds)
@@ -701,7 +776,7 @@ internal static class ContentSelfTest
     /// <summary>The other half of the rule: a kind whose save form is name (or none) gets no member at all, so the asymmetry is a compile-time fact.</summary>
     private static void CheckNameSavedKindHasNoOrder()
     {
-        foreach (Type type in new[] { typeof(Law), typeof(Culture) })
+        foreach (Type type in new[] { typeof(Law), typeof(Culture), typeof(Wonder), typeof(WonderUpgrade) })
         {
             Check(type.GetProperty("Order", BindingFlags.Public | BindingFlags.Instance) is null,
                 "a name-saved kind has no Order (" + type.Name + ")");

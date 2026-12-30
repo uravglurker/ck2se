@@ -99,6 +99,17 @@ constexpr ModifierBlockKindRow kModifierBlockKinds[] = {
      "FUN_14086D420's store at #L91); the ctor names it from the retinue name via "
      "FUN_140870910 at #L52; the has-value byte is at object+0x3d9",
      0x48u},
+    {"wonder_upgrade",
+     "0x140C0AA60#L62 (the ctor calls FUN_14086CD20 on object+0x218) and #L67 (object+0x5b0) "
+     "-> the two 0x398 modifier blocks at +0x218/+0x5b0; 0x140C0ADE0#L174-L176 (local_modifier) "
+     "and #L196-L198 (owner_modifier) hand the blocks to their handler; bare modifier keys route "
+     "to the first block at +0x218, and prefixed keys use the named-block table for both",
+     0x218u},
+    {"wonder_stage",
+     "0x140BF73D0#L22-L26 (the ctor calls FUN_14086CD20 on object+0x10) and #L37 (object+0x3a8) "
+     "-> local_modifier +0x10 and owner_modifier +0x3a8; the stage key handler 0x140BF75A0 has no "
+     "decompiled body, so the key-to-offset map is inferred and stage fields are refused first cut",
+     0x10u},
 };
 constexpr std::size_t kModifierBlockKindRows =
     sizeof(kModifierBlockKinds) / sizeof(kModifierBlockKinds[0]);
@@ -121,6 +132,10 @@ constexpr NamedModifierBlockRow kNamedModifierBlockKinds[] = {
     {"government", "unit_modifier.", 0xc88u},
     {"government", "unit_home_modifier.", 0x10a8u},
     {"government", "character_modifier.", 0x14c8u},
+    {"wonder_upgrade", "local_modifier.", 0x218u},
+    {"wonder_upgrade", "owner_modifier.", 0x5b0u},
+    {"wonder_stage", "local_modifier.", 0x10u},
+    {"wonder_stage", "owner_modifier.", 0x3a8u},
 };
 constexpr std::size_t kNamedModifierBlockKindRows =
     sizeof(kNamedModifierBlockKinds) / sizeof(kNamedModifierBlockKinds[0]);
@@ -206,6 +221,8 @@ constexpr ContentKindDef kContentKindDefs[] = {
     {"laws", "law", "law"},
     {"governments", "government", "government"},
     {"retinue_subunits", "retinue_subunit", "retinue_subunit"},
+    {"wonders", "wonder", "wonder"},
+    {"wonder_upgrades", "wonder_upgrade", "wonder_upgrade"},
     {"succession_voting", "succession_voting", "succession_voting"},
     {"game_rules", "game_rule", "game_rule"},
     {"nicknames", "nickname", "nickname"},
@@ -699,6 +716,21 @@ int __cdecl TableDeclareContent(const char* kind, const char* modId, const char*
                 return 0;
             }
         }
+        if (std::strcmp(kind, "wonder") == 0) {
+            if (std::strcmp(wire.field, "stage") == 0) {
+                Log(2, "ck2se: content: mod '%s' kind 'wonder' declaration '%s' refused: field "
+                       "'stage' is a nested 0x7d0 sub-object collection whose key handler "
+                       "0x140BF75A0 has no decompiled body - refused first cut",
+                    modId, name);
+                return 0;
+            }
+            if (std::strcmp(wire.field, "background_overrides") == 0) {
+                Log(2, "ck2se: content: mod '%s' kind 'wonder' declaration '%s' refused: field "
+                       "'background_overrides' is a custom 0x40 map at +0x220 - refused first cut",
+                    modId, name);
+                return 0;
+            }
+        }
         if (std::strcmp(kind, "law") == 0 &&
             (std::strcmp(wire.field, "default_selection") == 0 ||
              std::strcmp(wire.field, "ai_will_revoke") == 0 ||
@@ -922,6 +954,15 @@ void ContentConstruct(const ck2net::Ck2NetKindDesc& kind, void* object, const ch
     // run after the fields are written; the clone is what the DB and finders answer.
     if (std::strcmp(kind.kind, "religion") == 0) {
         reinterpret_cast<void(__cdecl*)(void*, void*, void*)>(ctor)(object, nullptr, text);
+        WriteDefinitionModifierBlock(kind, object, name);
+        return;
+    }
+
+    // wonder/wonder_upgrade: the ctor is (object, ordinal, std::string* name), reversed from
+    // the generic (object, name, ordinal) contract (0x140BF7C20#L5-L18, 0x140C0AA60#L5-L18).
+    if (kind.ctorArgs != nullptr && std::strcmp(kind.ctorArgs, "$ordinal,$name") == 0) {
+        auto ordinalCtor = reinterpret_cast<void(__cdecl*)(void*, std::uint32_t, void*)>(ctor);
+        ordinalCtor(object, ordinal, text);
         WriteDefinitionModifierBlock(kind, object, name);
         return;
     }
@@ -1396,7 +1437,12 @@ bool ContentWriteField(const ck2net::Ck2NetKindDesc& kind, void* object,
             std::snprintf(error, capacity, "raw field has an invalid offset or width");
             return false;
         }
-        std::memcpy(static_cast<unsigned char*>(object) + field.offset, &value.integer,
+        std::int64_t stored = value.integer;
+        // wonder default_picture_stage stores script value + 1 (0x140BF80E0#L350-L353).
+        if (std::strcmp(kind.kind, "wonder") == 0 &&
+            std::strcmp(field.script, "default_picture_stage") == 0)
+            stored += 1;
+        std::memcpy(static_cast<unsigned char*>(object) + field.offset, &stored,
                     field.width);
         // The law parser mirrors is_high_prio (+0x91d) into +0x91e (0x140466370#L197-L204).
         if ((std::strcmp(kind.kind, "law") == 0 || std::strcmp(kind.kind, "government") == 0) &&
@@ -1591,6 +1637,109 @@ bool ContentWriteField(const ck2net::Ck2NetKindDesc& kind, void* object,
         }
         return true;
     }
+    if (writer == "token-list") {
+        // wonder flags (+0x110) and wonder_upgrade flags (+0x200): a custom 0x18 collection
+        // {vtable, data +8, cap +0x10, count +0x14}; each name interns to a token id, is
+        // deduplicated, and append grows through FUN_140C09450 (id 21734).
+        if (field.offset + 0x18u > kind.size) {
+            std::snprintf(error, capacity, "the token-list collection header exceeds the object");
+            return false;
+        }
+        auto intern = reinterpret_cast<std::uint32_t(__cdecl*)(void*)>(
+            ContentResolveId(kIdTokenId));
+        auto append = reinterpret_cast<void(__cdecl*)(void*, std::uint32_t, const void*)>(
+            ContentResolveId(21734));
+        if (intern == nullptr || append == nullptr) {
+            std::snprintf(error, capacity, "the token-list adapter is not resolved in this host");
+            return false;
+        }
+        auto* base = static_cast<unsigned char*>(object) + field.offset;
+        for (std::uint32_t index = 0; index < value.itemCount; ++index) {
+            const char* name = value.items != nullptr && value.items[index] != nullptr
+                                   ? value.items[index]
+                                   : "";
+            if (name[0] == '\0') continue;
+            alignas(16) unsigned char text[0x20] = {};
+            FillContentString(text, name, std::strlen(name));
+            std::uint32_t token = intern(text);
+            unsigned char* data = nullptr;
+            std::uint32_t count = 0;
+            std::memcpy(&data, base + 0x8, sizeof(data));
+            std::memcpy(&count, base + 0x14, sizeof(count));
+            bool duplicate = false;
+            for (std::uint32_t slot = 0; slot < count && data != nullptr; ++slot) {
+                std::uint32_t existing = 0;
+                std::memcpy(&existing, data + slot * sizeof(std::uint32_t), sizeof(existing));
+                if (existing == token) {
+                    duplicate = true;
+                    break;
+                }
+            }
+            if (duplicate) continue;
+            const std::uint32_t next = count + 1;
+            append(base, next, &token);
+        }
+        return true;
+    }
+    if (writer == "upgrade-ref-list") {
+        // wonder available_upgrades (+0xB8): resolve each name against the wonder_upgrade
+        // registry DAT_14185A708 by name and store the pointer (a miss stores the sentinel
+        // DAT_14185A830) through FUN_14026F4F0 (id 5289), deduplicated.
+        if (field.offset + 0x18u > kind.size) {
+            std::snprintf(error, capacity, "the upgrade-ref collection header exceeds the object");
+            return false;
+        }
+        const ck2net::Ck2NetKindDesc* upgradeKind = ContentKindDesc("wonder_upgrade");
+        void* upgradeRegistry = upgradeKind != nullptr ? ContentResolveRegistry(*upgradeKind)
+                                                       : nullptr;
+        auto append = reinterpret_cast<void(__cdecl*)(void*, std::uint32_t, const void*)>(
+            ContentResolveId(5289));
+        if (upgradeKind == nullptr || upgradeRegistry == nullptr || append == nullptr) {
+            std::snprintf(error, capacity,
+                          "the wonder_upgrade registry or upgrade-ref adapter is not in this host");
+            return false;
+        }
+        void* sentinel = nullptr;
+        if (auto** cell = static_cast<void**>(ContentResolveRva(0x185a830u)))
+            sentinel = *cell;
+        auto* base = static_cast<unsigned char*>(object) + field.offset;
+        for (std::uint32_t index = 0; index < value.itemCount; ++index) {
+            const char* name = value.items != nullptr && value.items[index] != nullptr
+                                   ? value.items[index]
+                                   : "";
+            if (name[0] == '\0') continue;
+            void* found = ContentFindName(*upgradeKind, upgradeRegistry, name);
+            if (found == nullptr) found = sentinel;
+            unsigned char* data = nullptr;
+            std::uint32_t count = 0;
+            std::memcpy(&data, base + 0x8, sizeof(data));
+            std::memcpy(&count, base + 0x14, sizeof(count));
+            bool duplicate = false;
+            for (std::uint32_t slot = 0; slot < count && data != nullptr; ++slot) {
+                void* existing = nullptr;
+                std::memcpy(&existing, data + slot * sizeof(void*), sizeof(existing));
+                if (existing == found) {
+                    duplicate = true;
+                    break;
+                }
+            }
+            if (duplicate) continue;
+            const std::uint32_t next = count + 1;
+            append(base, next, &found);
+        }
+        return true;
+    }
+    if (writer == "stage-list") {
+        std::snprintf(error, capacity,
+                      "is a nested 0x7d0 stage sub-object list (key handler 0x140BF75A0 has no "
+                      "decompiled body); not carried first cut");
+        return false;
+    }
+    if (writer == "string-map") {
+        std::snprintf(error, capacity,
+                      "is a custom 0x40 string map; not carried first cut");
+        return false;
+    }
     if (writer == "cost-flag") {
         // costs_prestige (0x32a6) and costs_piety (0x371a) share the int32 enum at +0x4d8
         // (0 gold, 1 prestige, 2 piety). The parser stores the enum only for yes and leaves the
@@ -1706,6 +1855,21 @@ void* ContentFindName(const ck2net::Ck2NetKindDesc& kind, void* registry, const 
                         static_cast<std::size_t>(slot) * sizeof(void*),
                     sizeof(object));
         return object;
+    }
+    if (kind.find == ck2net::Ck2NetFind::LinearScan) {
+        // Shape A3: no engine finder function exists; walk the registry vector at
+        // begin..end and compare the name std::string at kind.nameOffset.
+        auto* base = static_cast<unsigned char*>(registry);
+        void** begin = nullptr;
+        void** finish = nullptr;
+        std::memcpy(&begin, base + kind.registry.begin, sizeof(begin));
+        std::memcpy(&finish, base + kind.registry.end, sizeof(finish));
+        for (void** cursor = begin; cursor != nullptr && cursor < finish; ++cursor) {
+            if (*cursor == nullptr) continue;
+            if (ReadContentObjectString(*cursor, kind.nameOffset) == name)
+                return *cursor;
+        }
+        return nullptr;
     }
     if (kind.find == ck2net::Ck2NetFind::None || kind.findId == 0) return nullptr;
     auto assign = reinterpret_cast<void(__cdecl*)(void*, const char*, std::size_t)>(

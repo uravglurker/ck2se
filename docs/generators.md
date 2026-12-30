@@ -43,7 +43,12 @@ and a CK2 3.3.3 `CK2game.exe` (`--exe` or `CK2_GAME_EXE`). It writes
   resolved through `FUN_1401AC900` on `DAT_1416674C0` into the 8-byte type pointer at `+0x60`),
   `cost-flag` with the `cost-flag` writer (a `bool` row at a shared cost-enum slot: yes stores
   1 for `costs_prestige` / 2 for `costs_piety` at `+0x4d8`, no leaves the slot unchanged; width 0
-  so the two rows share the slot without an overlap audit failure),
+  so the two rows share the slot without an overlap audit failure), `token-list` with the
+  `token-list` writer (a custom 0x18 collection of interned token ids, deduplicated, grown through
+  `FUN_140C09450`; wonder/wonder_upgrade `flags`), `upgrade-ref-list` with the `upgrade-ref-list`
+  writer (wonder `available_upgrades`: names resolved against `DAT_14185A708` into the pointer
+  collection at `+0xB8`), and the refused first-cut `stage-list` / `string-map` rows (wonder
+  `stage` and `background_overrides`),
   `retinue_subunit` (`retinue_subunits` family, **shape A2**: the heap `std::vector<RetinueSubunit*>`
   behind `rva:0x1667448` indirect, no hash, `count=0/bucket=0/buckets=0/begin=0/end=0x8/cap=0x10`;
   size `0x4e0`, ctor 17095, loader 17107, push 2710, `find=name-scan` 17108, save name, no finaliser;
@@ -53,6 +58,20 @@ and a CK2 3.3.3 `CK2game.exe` (`--exe` or `CK2_GAME_EXE`). It writes
   `cost-flag` writer (one value per declaration, both refused), and the `potential` clause at
   `+0x468`; the embedded modifier block at `+0x48` is the `retinue_subunit` row in
   `modifier-kinds.csv` and `kModifierBlockKinds` with `blockOffset=0x48`),
+  plus `wonder` / `wonder_upgrade` (`wonders` / `wonder_upgrades` families, **shape A3**: the
+  database objects at `rva:0x185a680` / `rva:0x185a708` indirect have a plain vector at
+  `+0x30/+0x38/+0x40` and no name hash; the new `find=linear-scan` token is the plugin-side walk
+  of that vector comparing the name at `+0x10`, because no engine finder function exists;
+  `wonder` size `0x280` ctor 21629 loader 21744, `wonder_upgrade` size `0x970` ctor 21752 loader
+  21791; both use the reversed `$ordinal,$name` ctor path, `id_rule=next_ordinal`, push 2710,
+  save name, no finaliser; `wonder` `requires=wonder_upgrades`; 13 + 10 field rows: the new
+  `token-list` / `upgrade-ref-list` / `stage-list` / `string-map` types and writers, the
+  create-only `flags`/`available_upgrades`/`stage`/`background_overrides` rows (stage and
+  background_overrides refused first cut), wonder's `default_picture_stage` +1 writer store,
+  wonder_upgrade's milli gold costs and its `ai_will_do` int-factor weighted block at `+0x170`;
+  wonder_upgrade's `local_modifier`/`owner_modifier` blocks at `+0x218`/`+0x5b0` are hand
+  `ModifierBlock` members with prefixed keys and named-block rows, and `wonder_stage` has a base
+  row only so its `+0x10`/`+0x3a8` blocks have `modifier-kinds.csv` evidence),
   `religion_modifier` (the opinion manager's second A1 registry at
   `+0x268`; ctor `15649`, insert `4373`, push `2710`, `id_rule=next_ordinal` because the
   loader passes its running `r12d` index at `0x1408B39BD`), plus
@@ -111,10 +130,11 @@ and a CK2 3.3.3 `CK2game.exe` (`--exe` or `CK2_GAME_EXE`). It writes
   `$name`, `$ordinal`, `$id` and `$group`; `$group` is the shape D parent pointer
   the culture and religion ctors take and `ContentLinkParentCulture` fills after the construct.
   `kinds.csv` names each
-  registry's finder shape in `find` (`none`, `name-hash`, `name-scan`, `token-hash`, `token-search`) and its
-  CK2AL id in `find_id`, so one data-driven `ContentFindName` serves every kind instead of
-  per-kind branches; `name-scan` is the linear-scan finder whose result is checked
-  against the name because a miss returns the default sentinel. A kind whose base type carries
+  registry's finder shape in `find` (`none`, `name-hash`, `name-scan`, `token-hash`, `token-search`,
+  `linear-scan`) and its CK2AL id in `find_id`, so one data-driven `ContentFindName` serves every
+  kind instead of per-kind branches; `name-scan` is the linear-scan finder whose result is checked
+  against the name because a miss returns the default sentinel; `linear-scan` is the plugin-side
+  A3 vector walk that needs no engine finder id (`find_id` is empty). A kind whose base type carries
   hand `ModifierBlock` members for named embedded blocks records its keys in the bag as
   `<block>.<slot>`; the plugin routes those prefixes to the block base offset before descriptor
   validation, so the bare block key stays an unlisted field and refuses. `engine_after_insert`
@@ -147,7 +167,9 @@ refuses it, so the kind is modify-only and only its clause row is used) and `tok
   kinds beyond the census `applies_to` list that accept the shared modifier
   vocabulary (and supplies the row locator/note for their generated
   `modifier-keys.csv` rows); `job_action` adds its 415 rows that way, `governments` adds the base decision/law block at
-  offset 0, and `retinue_subunits` adds its 415 rows for the embedded modifier block at `+0x48`.
+  offset 0, `retinue_subunits` adds its 415 rows for the embedded modifier block at `+0x48`, and
+  `wonder_upgrades` / `wonder_stage` add theirs for the two named blocks at `+0x218`/`+0x5b0` and
+  `+0x10`/`+0x3a8`.
   The optional `entity` column selects a specific `bases.csv` entity when several
   bases share the kind's `content_kind` (`cultures` maps to `culture_group` by
   the census owner, so the `culture` row names `entity=culture`).

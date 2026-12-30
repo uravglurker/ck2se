@@ -1,6 +1,6 @@
 // GENERATED FILE - do not edit. Regenerate with: dotnet tools/Ck2se/Tools/bin/Release/net10.0/Ck2se.Tools.dll gen-content
-// Source: ck2net/gen/kinds.csv d338274479a0fac70d1e2c68e9a0ad862c2f95a8fb59646dc6ea7080e8276ec6, fields.csv 0f3abdc3020132bf7f678100b294bd075bf5e9f38e27d25508cfb826807eed48, enums.csv 06862a184d8e0604c7fe353ce5c932a6993c0fa604c6442914409f3b6c465ebb.
-// manifest sha256 7df9df303ddb9710c1f66389965ef8467f799194bd856df414a983f0320a5cce; kinds 24, fields 575, enums 9.
+// Source: ck2net/gen/kinds.csv f8e9ece835aa5786a93e652edc70136b6cfc83a0c0522cc3cc635fa605b54d0c, fields.csv e5c40155a147b3dcb9177d2b294b2d8f5569db458a268a24e5926a665fd7a0f3, enums.csv 06862a184d8e0604c7fe353ce5c932a6993c0fa604c6442914409f3b6c465ebb.
+// manifest sha256 078b6ac9c31222039aa691bfe208ed16f0884c920999359157b69ae7f799058a; kinds 26, fields 598, enums 9.
 
 #ifndef CK2NET_CONTENT_TABLE_G_H
 #define CK2NET_CONTENT_TABLE_G_H
@@ -41,6 +41,10 @@ namespace ck2net
         BitFlag = 24,
         HoldingIndexList = 25,
         TierList = 26,
+        TokenList = 27,
+        UpgradeRefList = 28,
+        StageList = 29,
+        StringMap = 30,
     };
 
     inline constexpr std::uint8_t kCtorArg = 1u << 0;
@@ -58,7 +62,7 @@ namespace ck2net
     enum class Ck2NetIdScan : std::uint8_t { None = 0, Vector = 1, Family = 2 };
     enum class Ck2NetSave : std::uint8_t { None = 0, Name = 1, Ordinal = 2, NameAndOrdinal = 3 };
     enum class Ck2NetAfterInsert : std::uint8_t { None = 0, ParseVtable3 = 1, CultureAliasMaps = 2 };
-    enum class Ck2NetFind : std::uint8_t { None = 0, NameHash = 1, TokenHash = 2, TokenSearch = 3, NameScan = 4 };
+    enum class Ck2NetFind : std::uint8_t { None = 0, NameHash = 1, TokenHash = 2, TokenSearch = 3, NameScan = 4, LinearScan = 5 };
     enum class Ck2NetWrapper : std::uint8_t { W0 = 0, W1 = 1, W2 = 2, W3 = 3, W4 = 4, W5 = 5 };
     enum class Ck2NetStatus : std::uint8_t { Proved = 0, Inferred = 1 };
 
@@ -4398,6 +4402,236 @@ namespace ck2net
         };
     }
 
+    namespace wonder
+    {
+        inline constexpr Ck2NetId kLoaderId = 0x54f0u;
+        inline constexpr Ck2NetWrapper kWrapper = Ck2NetWrapper::W3;
+        inline constexpr std::uint32_t kDirIndex = 0x50u;
+        inline constexpr Ck2NetId kCtorId = 0x547du;
+        inline constexpr Ck2NetId kPrepareId = 0u;
+        inline constexpr Ck2NetId kInsertId = 0x0u;
+        inline constexpr Ck2NetId kPushId = 0xa96u;
+        inline constexpr Ck2NetId kFinaliseId = 0u;
+        inline constexpr std::uint32_t kSize = 0x280u;
+        inline constexpr std::uint32_t kRegistryRva = 0x185a680u;
+        inline constexpr std::uint32_t kNameOffset = 0x10u;
+        inline constexpr std::uint32_t kIdField = 0x8u;
+        inline constexpr std::uint32_t kIdWidth = 0x4u;
+        inline constexpr std::uint32_t kIdVector = 0x0u;
+        inline constexpr Ck2NetId kParentCreateId = 0u;
+        inline constexpr std::uint32_t kParentField = 0x0u;
+        inline constexpr Ck2NetId kFindId = 0u;
+
+        inline constexpr std::uint32_t kOffsetStages = 0x40u;
+        inline constexpr std::uint32_t kWidthStages = 0x0u;
+        inline constexpr std::uint32_t kOffsetPotential = 0x58u;
+        inline constexpr std::uint32_t kWidthPotential = 0x0u;
+        inline constexpr std::uint32_t kOffsetAvailableUpgrades = 0xb8u;
+        inline constexpr std::uint32_t kWidthAvailableUpgrades = 0x0u;
+        inline constexpr std::uint32_t kOffsetPicture = 0xd0u;
+        inline constexpr std::uint32_t kWidthPicture = 0x20u;
+        inline constexpr std::uint32_t kOffsetModel = 0xf0u;
+        inline constexpr std::uint32_t kWidthModel = 0x20u;
+        inline constexpr std::uint32_t kOffsetFlags = 0x110u;
+        inline constexpr std::uint32_t kWidthFlags = 0x0u;
+        inline constexpr std::uint32_t kOffsetActive = 0x128u;
+        inline constexpr std::uint32_t kWidthActive = 0x0u;
+        inline constexpr std::uint32_t kOffsetAllowCoastal = 0x218u;
+        inline constexpr std::uint32_t kWidthAllowCoastal = 0x1u;
+        inline constexpr std::uint32_t kOffsetIsInWater = 0x219u;
+        inline constexpr std::uint32_t kWidthIsInWater = 0x1u;
+        inline constexpr std::uint32_t kOffsetAllowConstruction = 0x21au;
+        inline constexpr std::uint32_t kWidthAllowConstruction = 0x1u;
+        inline constexpr std::uint32_t kOffsetShowModel = 0x21bu;
+        inline constexpr std::uint32_t kWidthShowModel = 0x1u;
+        inline constexpr std::uint32_t kOffsetDefaultPictureStage = 0x21cu;
+        inline constexpr std::uint32_t kWidthDefaultPictureStage = 0x4u;
+        inline constexpr std::uint32_t kOffsetBackgroundOverrides = 0x220u;
+        inline constexpr std::uint32_t kWidthBackgroundOverrides = 0x0u;
+        inline constexpr Ck2NetFieldDesc kFields[] = {
+            { "stage", "Stages", 0x40u, 0x0u, 0x0u, Ck2NetValueType::StageList, kMod | kCreateOnly, Ck2NetStatus::Proved, "stage-list", "", "", "0x140BF80E0#L173-L184; 0x140BF7C20#L45-L47" },
+            { "potential", "Potential", 0x58u, 0x0u, 0x0u, Ck2NetValueType::ClauseTrigger, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "", "0x140BF80E0#L74-L76; 0x140BF7C20#L48-L49" },
+            { "available_upgrades", "AvailableUpgrades", 0xb8u, 0x0u, 0x0u, Ck2NetValueType::UpgradeRefList, kMod | kCreateOnly, Ck2NetStatus::Proved, "upgrade-ref-list", "", "", "0x140BF80E0#L186-L343; 0x140BF7C20#L50-L52" },
+            { "picture", "Picture", 0xd0u, 0x20u, 0x0u, Ck2NetValueType::String, kMod, Ck2NetStatus::Proved, "engine-string", "", "", "0x140BF80E0#L78-L81; 0x140BF7C20#L53-L59" },
+            { "model", "Model", 0xf0u, 0x20u, 0x0u, Ck2NetValueType::String, kMod, Ck2NetStatus::Proved, "engine-string", "", "wonder_generic", "0x140BF80E0#L491-L492; 0x140BF7C20#L60-L70" },
+            { "flags", "Flags", 0x110u, 0x0u, 0x0u, Ck2NetValueType::TokenList, kMod | kCreateOnly, Ck2NetStatus::Proved, "token-list", "", "", "0x140BF80E0#L82-L165; 0x140BF7C20#L71-L77" },
+            { "active", "Active", 0x128u, 0x0u, 0x0u, Ck2NetValueType::ClauseTrigger, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "", "0x140BF80E0#L167-L169; 0x140BF7C20#L74-L75" },
+            { "allow_coastal", "AllowCoastal", 0x218u, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140BF80E0#L356-L358; 0x140BF7C20#L79" },
+            { "is_in_water", "IsInWater", 0x219u, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140BF80E0#L65-L71; 0x140BF7C20#L79" },
+            { "allow_construction", "AllowConstruction", 0x21au, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "1", "0x140BF80E0#L359-L364; 0x140BF7C20#L79" },
+            { "show_model", "ShowModel", 0x21bu, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "1", "0x140BF80E0#L365-L370; 0x140BF7C20#L79" },
+            { "default_picture_stage", "DefaultPictureStage", 0x21cu, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "4", "0x140BF80E0#L350-L353; 0x140BF7C20#L80" },
+            { "background_overrides", "BackgroundOverrides", 0x220u, 0x0u, 0x0u, Ck2NetValueType::StringMap, kMod | kCreateOnly, Ck2NetStatus::Proved, "string-map", "", "", "0x140BF80E0#L371-L490; 0x140C09260#L11-L21" },
+        };
+        inline constexpr std::uint32_t kFieldCount = 13u;
+
+        static_assert(sizeof(kFields) / sizeof(kFields[0]) == kFieldCount, "field table length does not match kFieldCount");
+        static_assert(kNameOffset + 0x20u <= kSize, "name_offset plus 0x20 exceeds kSize");
+        static_assert(kRegistryRva != 0u, "registry root must be non-zero");
+        static_assert(kIdField + kIdWidth <= kSize, "the ordinal runs past kSize");
+        static_assert(IsValidFieldWidth(kWidthStages), "stage has an invalid width");
+        static_assert(IsValidFieldWidth(kWidthPotential), "potential has an invalid width");
+        static_assert(IsValidFieldWidth(kWidthAvailableUpgrades), "available_upgrades has an invalid width");
+        static_assert(IsValidFieldWidth(kWidthPicture), "picture has an invalid width");
+        static_assert(kOffsetPicture + kWidthPicture <= kSize, "picture exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthModel), "model has an invalid width");
+        static_assert(kOffsetModel + kWidthModel <= kSize, "model exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthFlags), "flags has an invalid width");
+        static_assert(IsValidFieldWidth(kWidthActive), "active has an invalid width");
+        static_assert(IsValidFieldWidth(kWidthAllowCoastal), "allow_coastal has an invalid width");
+        static_assert(kOffsetAllowCoastal + kWidthAllowCoastal <= kSize, "allow_coastal exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthIsInWater), "is_in_water has an invalid width");
+        static_assert(kOffsetIsInWater + kWidthIsInWater <= kSize, "is_in_water exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthAllowConstruction), "allow_construction has an invalid width");
+        static_assert(kOffsetAllowConstruction + kWidthAllowConstruction <= kSize, "allow_construction exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthShowModel), "show_model has an invalid width");
+        static_assert(kOffsetShowModel + kWidthShowModel <= kSize, "show_model exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthDefaultPictureStage), "default_picture_stage has an invalid width");
+        static_assert(kOffsetDefaultPictureStage + kWidthDefaultPictureStage <= kSize, "default_picture_stage exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthBackgroundOverrides), "background_overrides has an invalid width");
+
+        inline constexpr Ck2NetKindDesc kKind = {
+            "wonder",
+            "wonders",
+            kLoaderId,
+            kWrapper,
+            kDirIndex,
+            Ck2NetShape::A3,
+            Ck2NetNest::None,
+            kSize,
+            kCtorId,
+            kPrepareId,
+            kFinaliseId,
+            Ck2NetScope::None,
+            { kRegistryRva, 0x1u, 0x0u, 0x0u, 0x0u, 0x0u, 0x30u, 0x38u, 0x40u },
+            { Ck2NetInsert::Vector, kInsertId, kPushId },
+            Ck2NetIdRule::NextOrdinal,
+            kIdField,
+            kIdWidth,
+            kIdVector,
+            Ck2NetIdScan::Vector,
+            kNameOffset,
+            Ck2NetSave::Name,
+            Ck2NetAfterInsert::ParseVtable3,
+            kFields,
+            kFieldCount,
+            "wonder_upgrades",
+            Ck2NetStatus::Proved,
+            "$ordinal,$name",
+            { "", kParentCreateId, "", kParentField },
+            Ck2NetFind::LinearScan,
+            kFindId,
+        };
+    }
+
+    namespace wonder_upgrade
+    {
+        inline constexpr Ck2NetId kLoaderId = 0x551fu;
+        inline constexpr Ck2NetWrapper kWrapper = Ck2NetWrapper::W3;
+        inline constexpr std::uint32_t kDirIndex = 0x51u;
+        inline constexpr Ck2NetId kCtorId = 0x54f8u;
+        inline constexpr Ck2NetId kPrepareId = 0u;
+        inline constexpr Ck2NetId kInsertId = 0x0u;
+        inline constexpr Ck2NetId kPushId = 0xa96u;
+        inline constexpr Ck2NetId kFinaliseId = 0u;
+        inline constexpr std::uint32_t kSize = 0x970u;
+        inline constexpr std::uint32_t kRegistryRva = 0x185a708u;
+        inline constexpr std::uint32_t kNameOffset = 0x10u;
+        inline constexpr std::uint32_t kIdField = 0x8u;
+        inline constexpr std::uint32_t kIdWidth = 0x4u;
+        inline constexpr std::uint32_t kIdVector = 0x0u;
+        inline constexpr Ck2NetId kParentCreateId = 0u;
+        inline constexpr std::uint32_t kParentField = 0x0u;
+        inline constexpr Ck2NetId kFindId = 0u;
+
+        inline constexpr std::uint32_t kOffsetBuildTime = 0x40u;
+        inline constexpr std::uint32_t kWidthBuildTime = 0x4u;
+        inline constexpr std::uint32_t kOffsetGoldCostFlat = 0x44u;
+        inline constexpr std::uint32_t kWidthGoldCostFlat = 0x4u;
+        inline constexpr std::uint32_t kOffsetGoldCostTicking = 0x48u;
+        inline constexpr std::uint32_t kWidthGoldCostTicking = 0x4u;
+        inline constexpr std::uint32_t kOffsetAllow = 0x50u;
+        inline constexpr std::uint32_t kWidthAllow = 0x0u;
+        inline constexpr std::uint32_t kOffsetPotential = 0xb0u;
+        inline constexpr std::uint32_t kWidthPotential = 0x0u;
+        inline constexpr std::uint32_t kOffsetActive = 0x110u;
+        inline constexpr std::uint32_t kWidthActive = 0x0u;
+        inline constexpr std::uint32_t kOffsetAiWillDo = 0x170u;
+        inline constexpr std::uint32_t kWidthAiWillDo = 0x0u;
+        inline constexpr std::uint32_t kOffsetFlags = 0x200u;
+        inline constexpr std::uint32_t kWidthFlags = 0x0u;
+        inline constexpr std::uint32_t kOffsetPicture = 0x948u;
+        inline constexpr std::uint32_t kWidthPicture = 0x20u;
+        inline constexpr std::uint32_t kOffsetShowInHistory = 0x968u;
+        inline constexpr std::uint32_t kWidthShowInHistory = 0x1u;
+        inline constexpr Ck2NetFieldDesc kFields[] = {
+            { "build_time", "BuildTime", 0x40u, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140C0ADE0#L41-L44; 0x140C0AA60#L48" },
+            { "gold_cost_flat", "GoldCostFlat", 0x44u, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140C0ADE0#L179-L182" },
+            { "gold_cost_ticking", "GoldCostTicking", 0x48u, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140C0ADE0#L183-L186" },
+            { "allow", "Allow", 0x50u, 0x0u, 0x0u, Ck2NetValueType::ClauseTrigger, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "", "0x140C0ADE0#L170-L172; 0x140C0AA60#L50-L51" },
+            { "potential", "Potential", 0xb0u, 0x0u, 0x0u, Ck2NetValueType::ClauseTrigger, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "", "0x140C0ADE0#L32-L34; 0x140C0AA60#L52-L53" },
+            { "active", "Active", 0x110u, 0x0u, 0x0u, Ck2NetValueType::ClauseTrigger, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "", "0x140C0ADE0#L166-L168; 0x140C0AA60#L54-L55" },
+            { "ai_will_do", "AiWillDo", 0x170u, 0x0u, 0x0u, Ck2NetValueType::WeightedBlock, kMod, Ck2NetStatus::Proved, "weighted-block", "", "1", "0x140C0ADE0#L35-L36; 0x140C0AA60#L56-L58; 0x14082ED00#L11-L50" },
+            { "flags", "Flags", 0x200u, 0x0u, 0x0u, Ck2NetValueType::TokenList, kMod | kCreateOnly, Ck2NetStatus::Proved, "token-list", "", "", "0x140C0ADE0#L45-L158; 0x140C0AA60#L59-L61" },
+            { "picture", "Picture", 0x948u, 0x20u, 0x0u, Ck2NetValueType::String, kMod, Ck2NetStatus::Proved, "engine-string", "", "", "0x140C0ADE0#L37-L40; 0x140C0AA60#L71-L77" },
+            { "show_in_history", "ShowInHistory", 0x968u, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "1", "0x140C0ADE0#L187-L194; 0x140C0AA60#L78" },
+        };
+        inline constexpr std::uint32_t kFieldCount = 10u;
+
+        static_assert(sizeof(kFields) / sizeof(kFields[0]) == kFieldCount, "field table length does not match kFieldCount");
+        static_assert(kNameOffset + 0x20u <= kSize, "name_offset plus 0x20 exceeds kSize");
+        static_assert(kRegistryRva != 0u, "registry root must be non-zero");
+        static_assert(kIdField + kIdWidth <= kSize, "the ordinal runs past kSize");
+        static_assert(IsValidFieldWidth(kWidthBuildTime), "build_time has an invalid width");
+        static_assert(kOffsetBuildTime + kWidthBuildTime <= kSize, "build_time exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthGoldCostFlat), "gold_cost_flat has an invalid width");
+        static_assert(kOffsetGoldCostFlat + kWidthGoldCostFlat <= kSize, "gold_cost_flat exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthGoldCostTicking), "gold_cost_ticking has an invalid width");
+        static_assert(kOffsetGoldCostTicking + kWidthGoldCostTicking <= kSize, "gold_cost_ticking exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthAllow), "allow has an invalid width");
+        static_assert(IsValidFieldWidth(kWidthPotential), "potential has an invalid width");
+        static_assert(IsValidFieldWidth(kWidthActive), "active has an invalid width");
+        static_assert(IsValidFieldWidth(kWidthAiWillDo), "ai_will_do has an invalid width");
+        static_assert(IsValidFieldWidth(kWidthFlags), "flags has an invalid width");
+        static_assert(IsValidFieldWidth(kWidthPicture), "picture has an invalid width");
+        static_assert(kOffsetPicture + kWidthPicture <= kSize, "picture exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthShowInHistory), "show_in_history has an invalid width");
+        static_assert(kOffsetShowInHistory + kWidthShowInHistory <= kSize, "show_in_history exceeds kSize");
+
+        inline constexpr Ck2NetKindDesc kKind = {
+            "wonder_upgrade",
+            "wonder_upgrades",
+            kLoaderId,
+            kWrapper,
+            kDirIndex,
+            Ck2NetShape::A3,
+            Ck2NetNest::None,
+            kSize,
+            kCtorId,
+            kPrepareId,
+            kFinaliseId,
+            Ck2NetScope::None,
+            { kRegistryRva, 0x1u, 0x0u, 0x0u, 0x0u, 0x0u, 0x30u, 0x38u, 0x40u },
+            { Ck2NetInsert::Vector, kInsertId, kPushId },
+            Ck2NetIdRule::NextOrdinal,
+            kIdField,
+            kIdWidth,
+            kIdVector,
+            Ck2NetIdScan::Vector,
+            kNameOffset,
+            Ck2NetSave::Name,
+            Ck2NetAfterInsert::ParseVtable3,
+            kFields,
+            kFieldCount,
+            "",
+            Ck2NetStatus::Proved,
+            "$ordinal,$name",
+            { "", kParentCreateId, "", kParentField },
+            Ck2NetFind::LinearScan,
+            kFindId,
+        };
+    }
+
         inline constexpr const Ck2NetKindDesc* kKinds[] = {
             &building::kKind,
             &cb_type::kKind,
@@ -4423,8 +4657,10 @@ namespace ck2net
             &retinue_subunit::kKind,
             &succession_voting::kKind,
             &trait::kKind,
+            &wonder::kKind,
+            &wonder_upgrade::kKind,
         };
-        inline constexpr std::uint32_t kKindCount = 24u;
+        inline constexpr std::uint32_t kKindCount = 26u;
     }
 }
 

@@ -670,6 +670,20 @@ std::uintptr_t __cdecl StubLookup(std::uint64_t id) {
     if (address == 0x1409D2EB0) {
         return reinterpret_cast<std::uintptr_t>(&StandInRetinueFind);
     }
+    // The wonder / wonder_upgrade ctors (ids 21629/21752) and the two collection append helpers
+    // (FUN_140C09450 id 21734, FUN_14026F4F0 id 5289).
+    if (address == 0x140BF7C20) {
+        return reinterpret_cast<std::uintptr_t>(&StandInWonderCtor);
+    }
+    if (address == 0x140C0AA60) {
+        return reinterpret_cast<std::uintptr_t>(&StandInWonderUpgradeCtor);
+    }
+    if (address == 0x140C09450) {
+        return reinterpret_cast<std::uintptr_t>(&StandInTokenListAppend);
+    }
+    if (address == 0x14026F4F0) {
+        return reinterpret_cast<std::uintptr_t>(&StandInUpgradeRefAppend);
+    }
     // The government object ctor (id 14070), its holding/tier index maps (ids 17322/17933).
     if (address == 0x1407AE330) {
         return reinterpret_cast<std::uintptr_t>(&StandInGovernmentCtor);

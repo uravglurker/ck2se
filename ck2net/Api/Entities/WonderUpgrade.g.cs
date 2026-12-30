@@ -11,8 +11,8 @@ namespace Ck2Net.Api
     public sealed partial class WonderUpgrade : ContentDefinition
     {
         internal const int kEntityWonderUpgrade = 37;
-        internal const int kExpectedHandMembers = 0;
-        internal static readonly string[] kHandMemberNames = {  };
+        internal const int kExpectedHandMembers = 7;
+        internal static readonly string[] kHandMemberNames = { "Active", "AiWillDo", "Allow", "Flags", "LocalModifier", "OwnerModifier", "Potential" };
 
         private readonly string _name = "";
 
@@ -28,5 +28,70 @@ namespace Ck2Net.Api
         public string Title => _name; // localisation key, not text
 
         public string Description => _name + "_desc"; // localisation key, not text
+
+        private ModifierBlock? _modifiers;
+
+        // The block's float is script units (2 is +2) and its store is x1000; ToMilliUnits applies here,
+        // never to a member this kind types itself.
+        public ModifierBlock Modifiers
+        {
+            get
+            {
+                if (_modifiers == null)
+                    _modifiers = new ModifierBlock(Values, Set);
+                return _modifiers;
+            }
+        }
+
+        // 7 hand members live in WonderUpgrade.cs; ck2net/gen/base/members.csv names them.
+
+        private T GetBag<T>(string field, T fallback)
+        {
+            IReadOnlyList<ContentValue> values = Values;
+            for (int index = values.Count - 1; index >= 0; index -= 1)
+            {
+                if (!string.Equals(values[index].Field, field, StringComparison.Ordinal))
+                    continue;
+                object? recorded = values[index].Value;
+                if (recorded is T typed)
+                    return typed;
+                if (recorded != null && typeof(T).IsEnum)
+                    return (T)Enum.ToObject(typeof(T), recorded);
+                throw new InvalidCastException("ck2net: " + field + " recorded " +
+                    (recorded == null ? "null" : recorded.GetType().Name) + ", not " + typeof(T).Name);
+            }
+            return fallback;
+        }
+
+
+        public int BuildTime
+        {
+            get => GetBag<int>("build_time", default(int));
+            set => Set("build_time", value);
+        }
+
+        public double GoldCostFlat // script units: x1000 in the engine, via ScriptUnits
+        {
+            get => ScriptUnits.FromMilliUnits(GetBag<int>("gold_cost_flat", default(int)));
+            set => Set("gold_cost_flat", ScriptUnits.ToMilliUnits(value));
+        }
+
+        public double GoldCostTicking // script units: x1000 in the engine, via ScriptUnits
+        {
+            get => ScriptUnits.FromMilliUnits(GetBag<int>("gold_cost_ticking", default(int)));
+            set => Set("gold_cost_ticking", ScriptUnits.ToMilliUnits(value));
+        }
+
+        public string Picture
+        {
+            get => GetBag<string>("picture", default!);
+            set => Set("picture", value);
+        }
+
+        public bool ShowInHistory
+        {
+            get => GetBag<bool>("show_in_history", false);
+            set => Set("show_in_history", value);
+        }
     }
 }

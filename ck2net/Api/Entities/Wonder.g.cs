@@ -11,8 +11,8 @@ namespace Ck2Net.Api
     public sealed partial class Wonder : ContentDefinition
     {
         internal const int kEntityWonder = 36;
-        internal const int kExpectedHandMembers = 0;
-        internal static readonly string[] kHandMemberNames = {  };
+        internal const int kExpectedHandMembers = 4;
+        internal static readonly string[] kHandMemberNames = { "Active", "AvailableUpgrades", "Flags", "Potential" };
 
         private readonly string _name = "";
 
@@ -29,6 +29,67 @@ namespace Ck2Net.Api
 
         public string Description => _name + "_desc"; // localisation key, not text
 
-        public int Order { set => Set("$order", value); } // unique per mod: a recompile must not renumber a save
+        // 4 hand members live in Wonder.cs; ck2net/gen/base/members.csv names them.
+
+        private T GetBag<T>(string field, T fallback)
+        {
+            IReadOnlyList<ContentValue> values = Values;
+            for (int index = values.Count - 1; index >= 0; index -= 1)
+            {
+                if (!string.Equals(values[index].Field, field, StringComparison.Ordinal))
+                    continue;
+                object? recorded = values[index].Value;
+                if (recorded is T typed)
+                    return typed;
+                if (recorded != null && typeof(T).IsEnum)
+                    return (T)Enum.ToObject(typeof(T), recorded);
+                throw new InvalidCastException("ck2net: " + field + " recorded " +
+                    (recorded == null ? "null" : recorded.GetType().Name) + ", not " + typeof(T).Name);
+            }
+            return fallback;
+        }
+
+
+        public bool AllowCoastal
+        {
+            get => GetBag<bool>("allow_coastal", false);
+            set => Set("allow_coastal", value);
+        }
+
+        public bool AllowConstruction
+        {
+            get => GetBag<bool>("allow_construction", false);
+            set => Set("allow_construction", value);
+        }
+
+        public int DefaultPictureStage
+        {
+            get => GetBag<int>("default_picture_stage", default(int));
+            set => Set("default_picture_stage", value);
+        }
+
+        public bool IsInWater
+        {
+            get => GetBag<bool>("is_in_water", false);
+            set => Set("is_in_water", value);
+        }
+
+        public string Model
+        {
+            get => GetBag<string>("model", default!);
+            set => Set("model", value);
+        }
+
+        public string Picture
+        {
+            get => GetBag<string>("picture", default!);
+            set => Set("picture", value);
+        }
+
+        public bool ShowModel
+        {
+            get => GetBag<bool>("show_model", false);
+            set => Set("show_model", value);
+        }
     }
 }

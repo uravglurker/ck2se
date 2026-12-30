@@ -468,3 +468,26 @@ content,retinue_subunit,costs_piety,CostsPiety,bool,hand,,compound,,"token 0x371
 content,retinue_subunit,costs_prestige,CostsPrestige,bool,hand,,compound,,"token 0x32a6 (12966); yes stores 1 (prestige) in the shared cost enum at +0x4d8, no leaves the slot unchanged; costs_piety and costs_prestige share one enum slot so only one flag may be set",hand,0x1409D1CC0#L111-L125,
 content,retinue_subunit,potential,Potential,"Func<Character, bool>?",hand,,compound,,"the embedded trigger clause at retinue_subunit+0x468, key potential (token 0x2aa1): the parser calls the block reader 0x1409D1CC0#L34-L37; the ctor builds the 0x60 clause at +0x468 (0x1409D1AE0#L43-L44); installed through the clause seam",hand,0x1409D1CC0#L34-L37,
 content,holding_type,trigger,Trigger,"Func<Character, bool>?",hand,,compound,,"the embedded 0x60 trigger clause at holding_type+0x10 (vtable 0x140FF2D40, class word 0x18E; built by FUN_140AB6390(ptr,-1)); modify-only through the clause seam; key handler 0x1409FFCE0 has no decompiled body",hand,0x1409FFDC0#L68-L71,
+content,wonder,picture,Picture,string,bag,,,,"picture string at +0xd0",proved,0x140BF80E0#L78-L81,
+content,wonder,model,Model,string,bag,,,,"model string at +0xf0, ctor default wonder_generic",proved,0x140BF80E0#L491-L492,
+content,wonder,is_in_water,IsInWater,bool,bag,,,,"byte at +0x219 default 0",proved,0x140BF80E0#L65-L71,@0x219:u8
+content,wonder,default_picture_stage,DefaultPictureStage,int,bag,,,,"int at +0x21c storing script value + 1, ctor default 4 (script 3); the writer applies +1",proved,0x140BF80E0#L350-L353,@0x21c:i32
+content,wonder,allow_coastal,AllowCoastal,bool,bag,,,,"byte at +0x218 default 0",proved,0x140BF80E0#L356-L358,@0x218:u8
+content,wonder,allow_construction,AllowConstruction,bool,bag,,,,"byte at +0x21a default 1",proved,0x140BF80E0#L359-L364,@0x21a:u8
+content,wonder,show_model,ShowModel,bool,bag,,,,"byte at +0x21b default 1",proved,0x140BF80E0#L365-L370,@0x21b:u8
+content,wonder,potential,Potential,"Func<Character, bool>?",hand,,compound,,"embedded trigger clause at wonder+0x58 (token 0x2aa1, vtable 0x140FF2D40); installed through the DefinitionClause seam",hand,0x140BF80E0#L74-L76,
+content,wonder,active,Active,"Func<Character, bool>?",hand,,compound,,"embedded trigger clause at wonder+0x128 (token 0x29d5, vtable 0x140FF2D40); installed through the DefinitionClause seam",hand,0x140BF80E0#L167-L169,
+content,wonder,flags,Flags,IList<string>,hand,,compound,,"int-token list at +0x110 (token 0x28c2, vtable 0x141006fe0); interned token ids, dedup; create-only",hand,0x140BF80E0#L82-L165,
+content,wonder,available_upgrades,AvailableUpgrades,IList<string>,hand,,compound,,"wonder_upgrade pointer collection at +0xb8 (token 0x384a, vtable 0x141002490); names resolve against DAT_14185a708, a miss stores the sentinel DAT_14185a830; requires wonder_upgrades; create-only",hand,0x140BF80E0#L186-L343,
+content,wonder_upgrade,picture,Picture,string,bag,,,,"picture string at +0x948",proved,0x140C0ADE0#L37-L40,
+content,wonder_upgrade,build_time,BuildTime,int,bag,,,,"int at +0x40",proved,0x140C0ADE0#L41-L44,@0x40:i32
+content,wonder_upgrade,gold_cost_flat,GoldCostFlat,int,bag,,,,"int at +0x44 stored x1000 (milli script units)",proved,0x140C0ADE0#L179-L182,@0x44:i32
+content,wonder_upgrade,gold_cost_ticking,GoldCostTicking,int,bag,,,,"int at +0x48 stored x1000 (milli script units)",proved,0x140C0ADE0#L183-L186,@0x48:i32
+content,wonder_upgrade,show_in_history,ShowInHistory,bool,bag,,,,"byte at +0x968 default 1",proved,0x140C0ADE0#L187-L194,@0x968:u8
+content,wonder_upgrade,allow,Allow,"Func<Character, bool>?",hand,,compound,,"embedded trigger clause at wonder_upgrade+0x50 (token 0x2a69, vtable 0x140FF2D40); installed through the DefinitionClause seam",hand,0x140C0ADE0#L170-L172,
+content,wonder_upgrade,potential,Potential,"Func<Character, bool>?",hand,,compound,,"embedded trigger clause at wonder_upgrade+0xb0 (token 0x2aa1, vtable 0x140FF2D40); installed through the DefinitionClause seam",hand,0x140C0ADE0#L32-L34,
+content,wonder_upgrade,active,Active,"Func<Character, bool>?",hand,,compound,,"embedded trigger clause at wonder_upgrade+0x110 (token 0x29d5, vtable 0x140FF2D40); installed through the DefinitionClause seam",hand,0x140C0ADE0#L166-L168,
+content,wonder_upgrade,ai_will_do,AiWillDo,ScoreBlock?,hand,,compound,,"0x90-byte int-factor weighted block at +0x170 (token 0x293e, vtable 0x141004720, factor at block+0x88=+0x1f8 default 1, base trigger at +0x28); written through the weighted-block entry",hand,0x140C0ADE0#L35-L36,
+content,wonder_upgrade,flags,Flags,IList<string>,hand,,compound,,"int-token list at +0x200 (token 0x28c2, vtable 0x141006fe0); interned token ids, dedup; create-only",hand,0x140C0ADE0#L45-L158,
+content,wonder_upgrade,local_modifier,LocalModifier,ModifierBlock,hand,,compound,,"embedded 0x398 modifier block at wonder_upgrade+0x218; declaration keys use the local_modifier. prefix",hand,0x140C0ADE0#L174-L176,
+content,wonder_upgrade,owner_modifier,OwnerModifier,ModifierBlock,hand,,compound,,"embedded 0x398 modifier block at wonder_upgrade+0x5b0; declaration keys use the owner_modifier. prefix",hand,0x140C0ADE0#L196-L198,
