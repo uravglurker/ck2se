@@ -350,6 +350,27 @@ namespace Ck2Net.Api
             LogLine(1, $"ck2net: mod '{CurrentModId}': '{name}' {slot} could not be wrapped in a {wrapper} - the body still runs and describes nothing");
         }
 
+        /// <summary>Resolves a content reference by (kind, name): 1 resolved with its id, 0 before the
+        /// content window, 2 unresolved after it, 6 invalid request. Never throws for an unbound host.</summary>
+        internal static unsafe byte ContentLookup(string kind, string name, out int id)
+        {
+            id = -1;
+            if (!_bound || string.IsNullOrEmpty(kind) || string.IsNullOrEmpty(name))
+                return 0;
+            Table table = Host;
+            if (table.ContentLookup == null)
+                return 0;
+            int resolved = -1;
+            fixed (byte* kindUtf8 = Utf8Z(kind))
+            fixed (byte* nameUtf8 = Utf8Z(name))
+            {
+                byte status = table.ContentLookup((nint)kindUtf8, (nint)nameUtf8, &resolved);
+                if (status == 1)
+                    id = resolved;
+                return status;
+            }
+        }
+
         /// <summary>A trait name -&gt; the engine id (the u32 at trait+0xe8c) and the trait object, in one native call.</summary>
         internal static unsafe bool TraitNamed(string name, out int id, out nint trait)
         {

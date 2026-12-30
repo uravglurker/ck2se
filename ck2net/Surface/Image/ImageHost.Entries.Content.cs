@@ -64,6 +64,15 @@ internal sealed unsafe partial class ImageHost
     }
 
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte ContentLookupEntry(nint kindUtf8, nint nameUtf8, int* outId)
+    {
+        if (outId != null) *outId = -1;
+        RefuseByte("ContentLookup",
+            "a frozen image has no plugin content ledger or content window");
+        return 2;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
     private static byte ReadGameRulesEntry(nint nameUtf8, nint outBuffer, int outCapacity,
         int* outWrittenBytes)
     {

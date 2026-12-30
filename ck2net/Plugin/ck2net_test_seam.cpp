@@ -2052,6 +2052,10 @@ CK2SE_PLUGIN_EXPORT int Ck2NetTest_ReadContentFields(const char* kind, const cha
     return table.ReadContentFields(kind, name, outBuffer, outCapacity, outWrittenBytes);
 }
 
+CK2SE_PLUGIN_EXPORT int Ck2NetTest_ContentLookup(const char* kind, const char* name, int* outId) {
+    return static_cast<int>(ContentLookup(kind, name, outId));
+}
+
 CK2SE_PLUGIN_EXPORT int Ck2NetTest_SetContentKinds(const ck2net::Ck2NetKindDesc* const* kinds,
                                                    int count) {
 #if defined(CK2NET_TEST_SEAMS)

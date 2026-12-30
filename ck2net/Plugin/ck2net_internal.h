@@ -1484,6 +1484,9 @@ unsigned char __cdecl ReadRulers(const char* governmentUtf8, int independent, in
 // and kind in the flat buffer documented in ck2net/gen/abi.csv word 181; null/empty kind is all.
 unsigned char __cdecl ReadContent(const char* kindUtf8, void* outBuffer, int outCapacity,
                                   int* outWrittenBytes);
+// Resolves a content declaration reference by kind and name (ABI 209): 1 resolved with its
+// recorded or engine id, 0 before the content window, 2 unresolved after it, 6 invalid request.
+unsigned char __cdecl ContentLookup(const char* kindUtf8, const char* nameUtf8, int* outId);
 // GET /game/gamerules and GET /game/gamerules/{name} (ABI 182): the engine game-rule database
 // and each rule's current option in the flat buffer documented in ck2net/gen/abi.csv word 182.
 unsigned char __cdecl ReadGameRules(const char* nameUtf8, void* outBuffer, int outCapacity,

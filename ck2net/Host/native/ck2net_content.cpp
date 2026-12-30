@@ -73,6 +73,37 @@ namespace
         return (1u << (8u * kind.idWidth)) - 1u;
     }
 
+    // The id a built or written object answers after the build pass: the descriptor's id field
+    // when the kind carries one, else the assigned ordinal, else -1 (the engine does not number
+    // the kind).
+    std::int32_t AppliedObjectId(const Ck2NetKindDesc& kind, std::uint32_t ordinal, void* object)
+    {
+        if (object != nullptr && kind.idField != 0)
+        {
+            const std::uint32_t width = kind.idWidth != 0 ? kind.idWidth : 4u;
+            if (width == 2u || width == 4u)
+            {
+                if (kind.idField + width <= kind.size)
+                {
+                    const auto* bytes =
+                        static_cast<const unsigned char*>(object) + kind.idField;
+                    if (width == 2u)
+                    {
+                        std::uint16_t value = 0;
+                        std::memcpy(&value, bytes, sizeof(value));
+                        return static_cast<std::int32_t>(value);
+                    }
+                    std::int32_t value = 0;
+                    std::memcpy(&value, bytes, sizeof(value));
+                    return value;
+                }
+            }
+        }
+        if (IsOrdinalRule(kind.idRule))
+            return static_cast<std::int32_t>(ordinal);
+        return -1;
+    }
+
     const Ck2NetFieldDesc* FindField(const Ck2NetKindDesc& kind, const char* script)
     {
         if (script == nullptr)
@@ -327,10 +358,23 @@ KindState Applier::ApplyKind(const Ck2NetKindDesc& kind)
     }
 
     std::vector<void*> objects;
-    if (!Build(kind, resolved, registry, objects))
+    std::vector<void*> appliedObjects;
+    if (!Build(kind, resolved, registry, objects, appliedObjects))
     {
         _state[kind.kind] = KindState::Refused;
         return KindState::Refused;
+    }
+
+    if (_host.engine.applied != nullptr)
+    {
+        const std::size_t count =
+            resolved.size() < appliedObjects.size() ? resolved.size() : appliedObjects.size();
+        for (std::size_t index = 0; index < count; ++index)
+        {
+            const ResolvedDeclaration& item = resolved[index];
+            const std::int32_t id = AppliedObjectId(kind, item.ordinal, appliedObjects[index]);
+            _host.engine.applied(kind, item.stored->modId.c_str(), item.stored->name.c_str(), id);
+        }
     }
 
     bool finalised = true;
@@ -1132,12 +1176,14 @@ bool Applier::CheckParentReference(const Ck2NetKindDesc& kind, const char* ownNa
 
 bool Applier::Build(const Ck2NetKindDesc& kind,
                     const std::vector<ResolvedDeclaration>& resolved, void* registry,
-                    std::vector<void*>& objects)
+                    std::vector<void*>& objects, std::vector<void*>& appliedObjects)
 {
     Engine& engine = _host.engine;
     std::vector<void*> written;
     std::vector<std::string> objectNames;
     std::vector<std::string> parentNames;
+    appliedObjects.clear();
+    appliedObjects.reserve(resolved.size());
     auto discardBuilt = [&]() {
         if (engine.discardContent != nullptr) {
             for (std::size_t index = 0; index < objects.size(); ++index)
@@ -1187,6 +1233,7 @@ bool Applier::Build(const Ck2NetKindDesc& kind,
                 if (engine.afterInsert != nullptr)
                     engine.afterInsert(kind, registry, existing, true);
                 written.push_back(existing);
+                appliedObjects.push_back(existing);
                 continue;
             }
         }
@@ -1262,6 +1309,7 @@ bool Applier::Build(const Ck2NetKindDesc& kind,
 
         parentNames.push_back(parentName);
         objects.push_back(object);
+        appliedObjects.push_back(object);
         objectNames.push_back(item.stored->name);
     }
 

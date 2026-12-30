@@ -429,6 +429,40 @@ The key must be written `key = <value>` in one statement: a block body, a missin
 
 A registration answers the identifier the engine files the definition under, and that is what a reference elsewhere uses. A trigger is a function script calls. A decision and an event are objects the engine lists and opens, so they are defined rather than hooked: `net.Decision` and `net.Namespace(...).Event` build and register the object, which the engine reads like one parsed from `.txt`. Each call goes in `Configure`. Content definitions are a third shape: `net.Building`, `net.MinorTitle`, `net.JobTitle`, `net.JobAction`, `net.Trait`, `net.LawGroup`, `net.Law`, `net.OpinionModifier`, `net.EventModifier`, `net.Nickname`, `net.GameRule` and `net.DefinedText` record one definition and its fields; the host applies them after `Configure` at the content append window, in deterministic mod order.
 
+### Holding a content reference
+
+Content declarations are deferred to the content append window after `Configure`, so the engine id of a definition (a trait's ordinal and the other id fields) does not exist while `Configure` runs. A `ContentRef` is the handle to hold instead: it is created from a kind and a name and needs no host call, so a static field can hold it before anything is declared or configured. One sealed type per content kind exists (`TraitRef`, `BuildingRef`, `CultureRef`, `ObjectiveRef`, `DefinedTextRef`, ...), each a `ContentRef` with its kind fixed; `new ContentRef(kind, name)` is the untyped form.
+
+```csharp
+public static class Traits
+{
+    public static readonly TraitRef Brave = new("brave");
+    public static readonly TraitRef Hearthkeeper = new("hearthlight_probe_trait");
+}
+
+net.Trait(Traits.Hearthkeeper, t =>      // the reference is accepted where a name is: it converts to its name
+{
+    t.Order = 100;
+    t.Opposites.Add(Traits.Brave);       // or t.Opposites = new[] { "brave" } as before
+});
+
+net.Objective("plot_hearthkeeper", o =>
+{
+    o.Order = 200;
+    o.PotentialTraits.Add(Traits.Hearthkeeper); // resolved by name at apply time
+});
+
+net.Trigger("hearthkeeper_brave", me => me.HasTrait(Traits.Brave));
+```
+
+A reference converts implicitly to its name, so every member that takes a definition name accepts it: a declaration call, a builder setter, a name list such as `Trait.Opposites` or `Objective.PotentialTraits`/`GoodTraits`/`BadTraits`, and `Character.HasTrait` (which also has a `ContentRef` overload that scans the trait vector by the resolved id). The name is known immediately, so a reference works inside a builder lambda that runs immediately during `Configure` (for example `net.Namespace(...).Event(ordinal, body)`), with no null and no dependence on declaration order. String declarations and name-taking members are unchanged; `new Trait(name)` and the other content definitions stay declaration objects and are not references.
+
+**`Id`, `IsValid` and the content window.** `ContentRef.Id` and `ContentRef.IsValid` ask the host by `(kind, name)` on every read and cache nothing. Before the content append window has run the reference answers `Id == -1` and `IsValid == false`. When the window applies a declaration successfully, the applier records the engine id on the manifest row and the reference answers that id with `IsValid == true`: a trait's ordinal, a building's ordinal, or another kind's id field (`Id` is `-1` with `IsValid == true` for a kind the engine does not number). `GET /game/content` shows the same id on the item. A reference to a shipped definition the registry already holds with no declaration answers its id after the window too. The ABI entry is `ContentLookup` (ABI 209).
+
+**A refused declaration.** A declaration the host refuses (a bad field, a create-only write on an existing definition, a duplicate order, ...) leaves its manifest row at stage `recorded` with no id; the reference stays unresolved (`IsValid == false`, `Id == -1`) and writes one warning line on the first unresolved read after the window, then nothing more. Reading a reference never throws, including when the host has no content ledger.
+
+**Same-window references.** A reference used as a field value carries only the name to the apply pass. Whether a declaration that names another definition declared in the same `Configure` resolves is that reference field's apply ordering rule (the objective trait lists against the trait kind, for example), not part of the reference mechanism.
+
 ### Overriding an existing definition
 
 `net.Thing(name, builder)` is both "define a new definition" and "modify the existing one": when `name` already resolves in the engine's registry (a shipped `.txt` definition or another `.txt` mod's), the builder does **not** start from defaults. The host reads the existing object's readable fields into the definition bag first, runs the builder on that bag, and writes back only the fields the builder set. A name the registry does not answer starts from defaults and is constructed and inserted as before. Nothing else changes: a declaration naming an existing definition skips construct/insert and writes onto the object the registry already answers.

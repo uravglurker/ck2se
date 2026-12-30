@@ -223,6 +223,11 @@ namespace Ck2Net.Api
         public bool HasTrait(Trait? trait) =>
             trait is not null && trait.IsValid && Ck2NetRuntime.HasTraitId(RawPointer, trait.Id);
 
+        /// <summary>The same `trait` test over a content reference: resolves the id after the content window and scans the vector by id. False before the window and for an unresolved reference.</summary>
+        public bool HasTrait(ContentRef? reference) =>
+            reference is not null && reference.Resolve(out int id) && id >= 0 &&
+            Ck2NetRuntime.HasTraitId(RawPointer, id);
+
         /// <summary>The character's traits, walked live - the same uint16 id vector HasTrait probes, re-read on every step.</summary>
         public TraitSpan Traits => new(RawPointer);
 

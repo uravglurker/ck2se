@@ -3438,6 +3438,12 @@ void BuildDefinedTexts() {
 // Defined with the building registration below; ApplyContent calls it after the applier.
 void AttachBuildingClauses();
 
+static void ContentRecordApplied(const ck2net::Ck2NetKindDesc& kind, const char* modId,
+                                 const char* name, std::int32_t id) {
+    const char* canonical = CanonicalKindForDescriptor(kind.kind);
+    NoteContentApplied(modId, canonical != nullptr ? canonical : kind.kind, name, id);
+}
+
 void ApplyContent() {
     const bool hasFields = !g_pendingContent.empty();
     const bool hasTexts = !g_pendingDefinedTexts.empty();
@@ -3484,6 +3490,7 @@ void ApplyContent() {
     host.engine.reset = nullptr;
     host.engine.writeExistingBlock = &WriteDefinitionModifierBlock;
     host.engine.discardContent = &ContentDiscardContent;
+    host.engine.applied = &ContentRecordApplied;
     host.log = &ContentLog;
 
     ck2net::content::Applier applier(host);
@@ -3808,6 +3815,52 @@ unsigned char __cdecl ReadContent(const char* kindUtf8, void* outBuffer, int out
     } catch (...) {
         return 5;
     }
+}
+
+unsigned char __cdecl ContentLookup(const char* kindUtf8, const char* nameUtf8, int* outId) {
+    if (outId != nullptr) *outId = -1;
+    if (kindUtf8 == nullptr || kindUtf8[0] == '\0' || nameUtf8 == nullptr ||
+        nameUtf8[0] == '\0' || outId == nullptr)
+        return 6;
+    const int kindIndex = FindContentKindDef(kindUtf8);
+    if (kindIndex < 0) return 6;
+    const ContentKindDef& def = kContentKindDefs[kindIndex];
+
+    for (std::size_t index = g_contentLedger.size(); index > 0; --index) {
+        const ContentLedgerItem& item = g_contentLedger[index - 1];
+        if (std::strcmp(item.kind, def.canonical) != 0) continue;
+        if (std::strcmp(item.name, nameUtf8) != 0) continue;
+        if (item.stage >= kContentStageApplied) {
+            *outId = item.id;
+            return 1;
+        }
+        return g_contentApplied.load(std::memory_order_acquire) ? 2 : 0;
+    }
+
+    if (!g_contentApplied.load(std::memory_order_acquire)) return 0;
+    if (def.descriptor == nullptr) return 2;
+    const ck2net::Ck2NetKindDesc* descriptor = ContentKindDesc(def.descriptor);
+    if (descriptor == nullptr) return 2;
+    void* registry = ContentResolveRegistry(*descriptor);
+    if (registry == nullptr) return 2;
+    void* object = ContentFindName(*descriptor, registry, nameUtf8);
+    if (object == nullptr) return 2;
+    std::int32_t id = -1;
+    const std::uint32_t width = descriptor->idWidth != 0 ? descriptor->idWidth : 4u;
+    if (descriptor->idField != 0 &&
+        descriptor->idField + width <= descriptor->size && (width == 2u || width == 4u)) {
+        const auto* bytes =
+            static_cast<const unsigned char*>(object) + descriptor->idField;
+        if (width == 2u) {
+            std::uint16_t value = 0;
+            std::memcpy(&value, bytes, sizeof(value));
+            id = static_cast<std::int32_t>(value);
+        } else {
+            std::memcpy(&id, bytes, sizeof(id));
+        }
+    }
+    *outId = id;
+    return 1;
 }
 
 // --- game rules (ABI 182) and DLC (ABI 183) reads ---------------------------------------------

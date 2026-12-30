@@ -332,6 +332,8 @@ void FillTable(Table* table, int version) {
     table->PopCharacterScope = &TablePopCharacterScope;
     // Character.PrimaryTitle: the primary landed title through the resolved engine body (ABI 107).
     table->CharacterPrimaryTitle = &ck2net::CharacterPrimaryTitle;
+    // ContentLookup: resolves a content declaration reference by kind and name (ABI 108).
+    table->ContentLookup = &ContentLookup;
 }
 }  // namespace ck2net_internal
 

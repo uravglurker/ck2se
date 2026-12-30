@@ -1,15 +1,15 @@
 // GENERATED FILE - do not edit. Regenerate with: dotnet tools/Ck2se/Tools/bin/Release/net10.0/Ck2se.Tools.dll gen-abi
 //
 // Source: ck2net/gen/abi.csv
-//   sha256 3535fb8fda2dd097eee47c456474db985ab3951b70c568523aa80814ffd2df43; 208 table words, ABI version 107, 1664 bytes on x64.
+//   sha256 0b1c4eccf5f0c5b53ce48f82c5bb7ceb52f247e15f457f0bc398aa7f236eb084; 209 table words, ABI version 107, 1672 bytes on x64.
 //
 // Include inside the owning namespace. The table is append-only: a new entry goes at the
 // end of abi.csv and never between two existing rows.
 
 constexpr int kAbiTableVersion = 107;
-constexpr int kAbiTableWords = 208;
-constexpr int kAbiTableBytes = 1664;
-constexpr int kAbiEntryCount = 207;
+constexpr int kAbiTableWords = 209;
+constexpr int kAbiTableBytes = 1672;
+constexpr int kAbiEntryCount = 208;
 
 // One typedef per distinct native signature. A new ABI row names its typedef in abi.csv.
 using RegisterFn = unsigned char(__cdecl*)(const char* name, int valueKind, void* body, void* state);
@@ -155,6 +155,7 @@ using SetContentWeightedBlockFn = unsigned char(__cdecl*)(const char* kind, cons
 using SetContentWeightedBlockFloatFn = unsigned char(__cdecl*)(const char* kind, const char* modId, const char* name, const char* field, float factor, void* body, void* state, const EventTimeModifierSpec* specs, int count);
 using RegisterDefinedTextV2Fn = unsigned char(__cdecl*)(const char* kind, const char* modId, const char* name, const DefinedTextEntrySpecV2* entries, int entryCount, const char* fallbackText, void* fallbackBody, void* fallbackState, unsigned char random);
 using CharacterNameFn = int(__cdecl*)(void* character, char* buffer, int capacity);
+using ContentLookupFn = unsigned char(__cdecl*)(const char* kind, const char* name, int* outId);
 
 struct Table {
     int Version;
@@ -365,6 +366,7 @@ struct Table {
     RegisterDefinedTextV2Fn RegisterDefinedTextV2;
     CharacterNameFn CharacterName;
     ScopeFn CharacterPrimaryTitle;
+    ContentLookupFn ContentLookup;
 };
 
 // 1 when every function word is set: a missing mirror assignment is refused rather than called.
@@ -575,5 +577,6 @@ inline bool AbiTableComplete(const Table& table) {
            table.SetContentWeightedBlockFloat != nullptr &&
            table.RegisterDefinedTextV2 != nullptr &&
            table.CharacterName != nullptr &&
-           table.CharacterPrimaryTitle != nullptr;
+           table.CharacterPrimaryTitle != nullptr &&
+           table.ContentLookup != nullptr;
 }

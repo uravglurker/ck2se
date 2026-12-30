@@ -1676,14 +1676,16 @@ void RunContentManifestTests(HMODULE module) {
         GetProcAddress(module, "Ck2NetTest_ClearPendingContent"));
     auto setContentRegistry = reinterpret_cast<void (*)(void*)>(
         GetProcAddress(module, "Ck2NetTest_SetContentRegistry"));
+    auto contentLookup = reinterpret_cast<int (*)(const char*, const char*, int*)>(
+        GetProcAddress(module, "Ck2NetTest_ContentLookup"));
     Check(readContent != nullptr && declareContent != nullptr &&
               registerBuilding != nullptr && applyContent != nullptr &&
               resetApplied != nullptr && clearPending != nullptr &&
-              setContentRegistry != nullptr,
+              setContentRegistry != nullptr && contentLookup != nullptr,
           "the content manifest seams are exported");
     if (readContent == nullptr || declareContent == nullptr || registerBuilding == nullptr ||
         applyContent == nullptr || resetApplied == nullptr || clearPending == nullptr ||
-        setContentRegistry == nullptr)
+        setContentRegistry == nullptr || contentLookup == nullptr)
         return;
 
     clearPending();
@@ -2025,6 +2027,79 @@ void RunContentManifestTests(HMODULE module) {
             Check(name == names[index] && stage == 2,
                   "the culture/religion item carries its name and stage recorded (2)");
         }
+    }
+
+    // A content reference by (kind, name): a trait declaration records its assigned ordinal in
+    // the ledger and ContentLookup answers it only after the content window; a refused
+    // declaration leaves the reference unresolved.
+    {
+        ResetTraitStandIn();
+        void* brave = SeedTraitStandIn("brave", 1);
+        Check(brave != nullptr, "reference: the shipped trait seeds");
+        setContentRegistry(TraitStandInSlot());
+        clearPending();
+        resetApplied();
+        int outId = 0;
+        Check(declareContent("trait", "testmod", "reference_trait", 5, 1, nullptr, 0) == 1,
+              "reference: a trait declaration records for the window");
+        Check(contentLookup("trait", "reference_trait", &outId) == 0 && outId == -1,
+              "reference: before the content window the reference answers pending with id -1");
+        applyContent();
+        void* declared = FindTraitStandIn("reference_trait");
+        Check(declared != nullptr, "reference: the trait was appended at the window");
+        outId = 0;
+        Check(contentLookup("trait", "reference_trait", &outId) == 1 && outId == 2,
+              "reference: after the window the reference answers the trait's assigned ordinal 2");
+        {
+            std::vector<unsigned char> bytes;
+            Check(loadManifest("traits", bytes) == 0, "reference: the trait manifest reads");
+            KindRow row;
+            findKind(bytes, "traits", row);
+            Check(row.found && row.declared == 1 && row.recorded == 1 && row.applied == 1,
+                  "reference: the traits row reports declared=recorded=applied=1");
+            std::string name;
+            int id = -1;
+            int stage = 0;
+            firstItem(bytes, row, name, id, stage);
+            Check(name == "reference_trait" && id == 2 && stage == 3,
+                  "reference: the manifest item carries the assigned trait ordinal 2 at stage "
+                  "applied");
+        }
+        outId = 0;
+        Check(contentLookup("trait", "brave", &outId) == 1 && outId == 1,
+              "reference: a shipped trait resolves by name after the window with its id");
+        Check(contentLookup("trait", "no_such_trait", &outId) == 2,
+              "reference: an unknown name answers unresolved after the window");
+        Check(contentLookup("bogus_kind", "brave", &outId) == 6 &&
+                  contentLookup("trait", nullptr, &outId) == 6 &&
+                  contentLookup("trait", "brave", nullptr) == 6,
+              "reference: an unknown kind or missing argument answers 6");
+
+        clearPending();
+        resetApplied();
+        Check(declareContent("trait", "testmod", "refused_reference", 6, 0, nullptr, 0) == 1,
+              "reference: a trait declaration without Order records");
+        applyContent();
+        outId = 0;
+        Check(contentLookup("trait", "refused_reference", &outId) == 2 && outId == -1,
+              "reference: a refused declaration leaves the reference unresolved");
+        {
+            std::vector<unsigned char> bytes;
+            Check(loadManifest("traits", bytes) == 0,
+                  "reference: the manifest reads after the refused declaration");
+            KindRow row;
+            findKind(bytes, "traits", row);
+            std::string name;
+            int id = 0;
+            int stage = 0;
+            firstItem(bytes, row, name, id, stage);
+            Check(name == "refused_reference" && id == -1 && stage == 2,
+                  "reference: the refused item stays at stage recorded with id -1");
+        }
+        clearPending();
+        resetApplied();
+        setContentRegistry(nullptr);
+        ResetTraitStandIn();
     }
 
     clearPending();

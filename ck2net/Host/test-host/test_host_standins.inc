@@ -3635,6 +3635,16 @@
         g_testHostReadContentLastKindNull = false;
     }
 
+    // The test host has no content ledger or content window: a content reference is unresolved.
+    unsigned char __cdecl StubContentLookup(const char* kindUtf8, const char* nameUtf8,
+                                            int* outId)
+    {
+        (void)kindUtf8;
+        (void)nameUtf8;
+        if (outId != nullptr) *outId = -1;
+        return 0;
+    }
+
     // The test host has no live engine content registry, so a read finds no existing definition
     // and every declaration starts from defaults (status 1 = no existing definition).
     unsigned char __cdecl StubReadContentFields(const char* kindUtf8, const char* nameUtf8,

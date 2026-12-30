@@ -182,6 +182,20 @@ internal static unsafe class RegistrationSelfTest
     private static nint _buildingTriggerBody;
     private static nint _buildingTriggerState;
 
+    private static readonly TraitRef StaticTraitRef = new("static_ref_trait");
+    private static readonly TraitRef StaticOppositeTraitRef = new("static_opposite_trait");
+    private static readonly TraitRef ImmediateEventTraitRef = new("immediate_event_trait");
+
+    private static int _contentLookupCalls;
+    private static string _contentLookupKind = string.Empty;
+    private static string _contentLookupName = string.Empty;
+    private static byte _contentLookupStatus;
+    private static int _contentLookupId = -1;
+    private static int _hasTraitIdCalls;
+    private static nint _hasTraitIdCharacter;
+    private static int _hasTraitIdValue = -1;
+    private static byte _hasTraitIdAnswer = 1;
+
     private const int ValueTypeInt32 = 1;
     private const int ValueTypeInt64 = 2;
     private const int ValueTypeBool = 3;
@@ -283,6 +297,10 @@ internal static unsafe class RegistrationSelfTest
                     (delegate* unmanaged[Cdecl]<nint, nint, nint, nint, int, nint, nint, nint, byte, byte>)&StandInRegisterDefinedTextV2,
                 FireEvent =
                     (delegate* unmanaged[Cdecl]<nint, nint, byte>)&StandInFireEvent,
+                ContentLookup =
+                    (delegate* unmanaged[Cdecl]<nint, nint, int*, byte>)&StandInContentLookup,
+                HasTraitId =
+                    (delegate* unmanaged[Cdecl]<nint, int, byte>)&StandInHasTraitId,
             };
             Ck2NetRuntime.FillUnsetTableWords(ref table);
             Check(Ck2NetRuntime.AllWordsFilled(table),
@@ -1170,6 +1188,7 @@ internal static unsafe class RegistrationSelfTest
             CheckCouncilVotingRegistration(net);
             CheckObjectiveExecutionRegistration(net);
             CheckTraitRegistration(net);
+            CheckContentReference(net);
             CheckJobActionRegistration(net);
             CheckCouncilPositionRegistration(net);
             CheckCbTypeRegistration(net);
@@ -1333,6 +1352,144 @@ internal static unsafe class RegistrationSelfTest
         Check(_declaredCalls == 1 && _definitionClauseCalls == 0,
             "a refused Trait declaration emits no SetDefinitionClause call");
         _accept = true;
+        _logLines.Clear();
+    }
+
+    /// <summary>A content reference exists before its declaration: Id -1 and IsValid false through
+    /// Configure, the engine id after the content window; it works in Character.HasTrait and
+    /// inside an immediately-run event builder, and a refused declaration leaves it unresolved.</summary>
+    private static void CheckContentReference(ICk2Net net)
+    {
+        _accept = true;
+        _declaredFields.Clear();
+        _declaredCalls = 0;
+        _declaredKind = string.Empty;
+        _declaredName = string.Empty;
+        _declaredOrder = 0;
+        _declaredHasOrder = 0;
+        _contentLookupCalls = 0;
+        _contentLookupKind = string.Empty;
+        _contentLookupName = string.Empty;
+        _contentLookupStatus = 0;
+        _contentLookupId = -1;
+        _logLines.Clear();
+
+        Check(StaticTraitRef.Kind == "trait" && StaticTraitRef.Name == "static_ref_trait" &&
+              (string)StaticTraitRef == "static_ref_trait" &&
+              StaticTraitRef.ToString() == "static_ref_trait",
+            "a static readonly TraitRef exists before Configure with its kind and name");
+        _contentLookupCalls = 0;
+        int beforeId = StaticTraitRef.Id;
+        bool beforeValid = StaticTraitRef.IsValid;
+        Check(beforeId == -1 && !beforeValid && _contentLookupCalls >= 2 &&
+              _contentLookupKind == "trait" && _contentLookupName == "static_ref_trait",
+            "during Configure a content reference answers Id -1 and IsValid false");
+
+        string declared = net.Trait(StaticTraitRef, t =>
+        {
+            t.Order = 120;
+            t.Opposites!.Add(StaticOppositeTraitRef);
+        });
+        Check(declared == "static_ref_trait" && _declaredCalls == 1 &&
+              _declaredKind == "trait" && _declaredName == "static_ref_trait" &&
+              _declaredHasOrder == 1 && _declaredOrder == 120,
+            "net.Trait accepts a TraitRef and files its name as the declaration");
+        CapturedField opposites = CapturedFieldNamed("opposites");
+        Check(opposites.Type == ValueTypeStringList &&
+              opposites.Items is { Length: 1 } oppositeItems &&
+              oppositeItems[0] == "static_opposite_trait",
+            "Trait.Opposites.Add accepts a TraitRef and records its name");
+
+        _declaredFields.Clear();
+        _declaredCalls = 0;
+        _declaredName = string.Empty;
+        string objectiveDeclared = net.Objective("reference_objective", o =>
+        {
+            o.Order = 130;
+            o.PotentialTraits.Add(StaticTraitRef);
+            o.GoodTraits.Add(StaticOppositeTraitRef);
+            o.BadTraits.Add(ImmediateEventTraitRef);
+        });
+        CapturedField potential = CapturedFieldNamed("potential_traits");
+        CapturedField good = CapturedFieldNamed("good_traits");
+        CapturedField bad = CapturedFieldNamed("bad_traits");
+        Check(objectiveDeclared == "reference_objective" && _declaredCalls == 1 &&
+              potential.Items is { Length: 1 } potentialItems &&
+              potentialItems[0] == "static_ref_trait" &&
+              good.Items is { Length: 1 } goodItems &&
+              goodItems[0] == "static_opposite_trait" &&
+              bad.Items is { Length: 1 } badItems &&
+              badItems[0] == "immediate_event_trait",
+            "Objective.PotentialTraits, GoodTraits and BadTraits accept TraitRefs and record their names");
+
+        _contentLookupStatus = 1;
+        _contentLookupId = 7;
+        Check(StaticTraitRef.Id == 7 && StaticTraitRef.IsValid,
+            "after the content window the reference answers the trait's ordinal and IsValid true");
+
+        _hasTraitIdCalls = 0;
+        _hasTraitIdValue = -1;
+        _hasTraitIdCharacter = 0;
+        _hasTraitIdAnswer = 1;
+        var character = new Character(new Scope(FakeCharacter, ScopeKind.Character, FakeCharacterId));
+        Check(character.HasTrait(StaticTraitRef) && _hasTraitIdCalls == 1 &&
+              _hasTraitIdValue == 7 && _hasTraitIdCharacter == FakeCharacter,
+            "Character.HasTrait(ContentRef) scans the trait vector by the reference's resolved id");
+        _hasTraitIdAnswer = 0;
+        Check(!character.HasTrait(StaticTraitRef) && _hasTraitIdCalls == 2 &&
+              _hasTraitIdValue == 7,
+            "Character.HasTrait(ContentRef) answers the trait vector scan result");
+        _hasTraitIdAnswer = 1;
+
+        _contentLookupStatus = 0;
+        _contentLookupId = -1;
+        bool capturedBeforeWindow = false;
+        TraitRef? captured = null;
+        string capturedTitle = string.Empty;
+        EventNamespace referenceEvents = net.Namespace("refns");
+        referenceEvents.Event(3, e =>
+        {
+            captured = ImmediateEventTraitRef;
+            capturedTitle = ImmediateEventTraitRef;
+            capturedBeforeWindow = ImmediateEventTraitRef.Id == -1 &&
+                !ImmediateEventTraitRef.IsValid;
+        });
+        Check(captured == ImmediateEventTraitRef && capturedTitle == "immediate_event_trait" &&
+              capturedBeforeWindow,
+            "an immediately-run event builder lambda uses a content reference before its " +
+            "declaration: not null, name known, id still -1");
+        _declaredCalls = 0;
+        _declaredName = string.Empty;
+        string immediateDeclared = net.Trait(ImmediateEventTraitRef, t => { t.Order = 121; });
+        Check(immediateDeclared == "immediate_event_trait" && _declaredCalls == 1 &&
+              _declaredName == "immediate_event_trait",
+            "the trait is declared after the immediate event builder ran");
+        _contentLookupStatus = 1;
+        _contentLookupId = 9;
+        Check(captured != null && captured.IsValid && captured.Id == 9,
+            "the trait declared after the immediate builder resolves its reference after the window");
+
+        var refusedRef = new TraitRef("refused_ref_trait");
+        _accept = false;
+        _declaredCalls = 0;
+        _contentLookupCalls = 0;
+        _logLines.Clear();
+        net.Trait(refusedRef, t => { t.Order = 122; });
+        _accept = true;
+        Check(_declaredCalls == 1 && _contentLookupCalls == 0,
+            "a refused declaration reaches DeclareContent without resolving the reference during Configure");
+        _contentLookupStatus = 2;
+        _contentLookupId = -1;
+        int first = refusedRef.Id;
+        bool valid = refusedRef.IsValid;
+        int second = refusedRef.Id;
+        Check(first == -1 && !valid && second == -1 && _logLines.Count == 1 &&
+              _logLines[0].Contains("refused_ref_trait") && _logLines[0].Contains("trait"),
+            "a refused declaration leaves the reference unresolved with one log line: " +
+            string.Join(" | ", _logLines));
+
+        _contentLookupStatus = 0;
+        _contentLookupId = -1;
         _logLines.Clear();
     }
 
@@ -3190,6 +3347,26 @@ internal static unsafe class RegistrationSelfTest
 
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
     private static int StandInGetId(nint character) => FakeCharacterId;
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte StandInContentLookup(nint kind, nint name, int* outId)
+    {
+        ++_contentLookupCalls;
+        _contentLookupKind = Marshal.PtrToStringUTF8(kind) ?? string.Empty;
+        _contentLookupName = Marshal.PtrToStringUTF8(name) ?? string.Empty;
+        if (outId != null)
+            *outId = _contentLookupStatus == 1 ? _contentLookupId : -1;
+        return _contentLookupStatus;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte StandInHasTraitId(nint character, int id)
+    {
+        ++_hasTraitIdCalls;
+        _hasTraitIdCharacter = character;
+        _hasTraitIdValue = id;
+        return _hasTraitIdAnswer;
+    }
 
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
     private static void StandInLog(int level, byte* text, int length)
