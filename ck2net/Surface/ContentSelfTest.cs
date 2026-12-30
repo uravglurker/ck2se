@@ -261,9 +261,6 @@ internal static class ContentSelfTest
             "JobAction carries two hand clause members");
     }
 
-    /// <summary>The trait surface: the content ctor shares the handle type, the enum types and
-    /// defaults match the parser, the visibility aliases record their codes, and the two hand
-    /// members (Potential and Opposites) plus the generated Order and Modifiers are present.</summary>
     /// <summary>The council_position surface: the scalar bag fields, the two pointer-stored
     /// trigger clauses and the two weighted score blocks; voting_patterns is refused.</summary>
     private static void CheckCouncilPositionSurface()
@@ -297,6 +294,9 @@ internal static class ContentSelfTest
             "CouncilPosition carries four hand members");
     }
 
+    /// <summary>The trait surface: the content ctor shares the handle type, the enum types and
+    /// defaults match the parser, the visibility aliases record their codes, and the two hand
+    /// members (Potential and Opposites) plus the generated Order and Modifiers are present.</summary>
     private static void CheckTraitSurface()
     {
         var trait = new Trait("probe_trait");
