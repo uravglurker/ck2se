@@ -26,6 +26,7 @@ internal static class ContentSelfTest
         CheckCouncilPositionSurface();
         CheckCbTypeSurface();
         CheckMercenarySurface();
+        CheckGovernmentSurface();
         CheckTraitSurface();
         CheckLawSurface();
         CheckSuccessionVotingSurface();
@@ -114,10 +115,10 @@ internal static class ContentSelfTest
             "Trait.Opposites.Add records one snapshot of the opposite names");
 
         var government = new Government("ca_list_gov");
-        government.BuildsWithPrestige.Add(5);
-        Check(Recorded(government, "builds_with_prestige") is int[] { Length: 1 } prestige &&
-              prestige[0] == 5,
-            "an IList<int> member (Government.BuildsWithPrestige) is also mutable when unset");
+        government.BuildsWithPrestige.Add("castle");
+        Check(Recorded(government, "builds_with_prestige") is string[] { Length: 1 } prestige &&
+              prestige[0] == "castle",
+            "a holding-name list (Government.BuildsWithPrestige) is also mutable when unset");
     }
 
     /// <summary>The building numbers in script units.</summary>
@@ -533,6 +534,61 @@ internal static class ContentSelfTest
             BindingFlags.NonPublic | BindingFlags.Static);
         Check(expected is not null && (int)expected.GetRawConstantValue()! == 0,
             "Mercenary carries no hand members");
+    }
+
+    /// <summary>The government surface: the five section flags, the bit-packed flags as bool, the
+    /// holding/tier name lists, the three named modifier blocks, the inherited base clauses and
+    /// the refused offmap_power field.</summary>
+    private static void CheckGovernmentSurface()
+    {
+        var gov = new Government("probe_gov");
+        Check(gov.ContentKind == "government" && gov.Name == "probe_gov",
+            "Government.ContentKind is the manifest id 'government' and Name is the block identity");
+        gov.Section = GovernmentSection.Republic;
+        Check(Recorded(gov, "feudal") is bool feudal && !feudal &&
+              Recorded(gov, "republic") is bool republic && republic &&
+              Recorded(gov, "theocracy") is bool theocracy && !theocracy &&
+              Recorded(gov, "tribal") is bool tribal && !tribal &&
+              Recorded(gov, "nomadic") is bool nomadic && !nomadic,
+            "Government.Section records the five ctor section flags with one true");
+        gov.AllowLooting = true;
+        gov.AllowsMatrilinealMarriage = false;
+        gov.CanBuildHoldings = false;
+        Check(Recorded(gov, "allow_looting") is bool looting && looting &&
+              Recorded(gov, "allows_matrilineal_marriage") is bool matrilineal && !matrilineal &&
+              Recorded(gov, "can_build_holdings") is bool holdings && !holdings,
+            "the bit-packed flags record bool values for the bit writer");
+        gov.PreferredHoldings.Add("castle");
+        gov.FreeRevokeOnTiers.Add("duke");
+        Check(Recorded(gov, "preferred_holdings") is string[] preferred && preferred.Length == 1 &&
+              preferred[0] == "castle" &&
+              Recorded(gov, "free_revoke_on_tiers") is string[] tiers && tiers.Length == 1 &&
+              tiers[0] == "duke",
+            "the holding and tier lists record holding/tier names");
+        gov.UnitModifier.Martial = 1.5f;
+        gov.CharacterModifier.Martial = 0.25f;
+        Check(Recorded(gov, "unit_modifier.martial") is float unit && unit == 1.5f &&
+              Recorded(gov, "character_modifier.martial") is float character && character == 0.25f,
+            "the three named modifier blocks record prefixed keys");
+        gov.Potential = me => true;
+        gov.Allow = me => true;
+        gov.Effect = me => { };
+        Check(gov.Potential != null && gov.Allow != null && gov.Effect != null,
+            "the inherited base clauses are hand delegate members");
+        gov.OffmapPower = "offmap_china";
+        Check(Recorded(gov, "offmap_power") is string power && power == "offmap_china",
+            "OffmapPower is a string member (the native writer refuses it first cut)");
+        Check(typeof(Government).GetProperty("AllowLooting")?.PropertyType == typeof(bool) &&
+              typeof(Government).GetProperty("Aggression")?.PropertyType == typeof(double) &&
+              typeof(Government).GetProperty("PreferredHoldings")?.PropertyType ==
+                  typeof(IList<string>) &&
+              typeof(Government).GetProperty("CharacterModifier")?.PropertyType ==
+                  typeof(ModifierBlock),
+            "Government exposes bool flags, x1000 double scalars, name lists and ModifierBlocks");
+        FieldInfo? expected = typeof(Government).GetField("kExpectedHandMembers",
+            BindingFlags.NonPublic | BindingFlags.Static);
+        Check(expected is not null && (int)expected.GetRawConstantValue()! == 66,
+            "Government carries 66 hand members");
     }
 
     /// <summary>Records a field the way the loader does: into the definition's own values, in the unit the engine holds.</summary>

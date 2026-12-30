@@ -82,6 +82,15 @@ namespace content
         case Ck2NetValueType::SpecialTroopName:
             return {CheckShape::Unverifiable,
                     "a special-troop name resolves to an engine pointer; there is no scalar view"};
+        case Ck2NetValueType::BitFlag:
+            return {CheckShape::Unverifiable,
+                    "a bit-packed flag shares one byte with sibling bits; there is no plain scalar view"};
+        case Ck2NetValueType::HoldingIndexList:
+            return {CheckShape::Unverifiable,
+                    "a holding-index list resolves names to type indices in an int vector; there is no string view"};
+        case Ck2NetValueType::TierList:
+            return {CheckShape::Unverifiable,
+                    "a tier list resolves names to tier numbers in an int vector; there is no string view"};
         default:
             break;
         }

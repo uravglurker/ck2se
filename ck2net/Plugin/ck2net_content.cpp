@@ -4,6 +4,7 @@
 #include "ck2net_modifier_table.g.h"
 
 #include <algorithm>
+#include <utility>
 #include <unordered_map>
 
 namespace ck2net_internal {
@@ -54,6 +55,11 @@ constexpr ModifierBlockKindRow kModifierBlockKinds[] = {
      "has-value byte is read at object+0x519 (0x1401EDC10#L208) and the whole block is "
      "accumulated at 0x1401EF8C0#L1025",
      0x188u},
+    {"government",
+     "0x1407AE330#L13 (the ctor calls the base 0x940 decision ctor, whose event_modifier block "
+     "sits at object+0: slots at +0x28, has-value at +0x391) -> 0x140464340#L30; "
+     "0x1407AEF70#L141-L143 (the parser default arm forwards to 0x140466370#L385 -> "
+     "0x14086D420#L91)"},
     {"culture",
      "0x14045DD90#L219 (the culture ctor calls FUN_14086FFD0 on object+0x400) -> "
      "0x14086FFD0#L19 (FUN_14086CD20(param_1), so the 0x420 block is at +0x400); "
@@ -105,6 +111,9 @@ constexpr NamedModifierBlockRow kNamedModifierBlockKinds[] = {
     {"religion", "unit_modifier.", 0xbb8u},
     {"religion", "unit_home_modifier.", 0xfd8u},
     {"religion", "character_modifier.", 0x13f8u},
+    {"government", "unit_modifier.", 0xc88u},
+    {"government", "unit_home_modifier.", 0x10a8u},
+    {"government", "character_modifier.", 0x14c8u},
 };
 constexpr std::size_t kNamedModifierBlockKindRows =
     sizeof(kNamedModifierBlockKinds) / sizeof(kNamedModifierBlockKinds[0]);
@@ -188,6 +197,7 @@ constexpr ContentKindDef kContentKindDefs[] = {
     {"religion_modifiers", "religion_modifier", "religion_modifier"},
     {"law_groups", "law_group", "law_group"},
     {"laws", "law", "law"},
+    {"governments", "government", "government"},
     {"succession_voting", "succession_voting", "succession_voting"},
     {"game_rules", "game_rule", "game_rule"},
     {"nicknames", "nickname", "nickname"},
@@ -648,6 +658,29 @@ int __cdecl TableDeclareContent(const char* kind, const char* modId, const char*
                 return 0;
             }
         }
+        if (std::strcmp(kind, "government") == 0) {
+            if (std::strcmp(wire.field, "color") == 0) {
+                Log(2, "ck2se: content: mod '%s' kind 'government' declaration '%s' refused: field "
+                       "'color' is a 0x28 sub-object whose key handler is not decompiled - refused "
+                       "rather than guessed",
+                    modId, name);
+                return 0;
+            }
+            if (std::strcmp(wire.field, "offmap_power") == 0) {
+                Log(2, "ck2se: content: mod '%s' kind 'government' declaration '%s' refused: field "
+                       "'offmap_power' is an interned token at +0x1968 whose name-to-token writer and "
+                       "prefill read are not carried first cut - refused",
+                    modId, name);
+                return 0;
+            }
+            if (std::strcmp(wire.field, "group") == 0) {
+                Log(2, "ck2se: content: mod '%s' kind 'government' declaration '%s' refused: field "
+                       "'group' would link the government into a law_group through FUN_14046B770 - "
+                       "refused",
+                    modId, name);
+                return 0;
+            }
+        }
         if (std::strcmp(kind, "law") == 0 &&
             (std::strcmp(wire.field, "default_selection") == 0 ||
              std::strcmp(wire.field, "ai_will_revoke") == 0 ||
@@ -788,6 +821,40 @@ void ContentConstruct(const ck2net::Ck2NetKindDesc& kind, void* object, const ch
 // A zeroed string says capacity 0, which makes assign reallocate; 15 keeps a short name inline.
     *reinterpret_cast<std::size_t*>(text + 0x18) = 15;
     assign(text, name, std::strlen(name));
+
+    // government: FUN_1407AE330(obj, name, feudal, republic, theocracy, tribal, nomadic) takes
+    // the five section booleans the generic ctor call cannot pass (0x1407AE330#L13-L161). The
+    // object is zeroed first so the ctor's +0x1971 partial-byte default is deterministic (Q2).
+    if (std::strcmp(kind.kind, "government") == 0) {
+        std::memset(object, 0, kind.size);
+        bool feudal = false, republic = false, theocracy = false, tribal = false, nomadic = false;
+        std::uint32_t valueIndex = 0;
+        for (std::uint32_t index = 0; index < kind.fieldCount; ++index) {
+            const ck2net::Ck2NetFieldDesc& field = kind.fields[index];
+            if ((field.access & ck2net::kCtorArg) == 0) continue;
+            const bool on = valueIndex < valueCount && values[valueIndex] != 0;
+            ++valueIndex;
+            if (std::strcmp(field.script, "feudal") == 0) feudal = on;
+            else if (std::strcmp(field.script, "republic") == 0) republic = on;
+            else if (std::strcmp(field.script, "theocracy") == 0) theocracy = on;
+            else if (std::strcmp(field.script, "tribal") == 0) tribal = on;
+            else if (std::strcmp(field.script, "nomadic") == 0) nomadic = on;
+        }
+        if (!feudal && !republic && !theocracy && !tribal && !nomadic) feudal = true;
+        auto govCtor = reinterpret_cast<void(__cdecl*)(void*, void*, unsigned char, unsigned char,
+                                                       unsigned char, unsigned char,
+                                                       unsigned char)>(ctor);
+        govCtor(object, text, feudal ? 1u : 0u, republic ? 1u : 0u, theocracy ? 1u : 0u,
+                tribal ? 1u : 0u, nomadic ? 1u : 0u);
+        // The loader links the default law group right after the ctor (0x14046BE80#L692).
+        auto attach = reinterpret_cast<void(__cdecl*)(void*, void*)>(
+            ContentResolveId(kIdLawAttachDefaultGroup));
+        void* cell = ContentResolveRva(kLawDefaultGroupCellRva);
+        void* group = cell != nullptr ? *static_cast<void**>(cell) : nullptr;
+        if (attach != nullptr && group != nullptr) attach(object, group);
+        WriteDefinitionModifierBlock(kind, object, name);
+        return;
+    }
 
     // The law ctor (FUN_140464340, 8838) takes the name plus 13 one-byte section flags
     // (0x140464340#L104-L116). The manifest's one ctor value is the section selector:
@@ -1298,7 +1365,7 @@ bool ContentWriteField(const ck2net::Ck2NetKindDesc& kind, void* object,
         std::memcpy(static_cast<unsigned char*>(object) + field.offset, &value.integer,
                     field.width);
         // The law parser mirrors is_high_prio (+0x91d) into +0x91e (0x140466370#L197-L204).
-        if (std::strcmp(kind.kind, "law") == 0 &&
+        if ((std::strcmp(kind.kind, "law") == 0 || std::strcmp(kind.kind, "government") == 0) &&
             std::strcmp(field.script, "is_high_prio") == 0 &&
             field.offset + 0x1 < kind.size) {
             const unsigned char highPriority = static_cast<unsigned char>(value.integer != 0);
@@ -1418,6 +1485,77 @@ bool ContentWriteField(const ck2net::Ck2NetKindDesc& kind, void* object,
                       "is a council_voting name list; council_voting is not a carried content "
                       "kind in this build");
         return false;
+    }
+    if (writer == "bit-flag") {
+        if (field.offset >= kind.size) {
+            std::snprintf(error, capacity, "bit-flag field offset is past the object");
+            return false;
+        }
+        auto* bytes = static_cast<unsigned char*>(object);
+        // can_build_holdings is one script key that writes four bits together
+        // (0x1407AEF70#L1071-L1095): 0x196e bits 6/7 and 0x196f bits 0/1.
+        if (kind.kind != nullptr && std::strcmp(kind.kind, "government") == 0 &&
+            std::strcmp(field.script, "can_build_holdings") == 0) {
+            const bool on = value.integer != 0;
+            const std::pair<std::uint32_t, unsigned> bits[] = {
+                {0x196eu, 6u}, {0x196eu, 7u}, {0x196fu, 0u}, {0x196fu, 1u}};
+            for (const auto& one : bits) {
+                if (one.first >= kind.size) continue;
+                if (on) bytes[one.first] |= static_cast<unsigned char>(1u << one.second);
+                else bytes[one.first] &= static_cast<unsigned char>(~(1u << one.second));
+            }
+            return true;
+        }
+        if (field.bit >= 8u) {
+            std::snprintf(error, capacity, "bit-flag bit index %u is not in 0..7", field.bit);
+            return false;
+        }
+        if (value.integer != 0) bytes[field.offset] |= static_cast<unsigned char>(1u << field.bit);
+        else bytes[field.offset] &= static_cast<unsigned char>(~(1u << field.bit));
+        return true;
+    }
+    if (writer == "holding-index-list" || writer == "tier-list") {
+        if (field.offset + 0x18u > kind.size) {
+            std::snprintf(error, capacity, "the index list vector header exceeds the object");
+            return false;
+        }
+        auto intern = reinterpret_cast<std::uint32_t(__cdecl*)(void*)>(
+            ContentResolveId(kIdTokenId));
+        const bool tier = writer == "tier-list";
+        auto mapToken = reinterpret_cast<int(__cdecl*)(int)>(
+            ContentResolveId(tier ? kIdTierMap : kIdHoldingIndexMap));
+        auto push = reinterpret_cast<void(__cdecl*)(void*, void*)>(
+            ContentResolveId(kIdCultureIntVectorPush));
+        if (intern == nullptr || mapToken == nullptr || push == nullptr) {
+            std::snprintf(error, capacity, "the index-list adapter is not resolved in this host");
+            return false;
+        }
+        struct VectorHeader {
+            unsigned char* begin;
+            unsigned char* end;
+            unsigned char* cap;
+        };
+        auto* header = reinterpret_cast<VectorHeader*>(
+            static_cast<unsigned char*>(object) + field.offset);
+        if (existing && header->begin != nullptr && header->end != nullptr &&
+            header->end >= header->begin)
+            header->end = header->begin;
+        for (std::uint32_t index = 0; index < value.itemCount; ++index) {
+            const char* name = value.items != nullptr && value.items[index] != nullptr
+                                   ? value.items[index]
+                                   : "";
+            if (name[0] == '\0') {
+                std::snprintf(error, capacity, "%s has an empty name",
+                              tier ? "tier-list" : "holding-index-list");
+                return false;
+            }
+            alignas(16) unsigned char text[0x20] = {};
+            FillContentString(text, name, std::strlen(name));
+            const int mapped = mapToken(static_cast<int>(intern(text)));
+            std::int32_t stored = mapped;
+            push(header, &stored);
+        }
+        return true;
     }
     if (writer == "special-troop-name") {
         // The mercenary parser's default arm resolves a special-troop key against the W1
@@ -1664,6 +1802,12 @@ unsigned char __cdecl TableReadContentFields(const char* kindUtf8, const char* n
                                                                   desc.offset, width, desc.type,
                                                                   entry.integer))
                 continue;
+            break;
+        case ck2net::Ck2NetValueType::BitFlag:
+            if (desc.width != 0 || desc.bit >= 8u || desc.offset >= kind->size) continue;
+            entry.integer = (static_cast<const unsigned char*>(object)[desc.offset] >> desc.bit) &
+                            1u;
+            entry.type = static_cast<int>(ck2net::Ck2NetValueType::Bool);
             break;
         case ck2net::Ck2NetValueType::String:
         case ck2net::Ck2NetValueType::LocKey:

@@ -813,6 +813,8 @@ namespace Ck2Net.Api
                         DeclareCouncilPositionBlocks(modId, name, position);
                     if (declared != 0 && definition is CbType cbType)
                         DeclareCbTypeMembers(modId, name, cbType);
+                    if (declared != 0 && definition is Government government)
+                        DeclareGovernmentMembers(name, government);
                     return declared != 0 ? 1 : 0;
                 }
             }
@@ -915,6 +917,20 @@ namespace Ck2Net.Api
             }
             foreach ((nint owned, string slotLabel) in states)
                 RecordSlot(owned, "law", name, slotLabel);
+        }
+
+        /// <summary>Records the hand clause members of a Government declaration after its field bag: the base 0x940 clauses go through the clause seam in Replace mode (the pointer-stored triggers create or reuse their 0x60 block; the embedded triggers/effects join their compound). Omitted members send nothing, so an existing government keeps its parsed clauses.</summary>
+        private static void DeclareGovernmentMembers(string name, Government government)
+        {
+            if (government.Potential != null) SetDefinitionClause("government", name, "potential", ClauseInstall.Replace, government.Potential);
+            if (government.FromPotential != null) SetDefinitionClause("government", name, "from_potential", ClauseInstall.Replace, government.FromPotential);
+            if (government.ThirdPartyPotential != null) SetDefinitionClause("government", name, "third_party_potential", ClauseInstall.Replace, government.ThirdPartyPotential);
+            if (government.ThirdPartyAllow != null) SetDefinitionClause("government", name, "third_party_allow", ClauseInstall.Replace, government.ThirdPartyAllow);
+            if (government.Allow != null) SetDefinitionClause("government", name, "allow", ClauseInstall.Replace, government.Allow);
+            if (government.RevokeAllowed != null) SetDefinitionClause("government", name, "revoke_allowed", ClauseInstall.Replace, government.RevokeAllowed);
+            if (government.Effect != null) SetDefinitionClause("government", name, "effect", ClauseInstall.Replace, government.Effect);
+            if (government.PassEffect != null) SetDefinitionClause("government", name, "pass_effect", ClauseInstall.Replace, government.PassEffect);
+            if (government.RevokeEffect != null) SetDefinitionClause("government", name, "revoke_effect", ClauseInstall.Replace, government.RevokeEffect);
         }
 
         /// <summary>Records the hand members of a CouncilPosition declaration after its field bag: Potential and WarTarget go through the clause seam in Replace mode (the pointer-stored trigger fields) and Selection and DefaultSelection go to the descriptor-driven weighted-block entry. Omitted members send nothing, so an existing position keeps its parsed clauses and blocks.</summary>

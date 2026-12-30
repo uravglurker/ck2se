@@ -2123,6 +2123,14 @@ CK2SE_PLUGIN_EXPORT void* Ck2NetTest_MercenaryObject(const char* name) {
     return ContentFindName(ck2net::content::mercenary::kKind, registry, name);
 }
 
+// The government the manager's name finder answers.
+CK2SE_PLUGIN_EXPORT void* Ck2NetTest_GovernmentObject(const char* name) {
+    if (name == nullptr) return nullptr;
+    void* registry = ContentResolveRegistry(ck2net::content::government::kKind);
+    if (registry == nullptr) return nullptr;
+    return ContentFindName(ck2net::content::government::kKind, registry, name);
+}
+
 // The cb_type the manager's name finder answers.
 CK2SE_PLUGIN_EXPORT void* Ck2NetTest_CbTypeObject(const char* name) {
     if (name == nullptr) return nullptr;

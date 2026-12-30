@@ -1,6 +1,6 @@
 // GENERATED FILE - do not edit. Regenerate with: dotnet tools/Ck2se/Tools/bin/Release/net10.0/Ck2se.Tools.dll gen-content
-// Source: ck2net/gen/kinds.csv 1a17a656db4a24ee91c3f9d2224f2d30365a2acc184a86faeb56f7887ca21cbb, fields.csv 5d39d6019dbec8dba7313760b49423a81e891e6acac6ed000375bc902bb7a40d, enums.csv a15a0303f49488da4a826a7c850086e38b6471ca2591b3f3c85a21a0b3ce75e7.
-// manifest sha256 2f888a7ed89d96a762028c43d243f29fc84433e49f900324cef52dda9a3ba6ef; kinds 21, fields 476, enums 8.
+// Source: ck2net/gen/kinds.csv aed09c873e9927208afb49e1936c712493840ca261a180da6dbbc4ca45dcf7df, fields.csv 074d09de88b4f0128430e452306cfa4b1f9bdbdf53f302f6c73525c4a7695778, enums.csv a15a0303f49488da4a826a7c850086e38b6471ca2591b3f3c85a21a0b3ce75e7.
+// manifest sha256 ea08ae9c762c34a335d1073d24e07ef944fd6f43f0f9a520b44b3104e506c0be; kinds 22, fields 564, enums 8.
 
 #ifndef CK2NET_CONTENT_TABLE_G_H
 #define CK2NET_CONTENT_TABLE_G_H
@@ -38,6 +38,9 @@ namespace ck2net
         WeightedBlock = 21,
         CouncilVotingList = 22,
         SpecialTroopName = 23,
+        BitFlag = 24,
+        HoldingIndexList = 25,
+        TierList = 26,
     };
 
     inline constexpr std::uint8_t kCtorArg = 1u << 0;
@@ -65,6 +68,7 @@ namespace ck2net
         const char* name;
         std::uint32_t offset;
         std::uint32_t width;
+        std::uint8_t bit;      // a bit-flag field's bit index in the byte at offset
         Ck2NetValueType type;
         std::uint8_t access;
         Ck2NetStatus status;
@@ -209,23 +213,23 @@ namespace ck2net
         inline constexpr std::uint32_t kOffsetCultureTechpoints = 0x7a4u;
         inline constexpr std::uint32_t kWidthCultureTechpoints = 0x4u;
         inline constexpr Ck2NetFieldDesc kFields[] = {
-            { "desc", "Desc", 0x440u, 0x20u, Ck2NetValueType::LocKey, kMod, Ck2NetStatus::Proved, "loc-key", "", "", "0x140189DF0#L79-L81 (key 10395 = 0x289b desc: FUN_140c34030 takes the token string at parser+0x43c and assigns it into the std::string at building+0x440 through FUN_1400b1240); read as a localisation key by the building UI at 0x140195CF0#L319 and #L351-L352 (and its _muslim variant) - not prose" },
-            { "gold_cost", "GoldCost", 0x46cu, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "0x470;0x474", "0", "0x140189DF0#L125-L129 (key 12423 = 0x3087: FUN_140c344c0 parses and stores value * 1000 - 0x140C352D0#L21-L22 - then zeroes +0x470); read as 'the building is free' at 0x1409FC8B0#L76 and as the cost at 0x14018AD90#L136 (x the tech modifier - floor 1 gold); ctor default 0 at 0x140188160#L79" },
-            { "build_time", "BuildTime", 0x478u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "1", "0x140189DF0#L68-L70 (key 10152 = 0x27a8: FUN_1401561c0 stores the integer as written); read as days at 0x14018B0B0#L202 (x the tech modifier) and formatted at 0x14018FD90#L222; ctor default 1 at 0x140188160#L81" },
-            { "holding_type", "Holding", 0x480u, 0x4u, Ck2NetValueType::Enum, kCtorArg | kMod, Ck2NetStatus::Proved, "raw", "", "", "0x140188160#L83; values 0x14018B820#L340-L375" },
-            { "trigger", "Trigger", 0x490u, 0x0u, Ck2NetValueType::ClauseTrigger, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "", "0x140189DF0#L21-L25; 0x140188160#L87-L88" },
-            { "potential", "Potential", 0x4f0u, 0x0u, Ck2NetValueType::ClauseTrigger, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "", "0x140189DF0#L90-L94; 0x140188160#L89-L90" },
-            { "extra_tech_building_start", "ExtraTechBuildingStart", 0x670u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140189DF0#L180-L182 (key 12117 = 0x2f55: FUN_140c344c0 - x1000); read as the tech a holding needs at 0x1409FC8B0#L111 (added to the holding's level - vanilla writes 0.8 and 10.0 for this key); ctor default 0 at 0x140188160#L97" },
-            { "prerequisites", "Prerequisites", 0x690u, 0x18u, Ck2NetValueType::StringList, kMod, Ck2NetStatus::Proved, "engine-string-list", "", "", "0x140189DF0#L28-L30 (key 0x279e: FUN_140170AF0 with param_1+0x690); the header is the 0x18 vector FUN_140170AF0 fills three words of and advances 0x20-byte elements through (0x140170AF0#L152-L207), so the row carries the 0x18 header width - the list adapter writes it and the audit places it; the resolved pointer vector sits at 0x6a8 (0x14018A4D0#L40-L152)" },
-            { "not_if_x_exists", "NotIfXExists", 0x6c0u, 0x18u, Ck2NetValueType::StringList, kMod, Ck2NetStatus::Proved, "engine-string-list", "", "", "0x140189DF0#L63-L66 (key 0x279f: FUN_140170AF0 with param_1+0x6c0); the 0x18 vector header packs against upgrades_from at 0x6d8, so width 0x18 is the header while the 0x20 is the element stride" },
-            { "upgrades_from", "UpgradesFrom", 0x6d8u, 0x20u, Ck2NetValueType::String, kMod, Ck2NetStatus::Proved, "engine-string", "", "", "0x140189DF0#L98-L110 (key 0x2d73 = 11251: FUN_1400b1240 assigns the parser's token into the std::string at +0x6d8); the finaliser resolves the name through 0x14017C760 and stores the object at +0x6F8 (0x14018A4D0#L276-L296), falling back to its own default building when the name misses" },
-            { "add_number_to_name", "AddNumberToName", 0x775u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "1", "0x140189DF0#L162-L166 (key 12100 = 0x2f44: one byte); read by the finaliser 0x14018A4D0#L297 (it builds the numbered name by walking the upgrades_from chain) and by 0x140188A50#L81; ctor default 1 at 0x140188160#L136 - which is why both originals write 'add_number_to_name = no'" },
-            { "ai_creation_factor", "AiCreationFactor", 0x778u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140189DF0#L75-L77 (key 0x2bfc = 11260: FUN_1401561c0 stores the integer as written); read as the base of a candidate building's AI weight at 0x1401CEE80#L858 ((int)plVar32[0xef] on the longlong* is building+0x778), added to the feudal/republic modifier and a random term and the best score kept at 0x1401CEE80#L997-L1011; ctor default 0 at 0x140188160#L138" },
-            { "liege_piety", "LiegePiety", 0x790u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140189DF0#L169-L175 (key 12104 = 0x2f48: parse a decimal then FUN_140c352d0 - x1000); accumulated per active building at 0x1409FD020#L285-L286 (holding +0xcf4) and shown at 0x140195CF0#L717-L718" },
-            { "liege_prestige", "LiegePrestige", 0x794u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140189DF0#L177-L179 (key 12105 = 0x2f49: FUN_140c344c0 - x1000); accumulated per active building at 0x1409FD020#L287 (holding +0x19f) and shown at 0x140195CF0#L730-L731" },
-            { "military_techpoints", "MilitaryTechpoints", 0x79cu, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140189DF0#L146-L148 (key 12075 = 0x2f2b: FUN_140c344c0 - x1000); accumulated at 0x1409FD020#L290 (holding +0x1a5) and shown as POINTTYPE_MIL at 0x140195CF0#L740-L747" },
-            { "economy_techpoints", "EconomyTechpoints", 0x7a0u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140189DF0#L149-L151 (key 12076 = 0x2f2c: FUN_140c344c0 - x1000); accumulated at 0x1409FD020#L291-L292 (holding +0xd2c) and shown as POINTTYPE_ECO at 0x140195CF0#L759-L766" },
-            { "culture_techpoints", "CultureTechpoints", 0x7a4u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140189DF0#L152-L154 (key 12077 = 0x2f2d: FUN_140c344c0 - x1000); accumulated at 0x1409FD020#L293 (holding +0x1a6) and shown as POINTTYPE_CUL at 0x140195CF0#L779-L785" },
+            { "desc", "Desc", 0x440u, 0x20u, 0x0u, Ck2NetValueType::LocKey, kMod, Ck2NetStatus::Proved, "loc-key", "", "", "0x140189DF0#L79-L81 (key 10395 = 0x289b desc: FUN_140c34030 takes the token string at parser+0x43c and assigns it into the std::string at building+0x440 through FUN_1400b1240); read as a localisation key by the building UI at 0x140195CF0#L319 and #L351-L352 (and its _muslim variant) - not prose" },
+            { "gold_cost", "GoldCost", 0x46cu, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "0x470;0x474", "0", "0x140189DF0#L125-L129 (key 12423 = 0x3087: FUN_140c344c0 parses and stores value * 1000 - 0x140C352D0#L21-L22 - then zeroes +0x470); read as 'the building is free' at 0x1409FC8B0#L76 and as the cost at 0x14018AD90#L136 (x the tech modifier - floor 1 gold); ctor default 0 at 0x140188160#L79" },
+            { "build_time", "BuildTime", 0x478u, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "1", "0x140189DF0#L68-L70 (key 10152 = 0x27a8: FUN_1401561c0 stores the integer as written); read as days at 0x14018B0B0#L202 (x the tech modifier) and formatted at 0x14018FD90#L222; ctor default 1 at 0x140188160#L81" },
+            { "holding_type", "Holding", 0x480u, 0x4u, 0x0u, Ck2NetValueType::Enum, kCtorArg | kMod, Ck2NetStatus::Proved, "raw", "", "", "0x140188160#L83; values 0x14018B820#L340-L375" },
+            { "trigger", "Trigger", 0x490u, 0x0u, 0x0u, Ck2NetValueType::ClauseTrigger, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "", "0x140189DF0#L21-L25; 0x140188160#L87-L88" },
+            { "potential", "Potential", 0x4f0u, 0x0u, 0x0u, Ck2NetValueType::ClauseTrigger, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "", "0x140189DF0#L90-L94; 0x140188160#L89-L90" },
+            { "extra_tech_building_start", "ExtraTechBuildingStart", 0x670u, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140189DF0#L180-L182 (key 12117 = 0x2f55: FUN_140c344c0 - x1000); read as the tech a holding needs at 0x1409FC8B0#L111 (added to the holding's level - vanilla writes 0.8 and 10.0 for this key); ctor default 0 at 0x140188160#L97" },
+            { "prerequisites", "Prerequisites", 0x690u, 0x18u, 0x0u, Ck2NetValueType::StringList, kMod, Ck2NetStatus::Proved, "engine-string-list", "", "", "0x140189DF0#L28-L30 (key 0x279e: FUN_140170AF0 with param_1+0x690); the header is the 0x18 vector FUN_140170AF0 fills three words of and advances 0x20-byte elements through (0x140170AF0#L152-L207), so the row carries the 0x18 header width - the list adapter writes it and the audit places it; the resolved pointer vector sits at 0x6a8 (0x14018A4D0#L40-L152)" },
+            { "not_if_x_exists", "NotIfXExists", 0x6c0u, 0x18u, 0x0u, Ck2NetValueType::StringList, kMod, Ck2NetStatus::Proved, "engine-string-list", "", "", "0x140189DF0#L63-L66 (key 0x279f: FUN_140170AF0 with param_1+0x6c0); the 0x18 vector header packs against upgrades_from at 0x6d8, so width 0x18 is the header while the 0x20 is the element stride" },
+            { "upgrades_from", "UpgradesFrom", 0x6d8u, 0x20u, 0x0u, Ck2NetValueType::String, kMod, Ck2NetStatus::Proved, "engine-string", "", "", "0x140189DF0#L98-L110 (key 0x2d73 = 11251: FUN_1400b1240 assigns the parser's token into the std::string at +0x6d8); the finaliser resolves the name through 0x14017C760 and stores the object at +0x6F8 (0x14018A4D0#L276-L296), falling back to its own default building when the name misses" },
+            { "add_number_to_name", "AddNumberToName", 0x775u, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "1", "0x140189DF0#L162-L166 (key 12100 = 0x2f44: one byte); read by the finaliser 0x14018A4D0#L297 (it builds the numbered name by walking the upgrades_from chain) and by 0x140188A50#L81; ctor default 1 at 0x140188160#L136 - which is why both originals write 'add_number_to_name = no'" },
+            { "ai_creation_factor", "AiCreationFactor", 0x778u, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140189DF0#L75-L77 (key 0x2bfc = 11260: FUN_1401561c0 stores the integer as written); read as the base of a candidate building's AI weight at 0x1401CEE80#L858 ((int)plVar32[0xef] on the longlong* is building+0x778), added to the feudal/republic modifier and a random term and the best score kept at 0x1401CEE80#L997-L1011; ctor default 0 at 0x140188160#L138" },
+            { "liege_piety", "LiegePiety", 0x790u, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140189DF0#L169-L175 (key 12104 = 0x2f48: parse a decimal then FUN_140c352d0 - x1000); accumulated per active building at 0x1409FD020#L285-L286 (holding +0xcf4) and shown at 0x140195CF0#L717-L718" },
+            { "liege_prestige", "LiegePrestige", 0x794u, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140189DF0#L177-L179 (key 12105 = 0x2f49: FUN_140c344c0 - x1000); accumulated per active building at 0x1409FD020#L287 (holding +0x19f) and shown at 0x140195CF0#L730-L731" },
+            { "military_techpoints", "MilitaryTechpoints", 0x79cu, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140189DF0#L146-L148 (key 12075 = 0x2f2b: FUN_140c344c0 - x1000); accumulated at 0x1409FD020#L290 (holding +0x1a5) and shown as POINTTYPE_MIL at 0x140195CF0#L740-L747" },
+            { "economy_techpoints", "EconomyTechpoints", 0x7a0u, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140189DF0#L149-L151 (key 12076 = 0x2f2c: FUN_140c344c0 - x1000); accumulated at 0x1409FD020#L291-L292 (holding +0xd2c) and shown as POINTTYPE_ECO at 0x140195CF0#L759-L766" },
+            { "culture_techpoints", "CultureTechpoints", 0x7a4u, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140189DF0#L152-L154 (key 12077 = 0x2f2d: FUN_140c344c0 - x1000); accumulated at 0x1409FD020#L293 (holding +0x1a6) and shown as POINTTYPE_CUL at 0x140195CF0#L779-L785" },
         };
         inline constexpr std::uint32_t kFieldCount = 17u;
 
@@ -479,85 +483,85 @@ namespace ck2net
         inline constexpr std::uint32_t kOffsetAttackerUnoccupiedWarscore = 0xcd4u;
         inline constexpr std::uint32_t kWidthAttackerUnoccupiedWarscore = 0x4u;
         inline constexpr Ck2NetFieldDesc kFields[] = {
-            { "sprite", "Sprite", 0x38u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1401AAB80#L42-L46" },
-            { "truce_days", "TruceDays", 0x3cu, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1401AAB80#L184-L186" },
-            { "war_name", "WarName", 0x40u, 0x20u, Ck2NetValueType::LocKey, kMod, Ck2NetStatus::Proved, "loc-key", "", "", "0x1401AAB80#L122-L133" },
-            { "name", "TitleKey", 0x60u, 0x20u, Ck2NetValueType::LocKey, kMod, Ck2NetStatus::Proved, "loc-key", "", "", "0x1401AAB80#L29-L41" },
-            { "is_valid", "IsValid", 0x80u, 0x0u, Ck2NetValueType::ClauseTrigger, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "0", "0x1401AAB80#L113-L117" },
-            { "is_valid_title", "IsValidTitle", 0xe0u, 0x0u, Ck2NetValueType::ClauseTrigger, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "0", "0x1401AAB80#L108-L112" },
-            { "can_use", "CanUse", 0x140u, 0x0u, Ck2NetValueType::ClauseTrigger, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "0", "0x1401AAB80#L193-L197" },
-            { "can_use_gui", "CanUseGui", 0x1a0u, 0x0u, Ck2NetValueType::ClauseTrigger, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "0", "0x1401AAB80#L198-L202" },
-            { "can_use_title", "CanUseTitle", 0x200u, 0x0u, Ck2NetValueType::ClauseTrigger, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "0", "0x1401AAB80#L203-L207" },
-            { "on_add", "OnAdd", 0x260u, 0x0u, Ck2NetValueType::ClauseEffect, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "0", "0x1401AAB80#L21-L26" },
-            { "on_add_title", "OnAddTitle", 0x2c0u, 0x0u, Ck2NetValueType::ClauseEffect, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "0", "0x1401AAB80#L88-L92" },
-            { "on_add_posttitle", "OnAddPosttitle", 0x320u, 0x0u, Ck2NetValueType::ClauseEffect, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "0", "0x1401AAB80#L230-L234" },
-            { "on_success", "OnSuccess", 0x380u, 0x0u, Ck2NetValueType::ClauseEffect, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "0", "0x1401AAB80#L73-L77" },
-            { "on_success_title", "OnSuccessTitle", 0x3e0u, 0x0u, Ck2NetValueType::ClauseEffect, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "0", "0x1401AAB80#L93-L97" },
-            { "on_success_posttitle", "OnSuccessPosttitle", 0x440u, 0x0u, Ck2NetValueType::ClauseEffect, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "0", "0x1401AAB80#L235-L239" },
-            { "on_fail", "OnFail", 0x4a0u, 0x0u, Ck2NetValueType::ClauseEffect, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "0", "0x1401AAB80#L78-L82" },
-            { "on_fail_title", "OnFailTitle", 0x500u, 0x0u, Ck2NetValueType::ClauseEffect, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "0", "0x1401AAB80#L98-L102" },
-            { "on_fail_posttitle", "OnFailPosttitle", 0x560u, 0x0u, Ck2NetValueType::ClauseEffect, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "0", "0x1401AAB80#L240-L244" },
-            { "on_reverse_demand", "OnReverseDemand", 0x5c0u, 0x0u, Ck2NetValueType::ClauseEffect, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "0", "0x1401AAB80#L83-L87" },
-            { "on_reverse_demand_title", "OnReverseDemandTitle", 0x620u, 0x0u, Ck2NetValueType::ClauseEffect, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "0", "0x1401AAB80#L103-L107" },
-            { "on_reverse_demand_posttitle", "OnReverseDemandPosttitle", 0x680u, 0x0u, Ck2NetValueType::ClauseEffect, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "0", "0x1401AAB80#L245-L249" },
-            { "on_attacker_leader_death", "OnAttackerLeaderDeath", 0x6e0u, 0x0u, Ck2NetValueType::ClauseEffect, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "0", "0x1401AAB80#L143-L147" },
-            { "on_defender_leader_death", "OnDefenderLeaderDeath", 0x740u, 0x0u, Ck2NetValueType::ClauseEffect, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "0", "0x1401AAB80#L148-L152" },
-            { "on_thirdparty_death", "OnThirdpartyDeath", 0x7a0u, 0x0u, Ck2NetValueType::ClauseEffect, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "0", "0x1401AAB80#L153-L157" },
-            { "on_invalidation", "OnInvalidation", 0x800u, 0x0u, Ck2NetValueType::ClauseEffect, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "0", "0x1401AAB80#L322-L327" },
-            { "on_invalidation_title", "OnInvalidationTitle", 0x860u, 0x0u, Ck2NetValueType::ClauseEffect, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "0", "0x1401AAB80#L356-L361" },
-            { "on_invalidation_posttitle", "OnInvalidationPosttitle", 0x8c0u, 0x0u, Ck2NetValueType::ClauseEffect, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "0", "0x1401AAB80#L362-L365" },
-            { "attacker_ai_victory_worth", "AttackerAiVictoryWorth", 0x920u, 0x0u, Ck2NetValueType::WeightedBlock, kMod, Ck2NetStatus::Proved, "weighted-block", "", "1", "0x1401AAB80#L66-L71" },
-            { "attacker_ai_defeat_worth", "AttackerAiDefeatWorth", 0x9b0u, 0x0u, Ck2NetValueType::WeightedBlock, kMod, Ck2NetStatus::Proved, "weighted-block", "", "1", "0x1401AAB80#L167-L171" },
-            { "defender_ai_victory_worth", "DefenderAiVictoryWorth", 0xa40u, 0x0u, Ck2NetValueType::WeightedBlock, kMod, Ck2NetStatus::Proved, "weighted-block", "", "1", "0x1401AAB80#L172-L176" },
-            { "defender_ai_defeat_worth", "DefenderAiDefeatWorth", 0xad0u, 0x0u, Ck2NetValueType::WeightedBlock, kMod, Ck2NetStatus::Proved, "weighted-block", "", "1", "0x1401AAB80#L177-L181" },
-            { "is_permanent", "IsPermanent", 0xbb0u, 0x1u, Ck2NetValueType::Bool, kMod | kCreateOnly, Ck2NetStatus::Proved, "raw", "", "0", "0x1401AAB80#L134-L136" },
-            { "other_de_jure_claim", "OtherDeJureClaim", 0xbb1u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1401AAB80#L137-L139" },
-            { "is_revolt_cb", "IsRevoltCb", 0xbb4u, 0x1u, Ck2NetValueType::Bool, kMod | kCreateOnly, Ck2NetStatus::Proved, "raw", "", "0", "0x1401AAB80#L161-L163" },
-            { "is_tyranny_cb", "IsTyrannyCb", 0xbb5u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1401AAB80#L332-L340" },
-            { "allow_whitepeace", "AllowWhitepeace", 0xbb8u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "1", "0x1401AAB80#L140-L142" },
-            { "hostile_against_others", "HostileAgainstOthers", 0xbb9u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1401AAB80#L187-L189" },
-            { "full_hostility", "FullHostility", 0xbbau, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1401AAB80#L368-L369" },
-            { "press_claim", "PressClaim", 0xbbbu, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1401AAB80#L190-L192" },
-            { "check_all_titles", "CheckAllTitles", 0xbc0u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1401AAB80#L208-L210" },
-            { "check_all_trade_posts", "CheckAllTradePosts", 0xbc1u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1401AAB80#L211-L213" },
-            { "check_actor_direct_vassals", "CheckActorDirectVassals", 0xbc2u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1401AAB80#L255-L257" },
-            { "check_de_jure_tier", "CheckDeJureTier", 0xbc4u, 0x4u, Ck2NetValueType::Enum, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1401AAB80#L214-L217" },
-            { "can_call_vassals", "CanCallVassals", 0xbc8u, 0x1u, Ck2NetValueType::Bool, kMod | kCreateOnly, Ck2NetStatus::Proved, "raw", "", "0", "0x1401AAB80#L218-L220" },
-            { "can_ask_to_join_war", "CanAskToJoinWar", 0xbc9u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "1", "0x1401AAB80#L262-L264" },
-            { "reflect_titleholder_change", "ReflectTitleholderChange", 0xbcau, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "1", "0x1401AAB80#L250-L252" },
-            { "can_call_allies", "CanCallAllies", 0xbcbu, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "1", "0x1401AAB80#L258-L261" },
-            { "defender_can_call_allies", "DefenderCanCallAllies", 0xbccu, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "1", "0x1401AAB80#L317" },
-            { "can_attack_vassals", "CanAttackVassals", 0xbcdu, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1401AAB80#L265-L267" },
-            { "is_crusade", "IsCrusade", 0xbd1u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1401AAB80#L17-L19" },
-            { "is_claim_all", "IsClaimAll", 0xbd4u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1401AAB80#L61-L62" },
-            { "major_revolt", "MajorRevolt", 0xbdcu, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1401AAB80#L271-L273" },
-            { "is_holy_war", "IsHolyWar", 0xbddu, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1401AAB80#L225-L228" },
-            { "is_independence", "IsIndependence", 0xbdeu, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1401AAB80#L158-L160" },
-            { "allow_distant", "AllowDistant", 0xbe0u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1401AAB80#L268-L270" },
-            { "apply_short_occ_mod", "ApplyShortOccMod", 0xbe1u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "1", "0x1401AAB80#L57-L59" },
-            { "apply_long_occ_mod", "ApplyLongOccMod", 0xbe2u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "1", "0x1401AAB80#L55" },
-            { "attacker_rel_head_is_ally", "AttackerRelHeadIsAlly", 0xbe3u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1401AAB80#L308-L310" },
-            { "defender_rel_head_is_ally", "DefenderRelHeadIsAlly", 0xbe4u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1401AAB80#L311-L313" },
-            { "display_on_map", "DisplayOnMap", 0xbe5u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "1", "0x1401AAB80#L300-L302" },
-            { "allowed_to_target_tributaries", "AllowedToTargetTributaries", 0xbe6u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "1", "0x1401AAB80#L328-L330" },
-            { "hostages_block_cb", "HostagesBlockCb", 0xbe7u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "1", "0x1401AAB80#L378-L380" },
-            { "capturing_attacker_is_complete_victory", "CapturingAttackerIsCompleteVictory", 0xbe8u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "1", "0x1401AAB80#L428-L430" },
-            { "capturing_defender_is_complete_victory", "CapturingDefenderIsCompleteVictory", 0xbe9u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "1", "0x1401AAB80#L431-L433" },
-            { "piety_cost", "PietyCost", 0xbecu, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1401AAB80#L274-L283" },
-            { "prestige_cost", "PrestigeCost", 0xbf0u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1401AAB80#L284-L286" },
-            { "battle_warscore_mult", "BattleWarscoreMult", 0xbf4u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "1000", "0x1401AAB80#L304-L307" },
-            { "att_ticking_war_score_multiplier", "AttTickingWarScoreMultiplier", 0xbf8u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "1000", "0x1401AAB80#L381-L388" },
-            { "def_ticking_war_score_multiplier", "DefTickingWarScoreMultiplier", 0xbfcu, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "1000", "0x1401AAB80#L389-L391" },
-            { "max_defender_occupation_score", "MaxDefenderOccupationScore", 0xc00u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "100", "0x1401AAB80#L295-L298" },
-            { "max_attacker_occupation_score", "MaxAttackerOccupationScore", 0xc04u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "100", "0x1401AAB80#L373-L375" },
-            { "max_defender_battle_score", "MaxDefenderBattleScore", 0xc08u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "-1", "0x1401AAB80#L422-L427" },
-            { "max_attacker_battle_score", "MaxAttackerBattleScore", 0xc0cu, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "-1", "0x1401AAB80#L422-L427" },
-            { "sort_priority", "SortPriority", 0xc10u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1401AAB80#L436" },
-            { "diplo_view_region", "DiploViewRegion", 0xc18u, 0x20u, Ck2NetValueType::LocKey, kMod, Ck2NetStatus::Proved, "loc-key", "", "", "0x1401AAB80#L362-L365" },
-            { "infamy_modifier", "InfamyModifier", 0xc38u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "1000", "0x1401AAB80#L333-L336" },
-            { "ai_will_do", "AiWillDo", 0xc40u, 0x0u, Ck2NetValueType::WeightedBlock, kMod, Ck2NetStatus::Proved, "weighted-block", "", "1", "0x1401AAB80#L47-L51" },
-            { "defender_unoccupied_warscore", "DefenderUnoccupiedWarscore", 0xcd0u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "2", "0x1401AAB80#L408-L421" },
-            { "attacker_unoccupied_warscore", "AttackerUnoccupiedWarscore", 0xcd4u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "2", "0x1401AAB80#L394-L407" },
+            { "sprite", "Sprite", 0x38u, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1401AAB80#L42-L46" },
+            { "truce_days", "TruceDays", 0x3cu, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1401AAB80#L184-L186" },
+            { "war_name", "WarName", 0x40u, 0x20u, 0x0u, Ck2NetValueType::LocKey, kMod, Ck2NetStatus::Proved, "loc-key", "", "", "0x1401AAB80#L122-L133" },
+            { "name", "TitleKey", 0x60u, 0x20u, 0x0u, Ck2NetValueType::LocKey, kMod, Ck2NetStatus::Proved, "loc-key", "", "", "0x1401AAB80#L29-L41" },
+            { "is_valid", "IsValid", 0x80u, 0x0u, 0x0u, Ck2NetValueType::ClauseTrigger, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "0", "0x1401AAB80#L113-L117" },
+            { "is_valid_title", "IsValidTitle", 0xe0u, 0x0u, 0x0u, Ck2NetValueType::ClauseTrigger, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "0", "0x1401AAB80#L108-L112" },
+            { "can_use", "CanUse", 0x140u, 0x0u, 0x0u, Ck2NetValueType::ClauseTrigger, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "0", "0x1401AAB80#L193-L197" },
+            { "can_use_gui", "CanUseGui", 0x1a0u, 0x0u, 0x0u, Ck2NetValueType::ClauseTrigger, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "0", "0x1401AAB80#L198-L202" },
+            { "can_use_title", "CanUseTitle", 0x200u, 0x0u, 0x0u, Ck2NetValueType::ClauseTrigger, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "0", "0x1401AAB80#L203-L207" },
+            { "on_add", "OnAdd", 0x260u, 0x0u, 0x0u, Ck2NetValueType::ClauseEffect, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "0", "0x1401AAB80#L21-L26" },
+            { "on_add_title", "OnAddTitle", 0x2c0u, 0x0u, 0x0u, Ck2NetValueType::ClauseEffect, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "0", "0x1401AAB80#L88-L92" },
+            { "on_add_posttitle", "OnAddPosttitle", 0x320u, 0x0u, 0x0u, Ck2NetValueType::ClauseEffect, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "0", "0x1401AAB80#L230-L234" },
+            { "on_success", "OnSuccess", 0x380u, 0x0u, 0x0u, Ck2NetValueType::ClauseEffect, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "0", "0x1401AAB80#L73-L77" },
+            { "on_success_title", "OnSuccessTitle", 0x3e0u, 0x0u, 0x0u, Ck2NetValueType::ClauseEffect, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "0", "0x1401AAB80#L93-L97" },
+            { "on_success_posttitle", "OnSuccessPosttitle", 0x440u, 0x0u, 0x0u, Ck2NetValueType::ClauseEffect, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "0", "0x1401AAB80#L235-L239" },
+            { "on_fail", "OnFail", 0x4a0u, 0x0u, 0x0u, Ck2NetValueType::ClauseEffect, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "0", "0x1401AAB80#L78-L82" },
+            { "on_fail_title", "OnFailTitle", 0x500u, 0x0u, 0x0u, Ck2NetValueType::ClauseEffect, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "0", "0x1401AAB80#L98-L102" },
+            { "on_fail_posttitle", "OnFailPosttitle", 0x560u, 0x0u, 0x0u, Ck2NetValueType::ClauseEffect, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "0", "0x1401AAB80#L240-L244" },
+            { "on_reverse_demand", "OnReverseDemand", 0x5c0u, 0x0u, 0x0u, Ck2NetValueType::ClauseEffect, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "0", "0x1401AAB80#L83-L87" },
+            { "on_reverse_demand_title", "OnReverseDemandTitle", 0x620u, 0x0u, 0x0u, Ck2NetValueType::ClauseEffect, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "0", "0x1401AAB80#L103-L107" },
+            { "on_reverse_demand_posttitle", "OnReverseDemandPosttitle", 0x680u, 0x0u, 0x0u, Ck2NetValueType::ClauseEffect, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "0", "0x1401AAB80#L245-L249" },
+            { "on_attacker_leader_death", "OnAttackerLeaderDeath", 0x6e0u, 0x0u, 0x0u, Ck2NetValueType::ClauseEffect, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "0", "0x1401AAB80#L143-L147" },
+            { "on_defender_leader_death", "OnDefenderLeaderDeath", 0x740u, 0x0u, 0x0u, Ck2NetValueType::ClauseEffect, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "0", "0x1401AAB80#L148-L152" },
+            { "on_thirdparty_death", "OnThirdpartyDeath", 0x7a0u, 0x0u, 0x0u, Ck2NetValueType::ClauseEffect, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "0", "0x1401AAB80#L153-L157" },
+            { "on_invalidation", "OnInvalidation", 0x800u, 0x0u, 0x0u, Ck2NetValueType::ClauseEffect, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "0", "0x1401AAB80#L322-L327" },
+            { "on_invalidation_title", "OnInvalidationTitle", 0x860u, 0x0u, 0x0u, Ck2NetValueType::ClauseEffect, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "0", "0x1401AAB80#L356-L361" },
+            { "on_invalidation_posttitle", "OnInvalidationPosttitle", 0x8c0u, 0x0u, 0x0u, Ck2NetValueType::ClauseEffect, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "0", "0x1401AAB80#L362-L365" },
+            { "attacker_ai_victory_worth", "AttackerAiVictoryWorth", 0x920u, 0x0u, 0x0u, Ck2NetValueType::WeightedBlock, kMod, Ck2NetStatus::Proved, "weighted-block", "", "1", "0x1401AAB80#L66-L71" },
+            { "attacker_ai_defeat_worth", "AttackerAiDefeatWorth", 0x9b0u, 0x0u, 0x0u, Ck2NetValueType::WeightedBlock, kMod, Ck2NetStatus::Proved, "weighted-block", "", "1", "0x1401AAB80#L167-L171" },
+            { "defender_ai_victory_worth", "DefenderAiVictoryWorth", 0xa40u, 0x0u, 0x0u, Ck2NetValueType::WeightedBlock, kMod, Ck2NetStatus::Proved, "weighted-block", "", "1", "0x1401AAB80#L172-L176" },
+            { "defender_ai_defeat_worth", "DefenderAiDefeatWorth", 0xad0u, 0x0u, 0x0u, Ck2NetValueType::WeightedBlock, kMod, Ck2NetStatus::Proved, "weighted-block", "", "1", "0x1401AAB80#L177-L181" },
+            { "is_permanent", "IsPermanent", 0xbb0u, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod | kCreateOnly, Ck2NetStatus::Proved, "raw", "", "0", "0x1401AAB80#L134-L136" },
+            { "other_de_jure_claim", "OtherDeJureClaim", 0xbb1u, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1401AAB80#L137-L139" },
+            { "is_revolt_cb", "IsRevoltCb", 0xbb4u, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod | kCreateOnly, Ck2NetStatus::Proved, "raw", "", "0", "0x1401AAB80#L161-L163" },
+            { "is_tyranny_cb", "IsTyrannyCb", 0xbb5u, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1401AAB80#L332-L340" },
+            { "allow_whitepeace", "AllowWhitepeace", 0xbb8u, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "1", "0x1401AAB80#L140-L142" },
+            { "hostile_against_others", "HostileAgainstOthers", 0xbb9u, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1401AAB80#L187-L189" },
+            { "full_hostility", "FullHostility", 0xbbau, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1401AAB80#L368-L369" },
+            { "press_claim", "PressClaim", 0xbbbu, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1401AAB80#L190-L192" },
+            { "check_all_titles", "CheckAllTitles", 0xbc0u, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1401AAB80#L208-L210" },
+            { "check_all_trade_posts", "CheckAllTradePosts", 0xbc1u, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1401AAB80#L211-L213" },
+            { "check_actor_direct_vassals", "CheckActorDirectVassals", 0xbc2u, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1401AAB80#L255-L257" },
+            { "check_de_jure_tier", "CheckDeJureTier", 0xbc4u, 0x4u, 0x0u, Ck2NetValueType::Enum, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1401AAB80#L214-L217" },
+            { "can_call_vassals", "CanCallVassals", 0xbc8u, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod | kCreateOnly, Ck2NetStatus::Proved, "raw", "", "0", "0x1401AAB80#L218-L220" },
+            { "can_ask_to_join_war", "CanAskToJoinWar", 0xbc9u, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "1", "0x1401AAB80#L262-L264" },
+            { "reflect_titleholder_change", "ReflectTitleholderChange", 0xbcau, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "1", "0x1401AAB80#L250-L252" },
+            { "can_call_allies", "CanCallAllies", 0xbcbu, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "1", "0x1401AAB80#L258-L261" },
+            { "defender_can_call_allies", "DefenderCanCallAllies", 0xbccu, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "1", "0x1401AAB80#L317" },
+            { "can_attack_vassals", "CanAttackVassals", 0xbcdu, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1401AAB80#L265-L267" },
+            { "is_crusade", "IsCrusade", 0xbd1u, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1401AAB80#L17-L19" },
+            { "is_claim_all", "IsClaimAll", 0xbd4u, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1401AAB80#L61-L62" },
+            { "major_revolt", "MajorRevolt", 0xbdcu, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1401AAB80#L271-L273" },
+            { "is_holy_war", "IsHolyWar", 0xbddu, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1401AAB80#L225-L228" },
+            { "is_independence", "IsIndependence", 0xbdeu, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1401AAB80#L158-L160" },
+            { "allow_distant", "AllowDistant", 0xbe0u, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1401AAB80#L268-L270" },
+            { "apply_short_occ_mod", "ApplyShortOccMod", 0xbe1u, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "1", "0x1401AAB80#L57-L59" },
+            { "apply_long_occ_mod", "ApplyLongOccMod", 0xbe2u, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "1", "0x1401AAB80#L55" },
+            { "attacker_rel_head_is_ally", "AttackerRelHeadIsAlly", 0xbe3u, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1401AAB80#L308-L310" },
+            { "defender_rel_head_is_ally", "DefenderRelHeadIsAlly", 0xbe4u, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1401AAB80#L311-L313" },
+            { "display_on_map", "DisplayOnMap", 0xbe5u, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "1", "0x1401AAB80#L300-L302" },
+            { "allowed_to_target_tributaries", "AllowedToTargetTributaries", 0xbe6u, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "1", "0x1401AAB80#L328-L330" },
+            { "hostages_block_cb", "HostagesBlockCb", 0xbe7u, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "1", "0x1401AAB80#L378-L380" },
+            { "capturing_attacker_is_complete_victory", "CapturingAttackerIsCompleteVictory", 0xbe8u, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "1", "0x1401AAB80#L428-L430" },
+            { "capturing_defender_is_complete_victory", "CapturingDefenderIsCompleteVictory", 0xbe9u, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "1", "0x1401AAB80#L431-L433" },
+            { "piety_cost", "PietyCost", 0xbecu, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1401AAB80#L274-L283" },
+            { "prestige_cost", "PrestigeCost", 0xbf0u, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1401AAB80#L284-L286" },
+            { "battle_warscore_mult", "BattleWarscoreMult", 0xbf4u, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "1000", "0x1401AAB80#L304-L307" },
+            { "att_ticking_war_score_multiplier", "AttTickingWarScoreMultiplier", 0xbf8u, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "1000", "0x1401AAB80#L381-L388" },
+            { "def_ticking_war_score_multiplier", "DefTickingWarScoreMultiplier", 0xbfcu, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "1000", "0x1401AAB80#L389-L391" },
+            { "max_defender_occupation_score", "MaxDefenderOccupationScore", 0xc00u, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "100", "0x1401AAB80#L295-L298" },
+            { "max_attacker_occupation_score", "MaxAttackerOccupationScore", 0xc04u, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "100", "0x1401AAB80#L373-L375" },
+            { "max_defender_battle_score", "MaxDefenderBattleScore", 0xc08u, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "-1", "0x1401AAB80#L422-L427" },
+            { "max_attacker_battle_score", "MaxAttackerBattleScore", 0xc0cu, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "-1", "0x1401AAB80#L422-L427" },
+            { "sort_priority", "SortPriority", 0xc10u, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1401AAB80#L436" },
+            { "diplo_view_region", "DiploViewRegion", 0xc18u, 0x20u, 0x0u, Ck2NetValueType::LocKey, kMod, Ck2NetStatus::Proved, "loc-key", "", "", "0x1401AAB80#L362-L365" },
+            { "infamy_modifier", "InfamyModifier", 0xc38u, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "1000", "0x1401AAB80#L333-L336" },
+            { "ai_will_do", "AiWillDo", 0xc40u, 0x0u, 0x0u, Ck2NetValueType::WeightedBlock, kMod, Ck2NetStatus::Proved, "weighted-block", "", "1", "0x1401AAB80#L47-L51" },
+            { "defender_unoccupied_warscore", "DefenderUnoccupiedWarscore", 0xcd0u, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "2", "0x1401AAB80#L408-L421" },
+            { "attacker_unoccupied_warscore", "AttackerUnoccupiedWarscore", 0xcd4u, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "2", "0x1401AAB80#L394-L407" },
         };
         inline constexpr std::uint32_t kFieldCount = 79u;
 
@@ -764,13 +768,13 @@ namespace ck2net
         inline constexpr std::uint32_t kOffsetVotingPatterns = 0x188u;
         inline constexpr std::uint32_t kWidthVotingPatterns = 0x18u;
         inline constexpr Ck2NetFieldDesc kFields[] = {
-            { "icon", "Icon", 0x50u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "1", "0x140408250#L39-L46" },
-            { "may_request_law_change", "MayRequestLawChange", 0x54u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "1", "0x140408250#L118-L125" },
-            { "potential", "Potential", 0x58u, 0x8u, Ck2NetValueType::ClauseTriggerPointer, kMod, Ck2NetStatus::Proved, "pointer-trigger", "", "0", "0x140408250#L47-L63" },
-            { "selection", "Selection", 0x60u, 0x0u, Ck2NetValueType::WeightedBlock, kMod, Ck2NetStatus::Proved, "weighted-block", "", "1", "0x140408250#L64-L67" },
-            { "default_selection", "DefaultSelection", 0xf0u, 0x0u, Ck2NetValueType::WeightedBlock, kMod, Ck2NetStatus::Proved, "weighted-block", "", "1", "0x140408250#L35-L38" },
-            { "war_target", "WarTarget", 0x180u, 0x8u, Ck2NetValueType::ClauseTriggerPointer, kMod, Ck2NetStatus::Proved, "pointer-trigger", "", "0", "0x140408250#L70-L85" },
-            { "voting_patterns", "VotingPatterns", 0x188u, 0x18u, Ck2NetValueType::CouncilVotingList, kMod, Ck2NetStatus::Proved, "council-voting-list", "", "", "0x140408250#L86-L116" },
+            { "icon", "Icon", 0x50u, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "1", "0x140408250#L39-L46" },
+            { "may_request_law_change", "MayRequestLawChange", 0x54u, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "1", "0x140408250#L118-L125" },
+            { "potential", "Potential", 0x58u, 0x8u, 0x0u, Ck2NetValueType::ClauseTriggerPointer, kMod, Ck2NetStatus::Proved, "pointer-trigger", "", "0", "0x140408250#L47-L63" },
+            { "selection", "Selection", 0x60u, 0x0u, 0x0u, Ck2NetValueType::WeightedBlock, kMod, Ck2NetStatus::Proved, "weighted-block", "", "1", "0x140408250#L64-L67" },
+            { "default_selection", "DefaultSelection", 0xf0u, 0x0u, 0x0u, Ck2NetValueType::WeightedBlock, kMod, Ck2NetStatus::Proved, "weighted-block", "", "1", "0x140408250#L35-L38" },
+            { "war_target", "WarTarget", 0x180u, 0x8u, 0x0u, Ck2NetValueType::ClauseTriggerPointer, kMod, Ck2NetStatus::Proved, "pointer-trigger", "", "0", "0x140408250#L70-L85" },
+            { "voting_patterns", "VotingPatterns", 0x188u, 0x18u, 0x0u, Ck2NetValueType::CouncilVotingList, kMod, Ck2NetStatus::Proved, "council-voting-list", "", "", "0x140408250#L86-L116" },
         };
         inline constexpr std::uint32_t kFieldCount = 7u;
 
@@ -929,48 +933,48 @@ namespace ck2net
         inline constexpr std::uint32_t kOffsetIsNameRandomized = 0x82au;
         inline constexpr std::uint32_t kWidthIsNameRandomized = 0x1u;
         inline constexpr Ck2NetFieldDesc kFields[] = {
-            { "group", "Group", 0x0u, 0x0u, Ck2NetValueType::ParentName, kMod | kCreateOnly, Ck2NetStatus::Proved, "parent-name", "", "", "0x14045D030#L410-L444; 0x14045DD90#L109" },
-            { "graphical_culture", "GraphicalCulture", 0x158u, 0x0u, Ck2NetValueType::GraphicalCultureRef, kMod, Ck2NetStatus::Proved, "graphical-culture-single", "", "", "0x14045EAC0#L168-L208" },
-            { "graphical_cultures", "GraphicalCultures", 0x158u, 0x18u, Ck2NetValueType::GraphicalCultureList, kMod, Ck2NetStatus::Proved, "graphical-culture-list", "", "", "0x14045EAC0#L467-L571" },
-            { "second_graphical_culture", "SecondGraphicalCulture", 0x158u, 0x0u, Ck2NetValueType::GraphicalCultureRef, kMod, Ck2NetStatus::Proved, "graphical-culture-append", "", "", "0x14045EAC0#L50-L110" },
-            { "unit_graphical_culture", "UnitGraphicalCulture", 0x170u, 0x0u, Ck2NetValueType::GraphicalCultureRef, kMod, Ck2NetStatus::Proved, "graphical-culture-single", "", "", "0x14045EAC0#L596-L635" },
-            { "unit_graphical_cultures", "UnitGraphicalCultures", 0x170u, 0x18u, Ck2NetValueType::GraphicalCultureList, kMod, Ck2NetStatus::Proved, "graphical-culture-list", "", "", "0x14045EAC0#L636-L712" },
-            { "modifier", "Modifier", 0x188u, 0x8u, Ck2NetValueType::EventModifierName, kMod, Ck2NetStatus::Proved, "event-modifier-name", "", "0", "0x14045EAC0#L209-L214" },
-            { "secondary_event_pictures", "SecondaryEventPictures", 0x198u, 0x20u, Ck2NetValueType::LocKey, kMod, Ck2NetStatus::Proved, "loc-key", "", "", "0x14045EAC0#L433-L449" },
-            { "male_names", "MaleNames", 0x1b8u, 0x18u, Ck2NetValueType::NameList, kMod | kCreateOnly, Ck2NetStatus::Proved, "culture-name-list", "", "", "0x14045EAC0#L224-L274" },
-            { "female_names", "FemaleNames", 0x208u, 0x18u, Ck2NetValueType::NameList, kMod | kCreateOnly, Ck2NetStatus::Proved, "culture-name-list", "", "", "0x14045EAC0#L275-L325" },
-            { "alternate_start", "AlternateStart", 0x258u, 0x0u, Ck2NetValueType::ClauseTrigger, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "", "0x14045EAC0#L582-L587; 0x14045DD90#L152-L156" },
-            { "prefix", "Prefix", 0x2b8u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14045EAC0#L327-L329" },
-            { "horde", "Horde", 0x2b9u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14045EAC0#L395-L397" },
-            { "dynasty_title_names", "DynastyTitleNames", 0x2bau, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14045EAC0#L398-L400" },
-            { "founder_named_dynasties", "FounderNamedDynasties", 0x2bbu, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14045EAC0#L349-L351" },
-            { "disinherit_from_blinding", "DisinheritFromBlinding", 0x2bcu, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14045EAC0#L401-L403" },
-            { "used_for_random", "UsedForRandom", 0x2bdu, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "1", "0x14045EAC0#L404-L406; 0x14045DD90#L157" },
-            { "dukes_called_kings", "DukesCalledKings", 0x2beu, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14045EAC0#L407-L409" },
-            { "count_titles_hidden", "CountTitlesHidden", 0x2bfu, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14045EAC0#L390-L393" },
-            { "baron_titles_hidden", "BaronTitlesHidden", 0x2c0u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14045EAC0#L410-L412" },
-            { "seafarer", "Seafarer", 0x2c1u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14045EAC0#L463-L466" },
-            { "allow_looting", "AllowLooting", 0x2c2u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14045EAC0#L416-L419" },
-            { "allow_in_ruler_designer", "AllowInRulerDesigner", 0x2c3u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "1", "0x14045EAC0#L450-L453; 0x14045DD90#L158" },
-            { "castes", "Castes", 0x2c4u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14045EAC0#L573-L576" },
-            { "nomadic_in_alt_start", "NomadicInAltStart", 0x2c5u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14045EAC0#L588-L591" },
-            { "feminist", "Feminist", 0x2c6u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14045EAC0#L429-L432" },
-            { "dynasty_name_first", "DynastyNameFirst", 0x2c7u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14045EAC0#L458-L461" },
-            { "grammar_transform", "GrammarTransform", 0x2c8u, 0x4u, Ck2NetValueType::Enum, kMod, Ck2NetStatus::Proved, "raw", "", "4", "0x14045EAC0#L353-L384" },
-            { "male_patronym", "MalePatronym", 0x2d0u, 0x20u, Ck2NetValueType::String, kMod, Ck2NetStatus::Proved, "engine-string", "", "", "0x14045EAC0#L331-L336" },
-            { "female_patronym", "FemalePatronym", 0x2f0u, 0x20u, Ck2NetValueType::String, kMod, Ck2NetStatus::Proved, "engine-string", "", "", "0x14045EAC0#L220-L223" },
-            { "from_dynasty_prefix", "FromDynastyPrefix", 0x310u, 0x20u, Ck2NetValueType::String, kMod, Ck2NetStatus::Proved, "engine-string", "", "", "0x14045EAC0#L337-L340" },
-            { "from_dynasty_suffix", "FromDynastySuffix", 0x330u, 0x20u, Ck2NetValueType::String, kMod, Ck2NetStatus::Proved, "engine-string", "", "", "0x14045EAC0#L341-L344" },
-            { "bastard_dynasty_prefix", "BastardDynastyPrefix", 0x350u, 0x20u, Ck2NetValueType::String, kMod, Ck2NetStatus::Proved, "engine-string", "", "", "0x14045EAC0#L345-L348" },
-            { "tribal_name", "TribalName", 0x370u, 0x20u, Ck2NetValueType::LocKey, kMod, Ck2NetStatus::Proved, "loc-key", "", "TRIBAL_NAME_PROV", "0x14045EAC0#L385-L389; 0x14045DD90#L210-L212" },
-            { "pat_grf_name_chance", "PatGrfNameChance", 0x390u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "30", "0x14045EAC0#L118-L121" },
-            { "mat_grf_name_chance", "MatGrfNameChance", 0x394u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "10", "0x14045EAC0#L150-L153" },
-            { "father_name_chance", "FatherNameChance", 0x398u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "5", "0x14045EAC0#L154-L157" },
-            { "pat_grm_name_chance", "PatGrmNameChance", 0x39cu, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "10", "0x14045EAC0#L158-L163" },
-            { "mat_grm_name_chance", "MatGrmNameChance", 0x3a0u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "30", "0x14045EAC0#L146-L149" },
-            { "mother_name_chance", "MotherNameChance", 0x3a4u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "5", "0x14045EAC0#L164-L167" },
-            { "parent", "Parent", 0x3f8u, 0x8u, Ck2NetValueType::CultureRef, kMod | kCreateOnly, Ck2NetStatus::Proved, "culture-ref", "", "", "0x14045EAC0#L132-L143" },
-            { "is_name_randomized", "IsNameRandomized", 0x82au, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14045EAC0#L592-L595" },
+            { "group", "Group", 0x0u, 0x0u, 0x0u, Ck2NetValueType::ParentName, kMod | kCreateOnly, Ck2NetStatus::Proved, "parent-name", "", "", "0x14045D030#L410-L444; 0x14045DD90#L109" },
+            { "graphical_culture", "GraphicalCulture", 0x158u, 0x0u, 0x0u, Ck2NetValueType::GraphicalCultureRef, kMod, Ck2NetStatus::Proved, "graphical-culture-single", "", "", "0x14045EAC0#L168-L208" },
+            { "graphical_cultures", "GraphicalCultures", 0x158u, 0x18u, 0x0u, Ck2NetValueType::GraphicalCultureList, kMod, Ck2NetStatus::Proved, "graphical-culture-list", "", "", "0x14045EAC0#L467-L571" },
+            { "second_graphical_culture", "SecondGraphicalCulture", 0x158u, 0x0u, 0x0u, Ck2NetValueType::GraphicalCultureRef, kMod, Ck2NetStatus::Proved, "graphical-culture-append", "", "", "0x14045EAC0#L50-L110" },
+            { "unit_graphical_culture", "UnitGraphicalCulture", 0x170u, 0x0u, 0x0u, Ck2NetValueType::GraphicalCultureRef, kMod, Ck2NetStatus::Proved, "graphical-culture-single", "", "", "0x14045EAC0#L596-L635" },
+            { "unit_graphical_cultures", "UnitGraphicalCultures", 0x170u, 0x18u, 0x0u, Ck2NetValueType::GraphicalCultureList, kMod, Ck2NetStatus::Proved, "graphical-culture-list", "", "", "0x14045EAC0#L636-L712" },
+            { "modifier", "Modifier", 0x188u, 0x8u, 0x0u, Ck2NetValueType::EventModifierName, kMod, Ck2NetStatus::Proved, "event-modifier-name", "", "0", "0x14045EAC0#L209-L214" },
+            { "secondary_event_pictures", "SecondaryEventPictures", 0x198u, 0x20u, 0x0u, Ck2NetValueType::LocKey, kMod, Ck2NetStatus::Proved, "loc-key", "", "", "0x14045EAC0#L433-L449" },
+            { "male_names", "MaleNames", 0x1b8u, 0x18u, 0x0u, Ck2NetValueType::NameList, kMod | kCreateOnly, Ck2NetStatus::Proved, "culture-name-list", "", "", "0x14045EAC0#L224-L274" },
+            { "female_names", "FemaleNames", 0x208u, 0x18u, 0x0u, Ck2NetValueType::NameList, kMod | kCreateOnly, Ck2NetStatus::Proved, "culture-name-list", "", "", "0x14045EAC0#L275-L325" },
+            { "alternate_start", "AlternateStart", 0x258u, 0x0u, 0x0u, Ck2NetValueType::ClauseTrigger, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "", "0x14045EAC0#L582-L587; 0x14045DD90#L152-L156" },
+            { "prefix", "Prefix", 0x2b8u, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14045EAC0#L327-L329" },
+            { "horde", "Horde", 0x2b9u, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14045EAC0#L395-L397" },
+            { "dynasty_title_names", "DynastyTitleNames", 0x2bau, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14045EAC0#L398-L400" },
+            { "founder_named_dynasties", "FounderNamedDynasties", 0x2bbu, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14045EAC0#L349-L351" },
+            { "disinherit_from_blinding", "DisinheritFromBlinding", 0x2bcu, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14045EAC0#L401-L403" },
+            { "used_for_random", "UsedForRandom", 0x2bdu, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "1", "0x14045EAC0#L404-L406; 0x14045DD90#L157" },
+            { "dukes_called_kings", "DukesCalledKings", 0x2beu, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14045EAC0#L407-L409" },
+            { "count_titles_hidden", "CountTitlesHidden", 0x2bfu, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14045EAC0#L390-L393" },
+            { "baron_titles_hidden", "BaronTitlesHidden", 0x2c0u, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14045EAC0#L410-L412" },
+            { "seafarer", "Seafarer", 0x2c1u, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14045EAC0#L463-L466" },
+            { "allow_looting", "AllowLooting", 0x2c2u, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14045EAC0#L416-L419" },
+            { "allow_in_ruler_designer", "AllowInRulerDesigner", 0x2c3u, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "1", "0x14045EAC0#L450-L453; 0x14045DD90#L158" },
+            { "castes", "Castes", 0x2c4u, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14045EAC0#L573-L576" },
+            { "nomadic_in_alt_start", "NomadicInAltStart", 0x2c5u, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14045EAC0#L588-L591" },
+            { "feminist", "Feminist", 0x2c6u, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14045EAC0#L429-L432" },
+            { "dynasty_name_first", "DynastyNameFirst", 0x2c7u, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14045EAC0#L458-L461" },
+            { "grammar_transform", "GrammarTransform", 0x2c8u, 0x4u, 0x0u, Ck2NetValueType::Enum, kMod, Ck2NetStatus::Proved, "raw", "", "4", "0x14045EAC0#L353-L384" },
+            { "male_patronym", "MalePatronym", 0x2d0u, 0x20u, 0x0u, Ck2NetValueType::String, kMod, Ck2NetStatus::Proved, "engine-string", "", "", "0x14045EAC0#L331-L336" },
+            { "female_patronym", "FemalePatronym", 0x2f0u, 0x20u, 0x0u, Ck2NetValueType::String, kMod, Ck2NetStatus::Proved, "engine-string", "", "", "0x14045EAC0#L220-L223" },
+            { "from_dynasty_prefix", "FromDynastyPrefix", 0x310u, 0x20u, 0x0u, Ck2NetValueType::String, kMod, Ck2NetStatus::Proved, "engine-string", "", "", "0x14045EAC0#L337-L340" },
+            { "from_dynasty_suffix", "FromDynastySuffix", 0x330u, 0x20u, 0x0u, Ck2NetValueType::String, kMod, Ck2NetStatus::Proved, "engine-string", "", "", "0x14045EAC0#L341-L344" },
+            { "bastard_dynasty_prefix", "BastardDynastyPrefix", 0x350u, 0x20u, 0x0u, Ck2NetValueType::String, kMod, Ck2NetStatus::Proved, "engine-string", "", "", "0x14045EAC0#L345-L348" },
+            { "tribal_name", "TribalName", 0x370u, 0x20u, 0x0u, Ck2NetValueType::LocKey, kMod, Ck2NetStatus::Proved, "loc-key", "", "TRIBAL_NAME_PROV", "0x14045EAC0#L385-L389; 0x14045DD90#L210-L212" },
+            { "pat_grf_name_chance", "PatGrfNameChance", 0x390u, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "30", "0x14045EAC0#L118-L121" },
+            { "mat_grf_name_chance", "MatGrfNameChance", 0x394u, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "10", "0x14045EAC0#L150-L153" },
+            { "father_name_chance", "FatherNameChance", 0x398u, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "5", "0x14045EAC0#L154-L157" },
+            { "pat_grm_name_chance", "PatGrmNameChance", 0x39cu, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "10", "0x14045EAC0#L158-L163" },
+            { "mat_grm_name_chance", "MatGrmNameChance", 0x3a0u, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "30", "0x14045EAC0#L146-L149" },
+            { "mother_name_chance", "MotherNameChance", 0x3a4u, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "5", "0x14045EAC0#L164-L167" },
+            { "parent", "Parent", 0x3f8u, 0x8u, 0x0u, Ck2NetValueType::CultureRef, kMod | kCreateOnly, Ck2NetStatus::Proved, "culture-ref", "", "", "0x14045EAC0#L132-L143" },
+            { "is_name_randomized", "IsNameRandomized", 0x82au, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14045EAC0#L592-L595" },
         };
         inline constexpr std::uint32_t kFieldCount = 42u;
 
@@ -1124,12 +1128,12 @@ namespace ck2net
         inline constexpr std::uint32_t kOffsetAlternateStart = 0x108u;
         inline constexpr std::uint32_t kWidthAlternateStart = 0x0u;
         inline constexpr Ck2NetFieldDesc kFields[] = {
-            { "graphical_culture", "GraphicalCulture", 0x28u, 0x0u, Ck2NetValueType::GraphicalCultureRef, kMod, Ck2NetStatus::Proved, "graphical-culture-single", "", "", "0x14045D030#L183-L221" },
-            { "graphical_cultures", "GraphicalCultures", 0x28u, 0x18u, Ck2NetValueType::GraphicalCultureList, kMod, Ck2NetStatus::Proved, "graphical-culture-list", "", "", "0x14045D030#L45-L165" },
-            { "second_graphical_culture", "SecondGraphicalCulture", 0x28u, 0x0u, Ck2NetValueType::GraphicalCultureRef, kMod, Ck2NetStatus::Proved, "graphical-culture-append", "", "", "0x14045D030#L223-L282" },
-            { "unit_graphical_culture", "UnitGraphicalCulture", 0x40u, 0x0u, Ck2NetValueType::GraphicalCultureRef, kMod, Ck2NetStatus::Proved, "graphical-culture-single", "", "", "0x14045D030#L290-L328" },
-            { "unit_graphical_cultures", "UnitGraphicalCultures", 0x40u, 0x18u, Ck2NetValueType::GraphicalCultureList, kMod, Ck2NetStatus::Proved, "graphical-culture-list", "", "", "0x14045D030#L329-L404" },
-            { "alternate_start", "AlternateStart", 0x108u, 0x0u, Ck2NetValueType::ClauseTrigger, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "", "0x14045D030#L286-L289; 0x14045C850#L94-L99" },
+            { "graphical_culture", "GraphicalCulture", 0x28u, 0x0u, 0x0u, Ck2NetValueType::GraphicalCultureRef, kMod, Ck2NetStatus::Proved, "graphical-culture-single", "", "", "0x14045D030#L183-L221" },
+            { "graphical_cultures", "GraphicalCultures", 0x28u, 0x18u, 0x0u, Ck2NetValueType::GraphicalCultureList, kMod, Ck2NetStatus::Proved, "graphical-culture-list", "", "", "0x14045D030#L45-L165" },
+            { "second_graphical_culture", "SecondGraphicalCulture", 0x28u, 0x0u, 0x0u, Ck2NetValueType::GraphicalCultureRef, kMod, Ck2NetStatus::Proved, "graphical-culture-append", "", "", "0x14045D030#L223-L282" },
+            { "unit_graphical_culture", "UnitGraphicalCulture", 0x40u, 0x0u, 0x0u, Ck2NetValueType::GraphicalCultureRef, kMod, Ck2NetStatus::Proved, "graphical-culture-single", "", "", "0x14045D030#L290-L328" },
+            { "unit_graphical_cultures", "UnitGraphicalCultures", 0x40u, 0x18u, 0x0u, Ck2NetValueType::GraphicalCultureList, kMod, Ck2NetStatus::Proved, "graphical-culture-list", "", "", "0x14045D030#L329-L404" },
+            { "alternate_start", "AlternateStart", 0x108u, 0x0u, 0x0u, Ck2NetValueType::ClauseTrigger, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "", "0x14045D030#L286-L289; 0x14045C850#L94-L99" },
         };
         inline constexpr std::uint32_t kFieldCount = 6u;
 
@@ -1263,7 +1267,7 @@ namespace ck2net
         inline constexpr std::uint32_t kOffsetIcon = 0x340u;
         inline constexpr std::uint32_t kWidthIcon = 0x4u;
         inline constexpr Ck2NetFieldDesc kFields[] = {
-            { "icon", "Icon", 0x340u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "", "0x14086D420#L28-L32 (token 0xb3 = 179 icon: FID_conflict_atoi then a store at param_1+0x340); ctor default -1 at 0x14086CD20#L59" },
+            { "icon", "Icon", 0x340u, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "", "0x14086D420#L28-L32 (token 0xb3 = 179 icon: FID_conflict_atoi then a store at param_1+0x340); ctor default -1 at 0x14086CD20#L59" },
         };
         inline constexpr std::uint32_t kFieldCount = 1u;
 
@@ -1334,9 +1338,9 @@ namespace ck2net
         inline constexpr std::uint32_t kOffsetGroup = 0x70u;
         inline constexpr std::uint32_t kWidthGroup = 0x18u;
         inline constexpr Ck2NetFieldDesc kFields[] = {
-            { "option", "Options", 0x18u, 0x18u, Ck2NetValueType::OptionList, kMod | kRequired, Ck2NetStatus::Proved, "engine-option-list", "", "", "0x140730910#L94-L112 (key 0x287b = option: a 0x60-byte option template { vtable 0x141067290, 0x18e at +0x08, id -1 at +0x10 } is parsed by 0x140c35610 and pushed into the rule's vector at +0x18 by FUN_140732680, stride 0x60); each record's id is at +0x10 (0x140730D30#L33-L43), text at +0x18 (#L44-L57) and desc at +0x38 (#L58-L70)" },
-            { "name", "Title", 0x30u, 0x20u, Ck2NetValueType::LocKey, kMod, Ck2NetStatus::Proved, "loc-key", "", "", "0x140730910#L24-L33 (key 0x1b = name: the token text at parser+0x43c is assigned into the std::string at rule+0x30 through FUN_1400b1240); the string is the rule's title key (game:common/game_rules/00_game_rules.txt#L19 writes name = \"RULE_EPIDEMICS\") and the ctor leaves it empty (0x1407307E0#L26-L34)" },
-            { "group", "Group", 0x70u, 0x18u, Ck2NetValueType::LocKeyList, kMod, Ck2NetStatus::Proved, "engine-string-list", "", "", "0x140730910#L35-L92 (key 0x3f = group: the token text is appended to the std::vector<std::string> at rule+0x70 - 0x20-byte elements, grown through FUN_14016a170, FUN_1400b1240#L44-L60); 0x1407303A0#L30-L36 seeds the manager's group list with RULE_GROUP_ALL and unions every rule's +0x70 names into it" },
+            { "option", "Options", 0x18u, 0x18u, 0x0u, Ck2NetValueType::OptionList, kMod | kRequired, Ck2NetStatus::Proved, "engine-option-list", "", "", "0x140730910#L94-L112 (key 0x287b = option: a 0x60-byte option template { vtable 0x141067290, 0x18e at +0x08, id -1 at +0x10 } is parsed by 0x140c35610 and pushed into the rule's vector at +0x18 by FUN_140732680, stride 0x60); each record's id is at +0x10 (0x140730D30#L33-L43), text at +0x18 (#L44-L57) and desc at +0x38 (#L58-L70)" },
+            { "name", "Title", 0x30u, 0x20u, 0x0u, Ck2NetValueType::LocKey, kMod, Ck2NetStatus::Proved, "loc-key", "", "", "0x140730910#L24-L33 (key 0x1b = name: the token text at parser+0x43c is assigned into the std::string at rule+0x30 through FUN_1400b1240); the string is the rule's title key (game:common/game_rules/00_game_rules.txt#L19 writes name = \"RULE_EPIDEMICS\") and the ctor leaves it empty (0x1407307E0#L26-L34)" },
+            { "group", "Group", 0x70u, 0x18u, 0x0u, Ck2NetValueType::LocKeyList, kMod, Ck2NetStatus::Proved, "engine-string-list", "", "", "0x140730910#L35-L92 (key 0x3f = group: the token text is appended to the std::vector<std::string> at rule+0x70 - 0x20-byte elements, grown through FUN_14016a170, FUN_1400b1240#L44-L60); 0x1407303A0#L30-L36 seeds the manager's group list with RULE_GROUP_ALL and unions every rule's +0x70 names into it" },
         };
         inline constexpr std::uint32_t kFieldCount = 3u;
 
@@ -1385,6 +1389,456 @@ namespace ck2net
         };
     }
 
+    namespace government
+    {
+        inline constexpr Ck2NetId kLoaderId = 0x22b6u;
+        inline constexpr Ck2NetWrapper kWrapper = Ck2NetWrapper::W3;
+        inline constexpr std::uint32_t kDirIndex = 0x24u;
+        inline constexpr Ck2NetId kCtorId = 0x36f6u;
+        inline constexpr Ck2NetId kPrepareId = 0u;
+        inline constexpr Ck2NetId kInsertId = 0x1019u;
+        inline constexpr Ck2NetId kPushId = 0xa96u;
+        inline constexpr Ck2NetId kFinaliseId = 0u;
+        inline constexpr std::uint32_t kSize = 0x1978u;
+        inline constexpr std::uint32_t kRegistryRva = 0x176dad8u;
+        inline constexpr std::uint32_t kNameOffset = 0x368u;
+        inline constexpr std::uint32_t kIdField = 0x0u;
+        inline constexpr std::uint32_t kIdWidth = 0x4u;
+        inline constexpr std::uint32_t kIdVector = 0x0u;
+        inline constexpr Ck2NetId kParentCreateId = 0u;
+        inline constexpr std::uint32_t kParentField = 0x0u;
+        inline constexpr Ck2NetId kFindId = 0x101au;
+
+        inline constexpr std::uint32_t kOffsetFromPotential = 0x3a8u;
+        inline constexpr std::uint32_t kWidthFromPotential = 0x8u;
+        inline constexpr std::uint32_t kOffsetThirdPartyPotential = 0x3b0u;
+        inline constexpr std::uint32_t kWidthThirdPartyPotential = 0x8u;
+        inline constexpr std::uint32_t kOffsetPotential = 0x3b8u;
+        inline constexpr std::uint32_t kWidthPotential = 0x8u;
+        inline constexpr std::uint32_t kOffsetThirdPartyAllow = 0x3c8u;
+        inline constexpr std::uint32_t kWidthThirdPartyAllow = 0x0u;
+        inline constexpr std::uint32_t kOffsetAllow = 0x428u;
+        inline constexpr std::uint32_t kWidthAllow = 0x0u;
+        inline constexpr std::uint32_t kOffsetRevokeAllowed = 0x488u;
+        inline constexpr std::uint32_t kWidthRevokeAllowed = 0x0u;
+        inline constexpr std::uint32_t kOffsetEffect = 0x4e8u;
+        inline constexpr std::uint32_t kWidthEffect = 0x0u;
+        inline constexpr std::uint32_t kOffsetPassEffect = 0x548u;
+        inline constexpr std::uint32_t kWidthPassEffect = 0x0u;
+        inline constexpr std::uint32_t kOffsetRevokeEffect = 0x5a8u;
+        inline constexpr std::uint32_t kWidthRevokeEffect = 0x0u;
+        inline constexpr std::uint32_t kOffsetDemesneSize = 0x908u;
+        inline constexpr std::uint32_t kWidthDemesneSize = 0x4u;
+        inline constexpr std::uint32_t kOffsetVassalLimit = 0x90cu;
+        inline constexpr std::uint32_t kWidthVassalLimit = 0x4u;
+        inline constexpr std::uint32_t kOffsetPreferredHoldings = 0x940u;
+        inline constexpr std::uint32_t kWidthPreferredHoldings = 0x18u;
+        inline constexpr std::uint32_t kOffsetAllowedHoldings = 0x958u;
+        inline constexpr std::uint32_t kWidthAllowedHoldings = 0x18u;
+        inline constexpr std::uint32_t kOffsetAllowedHoldingsCulture = 0x970u;
+        inline constexpr std::uint32_t kWidthAllowedHoldingsCulture = 0x18u;
+        inline constexpr std::uint32_t kOffsetAllowedHoldingsReligion = 0x988u;
+        inline constexpr std::uint32_t kWidthAllowedHoldingsReligion = 0x18u;
+        inline constexpr std::uint32_t kOffsetAllowedHoldingsCultureAndReligion = 0x9a0u;
+        inline constexpr std::uint32_t kWidthAllowedHoldingsCultureAndReligion = 0x18u;
+        inline constexpr std::uint32_t kOffsetBuildsWithPrestige = 0x9b8u;
+        inline constexpr std::uint32_t kWidthBuildsWithPrestige = 0x18u;
+        inline constexpr std::uint32_t kOffsetBuildsWithPiety = 0x9d0u;
+        inline constexpr std::uint32_t kWidthBuildsWithPiety = 0x18u;
+        inline constexpr std::uint32_t kOffsetAcceptsLiegeGovernments = 0xb08u;
+        inline constexpr std::uint32_t kWidthAcceptsLiegeGovernments = 0x18u;
+        inline constexpr std::uint32_t kOffsetAcceptsLiegeGovernmentsCulture = 0xb20u;
+        inline constexpr std::uint32_t kWidthAcceptsLiegeGovernmentsCulture = 0x18u;
+        inline constexpr std::uint32_t kOffsetAcceptsLiegeGovernmentsReligion = 0xb38u;
+        inline constexpr std::uint32_t kWidthAcceptsLiegeGovernmentsReligion = 0x18u;
+        inline constexpr std::uint32_t kOffsetAcceptsLiegeGovernmentsCultureAndReligion = 0xb50u;
+        inline constexpr std::uint32_t kWidthAcceptsLiegeGovernmentsCultureAndReligion = 0x18u;
+        inline constexpr std::uint32_t kOffsetFreeRevokeOnGovernments = 0xb68u;
+        inline constexpr std::uint32_t kWidthFreeRevokeOnGovernments = 0x18u;
+        inline constexpr std::uint32_t kOffsetFreeRevokeOnGovernmentsCulture = 0xb80u;
+        inline constexpr std::uint32_t kWidthFreeRevokeOnGovernmentsCulture = 0x18u;
+        inline constexpr std::uint32_t kOffsetFreeRevokeOnGovernmentsReligion = 0xb98u;
+        inline constexpr std::uint32_t kWidthFreeRevokeOnGovernmentsReligion = 0x18u;
+        inline constexpr std::uint32_t kOffsetFreeRevokeOnGovernmentsCultureAndReligion = 0xbb0u;
+        inline constexpr std::uint32_t kWidthFreeRevokeOnGovernmentsCultureAndReligion = 0x18u;
+        inline constexpr std::uint32_t kOffsetIgnoreInVassalLimitCalculation = 0xbc8u;
+        inline constexpr std::uint32_t kWidthIgnoreInVassalLimitCalculation = 0x18u;
+        inline constexpr std::uint32_t kOffsetVassalCallToArms = 0xbe0u;
+        inline constexpr std::uint32_t kWidthVassalCallToArms = 0x18u;
+        inline constexpr std::uint32_t kOffsetNoVassalTax = 0xbf8u;
+        inline constexpr std::uint32_t kWidthNoVassalTax = 0x18u;
+        inline constexpr std::uint32_t kOffsetForcedContract = 0xc10u;
+        inline constexpr std::uint32_t kWidthForcedContract = 0x18u;
+        inline constexpr std::uint32_t kOffsetFreeRevokeOnTiers = 0xc28u;
+        inline constexpr std::uint32_t kWidthFreeRevokeOnTiers = 0x18u;
+        inline constexpr std::uint32_t kOffsetFreeRevokeOnTiersCulture = 0xc40u;
+        inline constexpr std::uint32_t kWidthFreeRevokeOnTiersCulture = 0x18u;
+        inline constexpr std::uint32_t kOffsetFreeRevokeOnTiersReligion = 0xc58u;
+        inline constexpr std::uint32_t kWidthFreeRevokeOnTiersReligion = 0x18u;
+        inline constexpr std::uint32_t kOffsetFreeRevokeOnTiersCultureAndReligion = 0xc70u;
+        inline constexpr std::uint32_t kWidthFreeRevokeOnTiersCultureAndReligion = 0x18u;
+        inline constexpr std::uint32_t kOffsetFrameSuffix = 0x18e8u;
+        inline constexpr std::uint32_t kWidthFrameSuffix = 0x20u;
+        inline constexpr std::uint32_t kOffsetTitlePrefix = 0x1908u;
+        inline constexpr std::uint32_t kWidthTitlePrefix = 0x20u;
+        inline constexpr std::uint32_t kOffsetMaxConsorts = 0x1928u;
+        inline constexpr std::uint32_t kWidthMaxConsorts = 0x4u;
+        inline constexpr std::uint32_t kOffsetCommanderLimit = 0x192cu;
+        inline constexpr std::uint32_t kWidthCommanderLimit = 0x4u;
+        inline constexpr std::uint32_t kOffsetCapitalMoveDelay = 0x1930u;
+        inline constexpr std::uint32_t kWidthCapitalMoveDelay = 0x4u;
+        inline constexpr std::uint32_t kOffsetMaxLiegeLevy = 0x1934u;
+        inline constexpr std::uint32_t kWidthMaxLiegeLevy = 0x4u;
+        inline constexpr std::uint32_t kOffsetMaxLiegeTax = 0x1938u;
+        inline constexpr std::uint32_t kWidthMaxLiegeTax = 0x4u;
+        inline constexpr std::uint32_t kOffsetAggression = 0x193cu;
+        inline constexpr std::uint32_t kWidthAggression = 0x4u;
+        inline constexpr std::uint32_t kOffsetFeudal = 0x196cu;
+        inline constexpr std::uint32_t kWidthFeudal = 0x0u;
+        inline constexpr std::uint32_t kOffsetMerchantRepublic = 0x196cu;
+        inline constexpr std::uint32_t kWidthMerchantRepublic = 0x0u;
+        inline constexpr std::uint32_t kOffsetNomadic = 0x196cu;
+        inline constexpr std::uint32_t kWidthNomadic = 0x0u;
+        inline constexpr std::uint32_t kOffsetRepublic = 0x196cu;
+        inline constexpr std::uint32_t kWidthRepublic = 0x0u;
+        inline constexpr std::uint32_t kOffsetTheocracy = 0x196cu;
+        inline constexpr std::uint32_t kWidthTheocracy = 0x0u;
+        inline constexpr std::uint32_t kOffsetTribal = 0x196cu;
+        inline constexpr std::uint32_t kWidthTribal = 0x0u;
+        inline constexpr std::uint32_t kOffsetUsesDecadence = 0x196cu;
+        inline constexpr std::uint32_t kWidthUsesDecadence = 0x0u;
+        inline constexpr std::uint32_t kOffsetUsesJizyaTax = 0x196cu;
+        inline constexpr std::uint32_t kWidthUsesJizyaTax = 0x0u;
+        inline constexpr std::uint32_t kOffsetAllowLooting = 0x196du;
+        inline constexpr std::uint32_t kWidthAllowLooting = 0x0u;
+        inline constexpr std::uint32_t kOffsetAllowTitleRevokation = 0x196du;
+        inline constexpr std::uint32_t kWidthAllowTitleRevokation = 0x0u;
+        inline constexpr std::uint32_t kOffsetAllowsMatrilinealMarriage = 0x196du;
+        inline constexpr std::uint32_t kWidthAllowsMatrilinealMarriage = 0x0u;
+        inline constexpr std::uint32_t kOffsetCanImprisonWithoutReason = 0x196du;
+        inline constexpr std::uint32_t kWidthCanImprisonWithoutReason = 0x0u;
+        inline constexpr std::uint32_t kOffsetCanRevokeWithoutReason = 0x196du;
+        inline constexpr std::uint32_t kWidthCanRevokeWithoutReason = 0x0u;
+        inline constexpr std::uint32_t kOffsetIgnoresDeJureLaws = 0x196du;
+        inline constexpr std::uint32_t kWidthIgnoresDeJureLaws = 0x0u;
+        inline constexpr std::uint32_t kOffsetUsesPietyForLawChange = 0x196du;
+        inline constexpr std::uint32_t kWidthUsesPietyForLawChange = 0x0u;
+        inline constexpr std::uint32_t kOffsetUsesPrestigeForLawChange = 0x196du;
+        inline constexpr std::uint32_t kWidthUsesPrestigeForLawChange = 0x0u;
+        inline constexpr std::uint32_t kOffsetBaronsNeedDynasty = 0x196eu;
+        inline constexpr std::uint32_t kWidthBaronsNeedDynasty = 0x0u;
+        inline constexpr std::uint32_t kOffsetCanBuildCastle = 0x196eu;
+        inline constexpr std::uint32_t kWidthCanBuildCastle = 0x0u;
+        inline constexpr std::uint32_t kOffsetCanBuildCity = 0x196eu;
+        inline constexpr std::uint32_t kWidthCanBuildCity = 0x0u;
+        inline constexpr std::uint32_t kOffsetCanBuildHoldings = 0x196eu;
+        inline constexpr std::uint32_t kWidthCanBuildHoldings = 0x0u;
+        inline constexpr std::uint32_t kOffsetCanCreateEmpires = 0x196eu;
+        inline constexpr std::uint32_t kWidthCanCreateEmpires = 0x0u;
+        inline constexpr std::uint32_t kOffsetCanCreateKingdoms = 0x196eu;
+        inline constexpr std::uint32_t kWidthCanCreateKingdoms = 0x0u;
+        inline constexpr std::uint32_t kOffsetCanUsurpKingdomsAndEmpires = 0x196eu;
+        inline constexpr std::uint32_t kWidthCanUsurpKingdomsAndEmpires = 0x0u;
+        inline constexpr std::uint32_t kOffsetDukesCalledKings = 0x196eu;
+        inline constexpr std::uint32_t kWidthDukesCalledKings = 0x0u;
+        inline constexpr std::uint32_t kOffsetHaveGenderLaws = 0x196eu;
+        inline constexpr std::uint32_t kWidthHaveGenderLaws = 0x0u;
+        inline constexpr std::uint32_t kOffsetCanBeGrantedKingdomsAndEmpiresByOtherGovernment = 0x196fu;
+        inline constexpr std::uint32_t kWidthCanBeGrantedKingdomsAndEmpiresByOtherGovernment = 0x0u;
+        inline constexpr std::uint32_t kOffsetCanBeGrantedKingdomsAndEmpiresByOtherGovernmentGroup = 0x196fu;
+        inline constexpr std::uint32_t kWidthCanBeGrantedKingdomsAndEmpiresByOtherGovernmentGroup = 0x0u;
+        inline constexpr std::uint32_t kOffsetCanBuildForts = 0x196fu;
+        inline constexpr std::uint32_t kWidthCanBuildForts = 0x0u;
+        inline constexpr std::uint32_t kOffsetCanBuildHospitals = 0x196fu;
+        inline constexpr std::uint32_t kWidthCanBuildHospitals = 0x0u;
+        inline constexpr std::uint32_t kOffsetCanBuildTemple = 0x196fu;
+        inline constexpr std::uint32_t kWidthCanBuildTemple = 0x0u;
+        inline constexpr std::uint32_t kOffsetCanBuildTribal = 0x196fu;
+        inline constexpr std::uint32_t kWidthCanBuildTribal = 0x0u;
+        inline constexpr std::uint32_t kOffsetCanGrantKingdomsAndEmpiresToOtherGovernment = 0x196fu;
+        inline constexpr std::uint32_t kWidthCanGrantKingdomsAndEmpiresToOtherGovernment = 0x0u;
+        inline constexpr std::uint32_t kOffsetCanGrantKingdomsAndEmpiresToOtherGovernmentGroup = 0x196fu;
+        inline constexpr std::uint32_t kWidthCanGrantKingdomsAndEmpiresToOtherGovernmentGroup = 0x0u;
+        inline constexpr std::uint32_t kOffsetCanChangeToNomadOnStart = 0x1970u;
+        inline constexpr std::uint32_t kWidthCanChangeToNomadOnStart = 0x0u;
+        inline constexpr std::uint32_t kOffsetCanDemandReligiousConversion = 0x1970u;
+        inline constexpr std::uint32_t kWidthCanDemandReligiousConversion = 0x0u;
+        inline constexpr std::uint32_t kOffsetFreeLeviesInOffensiveWar = 0x1970u;
+        inline constexpr std::uint32_t kWidthFreeLeviesInOffensiveWar = 0x0u;
+        inline constexpr std::uint32_t kOffsetFreeRetractVassalage = 0x1970u;
+        inline constexpr std::uint32_t kWidthFreeRetractVassalage = 0x0u;
+        inline constexpr std::uint32_t kOffsetGetsReligionOpinionPenalties = 0x1970u;
+        inline constexpr std::uint32_t kWidthGetsReligionOpinionPenalties = 0x0u;
+        inline constexpr std::uint32_t kOffsetGivesReligionOpinionPenalties = 0x1970u;
+        inline constexpr std::uint32_t kWidthGivesReligionOpinionPenalties = 0x0u;
+        inline constexpr std::uint32_t kOffsetLandedInheritance = 0x1970u;
+        inline constexpr std::uint32_t kWidthLandedInheritance = 0x0u;
+        inline constexpr std::uint32_t kOffsetVassalGovernmentOpinionPenalties = 0x1970u;
+        inline constexpr std::uint32_t kWidthVassalGovernmentOpinionPenalties = 0x0u;
+        inline constexpr std::uint32_t kOffsetCanInherit = 0x1971u;
+        inline constexpr std::uint32_t kWidthCanInherit = 0x0u;
+        inline constexpr std::uint32_t kOffsetMarriageIgnoreReligion = 0x1971u;
+        inline constexpr std::uint32_t kWidthMarriageIgnoreReligion = 0x0u;
+        inline constexpr std::uint32_t kOffsetMenCanTakeConsorts = 0x1971u;
+        inline constexpr std::uint32_t kWidthMenCanTakeConsorts = 0x0u;
+        inline constexpr std::uint32_t kOffsetUsesBridePrice = 0x1971u;
+        inline constexpr std::uint32_t kWidthUsesBridePrice = 0x0u;
+        inline constexpr std::uint32_t kOffsetWomenCanTakeConsorts = 0x1971u;
+        inline constexpr std::uint32_t kWidthWomenCanTakeConsorts = 0x0u;
+        inline constexpr Ck2NetFieldDesc kFields[] = {
+            { "from_potential", "FromPotential", 0x3a8u, 0x8u, 0x0u, Ck2NetValueType::ClauseTriggerPointer, kMod, Ck2NetStatus::Proved, "pointer-trigger", "", "0", "0x140466370#L88-L102" },
+            { "third_party_potential", "ThirdPartyPotential", 0x3b0u, 0x8u, 0x0u, Ck2NetValueType::ClauseTriggerPointer, kMod, Ck2NetStatus::Proved, "pointer-trigger", "", "0", "0x140466370#L88-L102" },
+            { "potential", "Potential", 0x3b8u, 0x8u, 0x0u, Ck2NetValueType::ClauseTriggerPointer, kMod, Ck2NetStatus::Proved, "pointer-trigger", "", "0", "0x140466370#L88-L102" },
+            { "third_party_allow", "ThirdPartyAllow", 0x3c8u, 0x0u, 0x0u, Ck2NetValueType::ClauseTrigger, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "", "0x140466370#L340-L342" },
+            { "allow", "Allow", 0x428u, 0x0u, 0x0u, Ck2NetValueType::ClauseTrigger, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "", "0x140466370#L82-L84" },
+            { "revoke_allowed", "RevokeAllowed", 0x488u, 0x0u, 0x0u, Ck2NetValueType::ClauseTrigger, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "", "0x140466370#L109-L111" },
+            { "effect", "Effect", 0x4e8u, 0x0u, 0x0u, Ck2NetValueType::ClauseEffect, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "", "0x140466370#L70-L72" },
+            { "pass_effect", "PassEffect", 0x548u, 0x0u, 0x0u, Ck2NetValueType::ClauseEffect, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "", "0x140466370#L44-L46" },
+            { "revoke_effect", "RevokeEffect", 0x5a8u, 0x0u, 0x0u, Ck2NetValueType::ClauseEffect, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "", "0x140466370#L104-L106" },
+            { "demesne_size", "DemesneSize", 0x908u, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140466370#L140-L142" },
+            { "vassal_limit", "VassalLimit", 0x90cu, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140466370#L243-L245" },
+            { "preferred_holdings", "PreferredHoldings", 0x940u, 0x18u, 0x0u, Ck2NetValueType::HoldingIndexList, kMod, Ck2NetStatus::Proved, "holding-index-list", "", "", "0x1407AEF70#L1536-L1617" },
+            { "allowed_holdings", "AllowedHoldings", 0x958u, 0x18u, 0x0u, Ck2NetValueType::HoldingIndexList, kMod, Ck2NetStatus::Proved, "holding-index-list", "", "", "0x1407AEF70#L592-L671" },
+            { "allowed_holdings_culture", "AllowedHoldingsCulture", 0x970u, 0x18u, 0x0u, Ck2NetValueType::HoldingIndexList, kMod, Ck2NetStatus::Proved, "holding-index-list", "", "", "0x1407AEF70#L672-L751" },
+            { "allowed_holdings_religion", "AllowedHoldingsReligion", 0x988u, 0x18u, 0x0u, Ck2NetValueType::HoldingIndexList, kMod, Ck2NetStatus::Proved, "holding-index-list", "", "", "0x1407AEF70#L752-L831" },
+            { "allowed_holdings_culture_and_religion", "AllowedHoldingsCultureAndReligion", 0x9a0u, 0x18u, 0x0u, Ck2NetValueType::HoldingIndexList, kMod, Ck2NetStatus::Proved, "holding-index-list", "", "", "0x1407AEF70#L832-L891" },
+            { "builds_with_prestige", "BuildsWithPrestige", 0x9b8u, 0x18u, 0x0u, Ck2NetValueType::HoldingIndexList, kMod, Ck2NetStatus::Proved, "holding-index-list", "", "", "0x1407AEF70#L464-L524" },
+            { "builds_with_piety", "BuildsWithPiety", 0x9d0u, 0x18u, 0x0u, Ck2NetValueType::HoldingIndexList, kMod, Ck2NetStatus::Proved, "holding-index-list", "", "", "0x1407AEF70#L525-L586" },
+            { "accepts_liege_governments", "AcceptsLiegeGovernments", 0xb08u, 0x18u, 0x0u, Ck2NetValueType::StringList, kMod, Ck2NetStatus::Proved, "engine-string-list", "", "", "0x1407AEF70#L892-L894" },
+            { "accepts_liege_governments_culture", "AcceptsLiegeGovernmentsCulture", 0xb20u, 0x18u, 0x0u, Ck2NetValueType::StringList, kMod, Ck2NetStatus::Proved, "engine-string-list", "", "", "0x1407AEF70#L895-L897" },
+            { "accepts_liege_governments_religion", "AcceptsLiegeGovernmentsReligion", 0xb38u, 0x18u, 0x0u, Ck2NetValueType::StringList, kMod, Ck2NetStatus::Proved, "engine-string-list", "", "", "0x1407AEF70#L898-L900" },
+            { "accepts_liege_governments_culture_and_religion", "AcceptsLiegeGovernmentsCultureAndReligion", 0xb50u, 0x18u, 0x0u, Ck2NetValueType::StringList, kMod, Ck2NetStatus::Proved, "engine-string-list", "", "", "0x1407AEF70#L901-L904" },
+            { "free_revoke_on_governments", "FreeRevokeOnGovernments", 0xb68u, 0x18u, 0x0u, Ck2NetValueType::StringList, kMod, Ck2NetStatus::Proved, "engine-string-list", "", "", "0x1407AEF70#L1018-L1020" },
+            { "free_revoke_on_governments_culture", "FreeRevokeOnGovernmentsCulture", 0xb80u, 0x18u, 0x0u, Ck2NetValueType::StringList, kMod, Ck2NetStatus::Proved, "engine-string-list", "", "", "0x1407AEF70#L1021-L1023" },
+            { "free_revoke_on_governments_religion", "FreeRevokeOnGovernmentsReligion", 0xb98u, 0x18u, 0x0u, Ck2NetValueType::StringList, kMod, Ck2NetStatus::Proved, "engine-string-list", "", "", "0x1407AEF70#L1024-L1026" },
+            { "free_revoke_on_governments_culture_and_religion", "FreeRevokeOnGovernmentsCultureAndReligion", 0xbb0u, 0x18u, 0x0u, Ck2NetValueType::StringList, kMod, Ck2NetStatus::Proved, "engine-string-list", "", "", "0x1407AEF70#L1027-L1029" },
+            { "ignore_in_vassal_limit_calculation", "IgnoreInVassalLimitCalculation", 0xbc8u, 0x18u, 0x0u, Ck2NetValueType::StringList, kMod, Ck2NetStatus::Proved, "engine-string-list", "", "", "0x1407AEF70#L1036-L1038" },
+            { "vassal_call_to_arms", "VassalCallToArms", 0xbe0u, 0x18u, 0x0u, Ck2NetValueType::StringList, kMod, Ck2NetStatus::Proved, "engine-string-list", "", "", "0x1407AEF70#L1354-L1356" },
+            { "no_vassal_tax", "NoVassalTax", 0xbf8u, 0x18u, 0x0u, Ck2NetValueType::StringList, kMod, Ck2NetStatus::Proved, "engine-string-list", "", "", "0x1407AEF70#L1357-L1359" },
+            { "forced_contract", "ForcedContract", 0xc10u, 0x18u, 0x0u, Ck2NetValueType::StringList, kMod, Ck2NetStatus::Proved, "engine-string-list", "", "", "0x1407AEF70#L1618-L1622" },
+            { "free_revoke_on_tiers", "FreeRevokeOnTiers", 0xc28u, 0x18u, 0x0u, Ck2NetValueType::TierList, kMod, Ck2NetStatus::Proved, "tier-list", "", "", "0x1407AEF70#L1114-L1173" },
+            { "free_revoke_on_tiers_culture", "FreeRevokeOnTiersCulture", 0xc40u, 0x18u, 0x0u, Ck2NetValueType::TierList, kMod, Ck2NetStatus::Proved, "tier-list", "", "", "0x1407AEF70#L1174-L1233" },
+            { "free_revoke_on_tiers_religion", "FreeRevokeOnTiersReligion", 0xc58u, 0x18u, 0x0u, Ck2NetValueType::TierList, kMod, Ck2NetStatus::Proved, "tier-list", "", "", "0x1407AEF70#L1234-L1293" },
+            { "free_revoke_on_tiers_culture_and_religion", "FreeRevokeOnTiersCultureAndReligion", 0xc70u, 0x18u, 0x0u, Ck2NetValueType::TierList, kMod, Ck2NetStatus::Proved, "tier-list", "", "", "0x1407AEF70#L1294-L1353" },
+            { "frame_suffix", "FrameSuffix", 0x18e8u, 0x20u, 0x0u, Ck2NetValueType::String, kMod, Ck2NetStatus::Proved, "engine-string", "", "", "0x1407AEF70#L38-L51" },
+            { "title_prefix", "TitlePrefix", 0x1908u, 0x20u, 0x0u, Ck2NetValueType::String, kMod, Ck2NetStatus::Proved, "engine-string", "", "", "0x1407AEF70#L86-L89" },
+            { "max_consorts", "MaxConsorts", 0x1928u, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1407AEF70#L109-L112" },
+            { "commander_limit", "CommanderLimit", 0x192cu, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1407AEF70#L587-L590" },
+            { "capital_move_delay", "CapitalMoveDelay", 0x1930u, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1407AEF70#L425-L428" },
+            { "max_liege_levy", "MaxLiegeLevy", 0x1934u, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1407AEF70#L1030-L1032" },
+            { "max_liege_tax", "MaxLiegeTax", 0x1938u, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1407AEF70#L1033-L1035" },
+            { "aggression", "Aggression", 0x193cu, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "1000", "0x1407AEF70#L74-L85" },
+            { "feudal", "Feudal", 0x196cu, 0x0u, 0x0u, Ck2NetValueType::Bool, kCtorArg, Ck2NetStatus::Proved, "raw", "", "0", "0x1407AE330#L157-L159" },
+            { "merchant_republic", "MerchantRepublic", 0x196cu, 0x0u, 0x5u, Ck2NetValueType::BitFlag, kMod, Ck2NetStatus::Proved, "bit-flag", "", "0", "0x1407AEF70#L1096-L1113" },
+            { "nomadic", "Nomadic", 0x196cu, 0x0u, 0x0u, Ck2NetValueType::Bool, kCtorArg, Ck2NetStatus::Proved, "raw", "", "0", "0x1407AE330#L157-L159" },
+            { "republic", "Republic", 0x196cu, 0x0u, 0x0u, Ck2NetValueType::Bool, kCtorArg, Ck2NetStatus::Proved, "raw", "", "0", "0x1407AE330#L157-L159" },
+            { "theocracy", "Theocracy", 0x196cu, 0x0u, 0x0u, Ck2NetValueType::Bool, kCtorArg, Ck2NetStatus::Proved, "raw", "", "0", "0x1407AE330#L157-L159" },
+            { "tribal", "Tribal", 0x196cu, 0x0u, 0x0u, Ck2NetValueType::Bool, kCtorArg, Ck2NetStatus::Proved, "raw", "", "0", "0x1407AE330#L157-L159" },
+            { "uses_decadence", "UsesDecadence", 0x196cu, 0x0u, 0x6u, Ck2NetValueType::BitFlag, kMod, Ck2NetStatus::Proved, "bit-flag", "", "0", "0x1407AEF70#L1360-L1375" },
+            { "uses_jizya_tax", "UsesJizyaTax", 0x196cu, 0x0u, 0x7u, Ck2NetValueType::BitFlag, kMod, Ck2NetStatus::Proved, "bit-flag", "", "0", "0x1407AEF70#L1376-L1391" },
+            { "allow_looting", "AllowLooting", 0x196du, 0x0u, 0x4u, Ck2NetValueType::BitFlag, kMod, Ck2NetStatus::Proved, "bit-flag", "", "0", "0x1407AEF70#L53-L69" },
+            { "allow_title_revokation", "AllowTitleRevokation", 0x196du, 0x0u, 0x3u, Ck2NetValueType::BitFlag, kMod, Ck2NetStatus::Proved, "bit-flag", "", "0", "0x1407AEF70#L1440-L1455" },
+            { "allows_matrilineal_marriage", "AllowsMatrilinealMarriage", 0x196du, 0x0u, 0x2u, Ck2NetValueType::BitFlag, kMod, Ck2NetStatus::Proved, "bit-flag", "", "1", "0x1407AEF70#L1408-L1423" },
+            { "can_imprison_without_reason", "CanImprisonWithoutReason", 0x196du, 0x0u, 0x5u, Ck2NetValueType::BitFlag, kMod, Ck2NetStatus::Proved, "bit-flag", "", "1", "0x1407AEF70#L906-L921" },
+            { "can_revoke_without_reason", "CanRevokeWithoutReason", 0x196du, 0x0u, 0x6u, Ck2NetValueType::BitFlag, kMod, Ck2NetStatus::Proved, "bit-flag", "", "1", "0x1407AEF70#L922-L937" },
+            { "ignores_de_jure_laws", "IgnoresDeJureLaws", 0x196du, 0x0u, 0x7u, Ck2NetValueType::BitFlag, kMod, Ck2NetStatus::Proved, "bit-flag", "", "0", "0x1407AEF70#L938-L953" },
+            { "uses_piety_for_law_change", "UsesPietyForLawChange", 0x196du, 0x0u, 0x0u, Ck2NetValueType::BitFlag, kMod, Ck2NetStatus::Proved, "bit-flag", "", "0", "0x1407AEF70#L1392-L1407" },
+            { "uses_prestige_for_law_change", "UsesPrestigeForLawChange", 0x196du, 0x0u, 0x1u, Ck2NetValueType::BitFlag, kMod, Ck2NetStatus::Proved, "bit-flag", "", "0", "0x1407AEF70#L446-L463" },
+            { "barons_need_dynasty", "BaronsNeedDynasty", 0x196eu, 0x0u, 0x1u, Ck2NetValueType::BitFlag, kMod, Ck2NetStatus::Proved, "bit-flag", "", "0", "0x1407AEF70#L954-L969" },
+            { "can_build_castle", "CanBuildCastle", 0x196eu, 0x0u, 0x6u, Ck2NetValueType::BitFlag, kMod, Ck2NetStatus::Proved, "bit-flag", "", "1", "0x1407AEF70#L1456-L1471" },
+            { "can_build_city", "CanBuildCity", 0x196eu, 0x0u, 0x7u, Ck2NetValueType::BitFlag, kMod, Ck2NetStatus::Proved, "bit-flag", "", "1", "0x1407AEF70#L1472-L1487" },
+            { "can_build_holdings", "CanBuildHoldings", 0x196eu, 0x0u, 0x8u, Ck2NetValueType::BitFlag, kMod, Ck2NetStatus::Proved, "bit-flag", "", "", "0x1407AEF70#L1071-L1095" },
+            { "can_create_empires", "CanCreateEmpires", 0x196eu, 0x0u, 0x3u, Ck2NetValueType::BitFlag, kMod, Ck2NetStatus::Proved, "bit-flag", "", "1", "0x1407AEF70#L183-L200" },
+            { "can_create_kingdoms", "CanCreateKingdoms", 0x196eu, 0x0u, 0x2u, Ck2NetValueType::BitFlag, kMod, Ck2NetStatus::Proved, "bit-flag", "", "1", "0x1407AEF70#L970-L985" },
+            { "can_usurp_kingdoms_and_empires", "CanUsurpKingdomsAndEmpires", 0x196eu, 0x0u, 0x4u, Ck2NetValueType::BitFlag, kMod, Ck2NetStatus::Proved, "bit-flag", "", "1", "0x1407AEF70#L986-L1001" },
+            { "dukes_called_kings", "DukesCalledKings", 0x196eu, 0x0u, 0x0u, Ck2NetValueType::BitFlag, kMod, Ck2NetStatus::Proved, "bit-flag", "", "0", "0x1407AEF70#L90-L108" },
+            { "have_gender_laws", "HaveGenderLaws", 0x196eu, 0x0u, 0x5u, Ck2NetValueType::BitFlag, kMod, Ck2NetStatus::Proved, "bit-flag", "", "1", "0x1407AEF70#L1002-L1017" },
+            { "can_be_granted_kingdoms_and_empires_by_other_government", "CanBeGrantedKingdomsAndEmpiresByOtherGovernment", 0x196fu, 0x0u, 0x5u, Ck2NetValueType::BitFlag, kMod, Ck2NetStatus::Proved, "bit-flag", "", "1", "0x1407AEF70#L1055-L1070" },
+            { "can_be_granted_kingdoms_and_empires_by_other_government_group", "CanBeGrantedKingdomsAndEmpiresByOtherGovernmentGroup", 0x196fu, 0x0u, 0x7u, Ck2NetValueType::BitFlag, kMod, Ck2NetStatus::Proved, "bit-flag", "", "1", "0x1407AEF70#L148-L165" },
+            { "can_build_forts", "CanBuildForts", 0x196fu, 0x0u, 0x2u, Ck2NetValueType::BitFlag, kMod, Ck2NetStatus::Proved, "bit-flag", "", "1", "0x1407AEF70#L1520-L1535" },
+            { "can_build_hospitals", "CanBuildHospitals", 0x196fu, 0x0u, 0x3u, Ck2NetValueType::BitFlag, kMod, Ck2NetStatus::Proved, "bit-flag", "", "1", "0x1407AEF70#L339-L355" },
+            { "can_build_temple", "CanBuildTemple", 0x196fu, 0x0u, 0x0u, Ck2NetValueType::BitFlag, kMod, Ck2NetStatus::Proved, "bit-flag", "", "1", "0x1407AEF70#L1488-L1503" },
+            { "can_build_tribal", "CanBuildTribal", 0x196fu, 0x0u, 0x1u, Ck2NetValueType::BitFlag, kMod, Ck2NetStatus::Proved, "bit-flag", "", "1", "0x1407AEF70#L1504-L1519" },
+            { "can_grant_kingdoms_and_empires_to_other_government", "CanGrantKingdomsAndEmpiresToOtherGovernment", 0x196fu, 0x0u, 0x4u, Ck2NetValueType::BitFlag, kMod, Ck2NetStatus::Proved, "bit-flag", "", "1", "0x1407AEF70#L1039-L1054" },
+            { "can_grant_kingdoms_and_empires_to_other_government_group", "CanGrantKingdomsAndEmpiresToOtherGovernmentGroup", 0x196fu, 0x0u, 0x6u, Ck2NetValueType::BitFlag, kMod, Ck2NetStatus::Proved, "bit-flag", "", "0", "0x1407AEF70#L219-L252" },
+            { "can_change_to_nomad_on_start", "CanChangeToNomadOnStart", 0x1970u, 0x0u, 0x1u, Ck2NetValueType::BitFlag, kMod, Ck2NetStatus::Proved, "bit-flag", "", "0", "0x1407AEF70#L429-L445" },
+            { "can_demand_religious_conversion", "CanDemandReligiousConversion", 0x1970u, 0x0u, 0x7u, Ck2NetValueType::BitFlag, kMod, Ck2NetStatus::Proved, "bit-flag", "", "1", "0x1407AEF70#L201-L218" },
+            { "free_levies_in_offensive_war", "FreeLeviesInOffensiveWar", 0x1970u, 0x0u, 0x2u, Ck2NetValueType::BitFlag, kMod, Ck2NetStatus::Proved, "bit-flag", "", "0", "0x1407AEF70#L408-L424" },
+            { "free_retract_vassalage", "FreeRetractVassalage", 0x1970u, 0x0u, 0x0u, Ck2NetValueType::BitFlag, kMod, Ck2NetStatus::Proved, "bit-flag", "", "0", "0x1407AEF70#L1424-L1439" },
+            { "gets_religion_opinion_penalties", "GetsReligionOpinionPenalties", 0x1970u, 0x0u, 0x4u, Ck2NetValueType::BitFlag, kMod, Ck2NetStatus::Proved, "bit-flag", "", "1", "0x1407AEF70#L389-L407" },
+            { "gives_religion_opinion_penalties", "GivesReligionOpinionPenalties", 0x1970u, 0x0u, 0x5u, Ck2NetValueType::BitFlag, kMod, Ck2NetStatus::Proved, "bit-flag", "", "1", "0x1407AEF70#L321-L338" },
+            { "landed_inheritance", "LandedInheritance", 0x1970u, 0x0u, 0x3u, Ck2NetValueType::BitFlag, kMod, Ck2NetStatus::Proved, "bit-flag", "", "1", "0x1407AEF70#L356-L372" },
+            { "vassal_government_opinion_penalties", "VassalGovernmentOpinionPenalties", 0x1970u, 0x0u, 0x6u, Ck2NetValueType::BitFlag, kMod, Ck2NetStatus::Proved, "bit-flag", "", "1", "0x1407AEF70#L166-L182" },
+            { "can_inherit", "CanInherit", 0x1971u, 0x0u, 0x0u, Ck2NetValueType::BitFlag, kMod, Ck2NetStatus::Proved, "bit-flag", "", "1", "0x1407AEF70#L218-L252" },
+            { "marriage_ignore_religion", "MarriageIgnoreReligion", 0x1971u, 0x0u, 0x4u, Ck2NetValueType::BitFlag, kMod, Ck2NetStatus::Proved, "bit-flag", "", "0", "0x1407AEF70#L302-L320" },
+            { "men_can_take_consorts", "MenCanTakeConsorts", 0x1971u, 0x0u, 0x3u, Ck2NetValueType::BitFlag, kMod, Ck2NetStatus::Proved, "bit-flag", "", "1", "0x1407AEF70#L285-L301" },
+            { "uses_bride_price", "UsesBridePrice", 0x1971u, 0x0u, 0x1u, Ck2NetValueType::BitFlag, kMod, Ck2NetStatus::Proved, "bit-flag", "", "0", "0x1407AEF70#L253-L268" },
+            { "women_can_take_consorts", "WomenCanTakeConsorts", 0x1971u, 0x0u, 0x2u, Ck2NetValueType::BitFlag, kMod, Ck2NetStatus::Proved, "bit-flag", "", "0", "0x1407AEF70#L269-L284" },
+        };
+        inline constexpr std::uint32_t kFieldCount = 88u;
+
+        static_assert(sizeof(kFields) / sizeof(kFields[0]) == kFieldCount, "field table length does not match kFieldCount");
+        static_assert(kNameOffset + 0x20u <= kSize, "name_offset plus 0x20 exceeds kSize");
+        static_assert(kRegistryRva != 0u, "registry root must be non-zero");
+        static_assert(IsValidFieldWidth(kWidthFromPotential), "from_potential has an invalid width");
+        static_assert(kOffsetFromPotential + kWidthFromPotential <= kSize, "from_potential exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthThirdPartyPotential), "third_party_potential has an invalid width");
+        static_assert(kOffsetThirdPartyPotential + kWidthThirdPartyPotential <= kSize, "third_party_potential exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthPotential), "potential has an invalid width");
+        static_assert(kOffsetPotential + kWidthPotential <= kSize, "potential exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthThirdPartyAllow), "third_party_allow has an invalid width");
+        static_assert(IsValidFieldWidth(kWidthAllow), "allow has an invalid width");
+        static_assert(IsValidFieldWidth(kWidthRevokeAllowed), "revoke_allowed has an invalid width");
+        static_assert(IsValidFieldWidth(kWidthEffect), "effect has an invalid width");
+        static_assert(IsValidFieldWidth(kWidthPassEffect), "pass_effect has an invalid width");
+        static_assert(IsValidFieldWidth(kWidthRevokeEffect), "revoke_effect has an invalid width");
+        static_assert(IsValidFieldWidth(kWidthDemesneSize), "demesne_size has an invalid width");
+        static_assert(kOffsetDemesneSize + kWidthDemesneSize <= kSize, "demesne_size exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthVassalLimit), "vassal_limit has an invalid width");
+        static_assert(kOffsetVassalLimit + kWidthVassalLimit <= kSize, "vassal_limit exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthPreferredHoldings), "preferred_holdings has an invalid width");
+        static_assert(kOffsetPreferredHoldings + kWidthPreferredHoldings <= kSize, "preferred_holdings exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthAllowedHoldings), "allowed_holdings has an invalid width");
+        static_assert(kOffsetAllowedHoldings + kWidthAllowedHoldings <= kSize, "allowed_holdings exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthAllowedHoldingsCulture), "allowed_holdings_culture has an invalid width");
+        static_assert(kOffsetAllowedHoldingsCulture + kWidthAllowedHoldingsCulture <= kSize, "allowed_holdings_culture exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthAllowedHoldingsReligion), "allowed_holdings_religion has an invalid width");
+        static_assert(kOffsetAllowedHoldingsReligion + kWidthAllowedHoldingsReligion <= kSize, "allowed_holdings_religion exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthAllowedHoldingsCultureAndReligion), "allowed_holdings_culture_and_religion has an invalid width");
+        static_assert(kOffsetAllowedHoldingsCultureAndReligion + kWidthAllowedHoldingsCultureAndReligion <= kSize, "allowed_holdings_culture_and_religion exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthBuildsWithPrestige), "builds_with_prestige has an invalid width");
+        static_assert(kOffsetBuildsWithPrestige + kWidthBuildsWithPrestige <= kSize, "builds_with_prestige exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthBuildsWithPiety), "builds_with_piety has an invalid width");
+        static_assert(kOffsetBuildsWithPiety + kWidthBuildsWithPiety <= kSize, "builds_with_piety exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthAcceptsLiegeGovernments), "accepts_liege_governments has an invalid width");
+        static_assert(kOffsetAcceptsLiegeGovernments + kWidthAcceptsLiegeGovernments <= kSize, "accepts_liege_governments exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthAcceptsLiegeGovernmentsCulture), "accepts_liege_governments_culture has an invalid width");
+        static_assert(kOffsetAcceptsLiegeGovernmentsCulture + kWidthAcceptsLiegeGovernmentsCulture <= kSize, "accepts_liege_governments_culture exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthAcceptsLiegeGovernmentsReligion), "accepts_liege_governments_religion has an invalid width");
+        static_assert(kOffsetAcceptsLiegeGovernmentsReligion + kWidthAcceptsLiegeGovernmentsReligion <= kSize, "accepts_liege_governments_religion exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthAcceptsLiegeGovernmentsCultureAndReligion), "accepts_liege_governments_culture_and_religion has an invalid width");
+        static_assert(kOffsetAcceptsLiegeGovernmentsCultureAndReligion + kWidthAcceptsLiegeGovernmentsCultureAndReligion <= kSize, "accepts_liege_governments_culture_and_religion exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthFreeRevokeOnGovernments), "free_revoke_on_governments has an invalid width");
+        static_assert(kOffsetFreeRevokeOnGovernments + kWidthFreeRevokeOnGovernments <= kSize, "free_revoke_on_governments exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthFreeRevokeOnGovernmentsCulture), "free_revoke_on_governments_culture has an invalid width");
+        static_assert(kOffsetFreeRevokeOnGovernmentsCulture + kWidthFreeRevokeOnGovernmentsCulture <= kSize, "free_revoke_on_governments_culture exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthFreeRevokeOnGovernmentsReligion), "free_revoke_on_governments_religion has an invalid width");
+        static_assert(kOffsetFreeRevokeOnGovernmentsReligion + kWidthFreeRevokeOnGovernmentsReligion <= kSize, "free_revoke_on_governments_religion exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthFreeRevokeOnGovernmentsCultureAndReligion), "free_revoke_on_governments_culture_and_religion has an invalid width");
+        static_assert(kOffsetFreeRevokeOnGovernmentsCultureAndReligion + kWidthFreeRevokeOnGovernmentsCultureAndReligion <= kSize, "free_revoke_on_governments_culture_and_religion exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthIgnoreInVassalLimitCalculation), "ignore_in_vassal_limit_calculation has an invalid width");
+        static_assert(kOffsetIgnoreInVassalLimitCalculation + kWidthIgnoreInVassalLimitCalculation <= kSize, "ignore_in_vassal_limit_calculation exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthVassalCallToArms), "vassal_call_to_arms has an invalid width");
+        static_assert(kOffsetVassalCallToArms + kWidthVassalCallToArms <= kSize, "vassal_call_to_arms exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthNoVassalTax), "no_vassal_tax has an invalid width");
+        static_assert(kOffsetNoVassalTax + kWidthNoVassalTax <= kSize, "no_vassal_tax exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthForcedContract), "forced_contract has an invalid width");
+        static_assert(kOffsetForcedContract + kWidthForcedContract <= kSize, "forced_contract exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthFreeRevokeOnTiers), "free_revoke_on_tiers has an invalid width");
+        static_assert(kOffsetFreeRevokeOnTiers + kWidthFreeRevokeOnTiers <= kSize, "free_revoke_on_tiers exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthFreeRevokeOnTiersCulture), "free_revoke_on_tiers_culture has an invalid width");
+        static_assert(kOffsetFreeRevokeOnTiersCulture + kWidthFreeRevokeOnTiersCulture <= kSize, "free_revoke_on_tiers_culture exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthFreeRevokeOnTiersReligion), "free_revoke_on_tiers_religion has an invalid width");
+        static_assert(kOffsetFreeRevokeOnTiersReligion + kWidthFreeRevokeOnTiersReligion <= kSize, "free_revoke_on_tiers_religion exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthFreeRevokeOnTiersCultureAndReligion), "free_revoke_on_tiers_culture_and_religion has an invalid width");
+        static_assert(kOffsetFreeRevokeOnTiersCultureAndReligion + kWidthFreeRevokeOnTiersCultureAndReligion <= kSize, "free_revoke_on_tiers_culture_and_religion exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthFrameSuffix), "frame_suffix has an invalid width");
+        static_assert(kOffsetFrameSuffix + kWidthFrameSuffix <= kSize, "frame_suffix exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthTitlePrefix), "title_prefix has an invalid width");
+        static_assert(kOffsetTitlePrefix + kWidthTitlePrefix <= kSize, "title_prefix exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthMaxConsorts), "max_consorts has an invalid width");
+        static_assert(kOffsetMaxConsorts + kWidthMaxConsorts <= kSize, "max_consorts exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthCommanderLimit), "commander_limit has an invalid width");
+        static_assert(kOffsetCommanderLimit + kWidthCommanderLimit <= kSize, "commander_limit exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthCapitalMoveDelay), "capital_move_delay has an invalid width");
+        static_assert(kOffsetCapitalMoveDelay + kWidthCapitalMoveDelay <= kSize, "capital_move_delay exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthMaxLiegeLevy), "max_liege_levy has an invalid width");
+        static_assert(kOffsetMaxLiegeLevy + kWidthMaxLiegeLevy <= kSize, "max_liege_levy exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthMaxLiegeTax), "max_liege_tax has an invalid width");
+        static_assert(kOffsetMaxLiegeTax + kWidthMaxLiegeTax <= kSize, "max_liege_tax exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthAggression), "aggression has an invalid width");
+        static_assert(kOffsetAggression + kWidthAggression <= kSize, "aggression exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthFeudal), "feudal has an invalid width");
+        static_assert(IsValidFieldWidth(kWidthMerchantRepublic), "merchant_republic has an invalid width");
+        static_assert(IsValidFieldWidth(kWidthNomadic), "nomadic has an invalid width");
+        static_assert(IsValidFieldWidth(kWidthRepublic), "republic has an invalid width");
+        static_assert(IsValidFieldWidth(kWidthTheocracy), "theocracy has an invalid width");
+        static_assert(IsValidFieldWidth(kWidthTribal), "tribal has an invalid width");
+        static_assert(IsValidFieldWidth(kWidthUsesDecadence), "uses_decadence has an invalid width");
+        static_assert(IsValidFieldWidth(kWidthUsesJizyaTax), "uses_jizya_tax has an invalid width");
+        static_assert(IsValidFieldWidth(kWidthAllowLooting), "allow_looting has an invalid width");
+        static_assert(IsValidFieldWidth(kWidthAllowTitleRevokation), "allow_title_revokation has an invalid width");
+        static_assert(IsValidFieldWidth(kWidthAllowsMatrilinealMarriage), "allows_matrilineal_marriage has an invalid width");
+        static_assert(IsValidFieldWidth(kWidthCanImprisonWithoutReason), "can_imprison_without_reason has an invalid width");
+        static_assert(IsValidFieldWidth(kWidthCanRevokeWithoutReason), "can_revoke_without_reason has an invalid width");
+        static_assert(IsValidFieldWidth(kWidthIgnoresDeJureLaws), "ignores_de_jure_laws has an invalid width");
+        static_assert(IsValidFieldWidth(kWidthUsesPietyForLawChange), "uses_piety_for_law_change has an invalid width");
+        static_assert(IsValidFieldWidth(kWidthUsesPrestigeForLawChange), "uses_prestige_for_law_change has an invalid width");
+        static_assert(IsValidFieldWidth(kWidthBaronsNeedDynasty), "barons_need_dynasty has an invalid width");
+        static_assert(IsValidFieldWidth(kWidthCanBuildCastle), "can_build_castle has an invalid width");
+        static_assert(IsValidFieldWidth(kWidthCanBuildCity), "can_build_city has an invalid width");
+        static_assert(IsValidFieldWidth(kWidthCanBuildHoldings), "can_build_holdings has an invalid width");
+        static_assert(IsValidFieldWidth(kWidthCanCreateEmpires), "can_create_empires has an invalid width");
+        static_assert(IsValidFieldWidth(kWidthCanCreateKingdoms), "can_create_kingdoms has an invalid width");
+        static_assert(IsValidFieldWidth(kWidthCanUsurpKingdomsAndEmpires), "can_usurp_kingdoms_and_empires has an invalid width");
+        static_assert(IsValidFieldWidth(kWidthDukesCalledKings), "dukes_called_kings has an invalid width");
+        static_assert(IsValidFieldWidth(kWidthHaveGenderLaws), "have_gender_laws has an invalid width");
+        static_assert(IsValidFieldWidth(kWidthCanBeGrantedKingdomsAndEmpiresByOtherGovernment), "can_be_granted_kingdoms_and_empires_by_other_government has an invalid width");
+        static_assert(IsValidFieldWidth(kWidthCanBeGrantedKingdomsAndEmpiresByOtherGovernmentGroup), "can_be_granted_kingdoms_and_empires_by_other_government_group has an invalid width");
+        static_assert(IsValidFieldWidth(kWidthCanBuildForts), "can_build_forts has an invalid width");
+        static_assert(IsValidFieldWidth(kWidthCanBuildHospitals), "can_build_hospitals has an invalid width");
+        static_assert(IsValidFieldWidth(kWidthCanBuildTemple), "can_build_temple has an invalid width");
+        static_assert(IsValidFieldWidth(kWidthCanBuildTribal), "can_build_tribal has an invalid width");
+        static_assert(IsValidFieldWidth(kWidthCanGrantKingdomsAndEmpiresToOtherGovernment), "can_grant_kingdoms_and_empires_to_other_government has an invalid width");
+        static_assert(IsValidFieldWidth(kWidthCanGrantKingdomsAndEmpiresToOtherGovernmentGroup), "can_grant_kingdoms_and_empires_to_other_government_group has an invalid width");
+        static_assert(IsValidFieldWidth(kWidthCanChangeToNomadOnStart), "can_change_to_nomad_on_start has an invalid width");
+        static_assert(IsValidFieldWidth(kWidthCanDemandReligiousConversion), "can_demand_religious_conversion has an invalid width");
+        static_assert(IsValidFieldWidth(kWidthFreeLeviesInOffensiveWar), "free_levies_in_offensive_war has an invalid width");
+        static_assert(IsValidFieldWidth(kWidthFreeRetractVassalage), "free_retract_vassalage has an invalid width");
+        static_assert(IsValidFieldWidth(kWidthGetsReligionOpinionPenalties), "gets_religion_opinion_penalties has an invalid width");
+        static_assert(IsValidFieldWidth(kWidthGivesReligionOpinionPenalties), "gives_religion_opinion_penalties has an invalid width");
+        static_assert(IsValidFieldWidth(kWidthLandedInheritance), "landed_inheritance has an invalid width");
+        static_assert(IsValidFieldWidth(kWidthVassalGovernmentOpinionPenalties), "vassal_government_opinion_penalties has an invalid width");
+        static_assert(IsValidFieldWidth(kWidthCanInherit), "can_inherit has an invalid width");
+        static_assert(IsValidFieldWidth(kWidthMarriageIgnoreReligion), "marriage_ignore_religion has an invalid width");
+        static_assert(IsValidFieldWidth(kWidthMenCanTakeConsorts), "men_can_take_consorts has an invalid width");
+        static_assert(IsValidFieldWidth(kWidthUsesBridePrice), "uses_bride_price has an invalid width");
+        static_assert(IsValidFieldWidth(kWidthWomenCanTakeConsorts), "women_can_take_consorts has an invalid width");
+
+        inline constexpr Ck2NetKindDesc kKind = {
+            "government",
+            "governments",
+            kLoaderId,
+            kWrapper,
+            kDirIndex,
+            Ck2NetShape::A1,
+            Ck2NetNest::None,
+            kSize,
+            kCtorId,
+            kPrepareId,
+            kFinaliseId,
+            Ck2NetScope::None,
+            { kRegistryRva, 0x1u, 0x240u, 0x0u, 0x4u, 0x8u, 0x10u, 0x18u, 0x20u },
+            { Ck2NetInsert::HashVector, kInsertId, kPushId },
+            Ck2NetIdRule::None,
+            kIdField,
+            kIdWidth,
+            kIdVector,
+            Ck2NetIdScan::None,
+            kNameOffset,
+            Ck2NetSave::Name,
+            Ck2NetAfterInsert::ParseVtable3,
+            kFields,
+            kFieldCount,
+            "",
+            Ck2NetStatus::Proved,
+            "$name,feudal,republic,theocracy,tribal,nomadic",
+            { "", kParentCreateId, "", kParentField },
+            Ck2NetFind::NameHash,
+            kFindId,
+        };
+    }
+
     namespace job_action
     {
         inline constexpr Ck2NetId kLoaderId = 0x1998u;
@@ -1420,13 +1874,13 @@ namespace ck2net
         inline constexpr std::uint32_t kOffsetOffmap = 0x180u;
         inline constexpr std::uint32_t kWidthOffmap = 0x1u;
         inline constexpr Ck2NetFieldDesc kFields[] = {
-            { "events", "Events", 0x78u, 0x18u, Ck2NetValueType::StringList, kMod | kCreateOnly, Ck2NetStatus::Proved, "engine-string-list", "", "", "0x140332710#L43-L45" },
-            { "trigger", "Trigger", 0xb0u, 0x0u, Ck2NetValueType::ClauseTrigger, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "", "0x140332710#L35-L37" },
-            { "potential", "Potential", 0x110u, 0x0u, Ck2NetValueType::ClauseTrigger, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "", "0x140332710#L39-L41" },
-            { "attribute", "Attribute", 0x170u, 0x4u, Ck2NetValueType::Enum, kMod, Ck2NetStatus::Proved, "raw", "", "2", "0x140332710#L47-L51" },
-            { "attribute_cap", "AttributeCap", 0x174u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "2147483647", "0x140332710#L82-L86" },
-            { "liege_modifier", "LiegeModifier", 0x178u, 0x8u, Ck2NetValueType::EventModifierName, kMod | kCreateOnly, Ck2NetStatus::Proved, "event-modifier-name", "", "0", "0x140332710#L62-L81" },
-            { "offmap", "Offmap", 0x180u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140332710#L54-L61" },
+            { "events", "Events", 0x78u, 0x18u, 0x0u, Ck2NetValueType::StringList, kMod | kCreateOnly, Ck2NetStatus::Proved, "engine-string-list", "", "", "0x140332710#L43-L45" },
+            { "trigger", "Trigger", 0xb0u, 0x0u, 0x0u, Ck2NetValueType::ClauseTrigger, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "", "0x140332710#L35-L37" },
+            { "potential", "Potential", 0x110u, 0x0u, 0x0u, Ck2NetValueType::ClauseTrigger, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "", "0x140332710#L39-L41" },
+            { "attribute", "Attribute", 0x170u, 0x4u, 0x0u, Ck2NetValueType::Enum, kMod, Ck2NetStatus::Proved, "raw", "", "2", "0x140332710#L47-L51" },
+            { "attribute_cap", "AttributeCap", 0x174u, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "2147483647", "0x140332710#L82-L86" },
+            { "liege_modifier", "LiegeModifier", 0x178u, 0x8u, 0x0u, Ck2NetValueType::EventModifierName, kMod | kCreateOnly, Ck2NetStatus::Proved, "event-modifier-name", "", "0", "0x140332710#L62-L81" },
+            { "offmap", "Offmap", 0x180u, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140332710#L54-L61" },
         };
         inline constexpr std::uint32_t kFieldCount = 7u;
 
@@ -1555,33 +2009,33 @@ namespace ck2net
         inline constexpr std::uint32_t kOffsetActions = 0x368u;
         inline constexpr std::uint32_t kWidthActions = 0x0u;
         inline constexpr Ck2NetFieldDesc kFields[] = {
-            { "dignity", "Dignity", 0x50u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140A439F0#L66-L69" },
-            { "title", "TitleKey", 0x58u, 0x20u, Ck2NetValueType::LocKey, kMod, Ck2NetStatus::Proved, "loc-key", "", "", "0x140A439F0#L44-L47" },
-            { "title_female", "TitleFemaleKey", 0x78u, 0x20u, Ck2NetValueType::LocKey, kMod, Ck2NetStatus::Proved, "loc-key", "", "", "0x140A439F0#L60-L63" },
-            { "foa", "Foa", 0x98u, 0x20u, Ck2NetValueType::LocKey, kMod, Ck2NetStatus::Proved, "loc-key", "", "", "0x140A439F0#L30-L43" },
-            { "allow", "Allow", 0xb8u, 0x0u, Ck2NetValueType::ClauseTrigger, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "", "0x140A439F0#L48-L51" },
-            { "gain_effect", "GainEffect", 0x118u, 0x0u, Ck2NetValueType::ClauseEffect, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "", "0x140A439F0#L56-L59" },
-            { "lose_effect", "LoseEffect", 0x178u, 0x0u, Ck2NetValueType::ClauseEffect, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "", "0x140A439F0#L52-L55" },
-            { "retire_effect", "RetireEffect", 0x1d8u, 0x0u, Ck2NetValueType::ClauseEffect, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "", "0x140A439F0#L78-L81" },
-            { "death_effect", "DeathEffect", 0x238u, 0x0u, Ck2NetValueType::ClauseEffect, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "", "0x140A439F0#L90-L93" },
-            { "is_voter", "IsVoter", 0x2beu, 0x1u, Ck2NetValueType::Bool, kMod | kCreateOnly, Ck2NetStatus::Proved, "raw", "", "0", "0x140A439F0#L70-L77" },
-            { "is_offmap_holder", "IsOffmapHolder", 0x2bfu, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140A439F0#L82-L89" },
-            { "viceroy", "Viceroy", 0x2c0u, 0x1u, Ck2NetValueType::Bool, kMod | kCreateOnly, Ck2NetStatus::Proved, "raw", "", "0", "0x140A79470#L99-L101" },
-            { "is_chancellor", "IsChancellor", 0x2c1u, 0x1u, Ck2NetValueType::Bool, kMod | kCreateOnly, Ck2NetStatus::Proved, "raw", "", "0", "0x140A79470#L25-L31" },
-            { "is_marshal", "IsMarshal", 0x2c2u, 0x1u, Ck2NetValueType::Bool, kMod | kCreateOnly, Ck2NetStatus::Proved, "raw", "", "0", "0x140A79470#L113-L118" },
-            { "is_treasurer", "IsTreasurer", 0x2c3u, 0x1u, Ck2NetValueType::Bool, kMod | kCreateOnly, Ck2NetStatus::Proved, "raw", "", "0", "0x140A79470#L119-L124" },
-            { "is_spymaster", "IsSpymaster", 0x2c4u, 0x1u, Ck2NetValueType::Bool, kMod | kCreateOnly, Ck2NetStatus::Proved, "raw", "", "0", "0x140A79470#L125-L130" },
-            { "is_spiritual", "IsSpiritual", 0x2c5u, 0x1u, Ck2NetValueType::Bool, kMod | kCreateOnly, Ck2NetStatus::Proved, "raw", "", "0", "0x140A79470#L131-L136" },
-            { "lift_fow", "LiftFow", 0x2c6u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140A79470#L156-L158" },
-            { "lift_neighbor_fow", "LiftNeighborFow", 0x2c7u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140A79470#L159-L167" },
-            { "show_in_council_screen", "ShowInCouncilScreen", 0x2c8u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "1", "0x140A79470#L108-L110" },
-            { "monthly_salary", "MonthlySalary", 0x2d0u, 0x8u, Ck2NetValueType::Int64, kMod, Ck2NetStatus::Proved, "raw", "", "", "0x140A79470#L142-L144" },
-            { "monthly_prestige", "MonthlyPrestige", 0x2d8u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140A79470#L145-L152" },
-            { "monthly_piety", "MonthlyPiety", 0x2dcu, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140A79470#L153-L155" },
-            { "opinion_effect", "OpinionEffect", 0x2e0u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140A79470#L139-L141" },
-            { "dismiss_trigger", "DismissTrigger", 0x2e8u, 0x0u, Ck2NetValueType::ClauseTrigger, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "", "0x140A79470#L90-L92" },
-            { "attribute", "Attribute", 0x360u, 0x4u, Ck2NetValueType::Enum, kMod, Ck2NetStatus::Proved, "raw", "", "5", "0x140A79470#L94-L97" },
-            { "action", "Actions", 0x368u, 0x0u, Ck2NetValueType::ActionList, kMod | kCreateOnly, Ck2NetStatus::Proved, "job-title-action-list", "", "", "0x140A79470#L33-L88" },
+            { "dignity", "Dignity", 0x50u, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140A439F0#L66-L69" },
+            { "title", "TitleKey", 0x58u, 0x20u, 0x0u, Ck2NetValueType::LocKey, kMod, Ck2NetStatus::Proved, "loc-key", "", "", "0x140A439F0#L44-L47" },
+            { "title_female", "TitleFemaleKey", 0x78u, 0x20u, 0x0u, Ck2NetValueType::LocKey, kMod, Ck2NetStatus::Proved, "loc-key", "", "", "0x140A439F0#L60-L63" },
+            { "foa", "Foa", 0x98u, 0x20u, 0x0u, Ck2NetValueType::LocKey, kMod, Ck2NetStatus::Proved, "loc-key", "", "", "0x140A439F0#L30-L43" },
+            { "allow", "Allow", 0xb8u, 0x0u, 0x0u, Ck2NetValueType::ClauseTrigger, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "", "0x140A439F0#L48-L51" },
+            { "gain_effect", "GainEffect", 0x118u, 0x0u, 0x0u, Ck2NetValueType::ClauseEffect, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "", "0x140A439F0#L56-L59" },
+            { "lose_effect", "LoseEffect", 0x178u, 0x0u, 0x0u, Ck2NetValueType::ClauseEffect, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "", "0x140A439F0#L52-L55" },
+            { "retire_effect", "RetireEffect", 0x1d8u, 0x0u, 0x0u, Ck2NetValueType::ClauseEffect, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "", "0x140A439F0#L78-L81" },
+            { "death_effect", "DeathEffect", 0x238u, 0x0u, 0x0u, Ck2NetValueType::ClauseEffect, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "", "0x140A439F0#L90-L93" },
+            { "is_voter", "IsVoter", 0x2beu, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod | kCreateOnly, Ck2NetStatus::Proved, "raw", "", "0", "0x140A439F0#L70-L77" },
+            { "is_offmap_holder", "IsOffmapHolder", 0x2bfu, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140A439F0#L82-L89" },
+            { "viceroy", "Viceroy", 0x2c0u, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod | kCreateOnly, Ck2NetStatus::Proved, "raw", "", "0", "0x140A79470#L99-L101" },
+            { "is_chancellor", "IsChancellor", 0x2c1u, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod | kCreateOnly, Ck2NetStatus::Proved, "raw", "", "0", "0x140A79470#L25-L31" },
+            { "is_marshal", "IsMarshal", 0x2c2u, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod | kCreateOnly, Ck2NetStatus::Proved, "raw", "", "0", "0x140A79470#L113-L118" },
+            { "is_treasurer", "IsTreasurer", 0x2c3u, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod | kCreateOnly, Ck2NetStatus::Proved, "raw", "", "0", "0x140A79470#L119-L124" },
+            { "is_spymaster", "IsSpymaster", 0x2c4u, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod | kCreateOnly, Ck2NetStatus::Proved, "raw", "", "0", "0x140A79470#L125-L130" },
+            { "is_spiritual", "IsSpiritual", 0x2c5u, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod | kCreateOnly, Ck2NetStatus::Proved, "raw", "", "0", "0x140A79470#L131-L136" },
+            { "lift_fow", "LiftFow", 0x2c6u, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140A79470#L156-L158" },
+            { "lift_neighbor_fow", "LiftNeighborFow", 0x2c7u, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140A79470#L159-L167" },
+            { "show_in_council_screen", "ShowInCouncilScreen", 0x2c8u, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "1", "0x140A79470#L108-L110" },
+            { "monthly_salary", "MonthlySalary", 0x2d0u, 0x8u, 0x0u, Ck2NetValueType::Int64, kMod, Ck2NetStatus::Proved, "raw", "", "", "0x140A79470#L142-L144" },
+            { "monthly_prestige", "MonthlyPrestige", 0x2d8u, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140A79470#L145-L152" },
+            { "monthly_piety", "MonthlyPiety", 0x2dcu, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140A79470#L153-L155" },
+            { "opinion_effect", "OpinionEffect", 0x2e0u, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140A79470#L139-L141" },
+            { "dismiss_trigger", "DismissTrigger", 0x2e8u, 0x0u, 0x0u, Ck2NetValueType::ClauseTrigger, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "", "0x140A79470#L90-L92" },
+            { "attribute", "Attribute", 0x360u, 0x4u, 0x0u, Ck2NetValueType::Enum, kMod, Ck2NetStatus::Proved, "raw", "", "5", "0x140A79470#L94-L97" },
+            { "action", "Actions", 0x368u, 0x0u, 0x0u, Ck2NetValueType::ActionList, kMod | kCreateOnly, Ck2NetStatus::Proved, "job-title-action-list", "", "", "0x140A79470#L33-L88" },
         };
         inline constexpr std::uint32_t kFieldCount = 27u;
 
@@ -1788,54 +2242,54 @@ namespace ck2net
         inline constexpr std::uint32_t kOffsetAi = 0x93au;
         inline constexpr std::uint32_t kWidthAi = 0x1u;
         inline constexpr Ck2NetFieldDesc kFields[] = {
-            { "icon", "Icon", 0x340u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "-1", "0x14086D420#L28-L32" },
-            { "show_as_title", "ShowAsTitle", 0x392u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14086D420#L33-L39" },
-            { "major", "Major", 0x393u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14086D420#L41-L48" },
-            { "group", "Group", 0x398u, 0x8u, Ck2NetValueType::ParentName, kMod, Ck2NetStatus::Proved, "parent-name", "", "", "0x140466370#L48-L68; 0x14046B770#L20-L76" },
-            { "icon_religion", "IconReligion", 0x3a0u, 0x8u, Ck2NetValueType::Int64, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140466370#L274-L293" },
-            { "third_party_allow", "ThirdPartyAllow", 0x3c8u, 0x0u, Ck2NetValueType::ClauseTrigger, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "", "0x140466370#L340-L342" },
-            { "allow", "Allow", 0x428u, 0x0u, Ck2NetValueType::ClauseTrigger, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "", "0x140466370#L82-L84" },
-            { "revoke_allowed", "RevokeAllowed", 0x488u, 0x0u, Ck2NetValueType::ClauseTrigger, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "", "0x140466370#L109-L111" },
-            { "effect", "Effect", 0x4e8u, 0x0u, Ck2NetValueType::ClauseEffect, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "", "0x140466370#L70-L72" },
-            { "pass_effect", "PassEffect", 0x548u, 0x0u, Ck2NetValueType::ClauseEffect, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "", "0x140466370#L44-L46" },
-            { "revoke_effect", "RevokeEffect", 0x5a8u, 0x0u, Ck2NetValueType::ClauseEffect, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "", "0x140466370#L104-L106" },
-            { "diplomacy_icon", "DiplomacyIcon", 0x890u, 0x20u, Ck2NetValueType::LocKey, kMod, Ck2NetStatus::Proved, "loc-key", "", "", "0x140466370#L324-L326" },
-            { "only_independent", "OnlyIndependent", 0x8b0u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "constant-int32", "", "3", "0x140466370#L146-L148" },
-            { "only_playable", "OnlyPlayable", 0x8b0u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "constant-int32", "", "2", "0x140466370#L149-L151" },
-            { "only_rulers", "OnlyRulers", 0x8b0u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "constant-int32", "", "1", "0x140466370#L143-L145" },
-            { "filter", "Filter", 0x8b4u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140466370#L267-L270" },
-            { "ai_target_filter", "AiTargetFilter", 0x8b8u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140466370#L262-L265" },
-            { "third_party_filter", "ThirdPartyFilter", 0x8bcu, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140466370#L343-L345" },
-            { "ai_third_party_filter", "AiThirdPartyFilter", 0x8c0u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140466370#L347-L349" },
-            { "ai_check_interval", "AiCheckInterval", 0x8c4u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140466370#L374-L376" },
-            { "oldest_child_opinion", "OldestChildOpinion", 0x8ccu, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140466370#L155-L157" },
-            { "youngest_child_opinion", "YoungestChildOpinion", 0x8d0u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140466370#L158-L160" },
-            { "child_opinion", "ChildOpinion", 0x8d4u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140466370#L152-L154" },
-            { "dynasty_opinion", "DynastyOpinion", 0x8d8u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140466370#L134-L136" },
-            { "vassal_opinion", "VassalOpinion", 0x8dcu, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140466370#L137-L139" },
-            { "feudal_opinion", "FeudalOpinion", 0x8e0u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140466370#L39-L42" },
-            { "free_invest_vassal_opinion", "FreeInvestVassalOpinion", 0x8e4u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140466370#L30-L36" },
-            { "city_opinion", "CityOpinion", 0x8e8u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140466370#L125-L127" },
-            { "temple_opinion", "TempleOpinion", 0x8ecu, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140466370#L128-L130" },
-            { "rel_head_opinion", "RelHeadOpinion", 0x8f0u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140466370#L131-L133" },
-            { "male_dynasty_opinion", "MaleDynastyOpinion", 0x8f4u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140466370#L205-L207" },
-            { "female_dynasty_opinion", "FemaleDynastyOpinion", 0x8f8u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140466370#L208-L210" },
-            { "temple_all_opinion", "TempleAllOpinion", 0x8fcu, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140466370#L213-L215" },
-            { "tribal_opinion", "TribalOpinion", 0x900u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140466370#L192-L194" },
-            { "unreformed_tribal_opinion", "UnreformedTribalOpinion", 0x904u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140466370#L250-L252" },
-            { "demesne_size", "DemesneSize", 0x908u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140466370#L140-L142" },
-            { "vassal_limit", "VassalLimit", 0x90cu, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140466370#L243-L245" },
-            { "section", "Section", 0x910u, 0x1u, Ck2NetValueType::Int32, kCtorArg, Ck2NetStatus::Proved, "raw", "", "0", "0x14046BE80#L559-L581; 0x140464340#L104-L116" },
-            { "is_high_prio", "IsHighPrio", 0x91du, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140466370#L197-L204" },
-            { "is_in_society", "IsInSociety", 0x920u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140466370#L314-L320" },
-            { "default", "Default", 0x921u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140466370#L116-L122" },
-            { "hide_in_decisions_list", "HideInDecisionsList", 0x92bu, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140466370#L235-L241" },
-            { "is_mercenary", "IsMercenary", 0x92cu, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140466370#L254-L260" },
-            { "button_name", "ButtonName", 0x930u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140466370#L357-L373" },
-            { "third_party", "ThirdParty", 0x934u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "1", "0x140466370#L303-L312" },
-            { "show_third_party_score", "ShowThirdPartyScore", 0x938u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140466370#L351-L353" },
-            { "show_third_party_potential", "ShowThirdPartyPotential", 0x939u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140466370#L377-L379" },
-            { "ai", "Ai", 0x93au, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140466370#L78-L80" },
+            { "icon", "Icon", 0x340u, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "-1", "0x14086D420#L28-L32" },
+            { "show_as_title", "ShowAsTitle", 0x392u, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14086D420#L33-L39" },
+            { "major", "Major", 0x393u, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14086D420#L41-L48" },
+            { "group", "Group", 0x398u, 0x8u, 0x0u, Ck2NetValueType::ParentName, kMod, Ck2NetStatus::Proved, "parent-name", "", "", "0x140466370#L48-L68; 0x14046B770#L20-L76" },
+            { "icon_religion", "IconReligion", 0x3a0u, 0x8u, 0x0u, Ck2NetValueType::Int64, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140466370#L274-L293" },
+            { "third_party_allow", "ThirdPartyAllow", 0x3c8u, 0x0u, 0x0u, Ck2NetValueType::ClauseTrigger, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "", "0x140466370#L340-L342" },
+            { "allow", "Allow", 0x428u, 0x0u, 0x0u, Ck2NetValueType::ClauseTrigger, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "", "0x140466370#L82-L84" },
+            { "revoke_allowed", "RevokeAllowed", 0x488u, 0x0u, 0x0u, Ck2NetValueType::ClauseTrigger, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "", "0x140466370#L109-L111" },
+            { "effect", "Effect", 0x4e8u, 0x0u, 0x0u, Ck2NetValueType::ClauseEffect, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "", "0x140466370#L70-L72" },
+            { "pass_effect", "PassEffect", 0x548u, 0x0u, 0x0u, Ck2NetValueType::ClauseEffect, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "", "0x140466370#L44-L46" },
+            { "revoke_effect", "RevokeEffect", 0x5a8u, 0x0u, 0x0u, Ck2NetValueType::ClauseEffect, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "", "0x140466370#L104-L106" },
+            { "diplomacy_icon", "DiplomacyIcon", 0x890u, 0x20u, 0x0u, Ck2NetValueType::LocKey, kMod, Ck2NetStatus::Proved, "loc-key", "", "", "0x140466370#L324-L326" },
+            { "only_independent", "OnlyIndependent", 0x8b0u, 0x0u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "constant-int32", "", "3", "0x140466370#L146-L148" },
+            { "only_playable", "OnlyPlayable", 0x8b0u, 0x0u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "constant-int32", "", "2", "0x140466370#L149-L151" },
+            { "only_rulers", "OnlyRulers", 0x8b0u, 0x0u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "constant-int32", "", "1", "0x140466370#L143-L145" },
+            { "filter", "Filter", 0x8b4u, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140466370#L267-L270" },
+            { "ai_target_filter", "AiTargetFilter", 0x8b8u, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140466370#L262-L265" },
+            { "third_party_filter", "ThirdPartyFilter", 0x8bcu, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140466370#L343-L345" },
+            { "ai_third_party_filter", "AiThirdPartyFilter", 0x8c0u, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140466370#L347-L349" },
+            { "ai_check_interval", "AiCheckInterval", 0x8c4u, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140466370#L374-L376" },
+            { "oldest_child_opinion", "OldestChildOpinion", 0x8ccu, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140466370#L155-L157" },
+            { "youngest_child_opinion", "YoungestChildOpinion", 0x8d0u, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140466370#L158-L160" },
+            { "child_opinion", "ChildOpinion", 0x8d4u, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140466370#L152-L154" },
+            { "dynasty_opinion", "DynastyOpinion", 0x8d8u, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140466370#L134-L136" },
+            { "vassal_opinion", "VassalOpinion", 0x8dcu, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140466370#L137-L139" },
+            { "feudal_opinion", "FeudalOpinion", 0x8e0u, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140466370#L39-L42" },
+            { "free_invest_vassal_opinion", "FreeInvestVassalOpinion", 0x8e4u, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140466370#L30-L36" },
+            { "city_opinion", "CityOpinion", 0x8e8u, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140466370#L125-L127" },
+            { "temple_opinion", "TempleOpinion", 0x8ecu, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140466370#L128-L130" },
+            { "rel_head_opinion", "RelHeadOpinion", 0x8f0u, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140466370#L131-L133" },
+            { "male_dynasty_opinion", "MaleDynastyOpinion", 0x8f4u, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140466370#L205-L207" },
+            { "female_dynasty_opinion", "FemaleDynastyOpinion", 0x8f8u, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140466370#L208-L210" },
+            { "temple_all_opinion", "TempleAllOpinion", 0x8fcu, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140466370#L213-L215" },
+            { "tribal_opinion", "TribalOpinion", 0x900u, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140466370#L192-L194" },
+            { "unreformed_tribal_opinion", "UnreformedTribalOpinion", 0x904u, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140466370#L250-L252" },
+            { "demesne_size", "DemesneSize", 0x908u, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140466370#L140-L142" },
+            { "vassal_limit", "VassalLimit", 0x90cu, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140466370#L243-L245" },
+            { "section", "Section", 0x910u, 0x1u, 0x0u, Ck2NetValueType::Int32, kCtorArg, Ck2NetStatus::Proved, "raw", "", "0", "0x14046BE80#L559-L581; 0x140464340#L104-L116" },
+            { "is_high_prio", "IsHighPrio", 0x91du, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140466370#L197-L204" },
+            { "is_in_society", "IsInSociety", 0x920u, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140466370#L314-L320" },
+            { "default", "Default", 0x921u, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140466370#L116-L122" },
+            { "hide_in_decisions_list", "HideInDecisionsList", 0x92bu, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140466370#L235-L241" },
+            { "is_mercenary", "IsMercenary", 0x92cu, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140466370#L254-L260" },
+            { "button_name", "ButtonName", 0x930u, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140466370#L357-L373" },
+            { "third_party", "ThirdParty", 0x934u, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "1", "0x140466370#L303-L312" },
+            { "show_third_party_score", "ShowThirdPartyScore", 0x938u, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140466370#L351-L353" },
+            { "show_third_party_potential", "ShowThirdPartyPotential", 0x939u, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140466370#L377-L379" },
+            { "ai", "Ai", 0x93au, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140466370#L78-L80" },
         };
         inline constexpr std::uint32_t kFieldCount = 48u;
 
@@ -1995,11 +2449,11 @@ namespace ck2net
         inline constexpr std::uint32_t kOffsetAllowedForCouncillors = 0xd0u;
         inline constexpr std::uint32_t kWidthAllowedForCouncillors = 0x1u;
         inline constexpr Ck2NetFieldDesc kFields[] = {
-            { "law_type", "LawType", 0x68u, 0x4u, Ck2NetValueType::Enum, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1404640A0#L12-L14; tokens 0x14007E3F0#L1753,L3693-L3694" },
-            { "left_value", "LeftValue", 0x70u, 0x20u, Ck2NetValueType::LocKey, kMod, Ck2NetStatus::Proved, "loc-key", "", "", "0x1404640A0#L16-L28" },
-            { "right_value", "RightValue", 0x90u, 0x20u, Ck2NetValueType::LocKey, kMod, Ck2NetStatus::Proved, "loc-key", "", "", "0x1404640A0#L29-L41" },
-            { "slider_sprite", "SliderSprite", 0xb0u, 0x20u, Ck2NetValueType::LocKey, kMod, Ck2NetStatus::Proved, "loc-key", "", "", "0x1404640A0#L42-L54" },
-            { "allowed_for_councillors", "AllowedForCouncillors", 0xd0u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1404640A0#L55-L63" },
+            { "law_type", "LawType", 0x68u, 0x4u, 0x0u, Ck2NetValueType::Enum, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1404640A0#L12-L14; tokens 0x14007E3F0#L1753,L3693-L3694" },
+            { "left_value", "LeftValue", 0x70u, 0x20u, 0x0u, Ck2NetValueType::LocKey, kMod, Ck2NetStatus::Proved, "loc-key", "", "", "0x1404640A0#L16-L28" },
+            { "right_value", "RightValue", 0x90u, 0x20u, 0x0u, Ck2NetValueType::LocKey, kMod, Ck2NetStatus::Proved, "loc-key", "", "", "0x1404640A0#L29-L41" },
+            { "slider_sprite", "SliderSprite", 0xb0u, 0x20u, 0x0u, Ck2NetValueType::LocKey, kMod, Ck2NetStatus::Proved, "loc-key", "", "", "0x1404640A0#L42-L54" },
+            { "allowed_for_councillors", "AllowedForCouncillors", 0xd0u, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1404640A0#L55-L63" },
         };
         inline constexpr std::uint32_t kFieldCount = 5u;
 
@@ -2094,17 +2548,17 @@ namespace ck2net
         inline constexpr std::uint32_t kOffsetSpecialTroop = 0x60u;
         inline constexpr std::uint32_t kWidthSpecialTroop = 0x8u;
         inline constexpr Ck2NetFieldDesc kFields[] = {
-            { "levy_size", "LevySize", 0x38u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14082FB20#L96-L99" },
-            { "light_infantry", "LightInfantry", 0x3cu, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14082FB20#L101-L102" },
-            { "heavy_infantry", "HeavyInfantry", 0x40u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14082FB20#L62-L64" },
-            { "pikemen", "Pikemen", 0x44u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14082FB20#L107-L109" },
-            { "light_cavalry", "LightCavalry", 0x48u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14082FB20#L27-L28" },
-            { "knights", "Knights", 0x4cu, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14082FB20#L104-L106" },
-            { "archers", "Archers", 0x50u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14082FB20#L65-L67" },
-            { "special_troop_count", "SpecialTroopCount", 0x54u, 0x4u, Ck2NetValueType::Int32, kMod | kCreateOnly, Ck2NetStatus::Proved, "raw", "", "0", "0x14082FB20#L88-L92" },
-            { "galleys", "Galleys", 0x58u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14082FB20#L111-L118" },
-            { "num_subunits", "NumSubunits", 0x5cu, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "3", "0x14082FB20#L112-L114" },
-            { "special_troop", "SpecialTroop", 0x60u, 0x8u, Ck2NetValueType::SpecialTroopName, kMod | kCreateOnly, Ck2NetStatus::Proved, "special-troop-name", "", "", "0x14082FB20#L88-L92" },
+            { "levy_size", "LevySize", 0x38u, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14082FB20#L96-L99" },
+            { "light_infantry", "LightInfantry", 0x3cu, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14082FB20#L101-L102" },
+            { "heavy_infantry", "HeavyInfantry", 0x40u, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14082FB20#L62-L64" },
+            { "pikemen", "Pikemen", 0x44u, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14082FB20#L107-L109" },
+            { "light_cavalry", "LightCavalry", 0x48u, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14082FB20#L27-L28" },
+            { "knights", "Knights", 0x4cu, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14082FB20#L104-L106" },
+            { "archers", "Archers", 0x50u, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14082FB20#L65-L67" },
+            { "special_troop_count", "SpecialTroopCount", 0x54u, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod | kCreateOnly, Ck2NetStatus::Proved, "raw", "", "0", "0x14082FB20#L88-L92" },
+            { "galleys", "Galleys", 0x58u, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14082FB20#L111-L118" },
+            { "num_subunits", "NumSubunits", 0x5cu, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "3", "0x14082FB20#L112-L114" },
+            { "special_troop", "SpecialTroop", 0x60u, 0x8u, 0x0u, Ck2NetValueType::SpecialTroopName, kMod | kCreateOnly, Ck2NetStatus::Proved, "special-troop-name", "", "", "0x14082FB20#L88-L92" },
         };
         inline constexpr std::uint32_t kFieldCount = 11u;
 
@@ -2211,17 +2665,17 @@ namespace ck2net
         inline constexpr std::uint32_t kOffsetAllowedToGrant = 0x358u;
         inline constexpr std::uint32_t kWidthAllowedToGrant = 0x0u;
         inline constexpr Ck2NetFieldDesc kFields[] = {
-            { "gain_effect", "GainEffect", 0x118u, 0x0u, Ck2NetValueType::ClauseEffect, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "", "0x140A439F0#L56-L59; 0x140A435B0#L60" },
-            { "lose_effect", "LoseEffect", 0x178u, 0x0u, Ck2NetValueType::ClauseEffect, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "", "0x140A439F0#L52-L55; 0x140A435B0#L61" },
-            { "grant_limit", "GrantLimit", 0x2d0u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "", "0x140A7C820#L66-L68 (key 10933 = 0x2ab5: FID_conflict_atoi then a store at param_1+0x2d0)" },
-            { "realm_in_name", "RealmInName", 0x2d5u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140A7C820#L31-L32 (key 11199 = 0x2bbf: the shared boolean store at +0x2d5); ctor default 0 - 0x140A7A340#L18 writes 0x10000 across +0x2d4..+0x2db, so only +0x2d6 (revoke_allowed) starts set" },
-            { "show_as_title", "ShowAsTitle", 0x2d7u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "", "0x140A7C820#L119-L121 (key 11508 = 0x2cf4: the shared boolean store at +0x2d7)" },
-            { "message", "Message", 0x2d9u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "", "0x140A7C820#L89-L90 (key 226 = 0xe2: the arm sets param_1+0x2d9) and the shared boolean store at #L102" },
-            { "opinion_effect", "OpinionEffect", 0x2e0u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "", "0x140A7C820#L47-L49 (key 11452 = 0x2cbc: FID_conflict_atoi then a store at +0x2e0)" },
-            { "monthly_salary", "MonthlySalary", 0x2e8u, 0x8u, Ck2NetValueType::Int64, kMod, Ck2NetStatus::Proved, "raw", "", "", "0x140A7C820#L52-L53 (key 11455 = 0x2cbf: FUN_140c34530); an integer is stored <<15 and a decimal as trunc(value x 32768 + signal 0.5), so the store is Q15 rounded away from zero - 0x140C354A0#L113, #L108, constants DAT_1410f5620 = 32768.0, DAT_1410f54d8 = +0.5, DAT_1410f57a8 = -0.5" },
-            { "monthly_prestige", "MonthlyPrestige", 0x2f0u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "", "0x140A7C820#L104-L107 (key 11456 = 0x2cc0: FUN_1409097a0 checks the number then FUN_140c352d0 stores value x1000)" },
-            { "allowed_to_hold", "AllowedToHold", 0x2f8u, 0x0u, Ck2NetValueType::ClauseTrigger, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "", "0x140A7C820#L150-L155; 0x140A7A340#L25-L29" },
-            { "allowed_to_grant", "AllowedToGrant", 0x358u, 0x0u, Ck2NetValueType::ClauseTrigger, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "", "0x140A7C820#L156-L159; 0x140A7A340#L27-L31" },
+            { "gain_effect", "GainEffect", 0x118u, 0x0u, 0x0u, Ck2NetValueType::ClauseEffect, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "", "0x140A439F0#L56-L59; 0x140A435B0#L60" },
+            { "lose_effect", "LoseEffect", 0x178u, 0x0u, 0x0u, Ck2NetValueType::ClauseEffect, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "", "0x140A439F0#L52-L55; 0x140A435B0#L61" },
+            { "grant_limit", "GrantLimit", 0x2d0u, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "", "0x140A7C820#L66-L68 (key 10933 = 0x2ab5: FID_conflict_atoi then a store at param_1+0x2d0)" },
+            { "realm_in_name", "RealmInName", 0x2d5u, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140A7C820#L31-L32 (key 11199 = 0x2bbf: the shared boolean store at +0x2d5); ctor default 0 - 0x140A7A340#L18 writes 0x10000 across +0x2d4..+0x2db, so only +0x2d6 (revoke_allowed) starts set" },
+            { "show_as_title", "ShowAsTitle", 0x2d7u, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "", "0x140A7C820#L119-L121 (key 11508 = 0x2cf4: the shared boolean store at +0x2d7)" },
+            { "message", "Message", 0x2d9u, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "", "0x140A7C820#L89-L90 (key 226 = 0xe2: the arm sets param_1+0x2d9) and the shared boolean store at #L102" },
+            { "opinion_effect", "OpinionEffect", 0x2e0u, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "", "0x140A7C820#L47-L49 (key 11452 = 0x2cbc: FID_conflict_atoi then a store at +0x2e0)" },
+            { "monthly_salary", "MonthlySalary", 0x2e8u, 0x8u, 0x0u, Ck2NetValueType::Int64, kMod, Ck2NetStatus::Proved, "raw", "", "", "0x140A7C820#L52-L53 (key 11455 = 0x2cbf: FUN_140c34530); an integer is stored <<15 and a decimal as trunc(value x 32768 + signal 0.5), so the store is Q15 rounded away from zero - 0x140C354A0#L113, #L108, constants DAT_1410f5620 = 32768.0, DAT_1410f54d8 = +0.5, DAT_1410f57a8 = -0.5" },
+            { "monthly_prestige", "MonthlyPrestige", 0x2f0u, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "", "0x140A7C820#L104-L107 (key 11456 = 0x2cc0: FUN_1409097a0 checks the number then FUN_140c352d0 stores value x1000)" },
+            { "allowed_to_hold", "AllowedToHold", 0x2f8u, 0x0u, 0x0u, Ck2NetValueType::ClauseTrigger, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "", "0x140A7C820#L150-L155; 0x140A7A340#L25-L29" },
+            { "allowed_to_grant", "AllowedToGrant", 0x358u, 0x0u, 0x0u, Ck2NetValueType::ClauseTrigger, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "", "0x140A7C820#L156-L159; 0x140A7A340#L27-L31" },
         };
         inline constexpr std::uint32_t kFieldCount = 11u;
 
@@ -2366,7 +2820,7 @@ namespace ck2net
         inline constexpr std::uint32_t kOffsetOpinion = 0x54u;
         inline constexpr std::uint32_t kWidthOpinion = 0x4u;
         inline constexpr Ck2NetFieldDesc kFields[] = {
-            { "opinion", "Opinion", 0x54u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "", "0x1408B1130#L31-L33 (key 11102 = 0x2b5e opinion, and 0x2c17 authority shares the arm: FUN_1401561c0 parses the integer into param_1+0x54; ctor default 0 at 0x1408B0CB0#L54) and read as the definition's contribution at 0x1404124C0#L1246-L1247" },
+            { "opinion", "Opinion", 0x54u, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "", "0x1408B1130#L31-L33 (key 11102 = 0x2b5e opinion, and 0x2c17 authority shares the arm: FUN_1401561c0 parses the integer into param_1+0x54; ctor default 0 at 0x1408B0CB0#L54) and read as the definition's contribution at 0x1404124C0#L1246-L1247" },
         };
         inline constexpr std::uint32_t kFieldCount = 1u;
 
@@ -2624,102 +3078,102 @@ namespace ck2net
         inline constexpr std::uint32_t kOffsetInterfaceSkin = 0x1a30u;
         inline constexpr std::uint32_t kWidthInterfaceSkin = 0x18u;
         inline constexpr Ck2NetFieldDesc kFields[] = {
-            { "group", "Group", 0x0u, 0x0u, Ck2NetValueType::ParentName, kMod | kCreateOnly, Ck2NetStatus::Proved, "parent-name", "", "", "0x140993A20#L242-L245; 0x1409940E0#L11" },
-            { "intermarry", "Intermarry", 0xb8u, 0x18u, Ck2NetValueType::StringList, kMod | kCreateOnly, Ck2NetStatus::Proved, "engine-string-list", "", "", "0x14099BD90#L178-L181; 0x14099EB30#L14-L118" },
-            { "icon", "Icon", 0x104u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "1", "0x14099BD90#L106-L109; 0x1409940E0#L65-L66" },
-            { "heresy_icon", "HeresyIcon", 0x108u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L358-L361" },
-            { "parent", "Parent", 0x140u, 0x20u, Ck2NetValueType::String, kMod | kCreateOnly, Ck2NetStatus::Proved, "engine-string", "", "", "0x14099BD90#L65-L105" },
-            { "original_parent", "OriginalParent", 0x160u, 0x20u, Ck2NetValueType::String, kMod | kCreateOnly, Ck2NetStatus::Proved, "engine-string", "", "", "0x14099BD90#L362-L383" },
-            { "reformed", "Reformed", 0x180u, 0x20u, Ck2NetValueType::String, kMod | kCreateOnly, Ck2NetStatus::Proved, "engine-string", "", "", "0x14099BD90#L724-L728" },
-            { "original_reformed", "OriginalReformed", 0x1a0u, 0x20u, Ck2NetValueType::String, kMod | kCreateOnly, Ck2NetStatus::Proved, "engine-string", "", "", "0x14099BD90#L731-L734" },
-            { "secondary_event_pictures", "SecondaryEventPictures", 0x1c0u, 0x20u, Ck2NetValueType::LocKey, kMod, Ck2NetStatus::Proved, "loc-key", "", "", "0x14099BD90#L441-L444" },
-            { "religious_branch", "ReligiousBranch", 0x208u, 0x20u, Ck2NetValueType::LocKey, kMod, Ck2NetStatus::Proved, "loc-key", "", "", "0x14099BD90#L438-L440" },
-            { "full_name", "FullName", 0x268u, 0x20u, Ck2NetValueType::LocKey, kMod, Ck2NetStatus::Proved, "loc-key", "", "", "0x14099BD90#L561-L564; 0x1409940E0#L167-L175" },
-            { "desc", "Desc", 0x2a8u, 0x20u, Ck2NetValueType::LocKey, kMod, Ck2NetStatus::Proved, "loc-key", "", "", "0x14099BD90#L153-L156" },
-            { "piety_name", "PietyName", 0x2c8u, 0x20u, Ck2NetValueType::LocKey, kMod, Ck2NetStatus::Proved, "loc-key", "", "", "0x14099BD90#L411-L413" },
-            { "secret_cult", "SecretCult", 0x2ecu, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L623-L628" },
-            { "dynamic_cult_template", "DynamicCultTemplate", 0x2f0u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L629-L633; 0x1409940E0#L195-L200" },
-            { "date", "Date", 0x328u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L116-L137" },
-            { "last_crusade", "LastCrusade", 0x32cu, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L241-L261" },
-            { "enable", "Enable", 0x330u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L138-L141" },
-            { "aggression", "Aggression", 0xb78u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L185-L200" },
-            { "investiture", "Investiture", 0xb90u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L233-L235" },
-            { "can_excommunicate", "CanExcommunicate", 0xb91u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L262-L264" },
-            { "can_grant_divorce", "CanGrantDivorce", 0xb92u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L265-L267" },
-            { "can_grant_claim", "CanGrantClaim", 0xb93u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L271-L273" },
-            { "can_call_crusade", "CanCallCrusade", 0xb94u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L274-L276" },
-            { "can_retire_to_monastery", "CanRetireToMonastery", 0xb95u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L216-L218" },
-            { "can_demand_religious_conversion", "CanDemandReligiousConversion", 0xb96u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L605-L607" },
-            { "priests_can_marry", "PriestsCanMarry", 0xb97u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L228-L231" },
-            { "priests_can_inherit", "PriestsCanInherit", 0xb98u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L354-L357" },
-            { "female_temple_holders", "FemaleTempleHolders", 0xb99u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L201-L203" },
-            { "male_temple_holders", "MaleTempleHolders", 0xb9au, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L581-L584" },
-            { "autocephaly", "Autocephaly", 0xb9bu, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L213-L215" },
-            { "pentarchy", "Pentarchy", 0xb9cu, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L38-L41" },
-            { "allow_viking_invasion", "AllowVikingInvasion", 0xb9du, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L711-L717" },
-            { "allow_viking_invasion_override", "AllowVikingInvasionOverride", 0xb9eu, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L653-L655" },
-            { "allow_looting", "AllowLooting", 0xb9fu, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L718-L720" },
-            { "allow_rivermovement", "AllowRivermovement", 0xba0u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L739-L741" },
-            { "reformer_head_of_religion", "ReformerHeadOfReligion", 0xba1u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L728-L730" },
-            { "no_head_of_religion", "NoHeadOfReligion", 0xba2u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L558-L560" },
-            { "peace_prestige_loss", "PeacePrestigeLoss", 0xba3u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L204-L206" },
-            { "raised_vassal_opinion_loss", "RaisedVassalOpinionLoss", 0xba4u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L207-L209" },
-            { "psc_marriage", "PscMarriage", 0xba5u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L694-L695" },
-            { "pc_marriage", "PcMarriage", 0xba6u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L699-L701" },
-            { "bs_marriage", "BsMarriage", 0xba7u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L702-L704" },
-            { "cousin_marriage", "CousinMarriage", 0xba8u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L696-L698" },
-            { "divine_blood", "DivineBlood", 0xba9u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L705-L707" },
-            { "matrilineal_marriages", "MatrilinealMarriages", 0xbaau, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L390-L393" },
-            { "caste_opinions", "CasteOpinions", 0xbabu, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L642-L646" },
-            { "can_have_antipopes", "CanHaveAntipopes", 0xbacu, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L394-L396" },
-            { "defensive_attrition", "DefensiveAttrition", 0xbadu, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L708-L710" },
-            { "ignores_defensive_attrition", "IgnoresDefensiveAttrition", 0xbaeu, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L648-L650" },
-            { "pre_reformed", "PreReformed", 0xbb3u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L175-L177" },
-            { "allow_in_ruler_designer", "AllowInRulerDesigner", 0xbb4u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L445-L447" },
-            { "uses_jizya_tax", "UsesJizyaTax", 0xbb5u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L668-L670" },
-            { "hard_to_convert", "HardToConvert", 0xbb6u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L613-L616" },
-            { "has_heir_designation", "HasHeirDesignation", 0x1818u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L414-L417" },
-            { "max_wives", "MaxWives", 0x181cu, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "1", "0x14099BD90#L689-L692" },
-            { "max_consorts", "MaxConsorts", 0x1820u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "1", "0x14099BD90#L721-L723" },
-            { "independence_war_score_bonus", "IndependenceWarScoreBonus", 0x1824u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L210-L212" },
-            { "short_reign_opinion_year_mult", "ShortReignOpinionYearMult", 0x1828u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L337-L340" },
-            { "can_grant_invasion_cb", "CanGrantInvasionCb", 0x1830u, 0x20u, Ck2NetValueType::LocKey, kMod, Ck2NetStatus::Proved, "loc-key", "", "", "0x14099BD90#L268-L270" },
-            { "crusade_name", "CrusadeName", 0x1850u, 0x20u, Ck2NetValueType::LocKey, kMod, Ck2NetStatus::Proved, "loc-key", "", "", "0x14099BD90#L238-L240" },
-            { "scripture_name", "ScriptureName", 0x1870u, 0x20u, Ck2NetValueType::LocKey, kMod, Ck2NetStatus::Proved, "loc-key", "", "", "0x14099BD90#L329-L332" },
-            { "priest_title", "PriestTitle", 0x1890u, 0x20u, Ck2NetValueType::LocKey, kMod, Ck2NetStatus::Proved, "loc-key", "", "", "0x14099BD90#L333-L336" },
-            { "high_god_name", "HighGodName", 0x18b0u, 0x20u, Ck2NetValueType::LocKey, kMod, Ck2NetStatus::Proved, "loc-key", "", "", "0x14099BD90#L656-L658" },
-            { "crusade_cb", "CrusadeCb", 0x18d0u, 0x20u, Ck2NetValueType::LocKey, kMod, Ck2NetStatus::Proved, "loc-key", "", "", "0x14099BD90#L341-L344" },
-            { "god_names", "GodNames", 0x18f0u, 0x18u, Ck2NetValueType::LocKeyList, kMod, Ck2NetStatus::Proved, "engine-string-list", "", "", "0x14099BD90#L363-L367" },
-            { "evil_god_names", "EvilGodNames", 0x1908u, 0x18u, Ck2NetValueType::LocKeyList, kMod, Ck2NetStatus::Proved, "engine-string-list", "", "", "0x14099BD90#L349-L353" },
-            { "graphical_culture", "GraphicalCulture", 0x1950u, 0x0u, Ck2NetValueType::GraphicalCultureRef, kMod, Ck2NetStatus::Proved, "graphical-culture-single", "", "", "0x14099BD90#L142-L152" },
-            { "male_names", "MaleNames", 0x19c8u, 0x18u, Ck2NetValueType::LocKeyList, kMod, Ck2NetStatus::Proved, "engine-string-list", "", "", "0x14099BD90#L47-L51" },
-            { "female_names", "FemaleNames", 0x19e0u, 0x18u, Ck2NetValueType::LocKeyList, kMod, Ck2NetStatus::Proved, "engine-string-list", "", "", "0x14099BD90#L168-L171" },
-            { "expel_modifier", "ExpelModifier", 0x19f8u, 0x8u, Ck2NetValueType::EventModifierName, kMod, Ck2NetStatus::Proved, "event-modifier-name", "", "0", "0x14099BD90#L166-L174,L224" },
-            { "religious_clothing_head", "ReligiousClothingHead", 0x1a00u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L753-L754" },
-            { "religious_clothing_priest", "ReligiousClothingPriest", 0x1a04u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L750-L751" },
-            { "was_heresy", "WasHeresy", 0x1a08u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L684-L687" },
-            { "feminist", "Feminist", 0x1a09u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L408-L410" },
-            { "peace_piety_gain", "PeacePietyGain", 0x1a0cu, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L421-L423" },
-            { "pacifist", "Pacifist", 0x1a10u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L182-L184" },
-            { "dislike_tribal_organization", "DislikeTribalOrganization", 0x1a11u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L448-L450" },
-            { "landed_kin_prestige_bonus", "LandedKinPrestigeBonus", 0x1a12u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L451-L454" },
-            { "uses_piety_for_law_change", "UsesPietyForLawChange", 0x1a13u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L662-L664" },
-            { "uses_decadence", "UsesDecadence", 0x1a14u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L665-L667" },
-            { "seafarer", "Seafarer", 0x1a15u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L659-L661" },
-            { "is_name_randomized", "IsNameRandomized", 0x1a16u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L537-L539" },
-            { "has_randomized_features", "HasRandomizedFeatures", 0x1a17u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L585-L588" },
-            { "women_can_take_consorts", "WomenCanTakeConsorts", 0x1a18u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "1", "0x14099BD90#L575-L577" },
-            { "men_can_take_consorts", "MenCanTakeConsorts", 0x1a19u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "1", "0x14099BD90#L459-L462" },
-            { "use_new_crusade", "UseNewCrusade", 0x1a1au, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L589-L592" },
-            { "rel_head_defense", "RelHeadDefense", 0x1a1bu, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L598-L601" },
-            { "dynamic_cult", "DynamicCult", 0x1a1cu, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L608-L611" },
-            { "secret_religion", "SecretReligion", 0x1a1du, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L617-L620" },
-            { "castes", "Castes", 0x1a1eu, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L630-L634" },
-            { "join_crusade_if_bordering_hostile", "JoinCrusadeIfBorderingHostile", 0x1a1fu, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L465-L467" },
-            { "ai_convert_same_group", "AiConvertSameGroup", 0x1a24u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "3", "0x14099BD90#L424-L430; 0x1409940E0#L179-L180" },
-            { "ai_convert_other_group", "AiConvertOtherGroup", 0x1a28u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "2", "0x14099BD90#L431-L437; 0x1409940E0#L181-L182" },
-            { "has_coa_on_barony_only", "HasCoaOnBaronyOnly", 0x1a2cu, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "2", "0x14099BD90#L277-L283" },
-            { "interface_skin", "InterfaceSkin", 0x1a30u, 0x18u, Ck2NetValueType::LocKeyList, kMod, Ck2NetStatus::Proved, "engine-string-list", "", "", "0x14099BD90#L565-L567" },
+            { "group", "Group", 0x0u, 0x0u, 0x0u, Ck2NetValueType::ParentName, kMod | kCreateOnly, Ck2NetStatus::Proved, "parent-name", "", "", "0x140993A20#L242-L245; 0x1409940E0#L11" },
+            { "intermarry", "Intermarry", 0xb8u, 0x18u, 0x0u, Ck2NetValueType::StringList, kMod | kCreateOnly, Ck2NetStatus::Proved, "engine-string-list", "", "", "0x14099BD90#L178-L181; 0x14099EB30#L14-L118" },
+            { "icon", "Icon", 0x104u, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "1", "0x14099BD90#L106-L109; 0x1409940E0#L65-L66" },
+            { "heresy_icon", "HeresyIcon", 0x108u, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L358-L361" },
+            { "parent", "Parent", 0x140u, 0x20u, 0x0u, Ck2NetValueType::String, kMod | kCreateOnly, Ck2NetStatus::Proved, "engine-string", "", "", "0x14099BD90#L65-L105" },
+            { "original_parent", "OriginalParent", 0x160u, 0x20u, 0x0u, Ck2NetValueType::String, kMod | kCreateOnly, Ck2NetStatus::Proved, "engine-string", "", "", "0x14099BD90#L362-L383" },
+            { "reformed", "Reformed", 0x180u, 0x20u, 0x0u, Ck2NetValueType::String, kMod | kCreateOnly, Ck2NetStatus::Proved, "engine-string", "", "", "0x14099BD90#L724-L728" },
+            { "original_reformed", "OriginalReformed", 0x1a0u, 0x20u, 0x0u, Ck2NetValueType::String, kMod | kCreateOnly, Ck2NetStatus::Proved, "engine-string", "", "", "0x14099BD90#L731-L734" },
+            { "secondary_event_pictures", "SecondaryEventPictures", 0x1c0u, 0x20u, 0x0u, Ck2NetValueType::LocKey, kMod, Ck2NetStatus::Proved, "loc-key", "", "", "0x14099BD90#L441-L444" },
+            { "religious_branch", "ReligiousBranch", 0x208u, 0x20u, 0x0u, Ck2NetValueType::LocKey, kMod, Ck2NetStatus::Proved, "loc-key", "", "", "0x14099BD90#L438-L440" },
+            { "full_name", "FullName", 0x268u, 0x20u, 0x0u, Ck2NetValueType::LocKey, kMod, Ck2NetStatus::Proved, "loc-key", "", "", "0x14099BD90#L561-L564; 0x1409940E0#L167-L175" },
+            { "desc", "Desc", 0x2a8u, 0x20u, 0x0u, Ck2NetValueType::LocKey, kMod, Ck2NetStatus::Proved, "loc-key", "", "", "0x14099BD90#L153-L156" },
+            { "piety_name", "PietyName", 0x2c8u, 0x20u, 0x0u, Ck2NetValueType::LocKey, kMod, Ck2NetStatus::Proved, "loc-key", "", "", "0x14099BD90#L411-L413" },
+            { "secret_cult", "SecretCult", 0x2ecu, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L623-L628" },
+            { "dynamic_cult_template", "DynamicCultTemplate", 0x2f0u, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L629-L633; 0x1409940E0#L195-L200" },
+            { "date", "Date", 0x328u, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L116-L137" },
+            { "last_crusade", "LastCrusade", 0x32cu, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L241-L261" },
+            { "enable", "Enable", 0x330u, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L138-L141" },
+            { "aggression", "Aggression", 0xb78u, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L185-L200" },
+            { "investiture", "Investiture", 0xb90u, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L233-L235" },
+            { "can_excommunicate", "CanExcommunicate", 0xb91u, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L262-L264" },
+            { "can_grant_divorce", "CanGrantDivorce", 0xb92u, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L265-L267" },
+            { "can_grant_claim", "CanGrantClaim", 0xb93u, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L271-L273" },
+            { "can_call_crusade", "CanCallCrusade", 0xb94u, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L274-L276" },
+            { "can_retire_to_monastery", "CanRetireToMonastery", 0xb95u, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L216-L218" },
+            { "can_demand_religious_conversion", "CanDemandReligiousConversion", 0xb96u, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L605-L607" },
+            { "priests_can_marry", "PriestsCanMarry", 0xb97u, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L228-L231" },
+            { "priests_can_inherit", "PriestsCanInherit", 0xb98u, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L354-L357" },
+            { "female_temple_holders", "FemaleTempleHolders", 0xb99u, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L201-L203" },
+            { "male_temple_holders", "MaleTempleHolders", 0xb9au, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L581-L584" },
+            { "autocephaly", "Autocephaly", 0xb9bu, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L213-L215" },
+            { "pentarchy", "Pentarchy", 0xb9cu, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L38-L41" },
+            { "allow_viking_invasion", "AllowVikingInvasion", 0xb9du, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L711-L717" },
+            { "allow_viking_invasion_override", "AllowVikingInvasionOverride", 0xb9eu, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L653-L655" },
+            { "allow_looting", "AllowLooting", 0xb9fu, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L718-L720" },
+            { "allow_rivermovement", "AllowRivermovement", 0xba0u, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L739-L741" },
+            { "reformer_head_of_religion", "ReformerHeadOfReligion", 0xba1u, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L728-L730" },
+            { "no_head_of_religion", "NoHeadOfReligion", 0xba2u, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L558-L560" },
+            { "peace_prestige_loss", "PeacePrestigeLoss", 0xba3u, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L204-L206" },
+            { "raised_vassal_opinion_loss", "RaisedVassalOpinionLoss", 0xba4u, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L207-L209" },
+            { "psc_marriage", "PscMarriage", 0xba5u, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L694-L695" },
+            { "pc_marriage", "PcMarriage", 0xba6u, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L699-L701" },
+            { "bs_marriage", "BsMarriage", 0xba7u, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L702-L704" },
+            { "cousin_marriage", "CousinMarriage", 0xba8u, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L696-L698" },
+            { "divine_blood", "DivineBlood", 0xba9u, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L705-L707" },
+            { "matrilineal_marriages", "MatrilinealMarriages", 0xbaau, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L390-L393" },
+            { "caste_opinions", "CasteOpinions", 0xbabu, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L642-L646" },
+            { "can_have_antipopes", "CanHaveAntipopes", 0xbacu, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L394-L396" },
+            { "defensive_attrition", "DefensiveAttrition", 0xbadu, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L708-L710" },
+            { "ignores_defensive_attrition", "IgnoresDefensiveAttrition", 0xbaeu, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L648-L650" },
+            { "pre_reformed", "PreReformed", 0xbb3u, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L175-L177" },
+            { "allow_in_ruler_designer", "AllowInRulerDesigner", 0xbb4u, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L445-L447" },
+            { "uses_jizya_tax", "UsesJizyaTax", 0xbb5u, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L668-L670" },
+            { "hard_to_convert", "HardToConvert", 0xbb6u, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L613-L616" },
+            { "has_heir_designation", "HasHeirDesignation", 0x1818u, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L414-L417" },
+            { "max_wives", "MaxWives", 0x181cu, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "1", "0x14099BD90#L689-L692" },
+            { "max_consorts", "MaxConsorts", 0x1820u, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "1", "0x14099BD90#L721-L723" },
+            { "independence_war_score_bonus", "IndependenceWarScoreBonus", 0x1824u, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L210-L212" },
+            { "short_reign_opinion_year_mult", "ShortReignOpinionYearMult", 0x1828u, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L337-L340" },
+            { "can_grant_invasion_cb", "CanGrantInvasionCb", 0x1830u, 0x20u, 0x0u, Ck2NetValueType::LocKey, kMod, Ck2NetStatus::Proved, "loc-key", "", "", "0x14099BD90#L268-L270" },
+            { "crusade_name", "CrusadeName", 0x1850u, 0x20u, 0x0u, Ck2NetValueType::LocKey, kMod, Ck2NetStatus::Proved, "loc-key", "", "", "0x14099BD90#L238-L240" },
+            { "scripture_name", "ScriptureName", 0x1870u, 0x20u, 0x0u, Ck2NetValueType::LocKey, kMod, Ck2NetStatus::Proved, "loc-key", "", "", "0x14099BD90#L329-L332" },
+            { "priest_title", "PriestTitle", 0x1890u, 0x20u, 0x0u, Ck2NetValueType::LocKey, kMod, Ck2NetStatus::Proved, "loc-key", "", "", "0x14099BD90#L333-L336" },
+            { "high_god_name", "HighGodName", 0x18b0u, 0x20u, 0x0u, Ck2NetValueType::LocKey, kMod, Ck2NetStatus::Proved, "loc-key", "", "", "0x14099BD90#L656-L658" },
+            { "crusade_cb", "CrusadeCb", 0x18d0u, 0x20u, 0x0u, Ck2NetValueType::LocKey, kMod, Ck2NetStatus::Proved, "loc-key", "", "", "0x14099BD90#L341-L344" },
+            { "god_names", "GodNames", 0x18f0u, 0x18u, 0x0u, Ck2NetValueType::LocKeyList, kMod, Ck2NetStatus::Proved, "engine-string-list", "", "", "0x14099BD90#L363-L367" },
+            { "evil_god_names", "EvilGodNames", 0x1908u, 0x18u, 0x0u, Ck2NetValueType::LocKeyList, kMod, Ck2NetStatus::Proved, "engine-string-list", "", "", "0x14099BD90#L349-L353" },
+            { "graphical_culture", "GraphicalCulture", 0x1950u, 0x0u, 0x0u, Ck2NetValueType::GraphicalCultureRef, kMod, Ck2NetStatus::Proved, "graphical-culture-single", "", "", "0x14099BD90#L142-L152" },
+            { "male_names", "MaleNames", 0x19c8u, 0x18u, 0x0u, Ck2NetValueType::LocKeyList, kMod, Ck2NetStatus::Proved, "engine-string-list", "", "", "0x14099BD90#L47-L51" },
+            { "female_names", "FemaleNames", 0x19e0u, 0x18u, 0x0u, Ck2NetValueType::LocKeyList, kMod, Ck2NetStatus::Proved, "engine-string-list", "", "", "0x14099BD90#L168-L171" },
+            { "expel_modifier", "ExpelModifier", 0x19f8u, 0x8u, 0x0u, Ck2NetValueType::EventModifierName, kMod, Ck2NetStatus::Proved, "event-modifier-name", "", "0", "0x14099BD90#L166-L174,L224" },
+            { "religious_clothing_head", "ReligiousClothingHead", 0x1a00u, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L753-L754" },
+            { "religious_clothing_priest", "ReligiousClothingPriest", 0x1a04u, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L750-L751" },
+            { "was_heresy", "WasHeresy", 0x1a08u, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L684-L687" },
+            { "feminist", "Feminist", 0x1a09u, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L408-L410" },
+            { "peace_piety_gain", "PeacePietyGain", 0x1a0cu, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L421-L423" },
+            { "pacifist", "Pacifist", 0x1a10u, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L182-L184" },
+            { "dislike_tribal_organization", "DislikeTribalOrganization", 0x1a11u, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L448-L450" },
+            { "landed_kin_prestige_bonus", "LandedKinPrestigeBonus", 0x1a12u, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L451-L454" },
+            { "uses_piety_for_law_change", "UsesPietyForLawChange", 0x1a13u, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L662-L664" },
+            { "uses_decadence", "UsesDecadence", 0x1a14u, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L665-L667" },
+            { "seafarer", "Seafarer", 0x1a15u, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L659-L661" },
+            { "is_name_randomized", "IsNameRandomized", 0x1a16u, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L537-L539" },
+            { "has_randomized_features", "HasRandomizedFeatures", 0x1a17u, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L585-L588" },
+            { "women_can_take_consorts", "WomenCanTakeConsorts", 0x1a18u, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "1", "0x14099BD90#L575-L577" },
+            { "men_can_take_consorts", "MenCanTakeConsorts", 0x1a19u, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "1", "0x14099BD90#L459-L462" },
+            { "use_new_crusade", "UseNewCrusade", 0x1a1au, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L589-L592" },
+            { "rel_head_defense", "RelHeadDefense", 0x1a1bu, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L598-L601" },
+            { "dynamic_cult", "DynamicCult", 0x1a1cu, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L608-L611" },
+            { "secret_religion", "SecretReligion", 0x1a1du, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L617-L620" },
+            { "castes", "Castes", 0x1a1eu, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L630-L634" },
+            { "join_crusade_if_bordering_hostile", "JoinCrusadeIfBorderingHostile", 0x1a1fu, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L465-L467" },
+            { "ai_convert_same_group", "AiConvertSameGroup", 0x1a24u, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "3", "0x14099BD90#L424-L430; 0x1409940E0#L179-L180" },
+            { "ai_convert_other_group", "AiConvertOtherGroup", 0x1a28u, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "2", "0x14099BD90#L431-L437; 0x1409940E0#L181-L182" },
+            { "has_coa_on_barony_only", "HasCoaOnBaronyOnly", 0x1a2cu, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "2", "0x14099BD90#L277-L283" },
+            { "interface_skin", "InterfaceSkin", 0x1a30u, 0x18u, 0x0u, Ck2NetValueType::LocKeyList, kMod, Ck2NetStatus::Proved, "engine-string-list", "", "", "0x14099BD90#L565-L567" },
         };
         inline constexpr std::uint32_t kFieldCount = 96u;
 
@@ -3009,24 +3463,24 @@ namespace ck2net
         inline constexpr std::uint32_t kOffsetMergeRepublicInterface = 0x1c8u;
         inline constexpr std::uint32_t kWidthMergeRepublicInterface = 0x1u;
         inline constexpr Ck2NetFieldDesc kFields[] = {
-            { "crusade_cb", "CrusadeCb", 0x88u, 0x20u, Ck2NetValueType::LocKey, kMod, Ck2NetStatus::Proved, "loc-key", "", "", "0x140993A20#L202-L205" },
-            { "piety_name", "PietyName", 0xa8u, 0x20u, Ck2NetValueType::LocKey, kMod, Ck2NetStatus::Proved, "loc-key", "", "PIETY", "0x140993A20#L85-L97; 0x140992C90#L60-L64" },
-            { "alternate_start", "AlternateStart", 0xc8u, 0x0u, Ck2NetValueType::ClauseTrigger, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "", "0x140993A20#L66-L69; 0x140992C90#L98-L100" },
-            { "playable", "Playable", 0x12eu, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140993A20#L198-L201" },
-            { "ai_peaceful", "AiPeaceful", 0x12fu, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140993A20#L58-L61" },
-            { "has_coa_on_barony_only", "HasCoaOnBaronyOnly", 0x134u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140993A20#L100-L103" },
-            { "has_heir_designation", "HasHeirDesignation", 0x135u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140993A20#L38-L41" },
-            { "hostile_within_group", "HostileWithinGroup", 0x136u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140993A20#L35-L37" },
-            { "ai_fabricate_claims", "AiFabricateClaims", 0x137u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140993A20#L62-L65" },
-            { "graphical_culture", "GraphicalCulture", 0x138u, 0x0u, Ck2NetValueType::GraphicalCultureRef, kMod, Ck2NetStatus::Proved, "graphical-culture-single", "", "", "0x140993A20#L128-L150" },
-            { "male_names", "MaleNames", 0x140u, 0x18u, Ck2NetValueType::LocKeyList, kMod, Ck2NetStatus::Proved, "engine-string-list", "", "", "0x140993A20#L152-L173" },
-            { "female_names", "FemaleNames", 0x158u, 0x18u, Ck2NetValueType::LocKeyList, kMod, Ck2NetStatus::Proved, "engine-string-list", "", "", "0x140993A20#L174-L197" },
-            { "religious_clothing_head", "ReligiousClothingHead", 0x170u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140993A20#L210-L213" },
-            { "religious_clothing_priest", "ReligiousClothingPriest", 0x174u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140993A20#L206-L209" },
-            { "ai_convert_same_group", "AiConvertSameGroup", 0x1a0u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "3", "0x140993A20#L42-L49; 0x140992C90#L106-L108" },
-            { "ai_convert_other_group", "AiConvertOtherGroup", 0x1a4u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "3", "0x140993A20#L50-L58; 0x140992C90#L107-L108" },
-            { "interface_skin", "InterfaceSkin", 0x1b0u, 0x18u, Ck2NetValueType::LocKeyList, kMod, Ck2NetStatus::Proved, "engine-string-list", "", "", "0x140993A20#L70-L73" },
-            { "merge_republic_interface", "MergeRepublicInterface", 0x1c8u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140993A20#L74-L76" },
+            { "crusade_cb", "CrusadeCb", 0x88u, 0x20u, 0x0u, Ck2NetValueType::LocKey, kMod, Ck2NetStatus::Proved, "loc-key", "", "", "0x140993A20#L202-L205" },
+            { "piety_name", "PietyName", 0xa8u, 0x20u, 0x0u, Ck2NetValueType::LocKey, kMod, Ck2NetStatus::Proved, "loc-key", "", "PIETY", "0x140993A20#L85-L97; 0x140992C90#L60-L64" },
+            { "alternate_start", "AlternateStart", 0xc8u, 0x0u, 0x0u, Ck2NetValueType::ClauseTrigger, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "", "0x140993A20#L66-L69; 0x140992C90#L98-L100" },
+            { "playable", "Playable", 0x12eu, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140993A20#L198-L201" },
+            { "ai_peaceful", "AiPeaceful", 0x12fu, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140993A20#L58-L61" },
+            { "has_coa_on_barony_only", "HasCoaOnBaronyOnly", 0x134u, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140993A20#L100-L103" },
+            { "has_heir_designation", "HasHeirDesignation", 0x135u, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140993A20#L38-L41" },
+            { "hostile_within_group", "HostileWithinGroup", 0x136u, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140993A20#L35-L37" },
+            { "ai_fabricate_claims", "AiFabricateClaims", 0x137u, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140993A20#L62-L65" },
+            { "graphical_culture", "GraphicalCulture", 0x138u, 0x0u, 0x0u, Ck2NetValueType::GraphicalCultureRef, kMod, Ck2NetStatus::Proved, "graphical-culture-single", "", "", "0x140993A20#L128-L150" },
+            { "male_names", "MaleNames", 0x140u, 0x18u, 0x0u, Ck2NetValueType::LocKeyList, kMod, Ck2NetStatus::Proved, "engine-string-list", "", "", "0x140993A20#L152-L173" },
+            { "female_names", "FemaleNames", 0x158u, 0x18u, 0x0u, Ck2NetValueType::LocKeyList, kMod, Ck2NetStatus::Proved, "engine-string-list", "", "", "0x140993A20#L174-L197" },
+            { "religious_clothing_head", "ReligiousClothingHead", 0x170u, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140993A20#L210-L213" },
+            { "religious_clothing_priest", "ReligiousClothingPriest", 0x174u, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140993A20#L206-L209" },
+            { "ai_convert_same_group", "AiConvertSameGroup", 0x1a0u, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "3", "0x140993A20#L42-L49; 0x140992C90#L106-L108" },
+            { "ai_convert_other_group", "AiConvertOtherGroup", 0x1a4u, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "3", "0x140993A20#L50-L58; 0x140992C90#L107-L108" },
+            { "interface_skin", "InterfaceSkin", 0x1b0u, 0x18u, 0x0u, Ck2NetValueType::LocKeyList, kMod, Ck2NetStatus::Proved, "engine-string-list", "", "", "0x140993A20#L70-L73" },
+            { "merge_republic_interface", "MergeRepublicInterface", 0x1c8u, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140993A20#L74-L76" },
         };
         inline constexpr std::uint32_t kFieldCount = 18u;
 
@@ -3165,27 +3619,27 @@ namespace ck2net
         inline constexpr std::uint32_t kOffsetNonInterference = 0x6fu;
         inline constexpr std::uint32_t kWidthNonInterference = 0x1u;
         inline constexpr Ck2NetFieldDesc kFields[] = {
-            { "authority", "Authority", 0x54u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "int32-alias", "", "", "0x1408B1130#L31-L33" },
-            { "opinion", "Opinion", 0x54u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "", "0x1408B1130#L31-L33" },
-            { "months", "Months", 0x58u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "-1", "0x1408B1130#L20-L23" },
-            { "years", "Years", 0x58u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "years-alias", "", "", "0x1408B1130#L24-L29" },
-            { "prison_reason", "PrisonReason", 0x5cu, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1408B1130#L42-L44" },
-            { "revoke_reason", "RevokeReason", 0x5du, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1408B1130#L45-L47" },
-            { "execute_reason", "ExecuteReason", 0x5eu, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1408B1130#L52-L54" },
-            { "banish_reason", "BanishReason", 0x5fu, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1408B1130#L48-L50" },
-            { "divorce_reason", "DivorceReason", 0x60u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1408B1130#L66-L68" },
-            { "inherit", "Inherit", 0x61u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1408B1130#L30-L39" },
-            { "preparing_invasion", "PreparingInvasion", 0x65u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1408B1130#L12-L14" },
-            { "preparing_to_invade_me", "PreparingToInvadeMe", 0x66u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1408B1130#L60-L62" },
-            { "preparing_adventure_against_me", "PreparingAdventureAgainstMe", 0x67u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1408B1130#L63-L65" },
-            { "enemy", "Enemy", 0x68u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1408B1130#L15-L17" },
-            { "crime", "Crime", 0x69u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1408B1130#L69-L71" },
-            { "disable_non_aggression_pacts", "DisableNonAggressionPacts", 0x6au, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1408B1130#L57-L59" },
-            { "non_aggression_pact", "NonAggressionPact", 0x6bu, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1408B1130#L77-L79" },
-            { "decay", "Decay", 0x6cu, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1408B1130#L80-L82" },
-            { "stacking", "Stacking", 0x6du, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "1", "0x1408B1130#L73-L75" },
-            { "obedient", "Obedient", 0x6eu, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1408B1130#L83-L85" },
-            { "non_interference", "NonInterference", 0x6fu, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1408B1130#L87-L89" },
+            { "authority", "Authority", 0x54u, 0x0u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "int32-alias", "", "", "0x1408B1130#L31-L33" },
+            { "opinion", "Opinion", 0x54u, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "", "0x1408B1130#L31-L33" },
+            { "months", "Months", 0x58u, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "-1", "0x1408B1130#L20-L23" },
+            { "years", "Years", 0x58u, 0x0u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "years-alias", "", "", "0x1408B1130#L24-L29" },
+            { "prison_reason", "PrisonReason", 0x5cu, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1408B1130#L42-L44" },
+            { "revoke_reason", "RevokeReason", 0x5du, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1408B1130#L45-L47" },
+            { "execute_reason", "ExecuteReason", 0x5eu, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1408B1130#L52-L54" },
+            { "banish_reason", "BanishReason", 0x5fu, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1408B1130#L48-L50" },
+            { "divorce_reason", "DivorceReason", 0x60u, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1408B1130#L66-L68" },
+            { "inherit", "Inherit", 0x61u, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1408B1130#L30-L39" },
+            { "preparing_invasion", "PreparingInvasion", 0x65u, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1408B1130#L12-L14" },
+            { "preparing_to_invade_me", "PreparingToInvadeMe", 0x66u, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1408B1130#L60-L62" },
+            { "preparing_adventure_against_me", "PreparingAdventureAgainstMe", 0x67u, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1408B1130#L63-L65" },
+            { "enemy", "Enemy", 0x68u, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1408B1130#L15-L17" },
+            { "crime", "Crime", 0x69u, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1408B1130#L69-L71" },
+            { "disable_non_aggression_pacts", "DisableNonAggressionPacts", 0x6au, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1408B1130#L57-L59" },
+            { "non_aggression_pact", "NonAggressionPact", 0x6bu, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1408B1130#L77-L79" },
+            { "decay", "Decay", 0x6cu, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1408B1130#L80-L82" },
+            { "stacking", "Stacking", 0x6du, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "1", "0x1408B1130#L73-L75" },
+            { "obedient", "Obedient", 0x6eu, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1408B1130#L83-L85" },
+            { "non_interference", "NonInterference", 0x6fu, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1408B1130#L87-L89" },
         };
         inline constexpr std::uint32_t kFieldCount = 21u;
 
@@ -3293,8 +3747,8 @@ namespace ck2net
         inline constexpr std::uint32_t kOffsetCandidateTrigger = 0x1e8u;
         inline constexpr std::uint32_t kWidthCandidateTrigger = 0x0u;
         inline constexpr Ck2NetFieldDesc kFields[] = {
-            { "max_amount", "MaxAmount", 0x138u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0x7fffffff", "0x140A2E8B0#L10-L13; 0x140A2DBE0#L21" },
-            { "candidate_trigger", "CandidateTrigger", 0x1e8u, 0x0u, Ck2NetValueType::ClauseTrigger, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "", "0x140A2E3E0#L141-L147; 0x140A2DBE0#L28-L29" },
+            { "max_amount", "MaxAmount", 0x138u, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0x7fffffff", "0x140A2E8B0#L10-L13; 0x140A2DBE0#L21" },
+            { "candidate_trigger", "CandidateTrigger", 0x1e8u, 0x0u, 0x0u, Ck2NetValueType::ClauseTrigger, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "", "0x140A2E3E0#L141-L147; 0x140A2DBE0#L28-L29" },
         };
         inline constexpr std::uint32_t kFieldCount = 2u;
 
@@ -3509,80 +3963,80 @@ namespace ck2net
         inline constexpr std::uint32_t kOffsetPotential = 0xf38u;
         inline constexpr std::uint32_t kWidthPotential = 0x0u;
         inline constexpr Ck2NetFieldDesc kFields[] = {
-            { "male_insult", "MaleInsult", 0x440u, 0x20u, Ck2NetValueType::LocKey, kMod, Ck2NetStatus::Proved, "loc-key", "", "", "0x140AA4C00#L629-L632" },
-            { "male_compliment", "MaleCompliment", 0x460u, 0x20u, Ck2NetValueType::LocKey, kMod, Ck2NetStatus::Proved, "loc-key", "", "", "0x140AA4C00#L633-L636" },
-            { "female_insult", "FemaleInsult", 0x480u, 0x20u, Ck2NetValueType::LocKey, kMod, Ck2NetStatus::Proved, "loc-key", "", "", "0x140AA4C00#L637-L640" },
-            { "female_compliment", "FemaleCompliment", 0x4a0u, 0x20u, Ck2NetValueType::LocKey, kMod, Ck2NetStatus::Proved, "loc-key", "", "", "0x140AA4C00#L641-L644" },
-            { "male_insult_adj", "MaleInsultAdj", 0x4c0u, 0x20u, Ck2NetValueType::LocKey, kMod, Ck2NetStatus::Proved, "loc-key", "", "", "0x140AA4C00#L645-L648" },
-            { "male_compliment_adj", "MaleComplimentAdj", 0x4e0u, 0x20u, Ck2NetValueType::LocKey, kMod, Ck2NetStatus::Proved, "loc-key", "", "", "0x140AA4C00#L649-L652" },
-            { "female_insult_adj", "FemaleInsultAdj", 0x500u, 0x20u, Ck2NetValueType::LocKey, kMod, Ck2NetStatus::Proved, "loc-key", "", "", "0x140AA4C00#L653-L656" },
-            { "child_compliment_adj", "ChildComplimentAdj", 0x520u, 0x0u, Ck2NetValueType::LocKey, kMod, Ck2NetStatus::Proved, "trait-string-alias", "", "", "0x140AA4C00#L694-L695" },
-            { "female_compliment_adj", "FemaleComplimentAdj", 0x520u, 0x20u, Ck2NetValueType::LocKey, kMod, Ck2NetStatus::Proved, "loc-key", "", "", "0x140AA4C00#L657-L661" },
-            { "child_insult", "ChildInsult", 0x540u, 0x20u, Ck2NetValueType::LocKey, kMod, Ck2NetStatus::Proved, "loc-key", "", "", "0x140AA4C00#L611-L614" },
-            { "child_compliment", "ChildCompliment", 0x560u, 0x20u, Ck2NetValueType::LocKey, kMod, Ck2NetStatus::Proved, "loc-key", "", "", "0x140AA4C00#L686-L689" },
-            { "child_insult_adj", "ChildInsultAdj", 0x580u, 0x20u, Ck2NetValueType::LocKey, kMod, Ck2NetStatus::Proved, "loc-key", "", "", "0x140AA4C00#L690-L692" },
-            { "combat", "Combat", 0xe00u, 0x4u, Ck2NetValueType::Enum, kMod, Ck2NetStatus::Proved, "raw", "", "5", "0x140AA4C00#L347-L369" },
-            { "opposites", "Opposites", 0xe08u, 0x0u, Ck2NetValueType::ActionList, kMod | kCreateOnly, Ck2NetStatus::Proved, "job-title-action-list", "", "", "0x140AA4C00#L75-L180" },
-            { "religious_branch", "ReligiousBranch", 0xe68u, 0x20u, Ck2NetValueType::LocKey, kMod | kCreateOnly, Ck2NetStatus::Proved, "loc-key", "", "", "0x140AA4C00#L603-L606" },
-            { "hidden", "Hidden", 0xe88u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140AA4C00#L541-L554" },
-            { "hidden_from_others", "HiddenFromOthers", 0xe88u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "trait-visibility", "", "", "0x140AA4C00#L670-L684" },
-            { "same_trait_visibility", "SameTraitVisibility", 0xe88u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "trait-visibility", "", "", "0x140AA4C00#L728-L742" },
-            { "ai_honor", "AiHonor", 0xe90u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L462" },
-            { "ai_rationality", "AiRationality", 0xe94u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L465" },
-            { "ai_ambition", "AiAmbition", 0xe98u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L459" },
-            { "ai_greed", "AiGreed", 0xe9cu, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L468" },
-            { "ai_zeal", "AiZeal", 0xea0u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L456" },
-            { "church_opinion", "ChurchOpinion", 0xea4u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L482" },
-            { "spouse_opinion", "SpouseOpinion", 0xea8u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L497" },
-            { "sex_appeal_opinion", "SexAppealOpinion", 0xeacu, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L512" },
-            { "vassal_opinion", "VassalOpinion", 0xeb0u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L488" },
-            { "liege_opinion", "LiegeOpinion", 0xeb4u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L485" },
-            { "infidel_opinion", "InfidelOpinion", 0xeb8u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L491" },
-            { "opposite_opinion", "OppositeOpinion", 0xebcu, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L494" },
-            { "same_opinion", "SameOpinion", 0xec0u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L500" },
-            { "same_opinion_if_same_religion", "SameOpinionIfSameReligion", 0xec4u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L503" },
-            { "same_religion_opinion", "SameReligionOpinion", 0xec8u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L509" },
-            { "twin_opinion", "TwinOpinion", 0xeccu, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L506" },
-            { "ambition_opinion", "AmbitionOpinion", 0xed0u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L557" },
-            { "tribal_opinion", "TribalOpinion", 0xed4u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L627" },
-            { "unreformed_tribal_opinion", "UnreformedTribalOpinion", 0xed8u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L663" },
-            { "inherit_chance", "InheritChance", 0xedcu, 0x4u, Ck2NetValueType::Int32, kMod | kCreateOnly, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L590" },
-            { "both_parent_has_trait_inherit_chance", "BothParentHasTraitInheritChance", 0xee0u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L706" },
-            { "ruler_designer_cost", "RulerDesignerCost", 0xee8u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L526-L530" },
-            { "customizer", "Customizer", 0xeecu, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "1", "0x140AA4C00#L560" },
-            { "leadership_traits", "LeadershipTraits", 0xef0u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L538" },
-            { "birth", "Birth", 0xef4u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L322-L327" },
-            { "caste_tier", "CasteTier", 0xef8u, 0x4u, Ck2NetValueType::Int32, kMod | kCreateOnly, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L600" },
-            { "lifestyle", "Lifestyle", 0xf04u, 0x1u, Ck2NetValueType::Bool, kMod | kCreateOnly, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L442" },
-            { "is_health", "IsHealth", 0xf05u, 0x1u, Ck2NetValueType::Bool, kMod | kCreateOnly, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L449" },
-            { "is_epidemic", "IsEpidemic", 0xf06u, 0x1u, Ck2NetValueType::Bool, kMod | kCreateOnly, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L515" },
-            { "is_illness", "IsIllness", 0xf07u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L44-L51" },
-            { "agnatic", "Agnatic", 0xf08u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L401" },
-            { "enatic", "Enatic", 0xf09u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L475" },
-            { "incapacitating", "Incapacitating", 0xf0au, 0x1u, Ck2NetValueType::Bool, kMod | kCreateOnly, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L421" },
-            { "pilgrimage", "Pilgrimage", 0xf0bu, 0x1u, Ck2NetValueType::Bool, kMod | kCreateOnly, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L428" },
-            { "in_hiding", "InHiding", 0xf0cu, 0x1u, Ck2NetValueType::Bool, kMod | kCreateOnly, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L618" },
-            { "inbred", "Inbred", 0xf0du, 0x1u, Ck2NetValueType::Bool, kMod | kCreateOnly, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L329" },
-            { "attribute", "Attribute", 0xf10u, 0x4u, Ck2NetValueType::Enum, kMod | kCreateOnly, Ck2NetStatus::Proved, "raw", "", "0", "0x140AA4C00#L409-L412" },
-            { "education", "Education", 0xf14u, 0x1u, Ck2NetValueType::Bool, kMod | kCreateOnly, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L413" },
-            { "personality", "Personality", 0xf15u, 0x1u, Ck2NetValueType::Bool, kMod | kCreateOnly, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L435" },
-            { "leader", "Leader", 0xf16u, 0x1u, Ck2NetValueType::Bool, kMod | kCreateOnly, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L67" },
-            { "random", "Random", 0xf17u, 0x1u, Ck2NetValueType::Int8, kMod | kCreateOnly, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L370-L385" },
-            { "immortal", "Immortal", 0xf18u, 0x1u, Ck2NetValueType::Bool, kMod | kCreateOnly, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L566" },
-            { "cached", "Cached", 0xf22u, 0x1u, Ck2NetValueType::Bool, kMod | kCreateOnly, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L387" },
-            { "cannot_marry", "CannotMarry", 0xf26u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L574" },
-            { "blinding", "Blinding", 0xf27u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L532" },
-            { "cannot_inherit", "CannotInherit", 0xf28u, 0x1u, Ck2NetValueType::Bool, kMod | kCreateOnly, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L585" },
-            { "rebel_inherited", "RebelInherited", 0xf29u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L593" },
-            { "religious", "Religious", 0xf2au, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L391" },
-            { "prevent_decadence", "PreventDecadence", 0xf2bu, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L581" },
-            { "childhood", "Childhood", 0xf2du, 0x1u, Ck2NetValueType::Bool, kMod | kCreateOnly, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L698" },
-            { "can_hold_titles", "CanHoldTitles", 0xf2eu, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "1", "0x140AA4C00#L708" },
-            { "is_symptom", "IsSymptom", 0xf30u, 0x1u, Ck2NetValueType::Bool, kMod | kCreateOnly, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L711" },
-            { "vice", "Vice", 0xf31u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L714" },
-            { "virtue", "Virtue", 0xf32u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L717" },
-            { "succession_gfx", "SuccessionGfx", 0xf33u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L720" },
-            { "potential", "Potential", 0xf38u, 0x0u, Ck2NetValueType::ClauseTrigger, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "", "0x140AA4C00#L395-L397" },
+            { "male_insult", "MaleInsult", 0x440u, 0x20u, 0x0u, Ck2NetValueType::LocKey, kMod, Ck2NetStatus::Proved, "loc-key", "", "", "0x140AA4C00#L629-L632" },
+            { "male_compliment", "MaleCompliment", 0x460u, 0x20u, 0x0u, Ck2NetValueType::LocKey, kMod, Ck2NetStatus::Proved, "loc-key", "", "", "0x140AA4C00#L633-L636" },
+            { "female_insult", "FemaleInsult", 0x480u, 0x20u, 0x0u, Ck2NetValueType::LocKey, kMod, Ck2NetStatus::Proved, "loc-key", "", "", "0x140AA4C00#L637-L640" },
+            { "female_compliment", "FemaleCompliment", 0x4a0u, 0x20u, 0x0u, Ck2NetValueType::LocKey, kMod, Ck2NetStatus::Proved, "loc-key", "", "", "0x140AA4C00#L641-L644" },
+            { "male_insult_adj", "MaleInsultAdj", 0x4c0u, 0x20u, 0x0u, Ck2NetValueType::LocKey, kMod, Ck2NetStatus::Proved, "loc-key", "", "", "0x140AA4C00#L645-L648" },
+            { "male_compliment_adj", "MaleComplimentAdj", 0x4e0u, 0x20u, 0x0u, Ck2NetValueType::LocKey, kMod, Ck2NetStatus::Proved, "loc-key", "", "", "0x140AA4C00#L649-L652" },
+            { "female_insult_adj", "FemaleInsultAdj", 0x500u, 0x20u, 0x0u, Ck2NetValueType::LocKey, kMod, Ck2NetStatus::Proved, "loc-key", "", "", "0x140AA4C00#L653-L656" },
+            { "child_compliment_adj", "ChildComplimentAdj", 0x520u, 0x0u, 0x0u, Ck2NetValueType::LocKey, kMod, Ck2NetStatus::Proved, "trait-string-alias", "", "", "0x140AA4C00#L694-L695" },
+            { "female_compliment_adj", "FemaleComplimentAdj", 0x520u, 0x20u, 0x0u, Ck2NetValueType::LocKey, kMod, Ck2NetStatus::Proved, "loc-key", "", "", "0x140AA4C00#L657-L661" },
+            { "child_insult", "ChildInsult", 0x540u, 0x20u, 0x0u, Ck2NetValueType::LocKey, kMod, Ck2NetStatus::Proved, "loc-key", "", "", "0x140AA4C00#L611-L614" },
+            { "child_compliment", "ChildCompliment", 0x560u, 0x20u, 0x0u, Ck2NetValueType::LocKey, kMod, Ck2NetStatus::Proved, "loc-key", "", "", "0x140AA4C00#L686-L689" },
+            { "child_insult_adj", "ChildInsultAdj", 0x580u, 0x20u, 0x0u, Ck2NetValueType::LocKey, kMod, Ck2NetStatus::Proved, "loc-key", "", "", "0x140AA4C00#L690-L692" },
+            { "combat", "Combat", 0xe00u, 0x4u, 0x0u, Ck2NetValueType::Enum, kMod, Ck2NetStatus::Proved, "raw", "", "5", "0x140AA4C00#L347-L369" },
+            { "opposites", "Opposites", 0xe08u, 0x0u, 0x0u, Ck2NetValueType::ActionList, kMod | kCreateOnly, Ck2NetStatus::Proved, "job-title-action-list", "", "", "0x140AA4C00#L75-L180" },
+            { "religious_branch", "ReligiousBranch", 0xe68u, 0x20u, 0x0u, Ck2NetValueType::LocKey, kMod | kCreateOnly, Ck2NetStatus::Proved, "loc-key", "", "", "0x140AA4C00#L603-L606" },
+            { "hidden", "Hidden", 0xe88u, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140AA4C00#L541-L554" },
+            { "hidden_from_others", "HiddenFromOthers", 0xe88u, 0x0u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "trait-visibility", "", "", "0x140AA4C00#L670-L684" },
+            { "same_trait_visibility", "SameTraitVisibility", 0xe88u, 0x0u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "trait-visibility", "", "", "0x140AA4C00#L728-L742" },
+            { "ai_honor", "AiHonor", 0xe90u, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L462" },
+            { "ai_rationality", "AiRationality", 0xe94u, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L465" },
+            { "ai_ambition", "AiAmbition", 0xe98u, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L459" },
+            { "ai_greed", "AiGreed", 0xe9cu, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L468" },
+            { "ai_zeal", "AiZeal", 0xea0u, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L456" },
+            { "church_opinion", "ChurchOpinion", 0xea4u, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L482" },
+            { "spouse_opinion", "SpouseOpinion", 0xea8u, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L497" },
+            { "sex_appeal_opinion", "SexAppealOpinion", 0xeacu, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L512" },
+            { "vassal_opinion", "VassalOpinion", 0xeb0u, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L488" },
+            { "liege_opinion", "LiegeOpinion", 0xeb4u, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L485" },
+            { "infidel_opinion", "InfidelOpinion", 0xeb8u, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L491" },
+            { "opposite_opinion", "OppositeOpinion", 0xebcu, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L494" },
+            { "same_opinion", "SameOpinion", 0xec0u, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L500" },
+            { "same_opinion_if_same_religion", "SameOpinionIfSameReligion", 0xec4u, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L503" },
+            { "same_religion_opinion", "SameReligionOpinion", 0xec8u, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L509" },
+            { "twin_opinion", "TwinOpinion", 0xeccu, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L506" },
+            { "ambition_opinion", "AmbitionOpinion", 0xed0u, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L557" },
+            { "tribal_opinion", "TribalOpinion", 0xed4u, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L627" },
+            { "unreformed_tribal_opinion", "UnreformedTribalOpinion", 0xed8u, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L663" },
+            { "inherit_chance", "InheritChance", 0xedcu, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod | kCreateOnly, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L590" },
+            { "both_parent_has_trait_inherit_chance", "BothParentHasTraitInheritChance", 0xee0u, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L706" },
+            { "ruler_designer_cost", "RulerDesignerCost", 0xee8u, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L526-L530" },
+            { "customizer", "Customizer", 0xeecu, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "1", "0x140AA4C00#L560" },
+            { "leadership_traits", "LeadershipTraits", 0xef0u, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L538" },
+            { "birth", "Birth", 0xef4u, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L322-L327" },
+            { "caste_tier", "CasteTier", 0xef8u, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod | kCreateOnly, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L600" },
+            { "lifestyle", "Lifestyle", 0xf04u, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod | kCreateOnly, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L442" },
+            { "is_health", "IsHealth", 0xf05u, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod | kCreateOnly, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L449" },
+            { "is_epidemic", "IsEpidemic", 0xf06u, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod | kCreateOnly, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L515" },
+            { "is_illness", "IsIllness", 0xf07u, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L44-L51" },
+            { "agnatic", "Agnatic", 0xf08u, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L401" },
+            { "enatic", "Enatic", 0xf09u, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L475" },
+            { "incapacitating", "Incapacitating", 0xf0au, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod | kCreateOnly, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L421" },
+            { "pilgrimage", "Pilgrimage", 0xf0bu, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod | kCreateOnly, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L428" },
+            { "in_hiding", "InHiding", 0xf0cu, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod | kCreateOnly, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L618" },
+            { "inbred", "Inbred", 0xf0du, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod | kCreateOnly, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L329" },
+            { "attribute", "Attribute", 0xf10u, 0x4u, 0x0u, Ck2NetValueType::Enum, kMod | kCreateOnly, Ck2NetStatus::Proved, "raw", "", "0", "0x140AA4C00#L409-L412" },
+            { "education", "Education", 0xf14u, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod | kCreateOnly, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L413" },
+            { "personality", "Personality", 0xf15u, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod | kCreateOnly, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L435" },
+            { "leader", "Leader", 0xf16u, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod | kCreateOnly, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L67" },
+            { "random", "Random", 0xf17u, 0x1u, 0x0u, Ck2NetValueType::Int8, kMod | kCreateOnly, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L370-L385" },
+            { "immortal", "Immortal", 0xf18u, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod | kCreateOnly, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L566" },
+            { "cached", "Cached", 0xf22u, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod | kCreateOnly, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L387" },
+            { "cannot_marry", "CannotMarry", 0xf26u, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L574" },
+            { "blinding", "Blinding", 0xf27u, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L532" },
+            { "cannot_inherit", "CannotInherit", 0xf28u, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod | kCreateOnly, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L585" },
+            { "rebel_inherited", "RebelInherited", 0xf29u, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L593" },
+            { "religious", "Religious", 0xf2au, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L391" },
+            { "prevent_decadence", "PreventDecadence", 0xf2bu, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L581" },
+            { "childhood", "Childhood", 0xf2du, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod | kCreateOnly, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L698" },
+            { "can_hold_titles", "CanHoldTitles", 0xf2eu, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "1", "0x140AA4C00#L708" },
+            { "is_symptom", "IsSymptom", 0xf30u, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod | kCreateOnly, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L711" },
+            { "vice", "Vice", 0xf31u, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L714" },
+            { "virtue", "Virtue", 0xf32u, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L717" },
+            { "succession_gfx", "SuccessionGfx", 0xf33u, 0x1u, 0x0u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L720" },
+            { "potential", "Potential", 0xf38u, 0x0u, 0x0u, Ck2NetValueType::ClauseTrigger, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "", "0x140AA4C00#L395-L397" },
         };
         inline constexpr std::uint32_t kFieldCount = 74u;
 
@@ -3777,6 +4231,7 @@ namespace ck2net
             &defined_text::kKind,
             &event_modifier::kKind,
             &game_rule::kKind,
+            &government::kKind,
             &job_action::kKind,
             &job_title::kKind,
             &law::kKind,
@@ -3791,7 +4246,7 @@ namespace ck2net
             &succession_voting::kKind,
             &trait::kKind,
         };
-        inline constexpr std::uint32_t kKindCount = 21u;
+        inline constexpr std::uint32_t kKindCount = 22u;
     }
 }
 

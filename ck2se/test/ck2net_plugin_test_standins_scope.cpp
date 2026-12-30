@@ -663,6 +663,16 @@ std::uintptr_t __cdecl StubLookup(std::uint64_t id) {
     if (address == 0x14082F990) {
         return reinterpret_cast<std::uintptr_t>(&StandInMercenaryCtor);
     }
+    // The government object ctor (id 14070), its holding/tier index maps (ids 17322/17933).
+    if (address == 0x1407AE330) {
+        return reinterpret_cast<std::uintptr_t>(&StandInGovernmentCtor);
+    }
+    if (address == 0x1409FA640) {
+        return reinterpret_cast<std::uintptr_t>(&StandInHoldingIndexMap);
+    }
+    if (address == 0x140A4E9D0) {
+        return reinterpret_cast<std::uintptr_t>(&StandInTierMap);
+    }
     if (address == 0x140831770) {
         return reinterpret_cast<std::uintptr_t>(&StandInOpinionModifierInsert);
     }

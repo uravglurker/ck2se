@@ -922,6 +922,22 @@ void* SeedSpecialTroopStandIn(const char* name);
 
 void RunMercenaryTests(HMODULE module);
 
+// The government content kind: 0x1978 object on the shared decision manager +0x240/+0x250; the
+// ctor FUN_1407AE330 with five section flags; 0x196c..0x1971 bit-packed flags; three embedded
+// modifier blocks at +0xc88/+0x10a8/+0x14c8; holding/tier/string lists at +0x940..+0xc70.
+void ResetGovernmentStandIn();
+void* SeedGovernmentStandIn(const char* name, int section);
+void* __cdecl StandInGovernmentCtor(void* self, void* text, unsigned char feudal,
+                                    unsigned char republic, unsigned char theocracy,
+                                    unsigned char tribal, unsigned char nomadic);
+void* GovernmentManagerVectorAt(int offset, int index);
+int GovernmentManagerVectorCount(int offset);
+int __cdecl StandInHoldingIndexMap(int token);
+int __cdecl StandInTierMap(int token);
+extern int g_governmentCtorCalls;
+extern int g_governmentLastFlags;
+void RunGovernmentTests(HMODULE module);
+
 // The trait content kind's registry stand-in: the 0x258-byte DB with the 18 category vectors,
 // 19 cached pointers and name hash; the 0xfb0 objects with the script name at +0x368 and id at
 // +0xe8c; the ctor, hash insert, name finder and object finaliser the applier resolves.

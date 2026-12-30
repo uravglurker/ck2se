@@ -71,6 +71,7 @@ int wmain(int argc, wchar_t** argv) {
         RunCouncilPositionTests(module);
         RunCbTypeTests(module);
         RunMercenaryTests(module);
+        RunGovernmentTests(module);
         RunCultureTests(module);
         RunReligionTests(module);
         dbgClones = g_scopeClones; dbgResolves = g_scopeResolves;

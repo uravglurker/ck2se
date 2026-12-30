@@ -638,9 +638,9 @@ Scope discipline: `from_potential` runs in the **deciding character's** scope be
 
 ### Generated content types (content kinds)
 
-One type per content kind: `Ck2Net.Api.Building` (and `MinorTitle`, `JobTitle`, `JobAction`, `CouncilPosition`, `CbType`, `Mercenary`, `Trait`, `CultureGroup`, `Culture`, `ReligionGroup`, `Religion`, `ReligionModifier`, `LawGroup`, `Law`, `OpinionModifier`, `EventModifier`, `Nickname`, `GameRule`, `DefinedText`, `Artifact`, `SuccessionVoting`) is a field bag: base properties record `(script name, value)` pairs; a clause slot holds a delegate with one parameter, so a definition declared from C# carries no script text. `ContentDefinition.Values` is what a loader receives; `ContentDefinition.List` is the shared list helper: one live mutable wrapper per field that records a whole-array snapshot on every mutation, so generated list properties such as `b.Prerequisites.Add("ca_wall_1")` work on an unset definition and the setter still records an array snapshot.
+One type per content kind: `Ck2Net.Api.Building` (and `MinorTitle`, `JobTitle`, `JobAction`, `CouncilPosition`, `CbType`, `Mercenary`, `Government`, `Trait`, `CultureGroup`, `Culture`, `ReligionGroup`, `Religion`, `ReligionModifier`, `LawGroup`, `Law`, `OpinionModifier`, `EventModifier`, `Nickname`, `GameRule`, `DefinedText`, `Artifact`, `SuccessionVoting`) is a field bag: base properties record `(script name, value)` pairs; a clause slot holds a delegate with one parameter, so a definition declared from C# carries no script text. `ContentDefinition.Values` is what a loader receives; `ContentDefinition.List` is the shared list helper: one live mutable wrapper per field that records a whole-array snapshot on every mutation, so generated list properties such as `b.Prerequisites.Add("ca_wall_1")` work on an unset definition and the setter still records an array snapshot.
 
-The kinds this build applies are **building, minor_title, job_title, job_action, council_position, cb_type, mercenary, trait, culture_group, culture, religion_group, religion, religion_modifier, law_group, law, succession_voting, opinion_modifier, event_modifier, game_rule, nickname and defined_text**. `net.Artifact` is declared on the Api but this build has no artifact kind descriptor, so a declaration is skipped with one line at the append; `net.ReligionFeature` is the same shape - the kind has no descriptor in this build (see below) - so its declaration is skipped with one line naming the kind. A kind whose save form includes the ordinal carries one set-only `Order` that records the deterministic append index the save depends on: `Building` and `Trait` have it; `MinorTitle`, `JobTitle`, `JobAction`, `OpinionModifier`, `EventModifier`, `Nickname` and `GameRule` do not. `Order` is required for a kind saved by ordinal - on a modify-existing declaration too - and each mod's orders must be unique (a duplicate refuses the kind). `law_group` is never saved (save=none), `law` and `job_action` are saved by name (save=name), so none of those carries `Order`.
+The kinds this build applies are **building, minor_title, job_title, job_action, council_position, cb_type, mercenary, government, trait, culture_group, culture, religion_group, religion, religion_modifier, law_group, law, succession_voting, opinion_modifier, event_modifier, game_rule, nickname and defined_text**. `net.Artifact` is declared on the Api but this build has no artifact kind descriptor, so a declaration is skipped with one line at the append; `net.ReligionFeature` is the same shape - the kind has no descriptor in this build (see below) - so its declaration is skipped with one line naming the kind. A kind whose save form includes the ordinal carries one set-only `Order` that records the deterministic append index the save depends on: `Building` and `Trait` have it; `MinorTitle`, `JobTitle`, `JobAction`, `OpinionModifier`, `EventModifier`, `Nickname` and `GameRule` do not. `Order` is required for a kind saved by ordinal - on a modify-existing declaration too - and each mod's orders must be unique (a duplicate refuses the kind). `law_group` is never saved (save=none), `law` and `job_action` are saved by name (save=name), so none of those carries `Order`.
 
 **Fields each kind carries, and what an unknown one does:**
 
@@ -1136,9 +1136,61 @@ rows are refused if set. The runtime links at `+0x68..+0x78` (title pointer, id 
 engine-managed `+0x78`) and the identity name are never written. Appended objects continue above
 the shipped vector; runtime band objects share the registry and are not carried as fields.
 
+### Government definitions
+
+`net.Government("hearthlight_probe_gov", GovernmentSection.Feudal, g => { ... })` defines a
+`government` (the 12 shipped definitions in five section blocks under `common/governments`; the
+five files are the sections, not five definitions). The descriptor row is shape A1 on the shared
+0x328-byte decision manager `DAT_14176DAD8` (getter `FUN_14046AB90`, ctor `FUN_14046ABF0`), with
+the government pair at manager `+0x240` hash and `+0x250` vector; the loader is `FUN_14046BE80`
+(dir index `0x24`, W3 direct call `0x14046B930`), the object is `0x1978` bytes (the 0x940
+decision/law base plus a government extension; ctor `FUN_1407AE330`, id 14070), the hash insert is
+`FUN_14017C680` (id 4121) and the push `FUN_1400B21E0` (id 2710), the finder is `FUN_14017C760`
+(id 4122, `add=0x240`, name at `+0x368`), the save form is the name (`gov=<name>`), and there is
+no finaliser and no after-insert fan-out.
+
+The ctor takes five section booleans packed into `0x196c` bits 0..4, which the generic 3-argument
+constructor call cannot pass: `ContentConstruct` has a government wrapper that maps the five
+`fields.csv` ctor fields (`feudal`, `republic`, `theocracy`, `tribal`, `nomadic`) to the ctor
+call, zero-initialises the object first (the ctor's `+0x1971` partial-byte default otherwise reads
+heap bits) and then links the default law group with `FUN_1404650A0(obj, DAT_141665E70)` the way the
+loader does.
+
+`Government.Section` (`GovernmentSection`: `Feudal`, `Republic`, `Theocracy`, `Tribal`, `Nomad`)
+sets the five flags; a new government with no section defaults to feudal. The section flags are
+create-only: a declaration naming an existing government with a section flag is refused one line
+and the object is written in place instead. `net.Government(name, body)` takes the section through
+`Section` (or the `net.Government(name, section, body)` overload) and the builder is prefilled
+from the existing object's readable fields.
+
+| Member | Key | Meaning |
+| --- | --- | --- |
+| `Section` | `feudal`, `republic`, `theocracy`, `tribal`, `nomadic` | the five ctor flags; one ctor section bit of `0x196c` |
+| `FrameSuffix`, `TitlePrefix` | `frame_suffix`, `title_prefix` | `string` at `+0x18e8`/`+0x1908` |
+| `Aggression`, `MaxLiegeLevy`, `MaxLiegeTax` | the three ints | `double` in script units (stored x1000) at `+0x193c`, `+0x1934`, `+0x1938` |
+| `MaxConsorts`, `CommanderLimit`, `CapitalMoveDelay` | the three ints | `int` at `+0x1928`, `+0x192c`, `+0x1930` |
+| `DemesneSize`, `VassalLimit` | `demesne_size`, `vassal_limit` | the inherited base `int` at `+0x908`, `+0x90c` |
+| 40 bool flags | `merchant_republic`, `allow_looting`, `can_build_forts`, `can_grant_kingdoms_and_empires_to_other_government`, ... | bit-packed in `0x196c..0x1971`; written by the read-modify-write `bit-flag` writer (never a whole byte); `can_grant_kingdoms_and_empires_to_other_government` defaults 1 |
+| `CanBuildHoldings` | `can_build_holdings` | alias that writes four bits together: `0x196e` bits 6/7 and `0x196f` bits 0/1 |
+| `PreferredHoldings`, `AllowedHoldings*`, `BuildsWithPrestige`, `BuildsWithPiety` | the seven keys | `IList<string>` of holding-type names; each name is interned and mapped through `FUN_1409FA640` (0..9) into the int vector at `+0x940..+0x9d0` |
+| `FreeRevokeOnTiers*` | the four keys | `IList<string>` of tier names; mapped through `FUN_140A4E9D0` (baron..emperor = 1..5) into `+0xc28..+0xc70` |
+| 12 string lists | `accepts_liege_governments*`, `free_revoke_on_governments*`, `ignore_in_vassal_limit_calculation`, `vassal_call_to_arms`, `no_vassal_tax`, `forced_contract` | `IList<string>` (engine-string-list) at `+0xb08..+0xc10`; free-text names not validated at parse |
+| `UnitModifier`, `UnitHomeModifier`, `CharacterModifier` | `unit_modifier.`, `unit_home_modifier.`, `character_modifier.` prefixes | hand `ModifierBlock` members for the three embedded 0x420 blocks at `+0xc88`, `+0x10a8`, `+0x14c8`; the base `Modifiers` block is the inherited 0x940 block at `+0` |
+| `Potential`, `FromPotential`, `ThirdPartyPotential` | the three keys | inherited base pointer-stored trigger clauses at `+0x3b8`, `+0x3a8`, `+0x3b0`; installed through `DefinitionClause` |
+| `Allow`, `RevokeAllowed`, `ThirdPartyAllow`, `Effect`, `PassEffect`, `RevokeEffect` | the six keys | inherited base embedded trigger/effect clauses at `+0x428`, `+0x488`, `+0x3c8`, `+0x4e8`, `+0x548`, `+0x5a8`; installed through `DefinitionClause` |
+| `OffmapPower` | `offmap_power` | `string` surface for the interned token at `+0x1968`; **refused first cut** (no name-to-token writer/prefill carried) |
+
+`color` (a 0x28 sub-object at `+0x1940` whose key handler is not decompiled) and the inherited
+`group` key are refused one line too. On an existing government the safe scalar, string, bit-flag,
+list and modifier-block fields are written in place; the section bits, the loader-derived per-file
+index `+0x8c8`, the base derived localisation strings `+0x850/+0x870`, the law-group link `+0x398`
+and the base section bytes are never written. A new government joins the `+0x240` name hash and
+`+0x250` vector after the shipped definitions and is found by the same `FUN_14017C760` lookup the
+character/title government pointer path uses.
+
 ### Installing a clause on an existing definition
 
-`net.JobTitleClause("job_chancellor", JobTitleClauseField.Allow, ClauseInstall.Attach, me => ...)` installs a managed clause onto an existing job title. The cross-cutting form `net.DefinitionClause(kind, name, field, mode, body)` uses the same native seam (`SetDefinitionClause`) for any kind whose manifest carries an embedded compound clause field: building (`potential`, `trigger`), minor title (`allowed_to_hold`, `allowed_to_grant`, `gain_effect`, `lose_effect`), job title (`allow`, `dismiss_trigger`, `gain_effect`, `lose_effect`, `retire_effect`, `death_effect`), trait (`potential`), law (`allow`, `revoke_allowed`, `third_party_allow`, `effect`, `revoke_effect`, `pass_effect`), succession voting (`candidate_trigger`), council position (`potential`, `war_target` - pointer-stored fields, where the seam creates or reuses the 0x60 trigger block at the field offset instead of writing an embedded compound) and cb_type (`is_valid`, `is_valid_title`, `can_use`, `can_use_gui`, `can_use_title` and the eighteen `on_*` effect blocks). Any other kind or field is refused one line. Each call records a clause install at `Configure` and applies it after the content append window. A `net.Trait` body's `Potential` member goes through the same seam after its content declaration, with `PotentialInstall` choosing `Attach` or `Replace`.
+`net.JobTitleClause("job_chancellor", JobTitleClauseField.Allow, ClauseInstall.Attach, me => ...)` installs a managed clause onto an existing job title. The cross-cutting form `net.DefinitionClause(kind, name, field, mode, body)` uses the same native seam (`SetDefinitionClause`) for any kind whose manifest carries an embedded compound clause field: building (`potential`, `trigger`), minor title (`allowed_to_hold`, `allowed_to_grant`, `gain_effect`, `lose_effect`), job title (`allow`, `dismiss_trigger`, `gain_effect`, `lose_effect`, `retire_effect`, `death_effect`), trait (`potential`), law (`allow`, `revoke_allowed`, `third_party_allow`, `effect`, `revoke_effect`, `pass_effect`), government (`potential`, `from_potential`, `third_party_potential` pointer-stored and `allow`, `revoke_allowed`, `third_party_allow`, `effect`, `pass_effect`, `revoke_effect` embedded), succession voting (`candidate_trigger`), council position (`potential`, `war_target` - pointer-stored fields, where the seam creates or reuses the 0x60 trigger block at the field offset instead of writing an embedded compound) and cb_type (`is_valid`, `is_valid_title`, `can_use`, `can_use_gui`, `can_use_title` and the eighteen `on_*` effect blocks). Any other kind or field is refused one line. Each call records a clause install at `Configure` and applies it after the content append window. A `net.Trait` body's `Potential` member goes through the same seam after its content declaration, with `PotentialInstall` choosing `Attach` or `Replace`.
 
 | Mode | Trigger slot | Effect slot |
 | --- | --- | --- |
@@ -1159,7 +1211,7 @@ The target block is validated before it is touched: its class word at `+0x08` is
 
 `net.EventModifier("hearthlight_hearth_glow", m => { m.Icon = 1; m.Modifiers.MonthlyCharacterPrestige = 0.05f; })` appends to the event-modifier manager. The icon is a field of the entry (`int`, default -1); every stat key is a slot in the embedded `ModifierBlock`. `Ck2Net.Api.ModifierBlock` exposes the 191 built-in slots as typed properties (`ck2net/Api/Entities/ModifierBlock.g.cs`), the script-defined names on the string accessor, and every value in script units: `-0.1` is stored as `-100` (half away from zero). `b.Modifiers.MonthlyCharacterPiety = -0.1` records `(-0.1, monthly_character_piety)` in the bag and the applier writes the slot in the same window as every other field.
 
-The twelve kinds with a modifier block are `artifact`, `bloodline`, `building`, `culture`, `event_modifier`, `job_action`, `law`, `offmap_policy`, `offmap_status`, `society`, `trait` and `triggered_modifier`; only `building`, `event_modifier`, `job_action`, `law`, `trait` and `culture` are declarable through `ICk2Net` in this build (`artifact`, `bloodline`, the two `offmap_*` kinds, `society` and `triggered_modifier` have no content kind descriptor yet). Their blocks sit at offset 0 except `job_action`'s embedded event_modifier at `+0x188` (has-value byte `+0x519`) and `culture`'s embedded `character_modifier` at `+0x400` (has-value byte `+0x791`); the per-kind block offset in the writer handles all three. A declaration naming a definition the registry already answers writes its `Modifiers` block values onto that existing object too, leaving the slots it does not name as loaded. The vocabulary keys the Hearthlight definitions use (member and script key):
+The thirteen kinds with a modifier block are `artifact`, `bloodline`, `building`, `culture`, `event_modifier`, `government`, `job_action`, `law`, `offmap_policy`, `offmap_status`, `society`, `trait` and `triggered_modifier`; only `building`, `event_modifier`, `government`, `job_action`, `law`, `trait` and `culture` are declarable through `ICk2Net` in this build (`artifact`, `bloodline`, the two `offmap_*` kinds, `society` and `triggered_modifier` have no content kind descriptor yet). Their blocks sit at offset 0 except `job_action`'s embedded event_modifier at `+0x188` (has-value byte `+0x519`), `culture`'s embedded `character_modifier` at `+0x400` (has-value byte `+0x791`) and government's three named blocks at `+0xc88`/`+0x10a8`/`+0x14c8` (`UnitModifier`, `UnitHomeModifier`, `CharacterModifier`); the per-kind block offset in the writer handles them. A declaration naming a definition the registry already answers writes its `Modifiers` block values onto that existing object too, leaving the slots it does not name as loaded. The vocabulary keys the Hearthlight definitions use (member and script key):
 
 | Member | Key |
 | --- | --- |

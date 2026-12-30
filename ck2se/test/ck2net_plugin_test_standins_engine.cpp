@@ -211,6 +211,16 @@ void* __cdecl StandInLawFind(void* registry, const void* name) {
         }
         return nullptr;
     }
+    if (registry == g_lawManagerStandIn + 0x240) {
+        auto** begin = *reinterpret_cast<void***>(g_lawManagerStandIn + 0x250);
+        auto** end = *reinterpret_cast<void***>(g_lawManagerStandIn + 0x258);
+        for (auto** entry = begin; begin != nullptr && entry < end; ++entry) {
+            if (*entry == nullptr) continue;
+            const char* objectName = MsStringText(static_cast<unsigned char*>(*entry) + 0x368);
+            if (std::strcmp(objectName, text) == 0) return *entry;
+        }
+        return nullptr;
+    }
     if (void* eventModifier = FindEventModifierStandIn(text)) return eventModifier;
     if (g_plotDefinition != nullptr && g_plotDefinitionName[0] != '\0' &&
         std::strcmp(text, g_plotDefinitionName) == 0)
@@ -509,6 +519,22 @@ int __cdecl StandInTokenId(const void* text) {
     // to the same id across the construct, insert and later find (0x140c37d50 is an interner).
     if (g_tokenIdName == "feudal_elective") return 11013;
     if (g_tokenIdName == "eldership_rules") return 23001;
+    // Holding-type and tier names at their real token ids (the government index lists call
+    // FUN_1409FA640 / FUN_140A4E9D0 on the interned token).
+    if (g_tokenIdName == "castle") return 0x29be;
+    if (g_tokenIdName == "city") return 0x281e;
+    if (g_tokenIdName == "temple") return 0x29bf;
+    if (g_tokenIdName == "trade_post") return 0x29c1;
+    if (g_tokenIdName == "family_palace") return 0x2eee;
+    if (g_tokenIdName == "tribal") return 0x2955;
+    if (g_tokenIdName == "nomad") return 0x31c1;
+    if (g_tokenIdName == "fort") return 0x31f8;
+    if (g_tokenIdName == "hospital") return 0x33d5;
+    if (g_tokenIdName == "baron") return 0x2b9e;
+    if (g_tokenIdName == "count") return 0x28e0;
+    if (g_tokenIdName == "duke") return 0x2b9f;
+    if (g_tokenIdName == "king") return 0x2ba0;
+    if (g_tokenIdName == "emperor") return 0x2ba1;
     if (g_tokenIdName == "probe_vote") return 23002;
     if (g_tokenIdName == "probe_vote_two") return 23003;
     if (g_tokenIdName == "probe_vote_three") return 23004;
@@ -1587,6 +1613,118 @@ int LawManagerVectorCount(std::size_t offset) {
 }
 
 void* JobTitleStandInDatabase() { return g_minorTitleDatabase; }
+
+// --- government content-kind stand-ins -------------------------------------------------------
+// The 0x1978 government object: base 0x940 decision object (FUN_140464340) + the government
+// extension. The ctor packs five section booleans into 0x196c bits 0..4, builds the three 0x420
+// modifier blocks, the two strings, the ints, the color object and the flag byte defaults
+// (0x1407AE330#L13-L161). The shared 0x328 manager uses the government pair at +0x240/+0x250.
+constexpr std::size_t kStandInGovernmentSize = 0x1978;
+constexpr int kStandInGovernmentMax = 16;
+alignas(16) unsigned char g_governmentObjectPool[kStandInGovernmentMax][kStandInGovernmentSize];
+int g_governmentObjectPoolCount = 0;
+int g_governmentCtorCalls = 0;
+int g_governmentLastFlags = 0;
+
+int __cdecl StandInHoldingIndexMap(int token) {
+    switch (token) {
+    case 0x29c1: return 3;
+    case 0x281e: return 1;
+    case 0x2955: return 5;
+    case 0x29be: return 0;
+    case 0x29bf: return 2;
+    case 0x2eee: return 4;
+    case 0x31c1: return 6;
+    case 0x31f8: return 7;
+    case 0x33d5: return 8;
+    default: return 9;
+    }
+}
+
+int __cdecl StandInTierMap(int token) {
+    switch (token) {
+    case 0x28e0: return 2;
+    case 0x2b9e: return 1;
+    case 0x2b9f: return 3;
+    case 0x2ba0: return 4;
+    case 0x2ba1: return 5;
+    default: return 0;
+    }
+}
+
+void* __cdecl StandInGovernmentCtor(void* self, void* text, unsigned char feudal,
+                                    unsigned char republic, unsigned char theocracy,
+                                    unsigned char tribal, unsigned char nomadic) {
+    if (self == nullptr) return nullptr;
+    ++g_governmentCtorCalls;
+    g_governmentLastFlags = (feudal ? 1 : 0) | (republic ? 2 : 0) | (theocracy ? 4 : 0) |
+                            (tribal ? 8 : 0) | (nomadic ? 16 : 0);
+    std::memset(self, 0, kStandInGovernmentSize);
+    StandInDecisionCtor(self, text, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+    auto* bytes = static_cast<unsigned char*>(self);
+    std::memset(bytes + 0x940, 0, kStandInGovernmentSize - 0x940);
+    for (std::size_t offset : {std::size_t{0xc88}, std::size_t{0x10a8}, std::size_t{0x14c8}}) {
+        bytes[offset + 0x391] = 1;  // has-value byte; a write clears it
+    }
+    const std::size_t capacity = 15;
+    for (std::size_t offset : {std::size_t{0x18e8}, std::size_t{0x1908}}) {
+        std::memcpy(bytes + offset + 0x18, &capacity, sizeof(capacity));
+    }
+    const std::int32_t aggression = 1000;
+    std::memcpy(bytes + 0x193c, &aggression, sizeof(aggression));
+    const float one = 1.0f;
+    for (std::size_t offset : {std::size_t{0x1950}, std::size_t{0x1954}, std::size_t{0x1958},
+                               std::size_t{0x195c}}) {
+        std::memcpy(bytes + offset, &one, sizeof(one));
+    }
+    bytes[0x1960] = 1;
+    const std::uint32_t classWord = 0x18e;
+    std::memcpy(bytes + 0x1948, &classWord, sizeof(classWord));
+    const std::uint32_t offmapDefault = 0x18e;
+    std::memcpy(bytes + 0x1968, &offmapDefault, sizeof(offmapDefault));
+    bytes[0x196c] = static_cast<unsigned char>(g_governmentLastFlags);
+    const std::uint32_t dword = 0xf8bffc64u;
+    std::memcpy(bytes + 0x196d, &dword, sizeof(dword));
+    bytes[0x1971] = static_cast<unsigned char>((bytes[0x1971] & 0xe9) | 9);
+    return self;
+}
+
+void ResetGovernmentStandIn() {
+    g_governmentObjectPoolCount = 0;
+    g_governmentCtorCalls = 0;
+    g_governmentLastFlags = 0;
+    std::memset(g_governmentObjectPool, 0, sizeof(g_governmentObjectPool));
+}
+
+void* SeedGovernmentStandIn(const char* name, int section) {
+    if (name == nullptr || g_governmentObjectPoolCount >= kStandInGovernmentMax) return nullptr;
+    auto* object = g_governmentObjectPool[g_governmentObjectPoolCount++];
+    std::string text(name);
+    unsigned char f = section == 0 ? 1 : 0;
+    unsigned char r = section == 1 ? 1 : 0;
+    unsigned char t = section == 2 ? 1 : 0;
+    unsigned char tr = section == 3 ? 1 : 0;
+    unsigned char n = section == 4 ? 1 : 0;
+    StandInGovernmentCtor(object, &text, f, r, t, tr, n);
+    TestDecisionMapInsert(g_lawManagerStandIn + 0x240, object);
+    void* value = object;
+    TestPushBack(g_lawManagerStandIn + 0x250, &value);
+    return object;
+}
+
+void* GovernmentManagerVectorAt(int offset, int index) {
+    auto** begin = *reinterpret_cast<void***>(g_lawManagerStandIn + offset);
+    auto** end = *reinterpret_cast<void***>(g_lawManagerStandIn + offset + 8);
+    if (begin == nullptr || end == nullptr || index < 0 || begin + index >= end) return nullptr;
+    return begin[index];
+}
+
+int GovernmentManagerVectorCount(int offset) {
+    auto** begin = *reinterpret_cast<void***>(g_lawManagerStandIn + offset);
+    auto** end = *reinterpret_cast<void***>(g_lawManagerStandIn + offset + 8);
+    if (begin == nullptr || end == nullptr || end < begin) return 0;
+    return static_cast<int>(end - begin);
+}
 
 // --- job_action content-kind stand-ins ----------------------------------------------------
 extern int g_opinionNodeCount;

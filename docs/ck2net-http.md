@@ -753,7 +753,7 @@ the declared/recorded/applied counts and item names/ids, whether content append 
 mod's namespace ranges. Read-only; no body context and no game phase (launcher, mainMenu, inGame answer alike). Kind
 filter: path segment (`/game/content/events`) or query (`/game/content?kind=events`); path wins; case-insensitive on
 the canonical name or singular alias; the reply reports the canonical name; anything else is `400` on the HTTP thread.
-Without a filter every mod's `kinds` array holds all twenty-six kinds in this order, zero-filled; a filter narrows
+Without a filter every mod's `kinds` array holds all twenty-seven kinds in this order, zero-filled; a filter narrows
 only `kinds`, while `namespaces` stays.
 
 | canonical | alias | kind |
@@ -777,6 +777,7 @@ only `kinds`, while `namespaces` stays.
 | `religion_modifiers` | `religion_modifier` | append window (`religion_modifier`) |
 | `law_groups` | `law_group` | append window (`law_group`) |
 | `laws` | `law` | append window (`law`) |
+| `governments` | `government` | append window (`government`) |
 | `succession_voting` | `succession_voting` | append window (`succession_voting`) |
 | `game_rules` | `game_rule` | append window (`game_rule`) |
 | `nicknames` | `nickname` | append window (`nickname`) |

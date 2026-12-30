@@ -33,7 +33,11 @@ and a CK2 3.3.3 `CK2game.exe` (`--exe` or `CK2_GAME_EXE`). It writes
   seam), `weighted-block` with the `weighted-block` writer (a 0x90-byte weighted block applied
   through the shared block writer at the descriptor offset; the int-factor entry `SetContentWeightedBlock`
   writes an int at `+0x88`, the float-factor entry `SetContentWeightedBlockFloat` writes the 32-bit
-  float at `+0x88`), `council-voting-list` with
+  float at `+0x88`), `bit-flag` with the `bit-flag` writer (a width-0 field at one byte whose `bit`
+  index is carried in the generated `Ck2NetFieldDesc`; the writer does read-modify-write on that bit
+  and `can_build_holdings` writes its four bits together), `holding-index-list` / `tier-list` with
+  their writers (names interned and mapped through `FUN_1409FA640` / `FUN_140A4E9D0` into an int
+  vector), `council-voting-list` with
   the `council-voting-list` writer (declared but refused: council_voting is not a carried kind)
   and `special-troop-name` with the `special-troop-name` writer (a special-troops registry name
   resolved through `FUN_1401AC900` on `DAT_1416674C0` into the 8-byte type pointer at `+0x60`),
@@ -64,6 +68,18 @@ and a CK2 3.3.3 `CK2game.exe` (`--exe` or `CK2_GAME_EXE`). It writes
   `num_subunits` default 3, and the create-only special-troop pair `special_troop_count` (+0x54)
   and `special_troop` (+0x60, the `special-troop-name` writer); the census `father` row is
   corrected to unresolved because token `0x2725` is an unproved runtime link),
+  `enum:cb_de_jure_tier` rows 0..5, plus `government` (`governments` family, `A1` on the shared
+  0x328 decision manager `rva:0x176dad8` indirect at `add=0x240`/vector `+0x250`; size `0x1978`, ctor
+  14070 `FUN_1407AE330(obj, name, feudal, republic, theocracy, tribal, nomadic)` with five ctor fields
+  and a `ContentConstruct` wrapper, insert 4121, push 2710, finder 4122 `name-hash`, save name, no
+  finaliser; 88 field rows: the 5 section ctor flags, 2 strings, 6 ints, 7 holding-index lists, 12
+  string lists, 4 tier lists, 40 `bit-flag` rows in `0x196c..0x1971`, the `can_build_holdings` alias,
+  the 9 inherited base clauses and the `demesne_size`/`vassal_limit` base scalars; the base
+  event_modifier block is the `government` modifier-kind at offset 0 and the three extension blocks
+  at `+0xc88/+0x10a8/+0x14c8` are hand `ModifierBlock` members `UnitModifier`, `UnitHomeModifier` and
+  `CharacterModifier` routed by the plugin named-block table; `color`, `offmap_power` and `group` are
+  refused first cut; the five section flags are create-only and a new government defaults to feudal;
+  `requires` empty and `engine_after_insert=parse:vtable3`),
   `enum:cb_de_jure_tier` rows 0..5, and the syntax-family census correction: the
   `FUN_1400d38a0` key-token-map rows are one id ahead of the parser arms, so `name` is token 27
   (0x1b) and `sprite` is token 61 (0x3d); the cb_type/mercenary `name` and cb_type `sprite`
@@ -117,7 +133,8 @@ and a CK2 3.3.3 `CK2game.exe` (`--exe` or `CK2_GAME_EXE`). It writes
   member the partial C# file declares. `modifier-kinds.csv` names content
   kinds beyond the census `applies_to` list that accept the shared modifier
   vocabulary (and supplies the row locator/note for their generated
-  `modifier-keys.csv` rows); `job_action` adds its 415 rows that way. Its
+  `modifier-keys.csv` rows); `job_action` adds its 415 rows that way, and `governments` adds the base decision/law block at
+  offset 0. Its
   optional `entity` column selects a specific `bases.csv` entity when several
   bases share the kind's `content_kind` (`cultures` maps to `culture_group` by
   the census owner, so the `culture` row names `entity=culture`).

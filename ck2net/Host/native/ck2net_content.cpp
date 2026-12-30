@@ -764,6 +764,46 @@ bool Applier::Validate(const Ck2NetKindDesc& kind,
             }
         }
 
+        if (std::strcmp(kind.kind, "government") == 0)
+        {
+            const bool exists = engine.findName != nullptr &&
+                engine.findName(kind, registry, declaration->name.c_str()) != nullptr;
+            static const char* const sectionFlags[] = {"feudal", "republic", "theocracy",
+                                                       "tribal", "nomadic"};
+            if (exists)
+            {
+                for (const char* flag : sectionFlags)
+                {
+                    if (byName.find(flag) == byName.end())
+                        continue;
+                    Logf(kLogError,
+                         "ck2se: content: mod '%s' kind 'government' declaration '%s' refused: "
+                         "field '%s' cannot change on an existing government (the section ctor "
+                         "bits are create-only)",
+                         declaration->modId.c_str(), declaration->name.c_str(), flag);
+                    return false;
+                }
+            }
+            else
+            {
+                int selected = 0;
+                for (const char* flag : sectionFlags)
+                {
+                    const auto found = byName.find(flag);
+                    if (found != byName.end() && found->second->integer != 0)
+                        ++selected;
+                }
+                if (selected > 1)
+                {
+                    Logf(kLogError,
+                         "ck2se: content: mod '%s' kind 'government' declaration '%s' refused: "
+                         "%d section flags are set; a government belongs to exactly one section",
+                         declaration->modId.c_str(), declaration->name.c_str(), selected);
+                    return false;
+                }
+            }
+        }
+
         if (std::strcmp(kind.kind, "building") == 0)
         {
             const bool exists = engine.findName != nullptr &&
@@ -823,7 +863,8 @@ bool Applier::Validate(const Ck2NetKindDesc& kind,
                      !(std::strcmp(kind.kind, "culture") == 0 &&
                        IsCultureFreeText(desc->script)) &&
                      !(std::strcmp(kind.kind, "religion") == 0 &&
-                       std::strcmp(desc->script, "intermarry") == 0))
+                       std::strcmp(desc->script, "intermarry") == 0) &&
+                     !(std::strcmp(kind.kind, "government") == 0 && IsStringLike(desc->type)))
             {
                 // The job_action events list names events resolved by the object finaliser against
                 // the event manager, not definitions in the kind's own registry.

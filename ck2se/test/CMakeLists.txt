@@ -342,6 +342,7 @@ if(CK2SE_NETHOST_DIR)
     ck2net_plugin_test_council_position.cpp
     ck2net_plugin_test_cb_type.cpp
     ck2net_plugin_test_mercenary.cpp
+    ck2net_plugin_test_government.cpp
     ck2net_plugin_test_culture.cpp
     ck2net_plugin_test_religion.cpp
     ck2net_plugin_test_trait.cpp

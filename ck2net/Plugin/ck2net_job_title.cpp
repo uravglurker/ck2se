@@ -439,9 +439,9 @@ void ApplyPendingDefinitionClauses() {
                          pending.field.c_str(), "is not an embedded trigger or effect clause slot");
             continue;
         }
-        if ((pending.kind == "law" || pending.kind == "succession_voting" ||
-             pending.kind == "trait" || pending.kind == "council_position" ||
-             pending.kind == "cb_type") &&
+        if ((pending.kind == "law" || pending.kind == "government" ||
+             pending.kind == "succession_voting" || pending.kind == "trait" ||
+             pending.kind == "council_position" || pending.kind == "cb_type") &&
             !ContentDeclarationAccepted(pending.kind.c_str(), pending.modId.c_str(),
                                         pending.name.c_str())) {
             Log(1, "%s '%s' (mod '%s'): clause '%s' not applied because its declaration "

@@ -143,6 +143,13 @@ namespace content
                 return true;
             }
             return false;
+        case Ck2NetValueType::BitFlag:
+            if (field.width == 0 && field.bit < 8u && field.offset < kind.size)
+            {
+                readWidth = 1u;
+                return true;
+            }
+            return false;
         case Ck2NetValueType::String:
         case Ck2NetValueType::LocKey:
             if (field.width != 0 && field.width != 0x20u)
@@ -168,7 +175,8 @@ namespace content
     enum class KindState : std::uint8_t { Unseen, Working, Appended, Refused, Partial };
 
     // Bind refuses a descriptor with more than this many ctor values.
-    inline constexpr std::uint32_t kMaxCtorArguments = 3;
+    // A law passes one section selector; a government passes five section flags.
+    inline constexpr std::uint32_t kMaxCtorArguments = 8;
 
     class Applier
     {

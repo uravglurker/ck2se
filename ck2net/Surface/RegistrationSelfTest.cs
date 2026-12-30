@@ -1099,6 +1099,7 @@ internal static unsafe class RegistrationSelfTest
             CheckCouncilPositionRegistration(net);
             CheckCbTypeRegistration(net);
             CheckMercenaryRegistration(net);
+            CheckGovernmentRegistration(net);
             CheckLawRegistration(net);
             CheckSuccessionVotingRegistration(net);
             CheckBuildingRegistration(net);
@@ -1456,6 +1457,56 @@ internal static unsafe class RegistrationSelfTest
         net.Mercenary("refused_merc", m => { m.LevySize = 1; });
         Check(_declaredCalls == 1 && _declaredFields.Count == 1,
             "a refused Mercenary declaration still files once and stops at DeclareContent");
+        _accept = true;
+        _logLines.Clear();
+    }
+
+    /// <summary>The government content path: the five section flags, a bit-packed bool, a
+    /// holding-name list and a prefixed modifier block key reach DeclareContent, and a refused
+    /// declaration stops there.</summary>
+    private static void CheckGovernmentRegistration(ICk2Net net)
+    {
+        _accept = true;
+        _declaredFields.Clear();
+        _declaredCalls = 0;
+        string govName = net.Government("probe_gov", GovernmentSection.Tribal, g =>
+        {
+            g.Aggression = 1.5;
+            g.AllowLooting = true;
+            g.PreferredHoldings.Add("castle");
+            g.UnitModifier.Martial = 0.5f;
+        });
+        Check(govName == "probe_gov" && _declaredCalls == 1 &&
+              _declaredKind == "government" && _declaredMod == "regtest" &&
+              _declaredName == "probe_gov",
+            "net.Government answers the name and files the government declaration with DeclareContent");
+        Check(CapturedFieldType("feudal") == ValueTypeBool &&
+              CapturedInt("feudal") == 0 &&
+              CapturedFieldType("tribal") == ValueTypeBool &&
+              CapturedInt("tribal") == 1 &&
+              CapturedFieldType("aggression") == ValueTypeInt32 &&
+              CapturedInt("aggression") == 1500 &&
+              CapturedFieldType("allow_looting") == ValueTypeBool &&
+              CapturedInt("allow_looting") == 1 &&
+              CapturedFieldType("preferred_holdings") == ValueTypeStringList &&
+              CapturedFieldNamed("preferred_holdings").Items is { Length: 1 } preferredHoldings &&
+              preferredHoldings[0] == "castle" &&
+              CapturedFieldType("unit_modifier.martial") == ValueTypeFloat,
+            "Government section flags, the x1000 aggression, the bit flag, the holding list and the prefixed modifier key reach the host");
+
+        _declaredCalls = 0;
+        _declaredFields.Clear();
+        net.Government("probe_gov_plain", g => { g.AllowLooting = true; });
+        Check(_declaredCalls == 1 && _declaredFields.Count == 1 &&
+              CapturedInt("allow_looting") == 1,
+            "a government declaration sends only the fields the builder sets (no section flags when none is chosen)");
+
+        _accept = false;
+        _declaredCalls = 0;
+        _declaredFields.Clear();
+        net.Government("refused_gov", g => { g.Aggression = 2; });
+        Check(_declaredCalls == 1 && _declaredFields.Count == 1,
+            "a refused Government declaration still files once and stops at DeclareContent");
         _accept = true;
         _logLines.Clear();
     }

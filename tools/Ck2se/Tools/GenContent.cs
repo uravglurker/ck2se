@@ -35,6 +35,7 @@ public static class GenContent
         "graphical-culture-list", "graphical-culture-single", "graphical-culture-append",
         "culture-name-list", "culture-ref", "pointer-trigger", "weighted-block",
         "council-voting-list", "special-troop-name",
+        "bit-flag", "holding-index-list", "tier-list",
     };
 
     // Alias writers share an engine slot with a canonical width>0 row, so they are accepted on
@@ -72,6 +73,9 @@ public static class GenContent
         ["weighted-block"] = "weighted-block",
         ["council-voting-list"] = "council-voting-list",
         ["special-troop-name"] = "special-troop-name",
+        ["bit-flag"] = "bit-flag",
+        ["holding-index-list"] = "holding-index-list",
+        ["tier-list"] = "tier-list",
     };
 
     private static readonly string[] EnumColumns = { "enum", "name", "value", "locator", "status" };
@@ -167,9 +171,12 @@ public static class GenContent
         ["weighted-block"] = new("WeightedBlock", "string"),
         ["council-voting-list"] = new("CouncilVotingList", "IList<string>"),
         ["special-troop-name"] = new("SpecialTroopName", "string"),
+        ["bit-flag"] = new("BitFlag", "bool"),
+        ["holding-index-list"] = new("HoldingIndexList", "IList<string>"),
+        ["tier-list"] = new("TierList", "IList<string>"),
     };
 
-    private sealed record FieldType(string Cpp, string? Cs, string? EnumName = null);
+    private sealed record FieldType(string Cpp, string? Cs, string? EnumName = null, int Bit = -1);
 
     private sealed class EnumValue
     {
@@ -188,6 +195,7 @@ public static class GenContent
         public FieldType Type = null!;
         public long Offset;
         public long Width;
+        public int Bit;
         public List<string> Access = new();
         public string Write = "";
         public string Locator = "";
@@ -549,6 +557,20 @@ public static class GenContent
 
     private static FieldType ParseType(string text, Dictionary<string, string> row, HashSet<string> enums)
     {
+        if (text == "bit-flag" || text.StartsWith("bit-flag:", StringComparison.Ordinal))
+        {
+            int bit = 0;
+            if (text.StartsWith("bit-flag:", StringComparison.Ordinal))
+            {
+                if (!int.TryParse(text.Substring("bit-flag:".Length), out bit) || bit < 0 || bit > 8)
+                {
+                    Fail(row["#source"] + " row " + row["#line"] + ": bad bit-flag bit in '" + text + "'");
+                }
+            }
+
+            return new FieldType("BitFlag", "bool", null, bit);
+        }
+
         if (text.StartsWith("enum:", StringComparison.Ordinal))
         {
             string name = text.Substring("enum:".Length);
@@ -702,13 +724,18 @@ public static class GenContent
 
                 List<string> access = ParseAccess(RequireText(field, "access"), field);
                 string write = RequireText(field, "write");
+                if (type.Cpp == "BitFlag" && width != 0)
+                {
+                    Fail(field["#source"] + " row " + field["#line"] + ": a bit-flag field is one bit in a shared byte, so its width must be 0");
+                }
                 if (!Writers.Contains(write))
                 {
                     Fail(field["#source"] + " row " + field["#line"] + ": unknown writer '" + write +
                          "'; the closed set is " + string.Join(", ", Writers) + "");
                 }
 
-                string expectedWriter = typeText.StartsWith("enum:", StringComparison.Ordinal) ? "raw" : ExpectedWriter[typeText];
+                string expectedWriter = typeText.StartsWith("enum:", StringComparison.Ordinal) ? "raw" :
+                    typeText.StartsWith("bit-flag", StringComparison.Ordinal) ? "bit-flag" : ExpectedWriter[typeText];
                 bool aliasWriter = AliasWriters.TryGetValue(typeText, out string[]? allowedAlias) &&
                                    allowedAlias.Contains(write, StringComparer.Ordinal);
                 if (write != expectedWriter && !aliasWriter)
@@ -730,6 +757,7 @@ public static class GenContent
                     Type = type,
                     Offset = offset,
                     Width = width,
+                    Bit = type.Bit < 0 ? 0 : type.Bit,
                     Access = access,
                     Write = write,
                     Locator = locator,
@@ -1054,7 +1082,7 @@ public static class GenContent
             List<Field> fields = kind.Fields;
             List<string> fieldLines = fields.Select(field =>
                 "            { " + Quote(field.Script) + ", " + Quote(field.Cs) + ", " + HexLiteral(field.Offset) + ", " +
-                HexLiteral(field.Width) + ", Ck2NetValueType::" + field.Type.Cpp + ", " + string.Join(" | ", field.Access) + ", " +
+                HexLiteral(field.Width) + ", " + HexLiteral(field.Bit) + ", Ck2NetValueType::" + field.Type.Cpp + ", " + string.Join(" | ", field.Access) + ", " +
                 "Ck2NetStatus::" + field.Status + ", " + Quote(field.Write) + ", " + Quote(field.Clears) + ", " +
                 Quote(field.Default) + ", " + Quote(field.Locator) + " },").ToList();
             var constants = new List<string>
@@ -1210,6 +1238,9 @@ public static class GenContent
             "        WeightedBlock = 21,",
             "        CouncilVotingList = 22,",
             "        SpecialTroopName = 23,",
+            "        BitFlag = 24,",
+            "        HoldingIndexList = 25,",
+            "        TierList = 26,",
             "    };",
             "",
             "    inline constexpr std::uint8_t kCtorArg = 1u << 0;",
@@ -1237,6 +1268,7 @@ public static class GenContent
             "        const char* name;",
             "        std::uint32_t offset;",
             "        std::uint32_t width;",
+            "        std::uint8_t bit;      // a bit-flag field's bit index in the byte at offset",
             "        Ck2NetValueType type;",
             "        std::uint8_t access;",
             "        Ck2NetStatus status;",

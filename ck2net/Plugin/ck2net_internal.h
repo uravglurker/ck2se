@@ -906,6 +906,9 @@ constexpr std::uint32_t kLawDefaultGroupCellRva = 0x1665E70; // DAT_141665E70, a
 constexpr std::uint64_t kIdCultureAliasMap = 8771;        // 0x14045C770 alias map insert
 constexpr std::uint64_t kIdCultureStringVectorPush = 3896; // 0x140169E00 vector<string> push
 constexpr std::uint64_t kIdCultureIntVectorPush = 3099;   // 0x1400EB720 vector<int> push
+// government (kinds.csv): the holding-type and tier token maps the parser's list arms call.
+constexpr std::uint64_t kIdHoldingIndexMap = 17322;        // 0x1409FA640 holding name token -> 0..9
+constexpr std::uint64_t kIdTierMap = 17933;                // 0x140A4E9D0 tier name token -> 1..5
 constexpr std::uint64_t kIdGraphicalCultureManager = 14124; // 0x1407B9820 graphical culture DB
 constexpr std::uint64_t kIdGraphicalCultureLookup = 14128;  // 0x1407BA2E0 graphical culture find
 constexpr std::uint64_t kIdCultureBlockName = 15268;      // 0x140870910 name the embedded modifier block

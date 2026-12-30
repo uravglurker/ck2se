@@ -34,41 +34,7 @@ content,cultures,file,0x14045d030,no handler read,the census did not resolve a h
 content,execution_methods,extra_effect,0x1403564a0,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
 content,execution_methods,trigger,0x1403564a0,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
 content,execution_methods,weight_multiplier,0x1403564a0,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
-content,governments,allow_title_revokation,0x1407aef70,no handler read,the census did not resolve a handler field for this key
-content,governments,allowed_holdings,0x1407aef70,no handler read,the census did not resolve a handler field for this key
-content,governments,allowed_holdings_culture,0x1407aef70,no handler read,the census did not resolve a handler field for this key
-content,governments,allowed_holdings_culture_and_religion,0x1407aef70,no handler read,the census did not resolve a handler field for this key
-content,governments,allowed_holdings_religion,0x1407aef70,no handler read,the census did not resolve a handler field for this key
-content,governments,allows_matrilineal_marriage,0x1407aef70,no handler read,the census did not resolve a handler field for this key
-content,governments,barons_need_dynasty,0x1407aef70,no handler read,the census did not resolve a handler field for this key
-content,governments,can_be_granted_kingdoms_and_empires_by_other_government,0x1407aef70,no handler read,the census did not resolve a handler field for this key
-content,governments,can_build_castle,0x1407aef70,no handler read,the census did not resolve a handler field for this key
-content,governments,can_build_city,0x1407aef70,no handler read,the census did not resolve a handler field for this key
-content,governments,can_build_forts,0x1407aef70,no handler read,the census did not resolve a handler field for this key
-content,governments,can_build_holdings,0x1407aef70,no handler read,the census did not resolve a handler field for this key
-content,governments,can_build_temple,0x1407aef70,no handler read,the census did not resolve a handler field for this key
-content,governments,can_build_tribal,0x1407aef70,no handler read,the census did not resolve a handler field for this key
-content,governments,can_create_kingdoms,0x1407aef70,no handler read,the census did not resolve a handler field for this key
-content,governments,can_grant_kingdoms_and_empires_to_other_government,0x1407aef70,no handler read,the census did not resolve a handler field for this key
-content,governments,can_imprison_without_reason,0x1407aef70,no handler read,the census did not resolve a handler field for this key
-content,governments,can_revoke_without_reason,0x1407aef70,no handler read,the census did not resolve a handler field for this key
-content,governments,can_usurp_kingdoms_and_empires,0x1407aef70,no handler read,the census did not resolve a handler field for this key
-content,governments,character_modifier,0x1407aef70,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
 content,governments,corneredTileSpriteType,0x1407aef70,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
-content,governments,free_retract_vassalage,0x1407aef70,no handler read,the census did not resolve a handler field for this key
-content,governments,free_revoke_on_tiers,0x1407aef70,no handler read,the census did not resolve a handler field for this key
-content,governments,free_revoke_on_tiers_culture,0x1407aef70,no handler read,the census did not resolve a handler field for this key
-content,governments,free_revoke_on_tiers_culture_and_religion,0x1407aef70,no handler read,the census did not resolve a handler field for this key
-content,governments,free_revoke_on_tiers_religion,0x1407aef70,no handler read,the census did not resolve a handler field for this key
-content,governments,have_gender_laws,0x1407aef70,no handler read,the census did not resolve a handler field for this key
-content,governments,ignores_de_jure_laws,0x1407aef70,no handler read,the census did not resolve a handler field for this key
-content,governments,merchant_republic,0x1407aef70,no handler read,the census did not resolve a handler field for this key
-content,governments,preferred_holdings,0x1407aef70,no handler read,the census did not resolve a handler field for this key
-content,governments,unit_home_modifier,0x1407aef70,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
-content,governments,unit_modifier,0x1407aef70,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
-content,governments,uses_decadence,0x1407aef70,no handler read,the census did not resolve a handler field for this key
-content,governments,uses_jizya_tax,0x1407aef70,no handler read,the census did not resolve a handler field for this key
-content,governments,uses_piety_for_law_change,0x1407aef70,no handler read,the census did not resolve a handler field for this key
 content,laws,ai_vassal_will_do,0x140466370,no handler read,the census did not resolve a handler field for this key
 content,laws,ai_will_revoke,0x140466370,no handler read,the census did not resolve a handler field for this key
 content,laws,objects,0x140466370,no handler read,the census did not resolve a handler field for this key

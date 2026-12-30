@@ -114,6 +114,12 @@ namespace Ck2Net.Api
         /// <summary>Records one mercenary definition for the native loader: levy_size, the seven unit counts (x1000 script units), num_subunits and the one special-troop slot (the special-troops registry name and its count). A name the registry already answers starts prefilled from that mercenary's readable fields and writes only what the builder sets; the special-troop slot stays create-only.</summary>
         string Mercenary(string name, Action<Mercenary> body);
 
+        /// <summary>Records one government definition in the feudal section for the native loader: its scalars, strings, 40 bit-packed flags, holding/tier/string lists, three embedded modifier blocks and inherited base clauses. A name the registry already answers starts prefilled from that government's readable fields and writes only what the builder sets; the five section flags stay create-only, and color, offmap_power and group are refused first cut.</summary>
+        string Government(string name, Action<Government> body);
+
+        /// <summary>Records one government definition in the named section (the ctor's five section flags at 0x196c bits 0..4). The section is create-only: naming an existing government with a section refuses the declaration.</summary>
+        string Government(string name, GovernmentSection section, Action<Government> body);
+
         /// <summary>Records one trait definition for the native loader. A name the registry already answers starts prefilled from that shipped trait's readable fields and writes only what the builder sets; identity, ordinal, category-driving flags, opposites and loader-derived values are refused on an existing trait. Order is required on every declaration (a trait is saved by ordinal).</summary>
         string Trait(string name, Action<Trait> body);
 
@@ -462,6 +468,31 @@ namespace Ck2Net.Api
 
             var definition = new Mercenary(name);
             Ck2NetRuntime.PrefillContent("mercenary", name, definition);
+            body(definition);
+            Ck2NetRuntime.DeclareContent(name, definition);
+            return name;
+        }
+
+        public string Government(string name, Action<Government> body)
+        {
+            ArgumentNullException.ThrowIfNull(name);
+            ArgumentNullException.ThrowIfNull(body);
+
+            var definition = new Government(name);
+            Ck2NetRuntime.PrefillContent("government", name, definition);
+            body(definition);
+            Ck2NetRuntime.DeclareContent(name, definition);
+            return name;
+        }
+
+        public string Government(string name, GovernmentSection section, Action<Government> body)
+        {
+            ArgumentNullException.ThrowIfNull(name);
+            ArgumentNullException.ThrowIfNull(body);
+
+            var definition = new Government(name);
+            Ck2NetRuntime.PrefillContent("government", name, definition);
+            definition.Section = section;
             body(definition);
             Ck2NetRuntime.DeclareContent(name, definition);
             return name;
