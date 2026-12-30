@@ -356,6 +356,14 @@ public static class GenBaseTypesModel
             };
         }).ToList();
 
+        CensusKindMap.Owners(
+            rows.Select(row => new CensusKindRow(
+                GenBaseTypesRules.RowLabel(row),
+                GenBaseTypesRules.OptionalText(row, "entity"),
+                GenBaseTypesRules.OptionalText(row, "content_kind"),
+                GenBaseTypesRules.OptionalText(row, CensusKindMap.OwnerColumn))),
+            Fail);
+
         if (bases.Select(item => item.Entity).Distinct(StringComparer.Ordinal).Count() != bases.Count)
         {
             Fail("bases.csv: duplicate entity");
@@ -390,13 +398,12 @@ public static class GenBaseTypesModel
     {
         List<Row> rows = GenBaseTypesRules.ParseCsv(text, "ck2net/gen/kinds.csv");
         GenBaseTypesRules.RequireColumns(rows, new[] { "kind", "family", "save" }, "ck2net/gen/kinds.csv");
-        var contentKinds = new HashSet<string>(
-            bases.Where(item => item.ContentKind != "").Select(item => item.ContentKind), StringComparer.Ordinal);
-        var byContentKind = new Dictionary<string, string>(StringComparer.Ordinal);
+        var byEntity = bases.ToDictionary(item => item.Entity, StringComparer.Ordinal);
+        var byBase = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (Row row in rows)
         {
             string kind = GenBaseTypesRules.RequireText(row, "kind");
-            string family = GenBaseTypesRules.RequireText(row, "family");
+            _ = GenBaseTypesRules.RequireText(row, "family");
             string save = GenBaseTypesRules.RequireText(row, "save");
             if (!GenBaseTypesRules.SaveForms.Contains(save))
             {
@@ -404,21 +411,27 @@ public static class GenBaseTypesModel
                      "'; the closed set is " + string.Join(", ", GenBaseTypesRules.SaveForms) + "");
             }
 
-            if (!contentKinds.Contains(family))
+            string baseEntity = GenBaseTypesRules.OptionalText(row, "base");
+            if (baseEntity == "")
             {
-                Fail("ck2net/gen/kinds.csv kind '" + kind + "': family '" + family + "' is no bases.csv content_kind, " +
-                     "so the kind has no Base and no save form to generate from");
+                baseEntity = kind;
             }
 
-            if (byContentKind.ContainsKey(family))
+            if (!byEntity.ContainsKey(baseEntity))
             {
-                Fail("ck2net/gen/kinds.csv row " + row.Line + ": content kind '" + family + "' appears twice");
+                Fail("ck2net/gen/kinds.csv kind '" + kind + "': base '" + baseEntity + "' has no row in " +
+                     "ck2net/gen/base/bases.csv, so the kind has no Base and no save form to generate from");
             }
 
-            byContentKind[family] = save;
+            if (byBase.ContainsKey(baseEntity))
+            {
+                Fail("ck2net/gen/kinds.csv row " + row.Line + ": base '" + baseEntity + "' appears twice");
+            }
+
+            byBase[baseEntity] = save;
         }
 
-        return byContentKind;
+        return byBase;
     }
 
     public static FieldUnits ParseFieldUnits(string text)

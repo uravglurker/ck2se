@@ -193,6 +193,7 @@ public static class GenContent
     {
         public string KindName = "";
         public string Family = "";
+        public string Base = "";
         public long Loader;
         public string Wrapper = "";
         public string Shape = "";
@@ -871,10 +872,17 @@ public static class GenContent
             }
 
             Registry registry = ParseRegistry(RequireText(row, "registry"), row);
+            string baseEntity = OptionalText(row, "base");
+            if (baseEntity == "")
+            {
+                baseEntity = kindName;
+            }
+
             kinds.Add(new Kind
             {
                 KindName = kindName,
                 Family = RequireText(row, "family"),
+                Base = baseEntity,
                 Loader = ParseNumber(row, "loader_id"),
                 Wrapper = MapValue(Wrappers, RequireText(row, "wrapper"), row, "wrapper"),
                 Shape = shape,
@@ -923,30 +931,40 @@ public static class GenContent
 
         List<Dictionary<string, string>> baseRows = ParseCsv(ToolCommon.ReadText(basesPath), "ck2net/gen/base/bases.csv");
         RequireColumns(baseRows, new[] { "entity", "base", "content_kind" }, "ck2net/gen/base/bases.csv");
-        var baseContentKinds = new HashSet<string>(StringComparer.Ordinal);
+        var baseEntities = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (Dictionary<string, string> row in baseRows)
         {
-            string contentKind = OptionalText(row, "content_kind");
-            if (contentKind == "")
+            string entity = RequireText(row, "entity");
+            if (baseEntities.ContainsKey(entity))
             {
-                continue;
+                Fail("ck2net/gen/base/bases.csv row " + row["#line"] + ": entity '" + entity + "' appears twice");
             }
 
-            if (baseContentKinds.Contains(contentKind))
-            {
-                Fail("ck2net/gen/base/bases.csv row " + row["#line"] + ": content_kind '" + contentKind + "' already has a Base");
-            }
-
-            baseContentKinds.Add(contentKind);
+            baseEntities[entity] = OptionalText(row, "shape");
         }
 
+        var kindByBase = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (Kind kind in kinds)
         {
-            if (!baseContentKinds.Contains(kind.Family))
+            if (!baseEntities.TryGetValue(kind.Base, out string? shape))
             {
-                Fail("ck2net/gen/kinds.csv kind '" + kind.KindName + "': family '" + kind.Family + "' has no row in " +
-                     "ck2net/gen/base/bases.csv with that content_kind, so the kind has no Base to be its type");
+                Fail("ck2net/gen/kinds.csv kind '" + kind.KindName + "': base '" + kind.Base + "' has no row in " +
+                     "ck2net/gen/base/bases.csv, so the kind has no Base to be its type");
             }
+
+            if (shape != "" && shape != "definition-class")
+            {
+                Fail("ck2net/gen/kinds.csv kind '" + kind.KindName + "': base '" + kind.Base + "' is " + shape +
+                     ", so the kind has no content Base to be its type");
+            }
+
+            if (kindByBase.TryGetValue(kind.Base, out string? other))
+            {
+                Fail("ck2net/gen/kinds.csv: base '" + kind.Base + "' is used by kind '" + other + "' and kind '" +
+                     kind.KindName + "'");
+            }
+
+            kindByBase[kind.Base] = kind.KindName;
         }
 
         string Banner(string comment)

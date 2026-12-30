@@ -236,23 +236,23 @@ public sealed class ImportBaseMembersSources
             BaseByEntity[entity] = baseName;
             IdentityByEntity[entity] = Text(row, "identity");
             string shape = Required(row, "shape");
-            string kindColumn = Text(row, "content_kind");
             if (shape != "handle-struct" && shape != "definition-class")
             {
                 Fail("bases.csv: entity '" + entity + "' has shape '" + shape + "'");
             }
 
             ShapeByEntity[entity] = shape;
-            string kind = Text(row, "content_kind");
-            if (kind != "")
-            {
-                if (EntityByContentKind.ContainsKey(kind))
-                {
-                    Fail("bases.csv: content_kind '" + kind + "' maps to two entities");
-                }
+        }
 
-                EntityByContentKind[kind] = entity;
-            }
+        foreach (KeyValuePair<string, string> owner in CensusKindMap.Owners(
+                     Bases.Select(row => new CensusKindRow(
+                         "bases.csv row " + row.Line,
+                         Text(row, "entity"),
+                         Text(row, "content_kind"),
+                         Text(row, CensusKindMap.OwnerColumn))),
+                     Fail))
+        {
+            EntityByContentKind[owner.Key] = owner.Value;
         }
 
         var identityTypes = new Dictionary<string, string>(StringComparer.Ordinal)

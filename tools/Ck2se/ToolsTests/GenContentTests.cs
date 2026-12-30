@@ -50,7 +50,37 @@ internal static class GenContentTests
             }
         });
 
-        runner.Add("content: a kind family with no Base row is refused, and nothing is written", () =>
+        runner.Add("content: a kind with no Base row is refused, and nothing is written", () =>
+        {
+            string root = MakeTree();
+            try
+            {
+                string kinds = Path.Combine(root, "ck2net", "gen", "kinds.csv");
+                string text = Temp.Read(kinds);
+                Check.Match(text, ",base\n", "the fixture relies on the pilot row's base column");
+                string[] lines = text.Split('\n');
+                int at = Array.FindIndex(lines, line => line.StartsWith("building,", StringComparison.Ordinal));
+                Check.True(at >= 0, "the fixture relies on the pilot kind row");
+                lines[at] = lines[at].Substring(0, lines[at].LastIndexOf(',')) + ",bogus_base";
+                Temp.Write(kinds, string.Join('\n', lines));
+                try
+                {
+                    GenContent.Run(root, Array.Empty<string>());
+                    throw new Exception("expected the generator to refuse the unknown base");
+                }
+                catch (ToolException ex)
+                {
+                    Check.Match(ex.Message, @"kind 'building': base 'bogus_base' has no row in ck2net/gen/base/bases\.csv");
+                    Check.Match(ex.Message, "so the kind has no Base to be its type");
+                }
+            }
+            finally
+            {
+                Directory.Delete(root, true);
+            }
+        });
+
+        runner.Add("content: the kind family is a label, not the base link", () =>
         {
             string root = MakeTree();
             try
@@ -59,16 +89,7 @@ internal static class GenContentTests
                 string text = Temp.Read(kinds);
                 Check.Match(text, "building,buildings,", "the fixture relies on the pilot row's family");
                 Temp.Write(kinds, text.Replace("building,buildings,", "building,bogus_family,", StringComparison.Ordinal));
-                try
-                {
-                    GenContent.Run(root, Array.Empty<string>());
-                    throw new Exception("expected the generator to refuse the unknown family");
-                }
-                catch (ToolException ex)
-                {
-                    Check.Match(ex.Message, @"family 'bogus_family' has no row in ck2net/gen/base/bases\.csv");
-                    Check.Match(ex.Message, "so the kind has no Base to be its type");
-                }
+                Check.Equal(0, GenContent.Run(root, Array.Empty<string>()));
             }
             finally
             {

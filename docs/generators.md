@@ -58,6 +58,20 @@ and a CK2 3.3.3 `CK2game.exe` (`--exe` or `CK2_GAME_EXE`). It writes
   kinds beyond the census `applies_to` list that accept the shared modifier
   vocabulary (and supplies the row locator/note for their generated
   `modifier-keys.csv` rows); `job_action` adds its 415 rows that way.
+- Content kinds map to `Base` types through two keys, not through `family`.
+  `bases.csv` `content_kind` is the census kind a base belongs to; several
+  bases may share it (`culture_group` and `culture` are both `cultures`,
+  `religion_group` and `religion` both `religions`), and each row carries its
+  own `save` form and evidence. When a census kind has more than one base,
+  `census_fields=yes` marks the one base whose members the census
+  `content-fields` rows describe (the census parser's object);
+  `import-base-members`, `check-base-coverage`, `gen-content` and
+  `gen-base-types` resolve that owner through `CensusKindMap` and refuse a
+  shared kind with no owner or two owners. `kinds.csv` `family` is only the
+  manifest family label and may repeat across kinds. A descriptor kind names
+  its base in the optional `base` column (a bases.csv `entity`; it defaults to
+  `kind` when the column is absent), one kind per base, and `gen-base-types`
+  checks the kind's `save` form equals the base's.
 - `ck2net/gen/census/`: LF-normalized evidence censuses (SHA-256 over the
   tracked bytes). Some columns carry legacy analysis-corpus locator labels and
   note ids for bodies that are not shipped; the bodies are never read.

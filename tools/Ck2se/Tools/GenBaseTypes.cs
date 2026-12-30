@@ -212,7 +212,7 @@ public static class GenBaseTypes
         var context = new GenerationContext { Enums = enumNames, BaseNames = new HashSet<string>(StringComparer.Ordinal) };
         List<BaseInfo> bases = GenBaseTypesModel.ParseBases(basesText, context);
         string kindsPath = paths.Kinds == "" ? Path.Combine(root, "ck2net", "gen", "kinds.csv") : paths.Kinds;
-        Dictionary<string, string> saveByContentKind = GenBaseTypesModel.ParseContentSaves(
+        Dictionary<string, string> saveByBase = GenBaseTypesModel.ParseContentSaves(
             GenBaseTypesModel.ReadText(kindsPath), bases);
         HashSet<long> ck2alIds = GenBaseTypesModel.ReadCk2alIds(paths.Ck2al);
         FieldUnits units = GenBaseTypesModel.ParseFieldUnits(fieldsText);
@@ -237,7 +237,7 @@ public static class GenBaseTypes
 
         foreach (BaseInfo baseInfo in bases)
         {
-            if (saveByContentKind.TryGetValue(baseInfo.ContentKind, out string? pilotSave) && pilotSave != baseInfo.Save)
+            if (saveByBase.TryGetValue(baseInfo.Entity, out string? pilotSave) && pilotSave != baseInfo.Save)
             {
                 Fail(baseInfo.Base + ": ck2net/gen/kinds.csv save '" + pilotSave + "' disagrees with the bases.csv save '" +
                      (baseInfo.Save == "" ? "empty" : baseInfo.Save) + "'");

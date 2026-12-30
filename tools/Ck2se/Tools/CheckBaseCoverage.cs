@@ -188,15 +188,13 @@ public static class CheckBaseCoverage
         List<Dictionary<string, string>> bases = Load(root, basesPath, "ck2net/gen/base/bases.csv");
         List<Dictionary<string, string>> members = Load(root, membersPath, "ck2net/gen/base/members.csv");
 
-        var entityOfKind = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (Dictionary<string, string> row in bases)
-        {
-            string kind = Text(row, "content_kind");
-            if (kind != "")
-            {
-                entityOfKind[kind] = Text(row, "entity");
-            }
-        }
+        Dictionary<string, string> entityOfKind = CensusKindMap.Owners(
+            bases.Select(row => new CensusKindRow(
+                "bases.csv row " + row["#line"],
+                Text(row, "entity"),
+                Text(row, "content_kind"),
+                Text(row, CensusKindMap.OwnerColumn))),
+            Fail);
 
         var items = new List<Item>();
         foreach (Dictionary<string, string> row in dispatch)

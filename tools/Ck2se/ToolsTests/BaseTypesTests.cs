@@ -861,21 +861,66 @@ internal static class BaseTypesTests
             Check.ThrowsMatch(() => BuildTemp(fixture), @"kinds\.csv save 'name' disagrees with the bases\.csv save 'both'");
         });
 
-        runner.Add("temp manifest: the pilot kinds.csv checks family, closed set and duplicates", () =>
+        runner.Add("temp manifest: the pilot kinds.csv checks base assignment, closed set and duplicates", () =>
         {
             using (Fixture fixture = MakeFixture(kinds: "kind,family,save\n" + "building,buildings,weekly\n"))
             {
                 Check.ThrowsMatch(() => BuildTemp(fixture), "unknown save form 'weekly'");
             }
 
-            using (Fixture fixture = MakeFixture(kinds: "kind,family,save\n" + "building,bogus_family,both\n"))
+            using (Fixture fixture = MakeFixture(kinds: "kind,family,save,base\n" + "building,buildings,both,bogus_base\n"))
             {
-                Check.ThrowsMatch(() => BuildTemp(fixture), @"family 'bogus_family' is no bases\.csv content_kind");
+                Check.ThrowsMatch(() => BuildTemp(fixture), @"base 'bogus_base' has no row in ck2net/gen/base/bases\.csv");
             }
 
-            using (Fixture fixture = MakeFixture(kinds: "kind,family,save\nbuilding,buildings,both\nbuilding2,buildings,name\n"))
+            using (Fixture fixture = MakeFixture(
+                       kinds: "kind,family,save,base\nbuilding,buildings,both,building\nbuilding2,buildings,name,building\n"))
             {
-                Check.ThrowsMatch(() => BuildTemp(fixture), "content kind 'buildings' appears twice");
+                Check.ThrowsMatch(() => BuildTemp(fixture), "base 'building' appears twice");
+            }
+
+            using (Fixture fixture = MakeFixture(kinds: "kind,family,save\nbuilding,not_a_census_kind,both\n"))
+            {
+                Check.Match(BuildingText(BuildTemp(fixture)), "public int Order");
+            }
+        });
+
+        runner.Add("temp manifest: two bases may share a census content_kind and each kind maps to its own base", () =>
+        {
+            string header21 = "surface_note,census_fields\n";
+            string bases21 = Bases.Replace("surface_note\n", header21, StringComparison.Ordinal);
+            bases21 = string.Join("\n", bases21.Split('\n').Select(line =>
+                line == "" || line.StartsWith("entity,", StringComparison.Ordinal) ? line : line + ","));
+            if (!bases21.EndsWith("\n", StringComparison.Ordinal))
+            {
+                bases21 += "\n";
+            }
+
+            string groupRow = "culture_group,CultureGroup,definition-class,,cultures,name,fixture:save,0x168,0x0,loader,loc,proved,note," +
+                              "Name,string,fixture:loc,{name},,fixture:loc,,yes\n";
+            string leafRow = "culture,Culture,definition-class,,cultures,name,fixture:save,0x830,0x0,loader,loc,proved,note," +
+                             "Name,string,fixture:loc,{name},,fixture:loc,,\n";
+            string kinds = "kind,family,save,base\nbuilding,buildings,both,building\n" +
+                           "culture_group,cultures,name,culture_group\nculture,cultures,name,culture\n";
+            using (Fixture fixture = MakeFixture(bases: bases21 + groupRow + leafRow, kinds: kinds))
+            {
+                BaseTypesResult result = BuildTemp(fixture);
+                Check.Match(OutputText(result, "CultureGroup.g.cs"), "public sealed partial class CultureGroup");
+                Check.Match(OutputText(result, "Culture.g.cs"), "public sealed partial class Culture");
+            }
+
+            string unmarkedGroup = groupRow.Replace(",,yes\n", ",,\n", StringComparison.Ordinal);
+            using (Fixture fixture = MakeFixture(bases: bases21 + unmarkedGroup + leafRow, kinds: kinds))
+            {
+                Check.ThrowsMatch(() => BuildTemp(fixture),
+                    @"content_kind 'cultures' is shared by culture_group, culture; mark the census-described base with census_fields=yes");
+            }
+
+            string bothMarked = leafRow.Replace(",,\n", ",,yes\n", StringComparison.Ordinal);
+            using (Fixture fixture = MakeFixture(bases: bases21 + groupRow + bothMarked, kinds: kinds))
+            {
+                Check.ThrowsMatch(() => BuildTemp(fixture),
+                    @"content_kind 'cultures' has more than one census_fields=yes row \(culture_group, culture\)");
             }
         });
 
