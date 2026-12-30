@@ -2262,6 +2262,24 @@ internal static unsafe class RegistrationSelfTest
             "setting a prefilled create-only field after the prefill sends it, so the host's " +
             "create-only refusal still fires");
 
+        _contentReadBuffer = BuildContentReadBuffer(
+            ("name", 10, 0, "offmap_china", null),
+            ("tier", 1, 4, null, null));
+        _declaredFields.Clear();
+        _declaredCalls = 0;
+        _contentReadCalls = 0;
+        uint seenTier = 0;
+        net.OffmapPower("offmap_china", p => { seenTier = p.Tier; });
+        Check(_contentReadCalls == 2 && seenTier == 4u,
+            "the offmap_power tier prefill reads the boxed Int32 as uint (got " + seenTier + ")");
+        _contentReadBuffer = BuildContentReadBuffer(
+            ("name", 10, 0, "offmap_high_tier", null),
+            ("tier", 1, 0xFFFFFFFFL, null, null));
+        uint seenHighTier = 0;
+        net.OffmapPower("offmap_high_tier", p => { seenHighTier = p.Tier; });
+        Check(seenHighTier == 0xFFFFFFFFu,
+            "a tier above int.MaxValue survives the Int32 prefill as the same u32 bits (got " + seenHighTier + ")");
+
         _contentReadBuffer = Array.Empty<byte>();
         _declaredFields.Clear();
         _contentReadCalls = 0;
