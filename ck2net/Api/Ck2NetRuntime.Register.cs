@@ -219,6 +219,8 @@ namespace Ck2Net.Api
 
         internal static void EndMod() => _modId = null;
 
+        internal static void ClearModPath() => _modPath = null;
+
         /// <summary>Registers one decision.</summary>
         /// <summary>The last text a definition recorded for one key, or empty.</summary>
         private static string FieldText(IReadOnlyList<ContentValue> values, string field)

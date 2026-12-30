@@ -1215,6 +1215,8 @@ internal static unsafe class RegistrationSelfTest
         string expectedGuide = File.ReadAllText(Path.Combine(expectedRoot, "docs", "guide.md")).Trim();
         Check(line != null && line.EndsWith("; guide " + expectedGuide, StringComparison.Ordinal),
             "a file under ModPath reads during Configure: " + (line ?? "(no line)"));
+        // By contract the shared registry answers the last-configured mod's root after Configure;
+        // a second LoadFolder would replace this value, so this is not a per-mod guarantee.
         Check(Ck2NetRuntime.Registry.ModPath == expectedRoot,
             "ModPath still answers the mod root after Configure returns (got '" +
             Ck2NetRuntime.Registry.ModPath + "')");

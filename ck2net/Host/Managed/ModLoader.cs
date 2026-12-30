@@ -190,6 +190,11 @@ namespace Ck2Net.Host
                 {
                     mod.Configure(Ck2NetRuntime.Registry);
                 }
+                catch
+                {
+                    Ck2NetRuntime.ClearModPath();
+                    throw;
+                }
                 finally
                 {
                     Ck2NetRuntime.EndMod();
