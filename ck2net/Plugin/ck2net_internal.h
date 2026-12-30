@@ -600,6 +600,26 @@ static_assert(std::is_trivially_copyable<DefinedTextEntrySpec>::value,
 static_assert(sizeof(DefinedTextEntrySpec) == 32,
               "DefinedTextEntrySpec layout is the wire ABI");
 
+// One defined_text entry where the text is either static (a localisation key or literal, carried
+// as the entry key) or a scope -> string callback: text is null for a callback, textBody/textState
+// are null for static text. 48 bytes on x64.
+struct DefinedTextEntrySpecV2
+{
+    const char* text;
+    void* triggerBody;
+    void* triggerState;
+    std::int32_t weight;
+    std::int32_t reserved;
+    void* textBody;
+    void* textState;
+};
+static_assert(std::is_standard_layout<DefinedTextEntrySpecV2>::value,
+              "DefinedTextEntrySpecV2 is part of the ABI wire shape");
+static_assert(std::is_trivially_copyable<DefinedTextEntrySpecV2>::value,
+              "DefinedTextEntrySpecV2 is part of the ABI wire shape");
+static_assert(sizeof(DefinedTextEntrySpecV2) == 48,
+              "DefinedTextEntrySpecV2 layout is the wire ABI");
+
 #include "ck2net_abi_table.g.h"
 
 using ck2net::kSlotAddTrait;
@@ -918,6 +938,7 @@ constexpr std::uint64_t kIdReligionLinker = 16817;       // 0x14099D5C0 religion
 // so there is no provider ctor id; the 0x120 entry keeps its own ctor (0x140462AC0, 8820) and the
 // registry is the heap vector behind DAT_141665E68 (0x140808EE0#L31-L37).
 constexpr std::uint64_t kIdDefinedTextEntryCtor = 8820;        // 0x140462AC0
+constexpr std::uint64_t kIdDefinedTextEvaluate = 8825;         // 0x140462F60 provider evaluation
 constexpr std::uint32_t kDefinedTextProviderVtableRva = 0x102C178; // 0x14102C178
 constexpr std::uint32_t kDefinedTextEntryVtableRva = 0x102C1A8;   // 0x14102C1A8
 constexpr std::uint32_t kDefinedTextRegistryRva = 0x1665E68;      // DAT_141665E68, a cell to the vector
@@ -938,6 +959,8 @@ struct PendingDefinedTextEntry {
     void* triggerBody = nullptr;
     void* triggerState = nullptr;
     std::int32_t weight = 1;
+    void* textBody = nullptr;
+    void* textState = nullptr;
 };
 
 struct PendingDefinedTextRegistration {
@@ -945,10 +968,23 @@ struct PendingDefinedTextRegistration {
     std::string name;
     std::vector<PendingDefinedTextEntry> entries;
     std::string fallback;
+    void* fallbackBody = nullptr;
+    void* fallbackState = nullptr;
     bool random = true;
 };
 
 inline std::vector<PendingDefinedTextRegistration> g_pendingDefinedTexts;
+
+// The defined_text evaluator detour (0x140462F60) and the callback entries it replaces. A callback
+// entry carries a unique marker key so the detour recognises the entry the engine chose from the
+// string the trampoline returned; static text entries never match a marker.
+using DefinedTextEvaluateFn = void* (__cdecl*)(void* provider, void* out, void* context);
+using DefinedTextTextFn = const char* (__cdecl*)(void* character, void* state);
+inline bool g_definedTextEvaluateWired = false;
+inline bool g_definedTextEvaluateMissingLogged = false;
+inline ck2se::HookHandle g_definedTextEvaluateHook{};
+inline DefinedTextEvaluateFn g_definedTextEvaluateOriginal = nullptr;
+inline void* g_definedTextNullCharacterCell = nullptr;
 
 struct PendingContentField {
     std::string field;
@@ -1448,6 +1484,9 @@ unsigned char __cdecl ReadRulers(const char* governmentUtf8, int independent, in
 // and kind in the flat buffer documented in ck2net/gen/abi.csv word 181; null/empty kind is all.
 unsigned char __cdecl ReadContent(const char* kindUtf8, void* outBuffer, int outCapacity,
                                   int* outWrittenBytes);
+// Resolves a content declaration reference by kind and name (ABI 209): 1 resolved with its
+// recorded or engine id, 0 before the content window, 2 unresolved after it, 6 invalid request.
+unsigned char __cdecl ContentLookup(const char* kindUtf8, const char* nameUtf8, int* outId);
 // GET /game/gamerules and GET /game/gamerules/{name} (ABI 182): the engine game-rule database
 // and each rule's current option in the flat buffer documented in ck2net/gen/abi.csv word 182.
 unsigned char __cdecl ReadGameRules(const char* nameUtf8, void* outBuffer, int outCapacity,
@@ -1581,6 +1620,7 @@ void ContentAfterInsertTrait(const ck2net::Ck2NetKindDesc& kind, void* registry,
 void ContentAfterInsertObjective(const ck2net::Ck2NetKindDesc& kind, void* registry, void* object);
 void ContentDiscardContent(const ck2net::Ck2NetKindDesc& kind, const char* name);
 void ContentClearExecutionMethodNames();
+void ContentClearDeferredFields();
 bool ContentInstallEmbeddedTrigger(unsigned char* container, const char* modId, const char* kind,
                                    const char* name, const char* field, void* body, void* state,
                                    bool replace);
@@ -1590,7 +1630,11 @@ void ContentAfterInsertCbType(const ck2net::Ck2NetKindDesc& kind, void* registry
 void ContentAfterInsertCulture(const ck2net::Ck2NetKindDesc& kind, void* registry, void* object);
 void ContentAfterInsertReligion(const ck2net::Ck2NetKindDesc& kind, void* registry, void* object, bool existing);
 unsigned char __cdecl TableRegisterDefinedText(const char* kind, const char* modId, const char* name, const DefinedTextEntrySpec* entries, int entryCount, const char* fallbackKey, unsigned char random);
+unsigned char __cdecl TableRegisterDefinedTextV2(const char* kind, const char* modId, const char* name, const DefinedTextEntrySpecV2* entries, int entryCount, const char* fallbackText, void* fallbackBody, void* fallbackState, unsigned char random);
+void* __cdecl DefinedTextEvaluateDetour(void* provider, void* out, void* context);
+bool BuildDefinedTextEngine();
 void BuildDefinedTexts();
+void DefinedTextClearCallbacks();
 bool InstallContentWindow();
 bool InstallWorldEpoch();
 void ContentAfterConfigure();

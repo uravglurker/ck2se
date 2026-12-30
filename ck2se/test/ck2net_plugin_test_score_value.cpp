@@ -695,4 +695,17 @@ void RunScoreValueTests(HMODULE module) {
     g_pluginLog = savedLog;
 }
 
+void InstallManagedHostScoreValueStandIns() {
+    InitVtables();
+    ResetScoreMap();
+    StubAddOverrideClass(kIdScoreValueMultVtable, g_multVtable);
+    StubAddOverrideClass(kIdScoreValueAddVtable, g_addVtable);
+    StubAddOverrideClass(kIdScoreValueVtable, g_scoreObjectVtable);
+    StubAddOverrideClass(kIdScoreValueSingleton, reinterpret_cast<void*>(&FakeScoreSingleton));
+    StubAddOverrideClass(kIdScoreValueFind, reinterpret_cast<void*>(&FakeScoreFind));
+    StubAddOverrideClass(kIdScoreValueInsert, reinterpret_cast<void*>(&FakeScoreInsert));
+    StubAddOverrideClass(26477, reinterpret_cast<void*>(&CountingScoreAlloc));
+    StubAddOverrideClass(26486, reinterpret_cast<void*>(&CountingScoreFree));
+}
+
 }  // namespace ck2net_test

@@ -1,7 +1,7 @@
 // GENERATED FILE - do not edit. Regenerate with: dotnet tools/Ck2se/Tools/bin/Release/net10.0/Ck2se.Tools.dll gen-abi
 //
 // Source: ck2net/gen/abi.csv
-//   sha256 3fb249facccf97697ebf5bfd75e20e618f0ba70670132e89cdffc6d28ba66f73; 205 table words, ABI version 106, 1640 bytes on x64.
+//   sha256 4045dfbe23dee5c1f3a8a8c25754d4808c5b7eb923e1dd626b343acee3232608; 209 table words, ABI version 107, 1672 bytes on x64.
 
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -10,13 +10,13 @@ namespace Ck2Net.Api
 {
     internal static unsafe partial class Ck2NetRuntime
     {
-        internal const int Version = 106;
+        internal const int Version = 107;
 
-        internal const int TableWords = 205;
+        internal const int TableWords = 209;
 
-        internal const int TableBytes = 1640;
+        internal const int TableBytes = 1672;
 
-        internal const int EntryCount = 204;
+        internal const int EntryCount = 208;
 
         /// <summary>The host's function table. Append, never insert or reorder.</summary>
         [StructLayout(LayoutKind.Sequential)]
@@ -422,7 +422,7 @@ namespace Ck2Net.Api
             public delegate* unmanaged[Cdecl]<nint, nint, int, int, int, int, nint, nint, nint, int, byte> SetSuccessionVotingBlock;
             // SetSuccessionVotingStances: Records the elector_stances replacement for the content window (vector +0x1d0): each 48-byte stance spec names the stance, its int factor at +0x88, icon at +0xb0, base trigger and modifier entries. After the content append window each stance is built as an owned 0xb8 object (ctor FUN_140a2da60 with the name, then SetScoreBlock with factorIsFloat=false and the icon), then the existing owned stance objects are destroyed through vtable slot 0 with flag 1 and the vector is rebuilt; on a build failure the existing stances are left untouched. Refuses missing mod/name, a stance with no name, bad counts, body/state mismatch, non-zero reserved word, duplicate mod/name declaration or a refused declaration with one line each.
             public delegate* unmanaged[Cdecl]<nint, nint, nint, int, byte> SetSuccessionVotingStances;
-            // RegisterScoreValue: Registers a scripted score-value surface at Configure: mode 0 multiply override, 1 add-points override, 2 set override, 3 wrap, 4 add-modifier (original then add points), 5 define a new name. For modes 0-4 it finds the named common/scripted_score_values entry, takes one of its shared modifier objects as anchor, copies the anchor class vtable and patches slots 19/20 (+0x98 float apply, +0xA0 int apply) with one host thunk, swaps the anchor vptr (kept for rollback) and neuters the other shared modifiers for a whole override; mode 5 inserts a new 0x50 object with a host modifier into the engine map for blocks parsed after Configure. Refuses a missing name, an empty modifier list (add a placeholder modifier in the .txt), a duplicate (first wins), an illegal name, a body outside Configure or an unresolved engine row with one log line and patches nothing.
+            // RegisterScoreValue: Registers a scripted score-value surface at Configure: mode 0 multiply override, 1 add-points override, 2 set override, 3 wrap, 4 add-modifier (original then add points), 5 define a new name. For modes 0-4 it finds the named common/scripted_score_values entry, takes one of its shared modifier objects as anchor, copies the anchor class vtable and patches slots 19/20 (+0x98 float apply, +0xA0 int apply) with one host thunk, swaps the anchor vptr (kept for rollback) and neuters the other shared modifiers for a whole override; mode 5 inserts a new 0x50 object with a host modifier into the engine map for blocks parsed after Configure. Refuses a missing name, an empty modifier list (add a placeholder modifier in the .txt), a duplicate (first wins), an illegal name, a body outside Configure or an unresolved engine row with one log line and patches nothing. The table entry stays immediate (it registers when called); Ck2Net.Api queues a ScoreValue during Configure and calls this entry after Configure returns, so 'at Configure' above describes the Api phase, not a call during Configure.
             public delegate* unmanaged[Cdecl]<nint, int, nint, nint, byte> RegisterScoreValue;
             // HasScoreValue: Answers whether the engine score-value name map holds the exact name at the singleton plus 0x480; a lookup miss is told apart from a real object by its class vtable, with no log line.
             public delegate* unmanaged[Cdecl]<nint, byte> HasScoreValue;
@@ -432,6 +432,14 @@ namespace Ck2Net.Api
             public delegate* unmanaged[Cdecl]<nint, nint, nint, nint, int, nint, nint, nint, int, byte> SetContentWeightedBlock;
             // SetContentWeightedBlockFloat: Records one float-factor weighted-block replacement for a kind descriptor field whose row type is weighted-block (a float-factor block such as cb_type's worth blocks): the field offset is looked up in the kind's descriptor rather than a per-kind slot table. After the content append window the embedded block clears its old base-trigger children and 0x68 entries through the shared block writer and fills the 32-bit float factor at block+0x88, base trigger and entries through SetScoreBlock with factorIsFloat=true, keeping the block vtable. Refuses an unknown kind or field, a field that is not a weighted-block row, a missing mod/name, an unpaired body/state, an entry body without state, a missing entry array, a duplicate kind/mod/name/field or a refused declaration with one line each.
             public delegate* unmanaged[Cdecl]<nint, nint, nint, nint, float, nint, nint, nint, int, byte> SetContentWeightedBlockFloat;
+            // RegisterDefinedTextV2: Records one defined_text provider whose entries and fallback carry either static text (a CSV localisation key or a literal carried as the entry key) or a scope-to-string callback body/state: 48-byte DefinedTextEntrySpecV2 entries {text, triggerBody, triggerState, weight, reserved, textBody, textState} plus fallback text/body/state; refuses a wrong kind, missing name/mod, entry with neither text nor callback or both, unpaired body/state, non-zero reserved word, duplicate name, name already held by a shipped provider, or a callback when the evaluator detour is not wired with one log line each; callback text needs the 0x140462F60 detour and a managed thunk returning a NUL-terminated UTF-8 answer.
+            public delegate* unmanaged[Cdecl]<nint, nint, nint, nint, int, nint, nint, nint, byte, byte> RegisterDefinedTextV2;
+            // CharacterName: Writes the character's own name (the MSVC std::string at character+0x38) decoded from Windows-1252 to UTF-8 into the buffer and nul-terminates it; 0 and an empty string for the empty handle; -1 for a null buffer, non-positive capacity, an undefined byte or a bad string layout.
+            public delegate* unmanaged[Cdecl]<nint, byte*, int, int> CharacterName;
+            // CharacterPrimaryTitle: Returns the character's primary landed title through the resolved engine primary-title body FUN_140200870 when the character is live and the returned title passes its own IsValid (+0x40); null for an empty or dead handle, an unlanded character (the empty-title singleton), an unresolved body or a fault; the argument is the character handle.
+            public delegate* unmanaged[Cdecl]<nint, nint> CharacterPrimaryTitle;
+            // ContentLookup: Resolves a content declaration reference by kind and name: kind is the descriptor kind (for example trait or building) or its manifest alias; a ledger row for the kind and name answers 1 when applied with its recorded engine id (an ordinal or the id field the kind carries, -1 when the kind has no engine id), 0 before the content window, and 2 when still declared or recorded after the window; with no ledger row it answers 0 before the content window and, after it, looks up an existing shipped definition through the kind registry and answers 1 with its id field, or 2 when no definition resolves; an unknown kind or a missing kind, name or outId answers 6; plain values only, no handle.
+            public delegate* unmanaged[Cdecl]<nint, nint, int*, byte> ContentLookup;
         }
 
         /// <summary>Fills every null table word with a fail-closed stub so no bound table has a null word.</summary>
@@ -845,6 +853,14 @@ namespace Ck2Net.Api
                 table.SetContentWeightedBlock = &RefuseAbiWord_80;
             if (table.SetContentWeightedBlockFloat == null)
                 table.SetContentWeightedBlockFloat = &RefuseAbiWord_81;
+            if (table.RegisterDefinedTextV2 == null)
+                table.RegisterDefinedTextV2 = &RefuseAbiWord_82;
+            if (table.CharacterName == null)
+                table.CharacterName = &RefuseAbiWord_25;
+            if (table.CharacterPrimaryTitle == null)
+                table.CharacterPrimaryTitle = &RefuseAbiWord_10;
+            if (table.ContentLookup == null)
+                table.ContentLookup = &RefuseAbiWord_83;
         }
 
         /// <summary>True when every function word of the table is non-null.</summary>
@@ -1053,7 +1069,11 @@ namespace Ck2Net.Api
                    table.HasScoreValue != null &&
                    table.ReadContentFields != null &&
                    table.SetContentWeightedBlock != null &&
-                   table.SetContentWeightedBlockFloat != null;
+                   table.SetContentWeightedBlockFloat != null &&
+                   table.RegisterDefinedTextV2 != null &&
+                   table.CharacterName != null &&
+                   table.CharacterPrimaryTitle != null &&
+                   table.ContentLookup != null;
         }
 
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
@@ -1382,6 +1402,14 @@ namespace Ck2Net.Api
 
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
     private static byte RefuseAbiWord_81(nint p0, nint p1, nint p2, nint p3, float p4, nint p5, nint p6, nint p7, int p8)
+    { return 0; }
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte RefuseAbiWord_82(nint p0, nint p1, nint p2, nint p3, int p4, nint p5, nint p6, nint p7, byte p8)
+    { return 0; }
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte RefuseAbiWord_83(nint p0, nint p1, int* p2)
     { return 0; }
 
     }

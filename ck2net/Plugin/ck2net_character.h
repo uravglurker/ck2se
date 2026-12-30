@@ -1065,6 +1065,10 @@ int __cdecl CharacterGetPiety(void* character) noexcept;
 std::int64_t __cdecl CharacterGetWealth(void* character) noexcept;
 int __cdecl CharacterGetPrestige(void* character) noexcept;
 unsigned char __cdecl CharacterIsLanded(void* character) noexcept;
+// `primary_title`: the character's primary landed title through the resolved engine body
+// (0x140200870, FUN_140200870). The body answers the empty-title singleton for an unlanded
+// character, so the title's own IsValid (+0x40) is the gate: null means no handle.
+void* __cdecl CharacterPrimaryTitle(void* character) noexcept;
 // `in_command`: the engine's own test (0x1401AE040#L9-L18; the trigger inlines the same read,
 // 0x140B1C8D0#L11-L25): the object at +0xcf0 answers through vtable slot 9 first, then the record's
 // +0xcf8 pointer. The trigger's +0x1e9 validity gate is Alive() at this boundary.
@@ -1190,6 +1194,9 @@ int __cdecl CharacterCultureNamed(const char* name, void** outObject) noexcept;
 // Get answers a pool record; Name, Rank and Id accept either shape and resolve a record to its +0x30 CTitle.
 // An object that is neither shape is refused with one line naming it, never read as the other shape.
 int __cdecl CharacterTitleGet(int id, void** outTitle) noexcept;
+// The character's own name (the std::string at character+0x38), Windows-1252 decoded to UTF-8:
+// the length written or -1 refused; the empty handle answers 0 and an empty string.
+int __cdecl CharacterName(void* character, char* buffer, int capacity) noexcept;
 // The title route's lookup: a refused id answers 0 with no per-id line (the route logs its own 404).
 int __cdecl CharacterTitleGetQuiet(int id, void** outTitle) noexcept;
 int __cdecl CharacterTitleName(void* title, char* buffer, int capacity) noexcept;

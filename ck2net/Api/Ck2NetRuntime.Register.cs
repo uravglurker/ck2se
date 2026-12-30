@@ -9,99 +9,57 @@ namespace Ck2Net.Api
 {
     internal static unsafe partial class Ck2NetRuntime
     {
-        /// <summary>Hands one trigger to the host and answers the script key <mod id>_<name>.</summary>
-        internal static string RegisterTrigger(string name, ValueKind kind, nint body, nint state)
+        /// <summary>Records one trigger for the apply pass and answers the script key <mod id>_<name>.</summary>
+        internal static string QueueTrigger(string name, ValueKind kind, nint body, nint state)
         {
             if (!EnsureConfigure("trigger", name, state))
                 return ScriptKey(name);
-            Table host = Host;
-            byte registered;
-            fixed (byte* nameUtf8 = Utf8Z(name))
-                registered = host.RegisterTrigger((nint)nameUtf8, (int)kind, body, state);
-            if (registered == 0)
-            {
-                ReleaseState(state);
-                return ScriptKey(name);
-            }
-            RecordBody(state, "trigger", name);
+            Pending.Add(new PendingTrigger(CurrentModId, name, kind, body, state));
             return ScriptKey(name);
         }
 
-        /// <summary>The effect half of RegisterTrigger: a refusal releases the state; answers <mod id>_<name>.</summary>
-        internal static string RegisterEffect(string name, ValueKind kind, nint body, nint state)
+        /// <summary>The effect half of QueueTrigger: a refusal releases the state at apply; answers <mod id>_<name>.</summary>
+        internal static string QueueEffect(string name, ValueKind kind, nint body, nint state)
         {
             if (!EnsureConfigure("effect", name, state))
                 return ScriptKey(name);
-            Table host = Host;
-            byte registered;
-            fixed (byte* nameUtf8 = Utf8Z(name))
-                registered = host.RegisterEffect((nint)nameUtf8, (int)kind, body, state);
-            if (registered == 0)
-            {
-                ReleaseState(state);
-                return ScriptKey(name);
-            }
-            RecordBody(state, "effect", name);
+            Pending.Add(new PendingEffect(CurrentModId, name, kind, body, state));
             return ScriptKey(name);
         }
 
-        /// <summary>Registers a replacement or wrapper for an existing trigger key; answers the key.</summary>
-        internal static string RegisterTriggerOverride(string key, bool wrap, nint body, nint state)
+        /// <summary>Records a replacement or wrapper for an existing trigger key; answers the key.</summary>
+        internal static string QueueTriggerOverride(string key, bool wrap, nint body, nint state)
         {
             if (!EnsureConfigure("override trigger", key, state))
                 return key;
-            Table host = Host;
-            byte registered;
-            fixed (byte* keyUtf8 = Utf8Z(key))
-                registered = host.RegisterTriggerOverride((nint)keyUtf8, wrap ? 1 : 0, body,
-                                                           state);
-            if (registered == 0)
-            {
-                ReleaseState(state);
-                return key;
-            }
-            RecordOverrideBody(state, wrap ? "trigger wrap" : "trigger override", key);
+            Pending.Add(new PendingOverride(CurrentModId, key, false, wrap, body, state));
             return key;
         }
 
-        /// <summary>Registers a replacement or wrapper for an existing effect key; answers the key.</summary>
-        internal static string RegisterEffectOverride(string key, bool wrap, nint body, nint state)
+        /// <summary>Records a replacement or wrapper for an existing effect key; answers the key.</summary>
+        internal static string QueueEffectOverride(string key, bool wrap, nint body, nint state)
         {
             if (!EnsureConfigure("override effect", key, state))
                 return key;
-            Table host = Host;
-            byte registered;
-            fixed (byte* keyUtf8 = Utf8Z(key))
-                registered = host.RegisterEffectOverride((nint)keyUtf8, wrap ? 1 : 0, body, state);
-            if (registered == 0)
-            {
-                ReleaseState(state);
-                return key;
-            }
-            RecordOverrideBody(state, wrap ? "effect wrap" : "effect override", key);
+            Pending.Add(new PendingOverride(CurrentModId, key, true, wrap, body, state));
             return key;
         }
 
-        /// <summary>Registers one scripted score-value surface (mode 0 multiply, 1 add, 2 set, 3 wrap, 4 add-modifier, 5 define); answers the name.</summary>
-        internal static string RegisterScoreValue(string name, int mode, nint body, nint state, string kind)
+        /// <summary>Records one scripted score-value surface (mode 0 multiply, 1 add, 2 set, 3 wrap, 4 add-modifier, 5 define); answers the name.</summary>
+        internal static string QueueScoreValue(string name, int mode, nint body, nint state, string kind)
         {
             if (!EnsureConfigure(kind, name, state))
                 return name;
-            Table host = Host;
-            byte registered;
-            fixed (byte* nameUtf8 = Utf8Z(name))
-                registered = host.RegisterScoreValue((nint)nameUtf8, mode, body, state);
-            if (registered == 0)
-            {
-                ReleaseState(state);
-                return name;
-            }
-            RecordOverrideBody(state, kind, name);
+            if (mode == 5)
+                PendingScoreNames.Add(name);
+            Pending.Add(new PendingScoreValue(CurrentModId, name, mode, body, state, kind));
             return name;
         }
 
         internal static unsafe bool HasScoreValue(string name)
         {
+            if (PendingScoreNames.Contains(name))
+                return true;
             if (!_bound)
                 return false;
             Table host = Host;
@@ -131,11 +89,11 @@ namespace Ck2Net.Api
                 Host.CallOriginalEffect();
         }
 
-        private static void RecordOverrideBody(nint state, string kind, string key)
+        private static void RecordOverrideBody(string modId, nint state, string kind, string key)
         {
             if (state == 0)
                 return;
-            Bodies[state] = new BodyOwner(CurrentModId, kind, key);
+            Bodies[state] = new BodyOwner(modId, kind, key);
         }
 
         /// <summary>The script key a trigger or effect is filed under.</summary>
@@ -145,27 +103,17 @@ namespace Ck2Net.Api
             return modId.Length == 0 ? name : $"{modId}_{name}";
         }
 
-        /// <summary>Hands one on_action listener to the host.</summary>
-        internal static void RegisterAction(string name, nint body, nint state)
+        /// <summary>Records one on_action listener for the apply pass.</summary>
+        internal static void QueueAction(string name, nint body, nint state)
         {
             if (!EnsureConfigure("action", name, state))
                 return;
-            Table host = Host;
-            byte registered;
-            fixed (byte* nameUtf8 = Utf8Z(name))
-                registered = host.RegisterAction((nint)nameUtf8, body, state);
-            if (registered == 0)
-            {
-                ReleaseState(state);
-                return;
-            }
-            RecordBody(state, "action", name);
+            Pending.Add(new PendingAction(CurrentModId, name, body, state));
         }
 
-        /// <summary>Appends one event to an on_action's own events list, after everything the parse
-        /// resolved: the engine gates the entry on the event's own trigger (0x1408AD280#L23-L35),
-        /// which a listener body's FireEvent skips. False when the process holds no host table or
-        /// the host refused, which it logs.</summary>
+        /// <summary>Records one event for an on_action's own events list; the name is resolved at
+        /// apply, after the namespace and event registrations earlier in the same Configure.
+        /// False when the process holds no host table or the target is not Configure.</summary>
         internal static unsafe bool AddActionEvent(string actionName, string eventName)
         {
             if (!_bound)
@@ -176,29 +124,29 @@ namespace Ck2Net.Api
                     $"ck2net: AddActionEvent('{actionName}', '{eventName}') registered outside a mod's Configure - refused");
                 return false;
             }
-            Table host = Host;
-            byte added;
-            fixed (byte* actionUtf8 = Utf8Z(actionName))
-            fixed (byte* eventUtf8 = Utf8Z(eventName))
-                added = host.AddActionEvent((nint)actionUtf8, (nint)eventUtf8);
-            return added != 0;
+            Pending.Add(new PendingAddActionEvent(CurrentModId, actionName, eventName));
+            return true;
         }
 
         /// <summary>Remembers which mod and script key a body state belongs to.</summary>
-        private static void RecordBody(nint state, string kind, string name)
+        private static void RecordBody(string modId, nint state, string kind, string name)
         {
             if (state == 0)
                 return;
-            string modId = CurrentModId;
-            Bodies[state] = new BodyOwner(modId, kind, ScriptKey(name));
+            string key = modId.Length == 0 ? name : $"{modId}_{name}";
+            Bodies[state] = new BodyOwner(modId, kind, key);
         }
 
         /// <summary>Remembers the mod, definition and slot a decision or event body belongs to.</summary>
-        private static void RecordSlot(nint state, string kind, string name, string slot)
+        private static void RecordSlot(nint state, string kind, string name, string slot) =>
+            RecordSlot(CurrentModId, state, kind, name, slot);
+
+        private static void RecordSlot(string modId, nint state, string kind, string name,
+            string slot)
         {
             if (state == 0)
                 return;
-            Bodies[state] = new BodyOwner(CurrentModId, kind, name, slot);
+            Bodies[state] = new BodyOwner(modId, kind, name, slot);
         }
 
         internal static string CurrentModId => _modId ?? string.Empty;
@@ -234,7 +182,9 @@ namespace Ck2Net.Api
             return string.Empty;
         }
 
-        internal static void RegisterDecision(string name, Decision definition)
+        /// <summary>Validates one decision inside Configure and queues it for the apply pass.
+        /// The body checks and the EffectBody compile stay here so a throw still rejects the mod.</summary>
+        internal static void QueueDecision(string name, Decision definition)
         {
             string? problem = DecisionNameProblem(name);
             if (problem != null)
@@ -260,6 +210,28 @@ namespace Ck2Net.Api
                 ? EffectStatementPlan.Compile(definition.EffectBody!, "effect")
                 : null;
 
+            Pending.Add(new PendingDecision(modId, name, definition, statementPlan));
+        }
+
+        private static void ApplyDecision(PendingDecision pending)
+        {
+            string name = pending.Name;
+            string modId = pending.ModId;
+            Decision definition = pending.Definition;
+            EffectStatementPlan? statementPlan = pending.StatementPlan;
+
+            if (Decisions.TryGetValue(name, out (string ModId, Decision Definition) existing))
+            {
+                LogLine(1, $"ck2net: mod '{modId}': decision '{name}' is already defined by mod '{existing.ModId}' - refused");
+                if (statementPlan != null)
+                {
+                    statementPlan.ReleaseStates();
+                    statementPlan.FreeKeys();
+                }
+                return;
+            }
+
+            bool composed = statementPlan != null;
             Table host = Host;
             nint potentialBody = definition.Potential != null ? TriggerBody(ValueKind.None) : 0;
             nint potentialState = definition.Potential != null ? Store(definition.Potential) : 0;

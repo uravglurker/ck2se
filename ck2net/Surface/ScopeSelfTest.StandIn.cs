@@ -398,6 +398,10 @@ internal static unsafe partial class ScopeSelfTest
     }
 
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static nint StandInCharacterPrimaryTitle(nint pointer) =>
+        pointer == MePointer ? TitlePointer : 0;
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
     private static byte StandInIsValidScope(nint pointer, int kind) => kind switch
     {
         1 => pointer == MePointer || pointer == LiegePointer || pointer == GrandLiegePointer ||

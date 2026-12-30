@@ -1,15 +1,15 @@
 // GENERATED FILE - do not edit. Regenerate with: dotnet tools/Ck2se/Tools/bin/Release/net10.0/Ck2se.Tools.dll gen-abi
 //
 // Source: ck2net/gen/abi.csv
-//   sha256 3fb249facccf97697ebf5bfd75e20e618f0ba70670132e89cdffc6d28ba66f73; 205 table words, ABI version 106, 1640 bytes on x64.
+//   sha256 4045dfbe23dee5c1f3a8a8c25754d4808c5b7eb923e1dd626b343acee3232608; 209 table words, ABI version 107, 1672 bytes on x64.
 //
 // Include inside the owning namespace. The table is append-only: a new entry goes at the
 // end of abi.csv and never between two existing rows.
 
-constexpr int kAbiTableVersion = 106;
-constexpr int kAbiTableWords = 205;
-constexpr int kAbiTableBytes = 1640;
-constexpr int kAbiEntryCount = 204;
+constexpr int kAbiTableVersion = 107;
+constexpr int kAbiTableWords = 209;
+constexpr int kAbiTableBytes = 1672;
+constexpr int kAbiEntryCount = 208;
 
 // One typedef per distinct native signature. A new ABI row names its typedef in abi.csv.
 using RegisterFn = unsigned char(__cdecl*)(const char* name, int valueKind, void* body, void* state);
@@ -153,6 +153,9 @@ using HasScoreValueFn = unsigned char(__cdecl*)(const char* name);
 using ReadContentFieldsFn = unsigned char(__cdecl*)(const char* kindUtf8, const char* nameUtf8, void* outBuffer, int outCapacity, int* outWrittenBytes);
 using SetContentWeightedBlockFn = unsigned char(__cdecl*)(const char* kind, const char* modId, const char* name, const char* field, int factor, void* body, void* state, const EventTimeModifierSpec* specs, int count);
 using SetContentWeightedBlockFloatFn = unsigned char(__cdecl*)(const char* kind, const char* modId, const char* name, const char* field, float factor, void* body, void* state, const EventTimeModifierSpec* specs, int count);
+using RegisterDefinedTextV2Fn = unsigned char(__cdecl*)(const char* kind, const char* modId, const char* name, const DefinedTextEntrySpecV2* entries, int entryCount, const char* fallbackText, void* fallbackBody, void* fallbackState, unsigned char random);
+using CharacterNameFn = int(__cdecl*)(void* character, char* buffer, int capacity);
+using ContentLookupFn = unsigned char(__cdecl*)(const char* kind, const char* name, int* outId);
 
 struct Table {
     int Version;
@@ -360,6 +363,10 @@ struct Table {
     ReadContentFieldsFn ReadContentFields;
     SetContentWeightedBlockFn SetContentWeightedBlock;
     SetContentWeightedBlockFloatFn SetContentWeightedBlockFloat;
+    RegisterDefinedTextV2Fn RegisterDefinedTextV2;
+    CharacterNameFn CharacterName;
+    ScopeFn CharacterPrimaryTitle;
+    ContentLookupFn ContentLookup;
 };
 
 // 1 when every function word is set: a missing mirror assignment is refused rather than called.
@@ -567,5 +574,9 @@ inline bool AbiTableComplete(const Table& table) {
            table.HasScoreValue != nullptr &&
            table.ReadContentFields != nullptr &&
            table.SetContentWeightedBlock != nullptr &&
-           table.SetContentWeightedBlockFloat != nullptr;
+           table.SetContentWeightedBlockFloat != nullptr &&
+           table.RegisterDefinedTextV2 != nullptr &&
+           table.CharacterName != nullptr &&
+           table.CharacterPrimaryTitle != nullptr &&
+           table.ContentLookup != nullptr;
 }

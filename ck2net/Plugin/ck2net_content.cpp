@@ -9,6 +9,59 @@
 
 namespace ck2net_internal {
 
+namespace {
+
+struct DeferredContentFieldWrite {
+    const ck2net::Ck2NetKindDesc* kind = nullptr;
+    void* object = nullptr;
+    const ck2net::Ck2NetFieldDesc* field = nullptr;
+    bool existing = false;
+    std::uint32_t type = 0;
+    std::int64_t integer = 0;
+    std::string text;
+    std::vector<std::string> items;
+};
+
+std::vector<DeferredContentFieldWrite> g_deferredContentFieldWrites;
+bool g_resolvingDeferredContentFields = false;
+
+// The kind apply order is fixed by the manifest, so a reference field naming a declaration of a
+// kind that has not appended yet is deferred until every kind in the window has been appended.
+bool ContentDeclaredInThisWindow(const char* kind, const char* name) {
+    if (g_resolvingDeferredContentFields || kind == nullptr || name == nullptr ||
+        name[0] == '\0')
+        return false;
+    for (const PendingContentDeclaration& pending : g_pendingContent) {
+        if (pending.kind == kind && pending.name == name) return true;
+    }
+    return false;
+}
+
+void DeferContentField(const ck2net::Ck2NetKindDesc& kind, void* object,
+                       const ck2net::Ck2NetFieldDesc& field,
+                       const ck2net::content::DeclaredField& value, bool existing) {
+    DeferredContentFieldWrite write;
+    write.kind = &kind;
+    write.object = object;
+    write.field = &field;
+    write.existing = existing;
+    write.type = value.type;
+    write.integer = value.integer;
+    if (value.text != nullptr) write.text = value.text;
+    for (std::uint32_t index = 0; index < value.itemCount; ++index) {
+        if (value.items != nullptr && value.items[index] != nullptr)
+            write.items.emplace_back(value.items[index]);
+    }
+    g_deferredContentFieldWrites.push_back(std::move(write));
+}
+
+}  // namespace
+
+void ContentClearDeferredFields() {
+    g_deferredContentFieldWrites.clear();
+    g_resolvingDeferredContentFields = false;
+}
+
 // The embedded modifier block sits at offset 0 for most kinds; job_action's is at +0x188:
 // an i32[191] at block+0x28, stored as block+0x28+4*slot. A store must also clear the
 // block+0x391 byte, or the value is in the slot and never read (0x14086D420#L77).
@@ -647,7 +700,7 @@ bool WriteCultureNameList(const ck2net::Ck2NetKindDesc& kind, void* object,
 
 bool WriteCultureRef(const ck2net::Ck2NetKindDesc& kind, void* object,
                      const ck2net::Ck2NetFieldDesc& field,
-                     const ck2net::content::DeclaredField& value, char* error,
+                     const ck2net::content::DeclaredField& value, bool existing, char* error,
                      std::size_t capacity) {
     if (field.offset + sizeof(void*) > kind.size) {
         std::snprintf(error, capacity, "the culture reference exceeds the object");
@@ -670,6 +723,10 @@ bool WriteCultureRef(const ck2net::Ck2NetKindDesc& kind, void* object,
     }
     void* target = ContentFindName(*cultureKind, registry, name);
     if (target == nullptr) {
+        if (ContentDeclaredInThisWindow("culture", name)) {
+            DeferContentField(kind, object, field, value, existing);
+            return true;
+        }
         std::snprintf(error, capacity, "culture '%s' does not resolve", name);
         return false;
     }
@@ -1821,7 +1878,7 @@ bool ContentWriteField(const ck2net::Ck2NetKindDesc& kind, void* object,
     if (writer == "culture-name-list")
         return WriteCultureNameList(kind, object, field, value, error, capacity);
     if (writer == "culture-ref")
-        return WriteCultureRef(kind, object, field, value, error, capacity);
+        return WriteCultureRef(kind, object, field, value, existing, error, capacity);
     if (writer == "pointer-trigger") {
         std::snprintf(error, capacity,
                       "is a pointer-stored trigger clause; install it through the clause seam, "
@@ -1851,6 +1908,17 @@ bool ContentWriteField(const ck2net::Ck2NetKindDesc& kind, void* object,
             std::snprintf(error, capacity,
                           "the council_voting registry or list adapter is not in this host");
             return false;
+        }
+        for (std::uint32_t index = 0; index < value.itemCount; ++index) {
+            const char* name = value.items != nullptr && value.items[index] != nullptr
+                                   ? value.items[index]
+                                   : "";
+            if (name[0] == '\0') continue;
+            if (ContentFindName(*votingKind, votingRegistry, name) == nullptr &&
+                ContentDeclaredInThisWindow("council_voting", name)) {
+                DeferContentField(kind, object, field, value, existing);
+                return true;
+            }
         }
         auto* base = static_cast<unsigned char*>(object) + field.offset;
         unsigned char* begin = nullptr;
@@ -2018,6 +2086,17 @@ bool ContentWriteField(const ck2net::Ck2NetKindDesc& kind, void* object,
                           "the wonder_upgrade registry or upgrade-ref adapter is not in this host");
             return false;
         }
+        for (std::uint32_t index = 0; index < value.itemCount; ++index) {
+            const char* name = value.items != nullptr && value.items[index] != nullptr
+                                   ? value.items[index]
+                                   : "";
+            if (name[0] == '\0') continue;
+            if (ContentFindName(*upgradeKind, upgradeRegistry, name) == nullptr &&
+                ContentDeclaredInThisWindow("wonder_upgrade", name)) {
+                DeferContentField(kind, object, field, value, existing);
+                return true;
+            }
+        }
         void* sentinel = nullptr;
         if (auto** cell = static_cast<void**>(ContentResolveRva(0x185a830u)))
             sentinel = *cell;
@@ -2130,6 +2209,24 @@ bool ContentWriteField(const ck2net::Ck2NetKindDesc& kind, void* object,
             std::snprintf(error, capacity,
                           "the trait registry or trait-list adapter is not in this host");
             return false;
+        }
+        bool defer = false;
+        for (std::uint32_t index = 0; index < value.itemCount; ++index) {
+            const char* name = value.items != nullptr && value.items[index] != nullptr
+                                   ? value.items[index]
+                                   : "";
+            if (name[0] == '\0') continue;
+            if (ContentFindName(*traitKind, traitRegistry, name) != nullptr) continue;
+            if (ContentDeclaredInThisWindow("trait", name)) {
+                defer = true;
+                continue;
+            }
+            std::snprintf(error, capacity, "trait '%s' does not resolve", name);
+            return false;
+        }
+        if (defer) {
+            DeferContentField(kind, object, field, value, existing);
+            return true;
         }
         auto* base = static_cast<unsigned char*>(object) + field.offset;
         for (std::uint32_t index = 0; index < value.itemCount; ++index) {
@@ -2328,12 +2425,52 @@ bool ContentWriteField(const ck2net::Ck2NetKindDesc& kind, void* object,
         const char* name = value.text != nullptr ? value.text : "";
         assign(text, name, std::strlen(name));
         void* resolved = findByName(manager, text);
+        if (resolved == nullptr && ContentDeclaredInThisWindow("event_modifier", name)) {
+            DeferContentField(kind, object, field, value, existing);
+            return true;
+        }
         std::memcpy(static_cast<unsigned char*>(object) + field.offset, &resolved,
                     sizeof(resolved));
         return true;
     }
     std::snprintf(error, capacity, "writer '%s' is not implemented in this build", field.write);
     return false;
+}
+
+void ContentResolveDeferredFields() {
+    if (g_deferredContentFieldWrites.empty()) return;
+    std::vector<DeferredContentFieldWrite> pending;
+    pending.swap(g_deferredContentFieldWrites);
+    g_resolvingDeferredContentFields = true;
+    for (const DeferredContentFieldWrite& write : pending) {
+        if (write.kind == nullptr || write.field == nullptr) continue;
+        bool appended = false;
+        for (const ContentAppendKindState& state : g_contentAppendStates) {
+            if (std::strcmp(state.kind, write.kind->kind) != 0) continue;
+            appended = state.state == static_cast<int>(ck2net::content::KindState::Appended);
+            break;
+        }
+        if (!appended) continue;
+        std::vector<const char*> pointers;
+        pointers.reserve(write.items.size());
+        for (const std::string& item : write.items) pointers.push_back(item.c_str());
+        ck2net::content::DeclaredField wire{};
+        wire.field = write.field->script;
+        wire.type = write.type;
+        wire.integer = write.integer;
+        wire.text = write.text.empty() ? nullptr : write.text.c_str();
+        wire.items = pointers.empty() ? nullptr : pointers.data();
+        wire.itemCount = static_cast<std::uint32_t>(pointers.size());
+        char error[256] = {};
+        if (!ContentWriteField(*write.kind, write.object, *write.field, wire, write.existing,
+                               error, sizeof(error))) {
+            Log(2, "ck2se: content: kind '%s' field '%s' could not resolve after the content "
+                   "window: %s",
+                write.kind->kind, write.field->script,
+                error[0] != '\0' ? error : "unknown error");
+        }
+    }
+    g_resolvingDeferredContentFields = false;
 }
 
 void* ContentFindName(const ck2net::Ck2NetKindDesc& kind, void* registry, const char* name) {
@@ -2819,7 +2956,257 @@ void* MakeDefinedTextTrigger(const char* name, void* body, void* state) {
     return MakeDecisionClause(name, CK2NET_CLAUSE_TRIGGER, body, state, token);
 }
 
+// One built callback entry. The engine entry carries marker as its localisation_key so the
+// evaluator detour recognises the chosen entry from the string the trampoline returns.
+struct DefinedTextCallbackRecord {
+    std::string marker;
+    std::string modId;
+    std::string name;
+    void* body = nullptr;
+    void* state = nullptr;
+    void* provider = nullptr;
+    bool fallback = false;
+};
+
+std::vector<DefinedTextCallbackRecord> g_definedTextCallbacks;
+std::size_t g_definedTextCallbackSerial = 0;
+
+std::string NextDefinedTextMarker() {
+    ++g_definedTextCallbackSerial;
+    return "__ck2net_defined_text_cb_" + std::to_string(g_definedTextCallbackSerial) + "__";
+}
+
+const DefinedTextCallbackRecord* FindDefinedTextCallback(const std::string& marker) {
+    if (marker.empty()) return nullptr;
+    for (const DefinedTextCallbackRecord& record : g_definedTextCallbacks) {
+        if (record.marker == marker) return &record;
+    }
+    return nullptr;
+}
+
+// Reads a 0x20-byte MSVC std::string the engine owns (size at +0x10, capacity at +0x18).
+bool ReadDefinedTextString(const void* text, std::string& out) {
+    out.clear();
+    if (text == nullptr) return false;
+    __try {
+        const auto* bytes = static_cast<const unsigned char*>(text);
+        std::size_t size = 0;
+        std::size_t capacity = 0;
+        std::memcpy(&size, bytes + 0x10, sizeof(size));
+        std::memcpy(&capacity, bytes + 0x18, sizeof(capacity));
+        if (size > 0x100000u || capacity > 0x100000u || size > capacity) return false;
+        if (capacity < 16) {
+            if (size > 15) return false;
+            out.assign(reinterpret_cast<const char*>(bytes), size);
+            return true;
+        }
+        const char* heap = nullptr;
+        std::memcpy(&heap, bytes, sizeof(heap));
+        if (heap != nullptr && size > 0) out.assign(heap, size);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        out.clear();
+        return false;
+    }
+}
+
+void* ReadDefinedTextPointer(const void* base, std::size_t offset) {
+    if (base == nullptr) return nullptr;
+    void* value = nullptr;
+    __try {
+        value = *reinterpret_cast<void* const*>(static_cast<const unsigned char*>(base) + offset);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        value = nullptr;
+    }
+    return value;
+}
+
+bool AssignDefinedTextString(void* text, const std::string& value) {
+    if (text == nullptr) return false;
+    AssignFn assign = g_assign;
+    if (assign == nullptr) {
+        assign = reinterpret_cast<AssignFn>(ContentResolveId(kIdContentStringAssign));
+    }
+    if (assign == nullptr) return false;
+    __try {
+        assign(text, value.data(), value.size());
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+    return true;
+}
+
+// The scope character is the slot every clause's resolveScope reads; the null-character singleton
+// DAT_141666C80 is an empty scope, passed to the callback as a null handle.
+void* DefinedTextScopeCharacter(void* context) {
+    if (context == nullptr) return nullptr;
+    void* slot = ReadDefinedTextPointer(context, 0x48);
+    if (slot == nullptr) return nullptr;
+    void* nullCharacter = ReadDefinedTextPointer(g_definedTextNullCharacterCell, 0);
+    return slot == nullCharacter ? nullptr : slot;
+}
+
+bool InvokeDefinedTextCallback(const DefinedTextCallbackRecord& record, void* character,
+                               std::string& answer) {
+    if (record.body == nullptr) return false;
+    const char* text = nullptr;
+    auto body = reinterpret_cast<DefinedTextTextFn>(record.body);
+    __try {
+        text = body(character, record.state);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        text = nullptr;
+    }
+    if (text == nullptr) return false;
+    __try {
+        answer.assign(text);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        answer.clear();
+        return false;
+    }
+    return true;
+}
+
+// A failed callback behaves like a failed clause: the provider's fallback text answers, or an
+// empty string when there is none (or the fallback callback itself fails). An assignment that
+// does not land counts as a failure too, so the marker key never survives in out.
+bool ApplyDefinedTextFallback(void* provider, const DefinedTextCallbackRecord& failed,
+                              void* character, void* out) {
+    if (provider != nullptr) {
+        void* fallback = ReadDefinedTextPointer(provider, kDefinedTextFallbackOffset);
+        if (fallback != nullptr) {
+            const std::string fallbackKey =
+                ReadContentObjectString(fallback, kDefinedTextKeyOffset);
+            const DefinedTextCallbackRecord* fallbackRecord =
+                FindDefinedTextCallback(fallbackKey);
+            if (fallbackRecord != nullptr) {
+                if (!failed.fallback && fallbackRecord->marker != failed.marker) {
+                    std::string answer;
+                    if (InvokeDefinedTextCallback(*fallbackRecord, character, answer) &&
+                        AssignDefinedTextString(out, answer)) {
+                        return true;
+                    }
+                }
+                return AssignDefinedTextString(out, "");
+            }
+            if (!fallbackKey.empty() && AssignDefinedTextString(out, fallbackKey)) {
+                return true;
+            }
+        }
+    }
+    return AssignDefinedTextString(out, "");
+}
+
+bool DefinedTextProviderExists(void* registry, const std::string& name) {
+    if (registry == nullptr) return false;
+    auto** begin = *reinterpret_cast<void***>(registry);
+    auto** end = *reinterpret_cast<void***>(static_cast<unsigned char*>(registry) + 8);
+    if (begin == nullptr || end == nullptr) return false;
+    for (auto** cursor = begin; cursor < end; ++cursor) {
+        if (*cursor == nullptr) continue;
+        if (ReadContentObjectString(*cursor, kDefinedTextNameOffset) == name) return true;
+    }
+    return false;
+}
+
+unsigned char RecordDefinedText(PendingDefinedTextRegistration&& pending, int entryCount) {
+    const std::string name = pending.name;
+    const std::string modId = pending.modId;
+    for (const PendingDefinedTextRegistration& existing : g_pendingDefinedTexts) {
+        if (existing.name == pending.name) {
+            Log(2, "defined_text '%s' (mod '%s') is already declared by this build - one line, "
+                   "refused",
+                name.c_str(), modId.c_str());
+            return 0;
+        }
+    }
+    Log(0, "defined_text '%s' (mod '%s'): %d entr%s recorded for the append window (fallback "
+           "%s, random %s)",
+        name.c_str(), modId.c_str(), entryCount, entryCount == 1 ? "y" : "ies",
+        pending.fallback.empty() ? (pending.fallbackBody != nullptr ? "callback" : "none")
+                                 : pending.fallback.c_str(),
+        pending.random ? "yes" : "no");
+    g_pendingDefinedTexts.push_back(std::move(pending));
+    NoteContentRecorded(modId.c_str(), "defined_text", name.c_str());
+    return 1;
+}
+
+struct LocalDefinedTextCallback {
+    std::string marker;
+    void* body = nullptr;
+    void* state = nullptr;
+    bool fallback = false;
+};
+
 }  // namespace
+
+void* __cdecl DefinedTextEvaluateDetour(void* provider, void* out, void* context) {
+    DefinedTextEvaluateFn original = g_definedTextEvaluateOriginal;
+    if (original == nullptr) {
+        if (!g_definedTextEvaluateMissingLogged) {
+            g_definedTextEvaluateMissingLogged = true;
+            Log(2, "defined_text: the evaluator detour has no trampoline - callback text is "
+                   "refused and the call is not forwarded");
+        }
+        return out;
+    }
+    void* result = original(provider, out, context);
+    std::string selected;
+    if (!ReadDefinedTextString(out, selected)) return result;
+    const DefinedTextCallbackRecord* record = FindDefinedTextCallback(selected);
+    if (record == nullptr) return result;
+    void* character = DefinedTextScopeCharacter(context);
+    std::string answer;
+    if (!InvokeDefinedTextCallback(*record, character, answer) ||
+        !AssignDefinedTextString(out, answer)) {
+        ApplyDefinedTextFallback(provider, *record, character, out);
+    }
+    return result;
+}
+
+bool BuildDefinedTextEngine() {
+    g_definedTextEvaluateWired = false;
+    g_definedTextEvaluateOriginal = nullptr;
+    std::uintptr_t evaluate = 0;
+    if (!ResolveId(kIdDefinedTextEvaluate, "the defined_text evaluator", evaluate)) {
+        Log(1, "defined_text: the evaluator (id 8825, 0x140462f60) did not resolve - callback "
+               "text is refused; literal and localisation-key text still work");
+        return false;
+    }
+    std::uintptr_t nullCell = 0;
+    if (ResolveId(kIdNullCharacterCell, "the null-character cell", nullCell)) {
+        g_definedTextNullCharacterCell = reinterpret_cast<void*>(nullCell);
+    }
+    if (g_trampoline == nullptr ||
+        !g_trampoline->InstallByID(g_handle, kIdDefinedTextEvaluate,
+                                   reinterpret_cast<void*>(&DefinedTextEvaluateDetour),
+                                   &g_definedTextEvaluateHook)) {
+        Log(2, "defined_text: the evaluator detour at id %llu (0x140462f60) was refused - "
+               "callback text is refused; literal and localisation-key text still work",
+            static_cast<unsigned long long>(kIdDefinedTextEvaluate));
+        return false;
+    }
+    g_definedTextEvaluateOriginal = reinterpret_cast<DefinedTextEvaluateFn>(
+        g_definedTextEvaluateHook.trampoline);
+    if (g_definedTextEvaluateOriginal == nullptr) {
+        Log(2, "defined_text: the evaluator detour installed without a trampoline - callback "
+               "text is refused and the hook is uninstalled");
+        if (g_trampoline->Uninstall != nullptr) {
+            g_trampoline->Uninstall(g_handle, &g_definedTextEvaluateHook);
+        }
+        g_definedTextEvaluateHook = ck2se::HookHandle{};
+        return false;
+    }
+    g_definedTextEvaluateWired = true;
+    Log(0, "detour installed: defined_text evaluator 0x%llx (id %llu), trampoline %p",
+        static_cast<unsigned long long>(evaluate),
+        static_cast<unsigned long long>(kIdDefinedTextEvaluate), g_definedTextEvaluateOriginal);
+    return true;
+}
+
+void DefinedTextClearCallbacks() {
+    g_definedTextCallbacks.clear();
+    g_definedTextCallbackSerial = 0;
+}
 
 unsigned char __cdecl TableRegisterDefinedText(const char* kind, const char* modId,
                                                const char* name,
@@ -2866,14 +3253,6 @@ unsigned char __cdecl TableRegisterDefinedText(const char* kind, const char* mod
             return 0;
         }
     }
-    for (const PendingDefinedTextRegistration& pending : g_pendingDefinedTexts) {
-        if (pending.name == name) {
-            Log(2, "defined_text '%s' (mod '%s') is already declared by this build - one line, "
-                   "refused",
-                name, modId);
-            return 0;
-        }
-    }
 
     PendingDefinedTextRegistration pending;
     pending.modId = modId;
@@ -2889,15 +3268,120 @@ unsigned char __cdecl TableRegisterDefinedText(const char* kind, const char* mod
         entry.weight = entries[index].weight;
         pending.entries.push_back(std::move(entry));
     }
+    return RecordDefinedText(std::move(pending), entryCount);
+}
 
-    Log(0, "defined_text '%s' (mod '%s'): %d entr%s recorded for the append window (fallback "
-           "%s, random %s)",
-        name, modId, entryCount, entryCount == 1 ? "y" : "ies",
-        pending.fallback.empty() ? "none" : pending.fallback.c_str(),
-        pending.random ? "yes" : "no");
-    g_pendingDefinedTexts.push_back(std::move(pending));
-    NoteContentRecorded(modId, "defined_text", name);
-    return 1;
+unsigned char __cdecl TableRegisterDefinedTextV2(
+    const char* kind, const char* modId, const char* name, const DefinedTextEntrySpecV2* entries,
+    int entryCount, const char* fallbackText, void* fallbackBody, void* fallbackState,
+    unsigned char random) {
+    if (kind == nullptr || kind[0] == '\0' || std::strcmp(kind, "defined_text") != 0) {
+        Log(2, "a defined_text registration named the kind '%s' - this entry registers "
+               "defined_text only, refused",
+            kind != nullptr ? kind : "?");
+        return 0;
+    }
+    if (name == nullptr || name[0] == '\0') {
+        Log(2, "a defined_text provider was registered without a name - refused");
+        return 0;
+    }
+    if (modId == nullptr || modId[0] == '\0') {
+        Log(2, "defined_text '%s' was registered outside a mod's Configure - refused", name);
+        return 0;
+    }
+    NoteContentDeclared(modId, "defined_text", name);
+    if (entryCount < 0 || (entryCount > 0 && entries == nullptr)) {
+        Log(2, "defined_text '%s' (mod '%s') was registered with no entry array - refused", name,
+            modId);
+        return 0;
+    }
+    bool usesCallback = false;
+    for (int index = 0; index < entryCount; ++index) {
+        const DefinedTextEntrySpecV2& entry = entries[index];
+        const bool hasText = entry.text != nullptr && entry.text[0] != '\0';
+        const bool hasBody = entry.textBody != nullptr;
+        const bool hasState = entry.textState != nullptr;
+        if (hasBody != hasState) {
+            Log(2, "defined_text '%s' (mod '%s') refused: entry %d needs a text callback body "
+                   "and its state",
+                name, modId, index + 1);
+            return 0;
+        }
+        if (hasBody && hasText) {
+            Log(2, "defined_text '%s' (mod '%s') refused: entry %d names both text and a text "
+                   "callback",
+                name, modId, index + 1);
+            return 0;
+        }
+        if (!hasBody && !hasText) {
+            if (entry.text != nullptr) {
+                Log(2, "defined_text '%s' (mod '%s') refused: entry %d has an empty static text "
+                       "string and no text callback",
+                    name, modId, index + 1);
+            } else {
+                Log(2, "defined_text '%s' (mod '%s') refused: entry %d has neither text nor a text "
+                       "callback",
+                    name, modId, index + 1);
+            }
+            return 0;
+        }
+        if (hasBody) usesCallback = true;
+        if ((entry.triggerBody == nullptr) != (entry.triggerState == nullptr)) {
+            Log(2, "defined_text '%s' (mod '%s') refused: entry %d needs a trigger body and its "
+                   "state",
+                name, modId, index + 1);
+            return 0;
+        }
+        if (entry.reserved != 0) {
+            Log(2, "defined_text '%s' (mod '%s') refused: entry %d carries a non-zero reserved "
+                   "word",
+                name, modId, index + 1);
+            return 0;
+        }
+    }
+    if ((fallbackBody == nullptr) != (fallbackState == nullptr)) {
+        Log(2, "defined_text '%s' (mod '%s') refused: the fallback needs a text callback body "
+               "and its state",
+            name, modId);
+        return 0;
+    }
+    const bool fallbackHasText = fallbackText != nullptr && fallbackText[0] != '\0';
+    if (fallbackBody != nullptr && fallbackHasText) {
+        Log(2, "defined_text '%s' (mod '%s') refused: the fallback names both text and a text "
+               "callback",
+            name, modId);
+        return 0;
+    }
+    if (fallbackBody != nullptr) usesCallback = true;
+    if (usesCallback && !g_definedTextEvaluateWired) {
+        Log(2, "defined_text '%s' (mod '%s') refused: a text callback needs the evaluator "
+               "detour, which is not wired in this load",
+            name, modId);
+        return 0;
+    }
+
+    PendingDefinedTextRegistration pending;
+    pending.modId = modId;
+    pending.name = name;
+    pending.random = random != 0;
+    if (fallbackText != nullptr) pending.fallback = fallbackText;
+    pending.fallbackBody = fallbackBody;
+    pending.fallbackState = fallbackState;
+    pending.entries.reserve(static_cast<std::size_t>(entryCount));
+    for (int index = 0; index < entryCount; ++index) {
+        PendingDefinedTextEntry entry;
+        if (entries[index].textBody != nullptr) {
+            entry.textBody = entries[index].textBody;
+            entry.textState = entries[index].textState;
+        } else {
+            entry.key = entries[index].text;
+        }
+        entry.triggerBody = entries[index].triggerBody;
+        entry.triggerState = entries[index].triggerState;
+        entry.weight = entries[index].weight;
+        pending.entries.push_back(std::move(entry));
+    }
+    return RecordDefinedText(std::move(pending), entryCount);
 }
 
 void BuildDefinedTexts() {
@@ -2933,6 +3417,22 @@ void BuildDefinedTexts() {
     }
 
     for (const PendingDefinedTextRegistration& pending : g_pendingDefinedTexts) {
+        bool usesCallback = pending.fallbackBody != nullptr;
+        for (const PendingDefinedTextEntry& entry : pending.entries) {
+            if (entry.textBody != nullptr) usesCallback = true;
+        }
+        if (usesCallback && !g_definedTextEvaluateWired) {
+            Log(2, "defined_text '%s' (mod '%s'): a text callback needs the evaluator detour, "
+                   "which is not wired in this load - the provider is not appended",
+                pending.name.c_str(), pending.modId.c_str());
+            continue;
+        }
+        if (DefinedTextProviderExists(registry, pending.name)) {
+            Log(2, "defined_text '%s' (mod '%s'): a provider with this name is already in the "
+                   "localisation registry - refused",
+                pending.name.c_str(), pending.modId.c_str());
+            continue;
+        }
         auto* provider = static_cast<unsigned char*>(ContentAllocate(kDefinedTextProviderSize));
         if (provider == nullptr) {
             Log(2, "defined_text '%s' (mod '%s'): no memory for the %zu byte object - nothing "
@@ -2949,6 +3449,7 @@ void BuildDefinedTexts() {
         DefinedTextInitText(assign, provider + kDefinedTextNameOffset, pending.name.c_str());
 
         bool complete = true;
+        std::vector<LocalDefinedTextCallback> localCallbacks;
         for (const PendingDefinedTextEntry& entry : pending.entries) {
             auto* object = static_cast<unsigned char*>(ContentAllocate(kDefinedTextEntrySize));
             if (object == nullptr) {
@@ -2964,7 +3465,18 @@ void BuildDefinedTexts() {
                 complete = false;
                 break;
             }
-            DefinedTextInitText(assign, object + kDefinedTextKeyOffset, entry.key.c_str());
+            std::string key = entry.key;
+            if (entry.textBody != nullptr) {
+                key = NextDefinedTextMarker();
+                LocalDefinedTextCallback callback;
+                callback.marker = key;
+                callback.body = entry.textBody;
+                callback.state = entry.textState;
+                callback.fallback = false;
+                localCallbacks.push_back(std::move(callback));
+            }
+            const std::string label = key;
+            DefinedTextInitText(assign, object + kDefinedTextKeyOffset, key.c_str());
             std::memcpy(object + kDefinedTextWeightBaseOffset, &entry.weight, sizeof(entry.weight));
             if (entry.triggerBody != nullptr) {
                 void* clause =
@@ -2973,7 +3485,7 @@ void BuildDefinedTexts() {
                 if (clause == nullptr) {
                     Log(2, "defined_text '%s' (mod '%s'): entry '%s' trigger could not be built "
                            "as a clause - the provider is not appended",
-                        pending.name.c_str(), pending.modId.c_str(), entry.key.c_str());
+                        pending.name.c_str(), pending.modId.c_str(), label.c_str());
                     complete = false;
                     break;
                 }
@@ -2983,7 +3495,7 @@ void BuildDefinedTexts() {
                     DestroyDecisionClause(clause);
                     Log(2, "defined_text '%s' (mod '%s'): entry '%s' trigger was not appended to "
                            "its block - the provider is not appended",
-                        pending.name.c_str(), pending.modId.c_str(), entry.key.c_str());
+                        pending.name.c_str(), pending.modId.c_str(), label.c_str());
                     complete = false;
                     break;
                 }
@@ -2993,20 +3505,32 @@ void BuildDefinedTexts() {
             if (!VectorHas(provider + kDefinedTextEntryVectorOffset, object)) {
                 Log(2, "defined_text '%s' (mod '%s'): entry '%s' was not appended to the provider "
                        "- the provider is not appended",
-                    pending.name.c_str(), pending.modId.c_str(), entry.key.c_str());
+                    pending.name.c_str(), pending.modId.c_str(), label.c_str());
                 complete = false;
                 break;
             }
         }
 
-        if (complete && !pending.fallback.empty()) {
+        const bool hasFallback =
+            !pending.fallback.empty() || pending.fallbackBody != nullptr;
+        if (complete && hasFallback) {
             auto* fallback = static_cast<unsigned char*>(ContentAllocate(kDefinedTextEntrySize));
             if (fallback == nullptr) {
                 complete = false;
             } else {
                 entryCtor(fallback);
+                std::string fallbackKey = pending.fallback;
+                if (pending.fallbackBody != nullptr) {
+                    fallbackKey = NextDefinedTextMarker();
+                    LocalDefinedTextCallback callback;
+                    callback.marker = fallbackKey;
+                    callback.body = pending.fallbackBody;
+                    callback.state = pending.fallbackState;
+                    callback.fallback = true;
+                    localCallbacks.push_back(std::move(callback));
+                }
                 DefinedTextInitText(assign, fallback + kDefinedTextKeyOffset,
-                                    pending.fallback.c_str());
+                                    fallbackKey.c_str());
                 std::memcpy(provider + kDefinedTextFallbackOffset, &fallback, sizeof(fallback));
             }
         }
@@ -3024,12 +3548,22 @@ void BuildDefinedTexts() {
             }
         }
         if (complete) {
+            for (const LocalDefinedTextCallback& callback : localCallbacks) {
+                DefinedTextCallbackRecord record;
+                record.marker = callback.marker;
+                record.modId = pending.modId;
+                record.name = pending.name;
+                record.body = callback.body;
+                record.state = callback.state;
+                record.provider = provider;
+                record.fallback = callback.fallback;
+                g_definedTextCallbacks.push_back(std::move(record));
+            }
             NoteContentApplied(pending.modId.c_str(), "defined_text", pending.name.c_str());
             Log(0, "defined_text '%s' (mod '%s'): %zu entry(ies) built, fallback %s, "
                    "random %s",
                 pending.name.c_str(), pending.modId.c_str(), pending.entries.size(),
-                pending.fallback.empty() ? "none" : "yes",
-                pending.random ? "yes" : "no");
+                hasFallback ? "yes" : "none", pending.random ? "yes" : "no");
         } else {
             Log(2, "defined_text '%s' (mod '%s'): the provider is incomplete and was not "
                    "appended",
@@ -3040,6 +3574,12 @@ void BuildDefinedTexts() {
 
 // Defined with the building registration below; ApplyContent calls it after the applier.
 void AttachBuildingClauses();
+
+static void ContentRecordApplied(const ck2net::Ck2NetKindDesc& kind, const char* modId,
+                                 const char* name, std::int32_t id) {
+    const char* canonical = CanonicalKindForDescriptor(kind.kind);
+    NoteContentApplied(modId, canonical != nullptr ? canonical : kind.kind, name, id);
+}
 
 void ApplyContent() {
     const bool hasFields = !g_pendingContent.empty();
@@ -3087,6 +3627,7 @@ void ApplyContent() {
     host.engine.reset = nullptr;
     host.engine.writeExistingBlock = &WriteDefinitionModifierBlock;
     host.engine.discardContent = &ContentDiscardContent;
+    host.engine.applied = &ContentRecordApplied;
     host.log = &ContentLog;
 
     ck2net::content::Applier applier(host);
@@ -3139,6 +3680,9 @@ void ApplyContent() {
             if (std::strcmp(item.kind, canonical) == 0) item.stage = kContentStageApplied;
         }
     }
+    // References to another definition in the same window resolve only after every kind has
+    // appended; a deferred field on a refused kind is dropped with the kind.
+    ContentResolveDeferredFields();
     Log(0, "content append: %zu kind(s) from %zu declaration(s)", appended,
         g_pendingContent.size());
     AttachBuildingClauses();
@@ -3411,6 +3955,56 @@ unsigned char __cdecl ReadContent(const char* kindUtf8, void* outBuffer, int out
     } catch (...) {
         return 5;
     }
+}
+
+unsigned char __cdecl ContentLookup(const char* kindUtf8, const char* nameUtf8, int* outId) {
+    if (outId != nullptr) *outId = -1;
+    if (kindUtf8 == nullptr || kindUtf8[0] == '\0' || nameUtf8 == nullptr ||
+        nameUtf8[0] == '\0' || outId == nullptr)
+        return 6;
+    const int kindIndex = FindContentKindDef(kindUtf8);
+    if (kindIndex < 0) return 6;
+    const ContentKindDef& def = kContentKindDefs[kindIndex];
+
+    bool pendingRow = false;
+    for (std::size_t index = g_contentLedger.size(); index > 0; --index) {
+        const ContentLedgerItem& item = g_contentLedger[index - 1];
+        if (std::strcmp(item.kind, def.canonical) != 0) continue;
+        if (std::strcmp(item.name, nameUtf8) != 0) continue;
+        if (item.stage >= kContentStageApplied) {
+            *outId = item.id;
+            return 1;
+        }
+        // A later refused declaration leaves a declared/recorded row under the same name; it
+        // must not shadow an earlier applied row.
+        pendingRow = true;
+    }
+    const bool applied = g_contentApplied.load(std::memory_order_acquire);
+    if (pendingRow) return applied ? 2 : 0;
+    if (!applied) return 0;
+    if (def.descriptor == nullptr) return 2;
+    const ck2net::Ck2NetKindDesc* descriptor = ContentKindDesc(def.descriptor);
+    if (descriptor == nullptr) return 2;
+    void* registry = ContentResolveRegistry(*descriptor);
+    if (registry == nullptr) return 2;
+    void* object = ContentFindName(*descriptor, registry, nameUtf8);
+    if (object == nullptr) return 2;
+    std::int32_t id = -1;
+    const std::uint32_t width = descriptor->idWidth != 0 ? descriptor->idWidth : 4u;
+    if (descriptor->idField != 0 &&
+        descriptor->idField + width <= descriptor->size && (width == 2u || width == 4u)) {
+        const auto* bytes =
+            static_cast<const unsigned char*>(object) + descriptor->idField;
+        if (width == 2u) {
+            std::uint16_t value = 0;
+            std::memcpy(&value, bytes, sizeof(value));
+            id = static_cast<std::int32_t>(value);
+        } else {
+            std::memcpy(&id, bytes, sizeof(id));
+        }
+    }
+    *outId = id;
+    return 1;
 }
 
 // --- game rules (ABI 182) and DLC (ABI 183) reads ---------------------------------------------

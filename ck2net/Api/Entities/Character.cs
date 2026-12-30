@@ -74,6 +74,11 @@ namespace Ck2Net.Api
             });
         }
 
+        /// <summary>The character's stored given name (the MSVC std::string at character+0x38), decoded from the engine's Windows-1252 into UTF-8; string.Empty for an empty or unreadable handle.</summary>
+        public string Name => _scope.Kind == ScopeKind.Character
+            ? Ck2NetRuntime.CharacterName(RawPointer)
+            : string.Empty;
+
         /// <summary>`wealth` (manifest WealthQ15 is the raw field): the treasury in gold, the Q15 int64 at
         /// record+0x1b4 read as raw / 32768.0. A write adds the difference through the engine's own income
         /// mutation as the nearest whole Q15 step, so `me.Wealth = me.Wealth` calls nothing and an exact double
@@ -217,6 +222,11 @@ namespace Ck2Net.Api
         /// <summary>The same `trait` test over a trait Get resolved once: the engine's u16 vector scan against the handle's id, with no registry lookup.</summary>
         public bool HasTrait(Trait? trait) =>
             trait is not null && trait.IsValid && Ck2NetRuntime.HasTraitId(RawPointer, trait.Id);
+
+        /// <summary>The same `trait` test over a content reference: resolves the id after the content window and scans the vector by id. False before the window and for an unresolved reference.</summary>
+        public bool HasTrait(ContentRef? reference) =>
+            reference is not null && reference.Resolve(out int id) && id >= 0 &&
+            Ck2NetRuntime.HasTraitId(RawPointer, id);
 
         /// <summary>The character's traits, walked live - the same uint16 id vector HasTrait probes, re-read on every step.</summary>
         public TraitSpan Traits => new(RawPointer);
@@ -665,6 +675,18 @@ namespace Ck2Net.Api
         /// 0x1406DB670#L691. Stand-in in the harness, like `capital`; the game-run facts are in
         /// docs/ck2net.md's province technology section.</summary>
         public Title CapitalHolding => Scope<Title>(kCapitalHoldingKey);
+
+        /// <summary>`primary_title`: the character's primary landed title, through the resolved engine
+        /// primary-title body (0x140200870). The empty Title when the character holds none, the handle is
+        /// not live, the body did not resolve or the read faulted.</summary>
+        public Title PrimaryTitle
+        {
+            get
+            {
+                nint pointer = Ck2NetRuntime.CharacterPrimaryTitle(RawPointer);
+                return pointer == 0 ? default : Ck2NetRuntime.FromTitlePointer(pointer);
+            }
+        }
 
         /// <summary>The province the call's evaluation context is scoped to (ABI 136): the building
         /// parser clears the context and writes the holding province's u16 id into context+0x14

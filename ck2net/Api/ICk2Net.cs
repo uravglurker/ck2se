@@ -45,28 +45,28 @@ namespace Ck2Net.Api
         /// <summary>Wraps an existing effect key: the body runs around the engine's clause, and calling its second argument (<c>Action</c>) invokes the original slot.</summary>
         string WrapEffect(string key, Action<Character, Action> body);
 
-        /// <summary>Registers one scripted score value through the builder: set exactly one of Multiply, Add, Set, Wrap or AddAfter; none is neutral (a new name is defined with a 1.0 multiplier, an existing definition is left untouched). Multiply also defines a new name; Add/Set/Wrap/AddAfter need an existing .txt definition with at least one modifier. Setting two members is refused with an ArgumentException. First registration of a name wins; a rejected mod rolls its changes back.</summary>
+        /// <summary>Builds one scripted score value and records it for apply after Configure returns: set exactly one of Multiply, Add, Set, Wrap or AddAfter; none is neutral (a new name is defined with a 1.0 multiplier, an existing definition is left untouched). Multiply also defines a new name; Add/Set/Wrap/AddAfter need an existing .txt definition with at least one modifier. Setting two members is refused with an ArgumentException. First registration of a name wins at apply; a rejected Configure applies nothing.</summary>
         string ScoreValue(string name, Action<ScoreValue> body);
 
-        /// <summary>Whether the engine's scripted score-value name map holds this exact name.</summary>
+        /// <summary>Whether the engine's scripted score-value name map holds this exact name or a mode-5 define for it is queued in the current Configure.</summary>
         bool HasScoreValue(string name);
 
-        /// <summary>Runs body every time the engine fires the action, with the action's scope as a Character.</summary>
+        /// <summary>Records a listener for the action, applied after Configure returns: it runs every time the engine fires the action, with the action's scope as a Character.</summary>
         string OnAction(OnActionKind action, Action<ActionContext> body);
 
-        /// <summary>Runs body every time the engine fires the on_action name: the escape hatch for an action a later engine build adds beyond OnActionKind.</summary>
+        /// <summary>Records a listener for the on_action name, applied after Configure returns: the escape hatch for an action a later engine build adds beyond OnActionKind.</summary>
         string OnAction(string name, Action<ActionContext> body);
 
-        /// <summary>Appends eventName to the events list of the action, so the engine gates it on the event's own trigger the way the source line did.</summary>
+        /// <summary>Records eventName for the action's events list, applied after Configure returns, so the engine gates it on the event's own trigger the way the source line did.</summary>
         string AddActionEvent(OnActionKind action, string eventName);
 
-        /// <summary>Appends eventName to the events list of the on_action actionName: the escape hatch for an action a later engine build adds beyond OnActionKind.</summary>
+        /// <summary>Records eventName for the on_action actionName's events list, applied after Configure returns: the escape hatch for an action a later engine build adds beyond OnActionKind.</summary>
         string AddActionEvent(string actionName, string eventName);
 
-        /// <summary>Builds a decision and hands it to the engine: the row lists when Potential is true, its button is live when Allow is true, and a click runs Effect.</summary>
+        /// <summary>Builds a decision and records it for apply after Configure returns: the row lists when Potential is true, its button is live when Allow is true, and a click runs Effect.</summary>
         string Decision(string name, Action<Decision> body);
 
-        /// <summary>Takes or finds the engine's id range for script namespace name and hands it back once: its Event(ordinal, body) is the only way to register an event.</summary>
+        /// <summary>Claims script namespace name during Configure; the engine's id range is taken or found after Configure returns. Its Event(ordinal, body) is the only way to register an event.</summary>
         EventNamespace Namespace(string name);
 
         /// <summary>Records one building definition for the native loader. A name the registry already answers starts prefilled from that building's readable fields and writes back only the fields the builder sets.</summary>
@@ -194,9 +194,11 @@ namespace Ck2Net.Api
         string GameRule(string name, Action<GameRule> body);
 
         /// <summary>Records one defined_text provider for the native loader: the name is the [GetXxx]
-        /// reference key, and its entries (a localisation_key, an optional trigger, an optional
-        /// weight) are the text, in source order, with an optional fallback; Random picks weighted
-        /// (true, the engine default) or first-valid (false).</summary>
+        /// reference key, and its entries carry static text (a localisation key resolved through
+        /// CSV, or literal text rendered verbatim) or a Func&lt;Character, string&gt; evaluated at
+        /// render time, with an optional when trigger and weight, in source order, plus an
+        /// optional fallback in either form; Random picks weighted (true, the engine default) or
+        /// first-valid (false).</summary>
         string DefinedText(string name, Action<DefinedText> body);
     }
 
@@ -253,7 +255,7 @@ namespace Ck2Net.Api
         {
             ArgumentNullException.ThrowIfNull(key);
             ArgumentNullException.ThrowIfNull(body);
-            return Ck2NetRuntime.RegisterTriggerOverride(key, false,
+            return Ck2NetRuntime.QueueTriggerOverride(key, false,
                 Ck2NetRuntime.TriggerBody(Ck2NetRuntime.ValueKind.None), Ck2NetRuntime.Store(body));
         }
 
@@ -261,7 +263,7 @@ namespace Ck2Net.Api
         {
             ArgumentNullException.ThrowIfNull(key);
             ArgumentNullException.ThrowIfNull(body);
-            return Ck2NetRuntime.RegisterTriggerOverride(key, true,
+            return Ck2NetRuntime.QueueTriggerOverride(key, true,
                 Ck2NetRuntime.TriggerWrapBody(), Ck2NetRuntime.Store(body));
         }
 
@@ -269,7 +271,7 @@ namespace Ck2Net.Api
         {
             ArgumentNullException.ThrowIfNull(key);
             ArgumentNullException.ThrowIfNull(body);
-            return Ck2NetRuntime.RegisterEffectOverride(key, false,
+            return Ck2NetRuntime.QueueEffectOverride(key, false,
                 Ck2NetRuntime.EffectBody(Ck2NetRuntime.ValueKind.None), Ck2NetRuntime.Store(body));
         }
 
@@ -277,7 +279,7 @@ namespace Ck2Net.Api
         {
             ArgumentNullException.ThrowIfNull(key);
             ArgumentNullException.ThrowIfNull(body);
-            return Ck2NetRuntime.RegisterEffectOverride(key, true,
+            return Ck2NetRuntime.QueueEffectOverride(key, true,
                 Ck2NetRuntime.EffectWrapBody(), Ck2NetRuntime.Store(body));
         }
 
@@ -295,28 +297,28 @@ namespace Ck2Net.Api
                     $"score value '{name}' sets {members} members; set at most one of Multiply, Add, Set, Wrap or AddAfter",
                     nameof(body));
             if (definition.Multiply != null)
-                return Ck2NetRuntime.RegisterScoreValue(name, definition.Exists ? 0 : 5,
+                return Ck2NetRuntime.QueueScoreValue(name, definition.Exists ? 0 : 5,
                     Ck2NetRuntime.ScoreValueBody(),
                     Ck2NetRuntime.Store(definition.Multiply),
                     definition.Exists ? "score value multiply" : "score value define");
             if (definition.Add != null)
-                return Ck2NetRuntime.RegisterScoreValue(name, 1,
+                return Ck2NetRuntime.QueueScoreValue(name, 1,
                     Ck2NetRuntime.ScoreValueBody(),
                     Ck2NetRuntime.Store(definition.Add), "score value add");
             if (definition.Set != null)
-                return Ck2NetRuntime.RegisterScoreValue(name, 2,
+                return Ck2NetRuntime.QueueScoreValue(name, 2,
                     Ck2NetRuntime.ScoreValueBody(),
                     Ck2NetRuntime.Store(definition.Set), "score value set");
             if (definition.Wrap != null)
-                return Ck2NetRuntime.RegisterScoreValue(name, 3,
+                return Ck2NetRuntime.QueueScoreValue(name, 3,
                     Ck2NetRuntime.ScoreValueWrapBody(), Ck2NetRuntime.Store(definition.Wrap),
                     "score value wrap");
             if (definition.AddAfter != null)
-                return Ck2NetRuntime.RegisterScoreValue(name, 4,
+                return Ck2NetRuntime.QueueScoreValue(name, 4,
                     Ck2NetRuntime.ScoreValueBody(),
                     Ck2NetRuntime.Store(definition.AddAfter), "score value add-modifier");
             if (!definition.Exists)
-                return Ck2NetRuntime.RegisterScoreValue(name, 5,
+                return Ck2NetRuntime.QueueScoreValue(name, 5,
                     Ck2NetRuntime.ScoreValueBody(),
                     Ck2NetRuntime.Store(new Func<Character, double>(me => 1.0)),
                     "score value define");
@@ -336,7 +338,7 @@ namespace Ck2Net.Api
         {
             ArgumentNullException.ThrowIfNull(name);
             ArgumentNullException.ThrowIfNull(body);
-            Ck2NetRuntime.RegisterAction(name, Ck2NetRuntime.ActionBody(),
+            Ck2NetRuntime.QueueAction(name, Ck2NetRuntime.ActionBody(),
                 Ck2NetRuntime.Store(body));
             return name;
         }
@@ -359,14 +361,14 @@ namespace Ck2Net.Api
 
             var definition = new Decision(name);
             body(definition);
-            Ck2NetRuntime.RegisterDecision(name, definition);
+            Ck2NetRuntime.QueueDecision(name, definition);
             return name;
         }
 
         public EventNamespace Namespace(string name)
         {
             ArgumentNullException.ThrowIfNull(name);
-            return Ck2NetRuntime.RegisterEventNamespace(name);
+            return Ck2NetRuntime.QueueNamespace(name);
         }
 
         public string Building(string name, Action<Building> body)
@@ -886,7 +888,7 @@ namespace Ck2Net.Api
         {
             ArgumentNullException.ThrowIfNull(name);
             ArgumentNullException.ThrowIfNull(body);
-            return Ck2NetRuntime.RegisterTrigger(name, kind, Ck2NetRuntime.TriggerBody(kind), Ck2NetRuntime.Store(body));
+            return Ck2NetRuntime.QueueTrigger(name, kind, Ck2NetRuntime.TriggerBody(kind), Ck2NetRuntime.Store(body));
         }
 
         private static string AddEffect<TDelegate>(string name, TDelegate body, Ck2NetRuntime.ValueKind kind)
@@ -894,7 +896,7 @@ namespace Ck2Net.Api
         {
             ArgumentNullException.ThrowIfNull(name);
             ArgumentNullException.ThrowIfNull(body);
-            return Ck2NetRuntime.RegisterEffect(name, kind, Ck2NetRuntime.EffectBody(kind), Ck2NetRuntime.Store(body));
+            return Ck2NetRuntime.QueueEffect(name, kind, Ck2NetRuntime.EffectBody(kind), Ck2NetRuntime.Store(body));
         }
     }
 }

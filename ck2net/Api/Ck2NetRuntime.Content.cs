@@ -350,6 +350,27 @@ namespace Ck2Net.Api
             LogLine(1, $"ck2net: mod '{CurrentModId}': '{name}' {slot} could not be wrapped in a {wrapper} - the body still runs and describes nothing");
         }
 
+        /// <summary>Resolves a content reference by (kind, name): 1 resolved with its id, 0 before the
+        /// content window, 2 unresolved after it, 6 invalid request. Never throws for an unbound host.</summary>
+        internal static unsafe byte ContentLookup(string kind, string name, out int id)
+        {
+            id = -1;
+            if (!_bound || string.IsNullOrEmpty(kind) || string.IsNullOrEmpty(name))
+                return 0;
+            Table table = Host;
+            if (table.ContentLookup == null)
+                return 0;
+            int resolved = -1;
+            fixed (byte* kindUtf8 = Utf8Z(kind))
+            fixed (byte* nameUtf8 = Utf8Z(name))
+            {
+                byte status = table.ContentLookup((nint)kindUtf8, (nint)nameUtf8, &resolved);
+                if (status == 1)
+                    id = resolved;
+                return status;
+            }
+        }
+
         /// <summary>A trait name -&gt; the engine id (the u32 at trait+0xe8c) and the trait object, in one native call.</summary>
         internal static unsafe bool TraitNamed(string name, out int id, out nint trait)
         {
@@ -779,39 +800,59 @@ namespace Ck2Net.Api
                     if (definition is DefinedText definedText)
                     {
                         IReadOnlyList<DefinedTextEntry> entries = definedText.Entries;
-                        var entrySpecs = new DefinedTextEntrySpecNative[entries.Count];
-                        var entryStates = new List<(int Index, nint State)>();
+                        var entrySpecs = new DefinedTextEntrySpecV2Native[entries.Count];
+                        var entryStates = new List<(int Index, nint State, string Slot)>();
                         for (int entryIndex = 0; entryIndex < entries.Count; ++entryIndex)
                         {
                             DefinedTextEntry entry = entries[entryIndex];
-                            entrySpecs[entryIndex].LocalisationKey = Utf8(entry.LocalisationKey);
                             entrySpecs[entryIndex].Weight = entry.Weight;
+                            if (entry.TextFactory != null)
+                            {
+                                entrySpecs[entryIndex].TextBody = DefinedTextTextBody();
+                                nint textState = Store(entry.TextFactory);
+                                entrySpecs[entryIndex].TextState = textState;
+                                entryStates.Add((entryIndex, textState,
+                                    $"entry {entryIndex + 1} text"));
+                            }
+                            else
+                            {
+                                entrySpecs[entryIndex].Text = Utf8(entry.Text ?? string.Empty);
+                            }
                             if (entry.Trigger != null)
                             {
                                 entrySpecs[entryIndex].TriggerBody = TriggerBody(ValueKind.None);
                                 nint state = Store(entry.Trigger);
                                 entrySpecs[entryIndex].TriggerState = state;
-                                entryStates.Add((entryIndex, state));
+                                entryStates.Add((entryIndex, state,
+                                    $"entry {entryIndex + 1} trigger"));
                             }
                         }
-                        nint fallback =
-                            definedText.FallbackKey != null ? Utf8(definedText.FallbackKey) : 0;
-                        fixed (DefinedTextEntrySpecNative* entryPointers = entrySpecs)
+                        nint fallbackText = definedText.FallbackText != null
+                            ? Utf8(definedText.FallbackText)
+                            : 0;
+                        nint fallbackBody = 0;
+                        nint fallbackState = 0;
+                        if (definedText.FallbackFactory != null)
                         {
-                            byte registered = Host.RegisterDefinedText(
+                            fallbackBody = DefinedTextTextBody();
+                            fallbackState = Store(definedText.FallbackFactory);
+                            entryStates.Add((-1, fallbackState, "fallback text"));
+                        }
+                        fixed (DefinedTextEntrySpecV2Native* entryPointers = entrySpecs)
+                        {
+                            byte registered = Host.RegisterDefinedTextV2(
                                 (nint)kindUtf8, (nint)modUtf8, (nint)nameUtf8,
-                                (nint)entryPointers, entrySpecs.Length, fallback,
-                                definedText.Random ? (byte)1 : (byte)0);
+                                (nint)entryPointers, entrySpecs.Length, fallbackText, fallbackBody,
+                                fallbackState, definedText.Random ? (byte)1 : (byte)0);
                             if (registered == 0)
                             {
-                                foreach ((int _, nint state) in entryStates)
+                                foreach ((int _, nint state, string _) in entryStates)
                                     ReleaseState(state);
                                 return 0;
                             }
                         }
-                        foreach ((int entryIndex, nint state) in entryStates)
-                            RecordSlot(state, "defined_text", name,
-                                $"entry {entryIndex + 1} trigger");
+                        foreach ((int _, nint state, string slot) in entryStates)
+                            RecordSlot(state, "defined_text", name, slot);
                         return 1;
                     }
                     int declared = Host.DeclareContent((nint)kindUtf8, (nint)modUtf8,

@@ -13,9 +13,11 @@ namespace TestMods
         private static readonly EventTarget TitleTarget = EventTarget.Declare("good_target_title");
         private static readonly EventTarget ProvinceTarget = EventTarget.Declare("good_target_province");
         private static readonly EventTarget ObjectTarget = EventTarget.Declare("good_target_object");
+        private static readonly TraitRef PhaseTrait = new("good_phase_trait");
 
         public override void Configure(ICk2Net net)
         {
+            net.Log("good: configure begin");
             // The harness stubs answer Id 4242, Age 18+, IsLanded false.
             net.Trigger("good_is_bored", (Character me) => me.Id == 4242 && me.Age >= 18 && !me.IsLanded);
             net.Effect("good_bore", (Character me) => me.AddVariable("boredom", 1));
@@ -59,6 +61,22 @@ namespace TestMods
             });
 
             good.Event(1, e => e.Title = "duplicate_must_not_build");
+
+            // The event and its on_action entry are recorded in the same Configure: FIFO apply
+            // files the event before AddActionEvent resolves the name.
+            good.Event(20, e =>
+            {
+                e.Title = "good_phase_event_title";
+                e.Desc = "good_phase_event_desc";
+                e.Trigger = me => true;
+                e.Option(o =>
+                {
+                    o.Text = "good_phase_event_ok";
+                    o.Effect = me => { };
+                });
+            });
+            net.AddActionEvent(OnActionKind.OnBirth, "good.20");
+            net.OnAction(OnActionKind.OnBirth, ctx => ctx.Scope.SetFlag("good_on_birth"));
 
             net.Decision("good_tax", d =>
             {
@@ -104,6 +122,19 @@ namespace TestMods
             net.Trigger("good_province_scope", (Character me) =>
                 me.HasTier(TitleRank.Duchy) && me.CapitalHolding.Id == 1 &&
                 me.Capital.TechLevel("TECH_CONSTRUCTION") == 3);
+
+            // The landed fixture's primary title is the county title; the liege (FakeLiege) holds
+            // none and the empty handle (me.Root) is no character, so both answer the empty Title.
+            net.Trigger("good_primary_title", (Character me) =>
+            {
+                Title landed = me.PrimaryTitle;
+                Title unlanded = me.Scope<Character>("liege").PrimaryTitle;
+                Title empty = me.Root.PrimaryTitle;
+                return landed.IsValid && landed.Id == 0 && landed.Name == "Mopsouest\u00eda" &&
+                       landed.Rank == TitleRank.County &&
+                       !unlanded.IsValid && unlanded.Id == -1 && unlanded.Name == null &&
+                       !empty.IsValid && empty.Id == -1 && empty.Name == null;
+            });
 
             net.Trigger("good_liege_chain", (Character me) =>
             {
@@ -324,6 +355,16 @@ namespace TestMods
                 d.Entry("good_text_first_light", null, 1);
                 d.Entry("good_text_heavy", null, 5);
             });
+
+            // A trait declared in Configure is applied at the content window; the trigger body
+            // reads its ContentRef after the window and stays false while Configure runs.
+            net.Trait("good_phase_trait", t => { t.Order = 400; });
+            net.Log("good: phase trait in Configure " +
+                    (PhaseTrait.IsValid ? "valid" : "invalid") + " id " + PhaseTrait.Id);
+            net.Trigger("good_phase_trait_applied",
+                (Character me) => PhaseTrait.IsValid && PhaseTrait.Id == 2);
+            net.ScoreValue("good_score", s => s.Multiply = me => 1.5);
+            net.Log("good: configure end");
         }
     }
 }
