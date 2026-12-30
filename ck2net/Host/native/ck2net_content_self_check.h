@@ -70,6 +70,15 @@ namespace content
         case Ck2NetValueType::CultureRef:
             return {CheckShape::Unverifiable,
                     "a culture name resolves to an engine pointer; there is no scalar view"};
+        case Ck2NetValueType::ClauseTriggerPointer:
+            return {CheckShape::Unverifiable,
+                    "a pointer-stored trigger clause is a lazily allocated block; there is no scalar view"};
+        case Ck2NetValueType::WeightedBlock:
+            return {CheckShape::Unverifiable,
+                    "a weighted block owns vectors, a trigger and a factor; there is no scalar view"};
+        case Ck2NetValueType::CouncilVotingList:
+            return {CheckShape::Unverifiable,
+                    "a council-voting name list resolves to pointer entries; there is no scalar view"};
         default:
             break;
         }

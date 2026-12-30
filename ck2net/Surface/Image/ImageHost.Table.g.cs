@@ -1,7 +1,7 @@
 // GENERATED FILE - do not edit. Regenerate with: dotnet tools/Ck2se/Tools/bin/Release/net10.0/Ck2se.Tools.dll gen-abi
 //
 // Source: ck2net/gen/abi.csv
-//   sha256 5b03ab49e3a7e9bd2449d8d534c33aa4e6b4b8bf3687bd6a375c28ff4c20cb59; one assignment per table word to the image host's <Name>Entry handler.
+//   sha256 8ee452702a3a5661d02c3e016c81f2a6bf70f61d6ee85f11f10a1130d958e21c; one assignment per table word to the image host's <Name>Entry handler.
 //   Every word is set before Bind checks that none is zero and throws otherwise.
 
 using Ck2Net.Api;
@@ -215,5 +215,6 @@ internal sealed unsafe partial class ImageHost
         table.RegisterScoreValue = &RegisterScoreValueEntry;
         table.HasScoreValue = &HasScoreValueEntry;
         table.ReadContentFields = &ReadContentFieldsEntry;
+        table.SetContentWeightedBlock = &SetContentWeightedBlockEntry;
     }
 }

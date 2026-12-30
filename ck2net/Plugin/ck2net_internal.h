@@ -1180,6 +1180,23 @@ inline std::vector<PendingSuccessionVotingStances> g_pendingSuccessionVotingStan
 inline int g_successionVotingBlocksApplied = 0;
 inline int g_successionVotingStancesApplied = 0;
 
+// One pending generic weighted-block replacement (ABI SetContentWeightedBlock): the kind and
+// field row must resolve to a Ck2NetValueType::WeightedBlock descriptor field; the offset comes
+// from that row rather than a per-kind slot table. Applied after the content window.
+struct PendingContentWeightedBlock {
+    std::string kind;
+    std::string modId;
+    std::string name;
+    std::string field;
+    int factor = 1;
+    void* body = nullptr;
+    void* state = nullptr;
+    std::vector<EventTimeModifierSpec> specs;
+};
+
+inline std::vector<PendingContentWeightedBlock> g_pendingContentWeightedBlocks;
+inline int g_contentWeightedBlocksApplied = 0;
+
 // The load epoch: the world ctor runs again on every load (0x140389BB0#L76), even at a reused address.
 using WorldCtorFn = void(__cdecl*)();
 inline ck2se::HookHandle g_worldCtorHook{};
@@ -1504,6 +1521,18 @@ unsigned char __cdecl TableSetSuccessionVotingBlock(const char* modId, const cha
 unsigned char __cdecl TableSetSuccessionVotingStances(const char* modId, const char* name, const SuccessionVotingStanceSpec* stances, int count);
 void ApplyPendingSuccessionVotingBlocks();
 void ApplyPendingSuccessionVotingStances();
+unsigned char __cdecl TableSetContentWeightedBlock(const char* kind, const char* modId,
+                                                   const char* name, const char* field, int factor,
+                                                   void* body, void* state,
+                                                   const EventTimeModifierSpec* specs, int count);
+void ApplyPendingContentWeightedBlocks();
+bool ContentInstallPointerTrigger(unsigned char* object, const char* modId, const char* kind,
+                                 const char* name, const char* field, std::size_t offset,
+                                 void* body, void* state, bool replace);
+void ContentClearScoreBlock(unsigned char* block);
+bool ContentSetWeightedBlock(unsigned char* object, const char* modId, const char* kind,
+                             const char* name, const char* field, std::size_t offset, int factor,
+                             void* body, void* state, const EventTimeModifierSpec* specs, int count);
 const ck2net::Ck2NetKindDesc* ContentKindDesc(const char* kind);
 unsigned char __cdecl TableReadContentFields(const char* kindUtf8, const char* nameUtf8,
                                              void* outBuffer, int outCapacity,

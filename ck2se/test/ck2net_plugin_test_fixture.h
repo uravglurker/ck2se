@@ -787,6 +787,7 @@ void __cdecl StandInWorldCtor();
 void __cdecl TestPushBack(void* vector, void** value);
 extern std::uintptr_t g_decisionVtable[33];
 extern std::uintptr_t g_allowBlockVtable[17];
+extern std::uintptr_t g_councilPositionBlockVtable[24];
 // defined_text: the entry ctor's stand-in writes this class word at entry+0, which the builder
 // compares with the class word the harness hands it.
 extern std::uintptr_t g_definedTextEntryVtable[8];
@@ -867,6 +868,21 @@ int JobActionStandInVectorCount();
 extern int g_jobActionFinaliseCalls;
 extern std::vector<std::string> g_jobActionFinaliseEvents;
 extern int g_jobActionCtorCalls;
+
+// The council_position shared manager stand-in: the 0x50 manager behind DAT_141665E38 with the
+// positions hash/vector at +0 (+0x1ff buckets) and the 0x1b8 definition (name +0x10, display
+// string +0x30, icon +0x50 default 1, law-change byte +0x54, pointer clauses +0x58/+0x180,
+// 0x90 weighted blocks +0x60/+0xf0); ctor 8232 and the shared name hash insert/find.
+void ResetCouncilPositionStandIn();
+void* CouncilPositionStandInSlot();
+void* SeedCouncilPositionStandIn(const char* name);
+void* FindCouncilPositionStandIn(const char* name);
+void* __cdecl StandInCouncilPositionCtor(void* self, void* text, unsigned int ordinal);
+void* CouncilPositionStandInVectorAt(int index);
+int CouncilPositionStandInVectorCount();
+extern int g_councilPositionCtorCalls;
+
+void RunCouncilPositionTests(HMODULE module);
 
 // The trait content kind's registry stand-in: the 0x258-byte DB with the 18 category vectors,
 // 19 cached pointers and name hash; the 0xfb0 objects with the script name at +0x368 and id at

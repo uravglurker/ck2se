@@ -1735,6 +1735,111 @@ int JobActionStandInVectorCount() {
     return static_cast<int>(end - begin);
 }
 
+// --- council_position content-kind stand-ins -----------------------------------------------
+// The shared 0x50 manager (DAT_141665E38): positions hash at +0 (count +0, 0x1ff bucket count
+// +4, buckets +8, vector +0x10/+0x18/+0x20) and the second council_voting hash at +0x28. The
+// object is 0x1b8: name std::string at +0x10, display string at +0x30, icon +0x50 default 1,
+// may_request_law_change +0x54 default 1, pointer clauses +0x58/+0x180, 0x90 weighted blocks
+// +0x60/+0xf0, empty voting_patterns vector +0x188 and override map +0x1a0.
+constexpr std::size_t kStandInCouncilPositionSize = 0x1b8;
+constexpr std::size_t kStandInCouncilPositionCount = 8;
+constexpr int kStandInCouncilPositionBucketCount = 0x1ff;
+alignas(16) unsigned char g_councilPositionManager[0x50];
+alignas(16) unsigned char
+    g_councilPositionObjects[kStandInCouncilPositionCount][kStandInCouncilPositionSize];
+void* g_councilPositionBuckets[kStandInCouncilPositionBucketCount];
+std::size_t g_councilPositionObjectCount = 0;
+void* g_councilPositionManagerSlot = nullptr;
+std::uintptr_t g_councilPositionVtable[16];
+std::uintptr_t g_councilPositionBlockVtable[24];
+int g_councilPositionCtorCalls = 0;
+
+unsigned char __cdecl StandInCouncilPositionValid(void*) { return 1; }
+
+void* CouncilPositionStandInSlot() {
+    if (g_councilPositionManagerSlot == nullptr)
+        g_councilPositionManagerSlot = g_councilPositionManager;
+    return &g_councilPositionManagerSlot;
+}
+
+void ResetCouncilPositionStandIn() {
+    std::memset(g_councilPositionManager, 0, sizeof(g_councilPositionManager));
+    std::memset(g_councilPositionObjects, 0, sizeof(g_councilPositionObjects));
+    std::memset(g_councilPositionBuckets, 0, sizeof(g_councilPositionBuckets));
+    std::memset(g_councilPositionVtable, 0, sizeof(g_councilPositionVtable));
+    std::memset(g_councilPositionBlockVtable, 0, sizeof(g_councilPositionBlockVtable));
+    g_councilPositionObjectCount = 0;
+    g_councilPositionCtorCalls = 0;
+    const int buckets = kStandInCouncilPositionBucketCount;
+    std::memcpy(g_councilPositionManager + 4, &buckets, sizeof(buckets));
+    void* bucketArray = g_councilPositionBuckets;
+    std::memcpy(g_councilPositionManager + 8, &bucketArray, sizeof(bucketArray));
+    g_councilPositionVtable[6] = reinterpret_cast<std::uintptr_t>(&StandInCouncilPositionValid);
+}
+
+void* __cdecl StandInCouncilPositionCtor(void* self, void* text, unsigned int /*ordinal*/) {
+    if (self == nullptr) return nullptr;
+    ++g_councilPositionCtorCalls;
+    std::memset(self, 0, kStandInCouncilPositionSize);
+    auto* bytes = static_cast<unsigned char*>(self);
+    void* vtable = g_councilPositionVtable;
+    std::memcpy(bytes, &vtable, sizeof(vtable));
+    const std::uint32_t stamp = 0x18e;
+    std::memcpy(bytes + 0x08, &stamp, sizeof(stamp));
+    const char* name = text != nullptr ? MsStringText(text) : "";
+    WriteStandInStringAt(self, 0x10, name);
+    WriteStandInStringAt(self, 0x30, name);
+    const std::int32_t icon = 1;
+    std::memcpy(bytes + 0x50, &icon, sizeof(icon));
+    bytes[0x54] = 1;
+    auto initBlock = [bytes](std::size_t offset) {
+        void* blockVtable = g_councilPositionBlockVtable;
+        std::memcpy(bytes + offset, &blockVtable, sizeof(blockVtable));
+        const std::uint32_t blockStamp = 0x18e;
+        std::memcpy(bytes + offset + 0x08, &blockStamp, sizeof(blockStamp));
+        void* trigger = g_allowBlockVtable;
+        std::memcpy(bytes + offset + 0x28, &trigger, sizeof(trigger));
+        std::memcpy(bytes + offset + 0x30, &blockStamp, sizeof(blockStamp));
+        const std::int32_t factor = 1;
+        std::memcpy(bytes + offset + 0x88, &factor, sizeof(factor));
+    };
+    initBlock(0x60);
+    initBlock(0xf0);
+    return self;
+}
+
+void* SeedCouncilPositionStandIn(const char* name) {
+    if (name == nullptr || g_councilPositionObjectCount >= kStandInCouncilPositionCount)
+        return nullptr;
+    auto* object = g_councilPositionObjects[g_councilPositionObjectCount++];
+    std::string storage(name);
+    StandInCouncilPositionCtor(object, &storage, 0);
+    void* element = object;
+    TestPushBack(g_councilPositionManager + 0x10, &element);
+    StandInOpinionModifierInsert(g_councilPositionManager, object);
+    return object;
+}
+
+void* FindCouncilPositionStandIn(const char* name) {
+    if (name == nullptr) return nullptr;
+    std::string key(name);
+    return StandInOpinionModifierFind(g_councilPositionManager, &key);
+}
+
+void* CouncilPositionStandInVectorAt(int index) {
+    auto** begin = *reinterpret_cast<void***>(g_councilPositionManager + 0x10);
+    auto** end = *reinterpret_cast<void***>(g_councilPositionManager + 0x18);
+    if (begin == nullptr || end == nullptr || index < 0 || begin + index >= end) return nullptr;
+    return begin[index];
+}
+
+int CouncilPositionStandInVectorCount() {
+    auto** begin = *reinterpret_cast<void***>(g_councilPositionManager + 0x10);
+    auto** end = *reinterpret_cast<void***>(g_councilPositionManager + 0x18);
+    if (begin == nullptr || end == nullptr || end < begin) return 0;
+    return static_cast<int>(end - begin);
+}
+
 // --- trait content-kind stand-ins ---------------------------------------------------------
 // The trait registry is the 0x258-byte object (0x140AA9690#L12-L94): name hash count at +0,
 // 0x1ff bucket count at +4, bucket table at +8, the 18 category vectors at +0x10..+0x1a8 and 19

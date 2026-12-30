@@ -1,15 +1,15 @@
 // GENERATED FILE - do not edit. Regenerate with: dotnet tools/Ck2se/Tools/bin/Release/net10.0/Ck2se.Tools.dll gen-abi
 //
 // Source: ck2net/gen/abi.csv
-//   sha256 5b03ab49e3a7e9bd2449d8d534c33aa4e6b4b8bf3687bd6a375c28ff4c20cb59; 203 table words, ABI version 104, 1624 bytes on x64.
+//   sha256 8ee452702a3a5661d02c3e016c81f2a6bf70f61d6ee85f11f10a1130d958e21c; 204 table words, ABI version 105, 1632 bytes on x64.
 //
 // Include inside the owning namespace. The table is append-only: a new entry goes at the
 // end of abi.csv and never between two existing rows.
 
-constexpr int kAbiTableVersion = 104;
-constexpr int kAbiTableWords = 203;
-constexpr int kAbiTableBytes = 1624;
-constexpr int kAbiEntryCount = 202;
+constexpr int kAbiTableVersion = 105;
+constexpr int kAbiTableWords = 204;
+constexpr int kAbiTableBytes = 1632;
+constexpr int kAbiEntryCount = 203;
 
 // One typedef per distinct native signature. A new ABI row names its typedef in abi.csv.
 using RegisterFn = unsigned char(__cdecl*)(const char* name, int valueKind, void* body, void* state);
@@ -151,6 +151,7 @@ using SetSuccessionVotingStancesFn = unsigned char(__cdecl*)(const char* modId, 
 using RegisterScoreValueFn = unsigned char(__cdecl*)(const char* name, int mode, void* body, void* state);
 using HasScoreValueFn = unsigned char(__cdecl*)(const char* name);
 using ReadContentFieldsFn = unsigned char(__cdecl*)(const char* kindUtf8, const char* nameUtf8, void* outBuffer, int outCapacity, int* outWrittenBytes);
+using SetContentWeightedBlockFn = unsigned char(__cdecl*)(const char* kind, const char* modId, const char* name, const char* field, int factor, void* body, void* state, const EventTimeModifierSpec* specs, int count);
 
 struct Table {
     int Version;
@@ -356,6 +357,7 @@ struct Table {
     RegisterScoreValueFn RegisterScoreValue;
     HasScoreValueFn HasScoreValue;
     ReadContentFieldsFn ReadContentFields;
+    SetContentWeightedBlockFn SetContentWeightedBlock;
 };
 
 // 1 when every function word is set: a missing mirror assignment is refused rather than called.
@@ -561,5 +563,6 @@ inline bool AbiTableComplete(const Table& table) {
            table.SetSuccessionVotingStances != nullptr &&
            table.RegisterScoreValue != nullptr &&
            table.HasScoreValue != nullptr &&
-           table.ReadContentFields != nullptr;
+           table.ReadContentFields != nullptr &&
+           table.SetContentWeightedBlock != nullptr;
 }

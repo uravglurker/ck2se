@@ -178,6 +178,7 @@ constexpr ContentKindDef kContentKindDefs[] = {
     {"minor_titles", "minor_title", "minor_title"},
     {"job_titles", "job_title", "job_title"},
     {"job_actions", "job_action", "job_action"},
+    {"council_positions", "council_position", "council_position"},
     {"law_groups", "law_group", "law_group"},
     {"laws", "law", "law"},
     {"succession_voting", "succession_voting", "succession_voting"},
@@ -618,6 +619,27 @@ int __cdecl TableDeclareContent(const char* kind, const char* modId, const char*
                    "absent from the corpus - refused rather than guessed",
                 modId, name);
             return 0;
+        }
+        if (std::strcmp(kind, "council_position") == 0) {
+            if (std::strcmp(wire.field, "voting_patterns") == 0) {
+                Log(2, "ck2se: content: mod '%s' kind 'council_position' declaration '%s' refused: "
+                       "field 'voting_patterns' is a council_voting name list, which needs the "
+                       "council_voting content kind (not carried in this build) - refused",
+                    modId, name);
+                return 0;
+            }
+            if (std::strcmp(wire.field, "icon") != 0 &&
+                std::strcmp(wire.field, "may_request_law_change") != 0 &&
+                std::strcmp(wire.field, "potential") != 0 &&
+                std::strcmp(wire.field, "war_target") != 0 &&
+                std::strcmp(wire.field, "selection") != 0 &&
+                std::strcmp(wire.field, "default_selection") != 0) {
+                Log(2, "ck2se: content: mod '%s' kind 'council_position' declaration '%s' refused: "
+                       "field '%s' is not carried; the keyed voting-pattern override map at +0x1a0 "
+                       "is refused because council_voting is not a carried content kind",
+                    modId, name, wire.field);
+                return 0;
+            }
         }
         if (std::strcmp(kind, "law") == 0 &&
             (std::strcmp(wire.field, "default_selection") == 0 ||
@@ -1372,6 +1394,24 @@ bool ContentWriteField(const ck2net::Ck2NetKindDesc& kind, void* object,
         return WriteCultureNameList(kind, object, field, value, error, capacity);
     if (writer == "culture-ref")
         return WriteCultureRef(kind, object, field, value, error, capacity);
+    if (writer == "pointer-trigger") {
+        std::snprintf(error, capacity,
+                      "is a pointer-stored trigger clause; install it through the clause seam, "
+                      "not the scalar field bag");
+        return false;
+    }
+    if (writer == "weighted-block") {
+        std::snprintf(error, capacity,
+                      "is a weighted block; set it through the weighted-block entry, not the "
+                      "scalar field bag");
+        return false;
+    }
+    if (writer == "council-voting-list") {
+        std::snprintf(error, capacity,
+                      "is a council_voting name list; council_voting is not a carried content "
+                      "kind in this build");
+        return false;
+    }
     if (writer == "event-modifier-name") {
         if (field.offset + sizeof(void*) > kind.size) {
             std::snprintf(error, capacity, "event-modifier-name field exceeds the object");
@@ -1925,7 +1965,8 @@ void ApplyContent() {
     const bool hasTexts = !g_pendingDefinedTexts.empty();
     const bool hasClauses =
         !g_pendingDefinitionClauses.empty() || !g_pendingLawClauses.empty() ||
-        !g_pendingSuccessionVotingBlocks.empty() || !g_pendingSuccessionVotingStances.empty();
+        !g_pendingSuccessionVotingBlocks.empty() || !g_pendingSuccessionVotingStances.empty() ||
+        !g_pendingContentWeightedBlocks.empty();
     if (!hasFields && !hasTexts && !hasClauses)
         return;
     if (!hasFields && hasTexts && !hasClauses && DefinedTextRegistry() == nullptr) {
@@ -2024,6 +2065,7 @@ void ApplyContent() {
     ApplyPendingLawClauses();
     ApplyPendingSuccessionVotingBlocks();
     ApplyPendingSuccessionVotingStances();
+    ApplyPendingContentWeightedBlocks();
     ApplyPendingDefinitionClauses();
     BuildDefinedTexts();
 }

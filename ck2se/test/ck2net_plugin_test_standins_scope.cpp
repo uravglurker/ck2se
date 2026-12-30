@@ -650,6 +650,10 @@ std::uintptr_t __cdecl StubLookup(std::uint64_t id) {
     if (address == 0x140332A30) {
         return reinterpret_cast<std::uintptr_t>(&StandInJobActionFinaliser);
     }
+    // The council_position object ctor (id 8232).
+    if (address == 0x140407FD0) {
+        return reinterpret_cast<std::uintptr_t>(&StandInCouncilPositionCtor);
+    }
     // The trait ctor, hash insert, name finder and object finaliser (ids 18399, 18443, 18444
     // and 18424): the harness drives the real content applier and fan-out over this registry.
     if (address == 0x140AA4300) {

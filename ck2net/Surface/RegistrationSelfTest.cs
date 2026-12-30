@@ -138,6 +138,12 @@ internal static unsafe class RegistrationSelfTest
     private static readonly List<int> _votingBlockMax = new();
     private static int _votingStanceCalls;
     private static int _votingStanceCount;
+    private static int _contentBlockCalls;
+    private static string _contentBlockKind = "";
+    private static string _contentBlockMod = "";
+    private static string _contentBlockName = "";
+    private static string _contentBlockField = "";
+    private static int _contentBlockFactor = -1;
 
     private static int _scoreValueCalls;
     private static int _scoreValueMode = -1;
@@ -235,6 +241,8 @@ internal static unsafe class RegistrationSelfTest
                     (delegate* unmanaged[Cdecl]<nint, nint, int, int, int, int, nint, nint, nint, int, byte>)&StandInSetSuccessionVotingBlock,
                 SetSuccessionVotingStances =
                     (delegate* unmanaged[Cdecl]<nint, nint, nint, int, byte>)&StandInSetSuccessionVotingStances,
+                SetContentWeightedBlock =
+                    (delegate* unmanaged[Cdecl]<nint, nint, nint, nint, int, nint, nint, nint, int, byte>)&StandInSetContentWeightedBlock,
                 RegisterScoreValue =
                     (delegate* unmanaged[Cdecl]<nint, int, nint, nint, byte>)&StandInRegisterScoreValue,
                 HasScoreValue =
@@ -1080,6 +1088,7 @@ internal static unsafe class RegistrationSelfTest
             CheckArtifactRegistration(net);
             CheckTraitRegistration(net);
             CheckJobActionRegistration(net);
+            CheckCouncilPositionRegistration(net);
             CheckLawRegistration(net);
             CheckSuccessionVotingRegistration(net);
             CheckBuildingRegistration(net);
@@ -1233,6 +1242,79 @@ internal static unsafe class RegistrationSelfTest
         net.JobAction("refused_action", a => { a.Trigger = me => true; });
         Check(_declaredCalls == 1 && _definitionClauseCalls == 0,
             "a refused JobAction declaration emits no SetDefinitionClause call");
+        _accept = true;
+        _logLines.Clear();
+    }
+
+    /// <summary>The council_position content path: scalar fields reach DeclareContent, the two
+    /// pointer clauses go to the definition clause seam in Replace mode, the two weighted blocks
+    /// go to the descriptor-driven block entry, omitted members send nothing, and a refused
+    /// declaration emits none of the follow-up calls.</summary>
+    private static void CheckCouncilPositionRegistration(ICk2Net net)
+    {
+        _accept = true;
+        _declaredFields.Clear();
+        _declaredCalls = 0;
+        _definitionClauseCalls = 0;
+        _definitionClauseKind = "";
+        _definitionClauseMod = "";
+        _definitionClauseName = "";
+        _definitionClauseField = "";
+        _definitionClauseMode = -1;
+        _contentBlockCalls = 0;
+        _contentBlockKind = "";
+        _contentBlockMod = "";
+        _contentBlockName = "";
+        _contentBlockField = "";
+        _contentBlockFactor = -1;
+        string positionName = net.CouncilPosition("probe_position", p =>
+        {
+            p.Icon = 3;
+            p.MayRequestLawChange = false;
+            p.Potential = me => me.IsLanded;
+            p.WarTarget = me => me.IsLanded;
+            p.Selection = new ScoreBlock { Factor = 2 };
+            p.DefaultSelection = new ScoreBlock { Factor = 4 };
+        });
+        Check(positionName == "probe_position" && _declaredCalls == 1 &&
+              _declaredKind == "council_position" && _declaredMod == "regtest" &&
+              _declaredName == "probe_position",
+            "net.CouncilPosition answers the name and files the council_position declaration with DeclareContent");
+        Check(CapturedInt("icon") == 3 &&
+              CapturedFieldType("icon") == ValueTypeInt32 &&
+              CapturedInt("may_request_law_change") == 0 &&
+              CapturedFieldType("may_request_law_change") == ValueTypeBool,
+            "CouncilPosition.Icon and MayRequestLawChange reach the host as Int32 and Bool");
+        Check(_definitionClauseCalls == 2 && _definitionClauseKind == "council_position" &&
+              _definitionClauseName == "probe_position" &&
+              _definitionClauseField == "war_target" &&
+              _definitionClauseMode == (int)ClauseInstall.Replace,
+            "CouncilPosition.Potential and WarTarget go to SetDefinitionClause in Replace mode");
+        Check(_contentBlockCalls == 2 && _contentBlockKind == "council_position" &&
+              _contentBlockMod == "regtest" && _contentBlockName == "probe_position" &&
+              _contentBlockField == "default_selection" && _contentBlockFactor == 4,
+            "CouncilPosition.Selection and DefaultSelection go to SetContentWeightedBlock");
+
+        _declaredCalls = 0;
+        _definitionClauseCalls = 0;
+        _contentBlockCalls = 0;
+        _declaredFields.Clear();
+        net.CouncilPosition("probe_position_plain", p => { p.Icon = 2; });
+        Check(_declaredCalls == 1 && _definitionClauseCalls == 0 && _contentBlockCalls == 0,
+            "a council_position without clauses or blocks sends only DeclareContent");
+
+        _accept = false;
+        _declaredCalls = 0;
+        _definitionClauseCalls = 0;
+        _contentBlockCalls = 0;
+        _declaredFields.Clear();
+        net.CouncilPosition("refused_position", p =>
+        {
+            p.Potential = me => true;
+            p.Selection = new ScoreBlock { Factor = 1 };
+        });
+        Check(_declaredCalls == 1 && _definitionClauseCalls == 0 && _contentBlockCalls == 0,
+            "a refused CouncilPosition declaration emits no clause or block call");
         _accept = true;
         _logLines.Clear();
     }
@@ -1911,6 +1993,21 @@ internal static unsafe class RegistrationSelfTest
         _votingBlockMax.Add(hasMaxAmount != 0 ? maxAmount : -1);
         return slot >= 0 && slot <= 2 && count >= 0 && (count == 0 || specs != 0) &&
                (body == 0) == (state == 0)
+            ? (byte)1
+            : (byte)0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte StandInSetContentWeightedBlock(nint kind, nint modId, nint name,
+        nint field, int factor, nint body, nint state, nint specs, int count)
+    {
+        _contentBlockCalls += 1;
+        _contentBlockKind = Marshal.PtrToStringUTF8(kind) ?? "";
+        _contentBlockMod = Marshal.PtrToStringUTF8(modId) ?? "";
+        _contentBlockName = Marshal.PtrToStringUTF8(name) ?? "";
+        _contentBlockField = Marshal.PtrToStringUTF8(field) ?? "";
+        _contentBlockFactor = factor;
+        return count >= 0 && (count == 0 || specs != 0) && (body == 0) == (state == 0)
             ? (byte)1
             : (byte)0;
     }

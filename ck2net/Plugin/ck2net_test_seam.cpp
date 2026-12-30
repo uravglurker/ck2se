@@ -1733,6 +1733,8 @@ CK2SE_PLUGIN_EXPORT void Ck2NetTest_ClearPendingContent() {
     g_pendingSuccessionVotingStances.clear();
     g_successionVotingBlocksApplied = 0;
     g_successionVotingStancesApplied = 0;
+    g_pendingContentWeightedBlocks.clear();
+    g_contentWeightedBlocksApplied = 0;
     g_pendingDefinedTexts.clear();
     // The building entries are what the clause attach walks; leaving them would re-attach a
     // body on the next apply, and the window is one apply per load in the game.
@@ -1849,6 +1851,20 @@ CK2SE_PLUGIN_EXPORT int Ck2NetTest_ApplyPendingSuccessionVotingBlocks() {
 CK2SE_PLUGIN_EXPORT int Ck2NetTest_ApplyPendingSuccessionVotingStances() {
     ApplyPendingSuccessionVotingStances();
     return g_successionVotingStancesApplied;
+}
+
+CK2SE_PLUGIN_EXPORT int Ck2NetTest_SetContentWeightedBlock(
+    const char* kind, const char* modId, const char* name, const char* field, int factor,
+    void* body, void* state, const EventTimeModifierSpec* specs, int count) {
+    Table table{};
+    FillTable(&table, 2);
+    return table.SetContentWeightedBlock(kind, modId, name, field, factor, body, state, specs,
+                                         count);
+}
+
+CK2SE_PLUGIN_EXPORT int Ck2NetTest_ApplyPendingContentWeightedBlocks() {
+    ApplyPendingContentWeightedBlocks();
+    return g_contentWeightedBlocksApplied;
 }
 
 // Tears down every managed child a succession_voting definition carries across its three
@@ -2043,6 +2059,51 @@ CK2SE_PLUGIN_EXPORT void* Ck2NetTest_JobActionObject(const char* name) {
     void* registry = ContentResolveRegistry(ck2net::content::job_action::kKind);
     if (registry == nullptr) return nullptr;
     return ContentFindName(ck2net::content::job_action::kKind, registry, name);
+}
+
+// The council_position the shared manager's name finder answers. The registry root is indirect
+// (DAT_141665E38 holds the 0x50 shared manager; positions hash/vector at manager+0).
+CK2SE_PLUGIN_EXPORT void* Ck2NetTest_CouncilPositionObject(const char* name) {
+    if (name == nullptr) return nullptr;
+    void* registry = ContentResolveRegistry(ck2net::content::council_position::kKind);
+    if (registry == nullptr) return nullptr;
+    return ContentFindName(ck2net::content::council_position::kKind, registry, name);
+}
+
+// Tears down every managed child a council_position carries across its two pointer trigger
+// blocks and two weighted blocks, so the clause live count closes.
+CK2SE_PLUGIN_EXPORT int Ck2NetTest_DestroyCouncilPositionClauses(void* object) {
+    if (object == nullptr) return -1;
+    auto* bytes = static_cast<unsigned char*>(object);
+    int destroyed = 0;
+    auto clearChildren = [&destroyed](unsigned char* container) {
+        auto** begin = *reinterpret_cast<void***>(container + kBlockChildrenOffset);
+        auto** end = *reinterpret_cast<void***>(container + kBlockChildrenOffset + 8);
+        if (begin == nullptr || end == nullptr || end < begin) return;
+        for (auto** child = begin; child < end; ++child) {
+            if (*child == nullptr) continue;
+            DestroyDecisionClause(*child);
+            ++destroyed;
+        }
+        VectorTruncate(container + kBlockChildrenOffset, 0);
+    };
+    for (std::size_t offset : {std::size_t{0x58}, std::size_t{0x180}}) {
+        void* pointer = nullptr;
+        std::memcpy(&pointer, bytes + offset, sizeof(pointer));
+        if (pointer != nullptr) clearChildren(static_cast<unsigned char*>(pointer));
+    }
+    for (std::size_t offset : {std::size_t{0x60}, std::size_t{0xf0}}) {
+        auto* block = bytes + offset;
+        clearChildren(block + kEventModifierTriggerOffset);
+        auto** entries = *reinterpret_cast<void***>(block + kEventModifierEntriesOffset);
+        auto** entriesEnd = *reinterpret_cast<void***>(block + kEventModifierEntriesOffset + 8);
+        for (auto** entry = entries; entries != nullptr && entriesEnd != nullptr &&
+                                     entry < entriesEnd; ++entry) {
+            if (*entry != nullptr)
+                clearChildren(static_cast<unsigned char*>(*entry));
+        }
+    }
+    return destroyed;
 }
 
 CK2SE_PLUGIN_EXPORT void* Ck2NetTest_TraitObject(const char* name) {

@@ -809,6 +809,8 @@ namespace Ck2Net.Api
                         DeclareLawClauses(name, law);
                     if (declared != 0 && definition is SuccessionVoting voting)
                         DeclareSuccessionVotingBlocks(name, voting);
+                    if (declared != 0 && definition is CouncilPosition position)
+                        DeclareCouncilPositionBlocks(modId, name, position);
                     return declared != 0 ? 1 : 0;
                 }
             }
@@ -911,6 +913,60 @@ namespace Ck2Net.Api
             }
             foreach ((nint owned, string slotLabel) in states)
                 RecordSlot(owned, "law", name, slotLabel);
+        }
+
+        /// <summary>Records the hand members of a CouncilPosition declaration after its field bag: Potential and WarTarget go through the clause seam in Replace mode (the pointer-stored trigger fields) and Selection and DefaultSelection go to the descriptor-driven weighted-block entry. Omitted members send nothing, so an existing position keeps its parsed clauses and blocks.</summary>
+        private static unsafe void DeclareCouncilPositionBlocks(string modId, string name,
+            CouncilPosition position)
+        {
+            if (position.Potential != null)
+                SetDefinitionClause("council_position", name, "potential", ClauseInstall.Replace,
+                    position.Potential);
+            if (position.WarTarget != null)
+                SetDefinitionClause("council_position", name, "war_target", ClauseInstall.Replace,
+                    position.WarTarget);
+            if (position.Selection != null)
+                SetContentWeightedBlock(modId, "council_position", name, "selection",
+                    position.Selection);
+            if (position.DefaultSelection != null)
+                SetContentWeightedBlock(modId, "council_position", name, "default_selection",
+                    position.DefaultSelection);
+        }
+
+        private static unsafe void SetContentWeightedBlock(string modId, string kind, string name,
+            string field, ScoreBlock block)
+        {
+            var states = new List<(nint State, string Slot)>();
+            nint body = 0;
+            nint state = 0;
+            if (block.Trigger != null)
+            {
+                body = TriggerBody(ValueKind.None);
+                state = Store(block.Trigger);
+                states.Add((state, field + " trigger"));
+            }
+            int count = block.Modifier.Count;
+            EventTimeModifierSpec* specs = stackalloc EventTimeModifierSpec[count];
+            for (int index = 0; index < count; ++index)
+                FillScoreSpec(block.Modifier[index], specs + index, index, field, states);
+            byte recorded;
+            fixed (byte* kindUtf8 = Utf8Z(kind))
+            fixed (byte* modUtf8 = Utf8Z(modId))
+            fixed (byte* nameUtf8 = Utf8Z(name))
+            fixed (byte* fieldUtf8 = Utf8Z(field))
+            {
+                recorded = Host.SetContentWeightedBlock((nint)kindUtf8, (nint)modUtf8,
+                    (nint)nameUtf8, (nint)fieldUtf8, block.Factor, body, state,
+                    count > 0 ? (nint)specs : 0, count);
+            }
+            if (recorded == 0)
+            {
+                foreach ((nint failed, _) in states)
+                    ReleaseState(failed);
+                return;
+            }
+            foreach ((nint owned, string slotLabel) in states)
+                RecordSlot(owned, kind, name, slotLabel);
         }
 
         /// <summary>Records the hand members of a SuccessionVoting declaration after its field bag: each supplied weighted block and stance list goes to its own content entry and the candidate trigger goes through the clause seam in Replace mode. A member left null or an empty stance list sends nothing, so a declaration naming an existing definition leaves the omitted blocks alone.</summary>

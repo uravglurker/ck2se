@@ -71,6 +71,7 @@ void FillTable(Table* table, int version) {
     table->SetLawClause = &TableSetLawClause;
     table->SetSuccessionVotingBlock = &TableSetSuccessionVotingBlock;
     table->SetSuccessionVotingStances = &TableSetSuccessionVotingStances;
+    table->SetContentWeightedBlock = &TableSetContentWeightedBlock;
     table->FireEvent = &TableFireEvent;
     table->FireEventDelayed = &TableFireEventDelayed;
     table->SaveEventTarget = &TableSaveEventTarget;

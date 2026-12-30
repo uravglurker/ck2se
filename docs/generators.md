@@ -28,7 +28,12 @@ and a CK2 3.3.3 `CK2game.exe` (`--exe` or `CK2_GAME_EXE`). It writes
   replacing or appending to that vector), `name-list` with the `culture-name-list`
   writer (the culture name lists and their weight total) and `culture-ref` with the
   `culture-ref` writer (a culture name resolved through the culture finder into the
-  `parent` pointer), `religion_modifier` (the opinion manager's second A1 registry at
+  `parent` pointer), `clause-trigger-pointer` with the `pointer-trigger` writer (a pointer-stored
+  trigger clause whose 0x60 block is created or reused at the descriptor offset by the clause
+  seam), `weighted-block` with the `weighted-block` writer (a 0x90-byte int-factor weighted block
+  applied through the shared block writer at the descriptor offset) and `council-voting-list` with
+  the `council-voting-list` writer (declared but refused: council_voting is not a carried kind),
+  `religion_modifier` (the opinion manager's second A1 registry at
   `+0x268`; ctor `15649`, insert `4373`, push `2710`, `id_rule=next_ordinal` because the
   loader passes its running `r12d` index at `0x1408B39BD`), plus
   `religion`/`religion_group` (`kinds.csv` rows `16772`/`16782`, the shared
@@ -38,7 +43,10 @@ and a CK2 3.3.3 `CK2game.exe` (`--exe` or `CK2_GAME_EXE`). It writes
   single-string `parent`/`reformed` fields and `intermarry` are `modify+create-only`; the five embedded
   0x420 blocks at `+0x338/+0x758/+0xbb8/+0xfd8/+0x13f8` are hand `ModifierBlock` members on the
   base type rather than `fields.csv` rows, and their declaration keys are `<block>.<slot>` routed
-  by the plugin's named-block table to that block's base offset)
+  by the plugin's named-block table to that block's base offset), plus `council_position`
+  (`council_positions` family, the shared manager registry at `rva:0x1665e38` +0, no finaliser and
+  no save; its pointer trigger fields and weighted blocks look their offsets up in the descriptor
+  and are applied by the generic clause and weighted-block entries rather than per-kind slots)
   and the `create-only` access token for fields that cannot
   change on an existing definition. Width-0 alias rows may use the
   `trait-visibility` writer (the two visibility spellings sharing `+0xe88`) or

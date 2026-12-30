@@ -1,6 +1,6 @@
 // GENERATED FILE - do not edit. Regenerate with: dotnet tools/Ck2se/Tools/bin/Release/net10.0/Ck2se.Tools.dll gen-content
-// Source: ck2net/gen/kinds.csv c35c3a544ac4e4da9bdc6ca232f31b87563daec880878b3ec0f6221386a78e80, fields.csv 2a155d3d1c553bf1998aa09a1771d053464e38db7fd9aab51015abec9b3ed347, enums.csv 097a3437fd8cd0357d68eb25fcad13624b439a3f0e66e5fccfaffbd95ac66496.
-// manifest sha256 4a87b881624261a575098e4116080eca52d48747d09d8d047fe343f8d8a5b118; kinds 18, fields 379, enums 7.
+// Source: ck2net/gen/kinds.csv 2cb9dcfec2ac81c838180bfe1575e096d1518fa0b4e74ab0b038552067739aa7, fields.csv 86d1ec5ac699b8c693eb702e49114b6cf14c91ee737606a4e68cc91602eea565, enums.csv 097a3437fd8cd0357d68eb25fcad13624b439a3f0e66e5fccfaffbd95ac66496.
+// manifest sha256 47d96fcf1c4e0ed0b8bee26d3795a7c542bd6afb0b387bcc62328fd22f74f938; kinds 19, fields 386, enums 7.
 
 #ifndef CK2NET_CONTENT_TABLE_G_H
 #define CK2NET_CONTENT_TABLE_G_H
@@ -34,6 +34,9 @@ namespace ck2net
         GraphicalCultureRef = 17,
         NameList = 18,
         CultureRef = 19,
+        ClauseTriggerPointer = 20,
+        WeightedBlock = 21,
+        CouncilVotingList = 22,
     };
 
     inline constexpr std::uint8_t kCtorArg = 1u << 0;
@@ -290,6 +293,101 @@ namespace ck2net
             "",
             Ck2NetStatus::Proved,
             "$name,$ordinal,holding_type",
+            { "", kParentCreateId, "", kParentField },
+            Ck2NetFind::NameHash,
+            kFindId,
+        };
+    }
+
+    namespace council_position
+    {
+        inline constexpr Ck2NetId kLoaderId = 0x2036u;
+        inline constexpr Ck2NetWrapper kWrapper = Ck2NetWrapper::W3;
+        inline constexpr std::uint32_t kDirIndex = 0x32u;
+        inline constexpr Ck2NetId kCtorId = 0x2028u;
+        inline constexpr Ck2NetId kPrepareId = 0u;
+        inline constexpr Ck2NetId kInsertId = 0x1115u;
+        inline constexpr Ck2NetId kPushId = 0xa96u;
+        inline constexpr Ck2NetId kFinaliseId = 0u;
+        inline constexpr std::uint32_t kSize = 0x1b8u;
+        inline constexpr std::uint32_t kRegistryRva = 0x1665e38u;
+        inline constexpr std::uint32_t kNameOffset = 0x10u;
+        inline constexpr std::uint32_t kIdField = 0x0u;
+        inline constexpr std::uint32_t kIdWidth = 0x4u;
+        inline constexpr std::uint32_t kIdVector = 0x0u;
+        inline constexpr Ck2NetId kParentCreateId = 0u;
+        inline constexpr std::uint32_t kParentField = 0x0u;
+        inline constexpr Ck2NetId kFindId = 0x1116u;
+
+        inline constexpr std::uint32_t kOffsetIcon = 0x50u;
+        inline constexpr std::uint32_t kWidthIcon = 0x4u;
+        inline constexpr std::uint32_t kOffsetMayRequestLawChange = 0x54u;
+        inline constexpr std::uint32_t kWidthMayRequestLawChange = 0x1u;
+        inline constexpr std::uint32_t kOffsetPotential = 0x58u;
+        inline constexpr std::uint32_t kWidthPotential = 0x8u;
+        inline constexpr std::uint32_t kOffsetSelection = 0x60u;
+        inline constexpr std::uint32_t kWidthSelection = 0x0u;
+        inline constexpr std::uint32_t kOffsetDefaultSelection = 0xf0u;
+        inline constexpr std::uint32_t kWidthDefaultSelection = 0x0u;
+        inline constexpr std::uint32_t kOffsetWarTarget = 0x180u;
+        inline constexpr std::uint32_t kWidthWarTarget = 0x8u;
+        inline constexpr std::uint32_t kOffsetVotingPatterns = 0x188u;
+        inline constexpr std::uint32_t kWidthVotingPatterns = 0x18u;
+        inline constexpr Ck2NetFieldDesc kFields[] = {
+            { "icon", "Icon", 0x50u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "1", "0x140408250#L39-L46" },
+            { "may_request_law_change", "MayRequestLawChange", 0x54u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "1", "0x140408250#L118-L125" },
+            { "potential", "Potential", 0x58u, 0x8u, Ck2NetValueType::ClauseTriggerPointer, kMod, Ck2NetStatus::Proved, "pointer-trigger", "", "0", "0x140408250#L47-L63" },
+            { "selection", "Selection", 0x60u, 0x0u, Ck2NetValueType::WeightedBlock, kMod, Ck2NetStatus::Proved, "weighted-block", "", "1", "0x140408250#L64-L67" },
+            { "default_selection", "DefaultSelection", 0xf0u, 0x0u, Ck2NetValueType::WeightedBlock, kMod, Ck2NetStatus::Proved, "weighted-block", "", "1", "0x140408250#L35-L38" },
+            { "war_target", "WarTarget", 0x180u, 0x8u, Ck2NetValueType::ClauseTriggerPointer, kMod, Ck2NetStatus::Proved, "pointer-trigger", "", "0", "0x140408250#L70-L85" },
+            { "voting_patterns", "VotingPatterns", 0x188u, 0x18u, Ck2NetValueType::CouncilVotingList, kMod, Ck2NetStatus::Proved, "council-voting-list", "", "", "0x140408250#L86-L116" },
+        };
+        inline constexpr std::uint32_t kFieldCount = 7u;
+
+        static_assert(sizeof(kFields) / sizeof(kFields[0]) == kFieldCount, "field table length does not match kFieldCount");
+        static_assert(kNameOffset + 0x20u <= kSize, "name_offset plus 0x20 exceeds kSize");
+        static_assert(kRegistryRva != 0u, "registry root must be non-zero");
+        static_assert(IsValidFieldWidth(kWidthIcon), "icon has an invalid width");
+        static_assert(kOffsetIcon + kWidthIcon <= kSize, "icon exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthMayRequestLawChange), "may_request_law_change has an invalid width");
+        static_assert(kOffsetMayRequestLawChange + kWidthMayRequestLawChange <= kSize, "may_request_law_change exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthPotential), "potential has an invalid width");
+        static_assert(kOffsetPotential + kWidthPotential <= kSize, "potential exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthSelection), "selection has an invalid width");
+        static_assert(IsValidFieldWidth(kWidthDefaultSelection), "default_selection has an invalid width");
+        static_assert(IsValidFieldWidth(kWidthWarTarget), "war_target has an invalid width");
+        static_assert(kOffsetWarTarget + kWidthWarTarget <= kSize, "war_target exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthVotingPatterns), "voting_patterns has an invalid width");
+        static_assert(kOffsetVotingPatterns + kWidthVotingPatterns <= kSize, "voting_patterns exceeds kSize");
+
+        inline constexpr Ck2NetKindDesc kKind = {
+            "council_position",
+            "council_positions",
+            kLoaderId,
+            kWrapper,
+            kDirIndex,
+            Ck2NetShape::A1,
+            Ck2NetNest::None,
+            kSize,
+            kCtorId,
+            kPrepareId,
+            kFinaliseId,
+            Ck2NetScope::None,
+            { kRegistryRva, 0x1u, 0x0u, 0x0u, 0x4u, 0x8u, 0x10u, 0x18u, 0x20u },
+            { Ck2NetInsert::HashVector, kInsertId, kPushId },
+            Ck2NetIdRule::None,
+            kIdField,
+            kIdWidth,
+            kIdVector,
+            Ck2NetIdScan::None,
+            kNameOffset,
+            Ck2NetSave::None,
+            Ck2NetAfterInsert::None,
+            kFields,
+            kFieldCount,
+            "",
+            Ck2NetStatus::Proved,
+            "$name",
             { "", kParentCreateId, "", kParentField },
             Ck2NetFind::NameHash,
             kFindId,
@@ -3125,6 +3223,7 @@ namespace ck2net
 
         inline constexpr const Ck2NetKindDesc* kKinds[] = {
             &building::kKind,
+            &council_position::kKind,
             &culture::kKind,
             &culture_group::kKind,
             &defined_text::kKind,
@@ -3143,7 +3242,7 @@ namespace ck2net
             &succession_voting::kKind,
             &trait::kKind,
         };
-        inline constexpr std::uint32_t kKindCount = 18u;
+        inline constexpr std::uint32_t kKindCount = 19u;
     }
 }
 

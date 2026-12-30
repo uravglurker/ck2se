@@ -105,6 +105,9 @@ namespace Ck2Net.Api
         /// <summary>Records one job_action definition for the native loader: its embedded modifier block, the two trigger clauses and the scalar fields. A name the registry already answers starts prefilled from that definition's readable fields and writes only what the builder sets; events and liege_modifier stay create-only.</summary>
         string JobAction(string name, Action<JobAction> body);
 
+        /// <summary>Records one council_position definition for the native loader: icon and may_request_law_change, the two pointer-stored trigger clauses (Potential, WarTarget) and the two int-factor weighted blocks (Selection, DefaultSelection). A name the registry already answers starts prefilled from that position's readable fields and writes only what the builder sets; voting_patterns and the keyed override map are refused.</summary>
+        string CouncilPosition(string name, Action<CouncilPosition> body);
+
         /// <summary>Records one trait definition for the native loader. A name the registry already answers starts prefilled from that shipped trait's readable fields and writes only what the builder sets; identity, ordinal, category-driving flags, opposites and loader-derived values are refused on an existing trait. Order is required on every declaration (a trait is saved by ordinal).</summary>
         string Trait(string name, Action<Trait> body);
 
@@ -419,6 +422,18 @@ namespace Ck2Net.Api
                 DefinitionClause("job_action", name, "trigger", ClauseInstall.Replace, definition.Trigger);
             if (declared != 0 && definition.Potential != null)
                 DefinitionClause("job_action", name, "potential", ClauseInstall.Replace, definition.Potential);
+            return name;
+        }
+
+        public string CouncilPosition(string name, Action<CouncilPosition> body)
+        {
+            ArgumentNullException.ThrowIfNull(name);
+            ArgumentNullException.ThrowIfNull(body);
+
+            var definition = new CouncilPosition(name);
+            Ck2NetRuntime.PrefillContent("council_position", name, definition);
+            body(definition);
+            Ck2NetRuntime.DeclareContent(name, definition);
             return name;
         }
 

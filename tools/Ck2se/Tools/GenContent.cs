@@ -33,7 +33,8 @@ public static class GenContent
         "job-title-action-list", "parent-name", "constant-int32",
         "trait-visibility", "trait-string-alias", "event-modifier-name", "int32-alias", "years-alias",
         "graphical-culture-list", "graphical-culture-single", "graphical-culture-append",
-        "culture-name-list", "culture-ref",
+        "culture-name-list", "culture-ref", "pointer-trigger", "weighted-block",
+        "council-voting-list",
     };
 
     // Alias writers share an engine slot with a canonical width>0 row, so they are accepted on
@@ -67,6 +68,9 @@ public static class GenContent
         ["graphical-culture-ref"] = "graphical-culture-single",
         ["name-list"] = "culture-name-list",
         ["culture-ref"] = "culture-ref",
+        ["clause-trigger-pointer"] = "pointer-trigger",
+        ["weighted-block"] = "weighted-block",
+        ["council-voting-list"] = "council-voting-list",
     };
 
     private static readonly string[] EnumColumns = { "enum", "name", "value", "locator", "status" };
@@ -158,6 +162,9 @@ public static class GenContent
         ["graphical-culture-ref"] = new("GraphicalCultureRef", "string"),
         ["name-list"] = new("NameList", "IList<string>"),
         ["culture-ref"] = new("CultureRef", "string"),
+        ["clause-trigger-pointer"] = new("ClauseTriggerPointer", "string"),
+        ["weighted-block"] = new("WeightedBlock", "string"),
+        ["council-voting-list"] = new("CouncilVotingList", "IList<string>"),
     };
 
     private sealed record FieldType(string Cpp, string? Cs, string? EnumName = null);
@@ -1197,6 +1204,9 @@ public static class GenContent
             "        GraphicalCultureRef = 17,",
             "        NameList = 18,",
             "        CultureRef = 19,",
+            "        ClauseTriggerPointer = 20,",
+            "        WeightedBlock = 21,",
+            "        CouncilVotingList = 22,",
             "    };",
             "",
             "    inline constexpr std::uint8_t kCtorArg = 1u << 0;",

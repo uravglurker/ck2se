@@ -1,0 +1,291 @@
+#include "ck2net_internal.h"
+
+namespace ck2net_internal {
+
+namespace {
+
+constexpr std::size_t kPointerBlockAllocSize = 0x60;
+
+void BlockRefuse(const char* modId, const char* kind, const char* name, const char* field,
+                 const char* what) {
+    Log(2, "ck2se: content: mod '%s' kind '%s' declaration '%s' refused: field '%s' %s",
+        modId != nullptr && modId[0] != '\0' ? modId : "?",
+        kind != nullptr && kind[0] != '\0' ? kind : "?",
+        name != nullptr && name[0] != '\0' ? name : "?",
+        field != nullptr && field[0] != '\0' ? field : "?", what);
+}
+
+void DestroyClauseChildren(unsigned char* container) {
+    auto** begin = *reinterpret_cast<void***>(container + kBlockChildrenOffset);
+    auto** end = *reinterpret_cast<void***>(container + kBlockChildrenOffset + 8);
+    if (begin != nullptr && end != nullptr && end >= begin) {
+        for (auto** child = begin; child < end; ++child) {
+            if (*child == nullptr) continue;
+            void** vtable = *reinterpret_cast<void***>(*child);
+            if (vtable == nullptr || vtable[0] == nullptr) continue;
+            reinterpret_cast<void(__cdecl*)(void*, int)>(vtable[0])(*child, 1);
+        }
+    }
+    if (begin != nullptr)
+        *reinterpret_cast<void***>(container + kBlockChildrenOffset + 8) = begin;
+}
+
+const ck2net::Ck2NetFieldDesc* FindDescriptorField(const ck2net::Ck2NetKindDesc& kind,
+                                                   const char* field) {
+    if (field == nullptr) return nullptr;
+    for (std::uint32_t index = 0; index < kind.fieldCount; ++index) {
+        if (std::strcmp(kind.fields[index].script, field) == 0) return &kind.fields[index];
+    }
+    return nullptr;
+}
+
+}  // namespace
+
+void ContentClearScoreBlock(unsigned char* block) {
+    auto* trigger = block + kEventModifierTriggerOffset;
+    auto** triggerBegin = *reinterpret_cast<void***>(trigger + kBlockChildrenOffset);
+    auto** triggerEnd = *reinterpret_cast<void***>(trigger + kBlockChildrenOffset + 8);
+    if (triggerBegin != nullptr && triggerEnd != nullptr && triggerEnd >= triggerBegin) {
+        for (auto** child = triggerBegin; child < triggerEnd; ++child) {
+            if (!TakeOwnedScoreBaseTrigger(*child)) continue;
+            void** vtable = *reinterpret_cast<void***>(*child);
+            if (vtable != nullptr && vtable[0] != nullptr)
+                reinterpret_cast<void(__cdecl*)(void*, int)>(vtable[0])(*child, 1);
+        }
+    }
+    if (triggerBegin != nullptr)
+        *reinterpret_cast<void***>(trigger + kBlockChildrenOffset + 8) = triggerBegin;
+    auto** begin = *reinterpret_cast<void***>(block + kEventModifierEntriesOffset);
+    auto** end = *reinterpret_cast<void***>(block + kEventModifierEntriesOffset + 8);
+    if (begin != nullptr && end != nullptr && end >= begin) {
+        for (auto** entry = begin; entry < end; ++entry) {
+            if (!TakeOwnedScoreEntry(*entry)) continue;
+            auto* entryBytes = static_cast<unsigned char*>(*entry);
+            DestroyClauseChildren(entryBytes);
+            void** vtable = *reinterpret_cast<void***>(*entry);
+            if (vtable != nullptr && vtable[0] != nullptr)
+                reinterpret_cast<void(__cdecl*)(void*, int)>(vtable[0])(*entry, 1);
+        }
+    }
+    if (begin != nullptr)
+        *reinterpret_cast<void***>(block + kEventModifierEntriesOffset + 8) = begin;
+}
+
+bool ContentInstallPointerTrigger(unsigned char* object, const char* modId, const char* kind,
+                                 const char* name, const char* field, std::size_t offset,
+                                 void* body, void* state, bool replace) {
+    if (body == nullptr || state == nullptr) {
+        BlockRefuse(modId, kind, name, field, "needs a managed body and its state");
+        return false;
+    }
+    if (g_clause == nullptr || g_pushBack == nullptr) {
+        BlockRefuse(modId, kind, name, field,
+                    "cannot build a clause (the clause class or push_back did not resolve)");
+        return false;
+    }
+    void* existing = nullptr;
+    std::memcpy(&existing, object + offset, sizeof(existing));
+    unsigned char* container = static_cast<unsigned char*>(existing);
+    bool created = false;
+    bool reused = false;
+    void* triggerVtable = ContentResolveId(kIdEventPreTriggerVtable);
+    if (container == nullptr) {
+        auto allocate = g_decisionAlloc;
+        auto freeBlock = g_decisionFree;
+        auto ctorRaw = ContentResolveId(kIdEventTimeEntryCtor);
+        if (allocate == nullptr || ctorRaw == nullptr || triggerVtable == nullptr) {
+            BlockRefuse(modId, kind, name, field,
+                        "cannot create the 0x60 trigger block (allocator, ctor or vtable did not "
+                        "resolve)");
+            return false;
+        }
+        void* memory = allocate(kPointerBlockAllocSize);
+        if (memory == nullptr) {
+            BlockRefuse(modId, kind, name, field, "has no memory for the 0x60 trigger block");
+            return false;
+        }
+        std::memset(memory, 0, kPointerBlockAllocSize);
+        auto ctor = reinterpret_cast<void*(__cdecl*)(void*, int)>(ctorRaw);
+        void* built = ctor(memory, -1);
+        if (built == nullptr) {
+            if (freeBlock != nullptr) freeBlock(memory);
+            BlockRefuse(modId, kind, name, field, "the trigger block ctor produced nothing");
+            return false;
+        }
+        *reinterpret_cast<void**>(memory) = triggerVtable;
+        container = static_cast<unsigned char*>(memory);
+        created = true;
+    } else {
+        std::uint32_t stamp = 0;
+        std::memcpy(&stamp, container + 0x08, sizeof(stamp));
+        if (stamp != 0x18eu) {
+            BlockRefuse(modId, kind, name, field,
+                        "the pointer trigger block has no 0x18e class word - bad clause target");
+            return false;
+        }
+        void* actual = *reinterpret_cast<void**>(container);
+        if (triggerVtable != nullptr && actual != triggerVtable) {
+            BlockRefuse(modId, kind, name, field,
+                        "the pointer trigger block has a foreign vtable - bad clause target");
+            return false;
+        }
+        reused = true;
+    }
+
+    unsigned char token[ck2net::kTokenRecordSize] = {};
+    const std::int32_t unknownKind = ck2net::kUnknownWordKind;
+    std::memcpy(token, &unknownKind, sizeof(unknownKind));
+    std::snprintf(reinterpret_cast<char*>(token) + sizeof(unknownKind),
+                  ck2net::kTokenRecordSize - sizeof(unknownKind), "%s", name);
+    void* clause = MakeNamedClause(modId, name, CK2NET_CLAUSE_TRIGGER, body, state, token);
+    if (clause == nullptr) {
+        if (created && g_decisionFree != nullptr) g_decisionFree(container);
+        BlockRefuse(modId, kind, name, field, "could not be built as a managed clause");
+        return false;
+    }
+    if (reused && replace) DestroyClauseChildren(container);
+    void* child = clause;
+    g_pushBack(container + kBlockChildrenOffset, &child);
+    if (!VectorHas(container + kBlockChildrenOffset, clause)) {
+        DestroyDecisionClause(clause);
+        if (created && g_decisionFree != nullptr) g_decisionFree(container);
+        BlockRefuse(modId, kind, name, field,
+                    "was not appended to its trigger block - bad clause target");
+        return false;
+    }
+    if (created) std::memcpy(object + offset, &container, sizeof(container));
+    Log(0, "%s '%s' (mod '%s'): %s trigger clause installed in the pointer block at +0x%zx (%s)",
+        kind != nullptr ? kind : "?", name, modId, field, offset,
+        created ? "block created" : "existing block reused");
+    return true;
+}
+
+bool ContentSetWeightedBlock(unsigned char* object, const char* modId, const char* kind,
+                             const char* name, const char* field, std::size_t offset, int factor,
+                             void* body, void* state, const EventTimeModifierSpec* specs,
+                             int count) {
+    if (g_eventTimeEntryCtor == nullptr || g_eventTimeEntryVtable == nullptr ||
+        g_pushBack == nullptr) {
+        BlockRefuse(modId, kind, name, field,
+                    "cannot build the weighted block (the modifier entry class did not resolve)");
+        return false;
+    }
+    auto* block = object + offset;
+    ContentClearScoreBlock(block);
+    if (!SetScoreBlock(block, name, field, modId, static_cast<float>(factor), body, state, specs,
+                       count, false)) {
+        return false;
+    }
+    Log(0, "%s '%s' (mod '%s'): %s weighted block installed at +0x%zx (int factor %d, %zu "
+           "modifier(s))",
+        kind != nullptr ? kind : "?", name, modId, field, offset, factor,
+        static_cast<std::size_t>(count));
+    return true;
+}
+
+unsigned char __cdecl TableSetContentWeightedBlock(const char* kind, const char* modId,
+                                                   const char* name, const char* field, int factor,
+                                                   void* body, void* state,
+                                                   const EventTimeModifierSpec* specs, int count) {
+    if (kind == nullptr || kind[0] == '\0' || modId == nullptr || modId[0] == '\0' ||
+        name == nullptr || name[0] == '\0' || field == nullptr || field[0] == '\0') {
+        Log(2, "a weighted-block install is missing its kind, mod, definition or field - refused");
+        return 0;
+    }
+    const ck2net::Ck2NetKindDesc* descriptor = ContentKindDesc(kind);
+    if (descriptor == nullptr) {
+        BlockRefuse(modId, kind, name, field, "names a kind that is not in this build");
+        return 0;
+    }
+    const ck2net::Ck2NetFieldDesc* row = FindDescriptorField(*descriptor, field);
+    if (row == nullptr || row->type != ck2net::Ck2NetValueType::WeightedBlock) {
+        BlockRefuse(modId, kind, name, field,
+                    "is not a weighted-block field of the kind's descriptor");
+        return 0;
+    }
+    if ((body == nullptr) != (state == nullptr)) {
+        BlockRefuse(modId, kind, name, field, "needs both a body and its state");
+        return 0;
+    }
+    if (count < 0 || (count > 0 && specs == nullptr)) {
+        BlockRefuse(modId, kind, name, field, "has no modifier entry array");
+        return 0;
+    }
+    for (int index = 0; index < count; ++index) {
+        if ((specs[index].body == nullptr) != (specs[index].state == nullptr)) {
+            BlockRefuse(modId, kind, name, field,
+                        "has a modifier entry with a body but no state");
+            return 0;
+        }
+    }
+    for (const PendingContentWeightedBlock& pending : g_pendingContentWeightedBlocks) {
+        if (pending.kind == kind && pending.modId == modId && pending.name == name &&
+            pending.field == field) {
+            BlockRefuse(modId, kind, name, field, "is already declared by this build");
+            return 0;
+        }
+    }
+    PendingContentWeightedBlock pending;
+    pending.kind = kind;
+    pending.modId = modId;
+    pending.name = name;
+    pending.field = field;
+    pending.factor = factor;
+    pending.body = body;
+    pending.state = state;
+    pending.specs.reserve(static_cast<std::size_t>(count));
+    for (int index = 0; index < count; ++index) pending.specs.push_back(specs[index]);
+    g_pendingContentWeightedBlocks.push_back(std::move(pending));
+    Log(0, "weighted block recorded: mod '%s' kind '%s' definition '%s' field '%s'", modId, kind,
+        name, field);
+    return 1;
+}
+
+void ApplyPendingContentWeightedBlocks() {
+    for (const PendingContentWeightedBlock& pending : g_pendingContentWeightedBlocks) {
+        const ck2net::Ck2NetKindDesc* descriptor = ContentKindDesc(pending.kind.c_str());
+        if (descriptor == nullptr) {
+            BlockRefuse(pending.modId.c_str(), pending.kind.c_str(), pending.name.c_str(),
+                        pending.field.c_str(), "names a kind that is not in this build");
+            continue;
+        }
+        const ck2net::Ck2NetFieldDesc* row = FindDescriptorField(*descriptor, pending.field.c_str());
+        if (row == nullptr || row->type != ck2net::Ck2NetValueType::WeightedBlock) {
+            BlockRefuse(pending.modId.c_str(), pending.kind.c_str(), pending.name.c_str(),
+                        pending.field.c_str(),
+                        "is not a weighted-block field of the kind's descriptor");
+            continue;
+        }
+        if (!ContentDeclarationAccepted(pending.kind.c_str(), pending.modId.c_str(),
+                                        pending.name.c_str())) {
+            Log(1, "%s '%s' (mod '%s'): field '%s' weighted block not applied because its "
+                   "declaration was refused",
+                pending.kind.c_str(), pending.name.c_str(), pending.modId.c_str(),
+                pending.field.c_str());
+            continue;
+        }
+        void* registry = ContentResolveRegistry(*descriptor);
+        if (registry == nullptr) {
+            BlockRefuse(pending.modId.c_str(), pending.kind.c_str(), pending.name.c_str(),
+                        pending.field.c_str(), "cannot resolve the kind's registry in this process");
+            continue;
+        }
+        void* object = ContentFindName(*descriptor, registry, pending.name.c_str());
+        if (object == nullptr) {
+            BlockRefuse(pending.modId.c_str(), pending.kind.c_str(), pending.name.c_str(),
+                        pending.field.c_str(), "target definition is not in the registry");
+            continue;
+        }
+        const EventTimeModifierSpec* specs =
+            pending.specs.empty() ? nullptr : pending.specs.data();
+        if (ContentSetWeightedBlock(static_cast<unsigned char*>(object), pending.modId.c_str(),
+                                    pending.kind.c_str(), pending.name.c_str(),
+                                    pending.field.c_str(), row->offset, pending.factor,
+                                    pending.body, pending.state, specs,
+                                    static_cast<int>(pending.specs.size()))) {
+            g_contentWeightedBlocksApplied += 1;
+        }
+    }
+}
+
+}  // namespace ck2net_internal

@@ -1,7 +1,7 @@
 // GENERATED FILE - do not edit. Regenerate with: dotnet tools/Ck2se/Tools/bin/Release/net10.0/Ck2se.Tools.dll gen-abi
 //
 // Source: ck2net/gen/abi.csv
-//   sha256 5b03ab49e3a7e9bd2449d8d534c33aa4e6b4b8bf3687bd6a375c28ff4c20cb59; 203 table words, ABI version 104, 1624 bytes on x64.
+//   sha256 8ee452702a3a5661d02c3e016c81f2a6bf70f61d6ee85f11f10a1130d958e21c; 204 table words, ABI version 105, 1632 bytes on x64.
 
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -10,13 +10,13 @@ namespace Ck2Net.Api
 {
     internal static unsafe partial class Ck2NetRuntime
     {
-        internal const int Version = 104;
+        internal const int Version = 105;
 
-        internal const int TableWords = 203;
+        internal const int TableWords = 204;
 
-        internal const int TableBytes = 1624;
+        internal const int TableBytes = 1632;
 
-        internal const int EntryCount = 202;
+        internal const int EntryCount = 203;
 
         /// <summary>The host's function table. Append, never insert or reorder.</summary>
         [StructLayout(LayoutKind.Sequential)]
@@ -428,6 +428,8 @@ namespace Ck2Net.Api
             public delegate* unmanaged[Cdecl]<nint, byte> HasScoreValue;
             // ReadContentFields: Reads an existing definition's readable descriptor fields (plain scalar, enum, bool, float, std::string/loc-key and string-list rows stored at a declared offset; clause delegates, weighted blocks, option/action lists, parent links and constant-int32 mode words are excluded) so a net.Thing(name, builder) declaration starts from the .txt-loaded values; resolves the kind through the content descriptor, the registry through its rva and the object through the descriptor find shape (name hash, token hash or token search); writes a flat buffer of a 16-byte header (version 1, headerSize 16, fieldCount, reserved) and 32-byte field records (nameOffset, type Ck2NetValueType, int64 integer or float bits, textOffset -1 none, itemsOffset -1 none, itemCount, reserved) followed by trailing NUL-terminated UTF-8 names and strings and each string list's int32 string offsets at itemsOffset; a readable field with no managed bag member (for example succession_voting max_amount) is still read into the bag and stays inert; unknown or missing kind/name answers 6; no existing definition or no registry in this process answers 1; buffer too small writes the required byte count and nothing else and answers 4; the string assign helper unresolved answers 5; read-only, plain copied values only, never a handle.
             public delegate* unmanaged[Cdecl]<nint, nint, nint, int, int*, byte> ReadContentFields;
+            // SetContentWeightedBlock: Records one weighted-block replacement for a kind descriptor field whose row type is weighted-block (field script, e.g. council_position selection or default_selection): the field offset is looked up in the kind's descriptor rather than a per-kind slot table. After the content append window the embedded block clears its old base-trigger children and 0x68 entries through the shared block writer and fills the int factor, base trigger and entries through SetScoreBlock with factorIsFloat=false, keeping the block vtable. Refuses an unknown kind or field, a field that is not a weighted-block row, a missing mod/name, an unpaired body/state, an entry body without state, a missing entry array, a duplicate kind/mod/name/field or a refused declaration with one line each.
+            public delegate* unmanaged[Cdecl]<nint, nint, nint, nint, int, nint, nint, nint, int, byte> SetContentWeightedBlock;
         }
 
         /// <summary>Fills every null table word with a fail-closed stub so no bound table has a null word.</summary>
@@ -837,6 +839,8 @@ namespace Ck2Net.Api
                 table.HasScoreValue = &RefuseAbiWord_2;
             if (table.ReadContentFields == null)
                 table.ReadContentFields = &RefuseAbiWord_79;
+            if (table.SetContentWeightedBlock == null)
+                table.SetContentWeightedBlock = &RefuseAbiWord_80;
         }
 
         /// <summary>True when every function word of the table is non-null.</summary>
@@ -1043,7 +1047,8 @@ namespace Ck2Net.Api
                    table.SetSuccessionVotingStances != null &&
                    table.RegisterScoreValue != null &&
                    table.HasScoreValue != null &&
-                   table.ReadContentFields != null;
+                   table.ReadContentFields != null &&
+                   table.SetContentWeightedBlock != null;
         }
 
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
@@ -1364,6 +1369,10 @@ namespace Ck2Net.Api
 
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
     private static byte RefuseAbiWord_79(nint p0, nint p1, nint p2, int p3, int* p4)
+    { return 0; }
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte RefuseAbiWord_80(nint p0, nint p1, nint p2, nint p3, int p4, nint p5, nint p6, nint p7, int p8)
     { return 0; }
 
     }

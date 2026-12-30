@@ -23,6 +23,7 @@ internal static class ContentSelfTest
         CheckDefinedTextSurface();
         CheckJobTitleSurface();
         CheckJobActionSurface();
+        CheckCouncilPositionSurface();
         CheckTraitSurface();
         CheckLawSurface();
         CheckSuccessionVotingSurface();
@@ -263,6 +264,39 @@ internal static class ContentSelfTest
     /// <summary>The trait surface: the content ctor shares the handle type, the enum types and
     /// defaults match the parser, the visibility aliases record their codes, and the two hand
     /// members (Potential and Opposites) plus the generated Order and Modifiers are present.</summary>
+    /// <summary>The council_position surface: the scalar bag fields, the two pointer-stored
+    /// trigger clauses and the two weighted score blocks; voting_patterns is refused.</summary>
+    private static void CheckCouncilPositionSurface()
+    {
+        var position = new CouncilPosition("probe_position");
+        Check(position.ContentKind == "council_position",
+            "CouncilPosition.ContentKind is the manifest id 'council_position'");
+        Check(position.Icon == 1 && position.MayRequestLawChange,
+            "CouncilPosition defaults read the ctor's icon 1 and may_request_law_change true");
+        position.Icon = 4;
+        position.MayRequestLawChange = false;
+        position.Selection = new ScoreBlock { Factor = 2 };
+        position.DefaultSelection = new ScoreBlock { Factor = 3 };
+        Check(Recorded(position, "icon") is int and 4,
+            "CouncilPosition.Icon records the int32");
+        Check(Recorded(position, "may_request_law_change") is bool and false,
+            "CouncilPosition.MayRequestLawChange records the bool");
+        Check(typeof(CouncilPosition).GetProperty("Potential")?.PropertyType ==
+                  typeof(Func<Character, bool>) &&
+              typeof(CouncilPosition).GetProperty("WarTarget")?.PropertyType ==
+                  typeof(Func<Character, bool>) &&
+              typeof(CouncilPosition).GetProperty("Selection")?.PropertyType == typeof(ScoreBlock) &&
+              typeof(CouncilPosition).GetProperty("DefaultSelection")?.PropertyType ==
+                  typeof(ScoreBlock),
+            "CouncilPosition exposes Potential, WarTarget, Selection and DefaultSelection");
+        Check(typeof(CouncilPosition).GetProperty("VotingPatterns") is null,
+            "CouncilPosition carries no VotingPatterns member (council_voting is not a carried kind)");
+        FieldInfo? expected = typeof(CouncilPosition).GetField("kExpectedHandMembers",
+            BindingFlags.NonPublic | BindingFlags.Static);
+        Check(expected is not null && (int)expected.GetRawConstantValue()! == 4,
+            "CouncilPosition carries four hand members");
+    }
+
     private static void CheckTraitSurface()
     {
         var trait = new Trait("probe_trait");

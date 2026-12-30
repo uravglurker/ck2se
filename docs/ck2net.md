@@ -638,9 +638,9 @@ Scope discipline: `from_potential` runs in the **deciding character's** scope be
 
 ### Generated content types (content kinds)
 
-One type per content kind: `Ck2Net.Api.Building` (and `MinorTitle`, `JobTitle`, `JobAction`, `Trait`, `CultureGroup`, `Culture`, `ReligionGroup`, `Religion`, `ReligionModifier`, `LawGroup`, `Law`, `OpinionModifier`, `EventModifier`, `Nickname`, `GameRule`, `DefinedText`, `Artifact`, `SuccessionVoting`) is a field bag: base properties record `(script name, value)` pairs; a clause slot holds a delegate with one parameter, so a definition declared from C# carries no script text. `ContentDefinition.Values` is what a loader receives; `ContentDefinition.List` is the shared list helper: one live mutable wrapper per field that records a whole-array snapshot on every mutation, so generated list properties such as `b.Prerequisites.Add("ca_wall_1")` work on an unset definition and the setter still records an array snapshot.
+One type per content kind: `Ck2Net.Api.Building` (and `MinorTitle`, `JobTitle`, `JobAction`, `CouncilPosition`, `Trait`, `CultureGroup`, `Culture`, `ReligionGroup`, `Religion`, `ReligionModifier`, `LawGroup`, `Law`, `OpinionModifier`, `EventModifier`, `Nickname`, `GameRule`, `DefinedText`, `Artifact`, `SuccessionVoting`) is a field bag: base properties record `(script name, value)` pairs; a clause slot holds a delegate with one parameter, so a definition declared from C# carries no script text. `ContentDefinition.Values` is what a loader receives; `ContentDefinition.List` is the shared list helper: one live mutable wrapper per field that records a whole-array snapshot on every mutation, so generated list properties such as `b.Prerequisites.Add("ca_wall_1")` work on an unset definition and the setter still records an array snapshot.
 
-The kinds this build applies are **building, minor_title, job_title, job_action, trait, culture_group, culture, religion_group, religion, religion_modifier, law_group, law, succession_voting, opinion_modifier, event_modifier, game_rule, nickname and defined_text**. `net.Artifact` is declared on the Api but this build has no artifact kind descriptor, so a declaration is skipped with one line at the append; `net.ReligionFeature` is the same shape - the kind has no descriptor in this build (see below) - so its declaration is skipped with one line naming the kind. A kind whose save form includes the ordinal carries one set-only `Order` that records the deterministic append index the save depends on: `Building` and `Trait` have it; `MinorTitle`, `JobTitle`, `JobAction`, `OpinionModifier`, `EventModifier`, `Nickname` and `GameRule` do not. `Order` is required for a kind saved by ordinal - on a modify-existing declaration too - and each mod's orders must be unique (a duplicate refuses the kind). `law_group` is never saved (save=none), `law` and `job_action` are saved by name (save=name), so none of those carries `Order`.
+The kinds this build applies are **building, minor_title, job_title, job_action, council_position, trait, culture_group, culture, religion_group, religion, religion_modifier, law_group, law, succession_voting, opinion_modifier, event_modifier, game_rule, nickname and defined_text**. `net.Artifact` is declared on the Api but this build has no artifact kind descriptor, so a declaration is skipped with one line at the append; `net.ReligionFeature` is the same shape - the kind has no descriptor in this build (see below) - so its declaration is skipped with one line naming the kind. A kind whose save form includes the ordinal carries one set-only `Order` that records the deterministic append index the save depends on: `Building` and `Trait` have it; `MinorTitle`, `JobTitle`, `JobAction`, `OpinionModifier`, `EventModifier`, `Nickname` and `GameRule` do not. `Order` is required for a kind saved by ordinal - on a modify-existing declaration too - and each mod's orders must be unique (a duplicate refuses the kind). `law_group` is never saved (save=none), `law` and `job_action` are saved by name (save=name), so none of those carries `Order`.
 
 **Fields each kind carries, and what an unknown one does:**
 
@@ -649,6 +649,7 @@ The kinds this build applies are **building, minor_title, job_title, job_action,
 - The generic kinds (`net.OpinionModifier`, `net.EventModifier`, `net.GameRule`, `net.Nickname`) record their fields at `Configure`; the shared applier validates them at the append and refuses the whole kind at the first field not in its descriptor (`field '<x>' is not in the descriptor`), or marked loader-owned. A modifier-block key on `event_modifier` goes to the block; an unplaced modifier key is logged and left out; every other key is a descriptor field. A nickname's generated `Chance` property records `chance`, which no descriptor row carries, so setting it refuses the nickname at the append.
 - `net.Trait` records a modifier-block key for the embedded block (and writes it on a new and on an existing trait), a descriptor field for any of its 74 rows, and refuses the engine-only keys it does not carry (`opinions`, `country`, `province`, `congenital`, `tolerates_<religion>`) with one line at `Configure`. Create-only fields are refused at the append on a shipped trait with one line; the remaining descriptor fields are written into it.
 - `net.JobAction` records a modifier-block key for the embedded block at `+0x188`, a descriptor field for any of its 7 rows (`attribute`, `attribute_cap`, `events`, `liege_modifier`, `offmap`, `trigger`, `potential`), and refuses `display_on_map` at `Configure` with one line: the item parser `0x140334360` is absent from the corpus, so the 0xb8-byte item list is not guessed. `Events` and `LiegeModifier` are create-only; `Attribute`, `AttributeCap`, `Offmap` and the embedded block are safe on an existing action, and the two clause delegates go through the generic `DefinitionClause` seam in Replace mode.
+- `net.CouncilPosition` records a descriptor field for its two scalar rows (`icon`, `may_request_law_change`), its two pointer-stored trigger clauses (`potential` at `+0x58`, `war_target` at `+0x180`) through `DefinitionClause` in Replace mode, and its two weighted blocks (`selection` at `+0x60`, `default_selection` at `+0xf0`) through the generic `SetContentWeightedBlock` entry; `voting_patterns` and any other key (the keyed override map at `+0x1a0`) are refused at `Configure` with one line naming `council_voting` (not a carried kind in this build). The two clauses and two blocks are rewritable on an existing position; `Icon` and `MayRequestLawChange` are prefilled.
 - `net.CultureGroup` records a descriptor field for any of its 6 rows (`graphical_cultures`, `graphical_culture`, `second_graphical_culture`, `unit_graphical_culture`, `unit_graphical_cultures`, `alternate_start`). `graphical_cultures`/`unit_graphical_cultures` resolve their names through `FUN_1407BA2E0` into the 8-byte pointer vector (`graphical_culture` replaces it with one pointer, `second_graphical_culture` appends one); `alternate_start` is a clause row installed through `net.DefinitionClause`, not a bag field.
 - `net.Culture` records a modifier-block key for the embedded block at `+0x400`, a descriptor field for any of its 42 rows (`group`, `parent`, `modifier`, `secondary_event_pictures`, the free-text patronym/prefix/suffix keys, `tribal_name`, the flags, `grammar_transform` (`CultureGrammarTransform`), the six name chances, `male_names`/`female_names`, `graphical*`, `alternate_start`), and resolves `group` through the culture_group finder and `parent` through the culture finder. `Group`, `Parent`, `MaleNames` and `FemaleNames` are create-only; an unknown key on a kind with a modifier block is treated as an unplaced modifier key and logged, while `color` on `culture_group` (no modifier block) is refused at the append as not in the descriptor.
 - `net.ReligionGroup` records a descriptor field for any of its 18 rows (`graphical_culture`, `alternate_start`, `male_names`/`female_names`, `piety_name`, `crusade_cb`, the booleans, `ai_convert_*`, `religious_clothing_*`, `interface_skin`, `merge_republic_interface`); its `alternate_start` clause row goes through `net.DefinitionClause("religion_group", name, "alternate_start", ...)`. A name the registry answers writes into the group in place.
@@ -656,7 +657,7 @@ The kinds this build applies are **building, minor_title, job_title, job_action,
 - `net.ReligionModifier` records a descriptor field for any of its 21 rows (`opinion`/`authority`, `months`/`years`, the 17 reason and behaviour booleans). `authority` and `years` are width-0 aliases of the `opinion` (`+0x54`) and `months` (`+0x58`) slots: `authority` writes the same 4-byte integer and `years` stores `value * 12`. A name the registry answers writes into that object in place; an unknown key is refused at the append with one line naming the field. `DeposedAntipope` style name-cache effects do not exist: the loader caches `deposed_antipope` at manager `+0x238` and an appended name does not update that pointer.
 - A host that is not the game refuses content by name: each descriptor's registry address is checked against the main module image, so in a non-game host the registry resolves to nothing and the kind answers 0 with one line naming it.
 
-The native loader is wired for five kinds with clause slots (`net.Building`, `net.MinorTitle`, `net.JobTitle`, `net.Law` and `net.SuccessionVoting`) plus `Trait`'s potential slot and `JobAction`'s two embedded trigger slots, the bespoke `net.DefinedText` and the descriptor-driven `net.LawGroup`; for the other kinds `DeclareContent` records the declaration and setting a member records the field. Regenerate with `gen-content` in `tools/Ck2se/Tools`; `--check` runs before the ck2net build and fails on drift (see [generators.md](generators.md) and [build.md](build.md)).
+The native loader is wired for five kinds with clause slots (`net.Building`, `net.MinorTitle`, `net.JobTitle`, `net.Law` and `net.SuccessionVoting`) plus `Trait`'s potential slot, `JobAction`'s two embedded trigger slots and `CouncilPosition`'s two pointer-stored trigger slots, the bespoke `net.DefinedText` and the descriptor-driven `net.LawGroup`; for the other kinds `DeclareContent` records the declaration and setting a member records the field. Regenerate with `gen-content` in `tools/Ck2se/Tools`; `--check` runs before the ck2net build and fails on drift (see [generators.md](generators.md) and [build.md](build.md)).
 
 ### A building definition and its clauses
 
@@ -977,9 +978,57 @@ after the content window; `candidate_trigger` uses `SetDefinitionClause` (ABI 19
 attaches to the parsed body instead of replacing it. The registry schema is token-keyed and this
 kind carries no `ModifierBlock`; `council_voting` is a separate kind and registry.
 
+### Council position definitions and weighted blocks
+
+`net.CouncilPosition("hearthlight_probe_position", p => { ... })` defines a `council_position` (the
+five shipped definitions in `common/council_positions/*.txt`). The descriptor row is shape A1 on
+the shared 0x50-byte registry manager `DAT_141665E38`: the positions hash/vector sit at manager
+`+0x00` (registry root `rva:0x1665e38`, count `+0`, 0x1ff bucket count `+4`, buckets `+8`, vector
+`+0x10/+0x18/+0x20`); the manager's second registry at `+0x28` is `council_voting`. The object is
+`0x1b8` bytes (ctor `FUN_140407fd0`, id 8232), the script name is the `std::string` at `+0x10`, the
+loader is `FUN_140408d00` (dir `0x32`), the name finder is `FUN_1401ac900` (id 4374), and there is
+no finaliser and no save form.
+
+| Member | Key | Meaning |
+| --- | --- | --- |
+| `Icon` | `icon` | `int` at `+0x50` (ctor default 1); the council UI icon |
+| `MayRequestLawChange` | `may_request_law_change` | `bool` at `+0x54` (ctor default 1); gates council law-change requests |
+| `Potential` | `potential` | `Func<Character, bool>?` pointer-stored trigger clause at `+0x58`; the parser lazily allocates a 0x60 trigger block (vtable `0x140ff2d40`) and the clause seam creates or reuses that block |
+| `WarTarget` | `war_target` | `Func<Character, bool>?` pointer-stored trigger clause at `+0x180`; same 0x60 trigger block |
+| `Selection` | `selection` | `ScoreBlock?` int-factor weighted block at `+0x60` (0x90 bytes, vtable `0x141004720`, factor at block `+0x88` default 1, base trigger at `+0x28`, entries at `+0x10`) |
+| `DefaultSelection` | `default_selection` | `ScoreBlock?` int-factor weighted block at `+0xf0` (same layout, factor at object `+0x178`) |
+
+The two pointer clauses and the two weighted blocks use the descriptor field offsets, not a
+per-kind slot table: `Potential`/`WarTarget` go through `SetDefinitionClause` (ABI 197), which for
+a `clause-trigger-pointer` field creates or reuses the 0x60 block at the field offset, validates the
+`0x18e` class word and engine trigger vtable, and installs the managed child (Replace destroys the
+old children first; Attach keeps them); `Selection`/`DefaultSelection` use the generic
+`SetContentWeightedBlock` entry (ABI 204), which looks up the `weighted-block` descriptor row,
+clears the block's old plugin-owned base-trigger children and 0x68 entries, and refills the int
+factor, base trigger and entries through `SetScoreBlock` with `factorIsFloat=false`, leaving the
+block vtable untouched. Both entries apply after the content append window. Omitted members send
+nothing.
+
+`voting_patterns` (`+0x188`, a vector of resolved `council_voting*` from manager `+0x28`) and the
+parser's default-arm keyed override map (`+0x1a0`) are **refused one line** when supplied: they
+resolve names in the `council_voting` registry, whose content kind is not carried in this build,
+and no `council_voting` kind is invented here. A declaration key that is not one of
+the seven descriptor fields is refused as an override-map key for the same reason; the
+`VotingPatterns` field row remains in the descriptor with the `council-voting-list` type and is
+write-only and refused.
+
+**A name the registry already answers is written into.** The engine's own duplicate parse writes
+into the existing object (`0x140408d00#L283-L341`), so a `net.CouncilPosition` naming a shipped
+position (for example `loyalist`) skips construct and insert and writes only what the builder sets:
+`Icon` and `MayRequestLawChange` are readable and prefilled, so only changed values are sent; the
+pointer clauses and weighted blocks are write-only, so a supplied clause or block replaces that
+field's block and omitted ones stay as parsed. No finaliser runs and the loader's
+missing-localisation post-pass is warning-only (nothing to reproduce); the ctor resolves the
+display string at `+0x30` from localisation at construction.
+
 ### Installing a clause on an existing definition
 
-`net.JobTitleClause("job_chancellor", JobTitleClauseField.Allow, ClauseInstall.Attach, me => ...)` installs a managed clause onto an existing job title. The cross-cutting form `net.DefinitionClause(kind, name, field, mode, body)` uses the same native seam (`SetDefinitionClause`) for any kind whose manifest carries an embedded compound clause field: building (`potential`, `trigger`), minor title (`allowed_to_hold`, `allowed_to_grant`, `gain_effect`, `lose_effect`), job title (`allow`, `dismiss_trigger`, `gain_effect`, `lose_effect`, `retire_effect`, `death_effect`), trait (`potential`), law (`allow`, `revoke_allowed`, `third_party_allow`, `effect`, `revoke_effect`, `pass_effect`) and succession voting (`candidate_trigger`). Any other kind or field is refused one line. Each call records a clause install at `Configure` and applies it after the content append window. A `net.Trait` body's `Potential` member goes through the same seam after its content declaration, with `PotentialInstall` choosing `Attach` or `Replace`.
+`net.JobTitleClause("job_chancellor", JobTitleClauseField.Allow, ClauseInstall.Attach, me => ...)` installs a managed clause onto an existing job title. The cross-cutting form `net.DefinitionClause(kind, name, field, mode, body)` uses the same native seam (`SetDefinitionClause`) for any kind whose manifest carries an embedded compound clause field: building (`potential`, `trigger`), minor title (`allowed_to_hold`, `allowed_to_grant`, `gain_effect`, `lose_effect`), job title (`allow`, `dismiss_trigger`, `gain_effect`, `lose_effect`, `retire_effect`, `death_effect`), trait (`potential`), law (`allow`, `revoke_allowed`, `third_party_allow`, `effect`, `revoke_effect`, `pass_effect`), succession voting (`candidate_trigger`) and council position (`potential`, `war_target` - pointer-stored fields, where the seam creates or reuses the 0x60 trigger block at the field offset instead of writing an embedded compound). Any other kind or field is refused one line. Each call records a clause install at `Configure` and applies it after the content append window. A `net.Trait` body's `Potential` member goes through the same seam after its content declaration, with `PotentialInstall` choosing `Attach` or `Replace`.
 
 | Mode | Trigger slot | Effect slot |
 | --- | --- | --- |

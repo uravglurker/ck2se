@@ -1869,6 +1869,21 @@
                (count == 0 || stances != nullptr);
     }
 
+    unsigned char __cdecl StubSetContentWeightedBlock(const char* kind, const char* modId,
+                                                      const char* name, const char* field,
+                                                      int factor, void* body, void* state,
+                                                      const EventTimeModifierSpec* specs,
+                                                      int count) {
+        Say("[table] SetContentWeightedBlock(kind=%s mod=%s name=%s field=%s factor=%d body=%s entries=%d)\n",
+            kind != nullptr ? kind : "?", modId != nullptr ? modId : "?",
+            name != nullptr ? name : "?", field != nullptr ? field : "?", factor,
+            body != nullptr ? "yes" : "no", count);
+        (void)specs;
+        return kind != nullptr && modId != nullptr && name != nullptr && field != nullptr &&
+               count >= 0 && (count == 0 || specs != nullptr) &&
+               ((body == nullptr) == (state == nullptr));
+    }
+
     unsigned char __cdecl StubRegisterScoreValue(const char* name, int mode, void* body,
                                                  void* state) {
         Say("[table] RegisterScoreValue(name=%s mode=%d body=%s state=%s)\n",

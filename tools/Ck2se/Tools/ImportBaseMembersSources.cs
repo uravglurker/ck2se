@@ -160,6 +160,8 @@ public sealed class ImportBaseMembersSources
         ["job_titles\0show_in_council_screen"] = "1",
         ["job_actions\0attribute"] = "2",
         ["job_actions\0attribute_cap"] = "2147483647",
+        ["council_positions\0icon"] = "1",
+        ["council_positions\0may_request_law_change"] = "1",
         ["traits\0attribute"] = "0",
         ["traits\0combat"] = "5",
         ["traits\0can_hold_titles"] = "1",

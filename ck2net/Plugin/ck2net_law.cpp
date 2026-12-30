@@ -118,9 +118,6 @@ namespace {
 constexpr std::size_t kLawDefaultSelectionByteOffset = 0x921;
 constexpr std::size_t kLawAcceptanceThresholdOffset = 0x90;
 constexpr std::size_t kLawAcceptanceShowMaybeOffset = 0x94;
-// The engine handler allocates a 0x60 trigger block (operator_new(0x60), memset, base ctor
-// 0x140AB6390 whose writes end at +0x5f, then vtable PTR_FUN_140ff2d40).
-constexpr std::size_t kLawPointerBlockAllocSize = 0x60;
 
 struct LawClauseSlotInfo {
     int slot;
@@ -154,144 +151,10 @@ void LawClauseRefuse(const char* modId, const char* name, const char* field, con
         field != nullptr && field[0] != '\0' ? field : "?", what);
 }
 
-// Destroys the children of an embedded clause block through their own vtable slot 0 with flag 1
-// (the engine's walk, 0x140AB6430#L19-L38 / 0x140544AF0#L19-L38), then empties the vector.
-void DestroyClauseChildren(unsigned char* container) {
-    auto** begin = *reinterpret_cast<void***>(container + kBlockChildrenOffset);
-    auto** end = *reinterpret_cast<void***>(container + kBlockChildrenOffset + 8);
-    if (begin != nullptr && end != nullptr && end >= begin) {
-        for (auto** child = begin; child < end; ++child) {
-            if (*child == nullptr) continue;
-            void** vtable = *reinterpret_cast<void***>(*child);
-            if (vtable == nullptr || vtable[0] == nullptr) continue;
-            reinterpret_cast<void(__cdecl*)(void*, int)>(vtable[0])(*child, 1);
-        }
-    }
-    if (begin != nullptr) *reinterpret_cast<void***>(container + kBlockChildrenOffset + 8) = begin;
-}
-
-// A weighted block replacement: destroys the base-trigger children and modifier entries this
-// plugin built (each child first, then the entry through its vtable slot 0), then leaves the
-// vectors empty for SetScoreBlock to fill. A scripted_score_value named in the block puts the
-// value's shared entry pointers into the entries vector and its top-level trigger children into
-// the base trigger children vector; those are only dropped, never destroyed (the engine's block
-// destructor 0x14082DC40 does not destroy entries either).
-void ClearScoreBlock(unsigned char* block) {
-    auto* trigger = block + kEventModifierTriggerOffset;
-    auto** triggerBegin = *reinterpret_cast<void***>(trigger + kBlockChildrenOffset);
-    auto** triggerEnd = *reinterpret_cast<void***>(trigger + kBlockChildrenOffset + 8);
-    if (triggerBegin != nullptr && triggerEnd != nullptr && triggerEnd >= triggerBegin) {
-        for (auto** child = triggerBegin; child < triggerEnd; ++child) {
-            if (!TakeOwnedScoreBaseTrigger(*child)) continue;
-            void** vtable = *reinterpret_cast<void***>(*child);
-            if (vtable != nullptr && vtable[0] != nullptr)
-                reinterpret_cast<void(__cdecl*)(void*, int)>(vtable[0])(*child, 1);
-        }
-    }
-    if (triggerBegin != nullptr)
-        *reinterpret_cast<void***>(trigger + kBlockChildrenOffset + 8) = triggerBegin;
-    auto** begin = *reinterpret_cast<void***>(block + kEventModifierEntriesOffset);
-    auto** end = *reinterpret_cast<void***>(block + kEventModifierEntriesOffset + 8);
-    if (begin != nullptr && end != nullptr && end >= begin) {
-        for (auto** entry = begin; entry < end; ++entry) {
-            if (!TakeOwnedScoreEntry(*entry)) continue;
-            auto* entryBytes = static_cast<unsigned char*>(*entry);
-            DestroyClauseChildren(entryBytes);
-            void** vtable = *reinterpret_cast<void***>(*entry);
-            if (vtable != nullptr && vtable[0] != nullptr)
-                reinterpret_cast<void(__cdecl*)(void*, int)>(vtable[0])(*entry, 1);
-        }
-    }
-    if (begin != nullptr) *reinterpret_cast<void***>(block + kEventModifierEntriesOffset + 8) = begin;
-}
-
 bool InstallPointerTrigger(unsigned char* law, const char* modId, const char* name,
                            const LawClauseSlotInfo& info, void* body, void* state) {
-    if (body == nullptr || state == nullptr) {
-        LawClauseRefuse(modId, name, info.name, "needs a managed body and its state");
-        return false;
-    }
-    if (g_clause == nullptr || g_pushBack == nullptr) {
-        LawClauseRefuse(modId, name, info.name,
-                        "cannot build a clause (the clause class or push_back did not resolve)");
-        return false;
-    }
-    void* existing = nullptr;
-    std::memcpy(&existing, law + info.offset, sizeof(existing));
-    unsigned char* container = static_cast<unsigned char*>(existing);
-    bool created = false;
-    bool reused = false;
-    void* triggerVtable = ContentResolveId(kIdEventPreTriggerVtable);
-    if (container == nullptr) {
-        auto allocate = g_decisionAlloc;
-        auto freeBlock = g_decisionFree;
-        auto ctorRaw = ContentResolveId(kIdEventTimeEntryCtor);
-        if (allocate == nullptr || ctorRaw == nullptr || triggerVtable == nullptr) {
-            LawClauseRefuse(modId, name, info.name,
-                            "cannot create the 0x60 trigger block (allocator, ctor or vtable "
-                            "did not resolve)");
-            return false;
-        }
-        void* memory = allocate(kLawPointerBlockAllocSize);
-        if (memory == nullptr) {
-            LawClauseRefuse(modId, name, info.name, "has no memory for the 0x60 trigger block");
-            return false;
-        }
-        std::memset(memory, 0, kLawPointerBlockAllocSize);
-        auto ctor = reinterpret_cast<void*(__cdecl*)(void*, int)>(ctorRaw);
-        void* built = ctor(memory, -1);
-        if (built == nullptr) {
-            if (freeBlock != nullptr) freeBlock(memory);
-            LawClauseRefuse(modId, name, info.name,
-                            "the trigger block ctor produced nothing");
-            return false;
-        }
-        *reinterpret_cast<void**>(memory) = triggerVtable;
-        container = static_cast<unsigned char*>(memory);
-        created = true;
-    } else {
-        std::uint32_t stamp = 0;
-        std::memcpy(&stamp, container + 0x08, sizeof(stamp));
-        if (stamp != 0x18eu) {
-            LawClauseRefuse(modId, name, info.name,
-                            "the pointer trigger block has no 0x18e class word - bad clause target");
-            return false;
-        }
-        void* actual = *reinterpret_cast<void**>(container);
-        if (triggerVtable != nullptr && actual != triggerVtable) {
-            LawClauseRefuse(modId, name, info.name,
-                            "the pointer trigger block has a foreign vtable - bad clause target");
-            return false;
-        }
-        reused = true;
-    }
-
-    unsigned char token[ck2net::kTokenRecordSize] = {};
-    const std::int32_t unknownKind = ck2net::kUnknownWordKind;
-    std::memcpy(token, &unknownKind, sizeof(unknownKind));
-    std::snprintf(reinterpret_cast<char*>(token) + sizeof(unknownKind),
-                  ck2net::kTokenRecordSize - sizeof(unknownKind), "%s", name);
-    void* clause = MakeNamedClause(modId, name, CK2NET_CLAUSE_TRIGGER, body, state, token);
-    if (clause == nullptr) {
-        if (created && g_decisionFree != nullptr) g_decisionFree(container);
-        LawClauseRefuse(modId, name, info.name, "could not be built as a managed clause");
-        return false;
-    }
-    if (reused) DestroyClauseChildren(container);
-    void* child = clause;
-    g_pushBack(container + kBlockChildrenOffset, &child);
-    if (!VectorHas(container + kBlockChildrenOffset, clause)) {
-        DestroyDecisionClause(clause);
-        if (created && g_decisionFree != nullptr) g_decisionFree(container);
-        LawClauseRefuse(modId, name, info.name,
-                        "was not appended to its trigger block - bad clause target");
-        return false;
-    }
-    if (created) std::memcpy(law + info.offset, &container, sizeof(container));
-    Log(0, "law '%s' (mod '%s'): %s trigger clause installed in the pointer block at +0x%zx (%s)",
-        name, modId, info.name, info.offset,
-        created ? "block created" : "existing block reused");
-    return true;
+    return ContentInstallPointerTrigger(law, modId, "law", name, info.name, info.offset, body,
+                                        state, true);
 }
 
 bool ApplyScoreClause(unsigned char* law, const PendingLawClause& pending,
@@ -304,7 +167,7 @@ bool ApplyScoreClause(unsigned char* law, const PendingLawClause& pending,
         return false;
     }
     auto* block = law + info.offset;
-    ClearScoreBlock(block);
+    ContentClearScoreBlock(block);
     const EventTimeModifierSpec* specs = pending.specs.empty() ? nullptr : pending.specs.data();
     if (!SetScoreBlock(block, pending.name.c_str(), info.name, pending.modId.c_str(),
                        pending.factor, pending.body, pending.state, specs,

@@ -1,10 +1,10 @@
 // GENERATED FILE - do not edit. Regenerate with: dotnet tools/Ck2se/Tools/bin/Release/net10.0/Ck2se.Tools.dll gen-content
-// Source: ck2net/gen/kinds.csv c35c3a544ac4e4da9bdc6ca232f31b87563daec880878b3ec0f6221386a78e80, fields.csv 2a155d3d1c553bf1998aa09a1771d053464e38db7fd9aab51015abec9b3ed347, enums.csv 097a3437fd8cd0357d68eb25fcad13624b439a3f0e66e5fccfaffbd95ac66496.
-// manifest sha256 4a87b881624261a575098e4116080eca52d48747d09d8d047fe343f8d8a5b118; kinds 18, fields 379, enums 7.
+// Source: ck2net/gen/kinds.csv 2cb9dcfec2ac81c838180bfe1575e096d1518fa0b4e74ab0b038552067739aa7, fields.csv 86d1ec5ac699b8c693eb702e49114b6cf14c91ee737606a4e68cc91602eea565, enums.csv 097a3437fd8cd0357d68eb25fcad13624b439a3f0e66e5fccfaffbd95ac66496.
+// manifest sha256 47d96fcf1c4e0ed0b8bee26d3795a7c542bd6afb0b387bcc62328fd22f74f938; kinds 19, fields 386, enums 7.
 
 #include "ck2net_content_table.g.h"
 
 namespace ck2net::content
 {
-    static_assert(kKindCount == 18u, "the generated kind count drifted");
+    static_assert(kKindCount == 19u, "the generated kind count drifted");
 }
