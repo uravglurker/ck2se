@@ -76,7 +76,8 @@ and a CK2 3.3.3 `CK2game.exe` (`--exe` or `CK2_GAME_EXE`). It writes
   `trade_route` is A1 `rva:0x1667538` with `count=0x10`/`begin=0x20`, size `0x880`, ctor 18351,
   insert 18381, find 18382, name `0x18`, save none, and the new `int-list` / `int-list-list`
   writers (`start` create-only; `path` refused first cut) plus the `+0x50` modifier-kind row;
-  `offmap_power` is A2 `rva:0x1667380`, size `0x508`, ctor 15554 with `$id`, find `token-scan`
+  `offmap_power` is A2 `rva:0x1667380`, modify-only (a new name is refused at Configure; the
+  descriptor keeps the create path for a future engine-registration card), size `0x508`, ctor 15554 with `$id`, find `token-scan`
   15563 (the plugin calls the 2-arg `FUN_1408A2500` directly instead of TokenSearch's 3-arg call),
   save name, the `token-id-string` / `date-string` / `int-token-list` writers, `object-list` /
   `sub-object` / `pointer-ref` refused rows and the title/government after-insert hook;

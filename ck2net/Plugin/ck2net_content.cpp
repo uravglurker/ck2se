@@ -852,6 +852,21 @@ int __cdecl TableDeclareContent(const char* kind, const char* modId, const char*
         }
         declaration.fields.push_back(std::move(field));
     }
+    if (std::strcmp(kind, "offmap_power") == 0) {
+        const ck2net::Ck2NetKindDesc* descriptor = ContentKindDesc("offmap_power");
+        void* registry = descriptor != nullptr ? ContentResolveRegistry(*descriptor) : nullptr;
+        void* existing = descriptor != nullptr && registry != nullptr
+                             ? ContentFindName(*descriptor, registry, name)
+                             : nullptr;
+        if (existing == nullptr) {
+            Log(2, "ck2se: content: mod '%s' kind 'offmap_power' declaration '%s' refused: a new "
+                   "offmap power cannot be created - the engine has no post-startup registration "
+                   "for a new power (no token object; its empty temple_names vector at +0x468 "
+                   "crashes on load); only shipped offmap powers can be modified",
+                modId, name);
+            return 0;
+        }
+    }
     if (std::strcmp(kind, "retinue_subunit") == 0) {
         bool prestige = false;
         bool piety = false;

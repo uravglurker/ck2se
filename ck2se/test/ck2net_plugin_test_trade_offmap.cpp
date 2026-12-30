@@ -376,36 +376,24 @@ void RunTradeRouteOffmapTests(HMODULE module) {
         fields.Bool("currency_reset_on_dynasty_change", true);
         fields.List("policies", policyItems, 2);
         fields.List("statuses", statusItems, 1);
-        Check(shipped != nullptr &&
-                  declareContent("offmap_power", "testmod", "probe_power", 0, 0, fields.fields,
-                                 fields.count) == 1,
-              "create offmap_power: the declaration records");
-        applyContent();
-        void* object = offmapPowerObject("probe_power");
         void* sentinel = OffmapPowerStandInSentinel();
         void* missed = OffmapPowerStandInFindRaw("missing_power");
-        Check(object != nullptr && OffmapPowerStandInVectorCount() == 2 &&
-                  OffmapPowerStandInVectorAt(1) == object && g_offmapPowerCtorCalls == 2 &&
-                  sentinel != nullptr && missed == sentinel &&
-                  offmapPowerObject("missing_power") == nullptr,
-              "create offmap_power: the power is appended; the 2-arg token-scan finder answers "
-              "the sentinel on a miss and the plugin rejects it (null, not modify-existing)");
-        if (object != nullptr) {
-            Check(TWord(object, 0x20) != 0 && TString(object, 0x28) == "probe_china" &&
-                      TString(object, 0xa8) == "probe_window" &&
-                      TString(object, 0xc8) == "probe_button" &&
-                      TString(object, 0x48) == "probe_currency" &&
-                      TString(object, 0x68) == "title_probe_emperor" &&
-                      TString(object, 0x88) == "e_probe_governor" &&
-                      TString(object, 0xe8) == "confucian_bureaucracy" &&
-                      TString(object, 0x108) == "probe_sound" &&
-                      TWord(object, 0x4f8) != 0x18e && TWord(object, 0x4fc) != 0x18e &&
-                      TWord(object, 0x500) == 4 && TByte(object, 0x504) == 1 &&
-                      TByte(object, 0x505) == 1 && TVectorCount(object, 0x2b8) == 2 &&
-                      TVectorCount(object, 0x2d0) == 1,
-                  "create offmap_power: strings, interned token ids, tier, bools and the policy/"
-                  "status int-token vectors land at their offsets");
-        }
+        Check(shipped != nullptr &&
+                  declareContent("offmap_power", "testmod", "probe_power", 0, 0, fields.fields,
+                                 fields.count) == 0 &&
+                  PluginLogged("a new offmap power cannot be created") &&
+                  PluginLogged("no token object; its empty temple_names vector at +0x468 crashes "
+                               "on load") &&
+                  PluginLogged("only shipped offmap powers can be modified"),
+              "refuse new offmap_power: a new power name is refused at Configure with one line "
+              "naming the missing engine registration and the +0x468 temple_names load crash");
+        applyContent();
+        Check(offmapPowerObject("probe_power") == nullptr &&
+                  OffmapPowerStandInVectorCount() == 1 &&
+                  OffmapPowerStandInVectorAt(0) == shipped && g_offmapPowerCtorCalls == 1 &&
+                  sentinel != nullptr && missed == sentinel,
+              "refuse new offmap_power: nothing is constructed or inserted and the shipped power "
+              "stays the only entry; the finder still answers the sentinel on a miss");
         clearPending();
         resetApplied();
 
