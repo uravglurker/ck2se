@@ -667,6 +667,12 @@ CK2SE_PLUGIN_EXPORT int Ck2NetTest_SetReligion(void* character, void* religion) 
     return table.SetReligion(character, religion);
 }
 
+CK2SE_PLUGIN_EXPORT void* Ck2NetTest_CharacterPrimaryTitle(void* character) {
+    Table table{};
+    FillTable(&table, 2);
+    return table.CharacterPrimaryTitle(character);
+}
+
 CK2SE_PLUGIN_EXPORT int Ck2NetTest_TitleWired() { return g_titleWired ? 1 : 0; }
 
 CK2SE_PLUGIN_EXPORT int Ck2NetTest_CharacterName(void* character, char* buffer, int capacity) {

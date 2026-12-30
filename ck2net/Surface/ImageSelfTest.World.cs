@@ -166,6 +166,11 @@ internal static unsafe partial class ImageSelfTest
         Check(fromfromTitle == 0 && SaidSince(host, before, "ScopeFromfromTitle is not served from an image"),
             "Character.FromfromTitle refuses by name and answers the empty handle: the evaluation context is engine state");
 
+        before = host.Lines.Count;
+        nint primaryTitle = Ck2NetRuntime.CharacterPrimaryTitle(pointer);
+        Check(primaryTitle == 0 && SaidSince(host, before, "CharacterPrimaryTitle is not served from an image"),
+            "Character.PrimaryTitle refuses by name and answers the empty handle: the primary-title body is engine code");
+
         // A 4-byte read that starts inside a dumped range and ends past it.
         ImageFile.Range last = image.Ranges[image.Ranges.Count - 1];
         bool crossed = image.TryRead(last.End - 2, 4, out _, out string crossing);

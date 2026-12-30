@@ -528,6 +528,8 @@
     // The title the ScopeFromfromTitle entry answers: the FROMFROM scope's own title, which on a
     // non-capital building is not the capital_holding link's title.
     void* g_fromfromTitle = nullptr;
+    // The primary title CharacterPrimaryTitle answers for FakeCharacter; null (unlanded) by default.
+    void* g_primaryTitleAnswer = nullptr;
     int g_tierAnswer = 3;
     int g_provinceTechAnswer = 3;
     // The context province the ScopeProvince entry answers, and when set only that province has
@@ -1378,6 +1380,12 @@
         g_eventImmediates.push_back(EventImmediate{key, body, state});
         Say("[table] SetEventImmediate(%s, body 1, state 1) -> 1\n", eventName);
         return 1;
+    }
+
+    void* __cdecl StubCharacterPrimaryTitle(void* character)
+    {
+        if (character != nullptr && character == FakeCharacter) return g_primaryTitleAnswer;
+        return nullptr;
     }
 
     int __cdecl StubTitleGet(int id, void** outTitle)

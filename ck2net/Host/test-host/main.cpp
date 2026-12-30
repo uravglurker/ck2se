@@ -10460,6 +10460,7 @@ int wmain(int argc, wchar_t** argv)
     bool goodDemesneFailed = false;
     bool goodSiblingsFailed = false;
     bool goodProvinceScopeFailed = false;
+    bool goodPrimaryTitleFailed = false;
     int nativeFixtureBodies = 0;
     bool nativeFixtureFailed = false;
     bool goodDelayedFireInvoked = false;
@@ -10467,6 +10468,7 @@ int wmain(int argc, wchar_t** argv)
     bool goodTargetReadInvoked = false;
     bool goodRoundTripInvoked = false;
     bool goodFireFromInvoked = false;
+    g_primaryTitleAnswer = FakeTitleCounty;
     for (const Registration& registration : g_triggers)
     {
         if (!registration.live || registration.body == nullptr)
@@ -10490,7 +10492,14 @@ int wmain(int argc, wchar_t** argv)
             goodSiblingsFailed = true;
         if (registration.name == "good_province_scope" && result == 0)
             goodProvinceScopeFailed = true;
+        if (registration.name == "good_primary_title" && result == 0)
+            goodPrimaryTitleFailed = true;
     }
+    g_primaryTitleAnswer = nullptr;
+    if (goodPrimaryTitleFailed)
+        return Fail("the good_primary_title trigger answered 0 - Character.PrimaryTitle did not "
+                    "resolve the landed fixture's county title (Id 0, Mopsouestia, County) or an "
+                    "unlanded/empty handle did not answer the empty Title");
     if (goodDemesneFailed)
         return Fail("the good_demesne trigger answered 0 - the DemesneProvinces container did "
                     "not round-trip through the shipped table (one county of three titles, "

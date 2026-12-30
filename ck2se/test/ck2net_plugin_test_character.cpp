@@ -1206,6 +1206,23 @@ void RunCharacterAccessorTests() {
     Check(ck2net::CharacterIsLanded(character) == 0, "no title object is not landed");
     g_titleAnswer = g_title;
 
+    g_primaryTitleCalls = 0;
+    g_titleCalls = 0;
+    Check(ck2net::CharacterPrimaryTitle(character) == g_title,
+          "PrimaryTitle answers the title object the primary-title body returned");
+    Check(g_primaryTitleCalls == 1 && g_titleCalls == 1,
+          "PrimaryTitle calls the resolved primary-title function once, then the title validity");
+    g_titleValid = 0;
+    Check(ck2net::CharacterPrimaryTitle(character) == nullptr,
+          "a title whose IsValid is false answers no Title handle");
+    g_titleValid = 1;
+    g_titleAnswer = nullptr;
+    Check(ck2net::CharacterPrimaryTitle(character) == nullptr,
+          "no title object answers no Title handle");
+    g_titleAnswer = g_title;
+    Check(ck2net::CharacterPrimaryTitle(nullptr) == nullptr,
+          "an empty character handle answers no Title handle");
+
     FillLiveCharacter();
     int countTraitId = -1;
     Check(ck2net::CharacterTraitSet(character, -1, &countTraitId) == 2 &&
@@ -2449,6 +2466,9 @@ void RunCharacterAccessorTests() {
     g_titleCalls = 0;
     Check(ck2net::CharacterIsLanded(character) == 0,
           "IsLanded does not run for a destroyed character");
+    Check(ck2net::CharacterPrimaryTitle(character) == nullptr && g_primaryTitleCalls == 0 &&
+              g_titleCalls == 0,
+          "PrimaryTitle does not run for a destroyed character");
     Check(g_primaryTitleCalls == 0 && g_titleCalls == 0,
           "no engine call is made for a destroyed character");
     Check(ck2net::CharacterHasTrait(character, "brave") == 0,

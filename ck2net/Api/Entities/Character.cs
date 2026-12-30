@@ -671,6 +671,18 @@ namespace Ck2Net.Api
         /// docs/ck2net.md's province technology section.</summary>
         public Title CapitalHolding => Scope<Title>(kCapitalHoldingKey);
 
+        /// <summary>`primary_title`: the character's primary landed title, through the resolved engine
+        /// primary-title body (0x140200870). The empty Title when the character holds none, the handle is
+        /// not live, the body did not resolve or the read faulted.</summary>
+        public Title PrimaryTitle
+        {
+            get
+            {
+                nint pointer = Ck2NetRuntime.CharacterPrimaryTitle(RawPointer);
+                return pointer == 0 ? default : Ck2NetRuntime.FromTitlePointer(pointer);
+            }
+        }
+
         /// <summary>The province the call's evaluation context is scoped to (ABI 136): the building
         /// parser clears the context and writes the holding province's u16 id into context+0x14
         /// (and context+0x10 = 1) at 0x1409FC8B0#L67-L71. The entry reads the +0x14 dword alone and

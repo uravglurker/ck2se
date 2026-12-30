@@ -71,6 +71,9 @@ namespace Ck2Net.Api
         internal static nint ScopeFromfromTitle(nint character) =>
             Host.ScopeFromfromTitle(character);
 
+        internal static nint CharacterPrimaryTitle(nint character) =>
+            character == 0 ? 0 : Host.CharacterPrimaryTitle(character);
+
         internal static byte IsMarried(nint character) => Host.Married(character);
 
         internal static byte SameSex(nint character, nint other) => Host.SameSex(character, other);

@@ -1,15 +1,15 @@
 // GENERATED FILE - do not edit. Regenerate with: dotnet tools/Ck2se/Tools/bin/Release/net10.0/Ck2se.Tools.dll gen-abi
 //
 // Source: ck2net/gen/abi.csv
-//   sha256 a6f7a66c41dd299ee749f4ff45c69273c089d9fba93e57a358d423c45099c2d4; 207 table words, ABI version 107, 1656 bytes on x64.
+//   sha256 3535fb8fda2dd097eee47c456474db985ab3951b70c568523aa80814ffd2df43; 208 table words, ABI version 107, 1664 bytes on x64.
 //
 // Include inside the owning namespace. The table is append-only: a new entry goes at the
 // end of abi.csv and never between two existing rows.
 
 constexpr int kAbiTableVersion = 107;
-constexpr int kAbiTableWords = 207;
-constexpr int kAbiTableBytes = 1656;
-constexpr int kAbiEntryCount = 206;
+constexpr int kAbiTableWords = 208;
+constexpr int kAbiTableBytes = 1664;
+constexpr int kAbiEntryCount = 207;
 
 // One typedef per distinct native signature. A new ABI row names its typedef in abi.csv.
 using RegisterFn = unsigned char(__cdecl*)(const char* name, int valueKind, void* body, void* state);
@@ -364,6 +364,7 @@ struct Table {
     SetContentWeightedBlockFloatFn SetContentWeightedBlockFloat;
     RegisterDefinedTextV2Fn RegisterDefinedTextV2;
     CharacterNameFn CharacterName;
+    ScopeFn CharacterPrimaryTitle;
 };
 
 // 1 when every function word is set: a missing mirror assignment is refused rather than called.
@@ -573,5 +574,6 @@ inline bool AbiTableComplete(const Table& table) {
            table.SetContentWeightedBlock != nullptr &&
            table.SetContentWeightedBlockFloat != nullptr &&
            table.RegisterDefinedTextV2 != nullptr &&
-           table.CharacterName != nullptr;
+           table.CharacterName != nullptr &&
+           table.CharacterPrimaryTitle != nullptr;
 }

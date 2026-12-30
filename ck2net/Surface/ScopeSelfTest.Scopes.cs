@@ -49,6 +49,7 @@ internal static unsafe partial class ScopeSelfTest
             Banish = (delegate* unmanaged[Cdecl]<nint, byte>)&StandInBanish,
             ScopeProvince = (delegate* unmanaged[Cdecl]<nint, int>)&StandInScopeProvince,
             ScopeFromfromTitle = (delegate* unmanaged[Cdecl]<nint, nint>)&StandInScopeFromfromTitle,
+            CharacterPrimaryTitle = (delegate* unmanaged[Cdecl]<nint, nint>)&StandInCharacterPrimaryTitle,
             TitleGet = (delegate* unmanaged[Cdecl]<int, nint*, int>)&StandInTitleGet,
             TitleName = (delegate* unmanaged[Cdecl]<nint, byte*, int, int>)&StandInTitleName,
             CharacterName = (delegate* unmanaged[Cdecl]<nint, byte*, int, int>)&StandInCharacterName,
@@ -139,6 +140,17 @@ internal static unsafe partial class ScopeSelfTest
             "an unknown id is default: no id, no name");
         Check(default(Title).Id == -1 && default(Title).Name == null,
             "an empty title has no id and no name");
+
+        Title primaryTitle = me.PrimaryTitle;
+        Check(primaryTitle.Pointer == (IntPtr)TitlePointer && primaryTitle.Id == 42 &&
+              primaryTitle.Name == "Mopsouest\u00eda" && primaryTitle.Rank == TitleRank.County &&
+              primaryTitle.IsValid,
+            "PrimaryTitle answers the title whose Id, Name and Rank match it");
+        Check(!me.Liege.PrimaryTitle.IsValid && me.Liege.PrimaryTitle.Id == -1 &&
+              me.Liege.PrimaryTitle.Name == null,
+            "an unlanded character answers the empty Title");
+        Check(!default(Character).PrimaryTitle.IsValid && default(Character).PrimaryTitle.Id == -1,
+            "an empty character handle answers the empty Title");
 
         Province capital = me.Scope<Province>("capital");
         Check(capital.Pointer == (IntPtr)ProvincePointer && capital.IsValid,

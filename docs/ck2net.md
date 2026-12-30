@@ -115,6 +115,7 @@ The table lists the hand-written `Character` members. Generated Base members (`A
 | `Liege`, `HolderScope`, `Owner` | `Character` handles: the `liege`, `holder_scope` and `owner` links |
 | `Capital` | `Province` handle: the `capital` link |
 | `CapitalHolding` | `Title` handle: the `capital_holding` link, read only |
+| `PrimaryTitle` | `Title` handle: the character's primary landed title (the engine's primary-title body, `FUN_140200870`); the empty `Title` (`IsValid` false) for an unlanded or dead character |
 | `ScopeProvince` | `Province` handle: the province the call's context is scoped to; empty when there is none, outside a body or outside a `Character.InScope` scope |
 | `FromfromTitle` | `Title` handle: the title the call's FROMFROM scope carries |
 | `Titles` | `TitleSpan`: titles this character holds |

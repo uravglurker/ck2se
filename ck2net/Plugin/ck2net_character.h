@@ -1065,6 +1065,10 @@ int __cdecl CharacterGetPiety(void* character) noexcept;
 std::int64_t __cdecl CharacterGetWealth(void* character) noexcept;
 int __cdecl CharacterGetPrestige(void* character) noexcept;
 unsigned char __cdecl CharacterIsLanded(void* character) noexcept;
+// `primary_title`: the character's primary landed title through the resolved engine body
+// (0x140200870, FUN_140200870). The body answers the empty-title singleton for an unlanded
+// character, so the title's own IsValid (+0x40) is the gate: null means no handle.
+void* __cdecl CharacterPrimaryTitle(void* character) noexcept;
 // `in_command`: the engine's own test (0x1401AE040#L9-L18; the trigger inlines the same read,
 // 0x140B1C8D0#L11-L25): the object at +0xcf0 answers through vtable slot 9 first, then the record's
 // +0xcf8 pointer. The trigger's +0x1e9 validity gate is Alive() at this boundary.

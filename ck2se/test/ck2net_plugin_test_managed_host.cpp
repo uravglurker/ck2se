@@ -705,8 +705,8 @@ bool ManagedHost::Load(HMODULE module, const wchar_t* goodNet, const wchar_t* ba
           "the range's base is the namespace counter's value, in the engine's numbering");
     Check(PluginLogged("base 1000000, 100000 ids from the namespace counter, which is now 1100000"),
           "the block line names the step the counter actually took (one namespace block)");
-    Check(keyCount() == 16,
-          "eight trigger keys and eight effect keys were registered through the table");
+    Check(keyCount() == 17,
+          "nine trigger keys and eight effect keys were registered through the table");
     Check(keyText(0) != nullptr && std::strcmp(keyText(0), "boredom_good_is_bored") == 0,
           "the trigger key is <mod id>_<name>: the folder prefixes the registered name");
     Check(keyText(1) != nullptr && std::strcmp(keyText(1), "boredom_good_bore") == 0,
