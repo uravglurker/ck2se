@@ -2075,6 +2075,16 @@ void RunContentManifestTests(HMODULE module) {
                   contentLookup("trait", "brave", nullptr) == 6,
               "reference: an unknown kind or missing argument answers 6");
 
+        // A later refused duplicate declaration leaves a declared/recorded row under the same
+        // name; it must not shadow the earlier applied row.
+        resetApplied();
+        Check(declareContent("trait", "othermod", "reference_trait", 7, 1, nullptr, 0) == 1,
+              "reference: a duplicate declaration by another mod records for the window");
+        applyContent();
+        outId = 0;
+        Check(contentLookup("trait", "reference_trait", &outId) == 1 && outId == 2,
+              "reference: a later refused duplicate does not shadow the applied declaration");
+
         clearPending();
         resetApplied();
         Check(declareContent("trait", "testmod", "refused_reference", 6, 0, nullptr, 0) == 1,

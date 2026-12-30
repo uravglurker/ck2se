@@ -3826,6 +3826,7 @@ unsigned char __cdecl ContentLookup(const char* kindUtf8, const char* nameUtf8, 
     if (kindIndex < 0) return 6;
     const ContentKindDef& def = kContentKindDefs[kindIndex];
 
+    bool pendingRow = false;
     for (std::size_t index = g_contentLedger.size(); index > 0; --index) {
         const ContentLedgerItem& item = g_contentLedger[index - 1];
         if (std::strcmp(item.kind, def.canonical) != 0) continue;
@@ -3834,10 +3835,13 @@ unsigned char __cdecl ContentLookup(const char* kindUtf8, const char* nameUtf8, 
             *outId = item.id;
             return 1;
         }
-        return g_contentApplied.load(std::memory_order_acquire) ? 2 : 0;
+        // A later refused declaration leaves a declared/recorded row under the same name; it
+        // must not shadow an earlier applied row.
+        pendingRow = true;
     }
-
-    if (!g_contentApplied.load(std::memory_order_acquire)) return 0;
+    const bool applied = g_contentApplied.load(std::memory_order_acquire);
+    if (pendingRow) return applied ? 2 : 0;
+    if (!applied) return 0;
     if (def.descriptor == nullptr) return 2;
     const ck2net::Ck2NetKindDesc* descriptor = ContentKindDesc(def.descriptor);
     if (descriptor == nullptr) return 2;

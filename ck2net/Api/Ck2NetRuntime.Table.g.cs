@@ -1,7 +1,7 @@
 // GENERATED FILE - do not edit. Regenerate with: dotnet tools/Ck2se/Tools/bin/Release/net10.0/Ck2se.Tools.dll gen-abi
 //
 // Source: ck2net/gen/abi.csv
-//   sha256 0b1c4eccf5f0c5b53ce48f82c5bb7ceb52f247e15f457f0bc398aa7f236eb084; 209 table words, ABI version 107, 1672 bytes on x64.
+//   sha256 f8b12b34919533158061346a5b1eccb7e9a644b850e45e05c24feaa42b4ee3b1; 209 table words, ABI version 107, 1672 bytes on x64.
 
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;

@@ -365,6 +365,9 @@ KindState Applier::ApplyKind(const Ck2NetKindDesc& kind)
         return KindState::Refused;
     }
 
+    // All NextOrdinal kinds carry their id field from construct ($name,$ordinal), the after-insert
+    // fan-out rewrites objective's ordinal, and no kind assigns its id in the finaliser, so the
+    // id is read here before the finaliser runs.
     if (_host.engine.applied != nullptr)
     {
         const std::size_t count =
