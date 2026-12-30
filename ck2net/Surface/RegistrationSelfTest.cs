@@ -124,6 +124,16 @@ internal static unsafe class RegistrationSelfTest
     private static string _contentReadName = "";
     private static int _declaredCalls;
     private static readonly List<CapturedField> _declaredFields = new();
+    private static int _definedTextV2Calls;
+    private static string _definedTextV2Kind = "";
+    private static string _definedTextV2Mod = "";
+    private static string _definedTextV2Name = "";
+    private static readonly List<(string? Text, nint TextBody, nint TextState, nint TriggerBody,
+        nint TriggerState, int Weight)> _definedTextV2Entries = new();
+    private static string _definedTextV2FallbackText = "";
+    private static nint _definedTextV2FallbackBody;
+    private static nint _definedTextV2FallbackState;
+    private static int _definedTextV2Random = -1;
     private static int _definitionClauseCalls;
     private static string _definitionClauseKind = "";
     private static string _definitionClauseMod = "";
@@ -267,6 +277,8 @@ internal static unsafe class RegistrationSelfTest
                     (delegate* unmanaged[Cdecl]<nint, nint, byte>)&StandInAddActionEvent,
                 RegisterDefinedText =
                     (delegate* unmanaged[Cdecl]<nint, nint, nint, nint, int, nint, byte, byte>)&StandInRegisterDefinedText,
+                RegisterDefinedTextV2 =
+                    (delegate* unmanaged[Cdecl]<nint, nint, nint, nint, int, nint, nint, nint, byte, byte>)&StandInRegisterDefinedTextV2,
                 FireEvent =
                     (delegate* unmanaged[Cdecl]<nint, nint, byte>)&StandInFireEvent,
             };
@@ -1165,6 +1177,7 @@ internal static unsafe class RegistrationSelfTest
             CheckBuildingRegistration(net);
             CheckContentPrefill(net);
             CheckContentNames(net);
+            CheckDefinedTextRegistration(net);
             CheckActionEventRegistration(net);
         }
         finally
@@ -2437,6 +2450,94 @@ internal static unsafe class RegistrationSelfTest
         CheckContentName(definedText, "text_test", "net.DefinedText");
     }
 
+    /// <summary>The defined_text forms: static text (literal or CSV key) and a scope-to-string
+    /// callback per entry and fallback, with the named when trigger and weight, plus the
+    /// callback thunk's answer and its throwing path.</summary>
+    private static unsafe void CheckDefinedTextRegistration(ICk2Net net)
+    {
+        _accept = true;
+        _definedTextV2Calls = 0;
+        _definedTextV2Entries.Clear();
+        string name = net.DefinedText("dt_forms", d =>
+        {
+            d.Entry("A kind guest.", when: me => me.HasTrait("kind"), weight: 2);
+            d.Entry(me => "guest", when: me => !me.IsAi, weight: 3);
+            d.Entry("hearthlight_loc_key");
+            d.Fallback("A stranger.");
+            d.Random = false;
+        });
+        Check(name == "dt_forms" && _definedTextV2Calls == 1 &&
+              _definedTextV2Kind == "defined_text" && _definedTextV2Mod == "regtest" &&
+              _definedTextV2Name == "dt_forms",
+            "net.DefinedText hands the provider name, kind and mod to RegisterDefinedTextV2");
+        Check(_definedTextV2Entries.Count == 3 &&
+              _definedTextV2Entries[0].Text == "A kind guest." &&
+              _definedTextV2Entries[0].TextBody == 0 &&
+              _definedTextV2Entries[0].TriggerBody != 0 &&
+              _definedTextV2Entries[0].TriggerState != 0 &&
+              _definedTextV2Entries[0].Weight == 2,
+            "a literal string entry carries its text, when predicate and weight to the host");
+        Check(_definedTextV2Entries[1].Text is null &&
+              _definedTextV2Entries[1].TextBody != 0 &&
+              _definedTextV2Entries[1].TextState != 0 &&
+              _definedTextV2Entries[1].Weight == 3,
+            "a Func<Character,string> entry carries a text callback body and state, not a text key");
+        Check(_definedTextV2Entries[2].Text == "hearthlight_loc_key" &&
+              _definedTextV2Entries[2].TextBody == 0 &&
+              _definedTextV2Entries[2].TriggerBody == 0,
+            "a localisation-key entry stays a static key with an unconditional trigger");
+        Check(_definedTextV2FallbackText == "A stranger." &&
+              _definedTextV2FallbackBody == 0 && _definedTextV2Random == 0,
+            "Fallback(string) is carried as static fallback text and Random = false as 0");
+
+        var textCallback = (delegate* unmanaged[Cdecl]<nint, nint, nint>)
+            _definedTextV2Entries[1].TextBody;
+        nint answer = textCallback(FakeCharacter, _definedTextV2Entries[1].TextState);
+        Check(answer != 0 && Marshal.PtrToStringUTF8(answer) == "guest",
+            "the text callback thunk answers the scope's string, pinned as UTF-8");
+
+        _logLines.Clear();
+        net.DefinedText("dt_throw", d => d.Entry(me => throw new InvalidOperationException(
+            "dt boom")));
+        nint throwBody = _definedTextV2Entries[0].TextBody;
+        nint throwState = _definedTextV2Entries[0].TextState;
+        var throwCallback = (delegate* unmanaged[Cdecl]<nint, nint, nint>)throwBody;
+        nint first = throwCallback(FakeCharacter, throwState);
+        nint second = throwCallback(FakeCharacter, throwState);
+        Check(first == 0 && second == 0,
+            "a throwing text callback answers no string and does not escape the thunk");
+        int logged = _logLines.FindAll(line =>
+            line.Contains("defined_text 'dt_throw' slot 'entry 1 text' threw",
+                StringComparison.Ordinal)).Count;
+        Check(logged == 1,
+            "a throwing text callback logs once for its provider entry, not once per render (got " +
+            logged + ")");
+
+        net.DefinedText("dt_callback_fallback", d =>
+        {
+            d.Entry("only_entry");
+            d.Fallback(me => "fallback");
+        });
+        Check(_definedTextV2FallbackBody != 0 && _definedTextV2FallbackState != 0 &&
+              _definedTextV2FallbackText.Length == 0,
+            "Fallback(Func<Character,string>) is carried as a callback body and state");
+        var fallbackCallback = (delegate* unmanaged[Cdecl]<nint, nint, nint>)
+            _definedTextV2FallbackBody;
+        nint fallbackAnswer =
+            fallbackCallback(FakeCharacter, _definedTextV2FallbackState);
+        Check(Marshal.PtrToStringUTF8(fallbackAnswer) == "fallback",
+            "the fallback callback thunk answers the scope's string");
+
+        _accept = false;
+        int bodiesBefore = Bodies().Count;
+        net.DefinedText("dt_refused", d => d.Entry(me => "refused"));
+        nint refusedState = _definedTextV2Entries[0].TextState;
+        Check(refusedState != 0 && !Alive(refusedState) && Bodies().Count == bodiesBefore,
+            "a refused defined_text registration releases its text callback state");
+        _accept = true;
+        _logLines.Clear();
+    }
+
     private static void CheckContentName(string returned, string expected, string what)
     {
         Check(returned == expected, what + " answers the name it was declared with (got '" + returned + "')");
@@ -2955,6 +3056,37 @@ internal static unsafe class RegistrationSelfTest
         _declaredName = Marshal.PtrToStringUTF8(name) ?? "";
         _declaredCalls += 1;
         return 1;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static unsafe byte StandInRegisterDefinedTextV2(nint kind, nint modId, nint name,
+        nint entries, int entryCount, nint fallbackText, nint fallbackBody, nint fallbackState,
+        byte random)
+    {
+        _definedTextV2Calls += 1;
+        _definedTextV2Kind = Marshal.PtrToStringUTF8(kind) ?? "";
+        _definedTextV2Mod = Marshal.PtrToStringUTF8(modId) ?? "";
+        _definedTextV2Name = Marshal.PtrToStringUTF8(name) ?? "";
+        _declaredKind = _definedTextV2Kind;
+        _declaredMod = _definedTextV2Mod;
+        _declaredName = _definedTextV2Name;
+        _declaredCalls += 1;
+        _definedTextV2Entries.Clear();
+        var pointer = (Ck2NetRuntime.DefinedTextEntrySpecV2Native*)entries;
+        for (int index = 0; index < entryCount; ++index)
+        {
+            Ck2NetRuntime.DefinedTextEntrySpecV2Native entry = pointer[index];
+            _definedTextV2Entries.Add((
+                entry.Text != 0 ? Marshal.PtrToStringUTF8(entry.Text) : null,
+                entry.TextBody, entry.TextState, entry.TriggerBody, entry.TriggerState,
+                entry.Weight));
+        }
+        _definedTextV2FallbackText =
+            fallbackText != 0 ? Marshal.PtrToStringUTF8(fallbackText) ?? "" : "";
+        _definedTextV2FallbackBody = fallbackBody;
+        _definedTextV2FallbackState = fallbackState;
+        _definedTextV2Random = random;
+        return _accept ? (byte)1 : (byte)0;
     }
 
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]

@@ -71,6 +71,21 @@ namespace Ck2Net.Api
             public int Reserved;
         }
 
+        /// <summary>One defined_text entry with its text form. Mirrors
+        /// ck2net::DefinedTextEntrySpecV2: the static text at +0 (null for a callback), the trigger
+        /// body and state, the weight factor, then the text callback body and state. 48 bytes.</summary>
+        [StructLayout(LayoutKind.Sequential)]
+        internal struct DefinedTextEntrySpecV2Native
+        {
+            public nint Text;
+            public nint TriggerBody;
+            public nint TriggerState;
+            public int Weight;
+            public int Reserved;
+            public nint TextBody;
+            public nint TextState;
+        }
+
         /// <summary>One targeted decision's section and target slots. The ints come first so the
         /// pointer block starts at +40 with no padding either side can disagree on.</summary>
         [StructLayout(LayoutKind.Sequential)]

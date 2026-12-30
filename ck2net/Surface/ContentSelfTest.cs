@@ -183,24 +183,45 @@ internal static class ContentSelfTest
         Check(provider.ContentKind == "defined_text", "DefinedText.ContentKind is the manifest id 'defined_text'");
         Check(provider.Name == "GetSocietyName", "DefinedText.Name reads the declared reference key back");
 
-        provider.Entry("military_knights", t => t.SocietyMemberOf("military_knights"));
+        provider.Entry("A kind guest.", when: t => t.SocietyMemberOf("military_knights"), weight: 2);
         provider.Entry("military_knights1");
+        provider.Entry(t => "guest " + t.Id);
         provider.Fallback("military_knights_fallback");
         bool defaultRandom = provider.Random;
         provider.Random = false;
 
         Check(provider.Values.Count == 0,
             "an entry list is not a field bag: a defined_text declaration records no ContentValue");
-        Check(provider.Entries.Count == 2 &&
-              provider.Entries[0].LocalisationKey == "military_knights" &&
-              provider.Entries[1].LocalisationKey == "military_knights1",
-            "DefinedText.Entries keeps the entries in source order with their localisation keys");
+        Check(provider.Entries.Count == 3 &&
+              provider.Entries[0].Text == "A kind guest." &&
+              provider.Entries[0].LocalisationKey == "A kind guest." &&
+              provider.Entries[0].TextFactory is null &&
+              provider.Entries[1].Text == "military_knights1" &&
+              provider.Entries[1].TextFactory is null &&
+              provider.Entries[2].Text is null &&
+              provider.Entries[2].TextFactory is not null,
+            "DefinedText.Entries keeps static text and scope-to-string callbacks distinct in source order");
         Check(provider.Entries[0].Trigger is not null && provider.Entries[1].Trigger is null,
-            "an entry's trigger is optional: the second entry qualifies unconditionally");
-        Check(provider.Entries[0].Weight == 1 && provider.Entries[1].Weight == 1,
-            "an entry's weight defaults to the engine entry constructor's 1");
-        Check(provider.FallbackKey == "military_knights_fallback",
-            "DefinedText.Fallback records the fallback key at provider+0x48");
+            "an entry's when trigger is optional: the second entry qualifies unconditionally");
+        Check(provider.Entries[0].Weight == 2 && provider.Entries[1].Weight == 1 &&
+              provider.Entries[2].Weight == 1,
+            "an entry's weight is carried and defaults to the engine entry constructor's 1");
+        Check(provider.FallbackText == "military_knights_fallback" &&
+              provider.FallbackFactory is null,
+            "DefinedText.Fallback(string) records static fallback text at provider+0x48");
+
+        var callbackFallback = new DefinedText("GetCallbackFallback");
+        callbackFallback.Entry("only_entry");
+        callbackFallback.Fallback(t => "fallback " + t.Id);
+        Check(callbackFallback.FallbackText is null && callbackFallback.FallbackFactory is not null,
+            "DefinedText.Fallback(Func<Character,string>) records a computed fallback");
+
+        var literalFallback = new DefinedText("GetLiteralFallback");
+        literalFallback.Entry("only_entry");
+        literalFallback.Fallback("A stranger.");
+        Check(literalFallback.FallbackText == "A stranger.",
+            "a literal fallback string is carried like a localisation key");
+
         Check(defaultRandom && !provider.Random,
             "DefinedText.Random defaults true (the engine's weighted choice) and records the inverted use_first_valid");
     }

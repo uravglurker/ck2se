@@ -239,6 +239,8 @@ void FillTable(Table* table, int version) {
                                : &StubSocietyRankIs;
     // The defined_text provider builder (ABI 62).
     table->RegisterDefinedText = &TableRegisterDefinedText;
+    // The defined_text provider builder with literal, callback and localisation-key text (ABI 107).
+    table->RegisterDefinedTextV2 = &TableRegisterDefinedTextV2;
     // The province culture/religion reads and the two writers (ABI 63).
     table->ProvinceCulture = g_characterWired[kSlotProvinceCulture]
                                  ? &TableProvinceCulture
@@ -405,6 +407,8 @@ CK2SE_PLUGIN_EXPORT bool Ck2sePlugin_Load(const Ck2seInterface* ck2se) {
     }
 
     if (!BuildClauseEngine()) return false;
+
+    BuildDefinedTextEngine();
 
     BuildTextClauseEngine();
 

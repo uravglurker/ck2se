@@ -191,9 +191,11 @@ namespace Ck2Net.Api
         string GameRule(string name, Action<GameRule> body);
 
         /// <summary>Records one defined_text provider for the native loader: the name is the [GetXxx]
-        /// reference key, and its entries (a localisation_key, an optional trigger, an optional
-        /// weight) are the text, in source order, with an optional fallback; Random picks weighted
-        /// (true, the engine default) or first-valid (false).</summary>
+        /// reference key, and its entries carry static text (a localisation key resolved through
+        /// CSV, or literal text rendered verbatim) or a Func&lt;Character, string&gt; evaluated at
+        /// render time, with an optional when trigger and weight, in source order, plus an
+        /// optional fallback in either form; Random picks weighted (true, the engine default) or
+        /// first-valid (false).</summary>
         string DefinedText(string name, Action<DefinedText> body);
     }
 

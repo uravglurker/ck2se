@@ -779,39 +779,59 @@ namespace Ck2Net.Api
                     if (definition is DefinedText definedText)
                     {
                         IReadOnlyList<DefinedTextEntry> entries = definedText.Entries;
-                        var entrySpecs = new DefinedTextEntrySpecNative[entries.Count];
-                        var entryStates = new List<(int Index, nint State)>();
+                        var entrySpecs = new DefinedTextEntrySpecV2Native[entries.Count];
+                        var entryStates = new List<(int Index, nint State, string Slot)>();
                         for (int entryIndex = 0; entryIndex < entries.Count; ++entryIndex)
                         {
                             DefinedTextEntry entry = entries[entryIndex];
-                            entrySpecs[entryIndex].LocalisationKey = Utf8(entry.LocalisationKey);
                             entrySpecs[entryIndex].Weight = entry.Weight;
+                            if (entry.TextFactory != null)
+                            {
+                                entrySpecs[entryIndex].TextBody = DefinedTextTextBody();
+                                nint textState = Store(entry.TextFactory);
+                                entrySpecs[entryIndex].TextState = textState;
+                                entryStates.Add((entryIndex, textState,
+                                    $"entry {entryIndex + 1} text"));
+                            }
+                            else
+                            {
+                                entrySpecs[entryIndex].Text = Utf8(entry.Text ?? string.Empty);
+                            }
                             if (entry.Trigger != null)
                             {
                                 entrySpecs[entryIndex].TriggerBody = TriggerBody(ValueKind.None);
                                 nint state = Store(entry.Trigger);
                                 entrySpecs[entryIndex].TriggerState = state;
-                                entryStates.Add((entryIndex, state));
+                                entryStates.Add((entryIndex, state,
+                                    $"entry {entryIndex + 1} trigger"));
                             }
                         }
-                        nint fallback =
-                            definedText.FallbackKey != null ? Utf8(definedText.FallbackKey) : 0;
-                        fixed (DefinedTextEntrySpecNative* entryPointers = entrySpecs)
+                        nint fallbackText = definedText.FallbackText != null
+                            ? Utf8(definedText.FallbackText)
+                            : 0;
+                        nint fallbackBody = 0;
+                        nint fallbackState = 0;
+                        if (definedText.FallbackFactory != null)
                         {
-                            byte registered = Host.RegisterDefinedText(
+                            fallbackBody = DefinedTextTextBody();
+                            fallbackState = Store(definedText.FallbackFactory);
+                            entryStates.Add((-1, fallbackState, "fallback text"));
+                        }
+                        fixed (DefinedTextEntrySpecV2Native* entryPointers = entrySpecs)
+                        {
+                            byte registered = Host.RegisterDefinedTextV2(
                                 (nint)kindUtf8, (nint)modUtf8, (nint)nameUtf8,
-                                (nint)entryPointers, entrySpecs.Length, fallback,
-                                definedText.Random ? (byte)1 : (byte)0);
+                                (nint)entryPointers, entrySpecs.Length, fallbackText, fallbackBody,
+                                fallbackState, definedText.Random ? (byte)1 : (byte)0);
                             if (registered == 0)
                             {
-                                foreach ((int _, nint state) in entryStates)
+                                foreach ((int _, nint state, string _) in entryStates)
                                     ReleaseState(state);
                                 return 0;
                             }
                         }
-                        foreach ((int entryIndex, nint state) in entryStates)
-                            RecordSlot(state, "defined_text", name,
-                                $"entry {entryIndex + 1} trigger");
+                        foreach ((int _, nint state, string slot) in entryStates)
+                            RecordSlot(state, "defined_text", name, slot);
                         return 1;
                     }
                     int declared = Host.DeclareContent((nint)kindUtf8, (nint)modUtf8,

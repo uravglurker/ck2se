@@ -1268,7 +1268,45 @@ struct DefinedTextEntrySpec
 };
 static_assert(sizeof(DefinedTextEntrySpec) == 32, "the defined_text entry is 32 bytes");
 
+// Mirrors ck2net::DefinedTextEntrySpecV2: static text or a scope -> string callback.
+struct DefinedTextEntrySpecV2
+{
+    const char* text;
+    void* triggerBody;
+    void* triggerState;
+    std::int32_t weight;
+    std::int32_t reserved;
+    void* textBody;
+    void* textState;
+};
+static_assert(sizeof(DefinedTextEntrySpecV2) == 48, "the defined_text V2 entry is 48 bytes");
+
 unsigned char __cdecl DefinedTextTestTrigger(void*, void*, void*) { return 1; }
+
+struct DefinedTextCallbackProbe {
+    int calls = 0;
+    void* character = nullptr;
+    void* state = nullptr;
+    const char* answer = "CALLBACK ANSWER";
+    int fail = 0;
+};
+DefinedTextCallbackProbe g_definedTextCallbackProbe;
+DefinedTextCallbackProbe g_definedTextFallbackProbe;
+
+const char* __cdecl DefinedTextCallbackAnswer(void* character, void* state) {
+    ++g_definedTextCallbackProbe.calls;
+    g_definedTextCallbackProbe.character = character;
+    g_definedTextCallbackProbe.state = state;
+    return g_definedTextCallbackProbe.fail != 0 ? nullptr : g_definedTextCallbackProbe.answer;
+}
+
+const char* __cdecl DefinedTextFallbackAnswer(void* character, void* state) {
+    ++g_definedTextFallbackProbe.calls;
+    g_definedTextFallbackProbe.character = character;
+    g_definedTextFallbackProbe.state = state;
+    return g_definedTextFallbackProbe.fail != 0 ? nullptr
+                                                : g_definedTextFallbackProbe.answer;
+}
 
 void RunDefinedTextTests(HMODULE module) {
     using namespace ck2net;
@@ -1391,6 +1429,229 @@ void RunDefinedTextTests(HMODULE module) {
     Check(PluginLogged("the provider vector is not in this process"),
           "the builder refuses when the game's provider vector is absent, one line naming it");
     clearPending();
+
+    // The text forms: literal text carried as the entry key, a Func<Character,string> callback
+    // whose answer replaces the key, a localisation key unchanged, and static/callback fallbacks.
+    auto registerTextV2 =
+        reinterpret_cast<int (*)(const char*, const char*, const DefinedTextEntrySpecV2*, int,
+                                 const char*, void*, void*, int)>(
+            GetProcAddress(module, "Ck2NetTest_RegisterDefinedTextV2"));
+    auto evaluateText = reinterpret_cast<void* (*)(void*, void*, void*)>(
+        GetProcAddress(module, "Ck2NetTest_EvaluateDefinedText"));
+    Check(registerTextV2 != nullptr && evaluateText != nullptr,
+          "the defined_text V2 and evaluator seams are exported");
+    if (registerTextV2 != nullptr && evaluateText != nullptr) {
+        clearPending();
+        struct V2Vector {
+            void* begin;
+            void* end;
+            void* cap;
+        } v2Registry{};
+        std::uintptr_t v2ProviderClass[8] = {};
+        setSeam(&v2Registry, v2ProviderClass, g_definedTextEntryVtable);
+        Check(g_definedTextEvaluateInstalledId == 8825 && g_definedTextEvaluateDetour != nullptr,
+              "Load installed the defined_text evaluator detour at CK2AL id 8825");
+
+        int callbackState = 7;
+        int fallbackState = 9;
+        DefinedTextEntrySpecV2 forms[3] = {};
+        forms[0].text = "A kind guest.";
+        forms[0].weight = 2;
+        forms[1].textBody = reinterpret_cast<void*>(&DefinedTextCallbackAnswer);
+        forms[1].textState = &callbackState;
+        forms[1].weight = 1;
+        forms[2].text = "hearthlight_loc_key";
+        forms[2].weight = 3;
+        Check(registerTextV2("testmod", "defined_text_forms", forms, 3, "A stranger.", nullptr,
+                             nullptr, 0) == 1,
+              "a V2 provider with a literal, a callback and a localisation-key entry records");
+        DefinedTextEntrySpecV2 fallbackForms[2] = {};
+        fallbackForms[0].text = "only_entry";
+        fallbackForms[0].weight = 1;
+        fallbackForms[1].textBody = reinterpret_cast<void*>(&DefinedTextFallbackAnswer);
+        fallbackForms[1].textState = &fallbackState;
+        fallbackForms[1].weight = 1;
+        Check(registerTextV2("testmod", "defined_text_callback_fallback", fallbackForms, 1,
+                             nullptr, reinterpret_cast<void*>(&DefinedTextFallbackAnswer),
+                             &fallbackState, 0) == 1,
+              "a V2 provider with a callback fallback records");
+        Check(registerTextV2("testmod", "defined_text_forms", forms, 3, nullptr, nullptr, nullptr,
+                             0) == 0 &&
+                  PluginLogged("already declared by this build"),
+              "a second declaration of the same provider name still refuses");
+        DefinedTextEntrySpecV2 both[1] = {};
+        both[0].text = "text";
+        both[0].textBody = reinterpret_cast<void*>(&DefinedTextCallbackAnswer);
+        both[0].textState = &callbackState;
+        Check(registerTextV2("testmod", "defined_text_both", both, 1, nullptr, nullptr, nullptr,
+                             0) == 0 &&
+                  PluginLogged("names both text and a text callback"),
+              "an entry naming both static text and a callback refuses");
+        DefinedTextEntrySpecV2 neither[1] = {};
+        Check(registerTextV2("testmod", "defined_text_neither", neither, 1, nullptr, nullptr,
+                             nullptr, 0) == 0 &&
+                  PluginLogged("has neither text nor a text callback"),
+              "an entry with neither text nor a callback refuses");
+
+        const int v2Build = buildText();
+        Check(v2Build == 2, "the builder consumes both V2 providers");
+        Check(v2Registry.begin != nullptr &&
+                  static_cast<char*>(v2Registry.end) - static_cast<char*>(v2Registry.begin) ==
+                      static_cast<std::ptrdiff_t>(sizeof(void*) * 2),
+              "both V2 providers are appended to the registry vector");
+        void* formsProvider =
+            v2Registry.begin != nullptr ? *static_cast<void**>(v2Registry.begin) : nullptr;
+        void* fallbackProvider = v2Registry.begin != nullptr
+                                     ? static_cast<void**>(v2Registry.begin)[1]
+                                     : nullptr;
+        Check(formsProvider != nullptr && fallbackProvider != nullptr,
+              "the registry holds both V2 providers");
+        if (formsProvider != nullptr && fallbackProvider != nullptr) {
+            auto* formsBytes = static_cast<unsigned char*>(formsProvider);
+            auto** formEntries = *reinterpret_cast<void***>(formsBytes + 0x30);
+            auto** formEntriesEnd = *reinterpret_cast<void***>(formsBytes + 0x38);
+            Check(formEntriesEnd - formEntries == 3,
+                  "the literal/callback/loc-key provider holds all three entries");
+            const std::string firstKey =
+                MsStringText(static_cast<unsigned char*>(formEntries[0]) + 0x10);
+            const std::string secondKey =
+                MsStringText(static_cast<unsigned char*>(formEntries[1]) + 0x10);
+            const std::string thirdKey =
+                MsStringText(static_cast<unsigned char*>(formEntries[2]) + 0x10);
+            Check(firstKey == "A kind guest.",
+                  "a literal entry carries its text to the engine entry key");
+            Check(secondKey.rfind("__ck2net_defined_text_cb_", 0) == 0,
+                  "a callback entry carries a unique marker key for the detour");
+            Check(thirdKey == "hearthlight_loc_key",
+                  "a localisation-key entry still carries its key unchanged");
+            void* fallbackEntry = *reinterpret_cast<void**>(formsBytes + 0x48);
+            const std::string staticFallbackKey =
+                fallbackEntry != nullptr
+                    ? std::string(MsStringText(static_cast<unsigned char*>(fallbackEntry) + 0x10))
+                    : std::string();
+            Check(staticFallbackKey == "A stranger.",
+                  "a static fallback string is the fallback entry's key");
+            auto* fallbackBytes = static_cast<unsigned char*>(fallbackProvider);
+            void* callbackFallback = *reinterpret_cast<void**>(fallbackBytes + 0x48);
+            const std::string fallbackMarkerKey =
+                callbackFallback != nullptr
+                    ? std::string(MsStringText(static_cast<unsigned char*>(callbackFallback) +
+                                               0x10))
+                    : std::string();
+            Check(fallbackMarkerKey.rfind("__ck2net_defined_text_cb_", 0) == 0,
+                  "a callback fallback carries a unique marker key");
+
+            alignas(16) unsigned char context[0x108] = {};
+            alignas(16) unsigned char characterBytes[0x1F0] = {};
+            void* character = &characterBytes;
+            std::memcpy(context + 0x48, &character, sizeof(character));
+            std::string out = "stale";
+            g_definedTextEvaluateCalls = 0;
+            g_definedTextTrampolineIndex = 0;
+            evaluateText(formsProvider, &out, context);
+            Check(g_definedTextEvaluateCalls == 1 && out == "A kind guest.",
+                  "the detour calls the trampoline first and leaves a literal entry's key alone");
+
+            g_definedTextTrampolineIndex = 2;
+            out = "stale";
+            evaluateText(formsProvider, &out, context);
+            Check(out == "hearthlight_loc_key",
+                  "a localisation-key entry's key passes through unchanged for the CSV resolver");
+
+            g_definedTextCallbackProbe = DefinedTextCallbackProbe{};
+            g_definedTextTrampolineIndex = 1;
+            out = "stale";
+            evaluateText(formsProvider, &out, context);
+            Check(g_definedTextCallbackProbe.calls == 1 &&
+                      g_definedTextCallbackProbe.character == character &&
+                      g_definedTextCallbackProbe.state == &callbackState &&
+                      out == "CALLBACK ANSWER",
+                  "the callback entry runs with the entry's scope and its answer replaces the key");
+
+            void* nullCharacter = &g_scopeNullCharacter;
+            std::memcpy(context + 0x48, &nullCharacter, sizeof(nullCharacter));
+            g_definedTextCallbackProbe = DefinedTextCallbackProbe{};
+            out = "stale";
+            evaluateText(formsProvider, &out, context);
+            Check(g_definedTextCallbackProbe.calls == 1 &&
+                      g_definedTextCallbackProbe.character == nullptr &&
+                      out == "CALLBACK ANSWER",
+                  "the null-character scope is passed to the callback as an empty handle");
+            std::memcpy(context + 0x48, &character, sizeof(character));
+
+            g_definedTextCallbackProbe = DefinedTextCallbackProbe{};
+            g_definedTextCallbackProbe.fail = 1;
+            g_definedTextTrampolineIndex = 1;
+            out = "stale";
+            evaluateText(formsProvider, &out, context);
+            Check(g_definedTextCallbackProbe.calls == 1 && out == "A stranger.",
+                  "a failed callback falls back to the provider's static fallback text");
+            g_definedTextCallbackProbe = DefinedTextCallbackProbe{};
+
+            g_definedTextFallbackProbe = DefinedTextCallbackProbe{};
+            g_definedTextFallbackProbe.answer = "FALLBACK ANSWER";
+            g_definedTextTrampolineIndex = -1;
+            out = "stale";
+            evaluateText(fallbackProvider, &out, context);
+            Check(g_definedTextFallbackProbe.calls == 1 &&
+                      g_definedTextFallbackProbe.character == character &&
+                      out == "FALLBACK ANSWER",
+                  "a callback fallback runs with the scope and its answer replaces the key");
+
+            g_definedTextFallbackProbe = DefinedTextCallbackProbe{};
+            g_definedTextFallbackProbe.fail = 1;
+            out = "stale";
+            evaluateText(fallbackProvider, &out, context);
+            Check(g_definedTextFallbackProbe.calls == 1 && out.empty(),
+                  "a failed callback fallback empties the text without crashing");
+
+            g_definedTextCallbackProbe = DefinedTextCallbackProbe{};
+            g_definedTextCallbackProbe.answer = "";
+            g_definedTextFallbackProbe = DefinedTextCallbackProbe{};
+            g_definedTextFallbackProbe.fail = 1;
+            g_definedTextTrampolineIndex = 1;
+            out = "stale";
+            evaluateText(formsProvider, &out, context);
+            Check(g_definedTextCallbackProbe.calls == 1 && out.empty(),
+                  "an empty callback answer is carried as empty text rather than a failure");
+        }
+
+        // A provider name a shipped provider already holds is refused at build time.
+        clearPending();
+        struct CollisionVector {
+            void* begin;
+            void* end;
+            void* cap;
+        } collisionRegistry{};
+        alignas(16) unsigned char shippedProvider[0x58] = {};
+        auto setName = [](void* object, const char* name) {
+            auto* bytes = static_cast<unsigned char*>(object) + 0x10;
+            std::memset(bytes, 0, 0x20);
+            const std::size_t size = std::strlen(name);
+            std::memcpy(bytes, name, size + 1);
+            const std::size_t capacity = 15;
+            std::memcpy(bytes + 0x10, &size, sizeof(size));
+            std::memcpy(bytes + 0x18, &capacity, sizeof(capacity));
+        };
+        setName(shippedProvider, "shipped_text");
+        void* collisionItem = shippedProvider;
+        collisionRegistry.begin = &collisionItem;
+        collisionRegistry.end = &collisionItem + 1;
+        collisionRegistry.cap = &collisionItem + 1;
+        setSeam(&collisionRegistry, v2ProviderClass, g_definedTextEntryVtable);
+        DefinedTextEntrySpecV2 collisionEntry[1] = {};
+        collisionEntry[0].text = "entry_text";
+        Check(registerTextV2("testmod", "shipped_text", collisionEntry, 1, nullptr,
+                             nullptr, nullptr, 0) == 1,
+              "a provider whose name a shipped provider holds still records");
+        buildText();
+        Check(collisionRegistry.end == &collisionItem + 1 &&
+                  PluginLogged("is already in the localisation registry - refused"),
+              "the builder refuses a mod provider that collides with a shipped provider");
+
+        clearPending();
+        setSeam(nullptr, nullptr, nullptr);
+    }
 }
 
 void RunContentManifestTests(HMODULE module) {

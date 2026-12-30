@@ -213,6 +213,47 @@ namespace Ck2Net.Api
             }
         }
 
+        // The defined_text text callback: (character, state) -> NUL-terminated UTF-8 in a
+        // thread-pinned buffer the native caller copies before the next callback on the thread.
+        [ThreadStatic] private static GCHandle _definedTextTextPin;
+        [ThreadStatic] private static bool _definedTextTextPinned;
+
+        private static nint PinDefinedTextText(string answer)
+        {
+            if (_definedTextTextPinned)
+            {
+                _definedTextTextPin.Free();
+                _definedTextTextPinned = false;
+            }
+            byte[] utf8 = Utf8Z(answer);
+            _definedTextTextPin = GCHandle.Alloc(utf8, GCHandleType.Pinned);
+            _definedTextTextPinned = true;
+            return _definedTextTextPin.AddrOfPinnedObject();
+        }
+
+        [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+        private static nint DefinedTextText(nint character, nint state)
+        {
+            string? previous = EnterBody(state);
+            try
+            {
+                string? answer = Load<Func<Character, string>>(state)(FromPointer(character));
+                return PinDefinedTextText(answer ?? string.Empty);
+            }
+            catch (Exception exception)
+            {
+                ReportOnce(exception, state, character);
+                return 0;
+            }
+            finally
+            {
+                ExitBody(previous);
+            }
+        }
+
+        internal static nint DefinedTextTextBody() =>
+            (nint)(delegate* unmanaged[Cdecl]<nint, nint, nint>)&DefinedTextText;
+
         internal static nint TriggerBody(ValueKind kind) => kind switch
         {
             ValueKind.None => (nint)(delegate* unmanaged[Cdecl]<nint, nint, nint, byte>)&TriggerNone,
