@@ -821,7 +821,9 @@ bool Applier::Validate(const Ck2NetKindDesc& kind,
                      !(std::strcmp(kind.kind, "job_action") == 0 &&
                        std::strcmp(desc->script, "events") == 0) &&
                      !(std::strcmp(kind.kind, "culture") == 0 &&
-                       IsCultureFreeText(desc->script)))
+                       IsCultureFreeText(desc->script)) &&
+                     !(std::strcmp(kind.kind, "religion") == 0 &&
+                       std::strcmp(desc->script, "intermarry") == 0))
             {
                 // The job_action events list names events resolved by the object finaliser against
                 // the event manager, not definitions in the kind's own registry.

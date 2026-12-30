@@ -918,6 +918,32 @@ extern std::string g_cultureBlockName;
 extern bool g_cultureContentMode;
 void RunCultureTests(HMODULE module);
 
+// The religion/religion_group content kinds: the religion DB stand-in (groups +0x10, religions
+// +0x28, order list +0x58, next ordinal +0x70), the source 0x1a50 object and the DB-visible
+// 0x1aa0 clone FUN_140991270 registers.
+void ResetReligionStandIn();
+void* ReligionStandInSlot();
+void* SeedReligionGroupStandIn(const char* name);
+void* SeedReligionStandIn(const char* name);
+void* FindReligionGroupStandIn(const char* name);
+void* FindReligionStandIn(const char* name);
+void* ReligionSourceForClone(void* clone);
+void* ReligionCloneForSource(void* source);
+void* __cdecl StandInReligionContentGroupCtor(void* self, void* text, unsigned int ordinal);
+void* __cdecl StandInReligionContentCtor(void* self, void* parent, void* text);
+void* __cdecl StandInReligionContentGroupFind(void* database, void* nameString);
+void* __cdecl StandInReligionContentFind(void* database, void* nameString);
+void __cdecl StandInReligionContentClone(void* database, void* source);
+void __cdecl StandInReligionContentLinker(void* clone);
+void __cdecl StandInReligionContentFinaliser(void* clone);
+extern int g_religionCtorCalls;
+extern int g_religionGroupCtorCalls;
+extern int g_religionCloneCalls;
+extern int g_religionLinkerCalls;
+extern int g_religionFinaliserCalls;
+extern bool g_religionContentMode;
+void RunReligionTests(HMODULE module);
+
 // The succession_voting token-keyed registry stand-in: vector at +0x00/+0x08/+0x10, count +0x18,
 // bucket count 0x1ff at +0x1c and bucket pointers at +0x20; the object ctor lays out the 0x248
 // definition and finder FUN_140a2e3a0 walks buckets comparing the u32 token id at +0x10.

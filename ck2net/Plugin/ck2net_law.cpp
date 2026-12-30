@@ -61,7 +61,7 @@ void PushOnce(void* vector, void* object, const ck2net::Ck2NetKindDesc& kind) {
 bool ContentLinkParent(const ck2net::Ck2NetKindDesc& kind, void* registry, void* object,
                        const char* parentName) {
     if (registry == nullptr || object == nullptr) return false;
-    if (std::strcmp(kind.kind, "culture") == 0)
+    if (std::strcmp(kind.kind, "culture") == 0 || std::strcmp(kind.kind, "religion") == 0)
         return ContentLinkParentCulture(kind, registry, object, parentName);
     if (std::strcmp(kind.kind, "law") != 0) return false;
     auto* manager = static_cast<unsigned char*>(registry) - kind.registry.add;

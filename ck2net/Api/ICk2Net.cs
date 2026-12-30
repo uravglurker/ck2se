@@ -114,6 +114,12 @@ namespace Ck2Net.Api
         /// <summary>Records one culture definition for the native loader: its parent group name (Group), scalar fields, name lists, parent culture, event modifier pointer and embedded modifier block. A name the registry already answers writes only what the builder sets; Parent, MaleNames, FemaleNames and Group stay create-only.</summary>
         string Culture(string name, Action<Culture> body);
 
+        /// <summary>Records one religion_group definition for the native loader: its scalar fields, name lists, graphical culture and alternate_start clause. A name the registry already answers starts prefilled from that shipped group's readable fields and writes only what the builder sets.</summary>
+        string ReligionGroup(string name, Action<ReligionGroup> body);
+
+        /// <summary>Records one religion definition for the native loader: its parent group name (Group), scalar fields, five embedded modifier blocks and the parent/reformed strings. A name the registry already answers writes into the DB-visible clone and only what the builder sets; Parent, OriginalParent, Reformed, OriginalReformed and Intermarry stay create-only.</summary>
+        string Religion(string name, Action<Religion> body);
+
         /// <summary>Records one succession_voting definition keyed by the elective law name (the script token). A name the registry already answers writes into that shipped definition; supplied weighted blocks and stances replace the parsed ones wholesale.</summary>
         string SuccessionVoting(string name, Action<SuccessionVoting> body);
 
@@ -429,6 +435,30 @@ namespace Ck2Net.Api
 
             var definition = new Culture(name);
             Ck2NetRuntime.PrefillContent("culture", name, definition);
+            body(definition);
+            Ck2NetRuntime.DeclareContent(name, definition);
+            return name;
+        }
+
+        public string ReligionGroup(string name, Action<ReligionGroup> body)
+        {
+            ArgumentNullException.ThrowIfNull(name);
+            ArgumentNullException.ThrowIfNull(body);
+
+            var definition = new ReligionGroup(name);
+            Ck2NetRuntime.PrefillContent("religion_group", name, definition);
+            body(definition);
+            Ck2NetRuntime.DeclareContent(name, definition);
+            return name;
+        }
+
+        public string Religion(string name, Action<Religion> body)
+        {
+            ArgumentNullException.ThrowIfNull(name);
+            ArgumentNullException.ThrowIfNull(body);
+
+            var definition = new Religion(name);
+            Ck2NetRuntime.PrefillContent("religion", name, definition);
             body(definition);
             Ck2NetRuntime.DeclareContent(name, definition);
             return name;

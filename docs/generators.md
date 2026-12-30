@@ -28,7 +28,14 @@ and a CK2 3.3.3 `CK2game.exe` (`--exe` or `CK2_GAME_EXE`). It writes
   replacing or appending to that vector), `name-list` with the `culture-name-list`
   writer (the culture name lists and their weight total) and `culture-ref` with the
   `culture-ref` writer (a culture name resolved through the culture finder into the
-  `parent` pointer)
+  `parent` pointer), plus `religion`/`religion_group` (`kinds.csv` rows `16772`/`16782`, the shared
+  `religions` family, `religion` requires the `religion_group` kind because the family is shared:
+  `religion` is the 0x1a50 source, its insert helper `16760` (`FUN_140991270`) clones it into the
+  0x1aa0 DB-visible object and its finaliser `16819` (`FUN_14099EB30`) runs on the clone; the
+  single-string `parent`/`reformed` fields and `intermarry` are `modify+create-only`; the five embedded
+  0x420 blocks at `+0x338/+0x758/+0xbb8/+0xfd8/+0x13f8` are hand `ModifierBlock` members on the
+  base type rather than `fields.csv` rows, and their declaration keys are `<block>.<slot>` routed
+  by the plugin's named-block table to that block's base offset)
   and the `create-only` access token for fields that cannot
   change on an existing definition. Width-0 alias rows may use the
   `trait-visibility` writer (the two visibility spellings sharing `+0xe88`) or
@@ -38,12 +45,15 @@ and a CK2 3.3.3 `CK2game.exe` (`--exe` or `CK2_GAME_EXE`). It writes
   `category_*` columns because its loader fan-out is hand-written
   (`ContentAfterInsertTrait`) rather than a single category byte. `ctor_args` accepts
   `$name`, `$ordinal`, `$id` and `$group`; `$group` is the shape D parent pointer
-  the culture ctor takes and `ContentLinkParentCulture` fills after the construct.
+  the culture and religion ctors take and `ContentLinkParentCulture` fills after the construct.
   `kinds.csv` names each
   registry's finder shape in `find` (`none`, `name-hash`, `name-scan`, `token-hash`, `token-search`) and its
   CK2AL id in `find_id`, so one data-driven `ContentFindName` serves every kind instead of
   per-kind branches; `name-scan` is the linear-scan finder whose result is checked
-  against the name because a miss returns the default sentinel. `engine_after_insert`
+  against the name because a miss returns the default sentinel. A kind whose base type carries
+  hand `ModifierBlock` members for named embedded blocks records its keys in the bag as
+  `<block>.<slot>`; the plugin routes those prefixes to the block base offset before descriptor
+  validation, so the bare block key stays an unlisted field and refuses. `engine_after_insert`
   accepts `after-insert: culture alias maps` for the culture name-alias fan-out
   (`ContentAfterInsertCulture`), beside `none` and `parse:vtable3`. Which fields the generic `ReadContentFields` entry can read back is derived
   from the same field row: a plain scalar/enum/bool/float/`std::string`/string-list type stored at

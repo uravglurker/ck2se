@@ -2068,6 +2068,22 @@ CK2SE_PLUGIN_EXPORT void* Ck2NetTest_CultureGroupObject(const char* name) {
     return ContentFindName(ck2net::content::culture_group::kKind, registry, name);
 }
 
+// The religion/religion_group registry answers by name through its own two finders: the
+// religion name hash (0x1409A6760, returns the clone) and the group linear scan (0x140992720).
+CK2SE_PLUGIN_EXPORT void* Ck2NetTest_ReligionObject(const char* name) {
+    if (name == nullptr) return nullptr;
+    void* registry = ContentResolveRegistry(ck2net::content::religion::kKind);
+    if (registry == nullptr) return nullptr;
+    return ContentFindName(ck2net::content::religion::kKind, registry, name);
+}
+
+CK2SE_PLUGIN_EXPORT void* Ck2NetTest_ReligionGroupObject(const char* name) {
+    if (name == nullptr) return nullptr;
+    void* registry = ContentResolveRegistry(ck2net::content::religion_group::kKind);
+    if (registry == nullptr) return nullptr;
+    return ContentFindName(ck2net::content::religion_group::kKind, registry, name);
+}
+
 // The object the event-modifier manager's hash answers by name. The root is indirect (the
 // global at 0x17726D8 holds the 0xc78 manager) and the registry sits at +0.
 CK2SE_PLUGIN_EXPORT void* Ck2NetTest_EventModifierObject(const char* name) {

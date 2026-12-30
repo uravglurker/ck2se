@@ -909,6 +909,7 @@ constexpr std::uint64_t kIdCultureIntVectorPush = 3099;   // 0x1400EB720 vector<
 constexpr std::uint64_t kIdGraphicalCultureManager = 14124; // 0x1407B9820 graphical culture DB
 constexpr std::uint64_t kIdGraphicalCultureLookup = 14128;  // 0x1407BA2E0 graphical culture find
 constexpr std::uint64_t kIdCultureBlockName = 15268;      // 0x140870910 name the embedded modifier block
+constexpr std::uint64_t kIdReligionLinker = 16817;       // 0x14099D5C0 religion parent/reformed resolution and inheritance
 
 // defined_text: the loader builds the 0x58 provider inline (0x140463530#L208-L216),
 // so there is no provider ctor id; the 0x120 entry keeps its own ctor (0x140462AC0, 8820) and the
@@ -958,6 +959,8 @@ struct PendingBlockValue {
     std::string script;
     std::uint32_t slot = 0;
     std::int32_t milli = 0;
+    std::uint32_t blockOffset = 0;
+    bool hasBlockOffset = false;
 };
 
 struct PendingContentDeclaration {
@@ -1478,7 +1481,7 @@ unsigned char __cdecl TableAddModifier(void* character, const char* name, int da
 unsigned char __cdecl TableRemoveModifier(void* character, const char* name);
 unsigned char __cdecl TableRemoveModifiers(void* character);
 const ModifierSlotRow* FindKindBlockField(const char* kind, const char* script);
-bool AppendBlockValue(PendingContentDeclaration& declaration, const char* kind, const char* modId, const char* name, const ModifierSlotRow& row, const ck2net::content::DeclaredField& wire);
+bool AppendBlockValue(PendingContentDeclaration& declaration, const char* kind, const char* modId, const char* name, const ModifierSlotRow& row, const ck2net::content::DeclaredField& wire, std::uint32_t blockOffset = 0, bool hasBlockOffset = false);
 int __cdecl TableDeclareContent(const char* kind, const char* modId, const char* name, int order, int hasOrder, const ck2net::content::DeclaredField* fields, int fieldCount);
 void* ContentResolveId(std::uint32_t id);
 void* ContentResolveRva(std::uint32_t rva);
@@ -1512,6 +1515,7 @@ bool ContentLinkParentCulture(const ck2net::Ck2NetKindDesc& kind, void* registry
 void ContentAfterInsertLawAndGroup(const ck2net::Ck2NetKindDesc& kind, void* registry, void* object);
 void ContentAfterInsertTrait(const ck2net::Ck2NetKindDesc& kind, void* registry, void* object);
 void ContentAfterInsertCulture(const ck2net::Ck2NetKindDesc& kind, void* registry, void* object);
+void ContentAfterInsertReligion(const ck2net::Ck2NetKindDesc& kind, void* registry, void* object, bool existing);
 unsigned char __cdecl TableRegisterDefinedText(const char* kind, const char* modId, const char* name, const DefinedTextEntrySpec* entries, int entryCount, const char* fallbackKey, unsigned char random);
 void BuildDefinedTexts();
 bool InstallContentWindow();

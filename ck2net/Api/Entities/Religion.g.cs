@@ -4,6 +4,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Ck2Net.Api.Content;
 
 namespace Ck2Net.Api
@@ -11,8 +12,8 @@ namespace Ck2Net.Api
     public sealed partial class Religion : ContentDefinition
     {
         internal const int kEntityReligion = 12;
-        internal const int kExpectedHandMembers = 0;
-        internal static readonly string[] kHandMemberNames = {  };
+        internal const int kExpectedHandMembers = 5;
+        internal static readonly string[] kHandMemberNames = { "CharacterModifier", "CharacterModifiers", "ProvinceModifiers", "UnitHomeModifiers", "UnitModifiers" };
 
         private readonly string _name = "";
 
@@ -26,5 +27,602 @@ namespace Ck2Net.Api
         public string Name => _name;
 
         public string Title => _name; // localisation key, not text
+
+        // 5 hand members live in Religion.cs; ck2net/gen/base/members.csv names them.
+
+        private T GetBag<T>(string field, T fallback)
+        {
+            IReadOnlyList<ContentValue> values = Values;
+            for (int index = values.Count - 1; index >= 0; index -= 1)
+            {
+                if (!string.Equals(values[index].Field, field, StringComparison.Ordinal))
+                    continue;
+                object? recorded = values[index].Value;
+                if (recorded is T typed)
+                    return typed;
+                if (recorded != null && typeof(T).IsEnum)
+                    return (T)Enum.ToObject(typeof(T), recorded);
+                throw new InvalidCastException("ck2net: " + field + " recorded " +
+                    (recorded == null ? "null" : recorded.GetType().Name) + ", not " + typeof(T).Name);
+            }
+            return fallback;
+        }
+
+
+        public double Aggression // script units: x1000 in the engine, via ScriptUnits
+        {
+            get => ScriptUnits.FromMilliUnits(GetBag<int>("aggression", default(int)));
+            set => Set("aggression", ScriptUnits.ToMilliUnits(value));
+        }
+
+        public int AiConvertOtherGroup
+        {
+            get => GetBag<int>("ai_convert_other_group", default(int));
+            set => Set("ai_convert_other_group", value);
+        }
+
+        public int AiConvertSameGroup
+        {
+            get => GetBag<int>("ai_convert_same_group", default(int));
+            set => Set("ai_convert_same_group", value);
+        }
+
+        public bool AllowInRulerDesigner
+        {
+            get => GetBag<bool>("allow_in_ruler_designer", false);
+            set => Set("allow_in_ruler_designer", value);
+        }
+
+        public bool AllowLooting
+        {
+            get => GetBag<bool>("allow_looting", false);
+            set => Set("allow_looting", value);
+        }
+
+        public bool AllowRivermovement
+        {
+            get => GetBag<bool>("allow_rivermovement", false);
+            set => Set("allow_rivermovement", value);
+        }
+
+        public bool AllowVikingInvasion
+        {
+            get => GetBag<bool>("allow_viking_invasion", false);
+            set => Set("allow_viking_invasion", value);
+        }
+
+        public bool AllowVikingInvasionOverride
+        {
+            get => GetBag<bool>("allow_viking_invasion_override", false);
+            set => Set("allow_viking_invasion_override", value);
+        }
+
+        public bool Autocephaly
+        {
+            get => GetBag<bool>("autocephaly", false);
+            set => Set("autocephaly", value);
+        }
+
+        public bool BsMarriage
+        {
+            get => GetBag<bool>("bs_marriage", false);
+            set => Set("bs_marriage", value);
+        }
+
+        public bool CanCallCrusade
+        {
+            get => GetBag<bool>("can_call_crusade", false);
+            set => Set("can_call_crusade", value);
+        }
+
+        public bool CanDemandReligiousConversion
+        {
+            get => GetBag<bool>("can_demand_religious_conversion", false);
+            set => Set("can_demand_religious_conversion", value);
+        }
+
+        public bool CanExcommunicate
+        {
+            get => GetBag<bool>("can_excommunicate", false);
+            set => Set("can_excommunicate", value);
+        }
+
+        public bool CanGrantClaim
+        {
+            get => GetBag<bool>("can_grant_claim", false);
+            set => Set("can_grant_claim", value);
+        }
+
+        public bool CanGrantDivorce
+        {
+            get => GetBag<bool>("can_grant_divorce", false);
+            set => Set("can_grant_divorce", value);
+        }
+
+        public string CanGrantInvasionCb
+        {
+            get => GetBag<string>("can_grant_invasion_cb", default!);
+            set => Set("can_grant_invasion_cb", value);
+        }
+
+        public bool CanHaveAntipopes
+        {
+            get => GetBag<bool>("can_have_antipopes", false);
+            set => Set("can_have_antipopes", value);
+        }
+
+        public bool CanRetireToMonastery
+        {
+            get => GetBag<bool>("can_retire_to_monastery", false);
+            set => Set("can_retire_to_monastery", value);
+        }
+
+        public bool CasteOpinions
+        {
+            get => GetBag<bool>("caste_opinions", false);
+            set => Set("caste_opinions", value);
+        }
+
+        public bool Castes
+        {
+            get => GetBag<bool>("castes", false);
+            set => Set("castes", value);
+        }
+
+        public bool CousinMarriage
+        {
+            get => GetBag<bool>("cousin_marriage", false);
+            set => Set("cousin_marriage", value);
+        }
+
+        public string CrusadeCb
+        {
+            get => GetBag<string>("crusade_cb", default!);
+            set => Set("crusade_cb", value);
+        }
+
+        public string CrusadeName
+        {
+            get => GetBag<string>("crusade_name", default!);
+            set => Set("crusade_name", value);
+        }
+
+        public int Date
+        {
+            get => GetBag<int>("date", default(int));
+            set => Set("date", value);
+        }
+
+        public bool DefensiveAttrition
+        {
+            get => GetBag<bool>("defensive_attrition", false);
+            set => Set("defensive_attrition", value);
+        }
+
+        public string Desc
+        {
+            get => GetBag<string>("desc", default!);
+            set => Set("desc", value);
+        }
+
+        public bool DislikeTribalOrganization
+        {
+            get => GetBag<bool>("dislike_tribal_organization", false);
+            set => Set("dislike_tribal_organization", value);
+        }
+
+        public bool DivineBlood
+        {
+            get => GetBag<bool>("divine_blood", false);
+            set => Set("divine_blood", value);
+        }
+
+        public bool DynamicCult
+        {
+            get => GetBag<bool>("dynamic_cult", false);
+            set => Set("dynamic_cult", value);
+        }
+
+        public int DynamicCultTemplate
+        {
+            get => GetBag<int>("dynamic_cult_template", default(int));
+            set => Set("dynamic_cult_template", value);
+        }
+
+        public bool Enable
+        {
+            get => GetBag<bool>("enable", false);
+            set => Set("enable", value);
+        }
+
+        public IList<string> EvilGodNames
+        {
+            get => List("evil_god_names");
+            set => Set("evil_god_names", System.Linq.Enumerable.ToArray(value));
+        }
+
+        public string ExpelModifier
+        {
+            get => GetBag<string>("expel_modifier", default!);
+            set => Set("expel_modifier", value);
+        }
+
+        public IList<string> FemaleNames
+        {
+            get => List("female_names");
+            set => Set("female_names", System.Linq.Enumerable.ToArray(value));
+        }
+
+        public bool FemaleTempleHolders
+        {
+            get => GetBag<bool>("female_temple_holders", false);
+            set => Set("female_temple_holders", value);
+        }
+
+        public bool Feminist
+        {
+            get => GetBag<bool>("feminist", false);
+            set => Set("feminist", value);
+        }
+
+        public string FullName
+        {
+            get => GetBag<string>("full_name", default!);
+            set => Set("full_name", value);
+        }
+
+        public IList<string> GodNames
+        {
+            get => List("god_names");
+            set => Set("god_names", System.Linq.Enumerable.ToArray(value));
+        }
+
+        public string GraphicalCulture
+        {
+            get => GetBag<string>("graphical_culture", default!);
+            set => Set("graphical_culture", value);
+        }
+
+        public string Group
+        {
+            get => GetBag<string>("group", default!);
+            set => Set("group", value);
+        }
+
+        public bool HardToConvert
+        {
+            get => GetBag<bool>("hard_to_convert", false);
+            set => Set("hard_to_convert", value);
+        }
+
+        public int HasCoaOnBaronyOnly
+        {
+            get => GetBag<int>("has_coa_on_barony_only", default(int));
+            set => Set("has_coa_on_barony_only", value);
+        }
+
+        public int HasHeirDesignation
+        {
+            get => GetBag<int>("has_heir_designation", default(int));
+            set => Set("has_heir_designation", value);
+        }
+
+        public bool HasRandomizedFeatures
+        {
+            get => GetBag<bool>("has_randomized_features", false);
+            set => Set("has_randomized_features", value);
+        }
+
+        public int HeresyIcon
+        {
+            get => GetBag<int>("heresy_icon", default(int));
+            set => Set("heresy_icon", value);
+        }
+
+        public string HighGodName
+        {
+            get => GetBag<string>("high_god_name", default!);
+            set => Set("high_god_name", value);
+        }
+
+        public int Icon
+        {
+            get => GetBag<int>("icon", default(int));
+            set => Set("icon", value);
+        }
+
+        public bool IgnoresDefensiveAttrition
+        {
+            get => GetBag<bool>("ignores_defensive_attrition", false);
+            set => Set("ignores_defensive_attrition", value);
+        }
+
+        public int IndependenceWarScoreBonus
+        {
+            get => GetBag<int>("independence_war_score_bonus", default(int));
+            set => Set("independence_war_score_bonus", value);
+        }
+
+        public IList<string> InterfaceSkin
+        {
+            get => List("interface_skin");
+            set => Set("interface_skin", System.Linq.Enumerable.ToArray(value));
+        }
+
+        public IList<string> Intermarry
+        {
+            get => List("intermarry");
+            set => Set("intermarry", System.Linq.Enumerable.ToArray(value));
+        }
+
+        public bool Investiture
+        {
+            get => GetBag<bool>("investiture", false);
+            set => Set("investiture", value);
+        }
+
+        public bool IsNameRandomized
+        {
+            get => GetBag<bool>("is_name_randomized", false);
+            set => Set("is_name_randomized", value);
+        }
+
+        public bool JoinCrusadeIfBorderingHostile
+        {
+            get => GetBag<bool>("join_crusade_if_bordering_hostile", false);
+            set => Set("join_crusade_if_bordering_hostile", value);
+        }
+
+        public bool LandedKinPrestigeBonus
+        {
+            get => GetBag<bool>("landed_kin_prestige_bonus", false);
+            set => Set("landed_kin_prestige_bonus", value);
+        }
+
+        public int LastCrusade
+        {
+            get => GetBag<int>("last_crusade", default(int));
+            set => Set("last_crusade", value);
+        }
+
+        public IList<string> MaleNames
+        {
+            get => List("male_names");
+            set => Set("male_names", System.Linq.Enumerable.ToArray(value));
+        }
+
+        public bool MaleTempleHolders
+        {
+            get => GetBag<bool>("male_temple_holders", false);
+            set => Set("male_temple_holders", value);
+        }
+
+        public bool MatrilinealMarriages
+        {
+            get => GetBag<bool>("matrilineal_marriages", false);
+            set => Set("matrilineal_marriages", value);
+        }
+
+        public int MaxConsorts
+        {
+            get => GetBag<int>("max_consorts", default(int));
+            set => Set("max_consorts", value);
+        }
+
+        public int MaxWives
+        {
+            get => GetBag<int>("max_wives", default(int));
+            set => Set("max_wives", value);
+        }
+
+        public bool MenCanTakeConsorts
+        {
+            get => GetBag<bool>("men_can_take_consorts", false);
+            set => Set("men_can_take_consorts", value);
+        }
+
+        public bool NoHeadOfReligion
+        {
+            get => GetBag<bool>("no_head_of_religion", false);
+            set => Set("no_head_of_religion", value);
+        }
+
+        public string OriginalParent
+        {
+            get => GetBag<string>("original_parent", default!);
+            set => Set("original_parent", value);
+        }
+
+        public string OriginalReformed
+        {
+            get => GetBag<string>("original_reformed", default!);
+            set => Set("original_reformed", value);
+        }
+
+        public bool Pacifist
+        {
+            get => GetBag<bool>("pacifist", false);
+            set => Set("pacifist", value);
+        }
+
+        public string Parent
+        {
+            get => GetBag<string>("parent", default!);
+            set => Set("parent", value);
+        }
+
+        public bool PcMarriage
+        {
+            get => GetBag<bool>("pc_marriage", false);
+            set => Set("pc_marriage", value);
+        }
+
+        public double PeacePietyGain // script units: x1000 in the engine, via ScriptUnits
+        {
+            get => ScriptUnits.FromMilliUnits(GetBag<int>("peace_piety_gain", default(int)));
+            set => Set("peace_piety_gain", ScriptUnits.ToMilliUnits(value));
+        }
+
+        public bool PeacePrestigeLoss
+        {
+            get => GetBag<bool>("peace_prestige_loss", false);
+            set => Set("peace_prestige_loss", value);
+        }
+
+        public bool Pentarchy
+        {
+            get => GetBag<bool>("pentarchy", false);
+            set => Set("pentarchy", value);
+        }
+
+        public string PietyName
+        {
+            get => GetBag<string>("piety_name", default!);
+            set => Set("piety_name", value);
+        }
+
+        public bool PreReformed
+        {
+            get => GetBag<bool>("pre_reformed", false);
+            set => Set("pre_reformed", value);
+        }
+
+        public string PriestTitle
+        {
+            get => GetBag<string>("priest_title", default!);
+            set => Set("priest_title", value);
+        }
+
+        public bool PriestsCanInherit
+        {
+            get => GetBag<bool>("priests_can_inherit", false);
+            set => Set("priests_can_inherit", value);
+        }
+
+        public bool PriestsCanMarry
+        {
+            get => GetBag<bool>("priests_can_marry", false);
+            set => Set("priests_can_marry", value);
+        }
+
+        public bool PscMarriage
+        {
+            get => GetBag<bool>("psc_marriage", false);
+            set => Set("psc_marriage", value);
+        }
+
+        public bool RaisedVassalOpinionLoss
+        {
+            get => GetBag<bool>("raised_vassal_opinion_loss", false);
+            set => Set("raised_vassal_opinion_loss", value);
+        }
+
+        public string Reformed
+        {
+            get => GetBag<string>("reformed", default!);
+            set => Set("reformed", value);
+        }
+
+        public bool ReformerHeadOfReligion
+        {
+            get => GetBag<bool>("reformer_head_of_religion", false);
+            set => Set("reformer_head_of_religion", value);
+        }
+
+        public bool RelHeadDefense
+        {
+            get => GetBag<bool>("rel_head_defense", false);
+            set => Set("rel_head_defense", value);
+        }
+
+        public string ReligiousBranch
+        {
+            get => GetBag<string>("religious_branch", default!);
+            set => Set("religious_branch", value);
+        }
+
+        public int ReligiousClothingHead
+        {
+            get => GetBag<int>("religious_clothing_head", default(int));
+            set => Set("religious_clothing_head", value);
+        }
+
+        public int ReligiousClothingPriest
+        {
+            get => GetBag<int>("religious_clothing_priest", default(int));
+            set => Set("religious_clothing_priest", value);
+        }
+
+        public string ScriptureName
+        {
+            get => GetBag<string>("scripture_name", default!);
+            set => Set("scripture_name", value);
+        }
+
+        public bool Seafarer
+        {
+            get => GetBag<bool>("seafarer", false);
+            set => Set("seafarer", value);
+        }
+
+        public string SecondaryEventPictures
+        {
+            get => GetBag<string>("secondary_event_pictures", default!);
+            set => Set("secondary_event_pictures", value);
+        }
+
+        public int SecretCult
+        {
+            get => GetBag<int>("secret_cult", default(int));
+            set => Set("secret_cult", value);
+        }
+
+        public bool SecretReligion
+        {
+            get => GetBag<bool>("secret_religion", false);
+            set => Set("secret_religion", value);
+        }
+
+        public double ShortReignOpinionYearMult // script units: x1000 in the engine, via ScriptUnits
+        {
+            get => ScriptUnits.FromMilliUnits(GetBag<int>("short_reign_opinion_year_mult", default(int)));
+            set => Set("short_reign_opinion_year_mult", ScriptUnits.ToMilliUnits(value));
+        }
+
+        public bool UseNewCrusade
+        {
+            get => GetBag<bool>("use_new_crusade", false);
+            set => Set("use_new_crusade", value);
+        }
+
+        public bool UsesDecadence
+        {
+            get => GetBag<bool>("uses_decadence", false);
+            set => Set("uses_decadence", value);
+        }
+
+        public bool UsesJizyaTax
+        {
+            get => GetBag<bool>("uses_jizya_tax", false);
+            set => Set("uses_jizya_tax", value);
+        }
+
+        public bool UsesPietyForLawChange
+        {
+            get => GetBag<bool>("uses_piety_for_law_change", false);
+            set => Set("uses_piety_for_law_change", value);
+        }
+
+        public bool WasHeresy
+        {
+            get => GetBag<bool>("was_heresy", false);
+            set => Set("was_heresy", value);
+        }
+
+        public bool WomenCanTakeConsorts
+        {
+            get => GetBag<bool>("women_can_take_consorts", false);
+            set => Set("women_can_take_consorts", value);
+        }
     }
 }

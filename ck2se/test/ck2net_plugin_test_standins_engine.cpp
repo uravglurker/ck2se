@@ -568,7 +568,9 @@ void* GameRuleClassWord() { return g_gameRuleClassWord; }
 
 // 0x14016A170: the 0x20-stride std::string vector grows by one element. This stand-in grows the
 // empty vector into a static arena; the applier's list adapter fills the slots itself.
-alignas(16) unsigned char g_contentStringListArena[0x20 * 16];
+constexpr int kContentStringListBlocks = 32;
+constexpr int kContentStringListItems = 32;
+alignas(16) unsigned char g_contentStringListArena[kContentStringListBlocks][0x20 * kContentStringListItems];
 int g_contentStringListUsed = 0;
 
 void ResetContentStringListStandIn() {
@@ -579,11 +581,11 @@ void ResetContentStringListStandIn() {
 void __cdecl StandInContentStringListGrow(void* header, std::size_t) {
     auto* words = static_cast<unsigned char**>(header);
     if (words[0] != nullptr) return;
-    unsigned char* begin = g_contentStringListArena;
+    if (g_contentStringListUsed >= kContentStringListBlocks) return;
+    unsigned char* begin = g_contentStringListArena[g_contentStringListUsed++];
     words[0] = begin;
     words[1] = begin;
-    words[2] = begin + sizeof(g_contentStringListArena);
-    ++g_contentStringListUsed;
+    words[2] = begin + 0x20 * kContentStringListItems;
 }
 
 void ResetGameRuleStandIn() {

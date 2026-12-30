@@ -193,6 +193,10 @@ void ContentAfterInsert(const ck2net::Ck2NetKindDesc& kind, void* registry, void
         ContentAfterInsertCulture(kind, registry, object);
         return;
     }
+    if (std::strcmp(kind.kind, "religion") == 0) {
+        ContentAfterInsertReligion(kind, registry, object, false);
+        return;
+    }
     if (std::strcmp(kind.kind, "trait") == 0) {
         ContentAfterInsertTrait(kind, registry, object);
         return;

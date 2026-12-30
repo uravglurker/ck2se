@@ -9,12 +9,15 @@ namespace Ck2Net.Api
     {
         private readonly IReadOnlyList<ContentValue> _values;
         private readonly Action<string, object?> _record;
+        private readonly string _prefix;
 
         /// <summary>One block per definition instance.</summary>
-        internal ModifierBlock(IReadOnlyList<ContentValue> values, Action<string, object?> record)
+        internal ModifierBlock(IReadOnlyList<ContentValue> values, Action<string, object?> record,
+            string prefix = "")
         {
             _values = values;
             _record = record;
+            _prefix = prefix;
         }
 
         /// <summary>A script-defined modifier name, one of the 224 names common/modifier_definitions defines. 0x14086D420#L50-L78</summary>
@@ -32,10 +35,11 @@ namespace Ck2Net.Api
         {
             if (string.IsNullOrEmpty(script))
                 return 0f;
+            string key = _prefix + script;
             for (int index = _values.Count - 1; index >= 0; index -= 1)
             {
                 ContentValue value = _values[index];
-                if (!string.Equals(value.Field, script, StringComparison.Ordinal))
+                if (!string.Equals(value.Field, key, StringComparison.Ordinal))
                     continue;
                 switch (value.Value)
                 {
@@ -54,7 +58,7 @@ namespace Ck2Net.Api
         private void Set(string script, float value)
         {
             ArgumentException.ThrowIfNullOrEmpty(script);
-            _record(script, value);
+            _record(_prefix + script, value);
         }
     }
 

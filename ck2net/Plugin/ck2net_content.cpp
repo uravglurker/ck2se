@@ -4,6 +4,7 @@
 #include "ck2net_modifier_table.g.h"
 
 #include <algorithm>
+#include <unordered_map>
 
 namespace ck2net_internal {
 
@@ -89,6 +90,25 @@ constexpr ModifierBlockKindRow kModifierBlockKinds[] = {
 constexpr std::size_t kModifierBlockKindRows =
     sizeof(kModifierBlockKinds) / sizeof(kModifierBlockKinds[0]);
 
+// A kind that embeds several named 0x420 blocks (religion: province, character,
+// unit_modifier, unit_home_modifier, character_modifier). A declaration key is "<block>.<slot>"
+// and each block has its own base offset; the slot is the shared modifier vocabulary.
+struct NamedModifierBlockRow {
+    const char* kind;
+    const char* prefix;
+    std::uint32_t blockOffset = 0;
+};
+
+constexpr NamedModifierBlockRow kNamedModifierBlockKinds[] = {
+    {"religion", "province.", 0x338u},
+    {"religion", "character.", 0x758u},
+    {"religion", "unit_modifier.", 0xbb8u},
+    {"religion", "unit_home_modifier.", 0xfd8u},
+    {"religion", "character_modifier.", 0x13f8u},
+};
+constexpr std::size_t kNamedModifierBlockKindRows =
+    sizeof(kNamedModifierBlockKinds) / sizeof(kNamedModifierBlockKinds[0]);
+
 constexpr bool ModifierSlotsFitTheArray() {
     for (std::size_t index = 0; index < kModifierSlotRows; ++index) {
         if (kModifierSlots[index].slot >= kModifierSlotCount) return false;
@@ -104,6 +124,22 @@ const ModifierSlotRow* FindModifierSlot(const char* script) {
             return &kModifierSlots[index];
     }
     return nullptr;
+}
+
+bool FindNamedModifierBlockField(const char* kind, const char* script,
+                                 const ModifierSlotRow*& row, std::uint32_t& blockOffset) {
+    if (kind == nullptr || script == nullptr) return false;
+    for (std::size_t index = 0; index < kNamedModifierBlockKindRows; ++index) {
+        const NamedModifierBlockRow& entry = kNamedModifierBlockKinds[index];
+        if (std::strcmp(entry.kind, kind) != 0) continue;
+        const std::size_t length = std::strlen(entry.prefix);
+        if (std::strncmp(script, entry.prefix, length) != 0) continue;
+        row = FindModifierSlot(script + length);
+        if (row == nullptr) return false;
+        blockOffset = entry.blockOffset;
+        return true;
+    }
+    return false;
 }
 
 const ModifierBlockKindRow* FindModifierBlockKind(const char* kind) {
@@ -297,7 +333,8 @@ void WriteModifierBlockValue(void* object, std::uint32_t blockOffset, const Modi
 
 bool AppendBlockValue(PendingContentDeclaration& declaration, const char* kind, const char* modId,
                       const char* name, const ModifierSlotRow& row,
-                      const ck2net::content::DeclaredField& wire) {
+                      const ck2net::content::DeclaredField& wire, std::uint32_t blockOffset,
+                      bool hasBlockOffset) {
     std::int32_t milli = 0;
     if (!ModifierStoreValue(wire.type, wire.integer, &milli)) {
         Log(2, "%s '%s' (mod '%s'): modifier key '%s' arrived with wire type %u, not the "
@@ -309,6 +346,8 @@ bool AppendBlockValue(PendingContentDeclaration& declaration, const char* kind, 
     value.script = wire.field;
     value.slot = row.slot;
     value.milli = milli;
+    value.blockOffset = blockOffset;
+    value.hasBlockOffset = hasBlockOffset;
     declaration.block.push_back(std::move(value));
     return true;
 }
@@ -317,11 +356,13 @@ void WriteDefinitionModifierBlock(const ck2net::Ck2NetKindDesc& kind, void* obje
                                   const char* name) {
     if (object == nullptr || name == nullptr || g_pendingContent.empty()) return;
     const ModifierBlockKindRow* blockKind = FindModifierBlockKind(kind.kind);
-    const std::uint32_t blockOffset = blockKind != nullptr ? blockKind->blockOffset : 0u;
+    const std::uint32_t kindOffset = blockKind != nullptr ? blockKind->blockOffset : 0u;
     for (const PendingContentDeclaration& declaration : g_pendingContent) {
         if (declaration.block.empty()) continue;
         if (declaration.kind != kind.kind || declaration.name != name) continue;
         for (const PendingBlockValue& value : declaration.block) {
+            const std::uint32_t blockOffset =
+                value.hasBlockOffset ? value.blockOffset : kindOffset;
             const ModifierSlotRow row{value.script.c_str(), value.slot, ""};
             WriteModifierBlockValue(object, blockOffset, row, value.milli);
             Log(0, "%s '%s' (mod '%s'): %s written into the embedded modifier block at +0x%x "
@@ -596,6 +637,15 @@ int __cdecl TableDeclareContent(const char* kind, const char* modId, const char*
             AppendBlockValue(declaration, kind, modId, name, *row, wire);
             continue;
         }
+        {
+            const ModifierSlotRow* namedRow = nullptr;
+            std::uint32_t namedOffset = 0;
+            if (FindNamedModifierBlockField(kind, wire.field, namedRow, namedOffset)) {
+                AppendBlockValue(declaration, kind, modId, name, *namedRow, wire, namedOffset,
+                                 true);
+                continue;
+            }
+        }
         if (ModifierKeyWithoutSlot(kind, wire.field)) {
             ReportUnplacedModifierKey(kind, modId, name, wire.field);
             continue;
@@ -738,6 +788,14 @@ void ContentConstruct(const ck2net::Ck2NetKindDesc& kind, void* object, const ch
         return;
     }
 
+    // religion ($group,$name): the 0x1a50 source object. The group link and FUN_140991270 clone
+    // run after the fields are written; the clone is what the DB and finders answer.
+    if (std::strcmp(kind.kind, "religion") == 0) {
+        reinterpret_cast<void(__cdecl*)(void*, void*, void*)>(ctor)(object, nullptr, text);
+        WriteDefinitionModifierBlock(kind, object, name);
+        return;
+    }
+
     // `$id`: the ctor takes the object's identity and nothing else. The identity is the token id
     // of the name (0x140C37D50), which is the word the kind's registry searches on (game_rule:
     // the binary search over +0x10 at 0x140730270#L17-L40).
@@ -821,6 +879,15 @@ void ContentInsertHash(const ck2net::Ck2NetKindDesc& kind, void* registry, void*
         std::memcpy(bytes + kind.registry.count, &count, sizeof(count));
         return;
     }
+    // religion: FUN_140991270 assigns the ordinal, allocates the 0x1aa0 clone, copies the source
+    // into it and inserts the clone into the hash, the DB+0x28 vector and the DB+0x58 order list.
+    if (std::strcmp(kind.kind, "religion") == 0) {
+        auto registerReligion = reinterpret_cast<void(__cdecl*)(void*, void*)>(
+            ContentResolveId(kind.insert.helper));
+        if (registerReligion != nullptr && registry != nullptr && object != nullptr)
+            registerReligion(registry, object);
+        return;
+    }
     auto insert = reinterpret_cast<void(__cdecl*)(void*, void*)>(
         ContentResolveId(kind.insert.helper));
     // The insert takes the hash header, which is registry.count bytes into the registry object: 0
@@ -834,6 +901,9 @@ void ContentInsertVector(const ck2net::Ck2NetKindDesc& kind, void* registry, voi
     // A culture is nested in its group list and the DB name hash; the DB +0x10 vector holds the
     // groups, so the generic vector push would file the culture as a group.
     if (std::strcmp(kind.kind, "culture") == 0) return;
+    // A religion's clone already sits in DB+0x28 through FUN_140991270; the generic push would
+    // file the 0x1a50 source beside it and the source is not what finders answer.
+    if (std::strcmp(kind.kind, "religion") == 0) return;
     if (kind.insert.kind == ck2net::Ck2NetInsert::Value) {
         // Shape E: the vector holds the record itself, so the append copies `size` bytes into
         // `end` after growing, and the same identity id goes into the parallel u32 vector the
@@ -890,7 +960,40 @@ void ContentInsertVector(const ck2net::Ck2NetKindDesc& kind, void* registry, voi
     push(static_cast<unsigned char*>(registry) + kind.registry.begin, &element);
 }
 
+// religion: the source 0x1a50 object is built and written, FUN_140991270 clones it into the
+// DB-visible 0x1aa0 object; the clone is what the finders and consumers read. Remember the pair
+// so the kind's object finaliser (FUN_14099EB30) and the link pass (FUN_14099D5C0) run on the
+// clone.
+std::unordered_map<void*, void*> g_religionClones;
+
+void ContentAfterInsertReligion(const ck2net::Ck2NetKindDesc& kind, void* registry, void* object,
+                                bool existing) {
+    if (registry == nullptr || object == nullptr || existing) return;
+    const std::string name = ReadContentObjectString(object, kind.nameOffset);
+    if (name.empty()) return;
+    void* clone = ContentFindName(kind, registry, name.c_str());
+    if (clone == nullptr || clone == object) return;
+    g_religionClones[object] = clone;
+}
+
 bool ContentFinalise(const ck2net::Ck2NetKindDesc& kind, void* object) {
+    if (std::strcmp(kind.kind, "religion") == 0) {
+        void* clone = object;
+        auto found = g_religionClones.find(object);
+        if (found != g_religionClones.end() && found->second != nullptr) clone = found->second;
+        auto linker = reinterpret_cast<void(__cdecl*)(void*)>(ContentResolveId(kIdReligionLinker));
+        auto finalise = reinterpret_cast<void(__cdecl*)(void*)>(ContentResolveId(kind.finaliser));
+        if (linker == nullptr || finalise == nullptr) return false;
+        bool okay = true;
+        __try {
+            linker(clone);
+            finalise(clone);
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+            okay = false;
+        }
+        g_religionClones.erase(object);
+        return okay;
+    }
     auto finalise = reinterpret_cast<void(__cdecl*)(void*)>(ContentResolveId(kind.finaliser));
     if (finalise == nullptr)
         return false;
@@ -1178,6 +1281,21 @@ bool ContentWriteField(const ck2net::Ck2NetKindDesc& kind, void* object,
             std::strcmp(field.script, "ruler_designer_cost") == 0 &&
             field.offset + 0x4 <= kind.size) {
             static_cast<unsigned char*>(object)[0xee4] = 1;
+        }
+        // Religion parser mirrors (0x14099BD90): the key writes two slots or ORs a pair.
+        if (std::strcmp(kind.kind, "religion") == 0) {
+            auto* bytes = static_cast<unsigned char*>(object);
+            if (std::strcmp(field.script, "can_demand_religious_conversion") == 0 &&
+                field.offset + 1 <= kind.size && 0xba5 < kind.size) {
+                bytes[0xba5] = static_cast<unsigned char>(value.integer != 0);
+            } else if (std::strcmp(field.script, "allow_viking_invasion") == 0 &&
+                       field.offset + 1 <= kind.size && 0xb9e < kind.size) {
+                bytes[0xb9e] = static_cast<unsigned char>(value.integer != 0);
+            } else if (std::strcmp(field.script, "pentarchy") == 0 &&
+                       field.offset + 1 <= kind.size && 0xb9b < kind.size) {
+                bytes[0xb9b] = static_cast<unsigned char>(bytes[0xb9b] |
+                                                          (value.integer != 0 ? 1 : 0));
+            }
         }
         return true;
     }

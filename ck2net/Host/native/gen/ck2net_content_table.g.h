@@ -1,6 +1,6 @@
 // GENERATED FILE - do not edit. Regenerate with: dotnet tools/Ck2se/Tools/bin/Release/net10.0/Ck2se.Tools.dll gen-content
-// Source: ck2net/gen/kinds.csv a5b8300859f25b4fb829846f961c2342a2974251b18798fc4f4d3bbbcec5c178, fields.csv 336b22c9289d627b48add49ba05070f0f4ab4ed48d751d61e5b09f2d761765ad, enums.csv 097a3437fd8cd0357d68eb25fcad13624b439a3f0e66e5fccfaffbd95ac66496.
-// manifest sha256 efda725c2b2ad13ae139417f6a279915f85295e5c2ce427eb1bafe1af02e0060; kinds 15, fields 244, enums 7.
+// Source: ck2net/gen/kinds.csv d489226530a3d1f341fd4121d594b4530752cec28635d958ef057ee8650bc6e7, fields.csv c313826c8ed34fa04b0367b9967ab5dc88f082263a6ea329a8532d480cc4cea0, enums.csv 097a3437fd8cd0357d68eb25fcad13624b439a3f0e66e5fccfaffbd95ac66496.
+// manifest sha256 7a04bb302d99e9eba69d7bb1591d47f0d10616a9993f8cac11288c8e86861127; kinds 17, fields 358, enums 7.
 
 #ifndef CK2NET_CONTENT_TABLE_G_H
 #define CK2NET_CONTENT_TABLE_G_H
@@ -1766,6 +1766,697 @@ namespace ck2net
         };
     }
 
+    namespace religion
+    {
+        inline constexpr Ck2NetId kLoaderId = 0x417cu;
+        inline constexpr Ck2NetWrapper kWrapper = Ck2NetWrapper::W3;
+        inline constexpr std::uint32_t kDirIndex = 0x1bu;
+        inline constexpr Ck2NetId kCtorId = 0x418eu;
+        inline constexpr Ck2NetId kPrepareId = 0u;
+        inline constexpr Ck2NetId kInsertId = 0x4178u;
+        inline constexpr Ck2NetId kPushId = 0xb54u;
+        inline constexpr Ck2NetId kFinaliseId = 0x41b3u;
+        inline constexpr std::uint32_t kSize = 0x1a50u;
+        inline constexpr std::uint32_t kRegistryRva = 0x17742a8u;
+        inline constexpr std::uint32_t kNameOffset = 0x1e8u;
+        inline constexpr std::uint32_t kIdField = 0x100u;
+        inline constexpr std::uint32_t kIdWidth = 0x4u;
+        inline constexpr std::uint32_t kIdVector = 0x0u;
+        inline constexpr Ck2NetId kParentCreateId = 0x4184u;
+        inline constexpr std::uint32_t kParentField = 0x2f8u;
+        inline constexpr Ck2NetId kFindId = 0x41e2u;
+
+        inline constexpr std::uint32_t kOffsetGroup = 0x0u;
+        inline constexpr std::uint32_t kWidthGroup = 0x0u;
+        inline constexpr std::uint32_t kOffsetIntermarry = 0xb8u;
+        inline constexpr std::uint32_t kWidthIntermarry = 0x18u;
+        inline constexpr std::uint32_t kOffsetIcon = 0x104u;
+        inline constexpr std::uint32_t kWidthIcon = 0x4u;
+        inline constexpr std::uint32_t kOffsetHeresyIcon = 0x108u;
+        inline constexpr std::uint32_t kWidthHeresyIcon = 0x4u;
+        inline constexpr std::uint32_t kOffsetParent = 0x140u;
+        inline constexpr std::uint32_t kWidthParent = 0x20u;
+        inline constexpr std::uint32_t kOffsetOriginalParent = 0x160u;
+        inline constexpr std::uint32_t kWidthOriginalParent = 0x20u;
+        inline constexpr std::uint32_t kOffsetReformed = 0x180u;
+        inline constexpr std::uint32_t kWidthReformed = 0x20u;
+        inline constexpr std::uint32_t kOffsetOriginalReformed = 0x1a0u;
+        inline constexpr std::uint32_t kWidthOriginalReformed = 0x20u;
+        inline constexpr std::uint32_t kOffsetSecondaryEventPictures = 0x1c0u;
+        inline constexpr std::uint32_t kWidthSecondaryEventPictures = 0x20u;
+        inline constexpr std::uint32_t kOffsetReligiousBranch = 0x208u;
+        inline constexpr std::uint32_t kWidthReligiousBranch = 0x20u;
+        inline constexpr std::uint32_t kOffsetFullName = 0x268u;
+        inline constexpr std::uint32_t kWidthFullName = 0x20u;
+        inline constexpr std::uint32_t kOffsetDesc = 0x2a8u;
+        inline constexpr std::uint32_t kWidthDesc = 0x20u;
+        inline constexpr std::uint32_t kOffsetPietyName = 0x2c8u;
+        inline constexpr std::uint32_t kWidthPietyName = 0x20u;
+        inline constexpr std::uint32_t kOffsetSecretCult = 0x2ecu;
+        inline constexpr std::uint32_t kWidthSecretCult = 0x4u;
+        inline constexpr std::uint32_t kOffsetDynamicCultTemplate = 0x2f0u;
+        inline constexpr std::uint32_t kWidthDynamicCultTemplate = 0x4u;
+        inline constexpr std::uint32_t kOffsetDate = 0x328u;
+        inline constexpr std::uint32_t kWidthDate = 0x4u;
+        inline constexpr std::uint32_t kOffsetLastCrusade = 0x32cu;
+        inline constexpr std::uint32_t kWidthLastCrusade = 0x4u;
+        inline constexpr std::uint32_t kOffsetEnable = 0x330u;
+        inline constexpr std::uint32_t kWidthEnable = 0x1u;
+        inline constexpr std::uint32_t kOffsetAggression = 0xb78u;
+        inline constexpr std::uint32_t kWidthAggression = 0x4u;
+        inline constexpr std::uint32_t kOffsetInvestiture = 0xb90u;
+        inline constexpr std::uint32_t kWidthInvestiture = 0x1u;
+        inline constexpr std::uint32_t kOffsetCanExcommunicate = 0xb91u;
+        inline constexpr std::uint32_t kWidthCanExcommunicate = 0x1u;
+        inline constexpr std::uint32_t kOffsetCanGrantDivorce = 0xb92u;
+        inline constexpr std::uint32_t kWidthCanGrantDivorce = 0x1u;
+        inline constexpr std::uint32_t kOffsetCanGrantClaim = 0xb93u;
+        inline constexpr std::uint32_t kWidthCanGrantClaim = 0x1u;
+        inline constexpr std::uint32_t kOffsetCanCallCrusade = 0xb94u;
+        inline constexpr std::uint32_t kWidthCanCallCrusade = 0x1u;
+        inline constexpr std::uint32_t kOffsetCanRetireToMonastery = 0xb95u;
+        inline constexpr std::uint32_t kWidthCanRetireToMonastery = 0x1u;
+        inline constexpr std::uint32_t kOffsetCanDemandReligiousConversion = 0xb96u;
+        inline constexpr std::uint32_t kWidthCanDemandReligiousConversion = 0x1u;
+        inline constexpr std::uint32_t kOffsetPriestsCanMarry = 0xb97u;
+        inline constexpr std::uint32_t kWidthPriestsCanMarry = 0x1u;
+        inline constexpr std::uint32_t kOffsetPriestsCanInherit = 0xb98u;
+        inline constexpr std::uint32_t kWidthPriestsCanInherit = 0x1u;
+        inline constexpr std::uint32_t kOffsetFemaleTempleHolders = 0xb99u;
+        inline constexpr std::uint32_t kWidthFemaleTempleHolders = 0x1u;
+        inline constexpr std::uint32_t kOffsetMaleTempleHolders = 0xb9au;
+        inline constexpr std::uint32_t kWidthMaleTempleHolders = 0x1u;
+        inline constexpr std::uint32_t kOffsetAutocephaly = 0xb9bu;
+        inline constexpr std::uint32_t kWidthAutocephaly = 0x1u;
+        inline constexpr std::uint32_t kOffsetPentarchy = 0xb9cu;
+        inline constexpr std::uint32_t kWidthPentarchy = 0x1u;
+        inline constexpr std::uint32_t kOffsetAllowVikingInvasion = 0xb9du;
+        inline constexpr std::uint32_t kWidthAllowVikingInvasion = 0x1u;
+        inline constexpr std::uint32_t kOffsetAllowVikingInvasionOverride = 0xb9eu;
+        inline constexpr std::uint32_t kWidthAllowVikingInvasionOverride = 0x1u;
+        inline constexpr std::uint32_t kOffsetAllowLooting = 0xb9fu;
+        inline constexpr std::uint32_t kWidthAllowLooting = 0x1u;
+        inline constexpr std::uint32_t kOffsetAllowRivermovement = 0xba0u;
+        inline constexpr std::uint32_t kWidthAllowRivermovement = 0x1u;
+        inline constexpr std::uint32_t kOffsetReformerHeadOfReligion = 0xba1u;
+        inline constexpr std::uint32_t kWidthReformerHeadOfReligion = 0x1u;
+        inline constexpr std::uint32_t kOffsetNoHeadOfReligion = 0xba2u;
+        inline constexpr std::uint32_t kWidthNoHeadOfReligion = 0x1u;
+        inline constexpr std::uint32_t kOffsetPeacePrestigeLoss = 0xba3u;
+        inline constexpr std::uint32_t kWidthPeacePrestigeLoss = 0x1u;
+        inline constexpr std::uint32_t kOffsetRaisedVassalOpinionLoss = 0xba4u;
+        inline constexpr std::uint32_t kWidthRaisedVassalOpinionLoss = 0x1u;
+        inline constexpr std::uint32_t kOffsetPscMarriage = 0xba5u;
+        inline constexpr std::uint32_t kWidthPscMarriage = 0x1u;
+        inline constexpr std::uint32_t kOffsetPcMarriage = 0xba6u;
+        inline constexpr std::uint32_t kWidthPcMarriage = 0x1u;
+        inline constexpr std::uint32_t kOffsetBsMarriage = 0xba7u;
+        inline constexpr std::uint32_t kWidthBsMarriage = 0x1u;
+        inline constexpr std::uint32_t kOffsetCousinMarriage = 0xba8u;
+        inline constexpr std::uint32_t kWidthCousinMarriage = 0x1u;
+        inline constexpr std::uint32_t kOffsetDivineBlood = 0xba9u;
+        inline constexpr std::uint32_t kWidthDivineBlood = 0x1u;
+        inline constexpr std::uint32_t kOffsetMatrilinealMarriages = 0xbaau;
+        inline constexpr std::uint32_t kWidthMatrilinealMarriages = 0x1u;
+        inline constexpr std::uint32_t kOffsetCasteOpinions = 0xbabu;
+        inline constexpr std::uint32_t kWidthCasteOpinions = 0x1u;
+        inline constexpr std::uint32_t kOffsetCanHaveAntipopes = 0xbacu;
+        inline constexpr std::uint32_t kWidthCanHaveAntipopes = 0x1u;
+        inline constexpr std::uint32_t kOffsetDefensiveAttrition = 0xbadu;
+        inline constexpr std::uint32_t kWidthDefensiveAttrition = 0x1u;
+        inline constexpr std::uint32_t kOffsetIgnoresDefensiveAttrition = 0xbaeu;
+        inline constexpr std::uint32_t kWidthIgnoresDefensiveAttrition = 0x1u;
+        inline constexpr std::uint32_t kOffsetPreReformed = 0xbb3u;
+        inline constexpr std::uint32_t kWidthPreReformed = 0x1u;
+        inline constexpr std::uint32_t kOffsetAllowInRulerDesigner = 0xbb4u;
+        inline constexpr std::uint32_t kWidthAllowInRulerDesigner = 0x1u;
+        inline constexpr std::uint32_t kOffsetUsesJizyaTax = 0xbb5u;
+        inline constexpr std::uint32_t kWidthUsesJizyaTax = 0x1u;
+        inline constexpr std::uint32_t kOffsetHardToConvert = 0xbb6u;
+        inline constexpr std::uint32_t kWidthHardToConvert = 0x1u;
+        inline constexpr std::uint32_t kOffsetHasHeirDesignation = 0x1818u;
+        inline constexpr std::uint32_t kWidthHasHeirDesignation = 0x4u;
+        inline constexpr std::uint32_t kOffsetMaxWives = 0x181cu;
+        inline constexpr std::uint32_t kWidthMaxWives = 0x4u;
+        inline constexpr std::uint32_t kOffsetMaxConsorts = 0x1820u;
+        inline constexpr std::uint32_t kWidthMaxConsorts = 0x4u;
+        inline constexpr std::uint32_t kOffsetIndependenceWarScoreBonus = 0x1824u;
+        inline constexpr std::uint32_t kWidthIndependenceWarScoreBonus = 0x4u;
+        inline constexpr std::uint32_t kOffsetShortReignOpinionYearMult = 0x1828u;
+        inline constexpr std::uint32_t kWidthShortReignOpinionYearMult = 0x4u;
+        inline constexpr std::uint32_t kOffsetCanGrantInvasionCb = 0x1830u;
+        inline constexpr std::uint32_t kWidthCanGrantInvasionCb = 0x20u;
+        inline constexpr std::uint32_t kOffsetCrusadeName = 0x1850u;
+        inline constexpr std::uint32_t kWidthCrusadeName = 0x20u;
+        inline constexpr std::uint32_t kOffsetScriptureName = 0x1870u;
+        inline constexpr std::uint32_t kWidthScriptureName = 0x20u;
+        inline constexpr std::uint32_t kOffsetPriestTitle = 0x1890u;
+        inline constexpr std::uint32_t kWidthPriestTitle = 0x20u;
+        inline constexpr std::uint32_t kOffsetHighGodName = 0x18b0u;
+        inline constexpr std::uint32_t kWidthHighGodName = 0x20u;
+        inline constexpr std::uint32_t kOffsetCrusadeCb = 0x18d0u;
+        inline constexpr std::uint32_t kWidthCrusadeCb = 0x20u;
+        inline constexpr std::uint32_t kOffsetGodNames = 0x18f0u;
+        inline constexpr std::uint32_t kWidthGodNames = 0x18u;
+        inline constexpr std::uint32_t kOffsetEvilGodNames = 0x1908u;
+        inline constexpr std::uint32_t kWidthEvilGodNames = 0x18u;
+        inline constexpr std::uint32_t kOffsetGraphicalCulture = 0x1950u;
+        inline constexpr std::uint32_t kWidthGraphicalCulture = 0x0u;
+        inline constexpr std::uint32_t kOffsetMaleNames = 0x19c8u;
+        inline constexpr std::uint32_t kWidthMaleNames = 0x18u;
+        inline constexpr std::uint32_t kOffsetFemaleNames = 0x19e0u;
+        inline constexpr std::uint32_t kWidthFemaleNames = 0x18u;
+        inline constexpr std::uint32_t kOffsetExpelModifier = 0x19f8u;
+        inline constexpr std::uint32_t kWidthExpelModifier = 0x8u;
+        inline constexpr std::uint32_t kOffsetReligiousClothingHead = 0x1a00u;
+        inline constexpr std::uint32_t kWidthReligiousClothingHead = 0x4u;
+        inline constexpr std::uint32_t kOffsetReligiousClothingPriest = 0x1a04u;
+        inline constexpr std::uint32_t kWidthReligiousClothingPriest = 0x4u;
+        inline constexpr std::uint32_t kOffsetWasHeresy = 0x1a08u;
+        inline constexpr std::uint32_t kWidthWasHeresy = 0x1u;
+        inline constexpr std::uint32_t kOffsetFeminist = 0x1a09u;
+        inline constexpr std::uint32_t kWidthFeminist = 0x1u;
+        inline constexpr std::uint32_t kOffsetPeacePietyGain = 0x1a0cu;
+        inline constexpr std::uint32_t kWidthPeacePietyGain = 0x4u;
+        inline constexpr std::uint32_t kOffsetPacifist = 0x1a10u;
+        inline constexpr std::uint32_t kWidthPacifist = 0x1u;
+        inline constexpr std::uint32_t kOffsetDislikeTribalOrganization = 0x1a11u;
+        inline constexpr std::uint32_t kWidthDislikeTribalOrganization = 0x1u;
+        inline constexpr std::uint32_t kOffsetLandedKinPrestigeBonus = 0x1a12u;
+        inline constexpr std::uint32_t kWidthLandedKinPrestigeBonus = 0x1u;
+        inline constexpr std::uint32_t kOffsetUsesPietyForLawChange = 0x1a13u;
+        inline constexpr std::uint32_t kWidthUsesPietyForLawChange = 0x1u;
+        inline constexpr std::uint32_t kOffsetUsesDecadence = 0x1a14u;
+        inline constexpr std::uint32_t kWidthUsesDecadence = 0x1u;
+        inline constexpr std::uint32_t kOffsetSeafarer = 0x1a15u;
+        inline constexpr std::uint32_t kWidthSeafarer = 0x1u;
+        inline constexpr std::uint32_t kOffsetIsNameRandomized = 0x1a16u;
+        inline constexpr std::uint32_t kWidthIsNameRandomized = 0x1u;
+        inline constexpr std::uint32_t kOffsetHasRandomizedFeatures = 0x1a17u;
+        inline constexpr std::uint32_t kWidthHasRandomizedFeatures = 0x1u;
+        inline constexpr std::uint32_t kOffsetWomenCanTakeConsorts = 0x1a18u;
+        inline constexpr std::uint32_t kWidthWomenCanTakeConsorts = 0x1u;
+        inline constexpr std::uint32_t kOffsetMenCanTakeConsorts = 0x1a19u;
+        inline constexpr std::uint32_t kWidthMenCanTakeConsorts = 0x1u;
+        inline constexpr std::uint32_t kOffsetUseNewCrusade = 0x1a1au;
+        inline constexpr std::uint32_t kWidthUseNewCrusade = 0x1u;
+        inline constexpr std::uint32_t kOffsetRelHeadDefense = 0x1a1bu;
+        inline constexpr std::uint32_t kWidthRelHeadDefense = 0x1u;
+        inline constexpr std::uint32_t kOffsetDynamicCult = 0x1a1cu;
+        inline constexpr std::uint32_t kWidthDynamicCult = 0x1u;
+        inline constexpr std::uint32_t kOffsetSecretReligion = 0x1a1du;
+        inline constexpr std::uint32_t kWidthSecretReligion = 0x1u;
+        inline constexpr std::uint32_t kOffsetCastes = 0x1a1eu;
+        inline constexpr std::uint32_t kWidthCastes = 0x1u;
+        inline constexpr std::uint32_t kOffsetJoinCrusadeIfBorderingHostile = 0x1a1fu;
+        inline constexpr std::uint32_t kWidthJoinCrusadeIfBorderingHostile = 0x1u;
+        inline constexpr std::uint32_t kOffsetAiConvertSameGroup = 0x1a24u;
+        inline constexpr std::uint32_t kWidthAiConvertSameGroup = 0x4u;
+        inline constexpr std::uint32_t kOffsetAiConvertOtherGroup = 0x1a28u;
+        inline constexpr std::uint32_t kWidthAiConvertOtherGroup = 0x4u;
+        inline constexpr std::uint32_t kOffsetHasCoaOnBaronyOnly = 0x1a2cu;
+        inline constexpr std::uint32_t kWidthHasCoaOnBaronyOnly = 0x4u;
+        inline constexpr std::uint32_t kOffsetInterfaceSkin = 0x1a30u;
+        inline constexpr std::uint32_t kWidthInterfaceSkin = 0x18u;
+        inline constexpr Ck2NetFieldDesc kFields[] = {
+            { "group", "Group", 0x0u, 0x0u, Ck2NetValueType::ParentName, kMod | kCreateOnly, Ck2NetStatus::Proved, "parent-name", "", "", "0x140993A20#L242-L245; 0x1409940E0#L11" },
+            { "intermarry", "Intermarry", 0xb8u, 0x18u, Ck2NetValueType::StringList, kMod | kCreateOnly, Ck2NetStatus::Proved, "engine-string-list", "", "", "0x14099BD90#L178-L181; 0x14099EB30#L14-L118" },
+            { "icon", "Icon", 0x104u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "1", "0x14099BD90#L106-L109; 0x1409940E0#L65-L66" },
+            { "heresy_icon", "HeresyIcon", 0x108u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L358-L361" },
+            { "parent", "Parent", 0x140u, 0x20u, Ck2NetValueType::String, kMod | kCreateOnly, Ck2NetStatus::Proved, "engine-string", "", "", "0x14099BD90#L65-L105" },
+            { "original_parent", "OriginalParent", 0x160u, 0x20u, Ck2NetValueType::String, kMod | kCreateOnly, Ck2NetStatus::Proved, "engine-string", "", "", "0x14099BD90#L362-L383" },
+            { "reformed", "Reformed", 0x180u, 0x20u, Ck2NetValueType::String, kMod | kCreateOnly, Ck2NetStatus::Proved, "engine-string", "", "", "0x14099BD90#L724-L728" },
+            { "original_reformed", "OriginalReformed", 0x1a0u, 0x20u, Ck2NetValueType::String, kMod | kCreateOnly, Ck2NetStatus::Proved, "engine-string", "", "", "0x14099BD90#L731-L734" },
+            { "secondary_event_pictures", "SecondaryEventPictures", 0x1c0u, 0x20u, Ck2NetValueType::LocKey, kMod, Ck2NetStatus::Proved, "loc-key", "", "", "0x14099BD90#L441-L444" },
+            { "religious_branch", "ReligiousBranch", 0x208u, 0x20u, Ck2NetValueType::LocKey, kMod, Ck2NetStatus::Proved, "loc-key", "", "", "0x14099BD90#L438-L440" },
+            { "full_name", "FullName", 0x268u, 0x20u, Ck2NetValueType::LocKey, kMod, Ck2NetStatus::Proved, "loc-key", "", "", "0x14099BD90#L561-L564; 0x1409940E0#L167-L175" },
+            { "desc", "Desc", 0x2a8u, 0x20u, Ck2NetValueType::LocKey, kMod, Ck2NetStatus::Proved, "loc-key", "", "", "0x14099BD90#L153-L156" },
+            { "piety_name", "PietyName", 0x2c8u, 0x20u, Ck2NetValueType::LocKey, kMod, Ck2NetStatus::Proved, "loc-key", "", "", "0x14099BD90#L411-L413" },
+            { "secret_cult", "SecretCult", 0x2ecu, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L623-L628" },
+            { "dynamic_cult_template", "DynamicCultTemplate", 0x2f0u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L629-L633; 0x1409940E0#L195-L200" },
+            { "date", "Date", 0x328u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L116-L137" },
+            { "last_crusade", "LastCrusade", 0x32cu, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L241-L261" },
+            { "enable", "Enable", 0x330u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L138-L141" },
+            { "aggression", "Aggression", 0xb78u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L185-L200" },
+            { "investiture", "Investiture", 0xb90u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L233-L235" },
+            { "can_excommunicate", "CanExcommunicate", 0xb91u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L262-L264" },
+            { "can_grant_divorce", "CanGrantDivorce", 0xb92u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L265-L267" },
+            { "can_grant_claim", "CanGrantClaim", 0xb93u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L271-L273" },
+            { "can_call_crusade", "CanCallCrusade", 0xb94u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L274-L276" },
+            { "can_retire_to_monastery", "CanRetireToMonastery", 0xb95u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L216-L218" },
+            { "can_demand_religious_conversion", "CanDemandReligiousConversion", 0xb96u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L605-L607" },
+            { "priests_can_marry", "PriestsCanMarry", 0xb97u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L228-L231" },
+            { "priests_can_inherit", "PriestsCanInherit", 0xb98u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L354-L357" },
+            { "female_temple_holders", "FemaleTempleHolders", 0xb99u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L201-L203" },
+            { "male_temple_holders", "MaleTempleHolders", 0xb9au, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L581-L584" },
+            { "autocephaly", "Autocephaly", 0xb9bu, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L213-L215" },
+            { "pentarchy", "Pentarchy", 0xb9cu, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L38-L41" },
+            { "allow_viking_invasion", "AllowVikingInvasion", 0xb9du, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L711-L717" },
+            { "allow_viking_invasion_override", "AllowVikingInvasionOverride", 0xb9eu, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L653-L655" },
+            { "allow_looting", "AllowLooting", 0xb9fu, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L718-L720" },
+            { "allow_rivermovement", "AllowRivermovement", 0xba0u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L739-L741" },
+            { "reformer_head_of_religion", "ReformerHeadOfReligion", 0xba1u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L728-L730" },
+            { "no_head_of_religion", "NoHeadOfReligion", 0xba2u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L558-L560" },
+            { "peace_prestige_loss", "PeacePrestigeLoss", 0xba3u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L204-L206" },
+            { "raised_vassal_opinion_loss", "RaisedVassalOpinionLoss", 0xba4u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L207-L209" },
+            { "psc_marriage", "PscMarriage", 0xba5u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L694-L695" },
+            { "pc_marriage", "PcMarriage", 0xba6u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L699-L701" },
+            { "bs_marriage", "BsMarriage", 0xba7u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L702-L704" },
+            { "cousin_marriage", "CousinMarriage", 0xba8u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L696-L698" },
+            { "divine_blood", "DivineBlood", 0xba9u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L705-L707" },
+            { "matrilineal_marriages", "MatrilinealMarriages", 0xbaau, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L390-L393" },
+            { "caste_opinions", "CasteOpinions", 0xbabu, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L642-L646" },
+            { "can_have_antipopes", "CanHaveAntipopes", 0xbacu, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L394-L396" },
+            { "defensive_attrition", "DefensiveAttrition", 0xbadu, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L708-L710" },
+            { "ignores_defensive_attrition", "IgnoresDefensiveAttrition", 0xbaeu, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L648-L650" },
+            { "pre_reformed", "PreReformed", 0xbb3u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L175-L177" },
+            { "allow_in_ruler_designer", "AllowInRulerDesigner", 0xbb4u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L445-L447" },
+            { "uses_jizya_tax", "UsesJizyaTax", 0xbb5u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L668-L670" },
+            { "hard_to_convert", "HardToConvert", 0xbb6u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L613-L616" },
+            { "has_heir_designation", "HasHeirDesignation", 0x1818u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L414-L417" },
+            { "max_wives", "MaxWives", 0x181cu, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "1", "0x14099BD90#L689-L692" },
+            { "max_consorts", "MaxConsorts", 0x1820u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "1", "0x14099BD90#L721-L723" },
+            { "independence_war_score_bonus", "IndependenceWarScoreBonus", 0x1824u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L210-L212" },
+            { "short_reign_opinion_year_mult", "ShortReignOpinionYearMult", 0x1828u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L337-L340" },
+            { "can_grant_invasion_cb", "CanGrantInvasionCb", 0x1830u, 0x20u, Ck2NetValueType::LocKey, kMod, Ck2NetStatus::Proved, "loc-key", "", "", "0x14099BD90#L268-L270" },
+            { "crusade_name", "CrusadeName", 0x1850u, 0x20u, Ck2NetValueType::LocKey, kMod, Ck2NetStatus::Proved, "loc-key", "", "", "0x14099BD90#L238-L240" },
+            { "scripture_name", "ScriptureName", 0x1870u, 0x20u, Ck2NetValueType::LocKey, kMod, Ck2NetStatus::Proved, "loc-key", "", "", "0x14099BD90#L329-L332" },
+            { "priest_title", "PriestTitle", 0x1890u, 0x20u, Ck2NetValueType::LocKey, kMod, Ck2NetStatus::Proved, "loc-key", "", "", "0x14099BD90#L333-L336" },
+            { "high_god_name", "HighGodName", 0x18b0u, 0x20u, Ck2NetValueType::LocKey, kMod, Ck2NetStatus::Proved, "loc-key", "", "", "0x14099BD90#L656-L658" },
+            { "crusade_cb", "CrusadeCb", 0x18d0u, 0x20u, Ck2NetValueType::LocKey, kMod, Ck2NetStatus::Proved, "loc-key", "", "", "0x14099BD90#L341-L344" },
+            { "god_names", "GodNames", 0x18f0u, 0x18u, Ck2NetValueType::LocKeyList, kMod, Ck2NetStatus::Proved, "engine-string-list", "", "", "0x14099BD90#L363-L367" },
+            { "evil_god_names", "EvilGodNames", 0x1908u, 0x18u, Ck2NetValueType::LocKeyList, kMod, Ck2NetStatus::Proved, "engine-string-list", "", "", "0x14099BD90#L349-L353" },
+            { "graphical_culture", "GraphicalCulture", 0x1950u, 0x0u, Ck2NetValueType::GraphicalCultureRef, kMod, Ck2NetStatus::Proved, "graphical-culture-single", "", "", "0x14099BD90#L142-L152" },
+            { "male_names", "MaleNames", 0x19c8u, 0x18u, Ck2NetValueType::LocKeyList, kMod, Ck2NetStatus::Proved, "engine-string-list", "", "", "0x14099BD90#L47-L51" },
+            { "female_names", "FemaleNames", 0x19e0u, 0x18u, Ck2NetValueType::LocKeyList, kMod, Ck2NetStatus::Proved, "engine-string-list", "", "", "0x14099BD90#L168-L171" },
+            { "expel_modifier", "ExpelModifier", 0x19f8u, 0x8u, Ck2NetValueType::EventModifierName, kMod, Ck2NetStatus::Proved, "event-modifier-name", "", "0", "0x14099BD90#L166-L174,L224" },
+            { "religious_clothing_head", "ReligiousClothingHead", 0x1a00u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L753-L754" },
+            { "religious_clothing_priest", "ReligiousClothingPriest", 0x1a04u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L750-L751" },
+            { "was_heresy", "WasHeresy", 0x1a08u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L684-L687" },
+            { "feminist", "Feminist", 0x1a09u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L408-L410" },
+            { "peace_piety_gain", "PeacePietyGain", 0x1a0cu, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L421-L423" },
+            { "pacifist", "Pacifist", 0x1a10u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L182-L184" },
+            { "dislike_tribal_organization", "DislikeTribalOrganization", 0x1a11u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L448-L450" },
+            { "landed_kin_prestige_bonus", "LandedKinPrestigeBonus", 0x1a12u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L451-L454" },
+            { "uses_piety_for_law_change", "UsesPietyForLawChange", 0x1a13u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L662-L664" },
+            { "uses_decadence", "UsesDecadence", 0x1a14u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L665-L667" },
+            { "seafarer", "Seafarer", 0x1a15u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L659-L661" },
+            { "is_name_randomized", "IsNameRandomized", 0x1a16u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L537-L539" },
+            { "has_randomized_features", "HasRandomizedFeatures", 0x1a17u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L585-L588" },
+            { "women_can_take_consorts", "WomenCanTakeConsorts", 0x1a18u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "1", "0x14099BD90#L575-L577" },
+            { "men_can_take_consorts", "MenCanTakeConsorts", 0x1a19u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "1", "0x14099BD90#L459-L462" },
+            { "use_new_crusade", "UseNewCrusade", 0x1a1au, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L589-L592" },
+            { "rel_head_defense", "RelHeadDefense", 0x1a1bu, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L598-L601" },
+            { "dynamic_cult", "DynamicCult", 0x1a1cu, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L608-L611" },
+            { "secret_religion", "SecretReligion", 0x1a1du, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L617-L620" },
+            { "castes", "Castes", 0x1a1eu, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L630-L634" },
+            { "join_crusade_if_bordering_hostile", "JoinCrusadeIfBorderingHostile", 0x1a1fu, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14099BD90#L465-L467" },
+            { "ai_convert_same_group", "AiConvertSameGroup", 0x1a24u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "3", "0x14099BD90#L424-L430; 0x1409940E0#L179-L180" },
+            { "ai_convert_other_group", "AiConvertOtherGroup", 0x1a28u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "2", "0x14099BD90#L431-L437; 0x1409940E0#L181-L182" },
+            { "has_coa_on_barony_only", "HasCoaOnBaronyOnly", 0x1a2cu, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "2", "0x14099BD90#L277-L283" },
+            { "interface_skin", "InterfaceSkin", 0x1a30u, 0x18u, Ck2NetValueType::LocKeyList, kMod, Ck2NetStatus::Proved, "engine-string-list", "", "", "0x14099BD90#L565-L567" },
+        };
+        inline constexpr std::uint32_t kFieldCount = 96u;
+
+        static_assert(sizeof(kFields) / sizeof(kFields[0]) == kFieldCount, "field table length does not match kFieldCount");
+        static_assert(kNameOffset + 0x20u <= kSize, "name_offset plus 0x20 exceeds kSize");
+        static_assert(kRegistryRva != 0u, "registry root must be non-zero");
+        static_assert(kIdField + kIdWidth <= kSize, "the ordinal runs past kSize");
+        static_assert(IsValidFieldWidth(kWidthGroup), "group has an invalid width");
+        static_assert(IsValidFieldWidth(kWidthIntermarry), "intermarry has an invalid width");
+        static_assert(kOffsetIntermarry + kWidthIntermarry <= kSize, "intermarry exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthIcon), "icon has an invalid width");
+        static_assert(kOffsetIcon + kWidthIcon <= kSize, "icon exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthHeresyIcon), "heresy_icon has an invalid width");
+        static_assert(kOffsetHeresyIcon + kWidthHeresyIcon <= kSize, "heresy_icon exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthParent), "parent has an invalid width");
+        static_assert(kOffsetParent + kWidthParent <= kSize, "parent exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthOriginalParent), "original_parent has an invalid width");
+        static_assert(kOffsetOriginalParent + kWidthOriginalParent <= kSize, "original_parent exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthReformed), "reformed has an invalid width");
+        static_assert(kOffsetReformed + kWidthReformed <= kSize, "reformed exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthOriginalReformed), "original_reformed has an invalid width");
+        static_assert(kOffsetOriginalReformed + kWidthOriginalReformed <= kSize, "original_reformed exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthSecondaryEventPictures), "secondary_event_pictures has an invalid width");
+        static_assert(kOffsetSecondaryEventPictures + kWidthSecondaryEventPictures <= kSize, "secondary_event_pictures exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthReligiousBranch), "religious_branch has an invalid width");
+        static_assert(kOffsetReligiousBranch + kWidthReligiousBranch <= kSize, "religious_branch exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthFullName), "full_name has an invalid width");
+        static_assert(kOffsetFullName + kWidthFullName <= kSize, "full_name exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthDesc), "desc has an invalid width");
+        static_assert(kOffsetDesc + kWidthDesc <= kSize, "desc exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthPietyName), "piety_name has an invalid width");
+        static_assert(kOffsetPietyName + kWidthPietyName <= kSize, "piety_name exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthSecretCult), "secret_cult has an invalid width");
+        static_assert(kOffsetSecretCult + kWidthSecretCult <= kSize, "secret_cult exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthDynamicCultTemplate), "dynamic_cult_template has an invalid width");
+        static_assert(kOffsetDynamicCultTemplate + kWidthDynamicCultTemplate <= kSize, "dynamic_cult_template exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthDate), "date has an invalid width");
+        static_assert(kOffsetDate + kWidthDate <= kSize, "date exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthLastCrusade), "last_crusade has an invalid width");
+        static_assert(kOffsetLastCrusade + kWidthLastCrusade <= kSize, "last_crusade exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthEnable), "enable has an invalid width");
+        static_assert(kOffsetEnable + kWidthEnable <= kSize, "enable exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthAggression), "aggression has an invalid width");
+        static_assert(kOffsetAggression + kWidthAggression <= kSize, "aggression exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthInvestiture), "investiture has an invalid width");
+        static_assert(kOffsetInvestiture + kWidthInvestiture <= kSize, "investiture exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthCanExcommunicate), "can_excommunicate has an invalid width");
+        static_assert(kOffsetCanExcommunicate + kWidthCanExcommunicate <= kSize, "can_excommunicate exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthCanGrantDivorce), "can_grant_divorce has an invalid width");
+        static_assert(kOffsetCanGrantDivorce + kWidthCanGrantDivorce <= kSize, "can_grant_divorce exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthCanGrantClaim), "can_grant_claim has an invalid width");
+        static_assert(kOffsetCanGrantClaim + kWidthCanGrantClaim <= kSize, "can_grant_claim exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthCanCallCrusade), "can_call_crusade has an invalid width");
+        static_assert(kOffsetCanCallCrusade + kWidthCanCallCrusade <= kSize, "can_call_crusade exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthCanRetireToMonastery), "can_retire_to_monastery has an invalid width");
+        static_assert(kOffsetCanRetireToMonastery + kWidthCanRetireToMonastery <= kSize, "can_retire_to_monastery exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthCanDemandReligiousConversion), "can_demand_religious_conversion has an invalid width");
+        static_assert(kOffsetCanDemandReligiousConversion + kWidthCanDemandReligiousConversion <= kSize, "can_demand_religious_conversion exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthPriestsCanMarry), "priests_can_marry has an invalid width");
+        static_assert(kOffsetPriestsCanMarry + kWidthPriestsCanMarry <= kSize, "priests_can_marry exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthPriestsCanInherit), "priests_can_inherit has an invalid width");
+        static_assert(kOffsetPriestsCanInherit + kWidthPriestsCanInherit <= kSize, "priests_can_inherit exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthFemaleTempleHolders), "female_temple_holders has an invalid width");
+        static_assert(kOffsetFemaleTempleHolders + kWidthFemaleTempleHolders <= kSize, "female_temple_holders exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthMaleTempleHolders), "male_temple_holders has an invalid width");
+        static_assert(kOffsetMaleTempleHolders + kWidthMaleTempleHolders <= kSize, "male_temple_holders exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthAutocephaly), "autocephaly has an invalid width");
+        static_assert(kOffsetAutocephaly + kWidthAutocephaly <= kSize, "autocephaly exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthPentarchy), "pentarchy has an invalid width");
+        static_assert(kOffsetPentarchy + kWidthPentarchy <= kSize, "pentarchy exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthAllowVikingInvasion), "allow_viking_invasion has an invalid width");
+        static_assert(kOffsetAllowVikingInvasion + kWidthAllowVikingInvasion <= kSize, "allow_viking_invasion exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthAllowVikingInvasionOverride), "allow_viking_invasion_override has an invalid width");
+        static_assert(kOffsetAllowVikingInvasionOverride + kWidthAllowVikingInvasionOverride <= kSize, "allow_viking_invasion_override exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthAllowLooting), "allow_looting has an invalid width");
+        static_assert(kOffsetAllowLooting + kWidthAllowLooting <= kSize, "allow_looting exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthAllowRivermovement), "allow_rivermovement has an invalid width");
+        static_assert(kOffsetAllowRivermovement + kWidthAllowRivermovement <= kSize, "allow_rivermovement exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthReformerHeadOfReligion), "reformer_head_of_religion has an invalid width");
+        static_assert(kOffsetReformerHeadOfReligion + kWidthReformerHeadOfReligion <= kSize, "reformer_head_of_religion exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthNoHeadOfReligion), "no_head_of_religion has an invalid width");
+        static_assert(kOffsetNoHeadOfReligion + kWidthNoHeadOfReligion <= kSize, "no_head_of_religion exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthPeacePrestigeLoss), "peace_prestige_loss has an invalid width");
+        static_assert(kOffsetPeacePrestigeLoss + kWidthPeacePrestigeLoss <= kSize, "peace_prestige_loss exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthRaisedVassalOpinionLoss), "raised_vassal_opinion_loss has an invalid width");
+        static_assert(kOffsetRaisedVassalOpinionLoss + kWidthRaisedVassalOpinionLoss <= kSize, "raised_vassal_opinion_loss exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthPscMarriage), "psc_marriage has an invalid width");
+        static_assert(kOffsetPscMarriage + kWidthPscMarriage <= kSize, "psc_marriage exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthPcMarriage), "pc_marriage has an invalid width");
+        static_assert(kOffsetPcMarriage + kWidthPcMarriage <= kSize, "pc_marriage exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthBsMarriage), "bs_marriage has an invalid width");
+        static_assert(kOffsetBsMarriage + kWidthBsMarriage <= kSize, "bs_marriage exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthCousinMarriage), "cousin_marriage has an invalid width");
+        static_assert(kOffsetCousinMarriage + kWidthCousinMarriage <= kSize, "cousin_marriage exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthDivineBlood), "divine_blood has an invalid width");
+        static_assert(kOffsetDivineBlood + kWidthDivineBlood <= kSize, "divine_blood exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthMatrilinealMarriages), "matrilineal_marriages has an invalid width");
+        static_assert(kOffsetMatrilinealMarriages + kWidthMatrilinealMarriages <= kSize, "matrilineal_marriages exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthCasteOpinions), "caste_opinions has an invalid width");
+        static_assert(kOffsetCasteOpinions + kWidthCasteOpinions <= kSize, "caste_opinions exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthCanHaveAntipopes), "can_have_antipopes has an invalid width");
+        static_assert(kOffsetCanHaveAntipopes + kWidthCanHaveAntipopes <= kSize, "can_have_antipopes exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthDefensiveAttrition), "defensive_attrition has an invalid width");
+        static_assert(kOffsetDefensiveAttrition + kWidthDefensiveAttrition <= kSize, "defensive_attrition exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthIgnoresDefensiveAttrition), "ignores_defensive_attrition has an invalid width");
+        static_assert(kOffsetIgnoresDefensiveAttrition + kWidthIgnoresDefensiveAttrition <= kSize, "ignores_defensive_attrition exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthPreReformed), "pre_reformed has an invalid width");
+        static_assert(kOffsetPreReformed + kWidthPreReformed <= kSize, "pre_reformed exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthAllowInRulerDesigner), "allow_in_ruler_designer has an invalid width");
+        static_assert(kOffsetAllowInRulerDesigner + kWidthAllowInRulerDesigner <= kSize, "allow_in_ruler_designer exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthUsesJizyaTax), "uses_jizya_tax has an invalid width");
+        static_assert(kOffsetUsesJizyaTax + kWidthUsesJizyaTax <= kSize, "uses_jizya_tax exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthHardToConvert), "hard_to_convert has an invalid width");
+        static_assert(kOffsetHardToConvert + kWidthHardToConvert <= kSize, "hard_to_convert exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthHasHeirDesignation), "has_heir_designation has an invalid width");
+        static_assert(kOffsetHasHeirDesignation + kWidthHasHeirDesignation <= kSize, "has_heir_designation exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthMaxWives), "max_wives has an invalid width");
+        static_assert(kOffsetMaxWives + kWidthMaxWives <= kSize, "max_wives exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthMaxConsorts), "max_consorts has an invalid width");
+        static_assert(kOffsetMaxConsorts + kWidthMaxConsorts <= kSize, "max_consorts exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthIndependenceWarScoreBonus), "independence_war_score_bonus has an invalid width");
+        static_assert(kOffsetIndependenceWarScoreBonus + kWidthIndependenceWarScoreBonus <= kSize, "independence_war_score_bonus exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthShortReignOpinionYearMult), "short_reign_opinion_year_mult has an invalid width");
+        static_assert(kOffsetShortReignOpinionYearMult + kWidthShortReignOpinionYearMult <= kSize, "short_reign_opinion_year_mult exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthCanGrantInvasionCb), "can_grant_invasion_cb has an invalid width");
+        static_assert(kOffsetCanGrantInvasionCb + kWidthCanGrantInvasionCb <= kSize, "can_grant_invasion_cb exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthCrusadeName), "crusade_name has an invalid width");
+        static_assert(kOffsetCrusadeName + kWidthCrusadeName <= kSize, "crusade_name exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthScriptureName), "scripture_name has an invalid width");
+        static_assert(kOffsetScriptureName + kWidthScriptureName <= kSize, "scripture_name exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthPriestTitle), "priest_title has an invalid width");
+        static_assert(kOffsetPriestTitle + kWidthPriestTitle <= kSize, "priest_title exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthHighGodName), "high_god_name has an invalid width");
+        static_assert(kOffsetHighGodName + kWidthHighGodName <= kSize, "high_god_name exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthCrusadeCb), "crusade_cb has an invalid width");
+        static_assert(kOffsetCrusadeCb + kWidthCrusadeCb <= kSize, "crusade_cb exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthGodNames), "god_names has an invalid width");
+        static_assert(kOffsetGodNames + kWidthGodNames <= kSize, "god_names exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthEvilGodNames), "evil_god_names has an invalid width");
+        static_assert(kOffsetEvilGodNames + kWidthEvilGodNames <= kSize, "evil_god_names exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthGraphicalCulture), "graphical_culture has an invalid width");
+        static_assert(IsValidFieldWidth(kWidthMaleNames), "male_names has an invalid width");
+        static_assert(kOffsetMaleNames + kWidthMaleNames <= kSize, "male_names exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthFemaleNames), "female_names has an invalid width");
+        static_assert(kOffsetFemaleNames + kWidthFemaleNames <= kSize, "female_names exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthExpelModifier), "expel_modifier has an invalid width");
+        static_assert(kOffsetExpelModifier + kWidthExpelModifier <= kSize, "expel_modifier exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthReligiousClothingHead), "religious_clothing_head has an invalid width");
+        static_assert(kOffsetReligiousClothingHead + kWidthReligiousClothingHead <= kSize, "religious_clothing_head exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthReligiousClothingPriest), "religious_clothing_priest has an invalid width");
+        static_assert(kOffsetReligiousClothingPriest + kWidthReligiousClothingPriest <= kSize, "religious_clothing_priest exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthWasHeresy), "was_heresy has an invalid width");
+        static_assert(kOffsetWasHeresy + kWidthWasHeresy <= kSize, "was_heresy exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthFeminist), "feminist has an invalid width");
+        static_assert(kOffsetFeminist + kWidthFeminist <= kSize, "feminist exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthPeacePietyGain), "peace_piety_gain has an invalid width");
+        static_assert(kOffsetPeacePietyGain + kWidthPeacePietyGain <= kSize, "peace_piety_gain exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthPacifist), "pacifist has an invalid width");
+        static_assert(kOffsetPacifist + kWidthPacifist <= kSize, "pacifist exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthDislikeTribalOrganization), "dislike_tribal_organization has an invalid width");
+        static_assert(kOffsetDislikeTribalOrganization + kWidthDislikeTribalOrganization <= kSize, "dislike_tribal_organization exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthLandedKinPrestigeBonus), "landed_kin_prestige_bonus has an invalid width");
+        static_assert(kOffsetLandedKinPrestigeBonus + kWidthLandedKinPrestigeBonus <= kSize, "landed_kin_prestige_bonus exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthUsesPietyForLawChange), "uses_piety_for_law_change has an invalid width");
+        static_assert(kOffsetUsesPietyForLawChange + kWidthUsesPietyForLawChange <= kSize, "uses_piety_for_law_change exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthUsesDecadence), "uses_decadence has an invalid width");
+        static_assert(kOffsetUsesDecadence + kWidthUsesDecadence <= kSize, "uses_decadence exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthSeafarer), "seafarer has an invalid width");
+        static_assert(kOffsetSeafarer + kWidthSeafarer <= kSize, "seafarer exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthIsNameRandomized), "is_name_randomized has an invalid width");
+        static_assert(kOffsetIsNameRandomized + kWidthIsNameRandomized <= kSize, "is_name_randomized exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthHasRandomizedFeatures), "has_randomized_features has an invalid width");
+        static_assert(kOffsetHasRandomizedFeatures + kWidthHasRandomizedFeatures <= kSize, "has_randomized_features exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthWomenCanTakeConsorts), "women_can_take_consorts has an invalid width");
+        static_assert(kOffsetWomenCanTakeConsorts + kWidthWomenCanTakeConsorts <= kSize, "women_can_take_consorts exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthMenCanTakeConsorts), "men_can_take_consorts has an invalid width");
+        static_assert(kOffsetMenCanTakeConsorts + kWidthMenCanTakeConsorts <= kSize, "men_can_take_consorts exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthUseNewCrusade), "use_new_crusade has an invalid width");
+        static_assert(kOffsetUseNewCrusade + kWidthUseNewCrusade <= kSize, "use_new_crusade exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthRelHeadDefense), "rel_head_defense has an invalid width");
+        static_assert(kOffsetRelHeadDefense + kWidthRelHeadDefense <= kSize, "rel_head_defense exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthDynamicCult), "dynamic_cult has an invalid width");
+        static_assert(kOffsetDynamicCult + kWidthDynamicCult <= kSize, "dynamic_cult exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthSecretReligion), "secret_religion has an invalid width");
+        static_assert(kOffsetSecretReligion + kWidthSecretReligion <= kSize, "secret_religion exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthCastes), "castes has an invalid width");
+        static_assert(kOffsetCastes + kWidthCastes <= kSize, "castes exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthJoinCrusadeIfBorderingHostile), "join_crusade_if_bordering_hostile has an invalid width");
+        static_assert(kOffsetJoinCrusadeIfBorderingHostile + kWidthJoinCrusadeIfBorderingHostile <= kSize, "join_crusade_if_bordering_hostile exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthAiConvertSameGroup), "ai_convert_same_group has an invalid width");
+        static_assert(kOffsetAiConvertSameGroup + kWidthAiConvertSameGroup <= kSize, "ai_convert_same_group exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthAiConvertOtherGroup), "ai_convert_other_group has an invalid width");
+        static_assert(kOffsetAiConvertOtherGroup + kWidthAiConvertOtherGroup <= kSize, "ai_convert_other_group exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthHasCoaOnBaronyOnly), "has_coa_on_barony_only has an invalid width");
+        static_assert(kOffsetHasCoaOnBaronyOnly + kWidthHasCoaOnBaronyOnly <= kSize, "has_coa_on_barony_only exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthInterfaceSkin), "interface_skin has an invalid width");
+        static_assert(kOffsetInterfaceSkin + kWidthInterfaceSkin <= kSize, "interface_skin exceeds kSize");
+
+        inline constexpr Ck2NetKindDesc kKind = {
+            "religion",
+            "religions",
+            kLoaderId,
+            kWrapper,
+            kDirIndex,
+            Ck2NetShape::D,
+            Ck2NetNest::Object,
+            kSize,
+            kCtorId,
+            kPrepareId,
+            kFinaliseId,
+            Ck2NetScope::Object,
+            { kRegistryRva, 0x1u, 0x0u, 0x0u, 0x4u, 0x8u, 0x28u, 0x30u, 0x38u },
+            { Ck2NetInsert::Parent, kInsertId, kPushId },
+            Ck2NetIdRule::NextOrdinal,
+            kIdField,
+            kIdWidth,
+            kIdVector,
+            Ck2NetIdScan::Vector,
+            kNameOffset,
+            Ck2NetSave::Name,
+            Ck2NetAfterInsert::None,
+            kFields,
+            kFieldCount,
+            "religion_group",
+            Ck2NetStatus::Proved,
+            "$group,$name",
+            { "religion_group", kParentCreateId, "group+0x10 list (source 0x1a50); DB +0x28 vector, DB +0x00 hash, DB +0x58 order list (clone 0x1aa0)", kParentField },
+            Ck2NetFind::NameHash,
+            kFindId,
+        };
+    }
+
+    namespace religion_group
+    {
+        inline constexpr Ck2NetId kLoaderId = 0x417cu;
+        inline constexpr Ck2NetWrapper kWrapper = Ck2NetWrapper::W3;
+        inline constexpr std::uint32_t kDirIndex = 0x1bu;
+        inline constexpr Ck2NetId kCtorId = 0x4184u;
+        inline constexpr Ck2NetId kPrepareId = 0u;
+        inline constexpr Ck2NetId kInsertId = 0x0u;
+        inline constexpr Ck2NetId kPushId = 0xb54u;
+        inline constexpr Ck2NetId kFinaliseId = 0u;
+        inline constexpr std::uint32_t kSize = 0x1d0u;
+        inline constexpr std::uint32_t kRegistryRva = 0x17742a8u;
+        inline constexpr std::uint32_t kNameOffset = 0x28u;
+        inline constexpr std::uint32_t kIdField = 0x0u;
+        inline constexpr std::uint32_t kIdWidth = 0x4u;
+        inline constexpr std::uint32_t kIdVector = 0x0u;
+        inline constexpr Ck2NetId kParentCreateId = 0u;
+        inline constexpr std::uint32_t kParentField = 0x0u;
+        inline constexpr Ck2NetId kFindId = 0x417fu;
+
+        inline constexpr std::uint32_t kOffsetCrusadeCb = 0x88u;
+        inline constexpr std::uint32_t kWidthCrusadeCb = 0x20u;
+        inline constexpr std::uint32_t kOffsetPietyName = 0xa8u;
+        inline constexpr std::uint32_t kWidthPietyName = 0x20u;
+        inline constexpr std::uint32_t kOffsetAlternateStart = 0xc8u;
+        inline constexpr std::uint32_t kWidthAlternateStart = 0x0u;
+        inline constexpr std::uint32_t kOffsetPlayable = 0x12eu;
+        inline constexpr std::uint32_t kWidthPlayable = 0x1u;
+        inline constexpr std::uint32_t kOffsetAiPeaceful = 0x12fu;
+        inline constexpr std::uint32_t kWidthAiPeaceful = 0x1u;
+        inline constexpr std::uint32_t kOffsetHasCoaOnBaronyOnly = 0x134u;
+        inline constexpr std::uint32_t kWidthHasCoaOnBaronyOnly = 0x1u;
+        inline constexpr std::uint32_t kOffsetHasHeirDesignation = 0x135u;
+        inline constexpr std::uint32_t kWidthHasHeirDesignation = 0x1u;
+        inline constexpr std::uint32_t kOffsetHostileWithinGroup = 0x136u;
+        inline constexpr std::uint32_t kWidthHostileWithinGroup = 0x1u;
+        inline constexpr std::uint32_t kOffsetAiFabricateClaims = 0x137u;
+        inline constexpr std::uint32_t kWidthAiFabricateClaims = 0x1u;
+        inline constexpr std::uint32_t kOffsetGraphicalCulture = 0x138u;
+        inline constexpr std::uint32_t kWidthGraphicalCulture = 0x0u;
+        inline constexpr std::uint32_t kOffsetMaleNames = 0x140u;
+        inline constexpr std::uint32_t kWidthMaleNames = 0x18u;
+        inline constexpr std::uint32_t kOffsetFemaleNames = 0x158u;
+        inline constexpr std::uint32_t kWidthFemaleNames = 0x18u;
+        inline constexpr std::uint32_t kOffsetReligiousClothingHead = 0x170u;
+        inline constexpr std::uint32_t kWidthReligiousClothingHead = 0x4u;
+        inline constexpr std::uint32_t kOffsetReligiousClothingPriest = 0x174u;
+        inline constexpr std::uint32_t kWidthReligiousClothingPriest = 0x4u;
+        inline constexpr std::uint32_t kOffsetAiConvertSameGroup = 0x1a0u;
+        inline constexpr std::uint32_t kWidthAiConvertSameGroup = 0x4u;
+        inline constexpr std::uint32_t kOffsetAiConvertOtherGroup = 0x1a4u;
+        inline constexpr std::uint32_t kWidthAiConvertOtherGroup = 0x4u;
+        inline constexpr std::uint32_t kOffsetInterfaceSkin = 0x1b0u;
+        inline constexpr std::uint32_t kWidthInterfaceSkin = 0x18u;
+        inline constexpr std::uint32_t kOffsetMergeRepublicInterface = 0x1c8u;
+        inline constexpr std::uint32_t kWidthMergeRepublicInterface = 0x1u;
+        inline constexpr Ck2NetFieldDesc kFields[] = {
+            { "crusade_cb", "CrusadeCb", 0x88u, 0x20u, Ck2NetValueType::LocKey, kMod, Ck2NetStatus::Proved, "loc-key", "", "", "0x140993A20#L202-L205" },
+            { "piety_name", "PietyName", 0xa8u, 0x20u, Ck2NetValueType::LocKey, kMod, Ck2NetStatus::Proved, "loc-key", "", "PIETY", "0x140993A20#L85-L97; 0x140992C90#L60-L64" },
+            { "alternate_start", "AlternateStart", 0xc8u, 0x0u, Ck2NetValueType::ClauseTrigger, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "", "0x140993A20#L66-L69; 0x140992C90#L98-L100" },
+            { "playable", "Playable", 0x12eu, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140993A20#L198-L201" },
+            { "ai_peaceful", "AiPeaceful", 0x12fu, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140993A20#L58-L61" },
+            { "has_coa_on_barony_only", "HasCoaOnBaronyOnly", 0x134u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140993A20#L100-L103" },
+            { "has_heir_designation", "HasHeirDesignation", 0x135u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140993A20#L38-L41" },
+            { "hostile_within_group", "HostileWithinGroup", 0x136u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140993A20#L35-L37" },
+            { "ai_fabricate_claims", "AiFabricateClaims", 0x137u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140993A20#L62-L65" },
+            { "graphical_culture", "GraphicalCulture", 0x138u, 0x0u, Ck2NetValueType::GraphicalCultureRef, kMod, Ck2NetStatus::Proved, "graphical-culture-single", "", "", "0x140993A20#L128-L150" },
+            { "male_names", "MaleNames", 0x140u, 0x18u, Ck2NetValueType::LocKeyList, kMod, Ck2NetStatus::Proved, "engine-string-list", "", "", "0x140993A20#L152-L173" },
+            { "female_names", "FemaleNames", 0x158u, 0x18u, Ck2NetValueType::LocKeyList, kMod, Ck2NetStatus::Proved, "engine-string-list", "", "", "0x140993A20#L174-L197" },
+            { "religious_clothing_head", "ReligiousClothingHead", 0x170u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140993A20#L210-L213" },
+            { "religious_clothing_priest", "ReligiousClothingPriest", 0x174u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140993A20#L206-L209" },
+            { "ai_convert_same_group", "AiConvertSameGroup", 0x1a0u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "3", "0x140993A20#L42-L49; 0x140992C90#L106-L108" },
+            { "ai_convert_other_group", "AiConvertOtherGroup", 0x1a4u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "3", "0x140993A20#L50-L58; 0x140992C90#L107-L108" },
+            { "interface_skin", "InterfaceSkin", 0x1b0u, 0x18u, Ck2NetValueType::LocKeyList, kMod, Ck2NetStatus::Proved, "engine-string-list", "", "", "0x140993A20#L70-L73" },
+            { "merge_republic_interface", "MergeRepublicInterface", 0x1c8u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140993A20#L74-L76" },
+        };
+        inline constexpr std::uint32_t kFieldCount = 18u;
+
+        static_assert(sizeof(kFields) / sizeof(kFields[0]) == kFieldCount, "field table length does not match kFieldCount");
+        static_assert(kNameOffset + 0x20u <= kSize, "name_offset plus 0x20 exceeds kSize");
+        static_assert(kRegistryRva != 0u, "registry root must be non-zero");
+        static_assert(IsValidFieldWidth(kWidthCrusadeCb), "crusade_cb has an invalid width");
+        static_assert(kOffsetCrusadeCb + kWidthCrusadeCb <= kSize, "crusade_cb exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthPietyName), "piety_name has an invalid width");
+        static_assert(kOffsetPietyName + kWidthPietyName <= kSize, "piety_name exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthAlternateStart), "alternate_start has an invalid width");
+        static_assert(IsValidFieldWidth(kWidthPlayable), "playable has an invalid width");
+        static_assert(kOffsetPlayable + kWidthPlayable <= kSize, "playable exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthAiPeaceful), "ai_peaceful has an invalid width");
+        static_assert(kOffsetAiPeaceful + kWidthAiPeaceful <= kSize, "ai_peaceful exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthHasCoaOnBaronyOnly), "has_coa_on_barony_only has an invalid width");
+        static_assert(kOffsetHasCoaOnBaronyOnly + kWidthHasCoaOnBaronyOnly <= kSize, "has_coa_on_barony_only exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthHasHeirDesignation), "has_heir_designation has an invalid width");
+        static_assert(kOffsetHasHeirDesignation + kWidthHasHeirDesignation <= kSize, "has_heir_designation exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthHostileWithinGroup), "hostile_within_group has an invalid width");
+        static_assert(kOffsetHostileWithinGroup + kWidthHostileWithinGroup <= kSize, "hostile_within_group exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthAiFabricateClaims), "ai_fabricate_claims has an invalid width");
+        static_assert(kOffsetAiFabricateClaims + kWidthAiFabricateClaims <= kSize, "ai_fabricate_claims exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthGraphicalCulture), "graphical_culture has an invalid width");
+        static_assert(IsValidFieldWidth(kWidthMaleNames), "male_names has an invalid width");
+        static_assert(kOffsetMaleNames + kWidthMaleNames <= kSize, "male_names exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthFemaleNames), "female_names has an invalid width");
+        static_assert(kOffsetFemaleNames + kWidthFemaleNames <= kSize, "female_names exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthReligiousClothingHead), "religious_clothing_head has an invalid width");
+        static_assert(kOffsetReligiousClothingHead + kWidthReligiousClothingHead <= kSize, "religious_clothing_head exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthReligiousClothingPriest), "religious_clothing_priest has an invalid width");
+        static_assert(kOffsetReligiousClothingPriest + kWidthReligiousClothingPriest <= kSize, "religious_clothing_priest exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthAiConvertSameGroup), "ai_convert_same_group has an invalid width");
+        static_assert(kOffsetAiConvertSameGroup + kWidthAiConvertSameGroup <= kSize, "ai_convert_same_group exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthAiConvertOtherGroup), "ai_convert_other_group has an invalid width");
+        static_assert(kOffsetAiConvertOtherGroup + kWidthAiConvertOtherGroup <= kSize, "ai_convert_other_group exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthInterfaceSkin), "interface_skin has an invalid width");
+        static_assert(kOffsetInterfaceSkin + kWidthInterfaceSkin <= kSize, "interface_skin exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthMergeRepublicInterface), "merge_republic_interface has an invalid width");
+        static_assert(kOffsetMergeRepublicInterface + kWidthMergeRepublicInterface <= kSize, "merge_republic_interface exceeds kSize");
+
+        inline constexpr Ck2NetKindDesc kKind = {
+            "religion_group",
+            "religions",
+            kLoaderId,
+            kWrapper,
+            kDirIndex,
+            Ck2NetShape::D,
+            Ck2NetNest::None,
+            kSize,
+            kCtorId,
+            kPrepareId,
+            kFinaliseId,
+            Ck2NetScope::None,
+            { kRegistryRva, 0x1u, 0x0u, 0x0u, 0x4u, 0x8u, 0x10u, 0x18u, 0x20u },
+            { Ck2NetInsert::Vector, kInsertId, kPushId },
+            Ck2NetIdRule::None,
+            kIdField,
+            kIdWidth,
+            kIdVector,
+            Ck2NetIdScan::None,
+            kNameOffset,
+            Ck2NetSave::Name,
+            Ck2NetAfterInsert::None,
+            kFields,
+            kFieldCount,
+            "",
+            Ck2NetStatus::Proved,
+            "$name",
+            { "", kParentCreateId, "", kParentField },
+            Ck2NetFind::NameScan,
+            kFindId,
+        };
+    }
+
     namespace succession_voting
     {
         inline constexpr Ck2NetId kLoaderId = 0x452cu;
@@ -2280,10 +2971,12 @@ namespace ck2net
             &minor_title::kKind,
             &nickname::kKind,
             &opinion_modifier::kKind,
+            &religion::kKind,
+            &religion_group::kKind,
             &succession_voting::kKind,
             &trait::kKind,
         };
-        inline constexpr std::uint32_t kKindCount = 15u;
+        inline constexpr std::uint32_t kKindCount = 17u;
     }
 }
 

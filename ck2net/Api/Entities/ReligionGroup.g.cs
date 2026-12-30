@@ -47,34 +47,28 @@ namespace Ck2Net.Api
         }
 
 
-        public uint AiConvertOtherGroup
+        public int AiConvertOtherGroup
         {
-            get => GetBag<uint>("ai_convert_other_group", default(uint));
+            get => GetBag<int>("ai_convert_other_group", default(int));
             set => Set("ai_convert_other_group", value);
         }
 
-        public uint AiConvertSameGroup
+        public int AiConvertSameGroup
         {
-            get => GetBag<uint>("ai_convert_same_group", default(uint));
+            get => GetBag<int>("ai_convert_same_group", default(int));
             set => Set("ai_convert_same_group", value);
         }
 
         public bool AiFabricateClaims
         {
             get => GetBag<bool>("ai_fabricate_claims", false);
-            set => TrySetAiFabricateClaims(value);
+            set => Set("ai_fabricate_claims", value);
         }
 
-        private static bool _refusedAiFabricateClaims;
-
-        public bool TrySetAiFabricateClaims(bool value)
+        public bool AiPeaceful
         {
-            if (!_refusedAiFabricateClaims)
-            {
-                _refusedAiFabricateClaims = true;
-                BaseLog.Refuse("ReligionGroup.AiFabricateClaims", "no-mutator");
-            }
-            return false;
+            get => GetBag<bool>("ai_peaceful", false);
+            set => Set("ai_peaceful", value);
         }
 
         public string CrusadeCb
@@ -89,46 +83,28 @@ namespace Ck2Net.Api
             set => Set("female_names", System.Linq.Enumerable.ToArray(value));
         }
 
-        public long GraphicalCulture
+        public string GraphicalCulture
         {
-            get => GetBag<long>("graphical_culture", default(long));
+            get => GetBag<string>("graphical_culture", default!);
             set => Set("graphical_culture", value);
+        }
+
+        public bool HasCoaOnBaronyOnly
+        {
+            get => GetBag<bool>("has_coa_on_barony_only", false);
+            set => Set("has_coa_on_barony_only", value);
         }
 
         public bool HasHeirDesignation
         {
             get => GetBag<bool>("has_heir_designation", false);
-            set => TrySetHasHeirDesignation(value);
-        }
-
-        private static bool _refusedHasHeirDesignation;
-
-        public bool TrySetHasHeirDesignation(bool value)
-        {
-            if (!_refusedHasHeirDesignation)
-            {
-                _refusedHasHeirDesignation = true;
-                BaseLog.Refuse("ReligionGroup.HasHeirDesignation", "no-mutator");
-            }
-            return false;
+            set => Set("has_heir_designation", value);
         }
 
         public bool HostileWithinGroup
         {
             get => GetBag<bool>("hostile_within_group", false);
-            set => TrySetHostileWithinGroup(value);
-        }
-
-        private static bool _refusedHostileWithinGroup;
-
-        public bool TrySetHostileWithinGroup(bool value)
-        {
-            if (!_refusedHostileWithinGroup)
-            {
-                _refusedHostileWithinGroup = true;
-                BaseLog.Refuse("ReligionGroup.HostileWithinGroup", "no-mutator");
-            }
-            return false;
+            set => Set("hostile_within_group", value);
         }
 
         public IList<string> InterfaceSkin
@@ -143,10 +119,22 @@ namespace Ck2Net.Api
             set => Set("male_names", System.Linq.Enumerable.ToArray(value));
         }
 
+        public bool MergeRepublicInterface
+        {
+            get => GetBag<bool>("merge_republic_interface", false);
+            set => Set("merge_republic_interface", value);
+        }
+
         public string PietyName
         {
             get => GetBag<string>("piety_name", default!);
             set => Set("piety_name", value);
+        }
+
+        public bool Playable
+        {
+            get => GetBag<bool>("playable", false);
+            set => Set("playable", value);
         }
 
         public int ReligiousClothingHead

@@ -3,7 +3,7 @@ using Ck2Net.Api.Content;
 
 namespace Ck2Net.Api
 {
-    /// <summary>The hand part of Religion: the kind constructor, any definition relationship, and the resolver a body uses to name a religion once.</summary>
+    /// <summary>The hand part of Religion: the kind constructor, the five embedded modifier blocks and the resolver a body uses to name a religion once.</summary>
     public sealed partial class Religion
     {
         public Religion()
@@ -44,6 +44,21 @@ namespace Ck2Net.Api
 
         internal nint RawPointer => _resolvedObject;
 
-        internal const int kHandMembers = 0;
+        internal const int kHandMembers = 5;
+
+        /// <summary>The embedded 0x420 province modifier block at +0x338 (keys recorded under province.).</summary>
+        public ModifierBlock ProvinceModifiers => new ModifierBlock(Values, Set, "province.");
+
+        /// <summary>The embedded 0x420 character modifier block at +0x758 (keys recorded under character.).</summary>
+        public ModifierBlock CharacterModifiers => new ModifierBlock(Values, Set, "character.");
+
+        /// <summary>The embedded 0x420 unit_modifier block at +0xbb8 (keys recorded under unit_modifier.).</summary>
+        public ModifierBlock UnitModifiers => new ModifierBlock(Values, Set, "unit_modifier.");
+
+        /// <summary>The embedded 0x420 unit_home_modifier block at +0xfd8 (keys recorded under unit_home_modifier.).</summary>
+        public ModifierBlock UnitHomeModifiers => new ModifierBlock(Values, Set, "unit_home_modifier.");
+
+        /// <summary>The embedded 0x420 character_modifier block at +0x13f8 (keys recorded under character_modifier.).</summary>
+        public ModifierBlock CharacterModifier => new ModifierBlock(Values, Set, "character_modifier.");
     }
 }

@@ -568,6 +568,40 @@ std::uintptr_t __cdecl StubLookup(std::uint64_t id) {
     }
     // The culture/culture_group content kinds: group ctor/finder, culture ctor/hash insert/find,
     // the alias map, the name-list vector pushes and the embedded block namer.
+    // The religion/religion_group content kinds: group ctor/find, religion ctor, the clone
+    // insert FUN_140991270, the linker FUN_14099D5C0, the finaliser FUN_14099EB30 and the
+    // clone finder FUN_1409A6760 (which the runtime tests use too).
+    if (address == 0x140992C90) {
+        return reinterpret_cast<std::uintptr_t>(&StandInReligionContentGroupCtor);
+    }
+    if (address == 0x140992720) {
+        if (g_religionContentMode)
+            return reinterpret_cast<std::uintptr_t>(&StandInReligionContentGroupFind);
+        return g_missingCharacterEntryPoints
+                   ? 0
+                   : reinterpret_cast<std::uintptr_t>(&StandInReligionGroupFind);
+    }
+    if (address == 0x1409940E0) {
+        return reinterpret_cast<std::uintptr_t>(&StandInReligionContentCtor);
+    }
+    if (address == 0x140991270) {
+        return reinterpret_cast<std::uintptr_t>(&StandInReligionContentClone);
+    }
+    if (address == 0x14099D5C0) {
+        return reinterpret_cast<std::uintptr_t>(&StandInReligionContentLinker);
+    }
+    if (address == 0x14099EB30) {
+        return reinterpret_cast<std::uintptr_t>(&StandInReligionContentFinaliser);
+    }
+    if (address == 0x1409A6760) {
+        if (g_religionContentMode)
+            return reinterpret_cast<std::uintptr_t>(&StandInReligionContentFind);
+        return g_missingCharacterEntryPoints
+                   ? 0
+                   : reinterpret_cast<std::uintptr_t>(&StandInReligionFind);
+    }
+    // The culture/culture_group content kinds: group ctor/finder, culture ctor/hash insert/find,
+    // the alias map, the name-list vector pushes and the embedded block namer.
     if (address == 0x14045C850) {
         return reinterpret_cast<std::uintptr_t>(&StandInCultureContentGroupCtor);
     }
