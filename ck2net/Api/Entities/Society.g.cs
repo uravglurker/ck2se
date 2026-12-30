@@ -56,6 +56,8 @@ namespace Ck2Net.Api
                 object? recorded = values[index].Value;
                 if (recorded is T typed)
                     return typed;
+                if (recorded is int signedInt && typeof(T) == typeof(uint))
+                    return (T)(object)unchecked((uint)signedInt);
                 if (recorded != null && typeof(T).IsEnum)
                     return (T)Enum.ToObject(typeof(T), recorded);
                 throw new InvalidCastException("ck2net: " + field + " recorded " +
@@ -67,7 +69,7 @@ namespace Ck2Net.Api
 
         public IList<string> Ambitions
         {
-            get => GetBag<IList<string>>("ambitions", Array.Empty<string>());
+            get => List("ambitions");
             set => Set("ambitions", System.Linq.Enumerable.ToArray(value));
         }
 
@@ -127,7 +129,7 @@ namespace Ck2Net.Api
 
         public IList<string> Plots
         {
-            get => GetBag<IList<string>>("plots", Array.Empty<string>());
+            get => List("plots");
             set => Set("plots", System.Linq.Enumerable.ToArray(value));
         }
 

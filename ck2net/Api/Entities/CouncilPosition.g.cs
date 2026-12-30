@@ -11,8 +11,8 @@ namespace Ck2Net.Api
     public sealed partial class CouncilPosition : ContentDefinition
     {
         internal const int kEntityCouncilPosition = 9;
-        internal const int kExpectedHandMembers = 0;
-        internal static readonly string[] kHandMemberNames = {  };
+        internal const int kExpectedHandMembers = 5;
+        internal static readonly string[] kHandMemberNames = { "DefaultSelection", "Potential", "Selection", "VotingPatterns", "WarTarget" };
 
         private readonly string _name = "";
 
@@ -29,6 +29,8 @@ namespace Ck2Net.Api
 
         public string Description => _name + "_desc"; // localisation key, not text
 
+        // 5 hand members live in CouncilPosition.cs; ck2net/gen/base/members.csv names them.
+
         private T GetBag<T>(string field, T fallback)
         {
             IReadOnlyList<ContentValue> values = Values;
@@ -39,6 +41,8 @@ namespace Ck2Net.Api
                 object? recorded = values[index].Value;
                 if (recorded is T typed)
                     return typed;
+                if (recorded is int signedInt && typeof(T) == typeof(uint))
+                    return (T)(object)unchecked((uint)signedInt);
                 if (recorded != null && typeof(T).IsEnum)
                     return (T)Enum.ToObject(typeof(T), recorded);
                 throw new InvalidCastException("ck2net: " + field + " recorded " +
@@ -50,26 +54,14 @@ namespace Ck2Net.Api
 
         public int Icon
         {
-            get => GetBag<int>("icon", default(int));
+            get => GetBag<int>("icon", 1);
             set => Set("icon", value);
         }
 
         public bool MayRequestLawChange
         {
-            get => GetBag<bool>("may_request_law_change", false);
+            get => GetBag<bool>("may_request_law_change", true);
             set => Set("may_request_law_change", value);
-        }
-
-        public long Potential
-        {
-            get => GetBag<long>("potential", default(long));
-            set => Set("potential", value);
-        }
-
-        public long WarTarget
-        {
-            get => GetBag<long>("war_target", default(long));
-            set => Set("war_target", value);
         }
     }
 }

@@ -42,6 +42,17 @@ namespace
         return type == Ck2NetValueType::String || type == Ck2NetValueType::StringList;
     }
 
+    bool IsCultureFreeText(const char* script)
+    {
+        if (script == nullptr) return false;
+        for (const char* freeText : {"male_patronym", "female_patronym", "from_dynasty_prefix",
+                                     "from_dynasty_suffix", "bastard_dynasty_prefix"})
+        {
+            if (std::strcmp(script, freeText) == 0) return true;
+        }
+        return false;
+    }
+
     bool IsOrdinalSaved(Ck2NetSave save)
     {
         return save == Ck2NetSave::Ordinal || save == Ck2NetSave::NameAndOrdinal;
@@ -50,8 +61,13 @@ namespace
     bool IsOrdinalRule(Ck2NetIdRule rule) { return rule == Ck2NetIdRule::NextOrdinal; }
 
     // The highest id the store can hold: 4 bytes (or an unset width) is the whole 32-bit space.
+    // A trait id is stored and saved as u16 by the character trait vector and the save writer
+    // (0x1401E8E50#L54, 0x1401E93B0#L27, 0x14022CC40#L237), so the trait ordinal space ends at
+    // 0xFFFF even though its own id field is 4 bytes.
     std::uint32_t OrdinalLimit(const Ck2NetKindDesc& kind)
     {
+        if (kind.kind != nullptr && std::strcmp(kind.kind, "trait") == 0)
+            return 0xFFFFu;
         if (kind.idWidth == 0 || kind.idWidth >= 4)
             return 0xFFFFFFFFu;
         return (1u << (8u * kind.idWidth)) - 1u;
@@ -115,7 +131,13 @@ const Ck2NetKindDesc* Applier::FindKind(const char* kind) const
     for (std::uint32_t index = 0; index < _host.kindCount; ++index)
     {
         const Ck2NetKindDesc* candidate = _host.kinds[index];
-        if (candidate != nullptr && std::strcmp(candidate->kind, kind) == 0)
+        if (candidate == nullptr)
+            continue;
+        if (std::strcmp(candidate->kind, kind) == 0)
+            return candidate;
+        // A requires entry may name the content family (job_actions) rather than the singular
+        // descriptor kind (job_action); the family is the manifest family column.
+        if (candidate->family != nullptr && std::strcmp(candidate->family, kind) == 0)
             return candidate;
     }
     return nullptr;
@@ -252,6 +274,7 @@ KindState Applier::ApplyKind(const Ck2NetKindDesc& kind)
 
     if (kind.requiresKinds != nullptr && kind.requiresKinds[0] != '\0')
     {
+        // A required kind may be named by its manifest family (job_actions -> job_action).
         const std::string requiredList(kind.requiresKinds);
         std::size_t start = 0;
         while (start <= requiredList.size())
@@ -356,6 +379,13 @@ bool Applier::Bind(const Ck2NetKindDesc& kind, const char* modId, void*& registr
         RefuseKind(kind, modId, "status is inferred; no declaration is applied");
         return false;
     }
+    if (kind.insert.kind == Ck2NetInsert::Slot)
+    {
+        // A fixed-slot registry (holding_type: 9 slots allocated before parsing) can never take
+        // an appended object; this is the first refusal so it does not read as a missing ctor.
+        RefuseKind(kind, modId, "slot insert is not implemented in this build");
+        return false;
+    }
     if (engine.resolveId == nullptr || engine.allocate == nullptr ||
         engine.deallocate == nullptr || engine.construct == nullptr ||
         engine.writeField == nullptr)
@@ -365,17 +395,20 @@ bool Applier::Bind(const Ck2NetKindDesc& kind, const char* modId, void*& registr
     }
     if (kind.ctor == 0)
     {
-        // A kind whose object is built by code inlined in its loader (defined_text is the case:
-        // 0x140463530#L208-L216) has no standalone ctor id for the generic seam to resolve. Such a
-        // kind needs a bespoke builder; none is in this build.
-        Logf(kLogError,
-             "ck2se: content: mod '%s' kind '%s' skipped: the descriptor names no in-place "
-             "constructor (the loader builds the object inline) and this build has no bespoke "
-             "builder for it - nothing of this kind is built",
-             modId, kind.kind);
-        return false;
+        // council_voting has no ctor function: the plugin's ContentConstruct replicates the
+        // loader's inline creation (0x140409450#L252-L311). Any other kind built inline in its
+        // loader (defined_text is the case: 0x140463530#L208-L216) has no bespoke builder here.
+        if (std::strcmp(kind.kind, "council_voting") != 0)
+        {
+            Logf(kLogError,
+                 "ck2se: content: mod '%s' kind '%s' skipped: the descriptor names no in-place "
+                 "constructor (the loader builds the object inline) and this build has no bespoke "
+                 "builder for it - nothing of this kind is built",
+                 modId, kind.kind);
+            return false;
+        }
     }
-    if (engine.resolveId(kind.ctor) == nullptr)
+    else if (engine.resolveId(kind.ctor) == nullptr)
     {
         Logf(kLogError,
              "ck2se: content: mod '%s' kind '%s' skipped: ctor id %u unresolved in this build",
@@ -425,6 +458,46 @@ bool Applier::Bind(const Ck2NetKindDesc& kind, const char* modId, void*& registr
         if (engine.insertVector == nullptr)
         {
             RefuseKind(kind, modId, "the host does not supply the vector insert");
+            return false;
+        }
+        break;
+    case Ck2NetInsert::TokenHashVector:
+        if (kind.insert.push == 0 || engine.resolveId(kind.insert.push) == nullptr)
+        {
+            Logf(kLogError,
+                 "ck2se: content: mod '%s' kind '%s' skipped: push id %u unresolved in this build",
+                 modId, kind.kind, kind.insert.push);
+            return false;
+        }
+        if (engine.insertHash == nullptr || engine.insertVector == nullptr)
+        {
+            RefuseKind(kind, modId, "the host does not supply the token-keyed insert");
+            return false;
+        }
+        break;
+    case Ck2NetInsert::Parent:
+        if (kind.parent.kind == nullptr || kind.parent.kind[0] == '\0' ||
+            kind.parent.createId == 0 || engine.resolveId(kind.parent.createId) == nullptr)
+        {
+            Logf(kLogError,
+                 "ck2se: content: mod '%s' kind '%s' skipped: the parent kind or its link helper "
+                 "is unresolved in this build",
+                 modId, kind.kind);
+            return false;
+        }
+        if (kind.insert.helper == 0 || engine.resolveId(kind.insert.helper) == nullptr ||
+            kind.insert.push == 0 || engine.resolveId(kind.insert.push) == nullptr)
+        {
+            Logf(kLogError,
+                 "ck2se: content: mod '%s' kind '%s' skipped: the child hash insert or push id is "
+                 "unresolved in this build",
+                 modId, kind.kind);
+            return false;
+        }
+        if (engine.linkParent == nullptr || engine.insertHash == nullptr ||
+            engine.insertVector == nullptr)
+        {
+            RefuseKind(kind, modId, "the host does not supply the parent insert");
             return false;
         }
         break;
@@ -650,6 +723,156 @@ bool Applier::Validate(const Ck2NetKindDesc& kind,
         for (const StoredField& field : declaration->fields)
             byName[field.field] = &field; // a later record for the same key wins
 
+        if (std::strcmp(kind.kind, "law") == 0)
+        {
+            const bool exists = engine.findName != nullptr &&
+                engine.findName(kind, registry, declaration->name.c_str()) != nullptr;
+            const auto sectionFound = byName.find("section");
+            const auto groupFound = byName.find("group");
+            if (exists)
+            {
+                if (sectionFound != byName.end())
+                {
+                    Logf(kLogError,
+                         "ck2se: content: mod '%s' kind 'law' declaration '%s' refused: field "
+                         "'section' cannot change on an existing law",
+                         declaration->modId.c_str(), declaration->name.c_str());
+                    return false;
+                }
+                if (groupFound != byName.end())
+                {
+                    Logf(kLogError,
+                         "ck2se: content: mod '%s' kind 'law' declaration '%s' refused: field "
+                         "'group' cannot change on an existing law",
+                         declaration->modId.c_str(), declaration->name.c_str());
+                    return false;
+                }
+            }
+            else
+            {
+                const std::int64_t section =
+                    sectionFound != byName.end() ? sectionFound->second->integer : 0;
+                if (section < 0 || section > 3)
+                {
+                    Logf(kLogError,
+                         "ck2se: content: mod '%s' kind 'law' declaration '%s' refused: field "
+                         "'section' value %lld is outside 0..3",
+                         declaration->modId.c_str(), declaration->name.c_str(),
+                         static_cast<long long>(section));
+                    return false;
+                }
+                if ((section == 0 || section == 3) &&
+                    (groupFound == byName.end() || groupFound->second->text.empty()))
+                {
+                    Logf(kLogError,
+                         "ck2se: content: mod '%s' kind 'law' declaration '%s' refused: a new %s "
+                         "law requires a group",
+                         declaration->modId.c_str(), declaration->name.c_str(),
+                         section == 0 ? "laws" : "de_jure_laws");
+                    return false;
+                }
+            }
+        }
+
+        if (std::strcmp(kind.kind, "government") == 0)
+        {
+            const bool exists = engine.findName != nullptr &&
+                engine.findName(kind, registry, declaration->name.c_str()) != nullptr;
+            static const char* const sectionFlags[] = {"feudal", "republic", "theocracy",
+                                                       "tribal", "nomadic"};
+            if (exists)
+            {
+                for (const char* flag : sectionFlags)
+                {
+                    if (byName.find(flag) == byName.end())
+                        continue;
+                    Logf(kLogError,
+                         "ck2se: content: mod '%s' kind 'government' declaration '%s' refused: "
+                         "field '%s' cannot change on an existing government (the section ctor "
+                         "bits are create-only)",
+                         declaration->modId.c_str(), declaration->name.c_str(), flag);
+                    return false;
+                }
+            }
+            else
+            {
+                int selected = 0;
+                for (const char* flag : sectionFlags)
+                {
+                    const auto found = byName.find(flag);
+                    if (found != byName.end() && found->second->integer != 0)
+                        ++selected;
+                }
+                if (selected > 1)
+                {
+                    Logf(kLogError,
+                         "ck2se: content: mod '%s' kind 'government' declaration '%s' refused: "
+                         "%d section flags are set; a government belongs to exactly one section",
+                         declaration->modId.c_str(), declaration->name.c_str(), selected);
+                    return false;
+                }
+            }
+        }
+
+        if (std::strcmp(kind.kind, "building") == 0)
+        {
+            const bool exists = engine.findName != nullptr &&
+                engine.findName(kind, registry, declaration->name.c_str()) != nullptr;
+            if (exists)
+            {
+                for (const char* refused : {"prerequisites", "not_if_x_exists"})
+                {
+                    if (byName.find(refused) == byName.end())
+                        continue;
+                    Logf(kLogError,
+                         "ck2se: content: mod '%s' kind 'building' declaration '%s' refused: field "
+                         "'%s' cannot change on an existing building (the resolved prerequisite "
+                         "pointers are not refreshed)",
+                         declaration->modId.c_str(), declaration->name.c_str(), refused);
+                    return false;
+                }
+            }
+        }
+
+        if (std::strcmp(kind.kind, "wonder") == 0)
+        {
+            for (const char* refused : {"stage", "background_overrides"})
+            {
+                if (byName.find(refused) == byName.end())
+                    continue;
+                Logf(kLogError,
+                     "ck2se: content: mod '%s' kind 'wonder' declaration '%s' refused: field '%s' "
+                     "is refused first cut",
+                     declaration->modId.c_str(), declaration->name.c_str(), refused);
+                return false;
+            }
+        }
+
+        if (std::strcmp(kind.kind, "offmap_power") == 0)
+        {
+            for (const char* refused : {"holder_succession", "buttons", "icon_triggers",
+                                        "monthly_currency_gain", "temple_names", "coa_religion"})
+            {
+                if (byName.find(refused) == byName.end())
+                    continue;
+                Logf(kLogError,
+                     "ck2se: content: mod '%s' kind 'offmap_power' declaration '%s' refused: field "
+                     "'%s' is a nested sub-object/pointer not carried first cut",
+                     declaration->modId.c_str(), declaration->name.c_str(), refused);
+                return false;
+            }
+        }
+
+        if (std::strcmp(kind.kind, "trade_route") == 0 &&
+            byName.find("path") != byName.end())
+        {
+            Logf(kLogError,
+                 "ck2se: content: mod '%s' kind 'trade_route' declaration '%s' refused: field "
+                 "'path' is a vector of 0x30-byte int-vector blocks - not carried first cut",
+                 declaration->modId.c_str(), declaration->name.c_str());
+            return false;
+        }
+
         for (const auto& entry : byName)
         {
             const Ck2NetFieldDesc* desc = FindField(kind, entry.first.c_str());
@@ -677,8 +900,32 @@ bool Applier::Validate(const Ck2NetKindDesc& kind,
             }
 
             const StoredField& value = *entry.second;
-            if (IsStringLike(desc->type))
+            if (desc->type == Ck2NetValueType::ParentName)
             {
+                if (!CheckParentReference(kind, declaration->name.c_str(), desc->script,
+                                          value.text.c_str(), declaration->modId.c_str()))
+                    return false;
+            }
+            else if (IsStringLike(desc->type) &&
+                     !(std::strcmp(kind.kind, "job_action") == 0 &&
+                       std::strcmp(desc->script, "events") == 0) &&
+                     !(std::strcmp(kind.kind, "culture") == 0 &&
+                       IsCultureFreeText(desc->script)) &&
+                     !(std::strcmp(kind.kind, "religion") == 0 &&
+                       std::strcmp(desc->script, "intermarry") == 0) &&
+                     !(std::strcmp(kind.kind, "government") == 0 && IsStringLike(desc->type)) &&
+                     !(std::strcmp(kind.kind, "wonder") == 0) &&
+                     !(std::strcmp(kind.kind, "wonder_upgrade") == 0) &&
+                     !(std::strcmp(kind.kind, "offmap_power") == 0) &&
+                     !(std::strcmp(kind.kind, "artifact") == 0) &&
+                     !(std::strcmp(kind.kind, "bloodline") == 0) &&
+                     !(std::strcmp(kind.kind, "objective") == 0) &&
+                     !(std::strcmp(kind.kind, "execution_method") == 0) &&
+                     !(std::strcmp(kind.kind, "religion_feature_group") == 0) &&
+                     !(std::strcmp(kind.kind, "religion_feature") == 0))
+            {
+                // The job_action events list names events resolved by the object finaliser against
+                // the event manager, not definitions in the kind's own registry.
                 if (desc->type == Ck2NetValueType::String)
                 {
                     if (!CheckReference(kind, registry, declaredNames,
@@ -763,18 +1010,26 @@ bool Applier::Validate(const Ck2NetKindDesc& kind,
 
         if (IsOrdinalRule(kind.idRule))
         {
-            if (nextOrdinal > OrdinalLimit(kind))
+            // A declaration naming a definition the registry already answers is written into that
+            // object and never constructed: it must not consume an ordinal, or the next appended
+            // object's id would no longer equal its index in the registry vector.
+            const bool existing = engine.findName != nullptr &&
+                engine.findName(kind, registry, declaration->name.c_str()) != nullptr;
+            if (!existing)
             {
-                Logf(kLogError,
-                     "ck2se: content: mod '%s' kind '%s' declaration '%s' refused: the ordinal "
-                     "space at +%#x is full at %u",
-                     declaration->modId.c_str(), kind.kind, declaration->name.c_str(),
-                     kind.idField, nextOrdinal);
-                return false;
+                if (nextOrdinal > OrdinalLimit(kind))
+                {
+                    Logf(kLogError,
+                         "ck2se: content: mod '%s' kind '%s' declaration '%s' refused: the ordinal "
+                         "space at +%#x is full at %u",
+                         declaration->modId.c_str(), kind.kind, declaration->name.c_str(),
+                         kind.idField, nextOrdinal);
+                    return false;
+                }
+                item.ordinal = nextOrdinal;
+                if (nextOrdinal != 0xFFFFFFFFu)
+                    ++nextOrdinal;
             }
-            item.ordinal = nextOrdinal;
-            if (nextOrdinal != 0xFFFFFFFFu)
-                ++nextOrdinal;
         }
         resolved.push_back(std::move(item));
     }
@@ -811,12 +1066,88 @@ bool Applier::CheckReference(const Ck2NetKindDesc& kind, void* registry,
     return false;
 }
 
+bool Applier::ResolveKindRegistry(const Ck2NetKindDesc& kind, void*& registry) const
+{
+    registry = nullptr;
+    if (kind.registry.rva == 0 || _host.engine.resolveRva == nullptr)
+        return false;
+    void* root = _host.engine.resolveRva(kind.registry.rva);
+    if (root == nullptr)
+        return false;
+    if (kind.registry.indirect != 0)
+    {
+        root = *static_cast<void**>(root);
+        if (root == nullptr)
+            return false;
+    }
+    registry = static_cast<unsigned char*>(root) + kind.registry.add;
+    return true;
+}
+
+bool Applier::CheckParentReference(const Ck2NetKindDesc& kind, const char* ownName,
+                                   const char* field, const char* reference,
+                                   const char* modId) const
+{
+    const Ck2NetKindDesc* parent = FindKind(kind.parent.kind);
+    if (parent == nullptr)
+    {
+        Logf(kLogError,
+             "ck2se: content: mod '%s' kind '%s' declaration '%s' refused: field '%s' names parent "
+             "kind '%s', which is not in this build",
+             modId, kind.kind, ownName, field,
+             kind.parent.kind != nullptr ? kind.parent.kind : "");
+        return false;
+    }
+    if (reference == nullptr || reference[0] == '\0')
+    {
+        Logf(kLogError,
+             "ck2se: content: mod '%s' kind '%s' declaration '%s' refused: field '%s' has an empty "
+             "parent name",
+             modId, kind.kind, ownName, field);
+        return false;
+    }
+    void* parentRegistry = nullptr;
+    if (!ResolveKindRegistry(*parent, parentRegistry))
+    {
+        Logf(kLogError,
+             "ck2se: content: mod '%s' kind '%s' declaration '%s' refused: the parent registry "
+             "cannot be resolved in this process",
+             modId, kind.kind, ownName);
+        return false;
+    }
+    if (_host.engine.findName != nullptr &&
+        _host.engine.findName(*parent, parentRegistry, reference) != nullptr)
+        return true;
+    for (const StoredDeclaration& declaration : _declarations)
+    {
+        if (declaration.kind == parent->kind && declaration.name == reference)
+            return true;
+    }
+    Logf(kLogError,
+         "ck2se: content: mod '%s' kind '%s' declaration '%s' refused: field '%s' names unknown "
+         "%s '%s'",
+         modId, kind.kind, ownName, field, parent->kind, reference);
+    return false;
+}
+
 bool Applier::Build(const Ck2NetKindDesc& kind,
                     const std::vector<ResolvedDeclaration>& resolved, void* registry,
                     std::vector<void*>& objects)
 {
     Engine& engine = _host.engine;
     std::vector<void*> written;
+    std::vector<std::string> objectNames;
+    std::vector<std::string> parentNames;
+    auto discardBuilt = [&]() {
+        if (engine.discardContent != nullptr) {
+            for (std::size_t index = 0; index < objects.size(); ++index)
+                engine.discardContent(kind, objectNames[index].c_str());
+        }
+        for (void* built : objects)
+            engine.deallocate(built);
+        objects.clear();
+        objectNames.clear();
+    };
 
     for (const ResolvedDeclaration& item : resolved)
     {
@@ -827,13 +1158,34 @@ bool Applier::Build(const Ck2NetKindDesc& kind,
         {
             if (void* existing = engine.findName(kind, registry, item.stored->name.c_str()))
             {
-                if (!WriteFields(kind, item, existing))
+                // A create-only field (an action list, or a flag the loader mirrors into caches)
+                // cannot be written onto a shipped object: the cached side would go stale.
+                for (const ResolvedField& candidate : item.fields)
+                {
+                    if ((candidate.desc->access & kCreateOnly) == 0)
+                        continue;
+                    Logf(kLogError,
+                         "ck2se: content: mod '%s' kind '%s' declaration '%s' refused: field '%s' cannot change on an existing definition (create-only)",
+                         item.stored->modId.c_str(), kind.kind, item.stored->name.c_str(),
+                         candidate.desc->script);
+                    for (void* built : objects)
+                        engine.deallocate(built);
+                    objects.clear();
+                    return false;
+                }
+                if (!WriteFields(kind, item, existing, true))
                 {
                     for (void* built : objects)
                         engine.deallocate(built);
                     objects.clear();
                     return false;
                 }
+                if (engine.writeExistingBlock != nullptr)
+                    engine.writeExistingBlock(kind, existing, item.stored->name.c_str());
+                // The host decides which post-insert fan-out is idempotent enough to re-run on
+                // an existing object; the applier calls it for every existing write.
+                if (engine.afterInsert != nullptr)
+                    engine.afterInsert(kind, registry, existing, true);
                 written.push_back(existing);
                 continue;
             }
@@ -845,9 +1197,7 @@ bool Applier::Build(const Ck2NetKindDesc& kind,
             Logf(kLogError,
                  "ck2se: content: mod '%s' kind '%s' declaration '%s' refused: allocation of %u bytes failed",
                  item.stored->modId.c_str(), kind.kind, item.stored->name.c_str(), kind.size);
-            for (void* built : objects)
-                engine.deallocate(built);
-            objects.clear();
+            discardBuilt();
             return false;
         }
 
@@ -885,10 +1235,15 @@ bool Applier::Build(const Ck2NetKindDesc& kind,
         if (!okay)
         {
             engine.deallocate(object);
-            for (void* built : objects)
-                engine.deallocate(built);
-            objects.clear();
+            discardBuilt();
             return false;
+        }
+
+        std::string parentName;
+        for (const ResolvedField& candidate : item.fields)
+        {
+            if (candidate.desc->type == Ck2NetValueType::ParentName)
+                parentName = candidate.value->text;
         }
 
         engine.construct(kind, object, item.stored->name.c_str(), item.ordinal, ctorValues,
@@ -896,24 +1251,63 @@ bool Applier::Build(const Ck2NetKindDesc& kind,
         if (kind.prepare != 0 && engine.prepare != nullptr)
             engine.prepare(kind, object);
 
-        if (!WriteFields(kind, item, object))
+        if (!WriteFields(kind, item, object, false))
         {
+            if (engine.discardContent != nullptr)
+                engine.discardContent(kind, item.stored->name.c_str());
             engine.deallocate(object);
-            for (void* built : objects)
-                engine.deallocate(built);
-            objects.clear();
+            discardBuilt();
             return false;
         }
 
+        parentNames.push_back(parentName);
         objects.push_back(object);
+        objectNames.push_back(item.stored->name);
+    }
+
+    if (kind.insert.kind == Ck2NetInsert::Parent)
+    {
+        if (engine.linkParent == nullptr)
+        {
+            Logf(kLogError,
+                 "ck2se: content: kind '%s' skipped: the host does not supply the parent link",
+                 kind.kind);
+            discardBuilt();
+            return false;
+        }
+        for (std::size_t index = 0; index < objects.size(); ++index)
+        {
+            const char* parentName =
+                parentNames[index].empty() ? nullptr : parentNames[index].c_str();
+            if (!engine.linkParent(kind, registry, objects[index], parentName))
+            {
+                if (parentName != nullptr)
+                    Logf(kLogError,
+                         "ck2se: content: kind '%s' declaration refused: could not link to parent "
+                         "kind '%s' named '%s'",
+                         kind.kind, kind.parent.kind, parentName);
+                else
+                    Logf(kLogError,
+                         "ck2se: content: kind '%s' declaration refused: could not attach the "
+                         "default parent of kind '%s'",
+                         kind.kind, kind.parent.kind);
+                discardBuilt();
+                return false;
+            }
+        }
     }
 
     for (void* object : objects)
     {
-        if (kind.insert.kind == Ck2NetInsert::HashVector && engine.insertHash != nullptr)
+        if ((kind.insert.kind == Ck2NetInsert::HashVector ||
+             kind.insert.kind == Ck2NetInsert::Parent ||
+             kind.insert.kind == Ck2NetInsert::TokenHashVector) &&
+            engine.insertHash != nullptr)
             engine.insertHash(kind, registry, object);
         if (engine.insertVector != nullptr)
             engine.insertVector(kind, registry, object);
+        if (engine.afterInsert != nullptr)
+            engine.afterInsert(kind, registry, object, false);
     }
     if (!written.empty())
         Logf(kLogInfo,
@@ -923,12 +1317,14 @@ bool Applier::Build(const Ck2NetKindDesc& kind,
 }
 
 bool Applier::WriteFields(const Ck2NetKindDesc& kind, const ResolvedDeclaration& item,
-                          void* object)
+                          void* object, bool existing)
 {
     Engine& engine = _host.engine;
     for (std::uint32_t index = 0; index < kind.fieldCount; ++index)
     {
         const Ck2NetFieldDesc& field = kind.fields[index];
+        if ((field.access & kCtorArg) != 0 && (field.access & kMod) == 0)
+            continue;
         const StoredField* value = nullptr;
         for (const ResolvedField& candidate : item.fields)
         {
@@ -954,7 +1350,7 @@ bool Applier::WriteFields(const Ck2NetKindDesc& kind, const ResolvedDeclaration&
         wire.itemCount = static_cast<std::uint32_t>(items.size());
 
         char error[256] = {};
-        if (!engine.writeField(kind, object, field, wire, error, sizeof(error)))
+        if (!engine.writeField(kind, object, field, wire, existing, error, sizeof(error)))
         {
             Logf(kLogError,
                  "ck2se: content: mod '%s' kind '%s' declaration '%s' refused: field '%s' could not be written%s%s",

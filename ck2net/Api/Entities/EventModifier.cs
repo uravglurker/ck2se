@@ -16,14 +16,17 @@ namespace Ck2Net.Api
         /// <summary>The tooltip icon index (key icon, token 179 = 0xb3): the integer the vocabulary parser stores at +0x340. 0x14086D420#L28-L32</summary>
         public int Icon
         {
-            get => _icon;
-            set
+            get
             {
-                _icon = value;
-                Set("icon", value);
+                for (int index = Values.Count - 1; index >= 0; --index)
+                {
+                    if (string.Equals(Values[index].Field, "icon", StringComparison.Ordinal) &&
+                        Values[index].Value is int value)
+                        return value;
+                }
+                return 0;
             }
+            set => Set("icon", value);
         }
-
-        private int _icon;
     }
 }

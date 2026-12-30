@@ -11,8 +11,8 @@ namespace Ck2Net.Api
     public sealed partial class CbType : ContentDefinition
     {
         internal const int kEntityCbType = 14;
-        internal const int kExpectedHandMembers = 0;
-        internal static readonly string[] kHandMemberNames = {  };
+        internal const int kExpectedHandMembers = 28;
+        internal static readonly string[] kHandMemberNames = { "AiWillDo", "AttackerAiDefeatWorth", "AttackerAiVictoryWorth", "CanUse", "CanUseGui", "CanUseTitle", "DefenderAiDefeatWorth", "DefenderAiVictoryWorth", "IsValid", "IsValidTitle", "OnAdd", "OnAddPosttitle", "OnAddTitle", "OnAttackerLeaderDeath", "OnDefenderLeaderDeath", "OnFail", "OnFailPosttitle", "OnFailTitle", "OnInvalidation", "OnInvalidationPosttitle", "OnInvalidationTitle", "OnReverseDemand", "OnReverseDemandPosttitle", "OnReverseDemandTitle", "OnSuccess", "OnSuccessPosttitle", "OnSuccessTitle", "OnThirdpartyDeath" };
 
         private readonly string _name = "";
 
@@ -25,9 +25,7 @@ namespace Ck2Net.Api
 
         public string Name => _name;
 
-        public string Title => _name; // localisation key, not text
-
-        public string Description => _name + "_desc"; // localisation key, not text
+        // 28 hand members live in CbType.cs; ck2net/gen/base/members.csv names them.
 
         private T GetBag<T>(string field, T fallback)
         {
@@ -39,6 +37,8 @@ namespace Ck2Net.Api
                 object? recorded = values[index].Value;
                 if (recorded is T typed)
                     return typed;
+                if (recorded is int signedInt && typeof(T) == typeof(uint))
+                    return (T)(object)unchecked((uint)signedInt);
                 if (recorded != null && typeof(T).IsEnum)
                     return (T)Enum.ToObject(typeof(T), recorded);
                 throw new InvalidCastException("ck2net: " + field + " recorded " +
@@ -51,192 +51,138 @@ namespace Ck2Net.Api
         public bool AllowDistant
         {
             get => GetBag<bool>("allow_distant", false);
-            set => TrySetAllowDistant(value);
+            set => Set("allow_distant", value);
         }
 
-        private static bool _refusedAllowDistant;
-
-        public bool TrySetAllowDistant(bool value)
+        public bool AllowWhitepeace
         {
-            if (!_refusedAllowDistant)
-            {
-                _refusedAllowDistant = true;
-                BaseLog.Refuse("CbType.AllowDistant", "no-mutator");
-            }
-            return false;
+            get => GetBag<bool>("allow_whitepeace", false);
+            set => Set("allow_whitepeace", value);
+        }
+
+        public bool AllowedToTargetTributaries
+        {
+            get => GetBag<bool>("allowed_to_target_tributaries", false);
+            set => Set("allowed_to_target_tributaries", value);
+        }
+
+        public bool ApplyLongOccMod
+        {
+            get => GetBag<bool>("apply_long_occ_mod", false);
+            set => Set("apply_long_occ_mod", value);
         }
 
         public bool ApplyShortOccMod
         {
             get => GetBag<bool>("apply_short_occ_mod", false);
-            set => TrySetApplyShortOccMod(value);
+            set => Set("apply_short_occ_mod", value);
         }
 
-        private static bool _refusedApplyShortOccMod;
-
-        public bool TrySetApplyShortOccMod(bool value)
+        public double AttTickingWarScoreMultiplier // script units: x1000 in the engine, via ScriptUnits
         {
-            if (!_refusedApplyShortOccMod)
-            {
-                _refusedApplyShortOccMod = true;
-                BaseLog.Refuse("CbType.ApplyShortOccMod", "no-mutator");
-            }
-            return false;
+            get => ScriptUnits.FromMilliUnits(GetBag<int>("att_ticking_war_score_multiplier", default(int)));
+            set => Set("att_ticking_war_score_multiplier", ScriptUnits.ToMilliUnits(value));
         }
 
-        public uint AttackerUnoccupiedWarscore
+        public bool AttackerRelHeadIsAlly
         {
-            get => GetBag<uint>("attacker_unoccupied_warscore", default(uint));
+            get => GetBag<bool>("attacker_rel_head_is_ally", false);
+            set => Set("attacker_rel_head_is_ally", value);
+        }
+
+        public int AttackerUnoccupiedWarscore
+        {
+            get => GetBag<int>("attacker_unoccupied_warscore", default(int));
             set => Set("attacker_unoccupied_warscore", value);
         }
 
-        public int BattleWarscoreMult
+        public double BattleWarscoreMult // script units: x1000 in the engine, via ScriptUnits
         {
-            get => GetBag<int>("battle_warscore_mult", default(int));
-            set => Set("battle_warscore_mult", value);
+            get => ScriptUnits.FromMilliUnits(GetBag<int>("battle_warscore_mult", default(int)));
+            set => Set("battle_warscore_mult", ScriptUnits.ToMilliUnits(value));
         }
 
         public bool CanAskToJoinWar
         {
             get => GetBag<bool>("can_ask_to_join_war", false);
-            set => TrySetCanAskToJoinWar(value);
-        }
-
-        private static bool _refusedCanAskToJoinWar;
-
-        public bool TrySetCanAskToJoinWar(bool value)
-        {
-            if (!_refusedCanAskToJoinWar)
-            {
-                _refusedCanAskToJoinWar = true;
-                BaseLog.Refuse("CbType.CanAskToJoinWar", "no-mutator");
-            }
-            return false;
+            set => Set("can_ask_to_join_war", value);
         }
 
         public bool CanAttackVassals
         {
             get => GetBag<bool>("can_attack_vassals", false);
-            set => TrySetCanAttackVassals(value);
-        }
-
-        private static bool _refusedCanAttackVassals;
-
-        public bool TrySetCanAttackVassals(bool value)
-        {
-            if (!_refusedCanAttackVassals)
-            {
-                _refusedCanAttackVassals = true;
-                BaseLog.Refuse("CbType.CanAttackVassals", "no-mutator");
-            }
-            return false;
+            set => Set("can_attack_vassals", value);
         }
 
         public bool CanCallAllies
         {
             get => GetBag<bool>("can_call_allies", false);
-            set => TrySetCanCallAllies(value);
-        }
-
-        private static bool _refusedCanCallAllies;
-
-        public bool TrySetCanCallAllies(bool value)
-        {
-            if (!_refusedCanCallAllies)
-            {
-                _refusedCanCallAllies = true;
-                BaseLog.Refuse("CbType.CanCallAllies", "no-mutator");
-            }
-            return false;
+            set => Set("can_call_allies", value);
         }
 
         public bool CanCallVassals
         {
             get => GetBag<bool>("can_call_vassals", false);
-            set => TrySetCanCallVassals(value);
+            set => Set("can_call_vassals", value);
         }
 
-        private static bool _refusedCanCallVassals;
-
-        public bool TrySetCanCallVassals(bool value)
+        public bool CapturingAttackerIsCompleteVictory
         {
-            if (!_refusedCanCallVassals)
-            {
-                _refusedCanCallVassals = true;
-                BaseLog.Refuse("CbType.CanCallVassals", "no-mutator");
-            }
-            return false;
+            get => GetBag<bool>("capturing_attacker_is_complete_victory", false);
+            set => Set("capturing_attacker_is_complete_victory", value);
+        }
+
+        public bool CapturingDefenderIsCompleteVictory
+        {
+            get => GetBag<bool>("capturing_defender_is_complete_victory", false);
+            set => Set("capturing_defender_is_complete_victory", value);
         }
 
         public bool CheckActorDirectVassals
         {
             get => GetBag<bool>("check_actor_direct_vassals", false);
-            set => TrySetCheckActorDirectVassals(value);
-        }
-
-        private static bool _refusedCheckActorDirectVassals;
-
-        public bool TrySetCheckActorDirectVassals(bool value)
-        {
-            if (!_refusedCheckActorDirectVassals)
-            {
-                _refusedCheckActorDirectVassals = true;
-                BaseLog.Refuse("CbType.CheckActorDirectVassals", "no-mutator");
-            }
-            return false;
+            set => Set("check_actor_direct_vassals", value);
         }
 
         public bool CheckAllTitles
         {
             get => GetBag<bool>("check_all_titles", false);
-            set => TrySetCheckAllTitles(value);
-        }
-
-        private static bool _refusedCheckAllTitles;
-
-        public bool TrySetCheckAllTitles(bool value)
-        {
-            if (!_refusedCheckAllTitles)
-            {
-                _refusedCheckAllTitles = true;
-                BaseLog.Refuse("CbType.CheckAllTitles", "no-mutator");
-            }
-            return false;
+            set => Set("check_all_titles", value);
         }
 
         public bool CheckAllTradePosts
         {
             get => GetBag<bool>("check_all_trade_posts", false);
-            set => TrySetCheckAllTradePosts(value);
+            set => Set("check_all_trade_posts", value);
         }
 
-        private static bool _refusedCheckAllTradePosts;
-
-        public bool TrySetCheckAllTradePosts(bool value)
+        public CbDeJureTier CheckDeJureTier
         {
-            if (!_refusedCheckAllTradePosts)
-            {
-                _refusedCheckAllTradePosts = true;
-                BaseLog.Refuse("CbType.CheckAllTradePosts", "no-mutator");
-            }
-            return false;
+            get => GetBag<CbDeJureTier>("check_de_jure_tier", (CbDeJureTier)0);
+            set => Set("check_de_jure_tier", (int)value);
         }
 
-        public uint CheckDeJureTier
+        public double DefTickingWarScoreMultiplier // script units: x1000 in the engine, via ScriptUnits
         {
-            get => GetBag<uint>("check_de_jure_tier", default(uint));
-            set => Set("check_de_jure_tier", value);
+            get => ScriptUnits.FromMilliUnits(GetBag<int>("def_ticking_war_score_multiplier", default(int)));
+            set => Set("def_ticking_war_score_multiplier", ScriptUnits.ToMilliUnits(value));
         }
 
-        public int DefTickingWarScoreMultiplier
+        public bool DefenderCanCallAllies
         {
-            get => GetBag<int>("def_ticking_war_score_multiplier", default(int));
-            set => Set("def_ticking_war_score_multiplier", value);
+            get => GetBag<bool>("defender_can_call_allies", false);
+            set => Set("defender_can_call_allies", value);
         }
 
-        public uint DefenderUnoccupiedWarscore
+        public bool DefenderRelHeadIsAlly
         {
-            get => GetBag<uint>("defender_unoccupied_warscore", default(uint));
+            get => GetBag<bool>("defender_rel_head_is_ally", false);
+            set => Set("defender_rel_head_is_ally", value);
+        }
+
+        public int DefenderUnoccupiedWarscore
+        {
+            get => GetBag<int>("defender_unoccupied_warscore", default(int));
             set => Set("defender_unoccupied_warscore", value);
         }
 
@@ -246,142 +192,82 @@ namespace Ck2Net.Api
             set => Set("diplo_view_region", value);
         }
 
-        public string File
+        public bool DisplayOnMap
         {
-            get => GetBag<string>("file", default!);
-            set => Set("file", value);
+            get => GetBag<bool>("display_on_map", false);
+            set => Set("display_on_map", value);
+        }
+
+        public bool FullHostility
+        {
+            get => GetBag<bool>("full_hostility", false);
+            set => Set("full_hostility", value);
+        }
+
+        public bool HostagesBlockCb
+        {
+            get => GetBag<bool>("hostages_block_cb", false);
+            set => Set("hostages_block_cb", value);
         }
 
         public bool HostileAgainstOthers
         {
             get => GetBag<bool>("hostile_against_others", false);
-            set => TrySetHostileAgainstOthers(value);
+            set => Set("hostile_against_others", value);
         }
 
-        private static bool _refusedHostileAgainstOthers;
-
-        public bool TrySetHostileAgainstOthers(bool value)
+        public double InfamyModifier // script units: x1000 in the engine, via ScriptUnits
         {
-            if (!_refusedHostileAgainstOthers)
-            {
-                _refusedHostileAgainstOthers = true;
-                BaseLog.Refuse("CbType.HostileAgainstOthers", "no-mutator");
-            }
-            return false;
+            get => ScriptUnits.FromMilliUnits(GetBag<int>("infamy_modifier", default(int)));
+            set => Set("infamy_modifier", ScriptUnits.ToMilliUnits(value));
         }
 
-        public int InfamyModifier
+        public bool IsClaimAll
         {
-            get => GetBag<int>("infamy_modifier", default(int));
-            set => Set("infamy_modifier", value);
+            get => GetBag<bool>("is_claim_all", false);
+            set => Set("is_claim_all", value);
         }
 
         public bool IsCrusade
         {
             get => GetBag<bool>("is_crusade", false);
-            set => TrySetIsCrusade(value);
-        }
-
-        private static bool _refusedIsCrusade;
-
-        public bool TrySetIsCrusade(bool value)
-        {
-            if (!_refusedIsCrusade)
-            {
-                _refusedIsCrusade = true;
-                BaseLog.Refuse("CbType.IsCrusade", "no-mutator");
-            }
-            return false;
+            set => Set("is_crusade", value);
         }
 
         public bool IsHolyWar
         {
             get => GetBag<bool>("is_holy_war", false);
-            set => TrySetIsHolyWar(value);
-        }
-
-        private static bool _refusedIsHolyWar;
-
-        public bool TrySetIsHolyWar(bool value)
-        {
-            if (!_refusedIsHolyWar)
-            {
-                _refusedIsHolyWar = true;
-                BaseLog.Refuse("CbType.IsHolyWar", "no-mutator");
-            }
-            return false;
+            set => Set("is_holy_war", value);
         }
 
         public bool IsIndependence
         {
             get => GetBag<bool>("is_independence", false);
-            set => TrySetIsIndependence(value);
-        }
-
-        private static bool _refusedIsIndependence;
-
-        public bool TrySetIsIndependence(bool value)
-        {
-            if (!_refusedIsIndependence)
-            {
-                _refusedIsIndependence = true;
-                BaseLog.Refuse("CbType.IsIndependence", "no-mutator");
-            }
-            return false;
+            set => Set("is_independence", value);
         }
 
         public bool IsPermanent
         {
             get => GetBag<bool>("is_permanent", false);
-            set => TrySetIsPermanent(value);
-        }
-
-        private static bool _refusedIsPermanent;
-
-        public bool TrySetIsPermanent(bool value)
-        {
-            if (!_refusedIsPermanent)
-            {
-                _refusedIsPermanent = true;
-                BaseLog.Refuse("CbType.IsPermanent", "no-mutator");
-            }
-            return false;
+            set => Set("is_permanent", value);
         }
 
         public bool IsRevoltCb
         {
             get => GetBag<bool>("is_revolt_cb", false);
-            set => TrySetIsRevoltCb(value);
+            set => Set("is_revolt_cb", value);
         }
 
-        private static bool _refusedIsRevoltCb;
-
-        public bool TrySetIsRevoltCb(bool value)
+        public bool IsTyrannyCb
         {
-            if (!_refusedIsRevoltCb)
-            {
-                _refusedIsRevoltCb = true;
-                BaseLog.Refuse("CbType.IsRevoltCb", "no-mutator");
-            }
-            return false;
+            get => GetBag<bool>("is_tyranny_cb", false);
+            set => Set("is_tyranny_cb", value);
         }
 
         public bool MajorRevolt
         {
             get => GetBag<bool>("major_revolt", false);
-            set => TrySetMajorRevolt(value);
-        }
-
-        private static bool _refusedMajorRevolt;
-
-        public bool TrySetMajorRevolt(bool value)
-        {
-            if (!_refusedMajorRevolt)
-            {
-                _refusedMajorRevolt = true;
-                BaseLog.Refuse("CbType.MajorRevolt", "no-mutator");
-            }
-            return false;
+            set => Set("major_revolt", value);
         }
 
         public int MaxAttackerBattleScore
@@ -411,73 +297,49 @@ namespace Ck2Net.Api
         public bool OtherDeJureClaim
         {
             get => GetBag<bool>("other_de_jure_claim", false);
-            set => TrySetOtherDeJureClaim(value);
+            set => Set("other_de_jure_claim", value);
         }
 
-        private static bool _refusedOtherDeJureClaim;
-
-        public bool TrySetOtherDeJureClaim(bool value)
+        public double PietyCost // script units: x1000 in the engine, via ScriptUnits
         {
-            if (!_refusedOtherDeJureClaim)
-            {
-                _refusedOtherDeJureClaim = true;
-                BaseLog.Refuse("CbType.OtherDeJureClaim", "no-mutator");
-            }
-            return false;
-        }
-
-        public int PietyCost
-        {
-            get => GetBag<int>("piety_cost", default(int));
-            set => Set("piety_cost", value);
+            get => ScriptUnits.FromMilliUnits(GetBag<int>("piety_cost", default(int)));
+            set => Set("piety_cost", ScriptUnits.ToMilliUnits(value));
         }
 
         public bool PressClaim
         {
             get => GetBag<bool>("press_claim", false);
-            set => TrySetPressClaim(value);
+            set => Set("press_claim", value);
         }
 
-        private static bool _refusedPressClaim;
-
-        public bool TrySetPressClaim(bool value)
+        public double PrestigeCost // script units: x1000 in the engine, via ScriptUnits
         {
-            if (!_refusedPressClaim)
-            {
-                _refusedPressClaim = true;
-                BaseLog.Refuse("CbType.PressClaim", "no-mutator");
-            }
-            return false;
-        }
-
-        public int PrestigeCost
-        {
-            get => GetBag<int>("prestige_cost", default(int));
-            set => Set("prestige_cost", value);
+            get => ScriptUnits.FromMilliUnits(GetBag<int>("prestige_cost", default(int)));
+            set => Set("prestige_cost", ScriptUnits.ToMilliUnits(value));
         }
 
         public bool ReflectTitleholderChange
         {
             get => GetBag<bool>("reflect_titleholder_change", false);
-            set => TrySetReflectTitleholderChange(value);
+            set => Set("reflect_titleholder_change", value);
         }
 
-        private static bool _refusedReflectTitleholderChange;
-
-        public bool TrySetReflectTitleholderChange(bool value)
+        public int SortPriority
         {
-            if (!_refusedReflectTitleholderChange)
-            {
-                _refusedReflectTitleholderChange = true;
-                BaseLog.Refuse("CbType.ReflectTitleholderChange", "no-mutator");
-            }
-            return false;
+            get => GetBag<int>("sort_priority", default(int));
+            set => Set("sort_priority", value);
         }
 
-        public int Sprites
+        public int Sprite
         {
-            get => GetBag<int>("sprites", default(int));
-            set => Set("sprites", value);
+            get => GetBag<int>("sprite", default(int));
+            set => Set("sprite", value);
+        }
+
+        public string TitleKey
+        {
+            get => GetBag<string>("name", default!);
+            set => Set("name", value);
         }
 
         public int TruceDays

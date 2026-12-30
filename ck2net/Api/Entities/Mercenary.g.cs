@@ -14,6 +14,17 @@ namespace Ck2Net.Api
         internal const int kExpectedHandMembers = 0;
         internal static readonly string[] kHandMemberNames = {  };
 
+        private readonly string _name = "";
+
+        public Mercenary(string name)
+            : this()
+        {
+            ArgumentNullException.ThrowIfNull(name);
+            _name = name;
+        }
+
+        public string Name => _name;
+
         private T GetBag<T>(string field, T fallback)
         {
             IReadOnlyList<ContentValue> values = Values;
@@ -24,6 +35,8 @@ namespace Ck2Net.Api
                 object? recorded = values[index].Value;
                 if (recorded is T typed)
                     return typed;
+                if (recorded is int signedInt && typeof(T) == typeof(uint))
+                    return (T)(object)unchecked((uint)signedInt);
                 if (recorded != null && typeof(T).IsEnum)
                     return (T)Enum.ToObject(typeof(T), recorded);
                 throw new InvalidCastException("ck2net: " + field + " recorded " +
@@ -33,130 +46,70 @@ namespace Ck2Net.Api
         }
 
 
-        public int Archers
+        public double Archers // script units: x1000 in the engine, via ScriptUnits
         {
-            get => GetBag<int>("archers", default(int));
-            set => TrySetArchers(value);
+            get => ScriptUnits.FromMilliUnits(GetBag<int>("archers", default(int)));
+            set => Set("archers", ScriptUnits.ToMilliUnits(value));
         }
 
-        private static bool _refusedArchers;
-
-        public bool TrySetArchers(int value)
+        public double Galleys // script units: x1000 in the engine, via ScriptUnits
         {
-            if (!_refusedArchers)
-            {
-                _refusedArchers = true;
-                BaseLog.Refuse("Mercenary.Archers", "no-mutator");
-            }
-            return false;
+            get => ScriptUnits.FromMilliUnits(GetBag<int>("galleys", default(int)));
+            set => Set("galleys", ScriptUnits.ToMilliUnits(value));
         }
 
-        public uint Father
+        public double HeavyInfantry // script units: x1000 in the engine, via ScriptUnits
         {
-            get => GetBag<uint>("father", default(uint));
-            set => Set("father", value);
+            get => ScriptUnits.FromMilliUnits(GetBag<int>("heavy_infantry", default(int)));
+            set => Set("heavy_infantry", ScriptUnits.ToMilliUnits(value));
         }
 
-        public string File
+        public double Knights // script units: x1000 in the engine, via ScriptUnits
         {
-            get => GetBag<string>("file", default!);
-            set => Set("file", value);
+            get => ScriptUnits.FromMilliUnits(GetBag<int>("knights", default(int)));
+            set => Set("knights", ScriptUnits.ToMilliUnits(value));
         }
 
-        public int HeavyInfantry
+        public double LevySize // script units: x1000 in the engine, via ScriptUnits
         {
-            get => GetBag<int>("heavy_infantry", default(int));
-            set => TrySetHeavyInfantry(value);
+            get => ScriptUnits.FromMilliUnits(GetBag<int>("levy_size", default(int)));
+            set => Set("levy_size", ScriptUnits.ToMilliUnits(value));
         }
 
-        private static bool _refusedHeavyInfantry;
-
-        public bool TrySetHeavyInfantry(int value)
+        public double LightCavalry // script units: x1000 in the engine, via ScriptUnits
         {
-            if (!_refusedHeavyInfantry)
-            {
-                _refusedHeavyInfantry = true;
-                BaseLog.Refuse("Mercenary.HeavyInfantry", "no-mutator");
-            }
-            return false;
+            get => ScriptUnits.FromMilliUnits(GetBag<int>("light_cavalry", default(int)));
+            set => Set("light_cavalry", ScriptUnits.ToMilliUnits(value));
         }
 
-        public int Knights
+        public double LightInfantry // script units: x1000 in the engine, via ScriptUnits
         {
-            get => GetBag<int>("knights", default(int));
-            set => TrySetKnights(value);
+            get => ScriptUnits.FromMilliUnits(GetBag<int>("light_infantry", default(int)));
+            set => Set("light_infantry", ScriptUnits.ToMilliUnits(value));
         }
 
-        private static bool _refusedKnights;
-
-        public bool TrySetKnights(int value)
+        public int NumSubunits
         {
-            if (!_refusedKnights)
-            {
-                _refusedKnights = true;
-                BaseLog.Refuse("Mercenary.Knights", "no-mutator");
-            }
-            return false;
-        }
-
-        public int LightCavalry
-        {
-            get => GetBag<int>("light_cavalry", default(int));
-            set => TrySetLightCavalry(value);
-        }
-
-        private static bool _refusedLightCavalry;
-
-        public bool TrySetLightCavalry(int value)
-        {
-            if (!_refusedLightCavalry)
-            {
-                _refusedLightCavalry = true;
-                BaseLog.Refuse("Mercenary.LightCavalry", "no-mutator");
-            }
-            return false;
-        }
-
-        public int LightInfantry
-        {
-            get => GetBag<int>("light_infantry", default(int));
-            set => TrySetLightInfantry(value);
-        }
-
-        private static bool _refusedLightInfantry;
-
-        public bool TrySetLightInfantry(int value)
-        {
-            if (!_refusedLightInfantry)
-            {
-                _refusedLightInfantry = true;
-                BaseLog.Refuse("Mercenary.LightInfantry", "no-mutator");
-            }
-            return false;
-        }
-
-        public uint NumSubunits
-        {
-            get => GetBag<uint>("num_subunits", default(uint));
+            get => GetBag<int>("num_subunits", default(int));
             set => Set("num_subunits", value);
         }
 
-        public int Pikemen
+        public double Pikemen // script units: x1000 in the engine, via ScriptUnits
         {
-            get => GetBag<int>("pikemen", default(int));
-            set => TrySetPikemen(value);
+            get => ScriptUnits.FromMilliUnits(GetBag<int>("pikemen", default(int)));
+            set => Set("pikemen", ScriptUnits.ToMilliUnits(value));
         }
 
-        private static bool _refusedPikemen;
-
-        public bool TrySetPikemen(int value)
+        public string SpecialTroop
         {
-            if (!_refusedPikemen)
-            {
-                _refusedPikemen = true;
-                BaseLog.Refuse("Mercenary.Pikemen", "no-mutator");
-            }
-            return false;
+            get => GetBag<string>("special_troop", default!);
+            set => Set("special_troop", value);
+        }
+
+        public double SpecialTroopCount // script units: x1000 in the engine, via ScriptUnits
+        {
+            get => ScriptUnits.FromMilliUnits(GetBag<int>("special_troop_count", default(int)));
+            set => Set("special_troop_count", ScriptUnits.ToMilliUnits(value));
         }
     }
 }

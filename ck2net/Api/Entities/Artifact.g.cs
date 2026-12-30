@@ -11,8 +11,8 @@ namespace Ck2Net.Api
     public sealed partial class Artifact : ContentDefinition
     {
         internal const int kEntityArtifact = 19;
-        internal const int kExpectedHandMembers = 0;
-        internal static readonly string[] kHandMemberNames = {  };
+        internal const int kExpectedHandMembers = 4;
+        internal static readonly string[] kHandMemberNames = { "Active", "AllowedGift", "Flags", "IsVisible" };
 
         private readonly string _name = "";
 
@@ -29,8 +29,6 @@ namespace Ck2Net.Api
 
         public string Description => _name + "_desc"; // localisation key, not text
 
-        public int Order { set => Set("$order", value); } // unique per mod: a recompile must not renumber a save
-
         private ModifierBlock? _modifiers;
 
         // The block's float is script units (2 is +2) and its store is x1000; ToMilliUnits applies here,
@@ -45,6 +43,8 @@ namespace Ck2Net.Api
             }
         }
 
+        // 4 hand members live in Artifact.cs; ck2net/gen/base/members.csv names them.
+
         private T GetBag<T>(string field, T fallback)
         {
             IReadOnlyList<ContentValue> values = Values;
@@ -55,6 +55,8 @@ namespace Ck2Net.Api
                 object? recorded = values[index].Value;
                 if (recorded is T typed)
                     return typed;
+                if (recorded is int signedInt && typeof(T) == typeof(uint))
+                    return (T)(object)unchecked((uint)signedInt);
                 if (recorded != null && typeof(T).IsEnum)
                     return (T)Enum.ToObject(typeof(T), recorded);
                 throw new InvalidCastException("ck2net: " + field + " recorded " +
@@ -63,6 +65,18 @@ namespace Ck2Net.Api
             return fallback;
         }
 
+
+        public bool History
+        {
+            get => GetBag<bool>("history", false);
+            set => Set("history", value);
+        }
+
+        public bool Indestructible
+        {
+            get => GetBag<bool>("indestructible", false);
+            set => Set("indestructible", value);
+        }
 
         public string Picture
         {
@@ -76,9 +90,9 @@ namespace Ck2Net.Api
             set => Set("quality", value);
         }
 
-        public uint Slot
+        public string Slot
         {
-            get => GetBag<uint>("slot", default(uint));
+            get => GetBag<string>("slot", default!);
             set => Set("slot", value);
         }
 

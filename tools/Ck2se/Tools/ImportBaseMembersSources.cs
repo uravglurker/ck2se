@@ -32,6 +32,7 @@ public sealed class ImportBaseMembersSources
     public readonly string NavPath;
     public readonly string BasesPath;
     public readonly string OverridesPath;
+    public readonly string ModifierKindsPath;
     public readonly string SharedPathsPath;
     public readonly string SeedsPath;
     public readonly string EnumsPath;
@@ -141,6 +142,7 @@ public sealed class ImportBaseMembersSources
     public readonly Dictionary<string, string> ShapeByEntity = new(StringComparer.Ordinal);
     public readonly Dictionary<string, string> EntityByContentKind = new(StringComparer.Ordinal);
     public readonly List<Row> Overrides;
+    public readonly List<Row> ModifierKinds;
     public readonly Dictionary<string, Row> OverrideByKey = new(StringComparer.Ordinal);
     public readonly Dictionary<string, List<Row>> OverrideByScript = new(StringComparer.Ordinal);
     public readonly List<Row> Seeds;
@@ -154,6 +156,16 @@ public sealed class ImportBaseMembersSources
     private readonly Dictionary<string, string> _ctorDefaults = new(StringComparer.Ordinal)
     {
         ["buildings\0holding_type"] = "0",
+        ["job_titles\0attribute"] = "5",
+        ["job_titles\0show_in_council_screen"] = "1",
+        ["job_actions\0attribute"] = "2",
+        ["job_actions\0attribute_cap"] = "2147483647",
+        ["council_positions\0icon"] = "1",
+        ["council_positions\0may_request_law_change"] = "1",
+        ["traits\0attribute"] = "0",
+        ["traits\0combat"] = "5",
+        ["traits\0can_hold_titles"] = "1",
+        ["traits\0customizer"] = "1",
     };
 
     public readonly List<Row> Manifest;
@@ -190,6 +202,7 @@ public sealed class ImportBaseMembersSources
         NavPath = Path.Combine(root, "ck2net", "gen", "census", "scope-links-2026-11-30.csv");
         BasesPath = Path.Combine(root, "ck2net", "gen", "base", "bases.csv");
         OverridesPath = Path.Combine(root, "ck2net", "gen", "base", "overrides.csv");
+        ModifierKindsPath = Path.Combine(root, "ck2net", "gen", "base", "modifier-kinds.csv");
         SharedPathsPath = Path.Combine(root, "ck2net", "gen", "base", "shared-paths.csv");
         SeedsPath = Path.Combine(root, "ck2net", "gen", "base", "seeds.csv");
         EnumsPath = Path.Combine(root, "ck2net", "gen", "base", "enums.csv");
@@ -225,23 +238,23 @@ public sealed class ImportBaseMembersSources
             BaseByEntity[entity] = baseName;
             IdentityByEntity[entity] = Text(row, "identity");
             string shape = Required(row, "shape");
-            string kindColumn = Text(row, "content_kind");
             if (shape != "handle-struct" && shape != "definition-class")
             {
                 Fail("bases.csv: entity '" + entity + "' has shape '" + shape + "'");
             }
 
             ShapeByEntity[entity] = shape;
-            string kind = Text(row, "content_kind");
-            if (kind != "")
-            {
-                if (EntityByContentKind.ContainsKey(kind))
-                {
-                    Fail("bases.csv: content_kind '" + kind + "' maps to two entities");
-                }
+        }
 
-                EntityByContentKind[kind] = entity;
-            }
+        foreach (KeyValuePair<string, string> owner in CensusKindMap.Owners(
+                     Bases.Select(row => new CensusKindRow(
+                         "bases.csv row " + row.Line,
+                         Text(row, "entity"),
+                         Text(row, "content_kind"),
+                         Text(row, CensusKindMap.OwnerColumn))),
+                     Fail))
+        {
+            EntityByContentKind[owner.Key] = owner.Value;
         }
 
         var identityTypes = new Dictionary<string, string>(StringComparer.Ordinal)
@@ -307,7 +320,7 @@ public sealed class ImportBaseMembersSources
         Overrides = ParseCsv(OverridesPath, "ck2net/gen/base/overrides.csv");
         RequireColumns(Overrides, new[]
         {
-            "source", "entity", "script", "member", "cs_type", "set", "set_witness", "exemption", "set_reason", "note", "status", "locator",
+            "source", "entity", "script", "member", "cs_type", "set", "set_witness", "exemption", "set_reason", "note", "status", "locator", "path",
         }, "ck2net/gen/base/overrides.csv");
         foreach (Row row in Overrides)
         {
@@ -315,14 +328,14 @@ public sealed class ImportBaseMembersSources
             string script = source == "manual" ? Text(row, "script") : Required(row, "script");
             string entity = Text(row, "entity");
             string status = Text(row, "status");
-            if (status != "" && status != "hand")
+            if (status != "" && status != "hand" && status != "proved")
             {
-                Fail("overrides.csv row " + row.Line + ": status '" + status + "' is not 'hand'");
+                Fail("overrides.csv row " + row.Line + ": status '" + status + "' is not 'hand' or 'proved'");
             }
 
-            if (status == "hand" && Text(row, "member") == "")
+            if ((status == "hand" || status == "proved") && Text(row, "member") == "")
             {
-                Fail("overrides.csv row " + row.Line + ": status=hand names the hand member, and 'member' is empty");
+                Fail("overrides.csv row " + row.Line + ": status=" + status + " names the member, and 'member' is empty");
             }
 
             string key = source + "\0" + entity + "\0" + script;
@@ -341,6 +354,10 @@ public sealed class ImportBaseMembersSources
 
             list.Add(row);
         }
+
+        ModifierKinds = ParseCsv(ModifierKindsPath, "ck2net/gen/base/modifier-kinds.csv");
+        RequireColumns(ModifierKinds, new[] { "kind", "locator", "note" },
+            "ck2net/gen/base/modifier-kinds.csv");
 
         Seeds = ParseCsv(SeedsPath, "ck2net/gen/base/seeds.csv");
         RequireColumns(Seeds, new[]

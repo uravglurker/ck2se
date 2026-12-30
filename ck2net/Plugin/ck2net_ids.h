@@ -106,6 +106,7 @@ constexpr std::uint64_t kIdReligionLoader = 16764;               // 0x140991880 
 constexpr std::uint64_t kIdDlcPresent = 15978;                   // 0x1408E4A20 FUN_1408e4a20
 // `has_game_rule`: a script word's token id, then the rule's selected option id.
 constexpr std::uint64_t kIdTokenId = 22057;                      // 0x140C37D50 FUN_140c37d50
+constexpr std::uint64_t kIdSuccessionVotingFind = 17709;      // 0x140A2E3A0 FUN_140a2e3a0: token id -> succession_voting object
 constexpr std::uint64_t kIdTokenProbe = 4204;                    // 0x1401849A0 FUN_1401849a0 (-1 when absent)
 constexpr std::uint64_t kIdTokenNameMap = 202246;                // 0x14165CBC8 name_to_id_map
 constexpr std::uint64_t kIdGameRuleSelected = 13357;             // 0x140730F40 FUN_140730f40
@@ -324,6 +325,7 @@ constexpr std::uint64_t kIdScriptedTechRecord = 17774;         // 0x140A37480
 constexpr std::uint64_t kIdScriptedNameEquals = 2720;          // 0x1400B2750
 constexpr std::uint64_t kIdScriptedTraitFind = 18438;          // 0x140AAAF50
 constexpr std::uint64_t kIdScriptedTraitRegistry = 202265;     // 0x141667540
+constexpr std::uint64_t kIdTraitFindName = 18444;              // 0x140AAB200 FUN_140aab200 trait name finder
 
 // create_character: the engine creator and the writers the execute body applies
 // after it. The two dynasty cells are reached by RVA from the pinned image, not by id.
@@ -339,3 +341,11 @@ constexpr std::uint64_t kIdConsolePlayCommand = 7888;   // 0x1403D7F00 FUN_1403d
 // The engine console executor (0x1403F1050, ConsoleCmdManager.cpp): POST /game/console runs one
 // console line through it with the session's console command table.
 constexpr std::uint64_t kIdConsoleExecute = 8061;       // 0x1403F1050 FUN_1403f1050
+
+// The scripted score-value storage: the singleton at 0x141855d68, the name map lookup and
+// insert, the score object vtable and the multiplicative modifier class vtable.
+constexpr std::uint64_t kIdScoreValueSingleton = 17206;   // 0x1409E2CD0 FUN_1409e2cd0
+constexpr std::uint64_t kIdScoreValueInsert = 17195;      // 0x1409E2320 FUN_1409e2320
+constexpr std::uint64_t kIdScoreValueFind = 17211;        // 0x1409E3B50 FUN_1409e3b50
+constexpr std::uint64_t kIdScoreValueVtable = 201193;     // 0x141089900 PTR_FUN_141089900
+constexpr std::uint64_t kIdScoreValueMultVtable = 201101; // 0x141072330 PTR_FUN_141072330

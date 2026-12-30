@@ -236,9 +236,19 @@ public static class GenBaseTypesRender
                       ? " // plain days in both directions: not the x1000 members; proved by " + member.Locator
                       : ""));
         lines.Add("        {");
-        lines.Add("            get => GetBag<" + GenBaseTypesRules.ContentBagType(member) + ">(" +
-                  GenBaseTypesRules.Quote(WireScript(member.Script)) +
-                  ", " + GenBaseTypesRules.CsFallback(member.CsType, member.Default, context.WithLabel(GenBaseTypesRules.MemberLabel(member))) + ");");
+        if (member.CsType.StartsWith("IList<", StringComparison.Ordinal))
+        {
+            string element = member.CsType.Substring("IList<".Length, member.CsType.Length - "IList<".Length - 1);
+            string call = (element == "string" ? "List" : "ListOf<" + element + ">") +
+                          "(" + GenBaseTypesRules.Quote(WireScript(member.Script)) + ")";
+            lines.Add("            get => " + call + ";");
+        }
+        else
+        {
+            lines.Add("            get => GetBag<" + GenBaseTypesRules.ContentBagType(member) + ">(" +
+                      GenBaseTypesRules.Quote(WireScript(member.Script)) +
+                      ", " + GenBaseTypesRules.CsFallback(member.CsType, member.Default, context.WithLabel(GenBaseTypesRules.MemberLabel(member))) + ");");
+        }
         if (member.Set.Kind == "refuse")
         {
             lines.Add("            set => TrySet" + member.Name + "(value);");
@@ -297,6 +307,8 @@ public static class GenBaseTypesRender
             "                object? recorded = values[index].Value;",
             "                if (recorded is T typed)",
             "                    return typed;",
+            "                if (recorded is int signedInt && typeof(T) == typeof(uint))",
+            "                    return (T)(object)unchecked((uint)signedInt);",
             "                if (recorded != null && typeof(T).IsEnum)",
             "                    return (T)Enum.ToObject(typeof(T), recorded);",
             "                throw new InvalidCastException(\"ck2net: \" + field + \" recorded \" +",

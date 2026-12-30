@@ -49,9 +49,54 @@ namespace content
         case Ck2NetValueType::LocKey:
             return {CheckShape::Unverifiable,
                     "a localisation key is read by the localisation lookup, not a trigger"};
+        case Ck2NetValueType::EventModifierName:
+            return {CheckShape::Unverifiable,
+                    "an event-modifier name resolves to an engine pointer; there is no scalar view"};
         case Ck2NetValueType::LocKeyList:
             return {CheckShape::Unverifiable,
                     "a list of localisation keys is read by the localisation lookup, not a trigger"};
+        case Ck2NetValueType::ParentName:
+            return {CheckShape::Unverifiable,
+                    "the parent adapter owns the layout; there is no scalar at a single offset"};
+        case Ck2NetValueType::GraphicalCultureList:
+            return {CheckShape::Unverifiable,
+                    "the graphical culture list is an 8-byte pointer vector owned by the adapter"};
+        case Ck2NetValueType::GraphicalCultureRef:
+            return {CheckShape::Unverifiable,
+                    "a graphical culture name resolves to an engine pointer; there is no scalar view"};
+        case Ck2NetValueType::NameList:
+            return {CheckShape::Unverifiable,
+                    "the culture name list owns three vector headers and a count, not a scalar or string list"};
+        case Ck2NetValueType::CultureRef:
+            return {CheckShape::Unverifiable,
+                    "a culture name resolves to an engine pointer; there is no scalar view"};
+        case Ck2NetValueType::ClauseTriggerPointer:
+            return {CheckShape::Unverifiable,
+                    "a pointer-stored trigger clause is a lazily allocated block; there is no scalar view"};
+        case Ck2NetValueType::WeightedBlock:
+            return {CheckShape::Unverifiable,
+                    "a weighted block owns vectors, a trigger and a factor; there is no scalar view"};
+        case Ck2NetValueType::CouncilVotingList:
+            return {CheckShape::Unverifiable,
+                    "a council-voting name list resolves to pointer entries; there is no scalar view"};
+        case Ck2NetValueType::TriggerMap:
+            return {CheckShape::Unverifiable,
+                    "a keyed trigger map owns 0x70 trigger wrappers and a default pointer; there is no scalar view"};
+        case Ck2NetValueType::FeatureList:
+            return {CheckShape::Unverifiable,
+                    "a nested religion_feature list lives only in the C# builder; there is no engine slot"};
+        case Ck2NetValueType::SpecialTroopName:
+            return {CheckShape::Unverifiable,
+                    "a special-troop name resolves to an engine pointer; there is no scalar view"};
+        case Ck2NetValueType::BitFlag:
+            return {CheckShape::Unverifiable,
+                    "a bit-packed flag shares one byte with sibling bits; there is no plain scalar view"};
+        case Ck2NetValueType::HoldingIndexList:
+            return {CheckShape::Unverifiable,
+                    "a holding-index list resolves names to type indices in an int vector; there is no string view"};
+        case Ck2NetValueType::TierList:
+            return {CheckShape::Unverifiable,
+                    "a tier list resolves names to tier numbers in an int vector; there is no string view"};
         default:
             break;
         }
@@ -143,8 +188,12 @@ namespace content
                              " exceeds size " + Hex(kind.size);
                 return audit;
             }
+            // offmap_power's nameOffset 0x20 is the 4-byte block-name token id (the display
+            // string at +0x28 is a regular field); every other kind's identity is a 0x20 string.
+            const std::uint32_t nameSpan =
+                std::strcmp(kind.kind, "offmap_power") == 0 ? 4u : 0x20u;
             if (kind.nameOffset != 0 &&
-                RangesOverlap(field.offset, field.width, kind.nameOffset, 0x20u))
+                RangesOverlap(field.offset, field.width, kind.nameOffset, nameSpan))
             {
                 audit.failed = true;
                 audit.line = std::string("field '") + field.script + "' at " +
@@ -388,7 +437,7 @@ namespace content
         }
 
         char error[256] = {};
-        if (!engine.writeField(kind, object, field, wire, error, sizeof(error)))
+        if (!engine.writeField(kind, object, field, wire, false, error, sizeof(error)))
         {
             result.verdict = FieldVerdict::Unverifiable;
             result.line = std::string("the field writer refused the probe value: ") +

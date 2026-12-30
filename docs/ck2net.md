@@ -1,6 +1,6 @@
 # CK2NET: writing a C# mod
 
-CK2NET is the C# mod layer for Crusader Kings II 3.3.3. A mod is one C# class library compiled against the host's `ck2net.api.dll` and loaded by the CK2NET core plugin. It registers script triggers and effects, defines decisions, events and content (buildings, minor titles, opinion and event modifiers, nicknames, game rules and `defined_text` providers), listens to on_actions, can override or wrap existing script keys, and can serve its own HTTP routes. A `.txt` file then uses a registered key the way it uses a shipped one. The author writes no offset, pointer cast or `ck2se` header unless they opt into Tier 3 (`Pointer`).
+CK2NET is the C# mod layer for Crusader Kings II 3.3.3. A mod is one C# class library compiled against the host's `ck2net.api.dll` and loaded by the CK2NET core plugin. It registers script triggers and effects, defines decisions, events and content (buildings, minor titles, job titles, job actions, traits, culture groups and cultures, law groups and laws, opinion and event modifiers, nicknames, game rules and `defined_text` providers), listens to on_actions, can override or wrap existing script keys, and can serve its own HTTP routes. A `.txt` file then uses a registered key the way it uses a shipped one. The author writes no offset, pointer cast or `ck2se` header unless they opt into Tier 3 (`Pointer`).
 
 Related documents: [ck2net-templates.md](ck2net-templates.md) (scaffold, project layout, build, deploy - start here), [samples/hearthlight.md](samples/hearthlight.md) (worked sample), [ck2net-http.md](ck2net-http.md) (HTTP API and routes), [ck2net-webui.md](ck2net-webui.md) (web UI API contract), [testing.md](testing.md) and [build.md](build.md) (running a game, build verbs, test tiers), [ABI.md](ABI.md) (native host table; maintainers only), [README.md](../README.md), [ck2se.md](ck2se.md), [plugins/wasd-pan.md](plugins/wasd-pan.md).
 
@@ -154,7 +154,7 @@ The table lists the hand-written `Character` members. Generated Base members (`A
 
 `who = <target>` is not an effect and has no member: in an `opinion` block it is the target the effect is about, and in C# that target is the first argument (`me.AddOpinion(other, ...)`, `me.AddBetrothal(other)`, `me.AddLover(other)`), not a `Who()` member. `reveal_plot`'s bare right-hand character is the same idea: `RevealPlot(discoverer)`, with `RevealPlot()` for `reveal_plot = yes`. A member that reads a computed value has no setter; the base member beside it is the only write. A name test logs one line per miss, deduped per set; a null or empty name logs nothing.
 
-**Variables are thousandths on both sides.** Script stores `set_variable = { which = x value = 5 }` as 5000, `check_variable` compares 5000 to 5000, and the save prints `x=5.000`. The `...Milli` members are the raw int32 with no conversion; `global_` and `local_` prefixes are not special, and a variable holding 0 is not written to a save. The fixed-point helpers are `ModifierBlock.ToMilliUnits(float)`, and `ScriptUnits.ToMilliUnits`, `ScriptUnits.FromMilliUnits`, `ScriptUnits.ToQ15Units` and `ScriptUnits.FromQ15Units`. **Flags** are keyed by the name followed by the character id with no separator: `"hearth"` on character 23 keys `"hearth23"`, so `"hearth1"` on 23 and `"hearth"` on 123 collide. `SetFlag` interns the key (the table never reclaims it); `HasFlag` and `ClearFlag` only look up.
+**Variables are thousandths on both sides.** Script stores `set_variable = { which = x value = 5 }` as 5000, `check_variable` compares 5000 to 5000, and the save prints `x=5.000`. The `...Milli` members are the raw int32 with no conversion; `global_` and `local_` prefixes are not special, and a variable holding 0 is not written to a save. The fixed-point helpers are `ModifierBlock.ToMilliUnits(float)`, and `ScriptUnits.ToMilliUnits`, `ScriptUnits.FromMilliUnits`, `ScriptUnits.ToQ15Units` and `ScriptUnits.FromQ15Units`. **Flags** are keyed by the script name itself: a plain `set_character_flag = foo` and C# `SetFlag("foo")`/`HasFlag("foo")` resolve the same interned id, so a flag written in a `.txt` decision, event or scripted effect is the flag C# reads and the other way round. Each character's own store holds the ids it holds, so the same name on two characters is two independent flags. `SetFlag` interns the name (the table never reclaims it); `HasFlag` and `ClearFlag` only look up. The script's scoped form `set_character_flag = foo@<target>` (`@ROOT`, `@event_target:x`, ...) is a different, engine-suffixed key, not the plain flag the C# members name.
 
 **Religion and culture are definition objects, compared by pointer.** A `ReligionInstance` is a live handle, not a content `Religion`. `SecretReligion` and `TrueReligion` are separate state: a character that never converted has an empty secret religion, and an empty handle answers false for every `secret_religion = X`. `Dynasty` has no handle, no name form and no kind. `Root`, `From`, `Prev` and `Fromfrom` read the call's chain slots, not a link from this handle: `me.Root` and `other.Root` are the same character inside one call. See [Scope stack and event chain](#scope-stack-and-event-chain).
 
@@ -372,7 +372,7 @@ if (Pick.TryPick(me.Courtiers, me, out Character guest))
 
 ### Scored target walks (`score_value`)
 
-`score_value = { ... }` inside a scope-change effect clause (`any_courtier = { ... }`, `any_child = { ... }`) is not a trigger clause, and there is **no Api member for an engine-backed `score_value` or `scripted_score_value`** today. A ported walk written as a C# predicate takes the first candidate that passes where the engine scores every candidate and keeps the highest, so a port of an authored `score_value` block writes a C# score function beside the walk (`OrderByDescending` is stable in .NET, so `FirstOrDefault` returns the earliest on a tie, as the engine does), transliterating the base value and `modifier`/`mult_modifier`/`additive_modifier` entries and their triggers. Where a clause depends on a scripted trigger the port does not carry, record the divergence rather than approximating silently.
+`score_value = { ... }` inside a scope-change effect clause (`any_courtier = { ... }`, `any_child = { ... }`) is not a trigger clause, and there is **no Api member for an engine-backed inline `score_value`** today. A named score value referenced inside it can be overridden through the [Scripted score values](#scripted-score-values) surface; the inline block itself is not a named entry. A ported walk written as a C# predicate takes the first candidate that passes where the engine scores every candidate and keeps the highest, so a port of an authored `score_value` block writes a C# score function beside the walk (`OrderByDescending` is stable in .NET, so `FirstOrDefault` returns the earliest on a tie, as the engine does), transliterating the base value and `modifier`/`mult_modifier`/`additive_modifier` entries and their triggers. Where a clause depends on a scripted trigger the port does not carry, record the divergence rather than approximating silently.
 
 ## The world as ids
 
@@ -399,7 +399,7 @@ This is bucket A of the engine's factory (the one the engine's own bodies read),
 
 ## The registry
 
-`Trigger`, `Effect`, `OnAction`, `AddActionEvent`, `Decision`, `Namespace`, `Building`, `MinorTitle`, `OpinionModifier`, `EventModifier`, `Nickname`, `Artifact`, `GameRule`, `DefinedText`, the four override methods, `Log` and `HttpApi` live on the `ICk2Net` object `Configure` receives:
+`Trigger`, `Effect`, `OnAction`, `AddActionEvent`, `Decision`, `Namespace`, `Building`, `MinorTitle`, `JobTitle`, `JobAction`, `Trait`, `LawGroup`, `Law`, `OpinionModifier`, `EventModifier`, `Nickname`, `Artifact`, `Bloodline`, `GameRule`, `DefinedText`, the four override methods, `Log` and `HttpApi` live on the `ICk2Net` object `Configure` receives:
 
 | Call | What script writes or does |
 | --- | --- |
@@ -425,7 +425,32 @@ The key must be written `key = <value>` in one statement: a block body, a missin
 
 ## Defining content
 
-A registration answers the identifier the engine files the definition under, and that is what a reference elsewhere uses. A trigger is a function script calls. A decision and an event are objects the engine lists and opens, so they are defined rather than hooked: `net.Decision` and `net.Namespace(...).Event` build and register the object, which the engine reads like one parsed from `.txt`. Each call goes in `Configure`. Content definitions are a third shape: `net.Building`, `net.MinorTitle`, `net.OpinionModifier`, `net.EventModifier`, `net.Nickname`, `net.GameRule` and `net.DefinedText` record one definition and its fields; the host applies them after `Configure` at the content append window, in deterministic mod order.
+A registration answers the identifier the engine files the definition under, and that is what a reference elsewhere uses. A trigger is a function script calls. A decision and an event are objects the engine lists and opens, so they are defined rather than hooked: `net.Decision` and `net.Namespace(...).Event` build and register the object, which the engine reads like one parsed from `.txt`. Each call goes in `Configure`. Content definitions are a third shape: `net.Building`, `net.MinorTitle`, `net.JobTitle`, `net.JobAction`, `net.Trait`, `net.LawGroup`, `net.Law`, `net.OpinionModifier`, `net.EventModifier`, `net.Nickname`, `net.GameRule` and `net.DefinedText` record one definition and its fields; the host applies them after `Configure` at the content append window, in deterministic mod order.
+
+### Overriding an existing definition
+
+`net.Thing(name, builder)` is both "define a new definition" and "modify the existing one": when `name` already resolves in the engine's registry (a shipped `.txt` definition or another `.txt` mod's), the builder does **not** start from defaults. The host reads the existing object's readable fields into the definition bag first, runs the builder on that bag, and writes back only the fields the builder set. A name the registry does not answer starts from defaults and is constructed and inserted as before. Nothing else changes: a declaration naming an existing definition skips construct/insert and writes onto the object the registry already answers.
+
+```csharp
+net.Building("ca_wall_1", b =>          // shipped building: prefilled from the parsed object
+{
+    b.GoldCost += 50;                   // reads the current 100.0 and sends back 150.0
+});
+
+net.Trait("brave", t =>
+{
+    t.Order = 101;
+    t.AiHonor += 5;                     // current value + 5; every untouched field stays
+});
+```
+
+**What is prefilled.** A descriptor field is readable when it is a plain scalar, enum, bool, float or `std::string`/loc-key or string-list stored at the declared offset: its current value is put in the bag before the builder runs. That includes create-only and loader/derived fields: the builder can read them (`t.Personality`, `l.Section`, `t.Random`), but setting one sends it and the applier refuses it on an existing object with one line naming the field (create-only or the loader owns it). **Untouched prefilled fields are not sent**: a field whose bag entry still comes only from the prefill is dropped before the declaration reaches the host, so reading a create-only field does not refuse the declaration by itself. A string-list a builder changes is written as the whole list: on an existing object the writer updates the kept elements in place, appends the rest and destroys the dropped tail, so the list is replaced, not appended to (the `game_rule` `Groups` list uses this; a building's `Prerequisites` and `NotIfXExists` are refused on an existing building, below).
+
+**What is not readable.** Clauses (`Allow`, `GainEffect`, `Potential`, ...), weighted blocks (`ScoreBlock`, `DecisionScore`, `AiWillDo`, `DefaultSelection`, ...), option lists (`GameRule.Options`), job-title `Actions` lists, the selected `Law.Group` parent name, constant mode words (`Law.OnlyRulers` and its siblings) and the embedded `Modifiers` block cannot be read back into managed members. On an existing definition the builder sees their C# defaults (`null`, empty, 0); setting a clause delegate or weighted block still replaces or attaches it in place as before, and a modifier-block key still writes just the named slots onto the existing block, leaving the slots it does not name alone.
+
+**Per-kind exceptions stay few and named.** A `law`'s `Section` is readable from `+0x910` but cannot change on an existing law, and its `Group` parent link is write-only and refused on an existing law. A `building`'s `Prerequisites` and `NotIfXExists` lists are readable (prefilled) but refused on an existing building with one line, because the finaliser's resolved pointer vector at `+0x6a8` would go stale. A `job_title`'s action list and cached-pointer flags, a `job_action`'s `Events` list and `LiegeModifier` name, a `trait`'s category/random/inherit-chance/derived fields and `Opposites`, a `culture`'s `Group`/`Parent`/`MaleNames`/`FemaleNames` (create-only; its remaining fields and embedded block are safe), a `culture_group`'s five graphical fields (write-only, safe on an existing group), a `religion`'s `Group`/`Parent`/`OriginalParent`/`Reformed`/`OriginalReformed`/`Intermarry` (create-only; its scalar/string/list fields and five named blocks write into the DB-visible clone), and an existing `game_rule`'s option list are create-only or not readable. A `succession_voting`'s weighted blocks and `candidate_trigger` are write-only; its `max_amount` row is readable (and prefilled into the bag), only inert on the builder because `SuccessionVoting` has no `MaxAmount` bag member to read it. `event_modifier`'s `Icon` is readable; its stat slots are the write-only `Modifiers` block. A new declaration (no existing object) still constructs and inserts and starts from defaults.
+
+The ABI entry `ReadContentFields` (ABI 203) serves this read; the field table in `ck2net/gen/fields.csv` is its single source, and the definition is read at `Configure` so a later CK2NET declaration's override is not yet visible to another mod's builder.
 
 ### Decision
 
@@ -613,18 +638,27 @@ Scope discipline: `from_potential` runs in the **deciding character's** scope be
 
 ### Generated content types (content kinds)
 
-One type per content kind: `Ck2Net.Api.Building` (and `MinorTitle`, `OpinionModifier`, `EventModifier`, `Nickname`, `GameRule`, `DefinedText`, `Artifact`) is a field bag: base properties record `(script name, value)` pairs; a clause slot holds a delegate with one parameter, so a definition declared from C# carries no script text. `ContentDefinition.Values` is what a loader receives; `ContentDefinition.List` is the shared list helper (one `string[]` snapshot per assignment).
+One type per content kind: `Ck2Net.Api.Building` (and `MinorTitle`, `JobTitle`, `JobAction`, `CouncilPosition`, `CouncilVoting`, `CbType`, `Mercenary`, `Government`, `RetinueSubunit`, `Wonder`, `WonderUpgrade`, `TradeRoute`, `OffmapPower`, `OffmapPolicy`, `OffmapStatus`, `Artifact`, `Bloodline`, `Objective`, `ExecutionMethod`, `Trait`, `CultureGroup`, `Culture`, `ReligionGroup`, `Religion`, `ReligionModifier`, `ReligionFeatureGroup`, `ReligionFeature`, `LawGroup`, `Law`, `OpinionModifier`, `EventModifier`, `Nickname`, `GameRule`, `DefinedText`, `SuccessionVoting`) is a field bag: base properties record `(script name, value)` pairs; a clause slot holds a delegate with one parameter, so a definition declared from C# carries no script text. `ContentDefinition.Values` is what a loader receives; `ContentDefinition.List` is the shared list helper: one live mutable wrapper per field that records a whole-array snapshot on every mutation, so generated list properties such as `b.Prerequisites.Add("ca_wall_1")` work on an unset definition and the setter still records an array snapshot.
 
-The kinds this build applies are **building, minor_title, opinion_modifier, event_modifier, game_rule, nickname and defined_text**. `net.Artifact` is declared on the Api but this build has no artifact kind descriptor, so a declaration is skipped with one line at the append. A kind whose save form includes the ordinal carries one set-only `Order` that records the deterministic append index the save depends on: `Building` has it; `MinorTitle`, `OpinionModifier`, `EventModifier`, `Nickname` and `GameRule` do not. `Order` is required for a kind saved by ordinal, and each mod's orders must be unique (a duplicate refuses the kind).
+The kinds this build applies are **building, minor_title, job_title, job_action, council_position, cb_type, mercenary, government, retinue_subunit, wonder, wonder_upgrade, trade_route, offmap_power (modify-only: no new power), offmap_policy, offmap_status, artifact, bloodline, objective, execution_method, holding_type (modify-only: no append), trait, culture_group, culture, religion_group, religion, religion_modifier, religion_feature_group, religion_feature, law_group, law, succession_voting, council_voting, opinion_modifier, event_modifier, game_rule, nickname and defined_text**. A kind whose save form includes the ordinal carries one set-only `Order` that records the deterministic append index the save depends on: `Building`, `Trait` and `Objective` have it; `MinorTitle`, `JobTitle`, `JobAction`, `OpinionModifier`, `EventModifier`, `Nickname`, `GameRule`, `Artifact`, `Bloodline` and `ExecutionMethod` do not. `Order` is required for a kind saved by ordinal - on a modify-existing declaration too - and each mod's orders must be unique (a duplicate refuses the kind). `objective` is saved by ordinal (`last_objective` on the character record, and the loader fan-out rewrites the stored ordinal to the category's own vector index), while `execution_method` is never saved. `law_group` is never saved (save=none), and `law`, `job_action`, `artifact` and `bloodline` are saved by name (save=name), so none of those carries `Order`.
 
 **Fields each kind carries, and what an unknown one does:**
 
-- `net.Building` checks each field at registration: a modifier-block key is recorded for the embedded block; a field not in the building descriptor is logged once per field at info level and left out, and the rest of the building still registers. A generated property whose `TrySet` refuses (`ConvertToCastle`, `ConvertToCity`, `ConvertToTemple`, `ConvertToTribal`) logs its refusal at assignment and records nothing.
-- `net.MinorTitle` refuses the whole registration at `Configure` with one error line (`field '<x>' has no row in the minor_title content table, so nothing can place it`) when a recorded field is not in the minor-title descriptor; nothing of that title is queued.
+- `net.Building` checks each field at registration: a modifier-block key is recorded for the embedded block; a field not in the building descriptor is logged once per field at info level and left out, and the rest of the building still registers. The two clause rows (`potential`, `trigger`) are clause slots, not fields: sending one in the field bag is refused at `Configure` (`field '<x>' is a clause slot; set the clause body instead of a field`); the hand delegate or `net.DefinitionClause` sets it. A generated property whose `TrySet` refuses (`ConvertToCastle`, `ConvertToCity`, `ConvertToTemple`, `ConvertToTribal`) logs its refusal at assignment and records nothing.
+- `net.MinorTitle` refuses the whole registration at `Configure` with one error line (`field '<x>' has no row in the minor_title content table, so nothing can place it`) when a recorded field is not in the minor-title descriptor; nothing of that title is queued. The four clause rows (`allowed_to_hold`, `allowed_to_grant`, `gain_effect`, `lose_effect`) are clause slots, not fields: sending one in the field bag is refused at `Configure` (`field '<x>' is a clause slot; set the clause body instead of a field`); the hand delegate or `net.DefinitionClause` sets it.
 - The generic kinds (`net.OpinionModifier`, `net.EventModifier`, `net.GameRule`, `net.Nickname`) record their fields at `Configure`; the shared applier validates them at the append and refuses the whole kind at the first field not in its descriptor (`field '<x>' is not in the descriptor`), or marked loader-owned. A modifier-block key on `event_modifier` goes to the block; an unplaced modifier key is logged and left out; every other key is a descriptor field. A nickname's generated `Chance` property records `chance`, which no descriptor row carries, so setting it refuses the nickname at the append.
+- `net.Trait` records a modifier-block key for the embedded block (and writes it on a new and on an existing trait), a descriptor field for any of its 74 rows, and refuses the engine-only keys it does not carry (`opinions`, `country`, `province`, `congenital`, `tolerates_<religion>`) with one line at `Configure`. Create-only fields are refused at the append on a shipped trait with one line; the remaining descriptor fields are written into it.
+- `net.JobAction` records a modifier-block key for the embedded block at `+0x188`, a descriptor field for any of its 7 rows (`attribute`, `attribute_cap`, `events`, `liege_modifier`, `offmap`, `trigger`, `potential`), and refuses `display_on_map` at `Configure` with one line: the item parser `0x140334360` is absent from the corpus, so the 0xb8-byte item list is not guessed. `Events` and `LiegeModifier` are create-only; `Attribute`, `AttributeCap`, `Offmap` and the embedded block are safe on an existing action, and the two clause delegates go through the generic `DefinitionClause` seam in Replace mode.
+- `net.CouncilPosition` records a descriptor field for its two scalar rows (`icon`, `may_request_law_change`), its `voting_patterns` name list, its two pointer-stored trigger clauses (`potential` at `+0x58`, `war_target` at `+0x180`) through `DefinitionClause` in Replace mode, and its two weighted blocks (`selection` at `+0x60`, `default_selection` at `+0xf0`) through the generic `SetContentWeightedBlock` entry; the keyed override map at `+0x1a0` (any other key) is refused at `Configure` with one line. `voting_patterns` resolves names through `FUN_1401AC900` on the council_voting registry at manager `+0x28` (a missing name stores the sentinel `DAT_141665E40`) and replaces the vector wholesale. The two clauses and two blocks are rewritable on an existing position; `Icon` and `MayRequestLawChange` are prefilled.
+- `net.CultureGroup` records a descriptor field for any of its 6 rows (`graphical_cultures`, `graphical_culture`, `second_graphical_culture`, `unit_graphical_culture`, `unit_graphical_cultures`, `alternate_start`). `graphical_cultures`/`unit_graphical_cultures` resolve their names through `FUN_1407BA2E0` into the 8-byte pointer vector (`graphical_culture` replaces it with one pointer, `second_graphical_culture` appends one); `alternate_start` is a clause row installed through `net.DefinitionClause`, not a bag field.
+- `net.Culture` records a modifier-block key for the embedded block at `+0x400`, a descriptor field for any of its 42 rows (`group`, `parent`, `modifier`, `secondary_event_pictures`, the free-text patronym/prefix/suffix keys, `tribal_name`, the flags, `grammar_transform` (`CultureGrammarTransform`), the six name chances, `male_names`/`female_names`, `graphical*`, `alternate_start`), and resolves `group` through the culture_group finder and `parent` through the culture finder. `Group`, `Parent`, `MaleNames` and `FemaleNames` are create-only; an unknown key on a kind with a modifier block is treated as an unplaced modifier key and logged, while `color` on `culture_group` (no modifier block) is refused at the append as not in the descriptor.
+- `net.ReligionGroup` records a descriptor field for any of its 18 rows (`graphical_culture`, `alternate_start`, `male_names`/`female_names`, `piety_name`, `crusade_cb`, the booleans, `ai_convert_*`, `religious_clothing_*`, `interface_skin`, `merge_republic_interface`); its `alternate_start` clause row goes through `net.DefinitionClause("religion_group", name, "alternate_start", ...)`. A name the registry answers writes into the group in place.
+- `net.Religion` records the five named modifier blocks as `ProvinceModifiers`, `CharacterModifiers`, `UnitModifiers`, `UnitHomeModifiers` and `CharacterModifier` (`ModifierBlock`s at `+0x338`, `+0x758`, `+0xbb8`, `+0xfd8`, `+0x13f8`; a key is recorded as `<block>.<slot>`, for example `ProvinceModifiers.Martial` records `province.martial`), and a descriptor field for any of its 96 rows (`group`, `parent`/`original_parent`/`reformed`/`original_reformed`, `intermarry`, the loc/text strings, the booleans, ints and lists). `group` resolves through the religion_group finder; `parent`, `original_parent`, `reformed`, `original_reformed` and `intermarry` are create-only. The five block keys are the base-aware writer; a bare `province` key is refused as not in the descriptor, and `color` is not a field (findings Q1).
+- `net.ReligionModifier` records a descriptor field for any of its 21 rows (`opinion`/`authority`, `months`/`years`, the 17 reason and behaviour booleans). `authority` and `years` are width-0 aliases of the `opinion` (`+0x54`) and `months` (`+0x58`) slots: `authority` writes the same 4-byte integer and `years` stores `value * 12`. A name the registry answers writes into that object in place; an unknown key is refused at the append with one line naming the field. `DeposedAntipope` style name-cache effects do not exist: the loader caches `deposed_antipope` at manager `+0x238` and an appended name does not update that pointer.
+- `net.ReligionFeature` declares a `religion_feature_group` and each child added through `g.Feature(name, body)` as a `religion_feature` child of that group. `Buttons` is the group string list at `+0x30`; `Features` is the hand nested list (the generated `feature-list` type, refused in the scalar field bag). On a child `Group` is the structural parent name (existing children must already sit in that group), `Picture` is the string at `+0x18`, `Flag` the raw int at `+0x1e0` (default 1; shared with the ai_will_do factor), and `Trigger`/`Potential`/`Effect`/`AiWillDo` are hand members installed through the DefinitionClause seam in Replace mode and `SetContentWeightedBlock` (int factor). A group or child the token registry already answers is written in place; an absent group or child is created.
 - A host that is not the game refuses content by name: each descriptor's registry address is checked against the main module image, so in a non-game host the registry resolves to nothing and the kind answers 0 with one line naming it.
 
-The native loader is wired for two kinds with clause slots (`net.Building` and `net.MinorTitle`) plus the bespoke `net.DefinedText`; for the other kinds `DeclareContent` records the declaration and setting a member records the field. Regenerate with `gen-content` in `tools/Ck2se/Tools`; `--check` runs before the ck2net build and fails on drift (see [generators.md](generators.md) and [build.md](build.md)).
+The native loader is wired for five kinds with clause slots (`net.Building`, `net.MinorTitle`, `net.JobTitle`, `net.Law` and `net.SuccessionVoting`) plus `Trait`'s potential slot, `JobAction`'s two embedded trigger slots and `CouncilPosition`'s two pointer-stored trigger slots, the bespoke `net.DefinedText` and the descriptor-driven `net.LawGroup`; for the other kinds `DeclareContent` records the declaration and setting a member records the field. Regenerate with `gen-content` in `tools/Ck2se/Tools`; `--check` runs before the ck2net build and fails on drift (see [generators.md](generators.md) and [build.md](build.md)).
 
 ### A building definition and its clauses
 
@@ -652,9 +686,9 @@ The member is the script value in **both** directions: `b.GoldCost = 350` stores
 
 Two rules ride along: the cost triple is exclusive in the parser, but the loader writes what the mod recorded, so two costs both survive where the parse keeps the last; and `add_number_to_name` defaults to yes, which is why both originals spell `= no`. `upgrades_from` is a reference: the name is checked against the batch and the registry before anything is built, and one line naming the definition and the name refuses the kind when it misses (the same check `prerequisites` and `not_if_x_exists` get). **`desc` is a localisation key, not prose.** The UI reads the string back as a key (and builds the `_muslim` variant, falling back to the base key). The key is **not** derived from the building name: the base game's `ct_wall_1` points at `ca_wall_1_desc`, so a port must set the key and ship it in localisation. `monthly_character_piety` and `tech_growth_modifier_culture` are not fields of the building struct; they belong to the embedded modifier block.
 
-The two clauses are the engine's own: `Potential` (`potential`, `Func<Character, bool>`) is the building's potential block and `Trigger` (`trigger`, `Func<Character, bool>`) its trigger block. Both run through the same clause class an event's trigger body uses, so `Check`/`Do`, `me.From`, scope navigation and every character member work unchanged. **The scope is the holding's province, not a character**: the parameter is **empty**; `me.From` is the **ruler**; `Character.ScopeProvince` reads the province id as a typed `Province`; `Character.FromfromTitle` reads the FROMFROM scope's title as a typed `Title` (on the AI/available-building path the second hop sits at its own top, so `FROMFROM` is false there). A second `net.Building` of the same name in this build is refused, as is a body without its state.
+The two clauses are the engine's own: `Potential` (`potential`, `Func<Character, bool>`) is the building's potential block at `+0x4f0` and `Trigger` (`trigger`, `Func<Character, bool>`) its trigger block at `+0x490`. Both run through the same clause class an event's trigger body uses, so `Check`/`Do`, `me.From`, scope navigation and every character member work unchanged. The descriptor carries the same two rows, so `net.DefinitionClause("building", name, "potential"/"trigger", ClauseInstall.Attach, ...)` works on a declared or shipped building through the generic clause seam; a hand delegate and an explicit clause install on one slot coexist under `Attach` and are replaced together under `Replace`. **The scope is the holding's province, not a character**: the parameter is **empty**; `me.From` is the **ruler**; `Character.ScopeProvince` reads the province id as a typed `Province`; `Character.FromfromTitle` reads the FROMFROM scope's title as a typed `Title` (on the AI/available-building path the second hop sits at its own top, so `FROMFROM` is false there). A second `net.Building` of the same name in this build is refused, as is a body without its state.
 
-**A name the registry already answers is written into, not shadowed.** A `.txt` mod redefining a building gets the loader's own behaviour: the last object wins at lookup. To avoid one name answering two objects, a declaration whose name the registry already answers skips the insert and writes its fields onto the object that is there; the clause attach then resolves as it always did. Two declarations of one name from this build are still refused (one `Configure` asking twice is a mod bug).
+**A name the registry already answers is written into, not shadowed.** A `.txt` mod redefining a building gets the loader's own behaviour: the last object wins at lookup. To avoid one name answering two objects, a declaration whose name the registry already answers skips the insert and writes its fields onto the object that is there; the clause attach then resolves as it always did. The builder starts from the parsed object's readable fields (`GoldCost`, `BuildTime`, `Holding`, `Desc`, `Prerequisites`, ...), so `b.GoldCost += 50` reads the current value and writes back the new one. `Prerequisites` and `NotIfXExists` are prefilled into a live mutable list (so `b.Prerequisites.Add(...)` works with or without an existing definition) but changing either on an existing building is refused with one line naming the field: the finaliser's resolved prerequisite pointer vector at `+0x6a8` is not re-run, so the engine would keep resolving the parsed names while the strings showed the new ones. Changing those lists on a new declaration still works; on an existing building, deleting the definition and declaring it anew (or a `.txt` override) is the supported route until the pointer vector is re-resolved. The two clause delegates are write-only. Two declarations of one name from this build are still refused (one `Configure` asking twice is a mod bug).
 
 ### A minor title definition and its four clauses
 
@@ -670,19 +704,675 @@ The two clauses are the engine's own: `Potential` (`potential`, `Func<Character,
 | `MonthlySalary` | `monthly_salary` | `double`, script units, stored Q15 |
 | `MonthlyPrestige` | `monthly_prestige` | `double`, script units, stored x1000 |
 
-`MonthlySalary` is a second fixed-point store: the engine stores the number as `value * 0x8000`, rounded half away from zero. So `t.MonthlySalary = 0.05` stores **1638** and reads back 0.04998779296875 - "0.05" is the script's spelling, not an exact round trip. `MonthlyPrestige` is thousandths: `t.MonthlyPrestige = 0.02` stores **20**.
+`MonthlySalary` is a second fixed-point store: the engine stores the number as `value * 0x8000`, rounded half away from zero. So `t.MonthlySalary = 0.05` stores **1638** and reads back 0.04998779296875 - "0.05" is the script's spelling, not an exact round trip. `MonthlyPrestige` is thousandths: `t.MonthlyPrestige = 0.02` stores **20**. On an existing minor title the builder reads these scalar fields prefilled and only the fields it sets are written back; the four clause delegates are write-only.
 
-The four clauses are the engine's own: `AllowedToHold` (`allowed_to_hold`) and `AllowedToGrant` (`allowed_to_grant`) are pre-trigger blocks (`Func<Character, bool>`); `GainEffect` (`gain_effect`) and `LoseEffect` (`lose_effect`) are effect blocks (`Action<Character>`). The two `allowed_to_*` keys are read by the kind's own handler; the two effects are read by the shared title handler. **The ordinal is the title's identity, not a decoration.** `has_minor_title` resolves the name in this hash and tests the character's ordinal byte array, and a title appended here continues above the highest shipped ordinal. `is_unique` is not carried: setting `IsUnique` logs a `no-mutator` refusal once, records nothing, and the declaration still registers with the engine default. `Message` is carried. Any other generated property not in the table records its field, and the registration is refused at `Configure` with one line - not a silent drop.
+The four clauses are the engine's own: `AllowedToHold` (`allowed_to_hold`) and `AllowedToGrant` (`allowed_to_grant`) are pre-trigger blocks (`Func<Character, bool>`); `GainEffect` (`gain_effect`) and `LoseEffect` (`lose_effect`) are effect blocks (`Action<Character>`). The two `allowed_to_*` keys are read by the kind's own handler; the two effects are read by the shared title handler. The descriptor carries the same four rows, so `net.DefinitionClause("minor_title", name, "gain_effect", ClauseInstall.Attach, ...)` (and the other three slots, on a declared or shipped minor title) works through the generic clause seam; a hand delegate and an explicit clause install on one slot coexist under `Attach` and are replaced together under `Replace`. **The ordinal is the title's identity, not a decoration.** `has_minor_title` resolves the name in this hash and tests the character's ordinal byte array, and a title appended here continues above the highest shipped ordinal. `is_unique` is not carried: setting `IsUnique` logs a `no-mutator` refusal once, records nothing, and the declaration still registers with the engine default. `Message` is carried. Any other generated property not in the table records its field, and the registration is refused at `Configure` with one line - not a silent drop.
+
+### A job title definition and its clauses
+
+`net.JobTitle("hearthlight_harper", t => { ... })` defines a job title: the 0x380-byte definition is appended to the shared title database's job-title hash at `DAT_141667508 + 0x88` with the next u16 ordinal above every shipped one, and its six embedded clause blocks are filled after the append. Its `requires=job_actions` resolves to the `job_action` kind's manifest family, so an appended job action is applied before the title finaliser resolves the `Actions` names (a refused job action refuses the dependent title too).
+
+| Member | Key | Meaning |
+| --- | --- | --- |
+| `IsChancellor`, `IsMarshal`, `IsTreasurer`, `IsSpymaster`, `IsSpiritual` | `is_chancellor`, `is_marshal`, `is_treasurer`, `is_spymaster`, `is_spiritual` | `bool`; the six cached-pointer flags (with `Viceroy`) update `DB+0x130..0x158` on append |
+| `Viceroy` | `viceroy` | `bool` |
+| `IsVoter` | `is_voter` | `bool`; appending a voter also adds it to the voter hash `DB+0xb0` and vector `DB+0xc0` |
+| `IsOffmapHolder` | `is_offmap_holder` | `bool` |
+| `LiftFow`, `LiftNeighborFow`, `ShowInCouncilScreen` | `lift_fow`, `lift_neighbor_fow`, `show_in_council_screen` | `bool`; `ShowInCouncilScreen` reads back `true` when unset (the ctor default is 1) |
+| `Attribute` | `attribute` | `JobAttribute` enum: `Diplomacy`, `Martial`, `Stewardship`, `Intrigue`, `Learning`, `None` (the ctor default is 5) |
+| `OpinionEffect` | `opinion_effect` | `int`, as written |
+| `MonthlySalary` | `monthly_salary` | `double`, script units, stored Q15 (like `MinorTitle.MonthlySalary`) |
+| `MonthlyPrestige`, `MonthlyPiety`, `Dignity` | `monthly_prestige`, `monthly_piety`, `dignity` | `double`, script units, stored x1000 |
+| `TitleKey`, `TitleFemaleKey`, `Foa` | `title`, `title_female`, `foa` | `string`, localisation keys |
+| `Actions` | `action` | `IList<string>` of job-action names; written as the 0x38-byte-node linked list and resolved by the finaliser against the engine's job-action registry |
+| `Allow`, `DismissTrigger` | `allow`, `dismiss_trigger` | `Func<Character, bool>` trigger clauses (embedded blocks at `+0xb8`, `+0x2e8`) |
+| `GainEffect`, `LoseEffect`, `RetireEffect`, `DeathEffect` | `gain_effect`, `lose_effect`, `retire_effect`, `death_effect` | `Action<Character>` effect clauses (embedded blocks at `+0x118`, `+0x178`, `+0x1d8`, `+0x238`) |
+
+There is **no modifier block** in a job title: the base ctor never builds one and the parser rejects unknown keys, so only these rows are carried. Clause slots set on the body attach after the append (`Attach` order); an explicit `net.JobTitleClause` call can replace a slot. A field the loader caches or owns - the identity/ordinal, the `Actions` list and the flags mirrored into `DB+0x130..0x158` / `DB+0xb0` / `DB+0xc0` - is create-only: a declaration naming a shipped job title writes its other scalar/string fields into that object instead of inserting a second one, and refuses a create-only field with one line naming mod, kind, declaration and field. On an existing job title the builder reads the prefilled scalar and string fields (`Attribute`, `MonthlyPrestige`, `TitleKey`, ...), and only the fields it sets are written back; `Allow` and the other clause delegates are write-only, and reading a create-only flag does not refuse the declaration because an untouched prefilled field is not sent.
+
+### A job action definition and its embedded modifier block
+
+`net.JobAction("hearthlight_probe_action", a => { ... })` defines a `job_action` (the 30 shipped definitions in `common/job_actions/*.txt`): the 0x5c0-byte object is appended to `DAT_141665DD8`'s name hash and vector, its object finaliser resolves the `Events` names against the engine event manager, and its embedded modifier block and two trigger clauses are written in the same content window.
+
+| Member | Key | Meaning |
+| --- | --- | --- |
+| `Attribute` | `attribute` | `JobAttribute` enum: `Diplomacy`, `Martial`, `Stewardship`, `Intrigue`, `Learning`, `None` (ctor default 2 = `Stewardship`) |
+| `AttributeCap` | `attribute_cap` | `int` (ctor default `0x7fffffff`) |
+| `Events` | `events` | `IList<string>` of event names; the finaliser resolves them into `+0x90` and clears `+0x78`; create-only |
+| `Offmap` | `offmap` | `bool` |
+| `LiegeModifier` | `liege_modifier` | `string`, an `event_modifier` name resolved to `event_modifier*` at `+0x178` (missing name stores 0); create-only first cut |
+| `Trigger`, `Potential` | `trigger`, `potential` | `Func<Character, bool>` trigger clauses at `+0xb0` and `+0x110` |
+| `Modifiers` | modifier vocabulary | the embedded 0x420-byte `event_modifier` block at `+0x188` (slots at `+0x188+0x28+4*slot`, has-value byte `+0x519`), 191 built-in slots plus the script-defined names |
+
+`Attribute`, `AttributeCap`, `Offmap` write raw (`+0x170`, `+0x174`, `+0x180`); the `Modifiers` block writes through the shared writer with the per-kind block offset `+0x188` (the other block kinds stay at `+0`). `Trigger` and `Potential` are the engine's two embedded 0x60 trigger clauses (`vtable 0x140ff2d40`); the generated hand members install through `net.DefinitionClause("job_action", name, "trigger"/"potential", ClauseInstall.Replace, ...)` after the append and can also replace the clause on a shipped action. `display_on_map` is **refused** with one line naming the absent item parser (`0x140334360`): the 0xb8-byte item list (colour/tooltip/trigger) is not guessed. The engine's sentinel `DAT_141665DE0` (`"NO_TITLE"`) stays the no-action fallback; the applier only appends after it.
+
+**Modifying a shipped job action.** A declaration naming an action the registry already answers skips construct/insert/finaliser and writes onto that object: `Attribute`, `AttributeCap`, `Offmap`, the two clauses and the embedded modifier block (`+0x188`) are safe, and `Modifiers.Martial = ...` merges the named slots without clearing the others. `Events` and `LiegeModifier` are create-only and are refused on an existing action with one line naming mod, kind, declaration and field; an untouched prefilled scalar is not sent, so reading one does not refuse the declaration. The object finaliser is not re-run on an existing action, so an event-list rewrite would be stale by design. `Event` names and the `liege_modifier` pointer resolve through the engine's event/modifier managers (`FUN_140874D00`); `event-modifier-name` is a write-only pointer field (unverifiable in the descriptor self-check, no prefilled readback).
+
+### A trait definition and a shipped-trait modification
+
+`net.Trait("hearthlight_probe_trait", t => { ... })` declares one trait, or writes into a shipped trait the registry already answers. `Trait` is one dual-role type: `Trait.Get("genius")` stays the resolved definition handle (`IsValid`, `Id`, `Pointer`), and the content constructor `new Trait(name)` (or `net.Trait(name, body)`) declares content - a declaration is not a resolved handle (`IsValid` false, `Id` -1, `Ordinal` 0 placeholder). Every declaration sets `Order`; a trait is saved by its ordinal, so the engine assigns the next index in the trait vector.
+
+```csharp
+net.Trait("hearthlight_probe_trait", t =>
+{
+    t.Order = 100;                       // required on every declaration, new or existing
+    t.Personality = true;                // category flag -> loader fan-out
+    t.Attribute = TraitAttribute.Martial; // 0..4; default Diplomacy (0)
+    t.Combat = TraitCombat.Wedge;        // tactic enum; default None (5)
+    t.Hidden = TraitVisibility.Hidden;   // 3; HiddenFromOthers = 2, SameTraitVisibility = 1
+    t.Modifiers.Martial = 1f;            // embedded 0x420 block, value x1000
+    t.Potential = me => me.IsLanded;     // embedded trigger at +0xf38 (Attach default)
+    t.Opposites = new[] { "craven" };    // 0x38-byte node list; create-only
+});
+
+net.Trait("brave", t =>
+{
+    t.Order = 101;
+    t.AiHonor += 5;                      // reads the shipped 10 and writes 15
+    t.Modifiers.Martial = 3f;            // written onto the existing object; live at next recalc
+});
+```
+
+The 0xfb0-byte trait object lives in the trait registry (`DAT_141667540`, a lazy singleton): name hash at `+0x00`, all-traits vector `+0x10`, 18 category vectors at `+0x10..+0x1a8` and 19 cached pointers at `+0x1c0..+0x250`. A new trait is constructed at the next ordinal above the shipped max (its `+0xe8c` id), inserted into the name hash and the all-traits vector, then the hand fan-out (`ContentAfterInsertTrait`) repeats the loader's vector/cached-pointer/special-name work and the object finaliser resolves the opposites list and the computed ruler-designer cost once. The engine stores character trait ids in a `vector<uint16>` (and the save writes `undefined2`), so the trait ordinal space is capped at **0xffff** - a declaration whose next ordinal exceeds it is refused with one line.
+
+The generated bag carries the parser's safe fields and flags: the 12 opinion text keys (`MaleInsult`, ..., `ChildComplimentAdj`; the last shares `+0x520` with `FemaleComplimentAdj`), `Ai*`, all `*_Opinion` fields, `Birth`, `LeadershipTraits`, `BothParentHasTraitInheritChance`, `RulerDesignerCost`, `Combat`, `Attribute`, `CanHoldTitles`/`Customizer` (default true), `Random` (inverse byte: `yes` -> 0, `no` -> 1), the visibility enum members, `ReligiousBranch`, and the category flags. `Modifiers` is the generated modifier block (`Trait` is one of the twelve modifier-block kinds); script-defined modifier names use its string indexer. The hand members are `Potential` (`Func<Character, bool>?`), `PotentialInstall` (`ClauseInstall`, `Attach` by default, `Replace` destroys the shipped children first; installed through `SetDefinitionClause("trait", name, "potential", ...)` after the append), and `Opposites` (`IList<string>?`, a live mutable list that starts empty; written as the 0x38-byte node list at `+0xe08` and consumed by the finaliser into the derived `+0xe38` id vector).
+
+**Modifying a shipped trait.** A declaration naming a trait the registry already answers writes into that object with no construct, no insert and no finaliser run. The builder starts from the trait's readable fields, so `t.AiHonor += 5` reads the shipped value; only fields the builder sets are sent back, so reading a create-only field such as `t.Personality` or `t.Attribute` does not refuse the declaration. `Potential` is write-only (`null` on the builder), `Opposites` is a write-only live list (empty on the builder; adding to it on an existing trait reaches the create-only refusal), and `Modifiers` is the write-only block (named slots merge onto the existing block). Safe fields are all modifier-block keys, AI/opinion/birth/leadership/inherit-chance/combat/ruler-designer-cost scalars, plain flags (`Blinding`, `CannotMarry`, `RebelInherited`, `Religious`, `PreventDecadence`, `SuccessionGfx`, `Vice`, `Virtue`, `IsIllness`, `Customizer`), the visibility aliases (`HiddenFromOthers` always stores code 2 and `SameTraitVisibility` always stores code 1 regardless of the enum value passed - they mirror the engine's fixed yes/no script keys) and the loc-key text fields; a modifier-block change reaches holders at their next character recalculation (the block is read live, not snapshotted), not instantly. Create-only fields are refused with one line naming mod, kind, declaration and field: `Personality`, `Lifestyle`, `Education`, `IsHealth`, `IsEpidemic`, `IsSymptom`, `Childhood`, `Leader`, `Random`, `InheritChance`, `CasteTier`, `ReligiousBranch`, `Incapacitating`, `InHiding`, `Pilgrimage`, `Immortal`, `CannotInherit`, `Inbred`, `Cached`, `Attribute` (on an education trait the loader already chose its category vector from it) and `Opposites`. The derived values (`+0xe38` opposite ids, category vectors, cached pointers, `+0xf98` cached holders, the computed ruler-designer cost) are never written directly; an explicit `RulerDesignerCost` sets the suppress flag `+0xee4 = 1` so the finaliser leaves it alone. Because the finaliser is not idempotent it is only run on newly constructed traits; a shipped trait's computed ruler-designer cost therefore stays at its load-time value unless a declaration supplies an explicit `RulerDesignerCost`. The omitted engine keys (`opinions`, `country`, `province`, `congenital`, `tolerates_<religion>`) are refused with one line. A trait registry whose highest ordinal is already 0xffff is refused at the kind's Bind even for a modify-only declaration (the applier's ordinal scan caps the kind before per-declaration validation).
+
+### Culture groups and cultures (shape D pair)
+
+`net.CultureGroup("hearthlight_probe_group", g => { ... })` and `net.Culture("hearthlight_probe_culture", c => { ... })` define the two kinds that share the `cultures` family: the 0x168-byte culture group is the shape D parent (pushed into `DB+0x10`, found by the linear scan `FUN_14045C690`), and the 0x830-byte culture is the child (constructed with `FUN_14045DD90`, linked into `group+0x10/+0x18/+0x20` and inserted into the culture name hash `FUN_140461EE0`, found by `FUN_140461F80`).
+
+```csharp
+net.CultureGroup("hearthlight_probe_group", g =>
+{
+    g.UnitGraphicalCultures.Add("westerngfx"); // resolved through FUN_1407BA2E0
+});
+
+net.Culture("hearthlight_probe_culture", c =>
+{
+    c.Group = "hearthlight_probe_group";       // structural parent, create-only
+    c.Horde = true;
+    c.GrammarTransform = CultureGrammarTransform.Greek;
+    c.MaleNames.Add("Alfr_Alf");               // A_B -> alias map, three vectors
+    c.Modifiers.Martial = 1.5f;                // embedded 0x420 block at +0x400
+});
+```
+
+`CultureGroup` has the five graphical-culture properties, and an `alternate_start` clause row reachable through `net.DefinitionClause`; it is also a dual-role handle (`CultureGroup.Get(name)`, `IsValid`, `Pointer`). `Culture` keeps the existing dual-role handle (`Culture.Get(name)`, `IsValid`, `Pointer`) and its generated bag carries the culture fields: `Group` (the culture_group parent name, resolved through the culture_group finder; `$group` in the manifest ctor_args is the pointer the ctor receives), `Parent` (the parent culture name resolved through the culture hash; create-only), `Modifier` (an `event_modifier` name resolved to its pointer at `+0x188`), `SecondaryEventPictures` (a loc key), `MalePatronym`, `FemalePatronym`, `FromDynastyPrefix`, `FromDynastySuffix`, `BastardDynastyPrefix`, `TribalName` (loc key), the boolean block (`Prefix`, `Horde`, `DynastyTitleNames`, `FounderNamedDynasties`, `DisinheritFromBlinding`, `UsedForRandom`, `DukesCalledKings`, `CountTitlesHidden`, `BaronTitlesHidden`, `Seafarer`, `AllowLooting`, `AllowInRulerDesigner`, `Castes`, `NomadicInAltStart`, `Feminist`, `DynastyNameFirst`, `IsNameRandomized`), `GrammarTransform` (`CultureGrammarTransform`: `Spanish` 0, `French` 1, `Greek` 2, `Russian` 3, `None` 4), the six `*NameChance` ints, `MaleNames`/`FemaleNames` (`IList<string>`, the `A_B`/`A_B:weight` three-vector layout at `+0x1b8/+0x1e8/+0x1d0/+0x200` and `+0x208/+0x220/+0x238/+0x250`), and `Modifiers` (the embedded `character_modifier` block at `+0x400`, slots at `+0x400+0x28+4*slot`, has-value byte `+0x791`, 191 built-in slots plus script-defined names; the base-offset block writer is shared with `job_action` and the other block kinds). `corneredTileSpriteType` (sprite sub-object, no writer) and `flags`/`vars` (script variable container) are not carried; `alternate_start` is a clause row reachable through `net.DefinitionClause("culture", name, "alternate_start", ...)` for a culture and `net.DefinitionClause("culture_group", name, "alternate_start", ...)` for a culture group. Parent must name a culture already in the culture registry (shipped or otherwise already applied); an unresolved name refuses the declaration, and a culture declared in the same apply batch cannot be used as Parent.
+
+A new culture group is constructed, pushed into the DB group vector and inserted before any culture that names it: `culture` declares `requires=culture_group` (the kind name, because both kinds share the `cultures` family), so the applier applies the groups first and refuses cultures when the group kind was refused. On a new culture the ctor derives the name strings `+0xe0`/`+0x100`; the applier then writes the fields, sets the culture's parent pointer `+0x128` onto the group found by name, links the 0x20-byte node into the group list, inserts into the name hash, and runs the after-insert alias fan-out (`ContentAfterInsertCulture`): every `A_B`/`A_B:weight` entry in `male_names` and `female_names` has pushed `B` into the DB alias map through `FUN_14045C770` and its three vectors + weight total are in place. `character_modifier` slots were written into the block at `+0x400` and its has-value byte cleared, and the block is named from the culture name (as the parser's `character_modifier` arm does).
+
+**Modifying a shipped culture.** A declaration naming a culture the name hash already answers writes into that object: no construct, no insert, no alias fan-out and no block rename. Scalars, booleans, strings, `culture_group` and `culture` graphical lists, the event-modifier `Modifier` pointer and the embedded `Modifiers` block (named slots merge, unsupplied slots stay) are safe; `Group`, `Parent`, `MaleNames` and `FemaleNames` are create-only and are refused on an existing culture with one line naming mod, kind, declaration and field. The group list and name hash are not re-run. A `culture_group` declaration naming an existing group modifies it in place (there is no per-group construct, finaliser or re-insert to run on it); its five graphical fields plus `alternate_start` are safe. `color` is not a field (findings Q1: the token is in shipped files but no key handler or serializer reads it); a `culture_group` declaration naming `color` refuses at the append, while on `culture` (which carries a modifier block) an unknown key is an unplaced modifier key and is logged and left out.
+
+### Religion groups and religions (shape D pair, source and clone)
+
+`net.ReligionGroup("hearthlight_probe_religion_group", g => { ... })` and `net.Religion("hearthlight_probe_religion", r => { ... })` define the two kinds that share the `religions` family: the 0x1d0-byte religion group is the shape D parent (pushed into `DB+0x10`, found by the linear scan `FUN_140992720` with the `noreligiongroup` sentinel checked by name), and the 0x1a50-byte religion source is the child. The religion is not inserted directly: `FUN_140991270` assigns the next ordinal to the source `+0x100`, allocates a 0x1aa0 clone (`FUN_1409A4F40`/`FUN_1409A5000`, vtable `0x1410863c8`, source pointer at clone `+0x1a50`), and registers the **clone** in the name hash (`FUN_1409A66C0`), the `DB+0x28` vector and the `DB+0x58` order list. The group list (`group+0x10/+0x18/+0x20`) holds the **source** object; the finder `FUN_1409A6760` and every consumer answer the **clone**.
+
+```csharp
+net.ReligionGroup("hearthlight_probe_religion_group", g =>
+{
+    g.PietyName = "PIETY";
+    g.AiConvertSameGroup = 3;
+});
+
+net.Religion("hearthlight_probe_religion", r =>
+{
+    r.Group = "hearthlight_probe_religion_group"; // structural parent, create-only
+    r.Parent = "catholic";                        // create-only; resolved by FUN_14099D5C0
+    r.Intermarry.Add("catholic");                 // create-only; FUN_14099EB30 on the clone
+    r.Desc = "probe_desc";
+    r.CanExcommunicate = true;
+    r.NoHeadOfReligion = true;
+    r.ProvinceModifiers.Martial = 1.5f;           // block at +0x338
+    r.UnitModifiers.Martial = 0.25f;              // block at +0xbb8
+});
+```
+
+`ReligionGroup` has the 18 generated fields plus the `alternate_start` clause row (`net.DefinitionClause("religion_group", name, "alternate_start", ...)`) and the dual-role handle (`ReligionGroup.Get(name)`, `IsValid`, `Pointer`). `Religion` has the 96 generated fields and five hand `ModifierBlock`s (`ProvinceModifiers` `+0x338`, `CharacterModifiers` `+0x758`, `UnitModifiers` `+0xbb8`, `UnitHomeModifiers` `+0xfd8`, `CharacterModifier` `+0x13f8`); their keys are `<block>.<slot>` (`province.martial`) and route to that block's own base-offset writer. The generated fields are the safe scalars/strings/lists, the four parent/reformed single strings, `intermarry`, `expel_modifier` (event-modifier pointer), `graphical_culture`, and `group` (the parent `religion_group` name). `color` (findings Q1), `features`, `holy_sites`, `authority`, `alternate_start` (lazy pointer at `+0xb80`), `crusade` and the clone-only `bloodline` (`clone+0x1a78`) are not carried.
+
+A new religion group is constructed and pushed before any religion that names it: `religion` declares `requires=religion_group` (the kind name, because both kinds share the `religions` family), so the applier applies groups first and refuses religions when the group kind was refused. On a new religion the applier builds the 0x1a50 source with `FUN_1409940E0`, writes the block values and field values **on the source**, links `+0x2f8` to the group and the 0x20-byte node into the group list, then calls `FUN_140991270` (the clone insert). The clone copies the written source (strings deep-copied, the intermarry list copied, the five blocks copied) and receives the same ordinal as `+0x100`. In the object finaliser pass, after all religions in the batch are inserted, the applier resolves the clone and runs `FUN_14099D5C0` (the five single-string slots resolved into `+0x110/+0x118/+0x120/+0x128/+0x130`, `original_*` fallback, and parent inheritance into empty `crusade_name`/`scripture_name`/`priest_title`/`high_god_name` and the god-name lists) and `FUN_14099EB30` (intermarry names resolved into the clone's `+0xd0` religions and `+0xe8` groups, then the name list cleared) on the clone. `FUN_14099D5C0` runs once per religion after all inserts of the batch so a `parent` or `intermarry` name declared in the same batch resolves. The loader's own tail calls `FUN_14099EB30` on the source; the applier does not rely on it.
+
+**Religion features.** `religion_features` is a two-level token-keyed registry inside the religion DB (`rva:0x17742a8` indirect = the religion DB; `DB+0x40/+0x48/+0x50` holds a vector of `0x48` groups, each with a `group+0x18/+0x20/+0x28` vector of `0x1e8` children), not the generic shape-D list. The two content kinds are `religion_feature_group` (shape A3, size `0x48`, loader `FUN_140992280` id 16765, ctor id 16771 `FUN_140992B70(DB, token)`, push id 2900, `id_field=0x10`, linear token scan, 3 shipped groups) and `religion_feature` (shape D child of `religion_feature_group`, size `0x1e8`, ctor id 17014 `FUN_1409C4570(obj, token)`, token finder id 16768 `FUN_1409927F0` across every group, `requires=religion_feature_group`, 40 shipped children). A group has no name string: its block-name token is at `+0x10`, `buttons` is the `std::vector<std::string>` at `+0x30` (key token `0x363d`) and the C# nested feature list is a hand member. A child has the interned token at `+0x10`, `picture` (token `0x1e4`) the `std::string` at `+0x18`, `trigger` (token `0x2877`) the embedded clause at `+0x38`, `potential` (token `0x2aa1`) the clause at `+0x98`, `effect` (token `0x59`) the effect block at `+0xf8`, `ai_will_do` (token `0x293e`) the int-factor weighted block at `+0x158` (factor `+0x1e0` default 1) and `flag` the raw int at `+0x1e0` (the same shared slot the weighted block's factor occupies). Both kinds are declared through `net.ReligionFeature(name, g => { ... g.Feature(featureName, f => { ... }); })`: `net.ReligionFeature` declares the group (`Buttons` is the group list, `Features` is the generated nested list), then declares each child with `Group = groupName`, resolving the group/child by interning the name to its token. A group or child name the registry already answers is written in place (existing child group membership is validated; a different group is refused); an absent group or child is created. `ContentConstruct` builds the group inline as `FUN_140992B70` does and the child through `FUN_1409C4570(obj, token)`; `ContentLinkParent` pushes the child into `group+0x18`; the child `trigger`/`potential`/`effect` clauses go through the DefinitionClause seam in Replace mode and `ai_will_do` through `SetContentWeightedBlock` (int factor). A supplied `AiWillDo` replaces the `+0x1e0` factor after `Flag`, so a declaration should set at most one of the two on a child. The group/child has no script/C# read path for its fields beyond the generic `ReadContentFields` prefill of scalar/string/string-list rows; the feature trigger (`has_religion_feature`) and the child blocks are otherwise observed only through the content window log (honest limit).
+
+**Modifying a shipped religion.** A declaration naming a religion the name hash already answers writes into the **clone** the finder returns: no construct, no clone insert, no linker/finaliser pass. Safe fields are the scalars, flags, strings, loc keys, lists (`god_names`, `evil_god_names`, `male_names`, `female_names`, `interface_skin`), `expel_modifier`, `graphical_culture` and the five named modifier blocks (slots merge into the clone's block). `Group`, `Parent`, `OriginalParent`, `Reformed`, `OriginalReformed` and `Intermarry` are create-only and are refused on an existing religion with one line naming mod, kind, declaration and field; writing the clone does not update the source object's strings/`+0x100`/`+0xb8`. A `religion_group` declaration naming an existing group modifies it in place; the ctor-derived hard-coded name flags (`+0x12c..+0x133`) are not fields. The DB-level cached pointers `+0x78` (orthodox), `+0x80` (catholic) and `+0x88` (tengri_pagan) are set from the shipped clone vector by the loader tail and are not rebuilt for an appended religion. Head of religion is a landed title's `religious_head` (`title+0x6f0`, `FUN_140A84880`) gated by `reformer_head_of_religion`/`no_head_of_religion`; no religion field sets a head, so a new religion should set `NoHeadOfReligion` unless a landed title names it.
+
+### A law group and a law definition
+
+`net.LawGroup("hearthlight_hearth_law", g => { ... })` and
+`net.Law("hearthlight_hearth_law_1", l => { ... })` declare the two halves of the game's law
+registry: a law_group is the shape-D parent (0xd8 bytes in the decision manager at +0x268/+0x278)
+and a law is the shape-D child (the shared 0x940 `CDecision` class at +0x218/+0x228 with the group
+back-pointer at +0x398). A law declaration requires `law_group`: the applier applies the required
+kind first even though `law` sorts before `law_group` in the generated table.
+
+#### `LawGroup`
+
+| Member | Key | Meaning |
+| --- | --- | --- |
+| `LawType` | `law_type` | `LawType` enum of the RHS token ids: `Realm` (`realm`, 0x2ba2), `Council` (`council`, 0x3352), `Obligations` (`obligations`, 0x3353) |
+| `LeftValue`, `RightValue` | `left_value`, `right_value` | `string`, localisation-key strings |
+| `SliderSprite` | `slider_sprite` | `string`, GFX name |
+| `AllowedForCouncillors` | `allowed_for_councillors` | `bool`; a declared group with yes is appended to the council list at `manager+0x290` |
+
+#### `Law`
+
+| Member | Key | Meaning |
+| --- | --- | --- |
+| `Section` | `section` | `LawSection`: `Laws` (the default), `SuccessionLaws`, `GenderLaws`, `DeJureLaws`; the ctor's flags at `+0x910..+0x913` |
+| `Group` | `group` | parent law_group name, resolved in the group registry (or the same batch); required for a new `Laws` or `DeJureLaws` law, optional for `SuccessionLaws`/`GenderLaws` (they attach the default law group) |
+| `Icon` | `icon` | `int`, ctor default -1 |
+| `ShowAsTitle`, `Major` | `show_as_title`, `major` | `bool` |
+| `Default` | `default` | `bool`; the law's "default" marker also set by the weighted block's parse |
+| `IsHighPrio` | `is_high_prio` | `bool`; written to `+0x91d` and mirrored to `+0x91e` |
+| `HideInDecisionsList`, `IsInSociety`, `IsMercenary` | `hide_in_decisions_list`, `is_in_society`, `is_mercenary` | `bool`; an `IsMercenary` law also joins `manager+0x2a8` |
+| `ShowThirdPartyScore`, `ShowThirdPartyPotential`, `Ai` | `show_third_party_score`, `show_third_party_potential`, `ai` | `bool` |
+| `AiCheckInterval`, `DemesneSize`, `VassalLimit`, `ThirdParty` | `ai_check_interval`, `demesne_size`, `vassal_limit`, `third_party` | `int` |
+| `AiTargetFilter`, `AiThirdPartyFilter`, `Filter`, `ThirdPartyFilter`, `ButtonName` | `ai_target_filter`, `ai_third_party_filter`, `filter`, `third_party_filter`, `button_name` | `int` (filters are scope/filter ids; `button_name` is the interned token id) |
+| `OnlyRulers`, `OnlyIndependent`, `OnlyPlayable` | `only_rulers`, `only_independent`, `only_playable` | mode words sharing `+0x8b0`; the engine's parser ignores the RHS and writes the constants 1, 3 and 2 respectively, and the applier writes the same constant |
+| `FeudalOpinion`, `CityOpinion`, `TempleOpinion`, `RelHeadOpinion`, `DynastyOpinion`, `VassalOpinion`, `ChildOpinion`, `OldestChildOpinion`, `YoungestChildOpinion`, `FreeInvestVassalOpinion`, `MaleDynastyOpinion`, `FemaleDynastyOpinion`, `TempleAllOpinion`, `TribalOpinion`, `UnreformedTribalOpinion` | the script keys | `int` opinion modifiers |
+| `DiplomacyIcon` | `diplomacy_icon` | `string` |
+| `IconReligion` | `icon_religion` | `long`, opaque pointer to the religion-group record (no name adapter) |
+| `Modifiers` | the modifier block | the 191 built-in modifier slots (for example `CastleVassalMinLevy`), stored x1000 at `+0x28 + 4*slot` and clearing the has-value byte `+0x391` |
+| `Potential`, `FromPotential`, `ThirdPartyPotential` | `potential`, `from_potential`, `third_party_potential` | `Func<Character, bool>?` pointer-stored trigger clauses at `+0x3b8`, `+0x3a8`, `+0x3b0` |
+| `Allow`, `RevokeAllowed`, `ThirdPartyAllow` | `allow`, `revoke_allowed`, `third_party_allow` | `Func<Character, bool>?` embedded trigger clauses at `+0x428`, `+0x488`, `+0x3c8` |
+| `Effect`, `RevokeEffect`, `PassEffect` | `effect`, `revoke_effect`, `pass_effect` | `Action<Character>?` embedded effect clauses at `+0x4e8`, `+0x5a8`, `+0x548` |
+| `AiWillDo` | `ai_will_do` | `DecisionScore?` weighted block at `+0x608`, float factor at block `+0x88` |
+| `DefaultSelection` | `default_selection` | `DecisionScore?` weighted block at `+0x698`, int factor at block `+0x88`; also sets the law byte `+0x921 = 1` |
+| `ThirdPartyScore` | `third_party_score` | `DecisionScore?` weighted block at `+0x728`, int factor at block `+0x88` |
+| `AiAcceptance` | `ai_acceptance` | `AcceptanceScore?` weighted block at `+0x7b8`, int factor at block `+0x88`, `YesThreshold` at `+0x90` and `ShowMaybeForHuman` at `+0x94` |
+
+`DefaultSelection` is the weighted `default_selection` block at `+0x698` (int factor at `+0x88`,
+trigger at `+0x28`, 0x68 entries at `+0x10`), not the generated byte at `+0x921`; the hand member
+replaces the dead byte property. `ai_will_revoke` and `ai_vassal_will_do` (accepted and discarded
+by the engine's parser) and `command_modifier` (a `0xc0` allocated object, out of scope) are refused
+with one line when reached as scalar declaration fields.
+
+**A name the registry already answers is written into.** A `net.Law` or `net.LawGroup` naming a
+shipped definition skips the construct and insert and writes its scalar fields onto the existing
+object; the builder reads the prefilled scalar and string fields first (`Section`, `Icon`,
+`VassalOpinion`, `DiplomacyIcon`, ...), and `Section` can be inspected but setting it, or setting
+`Group`, is refused with one line (the engine has no proved removal step for a law's group list,
+and changing the section flags on a live object would not repair the section lists). `Group` is
+write-only and cannot be read back; the clause and weighted-block members are `null` on the
+builder and setting one still replaces or attaches that parsed clause in place. Each clause or
+weighted block member supplied on the `Law`
+body replaces that clause in place; a member left null is not sent, so the parsed clause it names
+is left alone. A new law under one of the 12 cached law names (`agnatic_succession`,
+`cognatic_succession`, ..., `request_sponsored_baptism`) also writes the cached pointer slot in the
+decision manager; a new `crown_authority` group writes the default group pointer at
+`manager+0x320`. The group link uses the engine's own `FUN_14046B770` and the default group
+`DAT_141665E70` is attached when a succession or gender law carries no group.
+
+### Law clauses and weighted blocks
+
+A law carries thirteen clause and weighted members, all optional. The six trigger and three effect
+clauses are either embedded compound blocks (`allow +0x428`, `revoke_allowed +0x488`,
+`third_party_allow +0x3c8`, `effect +0x4e8`, `revoke_effect +0x5a8`, `pass_effect +0x548`) or
+pointer-stored trigger blocks (`potential +0x3b8`, `from_potential +0x3a8`,
+`third_party_potential +0x3b0`). The inline slots carry descriptor rows and install through the
+same clause seam as `net.JobTitle` (`SetDefinitionClause`, `ClauseInstall.Replace`): the old children
+are destroyed through their vtable slot 0, the vector is emptied and the managed clause becomes the
+only child. A pointer slot with a parsed block keeps the block and clears its children the same way;
+a null pointer allocates the handler's own 0x60 trigger block, runs its base ctor and installs the
+managed clause inside it. The weighted blocks (`ai_will_do +0x608`, `default_selection +0x698`,
+`third_party_score +0x728`, `ai_acceptance +0x7b8`) clear their old base-trigger children and 0x68
+entries, then fill factor, trigger and entries through the shared `SetScoreBlock` code. `ai_will_do`
+stores a float factor; the other three store an int. `DefaultSelection` also writes the law byte
+`+0x921 = 1` exactly as the parser does, and `AiAcceptance` writes `YesThreshold` at block `+0x90`
+(0 when not set) and `ShowMaybeForHuman` at `+0x94`: `true`/`false` writes 1/0, while null leaves
+the existing `+0x94` byte (the engine ctor's or a parsed value) untouched.
+
+On a new law the clauses install after the registry append. On an existing law only the clauses
+supplied by the declaration are replaced; omitted members leave the parsed clause or weighted block
+untouched. Pointer and weighted members are recorded through the native `SetLawClause` entry
+(ABI 198) and applied after the content window; inline clauses use `SetDefinitionClause` (ABI 197)
+and an explicit `net.DefinitionClause("law", name, "allow", ClauseInstall.Attach, ...)` can attach
+instead of replace. `ai_will_revoke` and `ai_vassal_will_do` have no law field and are refused with
+one line if reached.
+
+### Succession voting definitions and weighted blocks
+
+`net.SuccessionVoting("hearthlight_probe_voting", v => { ... })` records one definition in the
+`succession_voting` registry (`DAT_1416674f0`): the A1 token-keyed registry whose vector is at
+`+0x00/+0x08/+0x10`, hash count `+0x18`, bucket count `0x1ff` at `+0x1c` and bucket nodes at
+`+0x20`; the object is `0x248` bytes (ctor `FUN_140a2dbe0`). The registry key is the **u32 token id
+of the block name at object `+0x10`**, not a name string: the host interns the declared name with
+`FUN_140c37d50` and finds it with `FUN_140a2e3a0`; a new object is built with the ctor's id and
+inserted by prepending a 0x10-byte bucket node at `bucket[id % 0x1ff]` and pushing it into the
+vector (no shared name-hash helper exists for this kind). The definition is never saved: only the
+title's law selection is saved, so a C#-only voting name relies on the same interner/save rules as
+an unregistered shipped name (`eldership_rules`, `byzantine_elective`, `hre_feudal_elective`).
+
+| Member | Key | Meaning |
+| --- | --- | --- |
+| `CandidateVoteScore` | `candidate_vote_score` | `ScoreBlock?` embedded weighted block at `+0x18`; int factor at block `+0x88` (script units, default 1), base trigger `+0x28`, 0x68 entries `+0x10` |
+| `ElectorSelection` | `elector_selection` | `ElectorSelection?` embedded weighted block subclass at `+0xa8` (keeps its vtable); same factor/trigger/entries, plus `MaxAmount` at block `+0x90` (object `+0x138`, default `0x7fffffff`) |
+| `ElectorVoteStrength` | `elector_vote_strength` | `ScoreBlock?` embedded weighted block at `+0x140`; int factor at block `+0x88` |
+| `ElectorStances` | `elector_stances` | `IList<ElectorStance>` over the vector at `+0x1d0` of owned 0xb8 stance objects (`Name` at `+0x90`, `Icon` at `+0xb0`, weighted block at `+0x00`) |
+| `CandidateTrigger` | `candidate_trigger` | `Func<Character, bool>?` embedded trigger clause at `+0x1e8` (0x60, vtable `0x140ff2d40`); the voter is ROOT and the managed body reads the chain through the voter handle |
+
+`ScoreBlock` carries `int Factor` (default 1), `Trigger` and `Modifier` (the shared
+`EventTimeModifier` entries, raw int factor at entry `+0x60`); `ElectorSelection` adds
+`int? MaxAmount`; `ElectorStance` adds `Name` and `Icon`.
+
+**A name the registry already answers is written into.** A `net.SuccessionVoting` naming a shipped
+definition (for example `feudal_elective`) skips the construct and insert and writes onto the
+existing object. Its weighted blocks and `CandidateTrigger` are write-only (`null` on the
+builder), and the one scalar descriptor row (`max_amount` at `+0x138`) is readable and prefilled
+into the bag, but `SuccessionVoting` has no `MaxAmount` bag member to read it on the body - set
+`ElectorSelection.MaxAmount` to write it.
+Supplying a weighted block replaces that block wholesale: the old base-trigger
+children and 0x68 entries are destroyed, then `SetScoreBlock` fills the int factor, base trigger
+and entries (the block is inline and its vtable, including `elector_selection`'s subclass vtable,
+is untouched); `MaxAmount` writes the plain int at `+0x138` only when supplied. Supplying a
+non-empty `ElectorStances` list destroys the existing owned stance objects through vtable slot 0
+with flag 1 and rebuilds the vector (a build failure leaves the old stances untouched). A supplied
+`CandidateTrigger` goes through the clause seam in Replace mode; omitted members and an empty
+stance list send nothing, so the parsed block, stances or trigger stay as loaded. A refused
+declaration suppresses its own block, stance and clause changes.
+
+The weighted blocks and stance list are recorded through the native
+`SetSuccessionVotingBlock` (ABI 199) and `SetSuccessionVotingStances` (ABI 200) entries and applied
+after the content window; `candidate_trigger` uses `SetDefinitionClause` (ABI 197), so
+`net.DefinitionClause("succession_voting", name, "candidate_trigger", ClauseInstall.Attach, ...)`
+attaches to the parsed body instead of replacing it. The registry schema is token-keyed and this
+kind carries no `ModifierBlock`; `council_voting` is a separate kind and registry.
+
+### Council position definitions and weighted blocks
+
+`net.CouncilPosition("hearthlight_probe_position", p => { ... })` defines a `council_position` (the
+five shipped definitions in `common/council_positions/*.txt`). The descriptor row is shape A1 on
+the shared 0x50-byte registry manager `DAT_141665E38`: the positions hash/vector sit at manager
+`+0x00` (registry root `rva:0x1665e38`, count `+0`, 0x1ff bucket count `+4`, buckets `+8`, vector
+`+0x10/+0x18/+0x20`); the manager's second registry at `+0x28` is `council_voting`. The object is
+`0x1b8` bytes (ctor `FUN_140407fd0`, id 8232), the script name is the `std::string` at `+0x10`, the
+loader is `FUN_140408d00` (dir `0x32`), the name finder is `FUN_1401ac900` (id 4374), and there is
+no finaliser and no save form.
+
+| Member | Key | Meaning |
+| --- | --- | --- |
+| `Icon` | `icon` | `int` at `+0x50` (ctor default 1); the council UI icon |
+| `MayRequestLawChange` | `may_request_law_change` | `bool` at `+0x54` (ctor default 1); gates council law-change requests |
+| `Potential` | `potential` | `Func<Character, bool>?` pointer-stored trigger clause at `+0x58`; the parser lazily allocates a 0x60 trigger block (vtable `0x140ff2d40`) and the clause seam creates or reuses that block |
+| `WarTarget` | `war_target` | `Func<Character, bool>?` pointer-stored trigger clause at `+0x180`; same 0x60 trigger block |
+| `Selection` | `selection` | `ScoreBlock?` int-factor weighted block at `+0x60` (0x90 bytes, vtable `0x141004720`, factor at block `+0x88` default 1, base trigger at `+0x28`, entries at `+0x10`) |
+| `DefaultSelection` | `default_selection` | `ScoreBlock?` int-factor weighted block at `+0xf0` (same layout, factor at object `+0x178`) |
+
+The two pointer clauses and the two weighted blocks use the descriptor field offsets, not a
+per-kind slot table: `Potential`/`WarTarget` go through `SetDefinitionClause` (ABI 197), which for
+a `clause-trigger-pointer` field creates or reuses the 0x60 block at the field offset, validates the
+`0x18e` class word and engine trigger vtable, and installs the managed child (Replace destroys the
+old children first; Attach keeps them); `Selection`/`DefaultSelection` use the generic
+`SetContentWeightedBlock` entry (ABI 204), which looks up the `weighted-block` descriptor row,
+clears the block's old plugin-owned base-trigger children and 0x68 entries, and refills the int
+factor, base trigger and entries through `SetScoreBlock` with `factorIsFloat=false`, leaving the
+block vtable untouched. A field whose factor is a 32-bit float (like the `cb_type` worth blocks)
+uses the parallel `SetContentWeightedBlockFloat` entry (ABI 205), which performs the same clear and
+refill through `SetScoreBlock` with `factorIsFloat=true` and writes the float at `+0x88` instead of
+a fixed-point int; the descriptor row type is the same `weighted-block` in both cases. All entries
+apply after the content append window. Omitted members send nothing.
+
+`VotingPatterns` (`voting_patterns`, `+0x188`) is the pointer vector of resolved `council_voting*`
+objects from manager `+0x28`, written through the `council-voting-list` writer: each name resolves
+through `FUN_1401AC900` on the carried `council_voting` registry and a missing name stores the
+sentinel `DAT_141665E40`; the vector is replaced wholesale (matching the parser's resize-and-fill).
+The parser's default-arm keyed override map (`+0x1a0`) is still **refused one line** and a
+declaration key that is not one of the descriptor fields is refused as an override-map key.
+
+**A name the registry already answers is written into.** The engine's own duplicate parse writes
+into the existing object (`0x140408d00#L283-L341`), so a `net.CouncilPosition` naming a shipped
+position (for example `loyalist`) skips construct and insert and writes only what the builder sets:
+`Icon` and `MayRequestLawChange` are readable and prefilled, so only changed values are sent; the
+pointer clauses and weighted blocks are write-only, so a supplied clause or block replaces that
+field's block and omitted ones stay as parsed. No finaliser runs and the loader's
+missing-localisation post-pass is warning-only (nothing to reproduce); the ctor resolves the
+display string at `+0x30` from localisation at construction.
+
+### Council voting definitions and the trigger map
+
+`net.CouncilVoting("hearthlight_probe_pattern", v => { ... })` defines a `council_voting` pattern
+(19 shipped definitions in `common/council_voting/*.txt`). It is **shape A1 on the second pair of
+the shared 0x50 manager `DAT_141665E38`**: the positions occupy the first pair (`+0x00/+0x10`) and
+`council_voting` is the second pair (registry root `rva:0x1665e38` indirect, **`add=0x28`**, hash at
+manager `+0x28` count `+0`/bucket count `0x1ff` `+4`/buckets `+8`, vector
+`+0x38/+0x40/+0x48`). Loader `FUN_140409450` (id 8247, W3, dir `0x33`), block parser
+`FUN_1404078e0` (id 8227), hash insert `FUN_1401ac860` (id 4373), push `FUN_1400b21e0` (id 2710),
+name finder `FUN_1401ac900` (id 4374) on manager `+0x28`, no finaliser, no save. **There is no ctor
+function**: the loader builds the `0x60`-byte object inline (`0x140409450#L252-L311`) and
+`ContentConstruct` replicates it: vtable `0x1410292D0`, class word `0x18E` at `+0x08`, name
+`std::string` at `+0x10`, `icon` default 1 at `+0x30`, `pattern_type` default 3 at `+0x34`, zero
+pointer vector `+0x38/+0x40/+0x48`, null `+0x50`. The applier's `Bind` accepts the descriptor's
+`ctor_id = 0` only for this kind; duplicate names merge into the existing object like the loader.
+
+| Member | Key | Meaning |
+| --- | --- | --- |
+| `Icon` | `icon` | `int` at `+0x30` (default 1, token `0xb3`) |
+| `PatternType` | `pattern_type` | `PatternType` enum `for` 0 / `against` 1 / `abstain` 2 at `+0x34` (default 3 unset; token `0x330a`) |
+| `Triggers` | `<block key>` | `IList<CouncilVotingTrigger>`: each entry has a `Name` (block key) and a `Trigger` delegate. A block key is interned (`FUN_140C37D50`) into a 0x70 wrapper (vtable `0x1410292C8`, key token at `+0x08`, inline trigger at `+0x10` vtable `0x140FF2D40`); the key `default` (token `0x2D9F`) is stored at object `+0x50` and every other key is appended to the pointer vector at `+0x38`. |
+
+The trigger map is a new `trigger-map` field type (`Ck2NetValueType::TriggerMap`): the descriptor
+row is `triggers` at `+0x38` and the writer refuses it in the scalar field bag. In C# each
+`Triggers` entry is sent through the definition clause seam as field `triggers.<key>` in Replace
+mode; `ApplyPendingDefinitionClauses` maps that prefix to the trigger-map row, builds or reuses the
+matching 0x70 wrapper and installs the managed trigger child through the shared embedded-trigger
+installer. Existing keys not named in the list are left alone (per-key overwrite/append, not a
+wholesale map clear). A name the registry already answers writes `Icon`/`PatternType` into the
+existing object and installs only the supplied trigger keys; there is no `Order` and no save form.
+The wrappers' triggers are evaluated by the engine's council voting code, which was not traced in
+the findings; the `Trigger` delegate receives the voter handle.
+
+### Casus belli (cb_type) definitions and float weighted blocks
+
+`net.CbType("hearthlight_probe_cb", cb => { ... })` defines a `cb_type` (the 107 shipped
+definitions in `common/cb_types/*.txt`). The descriptor row is shape A1 on the 0xb0-byte heap
+manager behind `DAT_141665d90`: name hash at `+0x00` (`0x1ff` buckets), main vector at
+`+0x10/+0x18/+0x20`, the extra `is_permanent` vector at `+0x28/+0x30/+0x38` and 14 cached
+pointers at `+0x40..+0xa8`; the object is `0xcd8` bytes (ctor `FUN_1401a9de0`, id 4361), the
+script name is the `std::string` at `+0x10`, the loader is `FUN_1401abec0` (dir `0x20`, W4 task
+`LoadCBsTask`), the name finder is `FUN_1401ac900` (id 4374), the hash insert is
+`FUN_1401ac860` (id 4373), and there is no finaliser and no observed save form.
+
+The object embeds **5 trigger clauses** (`+0x80/+0xe0/+0x140/+0x1a0/+0x200`, 0x60, vtable
+`0x140ff2d40`), **18 effect blocks** (`+0x260..+0x8c0`, 0x60, vtable `0x14103e330`) and **5
+float-factor weighted blocks** (`+0x920/+0x9b0/+0xa40/+0xad0/+0xc40`, 0x90, vtable `0x141072238`,
+factor at block `+0x88` default `1.0f`). The scalar/bool fields sit at `+0xbb0..+0xcd4`; costs and
+multipliers (`piety_cost`, `prestige_cost`, `battle_warscore_mult`, the two ticking multipliers,
+`infamy_modifier`) are engine thousandths (script units via `ScriptUnits`). The display
+localisation key is the script `name` key at `+0x60` (`TitleKey`); `Title`/`Description` read that
+key when set and fall back to the block name. The 32 plain bools and 15 ints/enums are bag
+properties; the `check_de_jure_tier` enum is `CbDeJureTier` (`none` 0, `baron` 1, `count` 2,
+`duke` 3, `king` 4, `emperor` 5; parser mapping `0x140A4E9D0`).
+
+| Member | Key | Meaning |
+| --- | --- | --- |
+| `TitleKey` | `name` | `string` localisation key at `+0x60` (parser case 0x1b); C# `Name` is the block identity |
+| `Sprite` | `sprite` | `int` at `+0x38` (parser case 0x3d); `Sprite`/`sprite` is the shipped key |
+| `TruceDays` | `truce_days` | `int` at `+0x3c` |
+| `WarName` | `war_name` | loc-key at `+0x40` |
+| `DiploViewRegion` | `diplo_view_region` | loc-key at `+0xc18` |
+| `IsPermanent` | `is_permanent` | create-only bool at `+0xbb0`: the loader pushes the object into the manager's `+0x28` vector |
+| `IsRevoltCb` | `is_revolt_cb` | create-only bool at `+0xbb4`: feeds the cached `+0x40`/`+0x48` pointer split with `CanCallVassals` |
+| `CanCallVassals` | `can_call_vassals` | create-only bool at `+0xbc8` |
+| `IsValid`, `IsValidTitle`, `CanUse`, `CanUseGui`, `CanUseTitle` | `is_valid`, `is_valid_title`, `can_use`, `can_use_gui`, `can_use_title` | `Func<Character, bool>?` embedded trigger clauses at `+0x80/+0xe0/+0x140/+0x1a0/+0x200` |
+| `OnAdd` ... `OnInvalidationPosttitle` | eighteen `on_*` keys | `Action<Character>?` embedded effect blocks at `+0x260..+0x8c0` |
+| `AttackerAiVictoryWorth`, `AttackerAiDefeatWorth`, `DefenderAiVictoryWorth`, `DefenderAiDefeatWorth`, `AiWillDo` | the five worth keys | `FloatScoreBlock?` float-factor weighted blocks at `+0x920/+0x9b0/+0xa40/+0xad0/+0xc40` |
+
+The clauses install through `SetDefinitionClause` (ABI 197) in Replace mode after the content
+window; the weighted blocks use `SetContentWeightedBlockFloat` (ABI 205), which clears the old
+plugin-owned base trigger and entries and writes the 32-bit float factor at `+0x88` plus the base
+trigger and 0x68-byte entries through `SetScoreBlock` with `factorIsFloat=true`. The generic
+`weighted-block` descriptor row carries the offset; omitted members send nothing and leave the
+parsed clause or block alone. `FloatScoreBlock` carries `float Factor` (default 1.0), `Trigger` and
+`Modifier` (the shared `EventTimeModifier` entries). `third_party_portrait` is a sub-object
+(`+0xb60`) with no writer in this build and is not a field: a declaration naming it is refused one
+line. `threatening` is accepted and discarded by the parser and the `attacker_can_call_allies`
+alias writes `can_call_allies`; neither is a field row.
+
+**A name the registry already answers is written into.** A `net.CbType` naming a shipped casus
+belli (for example `claim`) skips construct and insert and writes only what the builder sets; the
+readable scalar/string fields are prefilled, so only changed values are sent. `is_permanent`,
+`is_revolt_cb` and `can_call_vassals` are create-only: setting one on an existing cb is refused one
+line because the `+0x28` vector and the cached pointer split are not rebuilt. The ctor-derived name
+flags (`claim`, `other_claim`, `invasion`, `depose_liege`, `embargo_cb`, `viking_invasion`,
+`cb_install_khan`, ...) are not field rows. On a new object the applier hand-writes the loader's
+post-insert fan-out (`ContentAfterInsertCbType`, called once from `ContentAfterInsert` for new
+objects only): `is_permanent` pushes into manager `+0x28`, and the flags write the cached pointers
+at `+0x40..+0xa8` (`+0x40`/`+0x48` revolt cb split, `+0x50` bid_for_independence, `+0x58`
+cb_faction_independence, `+0x60` depose_liege, `+0x68` claim, `+0x70` other_claim, `+0x78`
+claim_on_liege, `+0x80` other_claim_on_liege, `+0x88` invasion, `+0x90` tribal_invasion, `+0x98`
+embargo_cb, `+0xa0` viking_invasion, `+0xa8` cb_install_khan). The modify-existing path never
+re-runs the fan-out; the cached pointer keeps the shipped object.
+
+The census key-token-map syntax family (`FUN_1400d38a0`) was one token id ahead of the parser arms:
+`name` is token 27 (0x1b) and `sprite` is token 61 (0x3d), so the census rows (and the cb_type
+`File`/`Sprites` members) are corrected to the shipped key names. `third_party_portrait` and the
+`on_*` effect execution paths, the `sprite`/`sort_priority` readers and the cb save form are open
+(see the `cb_types`/`mercenaries` finding): a script `casus_belli` integer resolves a **vector
+index**, so a save that stores an index would make append order observable; no save sample has a cb
+instance yet.
+
+### Mercenary definitions
+
+`net.Mercenary("hearthlight_probe_merc", m => { ... })` defines a `mercenary` (the 107 shipped
+definitions in `common/mercenaries/00_mercenaries.txt`). The descriptor row is shape A1 on the
+0x28-byte heap manager behind `DAT_141666d38` (name hash at `+0x00`, 0x1ff buckets, main vector at
+`+0x10/+0x18/+0x20`; the census called it A2 vector-only but the hash is real); the object is
+`0x80` bytes (ctor `FUN_14082f990`, id 14899), the script name is the `std::string` at `+0x10`
+(and the identity: `Name`), the loader is `FUN_140830620` (dir `0x22`, W3 direct call), the hash
+insert is `FUN_140831770` (id 14912), the name finder is `FUN_140431cc0` (id 8446), the sentinel
+`DAT_141666d40` is vector index 0 (not hash-inserted), and there is no finaliser, no fan-out and
+no observed save form.
+
+| Member | Key | Meaning |
+| --- | --- | --- |
+| `LevySize` | `levy_size` | `double` at `+0x38`, script units (stored x1000); also mutated at runtime by the engine |
+| `LightInfantry`, `HeavyInfantry`, `Pikemen`, `LightCavalry`, `Knights`, `Archers` | the six unit keys | `double`, script units (stored x1000) at `+0x3c/+0x40/+0x44/+0x48/+0x4c/+0x50` |
+| `Galleys` | `galleys` | `double` at `+0x58`, script units (stored x1000) |
+| `NumSubunits` | `num_subunits` | `int` at `+0x5c` (plain raw int, ctor default 3) |
+| `SpecialTroop` | `special_troop` | `string` at `+0x60`: the special-troops registry name (finder `FUN_1401ac900` on `DAT_1416674c0`), resolved to the type pointer; create-only |
+| `SpecialTroopCount` | `special_troop_count` | `double` at `+0x54`, script units (stored x1000); create-only |
+
+The unit counts and `levy_size` are thousandths: the C# properties are script units (via
+`ScriptUnits`), so `m.Pikemen = 500` records `500000`. The engine parser's special-troop default
+arm takes an arbitrary special-troop registry key whose value is its count; this build carries
+that one slot as the `SpecialTroop` name (resolved through the registry, refused one line if the
+name misses) plus `SpecialTroopCount` (a block with two special-troop keys keeps only the last).
+Both special-troop rows are create-only: a declaration setting either on an existing mercenary
+is refused one line because the slot is not re-resolved. The unknown `father` token
+(`0x2725`) is a runtime/legacy link and is not a field.
+
+**A name the registry already answers is written into.** A `net.Mercenary` naming a shipped
+mercenary (for example `papal_guard_composition`) skips construct and insert and writes only what
+the builder sets; the readable composition fields are prefilled, and the create-only special-troop
+rows are refused if set. The runtime links at `+0x68..+0x78` (title pointer, id pair and the
+engine-managed `+0x78`) and the identity name are never written. Appended objects continue above
+the shipped vector; runtime band objects share the registry and are not carried as fields.
+
+### Government definitions
+
+`net.Government("hearthlight_probe_gov", GovernmentSection.Feudal, g => { ... })` defines a
+`government` (the 12 shipped definitions in five section blocks under `common/governments`; the
+five files are the sections, not five definitions). The descriptor row is shape A1 on the shared
+0x328-byte decision manager `DAT_14176DAD8` (getter `FUN_14046AB90`, ctor `FUN_14046ABF0`), with
+the government pair at manager `+0x240` hash and `+0x250` vector; the loader is `FUN_14046BE80`
+(dir index `0x24`, W3 direct call `0x14046B930`), the object is `0x1978` bytes (the 0x940
+decision/law base plus a government extension; ctor `FUN_1407AE330`, id 14070), the hash insert is
+`FUN_14017C680` (id 4121) and the push `FUN_1400B21E0` (id 2710), the finder is `FUN_14017C760`
+(id 4122, `add=0x240`, name at `+0x368`), the save form is the name (`gov=<name>`), and there is
+no finaliser and no after-insert fan-out.
+
+The ctor takes five section booleans packed into `0x196c` bits 0..4, which the generic 3-argument
+constructor call cannot pass: `ContentConstruct` has a government wrapper that maps the five
+`fields.csv` ctor fields (`feudal`, `republic`, `theocracy`, `tribal`, `nomadic`) to the ctor
+call, zero-initialises the object first (the ctor's `+0x1971` partial-byte default otherwise reads
+heap bits) and then links the default law group with `FUN_1404650A0(obj, DAT_141665E70)` the way the
+loader does.
+
+`Government.Section` (`GovernmentSection`: `Feudal`, `Republic`, `Theocracy`, `Tribal`, `Nomad`)
+sets the five flags; a new government with no section defaults to feudal. The section flags are
+create-only: a declaration naming an existing government with a section flag is refused one line
+and the object is written in place instead. `net.Government(name, body)` takes the section through
+`Section` (or the `net.Government(name, section, body)` overload) and the builder is prefilled
+from the existing object's readable fields.
+
+| Member | Key | Meaning |
+| --- | --- | --- |
+| `Section` | `feudal`, `republic`, `theocracy`, `tribal`, `nomadic` | the five ctor flags; one ctor section bit of `0x196c` |
+| `FrameSuffix`, `TitlePrefix` | `frame_suffix`, `title_prefix` | `string` at `+0x18e8`/`+0x1908` |
+| `Aggression`, `MaxLiegeLevy`, `MaxLiegeTax` | the three ints | `double` in script units (stored x1000) at `+0x193c`, `+0x1934`, `+0x1938` |
+| `MaxConsorts`, `CommanderLimit`, `CapitalMoveDelay` | the three ints | `int` at `+0x1928`, `+0x192c`, `+0x1930` |
+| `DemesneSize`, `VassalLimit` | `demesne_size`, `vassal_limit` | the inherited base `int` at `+0x908`, `+0x90c` |
+| 40 bool flags | `merchant_republic`, `allow_looting`, `can_build_forts`, `can_grant_kingdoms_and_empires_to_other_government`, ... | bit-packed in `0x196c..0x1971`; written by the read-modify-write `bit-flag` writer (never a whole byte); `can_grant_kingdoms_and_empires_to_other_government` defaults 1 |
+| `CanBuildHoldings` | `can_build_holdings` | alias that writes four bits together: `0x196e` bits 6/7 and `0x196f` bits 0/1 |
+| `PreferredHoldings`, `AllowedHoldings*`, `BuildsWithPrestige`, `BuildsWithPiety` | the seven keys | `IList<string>` of holding-type names; each name is interned and mapped through `FUN_1409FA640` (0..9) into the int vector at `+0x940..+0x9d0` |
+| `FreeRevokeOnTiers*` | the four keys | `IList<string>` of tier names; mapped through `FUN_140A4E9D0` (baron..emperor = 1..5) into `+0xc28..+0xc70` |
+| 12 string lists | `accepts_liege_governments*`, `free_revoke_on_governments*`, `ignore_in_vassal_limit_calculation`, `vassal_call_to_arms`, `no_vassal_tax`, `forced_contract` | `IList<string>` (engine-string-list) at `+0xb08..+0xc10`; free-text names not validated at parse |
+| `UnitModifier`, `UnitHomeModifier`, `CharacterModifier` | `unit_modifier.`, `unit_home_modifier.`, `character_modifier.` prefixes | hand `ModifierBlock` members for the three embedded 0x420 blocks at `+0xc88`, `+0x10a8`, `+0x14c8`; the base `Modifiers` block is the inherited 0x940 block at `+0` |
+| `Potential`, `FromPotential`, `ThirdPartyPotential` | the three keys | inherited base pointer-stored trigger clauses at `+0x3b8`, `+0x3a8`, `+0x3b0`; installed through `DefinitionClause` |
+| `Allow`, `RevokeAllowed`, `ThirdPartyAllow`, `Effect`, `PassEffect`, `RevokeEffect` | the six keys | inherited base embedded trigger/effect clauses at `+0x428`, `+0x488`, `+0x3c8`, `+0x4e8`, `+0x548`, `+0x5a8`; installed through `DefinitionClause` |
+| `OffmapPower` | `offmap_power` | `string` surface for the interned token at `+0x1968`; **refused first cut** (no name-to-token writer/prefill carried) |
+
+`color` (a 0x28 sub-object at `+0x1940` whose key handler is not decompiled) and the inherited
+`group` key are refused one line too. On an existing government the safe scalar, string, bit-flag,
+list and modifier-block fields are written in place; the section bits, the loader-derived per-file
+index `+0x8c8`, the base derived localisation strings `+0x850/+0x870`, the law-group link `+0x398`
+and the base section bytes are never written. A new government joins the `+0x240` name hash and
+`+0x250` vector after the shipped definitions and is found by the same `FUN_14017C760` lookup the
+character/title government pointer path uses.
+
+### Retinue subunit definitions
+
+`net.RetinueSubunit("hearthlight_probe_ret", r => { ... })` defines a `retinue_subunit` (the 73
+shipped definitions in `common/retinue_subunits/00_retinue_subunits.txt`). The descriptor row is
+**shape A2**: a heap `std::vector<RetinueSubunit*>` behind `DAT_141667448` (0x18 bytes, begin/end/cap
+at `+0/+8/+0x10`) with **no name hash**. The loader is `FUN_1409D2970` (id 17107, W4, dir index
+`0x1e`), the object is `0x4e0` bytes (ctor `FUN_1409D1AE0`, id 17095, name at `+0x10`), the insert
+is the vector push `FUN_1400B21E0` (id 2710) and the finder is the linear name scan
+`FUN_1409D2EB0` (id 17108) which compares the `std::string` at `+0x10` and returns the sentinel
+`DAT_141667450` on a miss; the plugin's name check rejects that sentinel, so a miss is a null
+pointer. The save form is the name (`retinue_type=<name>`, `save#L186726`); there is no finaliser
+and no after-insert fan-out.
+
+| Member | Key | Meaning |
+| --- | --- | --- |
+| `FirstType`, `SecondType` | `first_type`, `second_type` | `RetinueUnitType` enum at `+0x30`/`+0x34`: 0 light infantry, 1 heavy infantry, 2 pikemen, 3 light cavalry, 4 heavy cavalry, 5 archers, 6 special troops; the applier refuses a value outside 0..6 (the consumers index the unit-type table unchecked) |
+| `FirstAmount`, `SecondAmount` | `first_amount`, `second_amount` | `int` at `+0x38`/`+0x3c`; unit creation multiplies them by 1000 |
+| `HireCost`, `MaintenanceMultiplier` | `hire_cost`, `maintenance_multiplier` | `double` in script units, stored Q15 (`x32768`) at `+0x4c8`/`+0x4d0` through `FUN_140C34530` (the hire-cost reader shifts `>> 0xf`); `MaintenanceMultiplier = 0.75` records `24576`; the ctor defaults are `-DAT_1413D70F8`/`+DAT_1413D70F8` |
+| `CostsPrestige`, `CostsPiety` | `costs_prestige`, `costs_piety` | `bool` flags sharing the int32 enum at `+0x4d8` (0 gold, 1 prestige, 2 piety): yes stores 1/2 through the `cost-flag` writer, no leaves the slot unchanged like the parser; both flags true in one declaration are refused (one enum slot) |
+| `SpecialTroops` | `special_troops` | `string` special-troops registry name (`DAT_1416674C0`, finder `FUN_1401AC900`, sentinel `DAT_1416674B8`) resolved by the shared `special-troop-name` writer into the pointer at `+0x40`; **create-only** because the current name is not readable from the pointer |
+| `Modifiers` | modifier keys (no prefix) | the embedded 0x420 `event_modifier` block at `+0x48` (has-value byte `+0x3d9`), carried by the `retinue_subunit` row in `kModifierBlockKinds` / `modifier-kinds.csv` with `blockOffset=0x48`; the ctor names it from the retinue name |
+| `Potential` | `potential` | the embedded 0x60 trigger clause at `+0x468` (vtable `0x140FF2D40`); installed through `DefinitionClause` |
+
+On an existing retinue the safe scalar, cost-enum, modifier-block and potential fields are written
+in place (the linear scan finds it by name and no construct or insert runs); `special_troops` is
+create-only, the identity name, vtable/class and the ctor-built block headers are never written.
+A declaration naming both cost flags refuses one line, and an unplaced modifier key is one warning
+line (recorded in the bag, not written). A new retinue is pushed onto the `DAT_141667448` vector
+after the shipped definitions and is visible to the same linear scan immediately. Live checks still
+to run: the fixed-point unit of the int64 costs (Q5; script-unit `double` assumes Q15, the shared
+helper's decimal and integer path) and unit creation/upkeep through `create_retinue`.
+
+### Wonder and wonder_upgrade definitions
+
+`net.Wonder("hearthlight_probe_wonder", w => { ... })` and `net.WonderUpgrade("hearthlight_probe_upgrade", u => { ... })` define the two
+`common/wonders` / `common/wonder_upgrades` kinds (32 and 163 shipped definitions). Both descriptor rows are **shape A3**:
+a database object's plain vector at `+0x30/+0x38/+0x40` (no name hash), a reversed ctor `(object, ordinal, name)`
+(`$ordinal,$name`), and no engine finder function in the corpus: `find=linear-scan` is a plugin-side walk of the
+registry vector comparing the `std::string` at `+0x10`, so both modify-existing lookups and the content manifest work
+without an engine finder id. The save form of both is **name** (`type="wonder_…"` / `upgrade_…`), so neither carries
+`Order`; the ctor ordinal `+0x08` is the vector slot only. `wonder` declares `requires=wonder_upgrades` so the applier
+applies upgrades before wonders and `available_upgrades` names resolve against the appended upgrades; a new object is
+pushed at the vector end. `wonder_upgrade` registers the two named 0x398 modifier blocks at `+0x218`/`+0x5b0`
+(`LocalModifier`/`OwnerModifier`, keys `local_modifier.<slot>`/`owner_modifier.<slot>`) and the int-factor weighted
+block `AiWillDo` at `+0x170` (base trigger `+0x28`, factor `+0x88` default 1).
+
+| Member | Key | Meaning |
+| --- | --- | --- |
+| `Wonder.Picture`, `Wonder.Model` | `picture`, `model` | `std::string` at `+0xd0`/`+0xf0` (model ctor default `wonder_generic`) |
+| `Wonder.IsInWater`, `AllowCoastal`, `AllowConstruction`, `ShowModel` | the four spellings | flag bytes at `+0x219/+0x218/+0x21a/+0x21b` (defaults 0/0/1/1) |
+| `Wonder.DefaultPictureStage` | `default_picture_stage` | int at `+0x21c`; the engine stores script value **+1** (ctor default 4 means script 3) and the writer applies the offset; the prefill read reports the stored value (limit) |
+| `Wonder.Potential`, `Wonder.Active` | `potential`, `active` | embedded 0x60 trigger clauses at `+0x58`/`+0x128`, installed through `DefinitionClause` |
+| `Wonder.Flags` | `flags` | **create-only** int-token list at `+0x110` (interned ids, deduplicated; collection data `+0x118`, cap `+0x120`, count `+0x124`) |
+| `Wonder.AvailableUpgrades` | `available_upgrades` | **create-only** `wonder_upgrade*` collection at `+0xb8`; names resolve against `DAT_14185a708` (a miss stores sentinel `DAT_14185a830`) |
+| `WonderUpgrade.Picture`, `BuildTime`, `GoldCostFlat`, `GoldCostTicking`, `ShowInHistory` | the five keys | string `+0x948`, int `+0x40`, milli ints `+0x44`/`+0x48` (`double` script units x1000), bool `+0x968` default 1 |
+| `WonderUpgrade.Allow`, `Potential`, `Active` | `allow`, `potential`, `active` | embedded 0x60 trigger clauses at `+0x50`/`+0xb0`/`+0x110`, installed through `DefinitionClause` |
+| `WonderUpgrade.AiWillDo` | `ai_will_do` | int-factor weighted block at `+0x170` (`ScoreBlock?`); supplied blocks replace the parsed block wholesale |
+| `WonderUpgrade.Flags` | `flags` | **create-only** int-token list at `+0x200` |
+| `WonderUpgrade.LocalModifier`, `OwnerModifier` | `local_modifier.<slot>`, `owner_modifier.<slot>` | the two embedded 0x398 modifier blocks at `+0x218`/`+0x5b0` (same vocabulary as government/religion blocks); bare keys route to the first block at `+0x218` |
+
+On an existing wonder/upgrade the read/write fields and clauses are written in place (the linear scan finds the
+object and no construct or insert runs); `flags` and `available_upgrades` are create-only and refused one line when
+named on an existing definition. `wonder` `stage` (nested 0x7d0 sub-objects whose key handler `0x140BF75A0` has no
+decompiled body) and `background_overrides` (custom 0x40 map at `+0x220`) are **refused first cut** with one line each;
+the descriptor keeps their rows (`stage-list`, `string-map`) for the audit. The stage type is not a content kind; its
+base row exists only for the `modifier-kinds.csv` evidence of its two modifier blocks at `+0x10`/`+0x3a8`.
+
+### Trade route and offmap power/policy/status definitions
+
+`net.TradeRoute("hearthlight_probe_trade_route", r => { ... })` defines a `common/trade_routes` definition (2 shipped): **shape A1**, registry `DAT_141667538` with name hash at `+0x10/+0x14/+0x18` and vector at `+0x20/+0x28/+0x30`, ctor `FUN_140A9ECE0` (id 18351), loader `FUN_140AA0E80` (id 18373, W1), identity name at `+0x18`, insert `FUN_140AA1A60` (id 18381, keyed on `registry+0x10`) then push, find `FUN_140AA1B20` (id 18382, on `registry+0x10`), save none. The 0x880 object stores `wealth`/`wealth_change`/`multiplier` x1000 (`Wealth`/`WealthChange`/`Multiplier` are `double` script units via `ScriptUnits`), the 0x398 `Modifiers` block at `+0x50` (the second block at `+0x3e8` has no key or reader), the create-only province-id int vector `Start` at `+0x798` (written through the int-list writer) and the embedded `TradePostDisplayTrigger` clause at `+0x818`. `Path` (repeated `path = { province ids }` 0x30-byte int-vector blocks at `+0x780`) is create-only and refused first cut. On an existing route the milli scalars, modifier block and clause write in place; `start` and `path` refuse create-only.
+
+`net.OffmapPower("offmap_china", p => { ... })` modifies a shipped `common/offmap_powers` definition (1 shipped, `offmap_china`; **offmap_power is modify-only, a new power name is refused at Configure with one line naming the missing engine post-startup registration and the empty `temple_names` vector at `+0x468` that crashes at load**): **shape A2** bare vector `DAT_141667380` (loader `FUN_1408A1E70` id 15561, W3), ctor `FUN_1408A06C0` (id 15554) taking the interned block-name token id (`$id`, object `+0x20`), so the block key is the identity and the script `name` at `+0x28` is the display/localisation key (`DisplayName`, also `Title`). `find=token-scan` calls `FUN_1408A2500` (id 15563) with two arguments (`registry, id`); the product TokenSearch passes a third validity flag that function does not take, and the sentinel `DAT_14185A6D8` it answers on a miss is rejected as null so a new definition is not mistaken for an existing one. The bag carries `DisplayName`, `WindowName`, `ButtonName`, `CurrencyName`, `HolderTitle`, `GovernorTitle`, `Government`, `Sound`, `CurrencyGain`/`NonAggressionModifier` (interned token ids), `BeginningOfHistory` (date string parsed by `FUN_140622EE0` into `+0x4a8`), `Tier` (u32 enum, default 5), `CurrencyBelowZero` and `CurrencyResetOnDynastyChange`; the hand members are `Policies` and `Statuses` (create-only int-token vectors at `+0x2b8`/`+0x2d0`) and the four clauses `DiplomaticRange`, `TributeDecisionsTrigger`, `BoonDecisionsTrigger` and `DisplayTrigger` (embedded trigger blocks at `+0x2e8/+0x348/+0x3a8/+0x408`). The nested `holder_succession`, `temple_names`, `icon_triggers`, `buttons`, `monthly_currency_gain` and the `coa_religion` pointer are create-only and refused first cut. Save form name (`type="offmap_china"`, `save#L2878793`). After insert, `ContentAfterInsertOffmapPower` re-runs the engine's title pass (id 15558, resolving `+0x10/+0x18`) and government pass (id 15562, resolving `+0x488`) over the registry when their ids resolve; otherwise the pointers stay at the engine sentinels. On an existing power the strings, bools, tier, token ids and clauses write in place; `policies`/`statuses` and the refused nested lists refuse create-only; the identity token `+0x20` and the resolved pointers are never written as fields. A new power is refused at Configure before anything is constructed or inserted: the engine has no post-startup registration for a new offmap power (the startup loader `FUN_1408A1E70` builds the power and token objects before the token-object table exists; inserting a post-startup power leaves it with no token object and the offmap-ruler naming path `FUN_14089C8A0` dereferences its empty `temple_names` vector at `+0x468` and crashes on load).
+
+`net.OffmapPolicy("hearthlight_probe_policy", p => { ... })` and `net.OffmapStatus("hearthlight_probe_status", s => { ... })` define `common/offmap_powers/policies` (3 shipped: `china_open`, `china_isolationist`, `china_expansionist`; the census count 9 is corrected to 3) and `.../statuses` (8 shipped). Both are **shape A1**: registry `DAT_14185A8C0` (policy, loader `FUN_14038DE10` id 7420, dir `0x41`) or `DAT_14185A8C8` (status, loader `FUN_14038E480` id 7423, dir `0x42`) with vector `+0/+8/+0x10` and name hash `+0x18/+0x1c/+0x20`; the shared 0x440 event-modifier ctor `FUN_1408700E0` (id 15264) builds the 0x420 block at `+0`, `ContentConstruct` applies the loader tail (flags vector zeroed, `+0x438 = 1`, vtable `0x14101fa98`), insert is `FUN_14017C680` (id 4121) then push, find is `FUN_14017C760` (id 4122), name at `+0x368`. `Frame` is the raw int at `+0x438` (default 1), `StaticModifierCap` the int at `+0x418` (default -1), `Flags` the int-token vector at `+0x420` (hand member; safe on existing, appends missing tokens), `IsVisible` the `+0x3b8` clause, and `Modifiers` the shared block at `+0` (already in `kModifierBlockKinds`). Save form name (`cur_policy`/`cur_status` strings). On an existing policy/status the safe fields and block write in place; the identity name/description at `+0x368/+0x398` are never rewritten.
+
+### Artifact and bloodline definitions
+
+`net.Artifact("hearthlight_probe_artifact", a => { ... })` defines a `common/artifacts` definition (416 shipped; the two `slots = { ... }` blocks are settings, not artifacts) and `net.Bloodline("hearthlight_probe_bloodline", b => { ... })` defines a `common/bloodlines` definition (247 shipped). Both are **shape A1** on a heap registry with the vector at `+0` and the **name hash at `+0x18`** (`DAT_141665D78` artifact: loader `FUN_14017BC00` id 4109, dir `0x3c`, W3, 0x68-byte registry whose `+0x28` holds the slots settings object; `DAT_141665D80` bloodline: loader `FUN_1401843B0` id 4203, dir `0x46`, W3, 0x28 bytes). Insert is `FUN_14017C680` (id 4121) then push `FUN_1400B21E0` (id 2710), find is `FUN_14017C760` (id 4122) on `registry+0x18`, name at `+0x368`, no finaliser. Both use the shared named block ctor `FUN_1408700E0` (id 15264; builds the 0x420 modifier block at `+0`, name `+0x368`, desc `+0x398`, `is_visible` clause `+0x3b8`, int `-1` at `+0x418`), and `ContentConstruct` applies the kind's loader defaults: artifact `0x480` object (vtable `0x141004F60`, active/allowed_gift pointers `+0x420/+0x428` zero, quality `+0x430`, flags int-token vector `+0x438`, indestructible/stacking/history bytes `+0x450/+0x451/+0x452` = 0/1/1, picture string `+0x458`, slot token `+0x478` default `0x18e`); bloodline `0x4c0` object (vtable `0x141005678`, flags vector `+0x420`, picture string `+0x438` default `GFX_bloodlines_placeholder_symbol`, stacking/allow_bastards/matrilineal_override `+0x458/+0x459/+0x45a` = 1/0/1, inheritance enum `+0x45c` = 0, active inline trigger `+0x460` built with `FUN_140AB6390` id 18599 and vtable `0x140FF2D40`). Artifact fields: `Picture`, `Quality`, `StaticModifierCap`, `Slot` (token id string through the `token-id-string` writer), `Stacking`, `History`, `Indestructible`; hand members `Flags` (create-only int-token list), `IsVisible` (`+0x3b8`), `Active` (`+0x420` pointer clause) and `AllowedGift` (`+0x428` pointer clause); `Modifiers` is the shared block. Bloodline fields: `Picture`, `Stacking`, `AllowBastards`, `MatrilinealOverride`, `Inheritance` (enum `BloodlineInheritance`: all_descendants 0, matrilineal 1, patrilineal 2, no_inheritance 3); hand members `Flags` (create-only int-token list) and `Active` (`+0x460`); `Modifiers` is the shared block. Save form is **name**: instances reference the definition with `type="<name>"` and `new_artifact=`/`artifact=`/`bloodline=`/`new_bloodline=` are saved-scope links to runtime instance world ids, so there is no ordinal and no `Order`. On an existing artifact/bloodline the scalars, modifier block and clauses write in place; `Flags` refuses create-only; the identity name/description are never rewritten. The artifact `slots` settings block is not an artifact and is not expressible through this kind (a `Slot` must name an existing slot token); `key` (a name alias the parser routes through `FUN_140870910`) is not carried.
+
+### Objective and execution_method definitions
+
+`net.Objective("hearthlight_probe_objective", o => { ... })` defines a `common/objectives` definition (90 shipped) and `net.ExecutionMethod("hearthlight_probe_method", m => { ... })` appends a `common/execution_methods` definition (35 shipped). Both are carried in `kinds.csv`/`fields.csv` and `ICk2Net`.
+
+**Objective is shape C** behind the lazy 0xa0 manager `DAT_14176C2B0` (getter `FUN_1403699B0` id 7070, ctor `FUN_140369A30` id 7071), which holds four `{hash 0x28, vector 0x18}` pairs: `+0x00` Ambition, `+0x28` Plot, `+0x50` Faction and `+0x78` Focus. Loader `FUN_14036BE20` (id 7075, dir `0x1d`, W3), ctor `FUN_140367250` (id 7050, `$name`, builds the shared 0x420 modifier block at `+0` plus the compound slots and weighted blocks), sentinel `FUN_1403698F0` (id 7068, `no_objective`) at index 0 of every vector, parser `FUN_1403690E0` (id 7067). The descriptor's registry offsets cover pair 0; the hand fan-out `ContentAfterInsertObjective` picks the pair from the **block-name prefix before `_`** (`plot`/`faction`/`focus`, else Ambition), inserts `FUN_14017C680` (id 4121) and pushes `FUN_1400B21E0` (id 2710) into that pair, sets the category flag (`+0x888` plot, `+0x889` faction, `+0x88a` focus, `+0x88b` ambition) and writes the per-category vector index as i32 at `+0x398`. `ContentFindName` applies the same prefix rule across the four pair hashes so a modify-existing declaration of a shipped plot/faction/focus/ambition objective writes into the existing object. The object is `0x8a8` bytes: shared modifier block at `+0`, `modifier_name` `+0x3a0`, `diplomacy_icon` `+0x3e0`, `type` enum `ObjectiveType` at `+0x400` (0..14 mapped by `FUN_140369010`: character, spouse, rivals, friends, children, siblings, liege_titles, vassal_titles, realm_titles, independent_titles, realm_characters, realm_characters_plus, independent_rulers, liege_titles_w_claimant, rep_trade_posts), three trait-id vectors `+0x408`/`+0x420`/`+0x438` (`PotentialTraits`/`GoodTraits`/`BadTraits`, create-only, writer `trait-list` resolves names through `FUN_140AAB200` and reads the id at trait `+0xe8c`), int-factor weighted blocks `chance` `+0x450` and `membership` `+0x4e0` (through `SetContentWeightedBlock`), pointer triggers `abort` `+0x570`/`potential` `+0x578`/`target_potential` `+0x580`, inline triggers `allow` `+0x588`/`allow_join` `+0x5e8`/`player_allow` `+0x648`/`success` `+0x6a8`/`society_plot` `+0x708`, inline effects `effect` `+0x768`/`abort_effect` `+0x7c8`/`creation_effect` `+0x828`, twelve plot/focus bools `+0x88c..+0x8a0` (`intrigue_plot`, `vassal_intrigue_plot`, `military_plot`, `vassal_rank_plot`, `expectation_of_liege`, `murder_plot`, `exclusive`, `can_cancel` default 1, `ai_capital_kingdom_focus`, `rel_head_loyalist`, `cancel_on_leader_death`, `is_job_ambition`) and `warning_level` (milli, `+0x8a4`). Save is **ordinal** (`last_objective=<ordinal>` on the character record): `Order` is required on create and modify, and the loader fan-out rewrites `+0x398` to the category vector index. On an existing objective the safe scalars/strings, modifier block, weighted blocks and clauses write in place; the trait lists refuse create-only; the name/description, category flags and ordinal are never written. A name without a `plot_`/`faction_`/`focus_` prefix lands in Ambition.
+
+**execution_method has no name identity.** It is shape A2: a plain `std::vector` at `&PTR_PTR_1413d6bf8 + 0x10/+0x18/+0x20` (rva `0x13d6bf8` direct), no name hash and no name field. Loader `FUN_140355DB0` (id 6933, W4, dir `0x37`), ctor `FUN_140354810` (id 6923, takes only the object), parser `FUN_1403564A0` (id 6935), no finder, no finaliser, no save; every shipped block is keyed `execution_method` (token `0x33d3`) and the key is not an identity. Object `0x168`: `death` token `+0x10` (`Death`, string through the `token-id-string` writer, default `0x2e5a` `death_execution`), inline trigger `+0x18` (`Trigger`), int-factor weighted block `weight_multiplier` `+0x78` (`WeightMultiplier`, factor at `+0x100` default 1, through `SetContentWeightedBlock`), inline effect `extra_effect` `+0x108` (`ExtraEffect`); no modifier block. `net.ExecutionMethod(name, body)` is **append-only**: the declaration `name` is only a mod-unique declaration key (never written to the object) that also lets the declaration's clause and weighted-block entries reach the new vector entry; `ContentFindName` returns the appended entry for that key and nothing else, so a declaration can never modify an existing method and a second declaration always appends a new vector entry. The two clauses and the weight block go through the same seam (`SetDefinitionClause` for `trigger`/`extra_effect`, `SetContentWeightedBlock` for `weight_multiplier`). `execution_method` is not in `kModifierBlockKinds`, so a modifier key is refused as `field '<x>' is not in the descriptor`.
+
+### Holding type definitions (modify-only)
+
+`net.HoldingType("tribal", h => { h.Trigger = me => ...; })` rewrites the trigger clause of one
+of the **nine fixed** holding types (`castle`, `city`, `temple`, `trade_post`, `family_palace`,
+`tribal`, `nomad`, `fort`, `hospital`; `game:common/holding_types/00_holding_types.txt#L1-L100`).
+**A holding type cannot be added.** `DAT_1416674A0` is a pointer cell holding a fixed 9-pointer
+array (`0x48` bytes) allocated once before parsing by `FUN_1409FFD70`; `FUN_1409FFDC0` builds the
+nine `0x78` objects first (vtable `0x141020028`, class word `0x18E`, embedded `0x60` trigger
+clause at `+0x10` with vtable `0x140FF2D40` built by `FUN_140AB6390`, slot index `+0x70`), then
+maps nine interned block-name tokens (`0x29be` castle ... `0x33d5` hospital) to slots 0..8
+through `FUN_140C37D50` + `FUN_1409FA640`; any other block name is parsed into a temporary `0x78`
+object, freed and ignored (`0x1409FFDC0#L283-L321`). The trigger is evaluated live at
+`0x1403F9BD0#L1256-L1268` and `0x1403FC880#L179-L191`; index 9 is the special none type
+`DAT_14185A7C8`, not in the array.
+
+| Member | Key | Meaning |
+| --- | --- | --- |
+| `Trigger` | `trigger` | the embedded trigger clause at `+0x10` (vtable `0x140FF2D40`, class word `0x18E`), installed through `DefinitionClause` |
+| `TriggerInstall` | - | `ClauseInstall` mode: `Replace` by default (rewrites the slot's trigger); `Attach` keeps the parsed children and ANDs the managed body after them |
+
+The descriptor row (`kinds.csv` `holding_type`) exists for the clause seam only: shape B,
+`insert=slot`, `id_rule=slot_index`, `id_field=0x70`, registry `rva:0x16674a0;indirect=1` (the
+cell holds the array; `0x1409FFD70#L10-L20`), `find=none`, one field row `trigger` at `+0x10`.
+There is no finder and no append path: the applier refuses `insert=slot` (`slot insert is not
+implemented in this build`) before any allocation, so a `DeclareContent` of `holding_type` builds
+nothing. `net.HoldingType` sends no content declaration; it resolves the name with the token ->
+slot lookup and records the clause install. A name that maps to slot 9 (or a null slot) is
+refused one line (`... names no shipped holding type - a holding type cannot be added (the
+fixed 9-slot array holds only the nine shipped types)`); nothing is installed and the nine
+objects stay as parsed. A body with no `Trigger` sends nothing (it is not a declaration).
+
+**Only `trigger` is carried.** The key handler `0x1409FFCE0` (vtable slot 4) has no decompiled
+body (`vtable-classes.csv#L12386`); the shipped file sets only `trigger` and the object has no
+other carried slot, so any other key is refused until the handler is decompiled.
+`net.DefinitionClause("holding_type", name, "trigger", ClauseInstall.Attach/Replace, ...)` works
+too (same seam and same name refusal). `holding_types` is not in the `/game/content` manifest:
+the manifest lists append-window kinds and this one cannot be declared, so
+`/game/content/holding_types` answers `400` unknown and a holding-type edit shows only as a
+native log line. Live checks still to run: a modified `trigger` on one of the nine types (e.g.
+`tribal`) observed through the build/barony UI (Q8/Q9).
+
+### Installing a clause on an existing definition
+
+`net.JobTitleClause("job_chancellor", JobTitleClauseField.Allow, ClauseInstall.Attach, me => ...)` installs a managed clause onto an existing job title. The cross-cutting form `net.DefinitionClause(kind, name, field, mode, body)` uses the same native seam (`SetDefinitionClause`) for any kind whose manifest carries an embedded compound clause field: building (`potential`, `trigger`), minor title (`allowed_to_hold`, `allowed_to_grant`, `gain_effect`, `lose_effect`), job title (`allow`, `dismiss_trigger`, `gain_effect`, `lose_effect`, `retire_effect`, `death_effect`), trait (`potential`), law (`allow`, `revoke_allowed`, `third_party_allow`, `effect`, `revoke_effect`, `pass_effect`), government (`potential`, `from_potential`, `third_party_potential` pointer-stored and `allow`, `revoke_allowed`, `third_party_allow`, `effect`, `pass_effect`, `revoke_effect` embedded), retinue_subunit (`potential`), wonder (`potential`, `active`), wonder_upgrade (`allow`, `potential`, `active`), trade_route (`trade_post_display_trigger`), offmap_power (`diplomatic_range`, `tribute_decisions_trigger`, `boon_decisions_trigger`, `display_trigger`), offmap_policy (`is_visible`), offmap_status (`is_visible`), artifact (`is_visible`, `active`, `allowed_gift`), bloodline (`active`), objective (`abort`, `potential`, `target_potential` pointer-stored and `allow`, `allow_join`, `player_allow`, `success`, `society_plot` trigger blocks with `effect`, `abort_effect`, `creation_effect` effect blocks), execution_method (`trigger`, `extra_effect`), holding_type (`trigger` - modify-only on one of the nine fixed slots), succession voting (`candidate_trigger`), council position (`potential`, `war_target` - pointer-stored fields, where the seam creates or reuses the 0x60 trigger block at the field offset instead of writing an embedded compound) and cb_type (`is_valid`, `is_valid_title`, `can_use`, `can_use_gui`, `can_use_title` and the eighteen `on_*` effect blocks). Any other kind or field is refused one line. Each call records a clause install at `Configure` and applies it after the content append window. A `net.Trait` body's `Potential` member goes through the same seam after its content declaration, with `PotentialInstall` choosing `Attach` or `Replace`.
+
+| Mode | Trigger slot | Effect slot |
+| --- | --- | --- |
+| `ClauseInstall.Attach` | the original children stay and the managed predicate is ANDed after them | the original children run in order, then the managed effect |
+| `ClauseInstall.Replace` | the original children are destroyed (each through its vtable slot 0 with flag 1), the vector is emptied, then the managed predicate is the only child | the original children are destroyed and the managed effect is the only child |
+
+The target block is validated before it is touched: its class word at `+0x08` is 0x18E and its vtable is the engine trigger or effect clause class; a foreign block, an unknown field, a missing definition, an unknown mode or a body without state is one refusal line naming mod, kind, definition and field. `Replace` is destructive for the process lifetime: the parsed body is freed and no copy exists, so a later `Replace` overwrites the previous managed child. Attach is the safe default for a `net.JobTitle` body and for `net.JobTitleClause(..., ClauseInstall.Attach, ...)`.
 
 ### An opinion modifier definition and its opinion value
 
-`net.OpinionModifier("library_pos", m => { m.Opinion = 5; })` appends to the opinion manager's opinion-modifier registry. Its one carried field is `Opinion` (`opinion`, `int`, script points); the engine's opinion total reads that value directly, so a definition appended this way is worth exactly what it declared. The engine's own handler also takes `authority` and the duration/flag keys (`months`/`years`, `inherit`, the four `*_reason` booleans, `crime`, `stacking`, `decay`, `obedient`, ...); none is a field row, so a declaration that names one is refused at the append like any other unlisted key - one line naming the field, and the whole `opinion_modifier` kind is refused, nothing appended. A definition continues above the highest shipped ordinal.
+`net.OpinionModifier("library_pos", m => { m.Opinion = 5; })` appends to the opinion manager's opinion-modifier registry. Its one carried field is `Opinion` (`opinion`, `int`, script points); the engine's opinion total reads that value directly, so a definition appended this way is worth exactly what it declared. The engine's own handler also takes `authority` and the duration/flag keys (`months`/`years`, `inherit`, the four `*_reason` booleans, `crime`, `stacking`, `decay`, `obedient`, ...); none is a field row, so a declaration that names one is refused at the append like any other unlisted key - one line naming the field, and the whole `opinion_modifier` kind is refused, nothing appended. A definition continues above the highest shipped ordinal. On an existing modifier the builder reads the prefilled `Opinion`; untouched prefilled fields are not written back.
+
+### A religion modifier definition: authority, duration and reason flags
+
+`net.ReligionModifier("hearthlight_authority", m => { m.Authority = 5; m.Years = 2; m.PrisonReason = true; })` appends to the opinion manager's second registry, the name hash and vector at `DAT_141667390+0x268` (`+0x278`/`+0x280`; finder `FUN_1401AC900`, insert `FUN_1401AC860`, push `FUN_1400B21E0`). The 0x70-byte object is the shared modifier class (`FUN_1408B0CB0`): name `std::string` at `+0x10`, the loader's running ordinal at `+0x50` (the applier continues above the highest shipped ordinal, as for `opinion_modifier`), `opinion`/`authority` at `+0x54`, `months`/`years` at `+0x58` (`years` stores `value * 12`), and the reason/behaviour booleans at `+0x5c..+0x61` and `+0x65..+0x6f`. The 21 field rows carry both alias spellings: `opinion` and `months` are the width-4 rows, `authority` and `years` are width-0 aliases (`int32-alias` and `years-alias`). The ctor defaults are `months = -1` and `stacking = 1`; the name-hardcoded bytes `+0x62..+0x64` (`opinion_royal_marriage`, `opinion_friend`, `opinion_rival`) are not fields. A religion modifier is not written to saves. The `religion_authority` effect (`0x1405648B0`) resolves the modifier name through `FUN_1401AC900` on the same registry and appends an authority entry to the scope religion's `+0x1998` list (`FUN_14099BCF0`). The loader caches the `deposed_antipope` pointer at manager `+0x238`; an appended modifier with that name does not update the cache. On an existing modifier the builder reads the prefilled `Opinion`/`Months`/flag fields and writes only what it sets; an unknown key is refused at the append with one line naming the field.
 
 ### An event modifier definition: an icon and the shared modifier block
 
 `net.EventModifier("hearthlight_hearth_glow", m => { m.Icon = 1; m.Modifiers.MonthlyCharacterPrestige = 0.05f; })` appends to the event-modifier manager. The icon is a field of the entry (`int`, default -1); every stat key is a slot in the embedded `ModifierBlock`. `Ck2Net.Api.ModifierBlock` exposes the 191 built-in slots as typed properties (`ck2net/Api/Entities/ModifierBlock.g.cs`), the script-defined names on the string accessor, and every value in script units: `-0.1` is stored as `-100` (half away from zero). `b.Modifiers.MonthlyCharacterPiety = -0.1` records `(-0.1, monthly_character_piety)` in the bag and the applier writes the slot in the same window as every other field.
 
-The ten kinds with a modifier block are `artifact`, `bloodline`, `building`, `event_modifier`, `law`, `offmap_policy`, `offmap_status`, `society`, `trait` and `triggered_modifier`; only `building` and `event_modifier` are declarable through `ICk2Net` in this build. Their blocks sit at the same offset, so one writer handles all of them. The vocabulary keys the Hearthlight definitions use (member and script key):
+The eighteen kinds with a modifier block are `artifact`, `bloodline`, `building`, `culture`, `event_modifier`, `government`, `job_action`, `law`, `objective`, `offmap_policy`, `offmap_status`, `retinue_subunit`, `society`, `trade_route`, `trait`, `triggered_modifier`, `wonder_upgrade` and `wonder_stage`; all but `society`, `triggered_modifier` and the nested `wonder_stage` are declarable through `ICk2Net` in this build. Their blocks sit at offset 0 except `job_action`'s embedded event_modifier at `+0x188` (has-value byte `+0x519`), `culture`'s embedded `character_modifier` at `+0x400` (has-value byte `+0x791`), `retinue_subunit`'s embedded modifier at `+0x48` (has-value byte `+0x3d9`), `trade_route`'s modifier at `+0x50` (its second block at `+0x3e8` is unkeyed and not carried), government's three named blocks at `+0xc88`/`+0x10a8`/`+0x14c8` (`UnitModifier`, `UnitHomeModifier`, `CharacterModifier`) and wonder_upgrade's two named blocks at `+0x218`/`+0x5b0` (`LocalModifier`, `OwnerModifier`); the per-kind block offset in the writer handles them. A declaration naming a definition the registry already answers writes its `Modifiers` block values onto that existing object too, leaving the slots it does not name as loaded. The vocabulary keys the Hearthlight definitions use (member and script key):
 
 | Member | Key |
 | --- | --- |
@@ -702,6 +1392,20 @@ The ten kinds with a modifier block are `artifact`, `bloodline`, `building`, `ev
 | `Modifiers.DiseaseDefence` | `disease_defence` |
 
 A key with no row in this build's table (say `ambitious_opinion`, a script-defined key) is one log line per (kind, key) naming the kind, the definition and the field, and is not written - never a guessed slot. The refusal is per key, not per declaration, so every other key of the definition is still written. A kind's own handler still wins over the block: a law's `vassal_opinion` stays the law's field.
+
+**Modifying a shipped event modifier.** A declaration naming a definition the event-modifier manager already answers writes into that existing object in place - no construct, no insert, no second definition:
+
+```csharp
+net.EventModifier("student_of_strategy", m =>
+{
+    m.Icon = m.Icon + 1;        // reads the prefilled icon (default -1 when unset)
+    m.Modifiers.Martial = 2f;   // named block slot writes onto the existing block
+});
+```
+
+On an existing modifier `Icon` is prefilled and readable; the `Modifiers` block is write-only, so `m.Modifiers` starts empty and naming a slot merges that slot onto the existing block without clearing the others. Safe fields are every modifier-block key (the 191 built-in slots and the script-defined names) and `Icon` (`int` at `+0x340`, read from the object, no cache). Any other field name is refused: the kind's descriptor carries only `icon`, so `is_visible`, `static_modifier_cap` and a rename (`key`) fail with `field '<x>' is not in the descriptor` and the whole `event_modifier` kind is refused (nothing appended or written); there is no create-only field among the fields this kind carries. Values are not snapshotted: an applied character modifier is a small instance holding the definition pointer, and each character recalculation reads the definition's block slots from that pointer. `AddModifier` only marks the character dirty, so a block change reaches holders at their next recalculation, not inside the same call. In-place writes keep the engine's cached definition pointers (engine fields hold pointers to named modifiers, e.g. the static `very_easy_player` entry) valid, and the name at `+0x368` and its localisation text are not writable through this kind, so nothing cached goes stale. A new event modifier's display name and description are localisation lookups keyed by the name (`<name>` and `<name>_desc`), performed once in the constructor.
+
+`common/event_modifiers/*.txt` and `common/static_modifiers.txt` are parsed into this **one** registry with the same 0x420-byte entry shape, so a `static_modifiers.txt` name such as `very_easy_player` is findable by the same name lookup and reachable through `net.EventModifier`. Static modifiers are global game-feature and provincial modifiers by role, not character modifiers: changing a block value affects the game-feature/provincial consumers that hold the cached pointer, and `add_character_modifier` is not their authored use. Do not rename or duplicate a shipped static modifier; engine code keeps cached pointers to those definitions.
 
 ### A game rule definition
 
@@ -723,7 +1427,7 @@ net.GameRule("hearthlight_hearth_rule", rule =>
 | `Groups` | `group` | the rule's groups; a rule may sit in several |
 | `AddOption(name, text, desc)` | `option` | one option: `name` is the option's id (the word `has_game_rule` compares), `text` and `desc` are localisation keys |
 
-At least one option is required: a rule with no option is refused by the applier. An appended record carries a fresh, hence largest, token id, so binary search stays valid.
+At least one option is required: a rule with no option is refused by the applier. An appended record carries a fresh, hence largest, token id, so binary search stays valid. On an existing rule the builder reads the prefilled `TitleKey` and `Groups` (a live list, so `rule.Groups.Add("RULE_GROUP_X")` records the new group list); `Options` is write-only, so `AddOption` on an existing rule still appends to the parsed option vector and a duplicate option name is refused.
 
 ### defined_text providers
 
@@ -788,7 +1492,7 @@ Event registration goes through `RegisterEventNamespace` and `RegisterEventAt`: 
 
 A definition that cannot be built - a slot that throws while the host builds the clause, or a name this mod already used - is one log line with the mod id and the definition name, and it is skipped the way a failing hook is; the rest of `Configure` runs. Because the host builds the whole object before registering anything, a skipped definition leaves no row, no id and no window behind. An exception thrown from a trigger or effect body is caught by the host in managed code and written as one log entry in the dated core log: mod id, hook name, script key, scope id, then the exception detail and the managed stack trace. A trigger that throws evaluates to false; an effect that throws is skipped. A native fault is contained as a failed call: the read answers `-2` and the getter turns that into its own sentinel (`int.MinValue`, `sbyte.MinValue`, `byte.MaxValue` or `false`). What escapes: a stack overflow, an allocation that exhausts the process, the fail-fast codes such as heap corruption, and a fault in a trigger's evaluate, which is not contained.
 
-A mod whose `Configure` throws is rejected: the loader logs `ck2net: mod '<id>' was rejected: ...` then `ck2net: mod '<id>' skipped` and unloads the mod's load context; the native plugin rolls the key table and the override table back to their marks with one line naming how many registrations were dropped.
+A mod whose `Configure` throws is rejected: the loader logs `ck2net: mod '<id>' was rejected: ...` then `ck2net: mod '<id>' skipped` and unloads the mod's load context; the native plugin rolls the key table, the override table, the score-value registrations and every deferred content declaration, clause, weighted block, law/succession-voting block and defined-text record made during that `Configure` back to their marks with one line naming how many registrations and content records were dropped, so a rejected mod's content is never applied at the append window.
 
 ## Determinism
 
@@ -878,6 +1582,58 @@ net.WrapEffect("add_trait", (Character me, Action original) =>
 **Precedence.** CK2NET's override beats an engine-shipped or `.txt`-defined key because the detour runs before the original slot. For a `.txt` mod's `scripted_trigger` / `scripted_effect`, the engine has already applied its own rule (the later definition in load order wins) by the time `Configure` runs; a wrapper's original is that surviving definition. Between two CK2NET mods overriding the same key and side, the first registration wins and the second is refused with a line naming the first mod - the result does not depend on configure order beyond that deterministic first claim.
 
 **Cost.** One class vtable copy and one slot patch per class, at registration. Per evaluation of any clause of an overridden class: one name read and one name compare per key overridden in that class, then either the matched body or a direct call of the saved original. The name work applies to every clause of that class, not only the overridden key, which is the trade for catching clauses the engine parsed before `Configure` ran. If a reserve fails, one warning line is logged and later clauses of an overridden class keep the engine vtable.
+
+Scripted score values use a related but separate object-level seam: see [Scripted score values](#scripted-score-values).
+
+## Scripted score values
+
+A scripted score value in `common/scripted_score_values/*.txt` is a named bag of modifier objects that a weighted block copies by pointer at parse time. CK2NET can take over one of those shared modifiers (override or wrap its contribution) or add a new name for blocks parsed after `Configure`:
+
+```csharp
+net.ScoreValue("interesting_courtier_selection_score", s =>
+    s.Multiply = me => 2.0);                                                     // replace with value * f(me)
+net.ScoreValue("another_existing_score", s => s.Add = me => 3.0);                // replace with value + f(me) (needs an existing .txt name)
+net.ScoreValue("another_existing_score", s => s.Set = me => 10.0);               // replace with f(me) (needs an existing .txt name)
+net.ScoreValue("interesting_courtier_selection_score", s =>
+    s.Wrap = (Character me, double original) => original * 2.0);                 // original factor or points
+net.ScoreValue("interesting_courtier_selection_score", s =>
+    s.AddAfter = me => 1.5);                                                     // keep original math, then add points
+net.ScoreValue("my_new_score", s => s.Multiply = me => 1.25);                    // define a new name
+net.ScoreValue("my_plain_score", s => { });                                      // neutral define (1.0 multiplier)
+bool known = net.HasScoreValue("interesting_courtier_selection_score");          // exact-name map probe
+```
+
+`net.ScoreValue(name, body)` hands a `Ck2Net.Api.ScoreValue` builder to `body`. `ScoreValue.Exists` is read-only and prefilled before the body runs: whether the engine's score-value name map already holds the exact name. It does not inspect the modifier list - a `.txt` definition whose block has no script modifier still prefills `Exists` true and is refused on registration by the anchor rule. Set at most one of the five delegate members; none is neutral (a new name is defined as a 1.0 multiplier; an existing definition is left untouched). A body that sets two members is refused with an `ArgumentException` (the host rejects the mod with that line). `Multiply` is also how a new name is defined (mode 5); `Add`, `Set`, `Wrap` and `AddAfter` need an existing `.txt` definition with at least one modifier.
+
+| Builder state | What runs |
+| --- | --- |
+| `s.Multiply = me => f` (existing name) | Replaces the anchor's contribution with `value * f(me)` at the anchor's position; the original modifier math does not run |
+| `s.Add = me => f` | Replaces it with `value + f(me)` |
+| `s.Set = me => f` | Replaces it with the absolute `f(me)` |
+| `s.Wrap = (me, original) => g` | `g(me, original)` receives the anchor's original `+0x60` value divided by 1000 (a factor such as `1.5` when the anchor class is multiplicative, points such as `0.25` when it is additive) and returns the replacement applied the same way |
+| `s.AddAfter = me => f` | Runs the original anchor apply slot, then adds `f(me)` |
+| `s.Multiply = me => f` (new name) | Defines a new name in the engine map with one host multiplier modifier, for weighted blocks parsed after `Configure` |
+| none set (new name) | Neutral define: the new name is a 1.0 multiplier |
+| none set (existing name) | Leaves the definition untouched (no host registration) |
+| `HasScoreValue(name)` | Whether the engine's score-value name map holds the exact name |
+
+A 23-slot modifier class vtable is copied through slot 22; the host reads slot 23 for every class and never calls it (the extra read is inside the guarded copy and safe for the 23-slot classes).
+
+**The anchor is a `.txt` definition with at least one modifier.** At `Configure` the host finds the named score value (`FUN_1409E3b50` style map lookup), takes its first modifier object as the anchor, copies the anchor's **own** class vtable (additive class `0x141072180` or multiplicative class `0x141072330`; no engine vtable is written), patches slots 19 and 20 (`+0x98` float apply for `ai_chance`/`ai_will_do`, `+0xA0` int apply for MTTH, `weight_multiplier`, `third_party_score`, `ai_acceptance`, `random_list` weights and scope-change `score_value`), and writes the host copy's address into the anchor object's first word (`*(void**)anchor`). A score value whose block holds no modifier has nothing shared to hook: registration is refused with one log line telling the author to add a placeholder modifier (`modifier = { factor = 1 }`) in the `.txt`. A name absent from the map is refused the same way. For a whole replace (multiply/add/set) the score value's other modifiers are neutered too, by the same host-copy mechanism and per their own class, because every referencing block copied all of their pointers. Wrap and add-modifier keep the other modifiers live.
+
+**Units and stopping.** Factor `1.0` is neutral; points `1.0` is one point (one day for an MTTH base). The int family keeps the engine's thousandths math: the base is `points * 1000` and `points * 1000` is added, a multiply is `(int)((long long)value * (long long)(factor * 1000) / 1000)` (truncating like the engine), and `factor * 1000` is truncated to the engine's integer thousandths. The float family stays float with no int truncation: `value * (float)factor` or `value + (float)points`. After a host modifier writes its value, the engine's `stop when value <= 0` rule still applies (`keepGoing = 0` for a non-positive result). A body that throws, faults or returns a non-finite value is treated as identity (`factor` 1, points 0, or the original scalar for a wrap) with one log line; a missing scope character is identity too.
+
+**Scope.** The body receives the evaluation context's character (`ctx + 0x48`): the option's character for `ai_chance`, the event character for MTTH, the candidate being scored in a scope-change `score_value` walk, and the AI's scope for the hardcoded acceptance blocks. `FROM`/`ROOT` are whatever that context holds, the same rule as every managed body.
+
+**Wrap caveat for state-computed modifiers.** Wrap delivers the anchor's `+0x60` scalar and applies the returned value as multiply (multiplicative class `0x141072330`) or add (any other class). That equals the engine math for the multiplicative class and for `additive_modifier` (`0x141072180`); for the five state-computed `additive_*` classes (`0x1410723E8`, `0x141072560`, `0x141072620`, `0x1410726E0`, `0x1410724A8`) the original apply computes from game state and may not derive from `+0x60`, so wrap on those classes is approximate. Add-modifier calls the saved original apply slot and is unaffected.
+
+**Global effect.** All referencing blocks share the identical modifier object pointers, so a registration changes every block that references the name - including the eight hardcoded AI acceptance blocks (`ask_for_excommunication_chance` and the rest). There is no per-block or per-caller scoping. Precedence between two mods naming the same score value is first registration wins, and the second is refused with one line naming the first mod. The anchor's class and position decide the ordering: additive classes are prepended at parse time, so an additive anchor sits at the front of the referencing block's modifier vector; a multiplicative anchor stays where the parse placed it.
+
+**Rollback and failure.** A rejected mod's `Configure` restores every anchor and neutered object's original vptr, drops the score-value entry, and its bodies are no longer reachable. A name created with `ScoreValue` stays in the engine's name map as an inert neutral multiplier (the map has no erase entry called here); it no longer runs the rejected mod's body. Because the name still resolves, a later `ScoreValue(name, s => s.Multiply = ...)` sees `Exists` true and takes over that inert placeholder (mode 0); a neutral body leaves it untouched. While a live registration stands, a second mod's attempt is refused first-wins.
+
+**Late load and scope-change `score_value`.** `Configure` runs after the script parse. A `.txt` reference to a name that did not exist at parse time was logged and dropped by the engine, so a name defined only with `ScoreValue` works only for blocks parsed after registration (a CK2NET-built weighted block or a later parse), not for shipped `.txt` files. A `score_value = { ... }` inline block in a scope-change effect (`any_courtier = { score_value = { ... } }`) is not a named map entry and cannot be overridden by name; a **named** score value referenced inside that inline block goes through the same map and is affected normally. A score value's own definition cannot reference another score value at top level.
+
+**Stale tooltips.** Slots 17, 21 and 22 and the ai_chance tooltip builder still read the anchor's original `+0x60` factor/points, so a tooltip shows the original numbers after an override. That is accepted in this build.
 
 ## Scope stack and event chain
 
@@ -1020,7 +1776,7 @@ ck2se host                # host, Api, fixtures, sample
 ck2se host --run          # + fixture runs, sample run, sample witness
 ```
 
-From PowerShell prefix the commands with `.\` (`.\ck2se test`). `ck2se test` runs the Surface `--self-test` and `--validate`, the compatibility harness, the host fixture runs, the sample witness, and the other Tier A suites. `ck2se host --run` loads the built sample from `build\ck2net-fixtures\mods\hearthlight` and writes its log to `%TEMP%\hearthlight-host-run.log`. These harnesses prove load, registration and shape; only a run inside the game proves live behaviour. Test tiers, requirements and output layout are in [testing.md](testing.md) and [build.md](build.md). To run a mod in the game, start the game through `CK2SE.exe` with `-mod <mod>` (the bare mod name, last on the command line) so CK2NET loads its assembly, and tick the mod in the CK2 launcher's mod list so the game mounts its localisation and script files too. The `CK2NET` plugin itself is a core plugin and needs no `-mod` entry. See [README.md](../README.md) for install and launch.
+From PowerShell prefix the commands with `.\` (`.\ck2se test`). `ck2se test` runs the Surface `--self-test` and `--validate`, the compatibility harness, the host fixture runs, the sample witnesses, and the other Tier A suites. `ck2se host --run` loads the built sample from `build\ck2net-fixtures\mods\hearthlight` and writes its log to `%TEMP%\hearthlight-host-run.log`. These harnesses prove load, registration and shape; only a run inside the game proves live behaviour. Test tiers, requirements and output layout are in [testing.md](testing.md) and [build.md](build.md). To run a mod in the game, start the game through `CK2SE.exe` with `-mod <mod>` (the bare mod name, last on the command line) so CK2NET loads its assembly, and tick the mod in the CK2 launcher's mod list so the game mounts its localisation and script files too. The `CK2NET` plugin itself is a core plugin and needs no `-mod` entry. See [README.md](../README.md) for install and launch.
 
 ## Host ABI
 

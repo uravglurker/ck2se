@@ -11,8 +11,8 @@ namespace Ck2Net.Api
     public sealed partial class RetinueSubunit : ContentDefinition
     {
         internal const int kEntityRetinueSubunit = 16;
-        internal const int kExpectedHandMembers = 0;
-        internal static readonly string[] kHandMemberNames = {  };
+        internal const int kExpectedHandMembers = 3;
+        internal static readonly string[] kHandMemberNames = { "CostsPiety", "CostsPrestige", "Potential" };
 
         private readonly string _name = "";
 
@@ -27,6 +27,22 @@ namespace Ck2Net.Api
 
         public string Title => _name; // localisation key, not text
 
+        private ModifierBlock? _modifiers;
+
+        // The block's float is script units (2 is +2) and its store is x1000; ToMilliUnits applies here,
+        // never to a member this kind types itself.
+        public ModifierBlock Modifiers
+        {
+            get
+            {
+                if (_modifiers == null)
+                    _modifiers = new ModifierBlock(Values, Set);
+                return _modifiers;
+            }
+        }
+
+        // 3 hand members live in RetinueSubunit.cs; ck2net/gen/base/members.csv names them.
+
         private T GetBag<T>(string field, T fallback)
         {
             IReadOnlyList<ContentValue> values = Values;
@@ -37,6 +53,8 @@ namespace Ck2Net.Api
                 object? recorded = values[index].Value;
                 if (recorded is T typed)
                     return typed;
+                if (recorded is int signedInt && typeof(T) == typeof(uint))
+                    return (T)(object)unchecked((uint)signedInt);
                 if (recorded != null && typeof(T).IsEnum)
                     return (T)Enum.ToObject(typeof(T), recorded);
                 throw new InvalidCastException("ck2net: " + field + " recorded " +
@@ -46,40 +64,28 @@ namespace Ck2Net.Api
         }
 
 
-        public uint CostsPiety
-        {
-            get => GetBag<uint>("costs_piety", default(uint));
-            set => Set("costs_piety", value);
-        }
-
-        public uint CostsPrestige
-        {
-            get => GetBag<uint>("costs_prestige", default(uint));
-            set => Set("costs_prestige", value);
-        }
-
         public int FirstAmount
         {
             get => GetBag<int>("first_amount", default(int));
             set => Set("first_amount", value);
         }
 
-        public uint FirstType
+        public RetinueUnitType FirstType
         {
-            get => GetBag<uint>("first_type", default(uint));
-            set => Set("first_type", value);
+            get => GetBag<RetinueUnitType>("first_type", (RetinueUnitType)0);
+            set => Set("first_type", (int)value);
         }
 
-        public long HireCost
+        public double HireCost // script units: Q15 in the engine, via ScriptUnits
         {
-            get => GetBag<long>("hire_cost", default(long));
-            set => Set("hire_cost", value);
+            get => ScriptUnits.FromQ15Units(GetBag<long>("hire_cost", default(long)));
+            set => Set("hire_cost", ScriptUnits.ToQ15Units(value));
         }
 
-        public long MaintenanceMultiplier
+        public double MaintenanceMultiplier // script units: Q15 in the engine, via ScriptUnits
         {
-            get => GetBag<long>("maintenance_multiplier", default(long));
-            set => Set("maintenance_multiplier", value);
+            get => ScriptUnits.FromQ15Units(GetBag<long>("maintenance_multiplier", default(long)));
+            set => Set("maintenance_multiplier", ScriptUnits.ToQ15Units(value));
         }
 
         public int SecondAmount
@@ -88,15 +94,15 @@ namespace Ck2Net.Api
             set => Set("second_amount", value);
         }
 
-        public uint SecondType
+        public RetinueUnitType SecondType
         {
-            get => GetBag<uint>("second_type", default(uint));
-            set => Set("second_type", value);
+            get => GetBag<RetinueUnitType>("second_type", (RetinueUnitType)0);
+            set => Set("second_type", (int)value);
         }
 
-        public long SpecialTroops
+        public string SpecialTroops
         {
-            get => GetBag<long>("special_troops", default(long));
+            get => GetBag<string>("special_troops", default!);
             set => Set("special_troops", value);
         }
     }

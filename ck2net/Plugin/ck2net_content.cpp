@@ -1,13 +1,17 @@
 #include "ck2net_internal.h"
 #include "ck2net_character_internal.h"
+#include "ck2net_content_self_check.h"
 #include "ck2net_modifier_table.g.h"
 
 #include <algorithm>
+#include <utility>
+#include <unordered_map>
 
 namespace ck2net_internal {
 
-// The embedded modifier block sits at offset 0: an i32[191] at +0x28, stored as object+0x28+4*slot.
-// A store must also clear the +0x391 byte, or the value is in the slot and never read (0x14086D420#L77).
+// The embedded modifier block sits at offset 0 for most kinds; job_action's is at +0x188:
+// an i32[191] at block+0x28, stored as block+0x28+4*slot. A store must also clear the
+// block+0x391 byte, or the value is in the slot and never read (0x14086D420#L77).
 constexpr std::size_t kModifierSlotArrayOffset = 0x28;   // i32[191]
 constexpr std::size_t kModifierSlotCount = 191;
 constexpr std::size_t kModifierHasValueOffset = 0x391;   // 0 = the block holds a value
@@ -15,6 +19,7 @@ constexpr std::size_t kModifierHasValueOffset = 0x391;   // 0 = the block holds 
 struct ModifierBlockKindRow {
     const char* kind;
     const char* locator;
+    std::uint32_t blockOffset = 0;
 };
 
 // Hand-written on purpose: modifier-keys.csv carries the key -> descriptor slot evidence, not
@@ -43,6 +48,24 @@ constexpr ModifierBlockKindRow kModifierBlockKinds[] = {
      "returns a new object, so it is not the in-place contract ContentConstruct calls: "
      "register the 0x420 definition (0x1408700E0), never 0x140866A00. 0x14086FCF0#L15 (the "
      "per-key handler hands every key but `tag` to FUN_14086D420, store #L91)"},
+    {"job_action",
+     "0x140332120#L80 (the ctor passes param_1+0x31 to FUN_1408700e0, so the 0x420-byte "
+     "block is at object+0x188); 0x140332710#L88 (the parser's default arm tail-jumps through "
+     "the shim 0x140870C40; 0x140870C40#L25 reaches FUN_14086D420, store #L91); the block's "
+     "has-value byte is read at object+0x519 (0x1401EDC10#L208) and the whole block is "
+     "accumulated at 0x1401EF8C0#L1025",
+     0x188u},
+    {"government",
+     "0x1407AE330#L13 (the ctor calls the base 0x940 decision ctor, whose event_modifier block "
+     "sits at object+0: slots at +0x28, has-value at +0x391) -> 0x140464340#L30; "
+     "0x1407AEF70#L141-L143 (the parser default arm forwards to 0x140466370#L385 -> "
+     "0x14086D420#L91)"},
+    {"culture",
+     "0x14045DD90#L219 (the culture ctor calls FUN_14086FFD0 on object+0x400) -> "
+     "0x14086FFD0#L19 (FUN_14086CD20(param_1), so the 0x420 block is at +0x400); "
+     "0x14045EAC0#L420-L428 (the parser's character_modifier arm resets and names it); "
+     "the modifier keys accumulate through 0x14086D420#L91; the has-value byte is at +0x791",
+     0x400u},
     {"law",
      "0x140464340#L30 (the ctor calls FUN_14086cd20 on the object, so the block is at +0); "
      "0x140466370#L385 (the handler's default arm calls FUN_14086D420, store #L91)"},
@@ -56,6 +79,10 @@ constexpr ModifierBlockKindRow kModifierBlockKinds[] = {
      "just allocated) -> 0x1408700E0#L19 (FUN_14086cd20(param_1), so the block is at +0); "
      "0x140897EC0#L222 (the handler's default arm tail-jumps through the shim 0x140870C40 to "
      "FUN_14086D420, store #L91)"},
+    {"objective",
+     "0x140367250#L6-L14 (the objective ctor calls FUN_14086CD20 on the object and resets the "
+     "191 i32 slots at +0x28), so the 0x420 modifier block is at +0; 0x1403690E0#L91-L93 (the "
+     "parser's default arm hands any other key to FUN_14086D420, store #L91)"},
     {"society",
      "0x140367250#L28 (the ctor calls FUN_14086cd20 on the object, so the block is at +0); "
      "0x1403690E0#L92 (the handler's default arm calls FUN_14086D420, store #L91)"},
@@ -69,9 +96,68 @@ constexpr ModifierBlockKindRow kModifierBlockKinds[] = {
      "0x140874280#L340 (the loader calls FUN_1408700e0(obj, name) on the 0x4e8 object it "
      "just allocated) -> 0x1408700E0#L19 (FUN_14086cd20(param_1), so the block is at +0); "
      "0x140873EA0#L37 (the handler's default arm calls FUN_14086D420, store #L91)"},
+    {"retinue_subunit",
+     "0x1409D1AE0#L42 (the ctor calls FUN_14086FFD0 on object+0x48) -> 0x14086FFD0#L19 "
+     "(FUN_14086cd20(param_1), so the 0x420 block is at +0x48); 0x1409D1CC0#L30-L33 "
+     "(the parser arm hands the block to its handler vtable slot 0x18, which reaches "
+     "FUN_14086D420's store at #L91); the ctor names it from the retinue name via "
+     "FUN_140870910 at #L52; the has-value byte is at object+0x3d9",
+     0x48u},
+    {"wonder_upgrade",
+     "0x140C0AA60#L62 (the ctor calls FUN_14086CD20 on object+0x218) and #L67 (object+0x5b0) "
+     "-> the two 0x398 modifier blocks at +0x218/+0x5b0; 0x140C0ADE0#L174-L176 (local_modifier) "
+     "and #L196-L198 (owner_modifier) hand the blocks to their handler; bare modifier keys route "
+     "to the first block at +0x218, and prefixed keys use the named-block table for both",
+     0x218u},
+    {"wonder_stage",
+     "0x140BF73D0#L22-L26 (the ctor calls FUN_14086CD20 on object+0x10) and #L37 (object+0x3a8) "
+     "-> local_modifier +0x10 and owner_modifier +0x3a8; the stage key handler 0x140BF75A0 has no "
+     "decompiled body, so the key-to-offset map is inferred and stage fields are refused first cut",
+     0x10u},
+    {"trade_route",
+     "0x140A9ECE0#L45 (the ctor calls FUN_14086CD20 on object+0x50) -> the 0x398 modifier block at "
+     "+0x50; 0x140A9F130#L55-L57 (token 0x287a) hands the block to its handler; the second block "
+     "at +0x3e8 has no key or reader",
+     0x50u},
 };
 constexpr std::size_t kModifierBlockKindRows =
     sizeof(kModifierBlockKinds) / sizeof(kModifierBlockKinds[0]);
+// execution_method has no name identity; its declaration key maps to the appended vector entry
+// for the clause and weighted-block entries of the same declaration.
+std::unordered_map<std::string, void*> g_executionMethodByName;
+
+void ContentDiscardContent(const ck2net::Ck2NetKindDesc& kind, const char* name) {
+    if (name != nullptr && std::strcmp(kind.kind, "execution_method") == 0)
+        g_executionMethodByName.erase(name);
+}
+
+void ContentClearExecutionMethodNames() { g_executionMethodByName.clear(); }
+
+// A kind that embeds several named 0x420 blocks (religion: province, character,
+// unit_modifier, unit_home_modifier, character_modifier). A declaration key is "<block>.<slot>"
+// and each block has its own base offset; the slot is the shared modifier vocabulary.
+struct NamedModifierBlockRow {
+    const char* kind;
+    const char* prefix;
+    std::uint32_t blockOffset = 0;
+};
+
+constexpr NamedModifierBlockRow kNamedModifierBlockKinds[] = {
+    {"religion", "province.", 0x338u},
+    {"religion", "character.", 0x758u},
+    {"religion", "unit_modifier.", 0xbb8u},
+    {"religion", "unit_home_modifier.", 0xfd8u},
+    {"religion", "character_modifier.", 0x13f8u},
+    {"government", "unit_modifier.", 0xc88u},
+    {"government", "unit_home_modifier.", 0x10a8u},
+    {"government", "character_modifier.", 0x14c8u},
+    {"wonder_upgrade", "local_modifier.", 0x218u},
+    {"wonder_upgrade", "owner_modifier.", 0x5b0u},
+    {"wonder_stage", "local_modifier.", 0x10u},
+    {"wonder_stage", "owner_modifier.", 0x3a8u},
+};
+constexpr std::size_t kNamedModifierBlockKindRows =
+    sizeof(kNamedModifierBlockKinds) / sizeof(kNamedModifierBlockKinds[0]);
 
 constexpr bool ModifierSlotsFitTheArray() {
     for (std::size_t index = 0; index < kModifierSlotRows; ++index) {
@@ -88,6 +174,22 @@ const ModifierSlotRow* FindModifierSlot(const char* script) {
             return &kModifierSlots[index];
     }
     return nullptr;
+}
+
+bool FindNamedModifierBlockField(const char* kind, const char* script,
+                                 const ModifierSlotRow*& row, std::uint32_t& blockOffset) {
+    if (kind == nullptr || script == nullptr) return false;
+    for (std::size_t index = 0; index < kNamedModifierBlockKindRows; ++index) {
+        const NamedModifierBlockRow& entry = kNamedModifierBlockKinds[index];
+        if (std::strcmp(entry.kind, kind) != 0) continue;
+        const std::size_t length = std::strlen(entry.prefix);
+        if (std::strncmp(script, entry.prefix, length) != 0) continue;
+        row = FindModifierSlot(script + length);
+        if (row == nullptr) return false;
+        blockOffset = entry.blockOffset;
+        return true;
+    }
+    return false;
 }
 
 const ModifierBlockKindRow* FindModifierBlockKind(const char* kind) {
@@ -124,9 +226,38 @@ constexpr ContentKindDef kContentKindDefs[] = {
     {"event_modifiers", "event_modifier", "event_modifier"},
     {"opinion_modifiers", "opinion_modifier", "opinion_modifier"},
     {"minor_titles", "minor_title", "minor_title"},
+    {"job_titles", "job_title", "job_title"},
+    {"job_actions", "job_action", "job_action"},
+    {"council_positions", "council_position", "council_position"},
+    {"cb_types", "cb_type", "cb_type"},
+    {"mercenaries", "mercenary", "mercenary"},
+    {"culture_groups", "culture_group", "culture_group"},
+    {"cultures", "culture", "culture"},
+    {"religion_groups", "religion_group", "religion_group"},
+    {"religions", "religion", "religion"},
+    {"religion_modifiers", "religion_modifier", "religion_modifier"},
+    {"religion_feature_groups", "religion_feature_group", "religion_feature_group"},
+    {"religion_features", "religion_feature", "religion_feature"},
+    {"law_groups", "law_group", "law_group"},
+    {"laws", "law", "law"},
+    {"governments", "government", "government"},
+    {"retinue_subunits", "retinue_subunit", "retinue_subunit"},
+    {"wonders", "wonder", "wonder"},
+    {"wonder_upgrades", "wonder_upgrade", "wonder_upgrade"},
+    {"trade_routes", "trade_route", "trade_route"},
+    {"offmap_powers", "offmap_power", "offmap_power"},
+    {"offmap_policies", "offmap_policy", "offmap_policy"},
+    {"offmap_statuses", "offmap_status", "offmap_status"},
+    {"artifacts", "artifact", "artifact"},
+    {"bloodlines", "bloodline", "bloodline"},
+    {"objectives", "objective", "objective"},
+    {"execution_methods", "execution_method", "execution_method"},
+    {"succession_voting", "succession_voting", "succession_voting"},
+    {"council_voting", "council_voting", "council_voting"},
     {"game_rules", "game_rule", "game_rule"},
     {"nicknames", "nickname", "nickname"},
     {"defined_text", "defined_text", nullptr},
+    {"traits", "trait", "trait"},
     {"on_actions", "on_action", nullptr},
     {"namespaces", "namespace", nullptr},
 };
@@ -187,6 +318,44 @@ void AppendLedgerItem(const char* modId, const char* kind, const char* name, int
     item.id = id;
     item.stage = stage;
     g_contentLedger.push_back(std::move(item));
+}
+
+ContentPendingMark ContentPendingMarkNow() {
+    ContentPendingMark mark;
+    mark.content = g_pendingContent.size();
+    mark.buildings = g_pendingBuildings.size();
+    mark.minorTitles = g_pendingMinorTitles.size();
+    mark.jobTitles = g_pendingJobTitles.size();
+    mark.definitionClauses = g_pendingDefinitionClauses.size();
+    mark.lawClauses = g_pendingLawClauses.size();
+    mark.successionBlocks = g_pendingSuccessionVotingBlocks.size();
+    mark.successionStances = g_pendingSuccessionVotingStances.size();
+    mark.weightedBlocks = g_pendingContentWeightedBlocks.size();
+    mark.definedTexts = g_pendingDefinedTexts.size();
+    mark.ledger = g_contentLedger.size();
+    return mark;
+}
+
+std::size_t ContentPendingRollback(const ContentPendingMark& mark) {
+    std::size_t dropped = 0;
+    auto trim = [&dropped](auto& values, std::size_t keep) {
+        if (values.size() <= keep) return;
+        dropped += values.size() - keep;
+        values.resize(keep);
+    };
+    trim(g_pendingContent, mark.content);
+    trim(g_pendingBuildings, mark.buildings);
+    trim(g_pendingMinorTitles, mark.minorTitles);
+    trim(g_pendingJobTitles, mark.jobTitles);
+    trim(g_pendingDefinitionClauses, mark.definitionClauses);
+    trim(g_pendingLawClauses, mark.lawClauses);
+    trim(g_pendingSuccessionVotingBlocks, mark.successionBlocks);
+    trim(g_pendingSuccessionVotingStances, mark.successionStances);
+    trim(g_pendingContentWeightedBlocks, mark.weightedBlocks);
+    trim(g_pendingDefinedTexts, mark.definedTexts);
+    // The manifest mirrors what a mod recorded; drop its declared/recorded rows with the queues.
+    if (g_contentLedger.size() > mark.ledger) g_contentLedger.resize(mark.ledger);
+    return dropped;
 }
 
 void NoteContentDeclared(const char* modId, const char* kind, const char* name, int id) {
@@ -265,16 +434,18 @@ bool ModifierStoreValue(std::uint32_t type, std::int64_t wire, std::int32_t* mil
     return true;
 }
 
-void WriteModifierBlockValue(void* object, const ModifierSlotRow& row, std::int32_t milli) {
+void WriteModifierBlockValue(void* object, std::uint32_t blockOffset, const ModifierSlotRow& row,
+                             std::int32_t milli) {
     auto* bytes = static_cast<unsigned char*>(object);
-    std::memcpy(bytes + kModifierSlotArrayOffset + row.slot * sizeof(std::int32_t), &milli,
-                sizeof(milli));
-    bytes[kModifierHasValueOffset] = 0;
+    std::memcpy(bytes + blockOffset + kModifierSlotArrayOffset + row.slot * sizeof(std::int32_t),
+                &milli, sizeof(milli));
+    bytes[blockOffset + kModifierHasValueOffset] = 0;
 }
 
 bool AppendBlockValue(PendingContentDeclaration& declaration, const char* kind, const char* modId,
                       const char* name, const ModifierSlotRow& row,
-                      const ck2net::content::DeclaredField& wire) {
+                      const ck2net::content::DeclaredField& wire, std::uint32_t blockOffset,
+                      bool hasBlockOffset) {
     std::int32_t milli = 0;
     if (!ModifierStoreValue(wire.type, wire.integer, &milli)) {
         Log(2, "%s '%s' (mod '%s'): modifier key '%s' arrived with wire type %u, not the "
@@ -286,6 +457,8 @@ bool AppendBlockValue(PendingContentDeclaration& declaration, const char* kind, 
     value.script = wire.field;
     value.slot = row.slot;
     value.milli = milli;
+    value.blockOffset = blockOffset;
+    value.hasBlockOffset = hasBlockOffset;
     declaration.block.push_back(std::move(value));
     return true;
 }
@@ -293,19 +466,215 @@ bool AppendBlockValue(PendingContentDeclaration& declaration, const char* kind, 
 void WriteDefinitionModifierBlock(const ck2net::Ck2NetKindDesc& kind, void* object,
                                   const char* name) {
     if (object == nullptr || name == nullptr || g_pendingContent.empty()) return;
+    const ModifierBlockKindRow* blockKind = FindModifierBlockKind(kind.kind);
+    const std::uint32_t kindOffset = blockKind != nullptr ? blockKind->blockOffset : 0u;
     for (const PendingContentDeclaration& declaration : g_pendingContent) {
         if (declaration.block.empty()) continue;
         if (declaration.kind != kind.kind || declaration.name != name) continue;
         for (const PendingBlockValue& value : declaration.block) {
+            const std::uint32_t blockOffset =
+                value.hasBlockOffset ? value.blockOffset : kindOffset;
             const ModifierSlotRow row{value.script.c_str(), value.slot, ""};
-            WriteModifierBlockValue(object, row, value.milli);
+            WriteModifierBlockValue(object, blockOffset, row, value.milli);
             Log(0, "%s '%s' (mod '%s'): %s written into the embedded modifier block at +0x%x "
                    "(slot %u, i32 x1000 = %d; the parser's own store is 0x14086D420#L91)",
                 kind.kind, name, declaration.modId.c_str(), value.script.c_str(),
-                static_cast<unsigned>(kModifierSlotArrayOffset + value.slot * sizeof(std::int32_t)),
+                static_cast<unsigned>(blockOffset + kModifierSlotArrayOffset +
+                                      value.slot * sizeof(std::int32_t)),
                 value.slot, value.milli);
         }
     }
+}
+
+std::string ReadContentObjectString(const void* object, std::size_t offset) {
+    std::string text;
+    if (object == nullptr) return text;
+    const auto* bytes = static_cast<const unsigned char*>(object) + offset;
+    std::size_t size = 0;
+    std::size_t capacity = 0;
+    std::memcpy(&size, bytes + 0x10, sizeof(size));
+    std::memcpy(&capacity, bytes + 0x18, sizeof(capacity));
+    if (size > 4096) return text;
+    if (capacity < 16) {
+        if (size > 15) return text;
+        text.assign(reinterpret_cast<const char*>(bytes), size);
+        return text;
+    }
+    const char* heap = nullptr;
+    std::memcpy(&heap, bytes, sizeof(heap));
+    if (heap != nullptr && size > 0) text.assign(heap, size);
+    return text;
+}
+
+void FillContentString(unsigned char* text, const char* value, std::size_t length) {
+    std::memset(text, 0, 0x20);
+    *reinterpret_cast<std::size_t*>(text + 0x18) = 15;
+    auto assign = reinterpret_cast<void(__cdecl*)(void*, const char*, std::size_t)>(
+        ContentResolveId(kIdContentStringAssign));
+    if (assign != nullptr) assign(text, value != nullptr ? value : "", length);
+}
+
+void* ResolveGraphicalCultureName(const std::string& name) {
+    auto getManager = reinterpret_cast<void*(__cdecl*)()>(
+        ContentResolveId(kIdGraphicalCultureManager));
+    auto find = reinterpret_cast<void*(__cdecl*)(void*, void*)>(
+        ContentResolveId(kIdGraphicalCultureLookup));
+    if (getManager == nullptr || find == nullptr) return nullptr;
+    void* manager = getManager();
+    if (manager == nullptr) return nullptr;
+    alignas(16) unsigned char text[0x20] = {};
+    FillContentString(text, name.c_str(), name.size());
+    return find(manager, text);
+}
+
+bool WriteGraphicalCultureField(const ck2net::Ck2NetKindDesc& kind, void* object,
+                                const ck2net::Ck2NetFieldDesc& field,
+                                const ck2net::content::DeclaredField& value, bool replace,
+                                char* error, std::size_t capacity) {
+    if (field.offset + 0x18 > kind.size) {
+        std::snprintf(error, capacity, "the graphical culture list exceeds the object");
+        return false;
+    }
+    auto push = reinterpret_cast<void(__cdecl*)(void*, void*)>(ContentResolveId(2900));
+    if (push == nullptr) {
+        std::snprintf(error, capacity, "the vector push helper did not resolve");
+        return false;
+    }
+    struct VectorHeader {
+        unsigned char* begin;
+        unsigned char* end;
+        unsigned char* cap;
+    };
+    auto* header = reinterpret_cast<VectorHeader*>(static_cast<unsigned char*>(object) +
+                                                   field.offset);
+    if (replace) header->end = header->begin;
+    auto pushOne = [&](const std::string& name) -> bool {
+        void* resolved = ResolveGraphicalCultureName(name);
+        if (resolved == nullptr) {
+            std::snprintf(error, capacity, "graphical culture '%s' did not resolve", name.c_str());
+            return false;
+        }
+        void* element = resolved;
+        push(header, &element);
+        return true;
+    };
+    if (field.type == ck2net::Ck2NetValueType::GraphicalCultureRef) {
+        if (value.text == nullptr) {
+            std::snprintf(error, capacity, "the graphical culture name is missing");
+            return false;
+        }
+        return pushOne(value.text);
+    }
+    for (std::uint32_t index = 0; index < value.itemCount; ++index) {
+        if (!pushOne(value.items != nullptr && value.items[index] != nullptr
+                         ? value.items[index]
+                         : ""))
+            return false;
+    }
+    return true;
+}
+
+bool WriteCultureNameList(const ck2net::Ck2NetKindDesc& kind, void* object,
+                          const ck2net::Ck2NetFieldDesc& field,
+                          const ck2net::content::DeclaredField& value, char* error,
+                          std::size_t capacity) {
+    std::size_t primaryOffset = 0, altOffset = 0, weightOffset = 0, totalOffset = 0;
+    if (std::strcmp(field.script, "male_names") == 0) {
+        primaryOffset = 0x1b8;
+        altOffset = 0x1e8;
+        weightOffset = 0x1d0;
+        totalOffset = 0x200;
+    } else if (std::strcmp(field.script, "female_names") == 0) {
+        primaryOffset = 0x208;
+        altOffset = 0x220;
+        weightOffset = 0x238;
+        totalOffset = 0x250;
+    } else {
+        std::snprintf(error, capacity, "unknown culture name list '%s'", field.script);
+        return false;
+    }
+    if (totalOffset + sizeof(std::int32_t) > kind.size) {
+        std::snprintf(error, capacity, "the name list exceeds the object");
+        return false;
+    }
+    auto pushString = reinterpret_cast<void(__cdecl*)(void*, void*)>(
+        ContentResolveId(kIdCultureStringVectorPush));
+    auto pushInt = reinterpret_cast<void(__cdecl*)(void*, void*)>(
+        ContentResolveId(kIdCultureIntVectorPush));
+    if (pushString == nullptr || pushInt == nullptr) {
+        std::snprintf(error, capacity, "the culture name-list vector helpers did not resolve");
+        return false;
+    }
+    auto* bytes = static_cast<unsigned char*>(object);
+    for (std::uint32_t index = 0; index < value.itemCount; ++index) {
+        std::string entry = value.items != nullptr && value.items[index] != nullptr
+                                ? value.items[index]
+                                : "";
+        std::size_t colon = entry.find(':');
+        std::string namePart = colon == std::string::npos ? entry : entry.substr(0, colon);
+        std::int32_t weight = 100;
+        if (colon != std::string::npos) {
+            std::size_t colonEnd = entry.find(':', colon + 1);
+            std::string weightPart = entry.substr(
+                colon + 1, colonEnd == std::string::npos ? std::string::npos
+                                                         : colonEnd - colon - 1);
+            weight = std::atoi(weightPart.c_str());
+            if (weight < 0) weight = 0;
+        }
+        std::size_t under = namePart.find('_');
+        std::string primary = under == std::string::npos ? namePart : namePart.substr(0, under);
+        std::string alternate;
+        if (under != std::string::npos) {
+            std::size_t second = namePart.find('_', under + 1);
+            alternate = namePart.substr(under + 1, second == std::string::npos
+                                                        ? std::string::npos
+                                                        : second - under - 1);
+        }
+        alignas(16) unsigned char primaryText[0x20] = {};
+        alignas(16) unsigned char altText[0x20] = {};
+        FillContentString(primaryText, primary.c_str(), primary.size());
+        FillContentString(altText, alternate.c_str(), alternate.size());
+        pushString(bytes + primaryOffset, primaryText);
+        pushString(bytes + altOffset, altText);
+        pushInt(bytes + weightOffset, &weight);
+        std::int32_t total = 0;
+        std::memcpy(&total, bytes + totalOffset, sizeof(total));
+        total += weight;
+        std::memcpy(bytes + totalOffset, &total, sizeof(total));
+    }
+    return true;
+}
+
+bool WriteCultureRef(const ck2net::Ck2NetKindDesc& kind, void* object,
+                     const ck2net::Ck2NetFieldDesc& field,
+                     const ck2net::content::DeclaredField& value, char* error,
+                     std::size_t capacity) {
+    if (field.offset + sizeof(void*) > kind.size) {
+        std::snprintf(error, capacity, "the culture reference exceeds the object");
+        return false;
+    }
+    const ck2net::Ck2NetKindDesc* cultureKind = ContentKindDesc("culture");
+    if (cultureKind == nullptr) {
+        std::snprintf(error, capacity, "the culture kind is not in this build");
+        return false;
+    }
+    void* registry = ContentResolveRegistry(*cultureKind);
+    if (registry == nullptr) {
+        std::snprintf(error, capacity, "the culture registry is not in this process");
+        return false;
+    }
+    const char* name = value.text != nullptr ? value.text : "";
+    if (name[0] == '\0') {
+        std::snprintf(error, capacity, "the culture reference name is empty");
+        return false;
+    }
+    void* target = ContentFindName(*cultureKind, registry, name);
+    if (target == nullptr) {
+        std::snprintf(error, capacity, "culture '%s' does not resolve", name);
+        return false;
+    }
+    std::memcpy(static_cast<unsigned char*>(object) + field.offset, &target, sizeof(target));
+    return true;
 }
 
 int __cdecl TableDeclareContent(const char* kind, const char* modId, const char* name, int order,
@@ -336,9 +705,136 @@ int __cdecl TableDeclareContent(const char* kind, const char* modId, const char*
                 name, modId, kind);
             return 0;
         }
+        if (std::strcmp(kind, "trait") == 0) {
+            const char* traitReason = nullptr;
+            if (std::strcmp(wire.field, "opinions") == 0)
+                traitReason = "is the deprecated opinions list this build does not carry";
+            else if (std::strcmp(wire.field, "country") == 0 ||
+                     std::strcmp(wire.field, "province") == 0)
+                traitReason = "is a nested modifier block this build does not carry";
+            else if (std::strcmp(wire.field, "congenital") == 0)
+                traitReason = "is accepted and discarded by the engine parser and is not carried here";
+            else if (std::strncmp(wire.field, "tolerates_", 10) == 0)
+                traitReason = "is a dynamic religion prefix this build does not carry";
+            if (traitReason != nullptr) {
+                Log(2, "ck2se: content: mod '%s' kind 'trait' declaration '%s' refused: field '%s' %s",
+                    modId, name, wire.field, traitReason);
+                return 0;
+            }
+        }
+        if (std::strcmp(kind, "job_action") == 0 &&
+            std::strcmp(wire.field, "display_on_map") == 0) {
+            Log(2, "ck2se: content: mod '%s' kind 'job_action' declaration '%s' refused: field "
+                   "'display_on_map' is a list of 0xb8-byte items whose key parser 0x140334360 is "
+                   "absent from the corpus - refused rather than guessed",
+                modId, name);
+            return 0;
+        }
+        if (std::strcmp(kind, "council_position") == 0) {
+            if (std::strcmp(wire.field, "icon") != 0 &&
+                std::strcmp(wire.field, "may_request_law_change") != 0 &&
+                std::strcmp(wire.field, "potential") != 0 &&
+                std::strcmp(wire.field, "war_target") != 0 &&
+                std::strcmp(wire.field, "selection") != 0 &&
+                std::strcmp(wire.field, "default_selection") != 0 &&
+                std::strcmp(wire.field, "voting_patterns") != 0) {
+                Log(2, "ck2se: content: mod '%s' kind 'council_position' declaration '%s' refused: "
+                       "field '%s' is not carried; the keyed voting-pattern override map at +0x1a0 "
+                       "is not carried in this build",
+                    modId, name, wire.field);
+                return 0;
+            }
+        }
+        if (std::strcmp(kind, "government") == 0) {
+            if (std::strcmp(wire.field, "color") == 0) {
+                Log(2, "ck2se: content: mod '%s' kind 'government' declaration '%s' refused: field "
+                       "'color' is a 0x28 sub-object whose key handler is not decompiled - refused "
+                       "rather than guessed",
+                    modId, name);
+                return 0;
+            }
+            if (std::strcmp(wire.field, "offmap_power") == 0) {
+                Log(2, "ck2se: content: mod '%s' kind 'government' declaration '%s' refused: field "
+                       "'offmap_power' is an interned token at +0x1968 whose name-to-token writer and "
+                       "prefill read are not carried first cut - refused",
+                    modId, name);
+                return 0;
+            }
+            if (std::strcmp(wire.field, "group") == 0) {
+                Log(2, "ck2se: content: mod '%s' kind 'government' declaration '%s' refused: field "
+                       "'group' would link the government into a law_group through FUN_14046B770 - "
+                       "refused",
+                    modId, name);
+                return 0;
+            }
+        }
+        if (std::strcmp(kind, "retinue_subunit") == 0) {
+            if ((std::strcmp(wire.field, "first_type") == 0 ||
+                 std::strcmp(wire.field, "second_type") == 0) &&
+                (wire.integer < 0 || wire.integer > 6)) {
+                Log(2, "ck2se: content: mod '%s' kind 'retinue_subunit' declaration '%s' refused: "
+                       "field '%s' value %lld is outside the unit-type enum 0..6",
+                    modId, name, wire.field, static_cast<long long>(wire.integer));
+                return 0;
+            }
+        }
+        if (std::strcmp(kind, "wonder") == 0) {
+            if (std::strcmp(wire.field, "stage") == 0) {
+                Log(2, "ck2se: content: mod '%s' kind 'wonder' declaration '%s' refused: field "
+                       "'stage' is a nested 0x7d0 sub-object collection whose key handler "
+                       "0x140BF75A0 has no decompiled body - refused first cut",
+                    modId, name);
+                return 0;
+            }
+            if (std::strcmp(wire.field, "background_overrides") == 0) {
+                Log(2, "ck2se: content: mod '%s' kind 'wonder' declaration '%s' refused: field "
+                       "'background_overrides' is a custom 0x40 map at +0x220 - refused first cut",
+                    modId, name);
+                return 0;
+            }
+        }
+        if (std::strcmp(kind, "offmap_power") == 0) {
+            for (const char* refused : {"holder_succession", "buttons", "icon_triggers",
+                                        "monthly_currency_gain", "temple_names", "coa_religion"}) {
+                if (std::strcmp(wire.field, refused) != 0) continue;
+                Log(2, "ck2se: content: mod '%s' kind 'offmap_power' declaration '%s' refused: "
+                       "field '%s' is a nested sub-object/pointer not carried first cut",
+                    modId, name, refused);
+                return 0;
+            }
+        }
+        if (std::strcmp(kind, "trade_route") == 0 && std::strcmp(wire.field, "path") == 0) {
+            Log(2, "ck2se: content: mod '%s' kind 'trade_route' declaration '%s' refused: field "
+                   "'path' is a vector of 0x30-byte int-vector blocks - not carried first cut",
+                modId, name);
+            return 0;
+        }
+        if (std::strcmp(kind, "law") == 0 &&
+            (std::strcmp(wire.field, "default_selection") == 0 ||
+             std::strcmp(wire.field, "ai_will_revoke") == 0 ||
+             std::strcmp(wire.field, "ai_vassal_will_do") == 0 ||
+             std::strcmp(wire.field, "command_modifier") == 0)) {
+            Log(2, "law '%s' (mod '%s') refused: field '%s' is %s", name, modId, wire.field,
+                std::strcmp(wire.field, "default_selection") == 0
+                    ? "a weighted block; set the Law.DefaultSelection member or use SetLawClause, "
+                      "not a scalar field"
+                    : std::strcmp(wire.field, "command_modifier") == 0
+                          ? "out of scope (no writer)"
+                          : "accepted and discarded by the engine's parser");
+            return 0;
+        }
         if (const ModifierSlotRow* row = FindKindBlockField(kind, wire.field)) {
             AppendBlockValue(declaration, kind, modId, name, *row, wire);
             continue;
+        }
+        {
+            const ModifierSlotRow* namedRow = nullptr;
+            std::uint32_t namedOffset = 0;
+            if (FindNamedModifierBlockField(kind, wire.field, namedRow, namedOffset)) {
+                AppendBlockValue(declaration, kind, modId, name, *namedRow, wire, namedOffset,
+                                 true);
+                continue;
+            }
         }
         if (ModifierKeyWithoutSlot(kind, wire.field)) {
             ReportUnplacedModifierKey(kind, modId, name, wire.field);
@@ -355,6 +851,37 @@ int __cdecl TableDeclareContent(const char* kind, const char* modId, const char*
                 field.items.emplace_back(wire.items[item]);
         }
         declaration.fields.push_back(std::move(field));
+    }
+    if (std::strcmp(kind, "offmap_power") == 0) {
+        const ck2net::Ck2NetKindDesc* descriptor = ContentKindDesc("offmap_power");
+        void* registry = descriptor != nullptr ? ContentResolveRegistry(*descriptor) : nullptr;
+        void* existing = descriptor != nullptr && registry != nullptr
+                             ? ContentFindName(*descriptor, registry, name)
+                             : nullptr;
+        if (existing == nullptr) {
+            Log(2, "ck2se: content: mod '%s' kind 'offmap_power' declaration '%s' refused: a new "
+                   "offmap power cannot be created - the engine has no post-startup registration "
+                   "for a new power (no token object; its empty temple_names vector at +0x468 "
+                   "crashes on load); only shipped offmap powers can be modified",
+                modId, name);
+            return 0;
+        }
+    }
+    if (std::strcmp(kind, "retinue_subunit") == 0) {
+        bool prestige = false;
+        bool piety = false;
+        for (const PendingContentField& field : declaration.fields) {
+            if (field.integer == 0) continue;
+            if (field.field == "costs_prestige") prestige = true;
+            if (field.field == "costs_piety") piety = true;
+        }
+        if (prestige && piety) {
+            Log(2, "ck2se: content: mod '%s' kind 'retinue_subunit' declaration '%s' refused: "
+                   "fields 'costs_prestige' and 'costs_piety' share the +0x4d8 cost enum - write "
+                   "one flag only",
+                modId, name);
+            return 0;
+        }
     }
 
     g_pendingContent.push_back(std::move(declaration));
@@ -397,6 +924,31 @@ void* ContentResolveRva(std::uint32_t rva) {
     return base + rva;
 }
 
+// A law clause queued by a Law declaration must not install when that declaration was refused.
+// An explicit net.DefinitionClause install has no matching pending Law declaration and always
+// passes; a declaration that never reached an applier pass is not treated as accepted.
+bool ContentDeclarationAccepted(const char* kind, const char* modId, const char* name) {
+    if (kind == nullptr || modId == nullptr || name == nullptr) return false;
+    bool declared = false;
+    for (const PendingContentDeclaration& pending : g_pendingContent) {
+        if (pending.kind == kind && pending.modId == modId && pending.name == name) {
+            declared = true;
+            break;
+        }
+    }
+    if (!declared) return true;
+    for (const ContentAppendKindState& state : g_contentAppendStates) {
+        if (std::strcmp(state.kind, kind) != 0) continue;
+        return state.state == static_cast<int>(ck2net::content::KindState::Appended) ||
+               state.state == static_cast<int>(ck2net::content::KindState::Partial);
+    }
+    return false;
+}
+
+bool ContentLawDeclarationAccepted(const char* modId, const char* name) {
+    return ContentDeclarationAccepted("law", modId, name);
+}
+
 void* ContentResolveRegistry(const ck2net::Ck2NetKindDesc& kind) {
     void* root = ContentResolveRva(kind.registry.rva);
     if (root == nullptr) return nullptr;
@@ -420,14 +972,229 @@ void ContentConstruct(const ck2net::Ck2NetKindDesc& kind, void* object, const ch
                       std::uint32_t valueCount) {
     auto assign = reinterpret_cast<void(__cdecl*)(void*, const char*, std::size_t)>(
         ContentResolveId(kIdContentStringAssign));
-    void* ctor = ContentResolveId(kind.ctor);
-    if (assign == nullptr || ctor == nullptr)
+    if (assign == nullptr)
         return;
-
+    // council_voting has no ctor function: the loader builds the 0x60 object inline
+    // (0x140409450#L252-L311): vtable 0x1410292D0, class 0x18E at +0x08, name string at +0x10,
+    // icon 1 at +0x30, pattern_type 3 at +0x34, empty trigger vector +0x38..+0x48, null +0x50.
+    if (std::strcmp(kind.kind, "council_voting") == 0) {
+        std::memset(object, 0, kind.size);
+        auto* bytes = static_cast<unsigned char*>(object);
+        void* vtable = ContentResolveRva(0x10292d0u);
+        if (vtable != nullptr) std::memcpy(bytes, &vtable, sizeof(vtable));
+        const std::uint32_t classWord = 0x18eu;
+        std::memcpy(bytes + 0x08, &classWord, sizeof(classWord));
+        *reinterpret_cast<std::size_t*>(bytes + 0x10 + 0x18) = 15;
+        assign(bytes + 0x10, name, std::strlen(name));
+        const std::int32_t icon = 1;
+        const std::int32_t patternType = 3;
+        std::memcpy(bytes + 0x30, &icon, sizeof(icon));
+        std::memcpy(bytes + 0x34, &patternType, sizeof(patternType));
+        return;
+    }
     alignas(16) unsigned char text[0x20] = {};
 // A zeroed string says capacity 0, which makes assign reallocate; 15 keeps a short name inline.
     *reinterpret_cast<std::size_t*>(text + 0x18) = 15;
     assign(text, name, std::strlen(name));
+
+    // religion_feature_group: the 0x48 group is built inline exactly as FUN_140992B70(DB, token)
+    // builds it (vtable 0x1410880A0, class 0x18E at +0x08, interned block-name token at +0x10,
+    // zero child and buttons vectors); the generic vector insert pushes it into DB+0x40.
+    if (std::strcmp(kind.kind, "religion_feature_group") == 0) {
+        std::memset(object, 0, kind.size);
+        auto* bytes = static_cast<unsigned char*>(object);
+        void* vtable = ContentResolveRva(0x10880a0u);
+        if (vtable != nullptr) std::memcpy(bytes, &vtable, sizeof(vtable));
+        const std::uint32_t classWord = 0x18eu;
+        std::memcpy(bytes + 0x08, &classWord, sizeof(classWord));
+        auto intern = reinterpret_cast<std::uint32_t(__cdecl*)(void*)>(
+            ContentResolveId(kIdTokenId));
+        if (intern != nullptr) {
+            const std::uint32_t token = intern(text);
+            std::memcpy(bytes + 0x10, &token, sizeof(token));
+        }
+        return;
+    }
+    void* ctor = ContentResolveId(kind.ctor);
+    if (ctor == nullptr)
+        return;
+
+    // religion_feature (child): FUN_1409C4570(obj, token) builds the 0x1e8 child with the
+    // picture string at +0x18, trigger +0x38, potential +0x98, effect +0xF8, the int-factor
+    // weighted block at +0x158 (factor +0x1E0 default 1) and the flag +0x1E0 default 1.
+    if (std::strcmp(kind.kind, "religion_feature") == 0) {
+        auto intern = reinterpret_cast<std::uint32_t(__cdecl*)(void*)>(
+            ContentResolveId(kIdTokenId));
+        if (intern == nullptr) return;
+        const std::uint32_t token = intern(text);
+        auto childCtor = reinterpret_cast<void*(__cdecl*)(void*, std::uint32_t)>(ctor);
+        childCtor(object, token);
+        return;
+    }
+
+    // government: FUN_1407AE330(obj, name, feudal, republic, theocracy, tribal, nomadic) takes
+    // the five section booleans the generic ctor call cannot pass (0x1407AE330#L13-L161). The
+    // object is zeroed first so the ctor's +0x1971 partial-byte default is deterministic (Q2).
+    if (std::strcmp(kind.kind, "government") == 0) {
+        std::memset(object, 0, kind.size);
+        bool feudal = false, republic = false, theocracy = false, tribal = false, nomadic = false;
+        std::uint32_t valueIndex = 0;
+        for (std::uint32_t index = 0; index < kind.fieldCount; ++index) {
+            const ck2net::Ck2NetFieldDesc& field = kind.fields[index];
+            if ((field.access & ck2net::kCtorArg) == 0) continue;
+            const bool on = valueIndex < valueCount && values[valueIndex] != 0;
+            ++valueIndex;
+            if (std::strcmp(field.script, "feudal") == 0) feudal = on;
+            else if (std::strcmp(field.script, "republic") == 0) republic = on;
+            else if (std::strcmp(field.script, "theocracy") == 0) theocracy = on;
+            else if (std::strcmp(field.script, "tribal") == 0) tribal = on;
+            else if (std::strcmp(field.script, "nomadic") == 0) nomadic = on;
+        }
+        if (!feudal && !republic && !theocracy && !tribal && !nomadic) feudal = true;
+        auto govCtor = reinterpret_cast<void(__cdecl*)(void*, void*, unsigned char, unsigned char,
+                                                       unsigned char, unsigned char,
+                                                       unsigned char)>(ctor);
+        govCtor(object, text, feudal ? 1u : 0u, republic ? 1u : 0u, theocracy ? 1u : 0u,
+                tribal ? 1u : 0u, nomadic ? 1u : 0u);
+        // The loader links the default law group right after the ctor (0x14046BE80#L692).
+        auto attach = reinterpret_cast<void(__cdecl*)(void*, void*)>(
+            ContentResolveId(kIdLawAttachDefaultGroup));
+        void* cell = ContentResolveRva(kLawDefaultGroupCellRva);
+        void* group = cell != nullptr ? *static_cast<void**>(cell) : nullptr;
+        if (attach != nullptr && group != nullptr) attach(object, group);
+        WriteDefinitionModifierBlock(kind, object, name);
+        return;
+    }
+
+    // The law ctor (FUN_140464340, 8838) takes the name plus 13 one-byte section flags
+    // (0x140464340#L104-L116). The manifest's one ctor value is the section selector:
+    // 0 laws -> +0x910=1, 1 succession_laws -> +0x911=1, 2 gender_laws -> +0x912=1,
+    // 3 de_jure_laws -> +0x913=1 (0x14046BE80#L559-L581).
+    if (std::strcmp(kind.kind, "law") == 0) {
+        const std::uint32_t section = valueCount > 0 ? static_cast<std::uint32_t>(values[0]) : 0u;
+        auto lawCtor = reinterpret_cast<void(__cdecl*)(
+            void*, void*, std::uint32_t, std::uint32_t, std::uint32_t, std::uint32_t,
+            std::uint32_t, std::uint32_t, std::uint32_t, std::uint32_t, std::uint32_t,
+            std::uint32_t, std::uint32_t, std::uint32_t, std::uint32_t)>(ctor);
+        lawCtor(object, text, 1u, section == 1 ? 1u : 0u, section == 2 ? 1u : 0u,
+                section == 3 ? 1u : 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u);
+        WriteDefinitionModifierBlock(kind, object, name);
+        return;
+    }
+
+    // culture ($group,$name): the ctor is (object, parent group, name string). The parent group
+    // pointer is written by ContentLinkParentCulture after the construct; the ctor only stores it.
+    if (std::strcmp(kind.kind, "culture") == 0) {
+        reinterpret_cast<void(__cdecl*)(void*, void*, void*)>(ctor)(object, nullptr, text);
+        auto nameBlock = reinterpret_cast<void(__cdecl*)(void*, const char*)>(
+            ContentResolveId(kIdCultureBlockName));
+        if (nameBlock != nullptr)
+            nameBlock(static_cast<unsigned char*>(object) + 0x400, name);
+        WriteDefinitionModifierBlock(kind, object, name);
+        return;
+    }
+
+    // religion ($group,$name): the 0x1a50 source object. The group link and FUN_140991270 clone
+    // run after the fields are written; the clone is what the DB and finders answer.
+    if (std::strcmp(kind.kind, "religion") == 0) {
+        reinterpret_cast<void(__cdecl*)(void*, void*, void*)>(ctor)(object, nullptr, text);
+        WriteDefinitionModifierBlock(kind, object, name);
+        return;
+    }
+
+    // wonder/wonder_upgrade: the ctor is (object, ordinal, std::string* name), reversed from
+    // the generic (object, name, ordinal) contract (0x140BF7C20#L5-L18, 0x140C0AA60#L5-L18).
+    if (kind.ctorArgs != nullptr && std::strcmp(kind.ctorArgs, "$ordinal,$name") == 0) {
+        auto ordinalCtor = reinterpret_cast<void(__cdecl*)(void*, std::uint32_t, void*)>(ctor);
+        ordinalCtor(object, ordinal, text);
+        WriteDefinitionModifierBlock(kind, object, name);
+        return;
+    }
+
+    // offmap_policy/offmap_status: the generic (name, ordinal) ctor call matches, but the loader
+    // tail zeroes the flags vector at +0x420, sets frame +0x438 = 1 and patches the object vtable
+    // to 0x14101FA98 (0x14038DE10#L213-L219, 0x14038E480#L213-L219).
+    if (std::strcmp(kind.kind, "offmap_policy") == 0 ||
+        std::strcmp(kind.kind, "offmap_status") == 0) {
+        reinterpret_cast<void(__cdecl*)(void*, void*, std::uint32_t)>(ctor)(object, text, ordinal);
+        auto* bytes = static_cast<unsigned char*>(object);
+        std::memset(bytes + 0x420, 0, 0x18);
+        const std::uint32_t frame = 1;
+        std::memcpy(bytes + 0x438, &frame, sizeof(frame));
+        if (void* vtable = ContentResolveRva(0x101fa98u))
+            std::memcpy(bytes, &vtable, sizeof(vtable));
+        WriteDefinitionModifierBlock(kind, object, name);
+        return;
+    }
+
+    // artifact: the named block ctor FUN_1408700E0 builds the shared 0x420 block (name +0x368,
+    // desc +0x398, is_visible clause +0x3b8, int -1 +0x418); the artifact defaults follow
+    // (0x140177430#L5-L22): vtable 0x141004F60, active/allowed_gift pointers zero, quality 0,
+    // flags vector zero, indestructible 0, stacking 1, history 1, picture empty, slot token none.
+    if (std::strcmp(kind.kind, "artifact") == 0) {
+        reinterpret_cast<void(__cdecl*)(void*, void*, std::uint32_t)>(ctor)(object, text, ordinal);
+        auto* bytes = static_cast<unsigned char*>(object);
+        if (void* vtable = ContentResolveRva(0x1004f60u))
+            std::memcpy(bytes, &vtable, sizeof(vtable));
+        std::memset(bytes + 0x420, 0, 0x10);
+        const std::uint32_t quality = 0;
+        std::memcpy(bytes + 0x430, &quality, sizeof(quality));
+        std::memset(bytes + 0x438, 0, 0x18);
+        bytes[0x450] = 0;
+        bytes[0x451] = 1;
+        bytes[0x452] = 1;
+        std::memset(bytes + 0x458, 0, 0x10);
+        const std::uint64_t length = 0, capacity = 15;
+        std::memcpy(bytes + 0x468, &length, sizeof(length));
+        std::memcpy(bytes + 0x470, &capacity, sizeof(capacity));
+        const std::uint32_t slot = 0x18eu;
+        std::memcpy(bytes + 0x478, &slot, sizeof(slot));
+        WriteDefinitionModifierBlock(kind, object, name);
+        return;
+    }
+
+    // bloodline: the named block ctor FUN_1408700E0 builds the shared 0x420 block; the bloodline
+    // defaults follow (0x1401816D0#L5-L33): vtable 0x141005678, zero flags vector, the default
+    // picture string, stacking 1, allow_bastards 0, matrilineal_override 1, inheritance 0
+    // (all_descendants), and the active inline trigger clause at +0x460 (CClause ctor 18599,
+    // vtable 0x140FF2D40).
+    if (std::strcmp(kind.kind, "bloodline") == 0) {
+        reinterpret_cast<void(__cdecl*)(void*, void*, std::uint32_t)>(ctor)(object, text, ordinal);
+        auto* bytes = static_cast<unsigned char*>(object);
+        if (void* vtable = ContentResolveRva(0x1005678u))
+            std::memcpy(bytes, &vtable, sizeof(vtable));
+        std::memset(bytes + 0x420, 0, 0x18);
+        std::memset(bytes + 0x438, 0, 0x10);
+        const std::uint64_t length = 0, capacity = 15;
+        std::memcpy(bytes + 0x448, &length, sizeof(length));
+        std::memcpy(bytes + 0x450, &capacity, sizeof(capacity));
+        const char* defaultPicture = "GFX_bloodlines_placeholder_symbol";
+        assign(bytes + 0x438, defaultPicture, std::strlen(defaultPicture));
+        bytes[0x458] = 1;
+        bytes[0x459] = 0;
+        bytes[0x45a] = 1;
+        const std::uint32_t inheritance = 0;
+        std::memcpy(bytes + 0x45c, &inheritance, sizeof(inheritance));
+        if (auto* clauseCtor = reinterpret_cast<void* (__cdecl*)(void*, int)>(ContentResolveId(18599))) {
+            clauseCtor(bytes + 0x460, -1);
+            if (void* clauseVtable = ContentResolveRva(0xff2d40u))
+                std::memcpy(bytes + 0x460, &clauseVtable, sizeof(clauseVtable));
+        }
+        WriteDefinitionModifierBlock(kind, object, name);
+        return;
+    }
+
+    // execution_method: the ctor FUN_140354810(obj) takes no name and no ordinal, and the kind
+    // has no modifier block (no kModifierBlockKinds row) - the declaration name is only the
+    // module-side key and is never written into the object.
+    if (std::strcmp(kind.kind, "execution_method") == 0) {
+        reinterpret_cast<void(__cdecl*)(void*)>(ctor)(object);
+        // The object has no name field; remember the declaration key so the clause and
+        // weighted-block entries that run after the append window can reach this entry.
+        if (name != nullptr && name[0] != '\0')
+            g_executionMethodByName[name] = object;
+        return;
+    }
 
     // `$id`: the ctor takes the object's identity and nothing else. The identity is the token id
     // of the name (0x140C37D50), which is the word the kind's registry searches on (game_rule:
@@ -478,6 +1245,54 @@ void ContentPrepare(const ck2net::Ck2NetKindDesc& kind, void* object) {
 }
 
 void ContentInsertHash(const ck2net::Ck2NetKindDesc& kind, void* registry, void* object) {
+    // objective: the generic hash header is pair 0 only; ContentAfterInsertObjective picks the
+    // category pair from the name prefix and inserts into that pair's hash.
+    if (std::strcmp(kind.kind, "objective") == 0) return;
+    // religion_feature child: the parent link pushes it into group+0x18; there is no name hash.
+    if (std::strcmp(kind.kind, "religion_feature") == 0) return;
+    if (kind.insert.kind == ck2net::Ck2NetInsert::TokenHashVector) {
+        // The loader's bespoke token-keyed insert (0x140A2DEC0#L243-L251): prepend a 0x10-byte
+        // {object, next} node into buckets[id % bucketCount] and increment count, where the id
+        // is the u32 token id at object + kind.idField. The vector push is ContentInsertVector.
+        if (registry == nullptr || object == nullptr) return;
+        auto* bytes = static_cast<unsigned char*>(registry);
+        const std::size_t width = kind.idWidth != 0 ? kind.idWidth : sizeof(std::uint32_t);
+        std::uint32_t id = 0;
+        std::memcpy(&id, static_cast<const unsigned char*>(object) + kind.idField, width);
+        // kinds.csv: count is the hash count, bucket the bucket-count word, buckets the pointer
+        // to the bucket array. The generated desc stores the same offsets as the loader layout.
+        std::uint32_t bucketWord = 0;
+        std::memcpy(&bucketWord, bytes + kind.registry.bucket, sizeof(bucketWord));
+        void** buckets = nullptr;
+        std::memcpy(&buckets, bytes + kind.registry.buckets, sizeof(buckets));
+        if (bucketWord == 0 || buckets == nullptr) {
+            Log(2, "succession_voting insert: the registry bucket table is empty - object not inserted");
+            return;
+        }
+        auto* node = static_cast<void**>(ContentAllocate(2 * sizeof(void*)));
+        if (node == nullptr) {
+            Log(2, "succession_voting insert: no memory for the 0x10-byte bucket node");
+            return;
+        }
+        void** bucket = &buckets[id % bucketWord];
+        node[0] = object;
+        node[1] = *bucket;
+        *bucket = node;
+        std::uint32_t count = 0;
+        std::memcpy(&count, bytes + kind.registry.count, sizeof(count));
+        ++count;
+        std::memcpy(bytes + kind.registry.count, &count, sizeof(count));
+        return;
+    }
+    // religion: FUN_140991270 assigns the ordinal, allocates the 0x1aa0 clone, copies the source
+    // into it and inserts the clone into the hash, the DB+0x28 vector and the DB+0x58 order list.
+    if (std::strcmp(kind.kind, "religion") == 0) {
+        auto registerReligion = reinterpret_cast<void(__cdecl*)(void*, void*)>(
+            ContentResolveId(kind.insert.helper));
+        if (registerReligion != nullptr && registry != nullptr && object != nullptr)
+            registerReligion(registry, object);
+        return;
+    }
     auto insert = reinterpret_cast<void(__cdecl*)(void*, void*)>(
         ContentResolveId(kind.insert.helper));
     // The insert takes the hash header, which is registry.count bytes into the registry object: 0
@@ -488,6 +1303,17 @@ void ContentInsertHash(const ck2net::Ck2NetKindDesc& kind, void* registry, void*
 }
 
 void ContentInsertVector(const ck2net::Ck2NetKindDesc& kind, void* registry, void* object) {
+    // A culture is nested in its group list and the DB name hash; the DB +0x10 vector holds the
+    // groups, so the generic vector push would file the culture as a group.
+    if (std::strcmp(kind.kind, "culture") == 0) return;
+    // A religion's clone already sits in DB+0x28 through FUN_140991270; the generic push would
+    // file the 0x1a50 source beside it and the source is not what finders answer.
+    if (std::strcmp(kind.kind, "religion") == 0) return;
+    // objective: the generic push would file every objective into the Ambition pair; the hand
+    // fan-out picks the pair from the name prefix.
+    if (std::strcmp(kind.kind, "objective") == 0) return;
+    // religion_feature child: ContentLinkParent pushes it into its group's +0x18 child vector.
+    if (std::strcmp(kind.kind, "religion_feature") == 0) return;
     if (kind.insert.kind == ck2net::Ck2NetInsert::Value) {
         // Shape E: the vector holds the record itself, so the append copies `size` bytes into
         // `end` after growing, and the same identity id goes into the parallel u32 vector the
@@ -544,7 +1370,40 @@ void ContentInsertVector(const ck2net::Ck2NetKindDesc& kind, void* registry, voi
     push(static_cast<unsigned char*>(registry) + kind.registry.begin, &element);
 }
 
+// religion: the source 0x1a50 object is built and written, FUN_140991270 clones it into the
+// DB-visible 0x1aa0 object; the clone is what the finders and consumers read. Remember the pair
+// so the kind's object finaliser (FUN_14099EB30) and the link pass (FUN_14099D5C0) run on the
+// clone.
+std::unordered_map<void*, void*> g_religionClones;
+
+void ContentAfterInsertReligion(const ck2net::Ck2NetKindDesc& kind, void* registry, void* object,
+                                bool existing) {
+    if (registry == nullptr || object == nullptr || existing) return;
+    const std::string name = ReadContentObjectString(object, kind.nameOffset);
+    if (name.empty()) return;
+    void* clone = ContentFindName(kind, registry, name.c_str());
+    if (clone == nullptr || clone == object) return;
+    g_religionClones[object] = clone;
+}
+
 bool ContentFinalise(const ck2net::Ck2NetKindDesc& kind, void* object) {
+    if (std::strcmp(kind.kind, "religion") == 0) {
+        void* clone = object;
+        auto found = g_religionClones.find(object);
+        if (found != g_religionClones.end() && found->second != nullptr) clone = found->second;
+        auto linker = reinterpret_cast<void(__cdecl*)(void*)>(ContentResolveId(kIdReligionLinker));
+        auto finalise = reinterpret_cast<void(__cdecl*)(void*)>(ContentResolveId(kind.finaliser));
+        if (linker == nullptr || finalise == nullptr) return false;
+        bool okay = true;
+        __try {
+            linker(clone);
+            finalise(clone);
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+            okay = false;
+        }
+        g_religionClones.erase(object);
+        return okay;
+    }
     auto finalise = reinterpret_cast<void(__cdecl*)(void*)>(ContentResolveId(kind.finaliser));
     if (finalise == nullptr)
         return false;
@@ -593,8 +1452,8 @@ bool ContentWriteString(const ck2net::Ck2NetKindDesc& kind, void* object,
 
 bool ContentWriteStringList(const ck2net::Ck2NetKindDesc& kind, void* object,
                             const ck2net::Ck2NetFieldDesc& field,
-                            const ck2net::content::DeclaredField& value, char* error,
-                            std::size_t capacity) {
+                            const ck2net::content::DeclaredField& value, bool existing,
+                            char* error, std::size_t capacity) {
     auto assign = reinterpret_cast<void(__cdecl*)(void*, const char*, std::size_t)>(
         ContentResolveId(kIdContentStringAssign));
     auto grow = reinterpret_cast<void(__cdecl*)(void*, std::size_t)>(
@@ -615,7 +1474,42 @@ bool ContentWriteStringList(const ck2net::Ck2NetKindDesc& kind, void* object,
     };
     auto* header = reinterpret_cast<VectorHeader*>(
         static_cast<unsigned char*>(object) + field.offset);
-    for (std::uint32_t index = 0; index < value.itemCount; ++index) {
+
+    // On an existing object a declaration's list replaces the stored list: update the elements
+    // that stay in place through the engine's own assign (never memset a live std::string), then
+    // append the remainder or destroy the trailing elements the shorter list drops.
+    std::uint32_t existingCount = 0;
+    if (existing && header->begin != nullptr && header->end != nullptr &&
+        header->end >= header->begin)
+        existingCount = static_cast<std::uint32_t>((header->end - header->begin) / 0x20);
+
+    // Resolve the destructor before touching the live vector: a shrink with no destructor must
+    // refuse without partially rewriting the kept elements.
+    void(__cdecl* destroy)(void*) = nullptr;
+    if (value.itemCount < existingCount) {
+        destroy = reinterpret_cast<void(__cdecl*)(void*)>(
+            ContentResolveId(kIdContentStringDestroy));
+        if (destroy == nullptr) {
+            std::snprintf(error, capacity, "the engine string destructor is not resolved");
+            return false;
+        }
+    }
+
+    const std::uint32_t keep = existingCount < value.itemCount ? existingCount : value.itemCount;
+    for (std::uint32_t index = 0; index < keep; ++index) {
+        const char* item = value.items != nullptr ? value.items[index] : "";
+        assign(header->begin + static_cast<std::size_t>(index) * 0x20, item,
+               std::strlen(item));
+    }
+    if (value.itemCount < existingCount) {
+        for (std::uint32_t index = value.itemCount; index < existingCount; ++index) {
+            unsigned char* slot = header->begin + static_cast<std::size_t>(index) * 0x20;
+            destroy(slot);
+            std::memset(slot, 0, 0x20);
+        }
+        header->end = header->begin + static_cast<std::size_t>(value.itemCount) * 0x20;
+    }
+    for (std::uint32_t index = existingCount; index < value.itemCount; ++index) {
         if (header->end == header->cap)
             grow(header, 1);
         if (header->end == nullptr) {
@@ -625,7 +1519,8 @@ bool ContentWriteStringList(const ck2net::Ck2NetKindDesc& kind, void* object,
         unsigned char* slot = header->end;
         std::memset(slot, 0, 0x20);
         *reinterpret_cast<std::size_t*>(slot + 0x18) = 15;
-        assign(slot, value.items[index], std::strlen(value.items[index]));
+        const char* item = value.items != nullptr ? value.items[index] : "";
+        assign(slot, item, std::strlen(item));
         header->end += 0x20;
     }
     return true;
@@ -719,9 +1614,57 @@ bool ContentWriteOptionList(const ck2net::Ck2NetKindDesc& kind, void* object,
     return true;
 }
 
+// The job-title action list: the parser's 0x38-byte node linked list at +0x368/+0x370 with count
+// at +0x378 (0x140A79470#L33-L88). Each node carries the name std::string at +0, prev +0x20,
+// next +0x28 and a byte +0x30; the finaliser consumes and frees the list after the append.
+bool ContentWriteActionList(const ck2net::Ck2NetKindDesc& kind, void* object,
+                            const ck2net::Ck2NetFieldDesc& field,
+                            const ck2net::content::DeclaredField& value, char* error,
+                            std::size_t capacity) {
+    auto assign = reinterpret_cast<void(__cdecl*)(void*, const char*, std::size_t)>(
+        ContentResolveId(kIdContentStringAssign));
+    if (assign == nullptr) {
+        std::snprintf(error, capacity, "std::string::assign unresolved");
+        return false;
+    }
+    if (field.offset + 0x14 > kind.size) {
+        std::snprintf(error, capacity, "the action list head, tail and count exceed the object");
+        return false;
+    }
+    auto* header = static_cast<unsigned char*>(object) + field.offset;
+    void* tail = nullptr;
+    std::memcpy(&tail, header + 8, sizeof(tail));
+    std::int32_t count = 0;
+    std::memcpy(&count, header + 0x10, sizeof(count));
+    for (std::uint32_t index = 0; index < value.itemCount; ++index) {
+        const char* name = value.items != nullptr && value.items[index] != nullptr
+                               ? value.items[index]
+                               : "";
+        auto* node = static_cast<unsigned char*>(ContentAllocate(0x38));
+        if (node == nullptr) {
+            std::snprintf(error, capacity, "the action list node allocation failed");
+            return false;
+        }
+        std::memset(node, 0, 0x38);
+        const std::size_t nameSize = std::strlen(name);
+        *reinterpret_cast<std::size_t*>(node + 0x18) = 15;
+        assign(node, name, nameSize);
+        if (tail != nullptr)
+            std::memcpy(static_cast<unsigned char*>(tail) + 0x28, &node, sizeof(node));
+        else
+            std::memcpy(header, &node, sizeof(node));
+        std::memcpy(node + 0x20, &tail, sizeof(tail));
+        tail = node;
+        std::memcpy(header + 8, &tail, sizeof(tail));
+        count += 1;
+        std::memcpy(header + 0x10, &count, sizeof(count));
+    }
+    return true;
+}
+
 bool ContentWriteField(const ck2net::Ck2NetKindDesc& kind, void* object,
                        const ck2net::Ck2NetFieldDesc& field,
-                       const ck2net::content::DeclaredField& value, char* error,
+                       const ck2net::content::DeclaredField& value, bool existing, char* error,
                        std::size_t capacity) {
     if (field.write == nullptr) {
         std::snprintf(error, capacity, "field has no writer");
@@ -733,59 +1676,1013 @@ bool ContentWriteField(const ck2net::Ck2NetKindDesc& kind, void* object,
             std::snprintf(error, capacity, "raw field has an invalid offset or width");
             return false;
         }
-        std::memcpy(static_cast<unsigned char*>(object) + field.offset, &value.integer,
+        std::int64_t stored = value.integer;
+        // wonder default_picture_stage stores script value + 1 (0x140BF80E0#L350-L353).
+        if (std::strcmp(kind.kind, "wonder") == 0 &&
+            std::strcmp(field.script, "default_picture_stage") == 0)
+            stored += 1;
+        std::memcpy(static_cast<unsigned char*>(object) + field.offset, &stored,
                     field.width);
+        // The law parser mirrors is_high_prio (+0x91d) into +0x91e (0x140466370#L197-L204).
+        if ((std::strcmp(kind.kind, "law") == 0 || std::strcmp(kind.kind, "government") == 0) &&
+            std::strcmp(field.script, "is_high_prio") == 0 &&
+            field.offset + 0x1 < kind.size) {
+            const unsigned char highPriority = static_cast<unsigned char>(value.integer != 0);
+            static_cast<unsigned char*>(object)[0x91e] = highPriority;
+        }
+        // The trait parser's ruler_designer_cost arm also sets +0xee4 = 1 so the finaliser skips
+        // its computed cost (0x140AA4C00#L526-L530, 0x140AA7550#L384).
+        if (std::strcmp(kind.kind, "trait") == 0 &&
+            std::strcmp(field.script, "ruler_designer_cost") == 0 &&
+            field.offset + 0x4 <= kind.size) {
+            static_cast<unsigned char*>(object)[0xee4] = 1;
+        }
+        // Religion parser mirrors (0x14099BD90): the key writes two slots or ORs a pair.
+        if (std::strcmp(kind.kind, "religion") == 0) {
+            auto* bytes = static_cast<unsigned char*>(object);
+            if (std::strcmp(field.script, "can_demand_religious_conversion") == 0 &&
+                field.offset + 1 <= kind.size && 0xba5 < kind.size) {
+                bytes[0xba5] = static_cast<unsigned char>(value.integer != 0);
+            } else if (std::strcmp(field.script, "allow_viking_invasion") == 0 &&
+                       field.offset + 1 <= kind.size && 0xb9e < kind.size) {
+                bytes[0xb9e] = static_cast<unsigned char>(value.integer != 0);
+            } else if (std::strcmp(field.script, "pentarchy") == 0 &&
+                       field.offset + 1 <= kind.size && 0xb9b < kind.size) {
+                bytes[0xb9b] = static_cast<unsigned char>(bytes[0xb9b] |
+                                                          (value.integer != 0 ? 1 : 0));
+            }
+        }
+        return true;
+    }
+    if (writer == "parent-name") {
+        // religion_feature: the child stores no parent pointer; a supplied group name must match
+        // the group the existing child already sits in (a new child is linked after its fields).
+        if (std::strcmp(kind.kind, "religion_feature") == 0 && existing) {
+            const char* groupName = value.text != nullptr ? value.text : "";
+            if (groupName[0] == '\0') {
+                std::snprintf(error, capacity, "the religion_feature group name is empty");
+                return false;
+            }
+            const ck2net::Ck2NetKindDesc* groupKind = ContentKindDesc("religion_feature_group");
+            void* groupRegistry = groupKind != nullptr ? ContentResolveRegistry(*groupKind)
+                                                       : nullptr;
+            void* group = groupKind != nullptr && groupRegistry != nullptr
+                              ? ContentFindName(*groupKind, groupRegistry, groupName)
+                              : nullptr;
+            bool found = false;
+            if (group != nullptr) {
+                auto* bytes = static_cast<unsigned char*>(group) + 0x18;
+                void** begin = nullptr;
+                void** end = nullptr;
+                std::memcpy(&begin, bytes, sizeof(begin));
+                std::memcpy(&end, bytes + 8, sizeof(end));
+                for (void** cursor = begin; begin != nullptr && cursor < end; ++cursor) {
+                    if (*cursor == object) {
+                        found = true;
+                        break;
+                    }
+                }
+            }
+            if (!found) {
+                std::snprintf(error, capacity,
+                              "the existing religion_feature is not in group '%s'", groupName);
+                return false;
+            }
+        }
+        return true;
+    }
+    if (writer == "constant-int32") {
+        if (field.offset + sizeof(std::int32_t) > kind.size) {
+            std::snprintf(error, capacity, "constant field exceeds the object");
+            return false;
+        }
+        const char* constantText = field.defaultValue != nullptr ? field.defaultValue : "";
+        const std::int32_t constant = static_cast<std::int32_t>(
+            std::strtol(constantText[0] != '\0' ? constantText : "0", nullptr, 0));
+        std::memcpy(static_cast<unsigned char*>(object) + field.offset, &constant,
+                    sizeof(constant));
         return true;
     }
     if (writer == "engine-string" || writer == "loc-key")
         return ContentWriteString(kind, object, field, value, error, capacity);
     if (writer == "engine-string-list")
-        return ContentWriteStringList(kind, object, field, value, error, capacity);
+        return ContentWriteStringList(kind, object, field, value, existing, error, capacity);
     if (writer == "engine-option-list")
         return ContentWriteOptionList(kind, object, field, value, error, capacity);
+    if (writer == "job-title-action-list")
+        return ContentWriteActionList(kind, object, field, value, error, capacity);
+    if (writer == "trait-visibility") {
+        // The two alias script keys share the visibility int at +0xe88 with `hidden`; the engine
+        // parser stores a fixed code for each key (0x140AA4C00#L670-L684, #L728-L742).
+        std::uint32_t code = 0;
+        if (std::strcmp(field.script, "hidden_from_others") == 0) code = 2;
+        else if (std::strcmp(field.script, "same_trait_visibility") == 0) code = 1;
+        else {
+            std::snprintf(error, capacity, "trait-visibility writer called for a non-visibility field");
+            return false;
+        }
+        if (field.offset + sizeof(code) > kind.size) {
+            std::snprintf(error, capacity, "trait visibility alias exceeds the object");
+            return false;
+        }
+        std::memcpy(static_cast<unsigned char*>(object) + field.offset, &code, sizeof(code));
+        return true;
+    }
+    if (writer == "trait-string-alias")
+        return ContentWriteString(kind, object, field, value, error, capacity);
+    if (writer == "int32-alias") {
+        // A width-0 alias of an int32 slot another script key owns (religion_modifier authority
+        // shares +0x54 with opinion, 0x1408B1130#L31-L33): store the integer at the shared offset.
+        if (field.offset + sizeof(std::int32_t) > kind.size) {
+            std::snprintf(error, capacity, "the int32 alias exceeds the object");
+            return false;
+        }
+        const std::int32_t stored = static_cast<std::int32_t>(value.integer);
+        std::memcpy(static_cast<unsigned char*>(object) + field.offset, &stored, sizeof(stored));
+        return true;
+    }
+    if (writer == "years-alias") {
+        // religion_modifier years (0x2883) parses as an integer then stores value * 12 into the
+        // months slot at +0x58 (0x1408B1130#L24-L29).
+        if (field.offset + sizeof(std::int32_t) > kind.size) {
+            std::snprintf(error, capacity, "the years alias exceeds the object");
+            return false;
+        }
+        const std::int32_t stored = static_cast<std::int32_t>(value.integer * 12);
+        std::memcpy(static_cast<unsigned char*>(object) + field.offset, &stored, sizeof(stored));
+        return true;
+    }
+    if (writer == "graphical-culture-list")
+        return WriteGraphicalCultureField(kind, object, field, value, true, error, capacity);
+    if (writer == "graphical-culture-single")
+        return WriteGraphicalCultureField(kind, object, field, value, true, error, capacity);
+    if (writer == "graphical-culture-append")
+        return WriteGraphicalCultureField(kind, object, field, value, false, error, capacity);
+    if (writer == "culture-name-list")
+        return WriteCultureNameList(kind, object, field, value, error, capacity);
+    if (writer == "culture-ref")
+        return WriteCultureRef(kind, object, field, value, error, capacity);
+    if (writer == "pointer-trigger") {
+        std::snprintf(error, capacity,
+                      "is a pointer-stored trigger clause; install it through the clause seam, "
+                      "not the scalar field bag");
+        return false;
+    }
+    if (writer == "weighted-block") {
+        std::snprintf(error, capacity,
+                      "is a weighted block; set it through the weighted-block entry, not the "
+                      "scalar field bag");
+        return false;
+    }
+    if (writer == "council-voting-list") {
+        // council_position voting_patterns (+0x188): pointer vector of council_voting objects;
+        // names resolve through FUN_1401AC900 on the shared manager +0x28 (the carried
+        // council_voting registry) and a miss stores the sentinel DAT_141665E40. Replace the
+        // vector wholesale, as the parser does (FUN_140409b20 then fills every slot).
+        if (field.offset + 0x18u > kind.size) {
+            std::snprintf(error, capacity, "the council-voting-list vector header exceeds the object");
+            return false;
+        }
+        const ck2net::Ck2NetKindDesc* votingKind = ContentKindDesc("council_voting");
+        void* votingRegistry = votingKind != nullptr ? ContentResolveRegistry(*votingKind)
+                                                     : nullptr;
+        auto push = reinterpret_cast<void(__cdecl*)(void*, void*)>(ContentResolveId(2710));
+        if (votingKind == nullptr || votingRegistry == nullptr || push == nullptr) {
+            std::snprintf(error, capacity,
+                          "the council_voting registry or list adapter is not in this host");
+            return false;
+        }
+        auto* base = static_cast<unsigned char*>(object) + field.offset;
+        unsigned char* begin = nullptr;
+        std::memcpy(&begin, base, sizeof(begin));
+        std::memcpy(base + 0x08, &begin, sizeof(begin));
+        for (std::uint32_t index = 0; index < value.itemCount; ++index) {
+            const char* name = value.items != nullptr && value.items[index] != nullptr
+                                   ? value.items[index]
+                                   : "";
+            if (name[0] == '\0') continue;
+            void* found = ContentFindName(*votingKind, votingRegistry, name);
+            if (found == nullptr) {
+                Log(1, "council_position voting_patterns: name '%s' does not resolve in the "
+                       "council_voting registry - sentinel stored", name);
+                if (auto** cell = static_cast<void**>(ContentResolveRva(0x1665e40u)))
+                    found = *cell;
+            }
+            void* element = found;
+            push(base, &element);
+        }
+        return true;
+    }
+    if (writer == "trigger-map") {
+        std::snprintf(error, capacity,
+                      "is a keyed trigger map; set it through the trigger-map entry "
+                      "(triggers.<key>), not the scalar field bag");
+        return false;
+    }
+    if (writer == "feature-list") {
+        std::snprintf(error, capacity,
+                      "is a nested feature list; declare features through the ReligionFeature "
+                      "builder, not the scalar field bag");
+        return false;
+    }
+    if (writer == "bit-flag") {
+        if (field.offset >= kind.size) {
+            std::snprintf(error, capacity, "bit-flag field offset is past the object");
+            return false;
+        }
+        auto* bytes = static_cast<unsigned char*>(object);
+        // can_build_holdings is one script key that writes four bits together
+        // (0x1407AEF70#L1071-L1095): 0x196e bits 6/7 and 0x196f bits 0/1.
+        if (kind.kind != nullptr && std::strcmp(kind.kind, "government") == 0 &&
+            std::strcmp(field.script, "can_build_holdings") == 0) {
+            const bool on = value.integer != 0;
+            const std::pair<std::uint32_t, unsigned> bits[] = {
+                {0x196eu, 6u}, {0x196eu, 7u}, {0x196fu, 0u}, {0x196fu, 1u}};
+            for (const auto& one : bits) {
+                if (one.first >= kind.size) continue;
+                if (on) bytes[one.first] |= static_cast<unsigned char>(1u << one.second);
+                else bytes[one.first] &= static_cast<unsigned char>(~(1u << one.second));
+            }
+            return true;
+        }
+        if (field.bit >= 8u) {
+            std::snprintf(error, capacity, "bit-flag bit index %u is not in 0..7", field.bit);
+            return false;
+        }
+        if (value.integer != 0) bytes[field.offset] |= static_cast<unsigned char>(1u << field.bit);
+        else bytes[field.offset] &= static_cast<unsigned char>(~(1u << field.bit));
+        return true;
+    }
+    if (writer == "holding-index-list" || writer == "tier-list") {
+        if (field.offset + 0x18u > kind.size) {
+            std::snprintf(error, capacity, "the index list vector header exceeds the object");
+            return false;
+        }
+        auto intern = reinterpret_cast<std::uint32_t(__cdecl*)(void*)>(
+            ContentResolveId(kIdTokenId));
+        const bool tier = writer == "tier-list";
+        auto mapToken = reinterpret_cast<int(__cdecl*)(int)>(
+            ContentResolveId(tier ? kIdTierMap : kIdHoldingIndexMap));
+        auto push = reinterpret_cast<void(__cdecl*)(void*, void*)>(
+            ContentResolveId(kIdCultureIntVectorPush));
+        if (intern == nullptr || mapToken == nullptr || push == nullptr) {
+            std::snprintf(error, capacity, "the index-list adapter is not resolved in this host");
+            return false;
+        }
+        struct VectorHeader {
+            unsigned char* begin;
+            unsigned char* end;
+            unsigned char* cap;
+        };
+        auto* header = reinterpret_cast<VectorHeader*>(
+            static_cast<unsigned char*>(object) + field.offset);
+        if (existing && header->begin != nullptr && header->end != nullptr &&
+            header->end >= header->begin)
+            header->end = header->begin;
+        for (std::uint32_t index = 0; index < value.itemCount; ++index) {
+            const char* name = value.items != nullptr && value.items[index] != nullptr
+                                   ? value.items[index]
+                                   : "";
+            if (name[0] == '\0') {
+                std::snprintf(error, capacity, "%s has an empty name",
+                              tier ? "tier-list" : "holding-index-list");
+                return false;
+            }
+            alignas(16) unsigned char text[0x20] = {};
+            FillContentString(text, name, std::strlen(name));
+            const int mapped = mapToken(static_cast<int>(intern(text)));
+            std::int32_t stored = mapped;
+            push(header, &stored);
+        }
+        return true;
+    }
+    if (writer == "token-list") {
+        // wonder flags (+0x110) and wonder_upgrade flags (+0x200): a custom 0x18 collection
+        // {vtable, data +8, cap +0x10, count +0x14}; each name interns to a token id, is
+        // deduplicated, and append grows through FUN_140C09450 (id 21734).
+        if (field.offset + 0x18u > kind.size) {
+            std::snprintf(error, capacity, "the token-list collection header exceeds the object");
+            return false;
+        }
+        auto intern = reinterpret_cast<std::uint32_t(__cdecl*)(void*)>(
+            ContentResolveId(kIdTokenId));
+        auto append = reinterpret_cast<void(__cdecl*)(void*, std::uint32_t, const void*)>(
+            ContentResolveId(21734));
+        if (intern == nullptr || append == nullptr) {
+            std::snprintf(error, capacity, "the token-list adapter is not resolved in this host");
+            return false;
+        }
+        auto* base = static_cast<unsigned char*>(object) + field.offset;
+        for (std::uint32_t index = 0; index < value.itemCount; ++index) {
+            const char* name = value.items != nullptr && value.items[index] != nullptr
+                                   ? value.items[index]
+                                   : "";
+            if (name[0] == '\0') continue;
+            alignas(16) unsigned char text[0x20] = {};
+            FillContentString(text, name, std::strlen(name));
+            std::uint32_t token = intern(text);
+            unsigned char* data = nullptr;
+            std::uint32_t count = 0;
+            std::memcpy(&data, base + 0x8, sizeof(data));
+            std::memcpy(&count, base + 0x14, sizeof(count));
+            bool duplicate = false;
+            for (std::uint32_t slot = 0; slot < count && data != nullptr; ++slot) {
+                std::uint32_t existing = 0;
+                std::memcpy(&existing, data + slot * sizeof(std::uint32_t), sizeof(existing));
+                if (existing == token) {
+                    duplicate = true;
+                    break;
+                }
+            }
+            if (duplicate) continue;
+            const std::uint32_t next = count + 1;
+            append(base, next, &token);
+        }
+        return true;
+    }
+    if (writer == "upgrade-ref-list") {
+        // wonder available_upgrades (+0xB8): resolve each name against the wonder_upgrade
+        // registry DAT_14185A708 by name and store the pointer (a miss stores the sentinel
+        // DAT_14185A830) through FUN_14026F4F0 (id 5289), deduplicated.
+        if (field.offset + 0x18u > kind.size) {
+            std::snprintf(error, capacity, "the upgrade-ref collection header exceeds the object");
+            return false;
+        }
+        const ck2net::Ck2NetKindDesc* upgradeKind = ContentKindDesc("wonder_upgrade");
+        void* upgradeRegistry = upgradeKind != nullptr ? ContentResolveRegistry(*upgradeKind)
+                                                       : nullptr;
+        auto append = reinterpret_cast<void(__cdecl*)(void*, std::uint32_t, const void*)>(
+            ContentResolveId(5289));
+        if (upgradeKind == nullptr || upgradeRegistry == nullptr || append == nullptr) {
+            std::snprintf(error, capacity,
+                          "the wonder_upgrade registry or upgrade-ref adapter is not in this host");
+            return false;
+        }
+        void* sentinel = nullptr;
+        if (auto** cell = static_cast<void**>(ContentResolveRva(0x185a830u)))
+            sentinel = *cell;
+        auto* base = static_cast<unsigned char*>(object) + field.offset;
+        for (std::uint32_t index = 0; index < value.itemCount; ++index) {
+            const char* name = value.items != nullptr && value.items[index] != nullptr
+                                   ? value.items[index]
+                                   : "";
+            if (name[0] == '\0') continue;
+            void* found = ContentFindName(*upgradeKind, upgradeRegistry, name);
+            if (found == nullptr) found = sentinel;
+            unsigned char* data = nullptr;
+            std::uint32_t count = 0;
+            std::memcpy(&data, base + 0x8, sizeof(data));
+            std::memcpy(&count, base + 0x14, sizeof(count));
+            bool duplicate = false;
+            for (std::uint32_t slot = 0; slot < count && data != nullptr; ++slot) {
+                void* existing = nullptr;
+                std::memcpy(&existing, data + slot * sizeof(void*), sizeof(existing));
+                if (existing == found) {
+                    duplicate = true;
+                    break;
+                }
+            }
+            if (duplicate) continue;
+            const std::uint32_t next = count + 1;
+            append(base, next, &found);
+        }
+        return true;
+    }
+    if (writer == "stage-list") {
+        std::snprintf(error, capacity,
+                      "is a nested 0x7d0 stage sub-object list (key handler 0x140BF75A0 has no "
+                      "decompiled body); not carried first cut");
+        return false;
+    }
+    if (writer == "string-map") {
+        std::snprintf(error, capacity,
+                      "is a custom 0x40 string map; not carried first cut");
+        return false;
+    }
+    if (writer == "int-token-list") {
+        // offmap_power policies/statuses (+0x2b8/+0x2d0) and offmap_policy/status flags (+0x420):
+        // plain std::vector<int> {begin, end, cap}; each name interns to a token id, is
+        // deduplicated against the stored ids and appended; grow through FUN_1400EB7B0 (id 3100).
+        if (field.offset + 0x18u > kind.size) {
+            std::snprintf(error, capacity, "the int-token vector header exceeds the object");
+            return false;
+        }
+        auto intern = reinterpret_cast<std::uint32_t(__cdecl*)(void*)>(
+            ContentResolveId(kIdTokenId));
+        auto grow = reinterpret_cast<void(__cdecl*)(void*, std::size_t)>(ContentResolveId(3100));
+        if (intern == nullptr || grow == nullptr) {
+            std::snprintf(error, capacity, "the int-token-list adapter is not resolved in this host");
+            return false;
+        }
+        auto* base = static_cast<unsigned char*>(object) + field.offset;
+        for (std::uint32_t index = 0; index < value.itemCount; ++index) {
+            const char* name = value.items != nullptr && value.items[index] != nullptr
+                                   ? value.items[index]
+                                   : "";
+            if (name[0] == '\0') continue;
+            alignas(16) unsigned char text[0x20] = {};
+            FillContentString(text, name, std::strlen(name));
+            const std::uint32_t token = intern(text);
+            unsigned char* begin = nullptr;
+            unsigned char* end = nullptr;
+            unsigned char* cap = nullptr;
+            std::memcpy(&begin, base + 0x0, sizeof(begin));
+            std::memcpy(&end, base + 0x8, sizeof(end));
+            std::memcpy(&cap, base + 0x10, sizeof(cap));
+            bool duplicate = false;
+            for (unsigned char* cursor = begin; cursor != nullptr && cursor + 4 <= end; cursor += 4) {
+                std::uint32_t existing = 0;
+                std::memcpy(&existing, cursor, sizeof(existing));
+                if (existing == token) {
+                    duplicate = true;
+                    break;
+                }
+            }
+            if (duplicate) continue;
+            if (end == cap) {
+                grow(base, 1);
+                std::memcpy(&end, base + 0x8, sizeof(end));
+                std::memcpy(&cap, base + 0x10, sizeof(cap));
+                if (end == cap) {
+                    std::snprintf(error, capacity, "the int-token vector did not grow");
+                    return false;
+                }
+            }
+            std::memcpy(end, &token, sizeof(token));
+            end += sizeof(token);
+            std::memcpy(base + 0x8, &end, sizeof(end));
+        }
+        return true;
+    }
+    if (writer == "trait-list") {
+        // objective potential_traits/good_traits/bad_traits (+0x408/+0x420/+0x438):
+        // std::vector<int> of trait ids; each name resolves through the trait name finder
+        // FUN_140AAB200 (trait kind find 18444) and reads the id at trait+0xe8c; grow through
+        // FUN_1400EB7B0 (id 3100) exactly as the int-token list.
+        if (field.offset + 0x18u > kind.size) {
+            std::snprintf(error, capacity, "the trait-list vector header exceeds the object");
+            return false;
+        }
+        const ck2net::Ck2NetKindDesc* traitKind = ContentKindDesc("trait");
+        void* traitRegistry = traitKind != nullptr ? ContentResolveRegistry(*traitKind) : nullptr;
+        auto grow = reinterpret_cast<void(__cdecl*)(void*, std::size_t)>(ContentResolveId(3100));
+        if (traitKind == nullptr || traitRegistry == nullptr || grow == nullptr) {
+            std::snprintf(error, capacity,
+                          "the trait registry or trait-list adapter is not in this host");
+            return false;
+        }
+        auto* base = static_cast<unsigned char*>(object) + field.offset;
+        for (std::uint32_t index = 0; index < value.itemCount; ++index) {
+            const char* name = value.items != nullptr && value.items[index] != nullptr
+                                   ? value.items[index]
+                                   : "";
+            if (name[0] == '\0') continue;
+            void* trait = ContentFindName(*traitKind, traitRegistry, name);
+            if (trait == nullptr) {
+                std::snprintf(error, capacity, "trait '%s' does not resolve", name);
+                return false;
+            }
+            std::int32_t id = 0;
+            std::memcpy(&id, static_cast<unsigned char*>(trait) + 0xe8cu, sizeof(id));
+            unsigned char* end = nullptr;
+            unsigned char* cap = nullptr;
+            std::memcpy(&end, base + 0x8, sizeof(end));
+            std::memcpy(&cap, base + 0x10, sizeof(cap));
+            if (end == cap) {
+                grow(base, 1);
+                std::memcpy(&end, base + 0x8, sizeof(end));
+                std::memcpy(&cap, base + 0x10, sizeof(cap));
+                if (end == cap) {
+                    std::snprintf(error, capacity, "the trait-list vector did not grow");
+                    return false;
+                }
+            }
+            std::memcpy(end, &id, sizeof(id));
+            end += sizeof(id);
+            std::memcpy(base + 0x8, &end, sizeof(end));
+        }
+        return true;
+    }
+    if (writer == "int-list") {
+        // trade_route start (+0x798): std::vector<int> of province ids, create-only.
+        if (field.offset + 0x18u > kind.size) {
+            std::snprintf(error, capacity, "the int-list vector header exceeds the object");
+            return false;
+        }
+        auto grow = reinterpret_cast<void(__cdecl*)(void*, std::size_t)>(ContentResolveId(3100));
+        if (grow == nullptr) {
+            std::snprintf(error, capacity, "the int-list adapter is not resolved in this host");
+            return false;
+        }
+        auto* base = static_cast<unsigned char*>(object) + field.offset;
+        for (std::uint32_t index = 0; index < value.itemCount; ++index) {
+            const char* item = value.items != nullptr && value.items[index] != nullptr
+                                   ? value.items[index]
+                                   : "";
+            if (item[0] == '\0') continue;
+            const std::int32_t number = static_cast<std::int32_t>(std::strtoll(item, nullptr, 10));
+            unsigned char* end = nullptr;
+            unsigned char* cap = nullptr;
+            std::memcpy(&end, base + 0x8, sizeof(end));
+            std::memcpy(&cap, base + 0x10, sizeof(cap));
+            if (end == cap) {
+                grow(base, 1);
+                std::memcpy(&end, base + 0x8, sizeof(end));
+                std::memcpy(&cap, base + 0x10, sizeof(cap));
+                if (end == cap) {
+                    std::snprintf(error, capacity, "the int-list vector did not grow");
+                    return false;
+                }
+            }
+            std::memcpy(end, &number, sizeof(number));
+            end += sizeof(number);
+            std::memcpy(base + 0x8, &end, sizeof(end));
+        }
+        return true;
+    }
+    if (writer == "int-list-list") {
+        std::snprintf(error, capacity,
+                      "is a vector of 0x30-byte int-vector path blocks; not carried first cut");
+        return false;
+    }
+    if (writer == "token-id-string") {
+        if (field.width != 4 || field.offset + 4u > kind.size) {
+            std::snprintf(error, capacity, "the token-id field has an invalid offset or width");
+            return false;
+        }
+        auto intern = reinterpret_cast<std::uint32_t(__cdecl*)(void*)>(
+            ContentResolveId(kIdTokenId));
+        if (intern == nullptr || value.text == nullptr) {
+            std::snprintf(error, capacity, "the token-id string adapter is not resolved");
+            return false;
+        }
+        alignas(16) unsigned char text[0x20] = {};
+        FillContentString(text, value.text, std::strlen(value.text));
+        const std::uint32_t token = intern(text);
+        std::memcpy(static_cast<unsigned char*>(object) + field.offset, &token, sizeof(token));
+        return true;
+    }
+    if (writer == "date-string") {
+        if (field.offset + 8u > kind.size) {
+            std::snprintf(error, capacity, "the date field exceeds the object");
+            return false;
+        }
+        auto parse = reinterpret_cast<void(__cdecl*)(void*, void*)>(ContentResolveId(11765));
+        if (parse == nullptr || value.text == nullptr) {
+            std::snprintf(error, capacity, "the date parser is not resolved in this host");
+            return false;
+        }
+        alignas(16) unsigned char text[0x20] = {};
+        FillContentString(text, value.text, std::strlen(value.text));
+        parse(static_cast<unsigned char*>(object) + field.offset, text);
+        return true;
+    }
+    if (writer == "object-list" || writer == "sub-object" || writer == "pointer-ref") {
+        std::snprintf(error, capacity,
+                      "is a nested sub-object/pointer list; not carried first cut");
+        return false;
+    }
+    if (writer == "cost-flag") {
+        // costs_prestige (0x32a6) and costs_piety (0x371a) share the int32 enum at +0x4d8
+        // (0 gold, 1 prestige, 2 piety). The parser stores the enum only for yes and leaves the
+        // slot unchanged for no (0x1409D1CC0#L111-L125); the enum stores one value per key.
+        if (field.offset + sizeof(std::int32_t) > kind.size) {
+            std::snprintf(error, capacity, "cost-flag field exceeds the object");
+            return false;
+        }
+        if (value.integer == 0)
+            return true;
+        std::int32_t stored = 0;
+        if (std::strcmp(field.script, "costs_prestige") == 0)
+            stored = 1;
+        else if (std::strcmp(field.script, "costs_piety") == 0)
+            stored = 2;
+        else {
+            std::snprintf(error, capacity, "cost-flag writer called for '%s'", field.script);
+            return false;
+        }
+        std::memcpy(static_cast<unsigned char*>(object) + field.offset, &stored, sizeof(stored));
+        return true;
+    }
+    if (writer == "special-troop-name") {
+        // The mercenary parser's default arm resolves a special-troop key against the W1
+        // special_troops registry (DAT_1416674c0, hash at +0, finder FUN_1401ac900) and stores
+        // the type pointer at +0x60 (0x14082FB20#L88-L92).
+        if (field.offset + sizeof(void*) > kind.size) {
+            std::snprintf(error, capacity, "special-troop-name field exceeds the object");
+            return false;
+        }
+        const char* name = value.text != nullptr ? value.text : "";
+        if (name[0] == '\0') {
+            std::snprintf(error, capacity, "the special-troop name is empty");
+            return false;
+        }
+        auto root = static_cast<void**>(ContentResolveRva(0x16674c0u));
+        void* manager = root != nullptr ? *root : nullptr;
+        if (manager == nullptr) {
+            std::snprintf(error, capacity,
+                          "the special_troops registry is not in this process");
+            return false;
+        }
+        auto findByName = reinterpret_cast<void*(__cdecl*)(void*, void*)>(
+            ContentResolveId(4374));
+        if (findByName == nullptr) {
+            std::snprintf(error, capacity,
+                          "the special_troops name finder is not resolved in this host");
+            return false;
+        }
+        alignas(16) unsigned char text[0x20] = {};
+        FillContentString(text, name, std::strlen(name));
+        void* resolved = findByName(manager, text);
+        if (resolved == nullptr) {
+            std::snprintf(error, capacity, "special troop '%s' does not resolve", name);
+            return false;
+        }
+        std::memcpy(static_cast<unsigned char*>(object) + field.offset, &resolved,
+                    sizeof(resolved));
+        return true;
+    }
+    if (writer == "event-modifier-name") {
+        if (field.offset + sizeof(void*) > kind.size) {
+            std::snprintf(error, capacity, "event-modifier-name field exceeds the object");
+            return false;
+        }
+        auto getManager = reinterpret_cast<void*(__cdecl*)()>(
+            ContentResolveId(kIdModifierManager));
+        auto findByName = reinterpret_cast<void*(__cdecl*)(void*, void*)>(
+            ContentResolveId(kIdModifierFind));
+        auto assign = reinterpret_cast<void(__cdecl*)(void*, const char*, std::size_t)>(
+            ContentResolveId(kIdContentStringAssign));
+        if (getManager == nullptr || findByName == nullptr || assign == nullptr) {
+            std::snprintf(error, capacity,
+                          "the event-modifier name resolver is not resolved in this host");
+            return false;
+        }
+        void* manager = getManager();
+        if (manager == nullptr) {
+            std::snprintf(error, capacity, "the event_modifier manager is not in this process");
+            return false;
+        }
+        alignas(16) unsigned char text[0x20] = {};
+        *reinterpret_cast<std::size_t*>(text + 0x18) = 15;
+        const char* name = value.text != nullptr ? value.text : "";
+        assign(text, name, std::strlen(name));
+        void* resolved = findByName(manager, text);
+        std::memcpy(static_cast<unsigned char*>(object) + field.offset, &resolved,
+                    sizeof(resolved));
+        return true;
+    }
     std::snprintf(error, capacity, "writer '%s' is not implemented in this build", field.write);
     return false;
 }
 
 void* ContentFindName(const ck2net::Ck2NetKindDesc& kind, void* registry, const char* name) {
-    // The title DB carries four name hashes, each with its own finder; the generic registry find
-    // walks the building-shaped one and would misread the minor-title hash at +0x160. The
-    // opinion-modifier hash at manager+0x240 has object names at +0x10 and no vtable name getter,
-    // which the building finder at 0x14017C760 calls (+0x38), so it uses the plain hash lookup.
+    if (registry == nullptr || name == nullptr) return nullptr;
+    // religion_feature_group: token-keyed groups in the religion DB +0x40 vector; scan for the
+    // interned block-name token at group+0x10 (no name string, no engine string finder).
+    if (std::strcmp(kind.kind, "religion_feature_group") == 0) {
+        auto assign = reinterpret_cast<void(__cdecl*)(void*, const char*, std::size_t)>(
+            ContentResolveId(kIdContentStringAssign));
+        auto intern = reinterpret_cast<std::uint32_t(__cdecl*)(void*)>(
+            ContentResolveId(kIdTokenId));
+        if (assign == nullptr || intern == nullptr) return nullptr;
+        alignas(16) unsigned char text[0x20] = {};
+        *reinterpret_cast<std::size_t*>(text + 0x18) = 15;
+        assign(text, name, std::strlen(name));
+        const std::uint32_t token = intern(text);
+        auto* bytes = static_cast<unsigned char*>(registry) + kind.registry.begin;
+        void** begin = nullptr;
+        void** end = nullptr;
+        std::memcpy(&begin, bytes, sizeof(begin));
+        std::memcpy(&end, bytes + 8, sizeof(end));
+        for (void** cursor = begin; begin != nullptr && cursor < end; ++cursor) {
+            void* group = *cursor;
+            if (group == nullptr) continue;
+            std::uint32_t groupToken = 0;
+            std::memcpy(&groupToken, static_cast<unsigned char*>(group) + 0x10,
+                        sizeof(groupToken));
+            if (groupToken == token) return group;
+        }
+        return nullptr;
+    }
+    // holding_type has no name hash or scan: the block name interns to a token and
+    // FUN_1409FA640 maps the nine shipped tokens to slots 0..8 (9 = none, 0x1409FA640#L6-L32).
+    // The registry is the fixed 9-pointer array behind DAT_1416674A0.
+    if (std::strcmp(kind.kind, "holding_type") == 0) {
+        auto intern = reinterpret_cast<std::uint32_t(__cdecl*)(void*)>(
+            ContentResolveId(kIdTokenId));
+        auto mapSlot = reinterpret_cast<int(__cdecl*)(int)>(
+            ContentResolveId(kIdHoldingIndexMap));
+        if (intern == nullptr || mapSlot == nullptr) return nullptr;
+        alignas(16) unsigned char text[0x20] = {};
+        FillContentString(text, name, std::strlen(name));
+        const int slot = mapSlot(static_cast<int>(intern(text)));
+        if (slot < 0 || slot > 8) return nullptr;
+        void* object = nullptr;
+        std::memcpy(&object,
+                    static_cast<unsigned char*>(registry) +
+                        static_cast<std::size_t>(slot) * sizeof(void*),
+                    sizeof(object));
+        return object;
+    }
+    if (kind.find == ck2net::Ck2NetFind::LinearScan) {
+        // Shape A3: no engine finder function exists; walk the registry vector at
+        // begin..end and compare the name std::string at kind.nameOffset.
+        auto* base = static_cast<unsigned char*>(registry);
+        void** begin = nullptr;
+        void** finish = nullptr;
+        std::memcpy(&begin, base + kind.registry.begin, sizeof(begin));
+        std::memcpy(&finish, base + kind.registry.end, sizeof(finish));
+        for (void** cursor = begin; cursor != nullptr && cursor < finish; ++cursor) {
+            if (*cursor == nullptr) continue;
+            if (ReadContentObjectString(*cursor, kind.nameOffset) == name)
+                return *cursor;
+        }
+        return nullptr;
+    }
+    if (kind.find == ck2net::Ck2NetFind::None || kind.findId == 0) {
+        // execution_method is addressed by its declaration key (append-only); there is no
+        // engine name lookup or identity field.
+        if (std::strcmp(kind.kind, "execution_method") == 0) {
+            const auto found = g_executionMethodByName.find(name);
+            if (found != g_executionMethodByName.end()) return found->second;
+        }
+        return nullptr;
+    }
+    if (std::strcmp(kind.kind, "objective") == 0) {
+        // The four category pairs hold separate name hashes (0x00 Ambition, 0x28 Plot,
+        // 0x50 Faction, 0x78 Focus); the block-name prefix before '_' picks the pair, the same
+        // rule the loader fan-out applies (0x14036BE20#L570-L632).
+        auto find = reinterpret_cast<void*(__cdecl*)(void*, void*)>(
+            ContentResolveId(kind.findId));
+        auto assign = reinterpret_cast<void(__cdecl*)(void*, const char*, std::size_t)>(
+            ContentResolveId(kIdContentStringAssign));
+        if (find == nullptr || assign == nullptr) return nullptr;
+        alignas(16) unsigned char text[0x20] = {};
+        *reinterpret_cast<std::size_t*>(text + 0x18) = 15;
+        assign(text, name, std::strlen(name));
+        const std::size_t prefix = std::strcspn(name, "_");
+        std::size_t pairOffset = 0;
+        if (prefix == 4 && std::strncmp(name, "plot", 4) == 0) pairOffset = 0x28;
+        else if (prefix == 7 && std::strncmp(name, "faction", 7) == 0) pairOffset = 0x50;
+        else if (prefix == 5 && std::strncmp(name, "focus", 5) == 0) pairOffset = 0x78;
+        void* found = find(static_cast<unsigned char*>(registry) + pairOffset, text);
+        if (found == nullptr && pairOffset != 0) {
+            // A name whose prefix says one category but which an existing tool put in another
+            // pair: fall back to the other three hashes so modify-existing never duplicates.
+            static constexpr std::size_t kPairs[4] = {0x00, 0x28, 0x50, 0x78};
+            for (std::size_t offset : kPairs) {
+                if (offset == pairOffset) continue;
+                found = find(static_cast<unsigned char*>(registry) + offset, text);
+                if (found != nullptr) break;
+            }
+        }
+        return found;
+    }
     auto assign = reinterpret_cast<void(__cdecl*)(void*, const char*, std::size_t)>(
         ContentResolveId(kIdContentStringAssign));
-    if (assign == nullptr)
-        return nullptr;
+    if (assign == nullptr) return nullptr;
     alignas(16) unsigned char text[0x20] = {};
     *reinterpret_cast<std::size_t*>(text + 0x18) = 15;
     assign(text, name, std::strlen(name));
+    if (kind.find == ck2net::Ck2NetFind::NameHash ||
+        kind.find == ck2net::Ck2NetFind::NameScan) {
+        auto find = reinterpret_cast<void*(__cdecl*)(void*, void*)>(
+            ContentResolveId(kind.findId));
+        if (find == nullptr) return nullptr;
+        void* found = find(static_cast<unsigned char*>(registry) + kind.registry.count, text);
+        if (found == nullptr) return nullptr;
+        if (kind.find == ck2net::Ck2NetFind::NameScan && kind.nameOffset != 0) {
+            // The group scan returns the default sentinel on a miss; accept only a real match.
+            if (ReadContentObjectString(found, kind.nameOffset) != name) return nullptr;
+        }
+        return found;
+    }
+    auto intern = reinterpret_cast<std::uint32_t(__cdecl*)(void*)>(
+        ContentResolveId(kIdTokenId));
+    if (intern == nullptr) return nullptr;
+    const std::uint32_t id = intern(text);
+    if (kind.find == ck2net::Ck2NetFind::TokenScan) {
+        // offmap_power: FUN_1408A2500 (id 15563) is a 2-arg linear token scan (registry, id) that
+        // answers the sentinel DAT_14185A6D8 on a miss (0x1408A2500#L19-L25); reject it like the
+        // NameScan branch so a new name never takes the modify-existing path.
+        auto byId = reinterpret_cast<void*(__cdecl*)(void*, std::uint32_t)>(
+            ContentResolveId(kind.findId));
+        if (byId == nullptr) return nullptr;
+        void* found = byId(registry, id);
+        if (found == nullptr) return nullptr;
+        void* sentinel = nullptr;
+        if (auto** cell = static_cast<void**>(ContentResolveRva(0x185a6d8u)))
+            sentinel = *cell;
+        return found == sentinel ? nullptr : found;
+    }
+    if (kind.find == ck2net::Ck2NetFind::TokenHash) {
+        auto byId = reinterpret_cast<void*(__cdecl*)(void*, std::uint32_t)>(
+            ContentResolveId(kind.findId));
+        return byId != nullptr ? byId(registry, id) : nullptr;
+    }
+    auto byId = reinterpret_cast<void*(__cdecl*)(void*, std::uint32_t, char)>(
+        ContentResolveId(kind.findId));
+    return byId != nullptr ? byId(registry, id, 1) : nullptr;
+}
 
-    if (std::strcmp(kind.kind, "game_rule") == 0) {
-        // The rule DB is keyed by the token id of the name, not by a name string: the interner
-        // hands the id over and 0x140730270 binary-searches the records by the id at +0x10.
-        auto intern = reinterpret_cast<std::uint32_t(__cdecl*)(void*)>(
-            ContentResolveId(kIdTokenId));
-        auto byId = reinterpret_cast<void*(__cdecl*)(void*, std::uint32_t, char)>(
-            ContentResolveId(kIdGameRuleFind));
-        if (intern == nullptr || byId == nullptr)
-            return nullptr;
-        return byId(registry, intern(text), 1);
+bool ContentLinkParentCulture(const ck2net::Ck2NetKindDesc& kind, void* registry, void* object,
+                              const char* parentName) {
+    if (registry == nullptr || object == nullptr) return false;
+    if (parentName == nullptr || parentName[0] == '\0') return false;
+    const ck2net::Ck2NetKindDesc* parentKind = ContentKindDesc(kind.parent.kind);
+    if (parentKind == nullptr) return false;
+    void* parentRegistry = ContentResolveRegistry(*parentKind);
+    if (parentRegistry == nullptr) return false;
+    void* group = ContentFindName(*parentKind, parentRegistry, parentName);
+    if (group == nullptr) return false;
+    if (kind.parent.field != 0 && kind.parent.field + sizeof(group) <= kind.size)
+        std::memcpy(static_cast<unsigned char*>(object) + kind.parent.field, &group,
+                    sizeof(group));
+    auto* groupBytes = static_cast<unsigned char*>(group);
+    void* last = nullptr;
+    std::memcpy(&last, groupBytes + 0x18, sizeof(last));
+    void* node = ContentAllocate(0x20);
+    if (node == nullptr) return false;
+    std::memset(node, 0, 0x20);
+    auto* nodeBytes = static_cast<unsigned char*>(node);
+    std::memcpy(nodeBytes, &object, sizeof(object));
+    std::memcpy(nodeBytes + 8, &last, sizeof(last));
+    std::memcpy(groupBytes + 0x18, &node, sizeof(node));
+    std::int32_t count = 0;
+    std::memcpy(&count, groupBytes + 0x20, sizeof(count));
+    ++count;
+    std::memcpy(groupBytes + 0x20, &count, sizeof(count));
+    if (count == 1) {
+        std::memcpy(groupBytes + 0x10, &node, sizeof(node));
+    } else if (last != nullptr) {
+        std::memcpy(static_cast<unsigned char*>(last) + 0x10, &node, sizeof(node));
+    }
+    return true;
+}
+
+void ContentAfterInsertCulture(const ck2net::Ck2NetKindDesc& kind, void* registry, void* object) {
+    if (registry == nullptr || object == nullptr) return;
+    auto alias = reinterpret_cast<void(__cdecl*)(void*, void*, void*)>(
+        ContentResolveId(kIdCultureAliasMap));
+    if (alias == nullptr) return;
+    auto* bytes = static_cast<unsigned char*>(object);
+    auto fanOut = [&](std::size_t primaryOffset, std::size_t altOffset) {
+        auto* primaryHeader = reinterpret_cast<unsigned char**>(bytes + primaryOffset);
+        auto* altHeader = reinterpret_cast<unsigned char**>(bytes + altOffset);
+        if (primaryHeader[0] == nullptr || primaryHeader[1] == nullptr ||
+            altHeader[0] == nullptr || altHeader[1] == nullptr)
+            return;
+        if (primaryHeader[1] < primaryHeader[0] || altHeader[1] < altHeader[0]) return;
+        std::size_t primaryCount =
+            static_cast<std::size_t>(primaryHeader[1] - primaryHeader[0]) / 0x20;
+        std::size_t altCount = static_cast<std::size_t>(altHeader[1] - altHeader[0]) / 0x20;
+        std::size_t count = primaryCount < altCount ? primaryCount : altCount;
+        for (std::size_t index = 0; index < count; ++index) {
+            std::string primary = ReadContentObjectString(
+                primaryHeader[0] + index * 0x20, 0);
+            std::string alternate = ReadContentObjectString(
+                altHeader[0] + index * 0x20, 0);
+            if (primary.empty() || alternate.empty()) continue;
+            alignas(16) unsigned char primaryText[0x20] = {};
+            alignas(16) unsigned char altText[0x20] = {};
+            FillContentString(primaryText, primary.c_str(), primary.size());
+            FillContentString(altText, alternate.c_str(), alternate.size());
+            alias(registry, primaryText, altText);
+        }
+    };
+    fanOut(0x1b8, 0x1e8);
+    fanOut(0x208, 0x220);
+    (void)kind;
+}
+
+namespace {
+
+struct ContentReadField {
+    const char* name = "";
+    int type = 0;
+    std::int64_t integer = 0;
+    bool hasText = false;
+    std::string text;
+    std::vector<std::string> items;
+};
+
+void Patch32(std::vector<unsigned char>& out, std::size_t at, std::int32_t value) {
+    std::memcpy(out.data() + at, &value, sizeof(value));
+}
+
+void Patch64(std::vector<unsigned char>& out, std::size_t at, std::int64_t value) {
+    std::memcpy(out.data() + at, &value, sizeof(value));
+}
+
+std::int32_t AppendText(std::vector<unsigned char>& out, const std::string& text) {
+    const std::int32_t at = static_cast<std::int32_t>(out.size());
+    out.insert(out.end(), text.begin(), text.end());
+    out.push_back(0);
+    return at;
+}
+
+}  // namespace
+
+// ABI ReadContentFields: reads the live definition's readable descriptor fields into a flat
+// buffer so the managed builder starts from the .txt-loaded values. See docs/ck2net.md
+// "Overriding an existing definition".
+unsigned char __cdecl TableReadContentFields(const char* kindUtf8, const char* nameUtf8,
+                                             void* outBuffer, int outCapacity,
+                                             int* outWrittenBytes) {
+    if (outWrittenBytes != nullptr) *outWrittenBytes = 0;
+    if (kindUtf8 == nullptr || kindUtf8[0] == '\0' || nameUtf8 == nullptr ||
+        nameUtf8[0] == '\0')
+        return 6;
+    const ck2net::Ck2NetKindDesc* kind = ContentKindDesc(kindUtf8);
+    if (kind == nullptr) return 6;
+    if (kind->find == ck2net::Ck2NetFind::None) return 1;
+    if (ContentResolveId(kIdContentStringAssign) == nullptr) return 5;
+    void* registry = ContentResolveRegistry(*kind);
+    if (registry == nullptr) return 1;
+    void* object = ContentFindName(*kind, registry, nameUtf8);
+    if (object == nullptr) return 1;
+
+    std::vector<ContentReadField> fields;
+    fields.reserve(kind->fieldCount);
+    for (std::uint32_t index = 0; index < kind->fieldCount; ++index) {
+        const ck2net::Ck2NetFieldDesc& desc = kind->fields[index];
+        std::uint32_t width = 0;
+        if (!ck2net::content::FieldReadable(*kind, desc, width)) continue;
+        ContentReadField entry;
+        entry.name = desc.script;
+        entry.type = static_cast<int>(desc.type);
+        switch (desc.type) {
+        case ck2net::Ck2NetValueType::Int8:
+        case ck2net::Ck2NetValueType::Int32:
+        case ck2net::Ck2NetValueType::Int64:
+        case ck2net::Ck2NetValueType::Bool:
+        case ck2net::Ck2NetValueType::Float:
+        case ck2net::Ck2NetValueType::Enum:
+            if (!ck2net::content::selfcheck_detail::ReadScalarAt(object, kind->size,
+                                                                  desc.offset, width, desc.type,
+                                                                  entry.integer))
+                continue;
+            break;
+        case ck2net::Ck2NetValueType::BitFlag:
+            if (desc.width != 0 || desc.bit >= 8u || desc.offset >= kind->size) continue;
+            entry.integer = (static_cast<const unsigned char*>(object)[desc.offset] >> desc.bit) &
+                            1u;
+            entry.type = static_cast<int>(ck2net::Ck2NetValueType::Bool);
+            break;
+        case ck2net::Ck2NetValueType::String:
+        case ck2net::Ck2NetValueType::LocKey:
+            if (!ck2net::content::selfcheck_detail::ReadStringAt(object, kind->size, desc.offset,
+                                                                 entry.text))
+                continue;
+            entry.hasText = true;
+            break;
+        case ck2net::Ck2NetValueType::StringList:
+        case ck2net::Ck2NetValueType::LocKeyList:
+            if (!ck2net::content::selfcheck_detail::ReadStringListAt(object, kind->size,
+                                                                      desc.offset, entry.items))
+                continue;
+            break;
+        default:
+            continue;
+        }
+        fields.push_back(std::move(entry));
     }
 
-    const bool minorTitle = std::strcmp(kind.kind, "minor_title") == 0;
-    // Kinds whose objects name themselves with the std::string at +0x10 and expose no vtable name
-    // getter use the plain name-hash lookup 0x1401AC900: opinion_modifier, and nickname, whose root
-    // is the DB object itself with the hash at +0x28 (registry.count names that offset).
-    const bool plainHash = std::strcmp(kind.kind, "opinion_modifier") == 0 ||
-                           std::strcmp(kind.kind, "nickname") == 0;
-    auto find = reinterpret_cast<void*(__cdecl*)(void*, void*)>(
-        ContentResolveId(minorTitle ? kIdMinorTitleFindName
-                                    : plainHash ? kIdContentFindNameHash
-                                                : kIdContentFindName));
-    if (find == nullptr)
-        return nullptr;
-    return find(plainHash ? static_cast<unsigned char*>(registry) + kind.registry.count : registry,
-                text);
+    std::vector<unsigned char> out(16 + fields.size() * 32, 0);
+    Patch32(out, 0, 1);
+    Patch32(out, 4, 16);
+    Patch32(out, 8, static_cast<std::int32_t>(fields.size()));
+    Patch32(out, 12, 0);
+    for (std::size_t index = 0; index < fields.size(); ++index) {
+        const ContentReadField& entry = fields[index];
+        const std::size_t base = 16 + index * 32;
+        Patch32(out, base + 0, AppendText(out, entry.name));
+        Patch32(out, base + 4, entry.type);
+        Patch64(out, base + 8, entry.integer);
+        Patch32(out, base + 16, entry.hasText ? AppendText(out, entry.text) : -1);
+        if (entry.items.empty()) {
+            Patch32(out, base + 20, -1);
+            Patch32(out, base + 24, 0);
+        } else {
+            std::vector<std::int32_t> offsets;
+            offsets.reserve(entry.items.size());
+            for (const std::string& item : entry.items)
+                offsets.push_back(AppendText(out, item));
+            const std::int32_t arrayAt = static_cast<std::int32_t>(out.size());
+            const auto* raw = reinterpret_cast<const unsigned char*>(offsets.data());
+            out.insert(out.end(), raw, raw + offsets.size() * sizeof(std::int32_t));
+            Patch32(out, base + 20, arrayAt);
+            Patch32(out, base + 24, static_cast<std::int32_t>(offsets.size()));
+        }
+        Patch32(out, base + 28, 0);
+    }
+    if (outWrittenBytes != nullptr) *outWrittenBytes = static_cast<int>(out.size());
+    if (outBuffer == nullptr || outCapacity < 0 ||
+        static_cast<std::size_t>(outCapacity) < out.size())
+        return 4;
+    std::memcpy(outBuffer, out.data(), out.size());
+    return 0;
 }
 
 std::uint32_t ContentMaxOrdinal(const ck2net::Ck2NetKindDesc& kind, void* registry) {
@@ -809,6 +2706,77 @@ std::uint32_t ContentMaxOrdinal(const ck2net::Ck2NetKindDesc& kind, void* regist
             maximum = value;
     }
     return maximum;
+}
+
+// The objective loader's after-insert fan-out (0x14036BE20#L556-L633): choose the category pair
+// by the block-name prefix before '_' (plot/faction/focus, else Ambition), insert the hash
+// (FUN_14017C680) and push the vector (FUN_1400B21E0) into that pair, set the category flag
+// (+0x888 plot, +0x889 faction, +0x88a focus, +0x88b ambition) and write the per-category
+// ordinal index at +0x398.
+void ContentAfterInsertObjective(const ck2net::Ck2NetKindDesc& kind, void* registry,
+                                 void* object) {
+    if (registry == nullptr || object == nullptr) return;
+    auto* manager = static_cast<unsigned char*>(registry);
+    auto* objective = static_cast<unsigned char*>(object);
+    const std::string name = ReadContentObjectString(object, kind.nameOffset);
+    const std::size_t prefix = name.find('_');
+    const std::string head = prefix == std::string::npos ? name : name.substr(0, prefix);
+    std::size_t pairOffset = 0x00;
+    std::size_t flagOffset = 0x88b;
+    if (head == "plot") {
+        pairOffset = 0x28;
+        flagOffset = 0x888;
+    } else if (head == "faction") {
+        pairOffset = 0x50;
+        flagOffset = 0x889;
+    } else if (head == "focus") {
+        pairOffset = 0x78;
+        flagOffset = 0x88a;
+    }
+    auto insertHash = reinterpret_cast<void(__cdecl*)(void*, void*)>(
+        ContentResolveId(kind.insert.helper));
+    auto push = reinterpret_cast<void(__cdecl*)(void*, void*)>(
+        ContentResolveId(kind.insert.push));
+    if (insertHash != nullptr) insertHash(manager + pairOffset, object);
+    if (push != nullptr) {
+        void* value = object;
+        push(manager + pairOffset + 0x10, &value);
+    }
+    objective[flagOffset] = 1;
+    unsigned char* begin = nullptr;
+    unsigned char* end = nullptr;
+    std::memcpy(&begin, manager + pairOffset + 0x10, sizeof(begin));
+    std::memcpy(&end, manager + pairOffset + 0x18, sizeof(end));
+    std::int32_t ordinal = 0;
+    if (begin != nullptr && end != nullptr && end >= begin)
+        ordinal = static_cast<std::int32_t>((end - begin) / 8) - 1;
+    std::memcpy(objective + kind.idField, &ordinal, sizeof(ordinal));
+}
+
+void ContentAfterInsertOffmapPower(const ck2net::Ck2NetKindDesc& kind, void* registry,
+                                   void* object, bool existing) {
+    (void)kind;
+    (void)existing;
+    if (object == nullptr) return;
+    // The two after-load passes the engine ran before the append window: FUN_1408A18B0 resolves
+    // holder_title/governor_title pointers at +0x10/+0x18 (id 15558, per object) and FUN_1408A2410
+    // resolves the government pointer at +0x488 over the whole vector (id 15562). Re-run them
+    // when the ids resolve; otherwise the pointers stay at the engine sentinels.
+    if (auto* titlePass = reinterpret_cast<void(__cdecl*)(void*)>(ContentResolveId(15558))) {
+        __try {
+            titlePass(object);
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+        }
+    }
+    if (registry != nullptr) {
+        if (auto* governmentPass =
+                reinterpret_cast<void(__cdecl*)(void*)>(ContentResolveId(15562))) {
+            __try {
+                governmentPass(registry);
+            } __except (EXCEPTION_EXECUTE_HANDLER) {
+            }
+        }
+    }
 }
 
 void ContentLog(int level, const char* line) { Log(level, "%s", line); }
@@ -1076,9 +3044,13 @@ void AttachBuildingClauses();
 void ApplyContent() {
     const bool hasFields = !g_pendingContent.empty();
     const bool hasTexts = !g_pendingDefinedTexts.empty();
-    if (!hasFields && !hasTexts)
+    const bool hasClauses =
+        !g_pendingDefinitionClauses.empty() || !g_pendingLawClauses.empty() ||
+        !g_pendingSuccessionVotingBlocks.empty() || !g_pendingSuccessionVotingStances.empty() ||
+        !g_pendingContentWeightedBlocks.empty();
+    if (!hasFields && !hasTexts && !hasClauses)
         return;
-    if (!hasFields && hasTexts && DefinedTextRegistry() == nullptr) {
+    if (!hasFields && hasTexts && !hasClauses && DefinedTextRegistry() == nullptr) {
         // A host without the game's provider vector cannot build this kind. One refusal line, and
         // the window stays open so a host that later supplies the vector (a harness) can apply.
         BuildDefinedTexts();
@@ -1106,11 +3078,15 @@ void ApplyContent() {
     host.engine.insertVector = &ContentInsertVector;
     host.engine.finalise = &ContentFinalise;
     host.engine.finaliseCollection = &ContentFinaliseCollection;
+    host.engine.afterInsert = &ContentAfterInsert;
+    host.engine.linkParent = &ContentLinkParent;
     host.engine.writeField = &ContentWriteField;
     host.engine.findName = &ContentFindName;
     host.engine.maxOrdinal = &ContentMaxOrdinal;
 // No reset: the engine discards the shipped objects too; a finaliser failure marks the kind partial.
     host.engine.reset = nullptr;
+    host.engine.writeExistingBlock = &WriteDefinitionModifierBlock;
+    host.engine.discardContent = &ContentDiscardContent;
     host.log = &ContentLog;
 
     ck2net::content::Applier applier(host);
@@ -1167,6 +3143,12 @@ void ApplyContent() {
         g_pendingContent.size());
     AttachBuildingClauses();
     AttachMinorTitleClauses();
+    AttachJobTitleClauses();
+    ApplyPendingLawClauses();
+    ApplyPendingSuccessionVotingBlocks();
+    ApplyPendingSuccessionVotingStances();
+    ApplyPendingContentWeightedBlocks();
+    ApplyPendingDefinitionClauses();
     BuildDefinedTexts();
 }
 

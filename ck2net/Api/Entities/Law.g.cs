@@ -11,8 +11,8 @@ namespace Ck2Net.Api
     public sealed partial class Law : ContentDefinition
     {
         internal const int kEntityLaw = 5;
-        internal const int kExpectedHandMembers = 0;
-        internal static readonly string[] kHandMemberNames = {  };
+        internal const int kExpectedHandMembers = 15;
+        internal static readonly string[] kHandMemberNames = { "AiAcceptance", "AiWillDo", "Allow", "DefaultSelection", "Effect", "FromPotential", "Group", "PassEffect", "Potential", "RevokeAllowed", "RevokeEffect", "Section", "ThirdPartyAllow", "ThirdPartyPotential", "ThirdPartyScore" };
 
         private readonly string _name = "";
 
@@ -43,6 +43,8 @@ namespace Ck2Net.Api
             }
         }
 
+        // 15 hand members live in Law.cs; ck2net/gen/base/members.csv names them.
+
         private T GetBag<T>(string field, T fallback)
         {
             IReadOnlyList<ContentValue> values = Values;
@@ -53,6 +55,8 @@ namespace Ck2Net.Api
                 object? recorded = values[index].Value;
                 if (recorded is T typed)
                     return typed;
+                if (recorded is int signedInt && typeof(T) == typeof(uint))
+                    return (T)(object)unchecked((uint)signedInt);
                 if (recorded != null && typeof(T).IsEnum)
                     return (T)Enum.ToObject(typeof(T), recorded);
                 throw new InvalidCastException("ck2net: " + field + " recorded " +
@@ -74,16 +78,22 @@ namespace Ck2Net.Api
             set => Set("ai_check_interval", value);
         }
 
-        public uint AiTargetFilter
+        public int AiTargetFilter
         {
-            get => GetBag<uint>("ai_target_filter", default(uint));
+            get => GetBag<int>("ai_target_filter", default(int));
             set => Set("ai_target_filter", value);
         }
 
-        public uint AiThirdPartyFilter
+        public int AiThirdPartyFilter
         {
-            get => GetBag<uint>("ai_third_party_filter", default(uint));
+            get => GetBag<int>("ai_third_party_filter", default(int));
             set => Set("ai_third_party_filter", value);
+        }
+
+        public int ButtonName
+        {
+            get => GetBag<int>("button_name", default(int));
+            set => Set("button_name", value);
         }
 
         public int ChildOpinion
@@ -102,12 +112,6 @@ namespace Ck2Net.Api
         {
             get => GetBag<bool>("default", false);
             set => Set("default", value);
-        }
-
-        public byte DefaultSelection
-        {
-            get => GetBag<byte>("default_selection", default(byte));
-            set => Set("default_selection", value);
         }
 
         public int DemesneSize
@@ -140,9 +144,9 @@ namespace Ck2Net.Api
             set => Set("feudal_opinion", value);
         }
 
-        public uint Filter
+        public int Filter
         {
-            get => GetBag<uint>("filter", default(uint));
+            get => GetBag<int>("filter", default(int));
             set => Set("filter", value);
         }
 
@@ -152,16 +156,16 @@ namespace Ck2Net.Api
             set => Set("free_invest_vassal_opinion", value);
         }
 
-        public long FromPotential
-        {
-            get => GetBag<long>("from_potential", default(long));
-            set => Set("from_potential", value);
-        }
-
         public bool HideInDecisionsList
         {
             get => GetBag<bool>("hide_in_decisions_list", false);
             set => Set("hide_in_decisions_list", value);
+        }
+
+        public int Icon
+        {
+            get => GetBag<int>("icon", default(int));
+            set => Set("icon", value);
         }
 
         public long IconReligion
@@ -188,6 +192,12 @@ namespace Ck2Net.Api
             set => Set("is_mercenary", value);
         }
 
+        public bool Major
+        {
+            get => GetBag<bool>("major", false);
+            set => Set("major", value);
+        }
+
         public int MaleDynastyOpinion
         {
             get => GetBag<int>("male_dynasty_opinion", default(int));
@@ -200,34 +210,34 @@ namespace Ck2Net.Api
             set => Set("oldest_child_opinion", value);
         }
 
-        public uint OnlyIndependent
+        public int OnlyIndependent
         {
-            get => GetBag<uint>("only_independent", default(uint));
+            get => GetBag<int>("only_independent", default(int));
             set => Set("only_independent", value);
         }
 
-        public uint OnlyPlayable
+        public int OnlyPlayable
         {
-            get => GetBag<uint>("only_playable", default(uint));
+            get => GetBag<int>("only_playable", default(int));
             set => Set("only_playable", value);
         }
 
-        public uint OnlyRulers
+        public int OnlyRulers
         {
-            get => GetBag<uint>("only_rulers", default(uint));
+            get => GetBag<int>("only_rulers", default(int));
             set => Set("only_rulers", value);
-        }
-
-        public long Potential
-        {
-            get => GetBag<long>("potential", default(long));
-            set => Set("potential", value);
         }
 
         public int RelHeadOpinion
         {
             get => GetBag<int>("rel_head_opinion", default(int));
             set => Set("rel_head_opinion", value);
+        }
+
+        public bool ShowAsTitle
+        {
+            get => GetBag<bool>("show_as_title", false);
+            set => Set("show_as_title", value);
         }
 
         public bool ShowThirdPartyPotential
@@ -254,22 +264,16 @@ namespace Ck2Net.Api
             set => Set("temple_opinion", value);
         }
 
-        public uint ThirdParty
+        public int ThirdParty
         {
-            get => GetBag<uint>("third_party", default(uint));
+            get => GetBag<int>("third_party", default(int));
             set => Set("third_party", value);
         }
 
-        public uint ThirdPartyFilter
+        public int ThirdPartyFilter
         {
-            get => GetBag<uint>("third_party_filter", default(uint));
+            get => GetBag<int>("third_party_filter", default(int));
             set => Set("third_party_filter", value);
-        }
-
-        public long ThirdPartyPotential
-        {
-            get => GetBag<long>("third_party_potential", default(long));
-            set => Set("third_party_potential", value);
         }
 
         public int TribalOpinion

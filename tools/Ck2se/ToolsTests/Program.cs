@@ -10,6 +10,7 @@ internal static class Program
         Console.Out.NewLine = "\n";
         var runner = new TestRunner();
         BaseTypesTests.Register(runner);
+        CensusKindMapTests.Register(runner);
         Ck2alNamesTests.Register(runner);
         GenAbiTests.Register(runner);
         GenContentTests.Register(runner);

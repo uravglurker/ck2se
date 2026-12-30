@@ -477,6 +477,22 @@ struct EventTimeModifierSpec {
 };
 static_assert(sizeof(EventTimeModifierSpec) == 24, "the modifier spec is 24 bytes");
 
+// One elector stance a SuccessionVoting declaration hands over (ABI SetSuccessionVotingStances):
+// `factor` is the int block factor at stance+0x88, `icon` the int at +0xb0, body/state the base
+// trigger at +0x28, and specs/count the 0x68 entries at +0x10 (same EventTimeModifierSpec shape).
+struct SuccessionVotingStanceSpec {
+    const char* name;
+    int factor;
+    int icon;
+    void* body;
+    void* state;
+    const EventTimeModifierSpec* specs;
+    int count;
+    int reserved;
+};
+static_assert(sizeof(SuccessionVotingStanceSpec) == 48,
+              "the succession-voting stance spec is 48 bytes");
+
 // One node of a composed effect body (ABI entry 139), pre-order with direct child counts.
 // kind 0 is a managed body clause; 1 custom_tooltip; 2 hidden_tooltip.
 struct EffectStatementSpec {
@@ -699,6 +715,8 @@ DecisionRecord* FindDecision(const char* name);
 void DestroyDecisionClause(void* clause);
 bool VectorHas(void* vector, void* value);
 void* MakeDecisionClause(const char* name, int shape, void* body, void* state, void* token);
+void* MakeNamedClause(const char* modId, const char* name, int shape, void* body, void* state,
+                      void* token);
 
 bool BuildEventEngine();
 void BuildActiveEventEngine();
@@ -863,6 +881,7 @@ struct ScopeLinkTarget {
 // The content applier: definitions recorded at Configure are inserted at the append window.
 constexpr std::uint64_t kIdContentOperatorNew = 26477;    // 0x140DC423C operator_new
 constexpr std::uint64_t kIdContentStringAssign = 2685;    // 0x1400B1240 std::string::assign
+constexpr std::uint64_t kIdContentStringDestroy = 2640;   // 0x1400AF430 std::string destructor
 constexpr std::uint64_t kIdContentGrowStringList = 3901;  // 0x14016A170 vector<string> grow
 constexpr std::uint64_t kIdHoldingAddBuilding = 17276;     // 0x1409ED4A0 settlement add
 constexpr std::uint64_t kIdHoldingRemoveBuilding = 17277;  // 0x1409ED8B0 settlement remove
@@ -877,6 +896,23 @@ constexpr std::uint64_t kIdContentIdentityGrow = 3101;    // 0x1400EB840 vector<
 constexpr std::uint64_t kIdGameRuleOptionGrow = 13372;    // 0x140732810 vector<option> grow
 constexpr std::uint64_t kIdGameRuleOptionVtableRva = 0x1067290; // 0x141067290 the option class
 constexpr std::uint64_t kIdContentAppendWindow = 7296;    // 0x140387290 the append window
+// law / law_group (kinds.csv): the law-group finder in manager+0x268, the default-group attach
+// and the default law group sentinel cell at DAT_141665E70.
+constexpr std::uint64_t kIdLawGroupFindName = 8897;       // 0x14046DAD0 law-group name finder
+constexpr std::uint64_t kIdLawAttachDefaultGroup = 8846;  // 0x1404650A0 law -> group pointer and flags
+constexpr std::uint32_t kLawDefaultGroupCellRva = 0x1665E70; // DAT_141665E70, a cell to the default group
+// cultures (kinds.csv): the name-alias map insert, the string/int vector pushes, the graphical
+// culture lookup and its lazy manager, and the embedded block namer.
+constexpr std::uint64_t kIdCultureAliasMap = 8771;        // 0x14045C770 alias map insert
+constexpr std::uint64_t kIdCultureStringVectorPush = 3896; // 0x140169E00 vector<string> push
+constexpr std::uint64_t kIdCultureIntVectorPush = 3099;   // 0x1400EB720 vector<int> push
+// government (kinds.csv): the holding-type and tier token maps the parser's list arms call.
+constexpr std::uint64_t kIdHoldingIndexMap = 17322;        // 0x1409FA640 holding name token -> 0..9
+constexpr std::uint64_t kIdTierMap = 17933;                // 0x140A4E9D0 tier name token -> 1..5
+constexpr std::uint64_t kIdGraphicalCultureManager = 14124; // 0x1407B9820 graphical culture DB
+constexpr std::uint64_t kIdGraphicalCultureLookup = 14128;  // 0x1407BA2E0 graphical culture find
+constexpr std::uint64_t kIdCultureBlockName = 15268;      // 0x140870910 name the embedded modifier block
+constexpr std::uint64_t kIdReligionLinker = 16817;       // 0x14099D5C0 religion parent/reformed resolution and inheritance
 
 // defined_text: the loader builds the 0x58 provider inline (0x140463530#L208-L216),
 // so there is no provider ctor id; the 0x120 entry keeps its own ctor (0x140462AC0, 8820) and the
@@ -926,6 +962,8 @@ struct PendingBlockValue {
     std::string script;
     std::uint32_t slot = 0;
     std::int32_t milli = 0;
+    std::uint32_t blockOffset = 0;
+    bool hasBlockOffset = false;
 };
 
 struct PendingContentDeclaration {
@@ -1048,6 +1086,140 @@ struct PendingMinorTitleRegistration {
 };
 
 inline std::vector<PendingMinorTitleRegistration> g_pendingMinorTitles;
+
+// Job titles: the six embedded clause blocks of the 0x380 definition (two trigger and four
+// effect slots), found by the field rows of the job_title descriptor.
+namespace jobtitlekind = ck2net::content::job_title;
+
+struct PendingJobTitleRegistration {
+    std::string modId;
+    std::string name;
+    void* allowBody = nullptr;
+    void* allowState = nullptr;
+    void* dismissBody = nullptr;
+    void* dismissState = nullptr;
+    void* gainBody = nullptr;
+    void* gainState = nullptr;
+    void* loseBody = nullptr;
+    void* loseState = nullptr;
+    void* retireBody = nullptr;
+    void* retireState = nullptr;
+    void* deathBody = nullptr;
+    void* deathState = nullptr;
+};
+
+inline std::vector<PendingJobTitleRegistration> g_pendingJobTitles;
+
+// One explicit clause install (ABI SetDefinitionClause): kind descriptor + name + field row +
+// Attach (0) or Replace (1), applied after the content append window.
+struct PendingDefinitionClause {
+    std::string kind;
+    std::string modId;
+    std::string name;
+    std::string field;
+    int mode = 0;
+    void* body = nullptr;
+    void* state = nullptr;
+};
+
+inline std::vector<PendingDefinitionClause> g_pendingDefinitionClauses;
+inline int g_definitionClausesApplied = 0;
+
+// One pending law clause install (ABI SetLawClause): slot 0-2 are the pointer-stored trigger
+// clauses (potential, from_potential, third_party_potential), slot 3-6 the inline weighted
+// blocks (ai_will_do float, default_selection int + byte +0x921, third_party_score int,
+// ai_acceptance int + threshold +0x90 / show-maybe +0x94). Applied after the content window.
+struct PendingLawClause {
+    std::string modId;
+    std::string name;
+    int slot = 0;
+    float factor = 0.0f;
+    void* body = nullptr;
+    void* state = nullptr;
+    std::vector<EventTimeModifierSpec> specs;
+    int yesThreshold = 0;
+    int showMaybe = -1;
+};
+
+inline std::vector<PendingLawClause> g_pendingLawClauses;
+inline int g_lawClausesApplied = 0;
+
+// One pending succession_voting weighted block (ABI SetSuccessionVotingBlock): slot 0
+// candidate_vote_score (+0x18), slot 1 elector_selection (+0xa8, its own vtable kept, max_amount
+// at +0x138 when hasMaxAmount), slot 2 elector_vote_strength (+0x140). Applied after the content
+// window; a supplied block replaces the parsed trigger, entries and factor wholesale.
+struct PendingSuccessionVotingBlock {
+    std::string modId;
+    std::string name;
+    int slot = 0;
+    int factor = 1;
+    int hasMaxAmount = 0;
+    int maxAmount = 0;
+    void* body = nullptr;
+    void* state = nullptr;
+    std::vector<EventTimeModifierSpec> specs;
+};
+
+inline std::vector<PendingSuccessionVotingBlock> g_pendingSuccessionVotingBlocks;
+
+// One pending succession_voting stance list (ABI SetSuccessionVotingStances): the replacement
+// destroys the existing owned 0xb8 stance objects and rebuilds the vector at +0x1d0.
+struct PendingSuccessionVotingStance {
+    std::string name;
+    int factor = 1;
+    int icon = 0;
+    void* body = nullptr;
+    void* state = nullptr;
+    std::vector<EventTimeModifierSpec> specs;
+};
+
+struct PendingSuccessionVotingStances {
+    std::string modId;
+    std::string name;
+    std::vector<PendingSuccessionVotingStance> stances;
+};
+
+inline std::vector<PendingSuccessionVotingStances> g_pendingSuccessionVotingStances;
+inline int g_successionVotingBlocksApplied = 0;
+inline int g_successionVotingStancesApplied = 0;
+
+// One pending generic weighted-block replacement (ABI SetContentWeightedBlock): the kind and
+// field row must resolve to a Ck2NetValueType::WeightedBlock descriptor field; the offset comes
+// from that row rather than a per-kind slot table. Applied after the content window.
+struct PendingContentWeightedBlock {
+    std::string kind;
+    std::string modId;
+    std::string name;
+    std::string field;
+    int factor = 1;
+    float factorFloat = 1.0f;
+    bool factorIsFloat = false;
+    void* body = nullptr;
+    void* state = nullptr;
+    std::vector<EventTimeModifierSpec> specs;
+};
+
+inline std::vector<PendingContentWeightedBlock> g_pendingContentWeightedBlocks;
+inline int g_contentWeightedBlocksApplied = 0;
+
+// The deferred content queues are recorded at Configure time and drained by the content window;
+// a rejected mod's records are trimmed back to the mark taken before its Configure ran.
+struct ContentPendingMark {
+    std::size_t content = 0;
+    std::size_t buildings = 0;
+    std::size_t minorTitles = 0;
+    std::size_t jobTitles = 0;
+    std::size_t definitionClauses = 0;
+    std::size_t lawClauses = 0;
+    std::size_t successionBlocks = 0;
+    std::size_t successionStances = 0;
+    std::size_t weightedBlocks = 0;
+    std::size_t definedTexts = 0;
+    std::size_t ledger = 0;
+};
+
+ContentPendingMark ContentPendingMarkNow();
+std::size_t ContentPendingRollback(const ContentPendingMark& mark);
 
 // The load epoch: the world ctor runs again on every load (0x140389BB0#L76), even at a reused address.
 using WorldCtorFn = void(__cdecl*)();
@@ -1223,6 +1395,10 @@ void ReleaseManagedState(void*);
 unsigned char __cdecl TableRegisterTrigger(const char* name, int valueKind, void* body, void* state);
 unsigned char __cdecl TableRegisterEffect(const char* name, int valueKind, void* body, void* state);
 unsigned char __cdecl TableRegisterTriggerOverride(const char* name, int wrap, void* body, void* state);
+unsigned char __cdecl TableHasScoreValue(const char* name);
+unsigned char __cdecl TableRegisterScoreValue(const char* name, int mode, void* body, void* state);
+std::size_t ScoreValueMark();
+void ScoreValueRollback(std::size_t mark);
 unsigned char __cdecl TableRegisterEffectOverride(const char* name, int wrap, void* body, void* state);
 unsigned char __cdecl TableRegisterAction(const char* name, void* body, void* state);
 // An event appended to an on_action's own events list, after everything the parse resolved.
@@ -1346,17 +1522,73 @@ unsigned char __cdecl TableAddModifier(void* character, const char* name, int da
 unsigned char __cdecl TableRemoveModifier(void* character, const char* name);
 unsigned char __cdecl TableRemoveModifiers(void* character);
 const ModifierSlotRow* FindKindBlockField(const char* kind, const char* script);
-bool AppendBlockValue(PendingContentDeclaration& declaration, const char* kind, const char* modId, const char* name, const ModifierSlotRow& row, const ck2net::content::DeclaredField& wire);
+bool AppendBlockValue(PendingContentDeclaration& declaration, const char* kind, const char* modId, const char* name, const ModifierSlotRow& row, const ck2net::content::DeclaredField& wire, std::uint32_t blockOffset = 0, bool hasBlockOffset = false);
 int __cdecl TableDeclareContent(const char* kind, const char* modId, const char* name, int order, int hasOrder, const ck2net::content::DeclaredField* fields, int fieldCount);
 void* ContentResolveId(std::uint32_t id);
 void* ContentResolveRva(std::uint32_t rva);
 void* ContentResolveRegistry(const ck2net::Ck2NetKindDesc& kind);
 void* ContentFindName(const ck2net::Ck2NetKindDesc& kind, void* registry, const char* name);
+bool ContentLawDeclarationAccepted(const char* modId, const char* name);
+bool ContentDeclarationAccepted(const char* kind, const char* modId, const char* name);
 void ApplyContent();
 void AttachBuildingClauses();
 unsigned char __cdecl TableRegisterBuilding(const char* kind, const char* modId, const char* name, int order, int hasOrder, const ck2net::content::DeclaredField* fields, int fieldCount, void* potentialBody, void* potentialState, void* triggerBody, void* triggerState);
 unsigned char __cdecl TableRegisterMinorTitle(const char* kind, const char* modId, const char* name, int order, int hasOrder, const ck2net::content::DeclaredField* fields, int fieldCount, void* holdBody, void* holdState, void* grantBody, void* grantState, void* gainBody, void* gainState, void* loseBody, void* loseState);
 void AttachMinorTitleClauses();
+unsigned char __cdecl TableRegisterJobTitle(const char* kind, const char* modId, const char* name, int order, int hasOrder, const ck2net::content::DeclaredField* fields, int fieldCount, void* allowBody, void* allowState, void* dismissBody, void* dismissState, void* gainBody, void* gainState, void* loseBody, void* loseState, void* retireBody, void* retireState, void* deathBody, void* deathState);
+void AttachJobTitleClauses();
+unsigned char __cdecl TableSetDefinitionClause(const char* kind, const char* modId, const char* name, const char* field, int mode, void* body, void* state);
+void ApplyPendingDefinitionClauses();
+unsigned char __cdecl TableSetLawClause(const char* modId, const char* name, int slot, float factor, void* body, void* state, const EventTimeModifierSpec* specs, int count, int yesThreshold, int showMaybe);
+void ApplyPendingLawClauses();
+unsigned char __cdecl TableSetSuccessionVotingBlock(const char* modId, const char* name, int slot, int factor, int hasMaxAmount, int maxAmount, void* body, void* state, const EventTimeModifierSpec* specs, int count);
+unsigned char __cdecl TableSetSuccessionVotingStances(const char* modId, const char* name, const SuccessionVotingStanceSpec* stances, int count);
+void ApplyPendingSuccessionVotingBlocks();
+void ApplyPendingSuccessionVotingStances();
+unsigned char __cdecl TableSetContentWeightedBlock(const char* kind, const char* modId,
+                                                   const char* name, const char* field, int factor,
+                                                   void* body, void* state,
+                                                   const EventTimeModifierSpec* specs, int count);
+unsigned char __cdecl TableSetContentWeightedBlockFloat(const char* kind, const char* modId,
+                                                        const char* name, const char* field,
+                                                        float factor, void* body, void* state,
+                                                        const EventTimeModifierSpec* specs,
+                                                        int count);
+void ApplyPendingContentWeightedBlocks();
+bool ContentInstallPointerTrigger(unsigned char* object, const char* modId, const char* kind,
+                                 const char* name, const char* field, std::size_t offset,
+                                 void* body, void* state, bool replace);
+void ContentClearScoreBlock(unsigned char* block);
+bool ContentSetWeightedBlock(unsigned char* object, const char* modId, const char* kind,
+                             const char* name, const char* field, std::size_t offset, int factor,
+                             void* body, void* state, const EventTimeModifierSpec* specs, int count);
+bool ContentSetWeightedBlockFloat(unsigned char* object, const char* modId, const char* kind,
+                                  const char* name, const char* field, std::size_t offset,
+                                  float factor, void* body, void* state,
+                                  const EventTimeModifierSpec* specs, int count);
+const ck2net::Ck2NetKindDesc* ContentKindDesc(const char* kind);
+unsigned char __cdecl TableReadContentFields(const char* kindUtf8, const char* nameUtf8,
+                                             void* outBuffer, int outCapacity,
+                                             int* outWrittenBytes);
+void ContentAfterInsertOffmapPower(const ck2net::Ck2NetKindDesc& kind, void* registry, void* object,
+                                   bool existing);
+void ContentAfterInsert(const ck2net::Ck2NetKindDesc& kind, void* registry, void* object,
+                        bool existing);
+bool ContentLinkParent(const ck2net::Ck2NetKindDesc& kind, void* registry, void* object, const char* parentName);
+bool ContentLinkParentCulture(const ck2net::Ck2NetKindDesc& kind, void* registry, void* object, const char* parentName);
+void ContentAfterInsertLawAndGroup(const ck2net::Ck2NetKindDesc& kind, void* registry, void* object);
+void ContentAfterInsertTrait(const ck2net::Ck2NetKindDesc& kind, void* registry, void* object);
+void ContentAfterInsertObjective(const ck2net::Ck2NetKindDesc& kind, void* registry, void* object);
+void ContentDiscardContent(const ck2net::Ck2NetKindDesc& kind, const char* name);
+void ContentClearExecutionMethodNames();
+bool ContentInstallEmbeddedTrigger(unsigned char* container, const char* modId, const char* kind,
+                                   const char* name, const char* field, void* body, void* state,
+                                   bool replace);
+bool InstallCouncilVotingTrigger(unsigned char* object, const char* modId, const char* name,
+                                 const char* key, void* body, void* state, bool replace);
+void ContentAfterInsertCbType(const ck2net::Ck2NetKindDesc& kind, void* registry, void* object);
+void ContentAfterInsertCulture(const ck2net::Ck2NetKindDesc& kind, void* registry, void* object);
+void ContentAfterInsertReligion(const ck2net::Ck2NetKindDesc& kind, void* registry, void* object, bool existing);
 unsigned char __cdecl TableRegisterDefinedText(const char* kind, const char* modId, const char* name, const DefinedTextEntrySpec* entries, int entryCount, const char* fallbackKey, unsigned char random);
 void BuildDefinedTexts();
 bool InstallContentWindow();
@@ -1377,6 +1609,14 @@ unsigned char __cdecl TableRegisterEvent(const char* name, const char* title, co
 unsigned char __cdecl TableRegisterEventAt(const char* name, const char* namespaceName, int ordinal, const char* title, const char* desc, void* triggerBody, void* triggerState, int hideWindow, const EventOptionSpec* options, int optionCount);
 unsigned char __cdecl TableSetEventTimeModifiers(const char* name, const EventTimeModifierSpec* specs, int count);
 bool SetScoreBlock(void* blockVoid, const char* name, const char* slotName, const char* modId, float factor, void* body, void* state, const EventTimeModifierSpec* specs, int count, bool factorIsFloat = true);
+// Whether the entry was created by this plugin's SetScoreBlock (and is removed from that set).
+// Parsed weighted blocks also push shared scripted_score_value entries into block+0x10; those are
+// not owned by the block and must not be destroyed on replacement.
+bool TakeOwnedScoreEntry(void* entry);
+// Whether the base trigger clause was created by this plugin's SetScoreBlock (and is removed from
+// that set). Parsed weighted blocks also push shared scripted_score_value top-level trigger
+// children into block+0x38; those are not owned by the block and must not be destroyed.
+bool TakeOwnedScoreBaseTrigger(void* clause);
 unsigned char __cdecl TableSetDecisionExtra(const char* name, int slotKind, float factor, void* body, void* state, const EventTimeModifierSpec* specs, int count);
 unsigned char __cdecl TableSetEventOptionScore(const char* name, int optionIndex, float factor, void* body, void* state, const EventTimeModifierSpec* specs, int count);
 bool RebuildEventIndex();

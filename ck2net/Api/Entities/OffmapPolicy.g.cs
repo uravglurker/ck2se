@@ -11,8 +11,8 @@ namespace Ck2Net.Api
     public sealed partial class OffmapPolicy : ContentDefinition
     {
         internal const int kEntityOffmapPolicy = 22;
-        internal const int kExpectedHandMembers = 0;
-        internal static readonly string[] kHandMemberNames = {  };
+        internal const int kExpectedHandMembers = 2;
+        internal static readonly string[] kHandMemberNames = { "Flags", "IsVisible" };
 
         private readonly string _name = "";
 
@@ -43,6 +43,8 @@ namespace Ck2Net.Api
             }
         }
 
+        // 2 hand members live in OffmapPolicy.cs; ck2net/gen/base/members.csv names them.
+
         private T GetBag<T>(string field, T fallback)
         {
             IReadOnlyList<ContentValue> values = Values;
@@ -53,6 +55,8 @@ namespace Ck2Net.Api
                 object? recorded = values[index].Value;
                 if (recorded is T typed)
                     return typed;
+                if (recorded is int signedInt && typeof(T) == typeof(uint))
+                    return (T)(object)unchecked((uint)signedInt);
                 if (recorded != null && typeof(T).IsEnum)
                     return (T)Enum.ToObject(typeof(T), recorded);
                 throw new InvalidCastException("ck2net: " + field + " recorded " +
@@ -66,6 +70,12 @@ namespace Ck2Net.Api
         {
             get => GetBag<int>("frame", default(int));
             set => Set("frame", value);
+        }
+
+        public int StaticModifierCap
+        {
+            get => GetBag<int>("static_modifier_cap", default(int));
+            set => Set("static_modifier_cap", value);
         }
     }
 }

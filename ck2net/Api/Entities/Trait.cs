@@ -1,13 +1,22 @@
 using System;
+using System.Collections.Generic;
 using Ck2Net.Api.Content;
 
 namespace Ck2Net.Api
 {
-    /// <summary>The hand part of Trait: the kind constructor, any definition relationship, and the resolver a body uses to name a trait once.</summary>
+    /// <summary>The hand part of Trait: the content constructor, the potential clause and opposites list, and the resolver a body uses to name a trait once.</summary>
     public sealed partial class Trait
     {
         public Trait()
             : base("trait")
+        {
+        }
+
+        /// <summary>Content declaration constructor. The ordinal is assigned by the engine (the next
+        /// index in the trait vector); the 0 here is a placeholder because Id and Ordinal are unused
+        /// while IsValid is false. Set Order on every declaration - a trait is saved by ordinal.</summary>
+        public Trait(string name)
+            : this(name, 0)
         {
         }
 
@@ -39,6 +48,23 @@ namespace Ck2Net.Api
         /// <summary>Tier 3: the resolved engine object, or 0 for an unresolved handle.</summary>
         public IntPtr Pointer => (IntPtr)_resolvedObject;
 
-        internal const int kHandMembers = 0;
+        /// <summary>The embedded potential trigger at +0xf38 (key potential, token 0x2aa1). It gates
+        /// whether the trait can be added to a character; the body runs with a Character scope.</summary>
+        public Func<Character, bool>? Potential { get; set; }
+
+        /// <summary>How the potential body combines with an existing trait's parsed potential:
+        /// Attach (the default) ANDs with the original children; Replace destroys them first.</summary>
+        public ClauseInstall PotentialInstall { get; set; } = ClauseInstall.Attach;
+
+        /// <summary>Opposite trait names (+0xe08 linked list of 0x38-byte nodes). The finaliser
+        /// resolves each name to the opposite trait id in the derived +0xe38 vector and frees the
+        /// list. Create-only: a shipped trait's opposites are already resolved at load.</summary>
+        public IList<string>? Opposites
+        {
+            get => List("opposites");
+            set => Set("opposites", value is null ? null : System.Linq.Enumerable.ToArray(value));
+        }
+
+        internal const int kHandMembers = 2;
     }
 }

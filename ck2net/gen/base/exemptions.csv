@@ -4,169 +4,41 @@ content,alternate_start,gui,0x14016eee0,no handler read,the census did not resol
 content,alternate_start,l_swedish,0x14016eee0,no handler read,the census did not resolve a handler field for this key
 content,alternate_start,potential,0x14016eee0,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
 content,alternate_start,trigger,0x14016eee0,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
-content,artifacts,active,0x140177e70,no handler read,the census did not resolve a handler field for this key
-content,artifacts,allowed_gift,0x140177e70,no handler read,the census did not resolve a handler field for this key
-content,artifacts,flags,0x140177e70,no handler read,the census did not resolve a handler field for this key
-content,artifacts,is_visible,0x140177e70,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
 content,artifacts,key,0x140177e70,no handler read,the census did not resolve a handler field for this key
-content,bloodlines,active,0x140181b40,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
-content,bloodlines,flags,0x140181b40,no handler read,the census did not resolve a handler field for this key
 content,bookmarks,character,0x140185080,no handler read,the census did not resolve a handler field for this key
 content,bookmarks,era,0x140185080,no handler read,"the census names the field but not its type (empty), so there is no typed read"
 content,bookmarks,selectable_character,0x140185080,no handler read,the census did not resolve a handler field for this key
 content,buildings,is_active_trigger,0x140189df0,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
 content,buildings,should_exist_trigger,0x140189df0,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
 content,buildings,start,0x140189df0,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
-content,cb_types,ai_will_do,0x1401aab80,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
-content,cb_types,allow_whitepeace,0x1401aab80,no handler read,the census did not resolve a handler field for this key
-content,cb_types,allowed_to_target_tributaries,0x1401aab80,no handler read,"the census names the field but not its type (empty), so there is no typed read"
-content,cb_types,att_ticking_war_score_multiplier,0x1401aab80,no handler read,"the census names the field but not its type (empty), so there is no typed read"
-content,cb_types,attacker_ai_defeat_worth,0x1401aab80,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
-content,cb_types,attacker_ai_victory_worth,0x1401aab80,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
 content,cb_types,attacker_can_call_allies,0x1401aab80,no handler read,the census did not resolve a handler field for this key
-content,cb_types,attacker_rel_head_is_ally,0x1401aab80,no handler read,"the census names the field but not its type (empty), so there is no typed read"
-content,cb_types,can_use,0x1401aab80,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
-content,cb_types,can_use_gui,0x1401aab80,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
-content,cb_types,can_use_title,0x1401aab80,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
-content,cb_types,capturing_attacker_is_complete_victory,0x1401aab80,no handler read,"the census names the field but not its type (empty), so there is no typed read"
-content,cb_types,capturing_defender_is_complete_victory,0x1401aab80,no handler read,"the census names the field but not its type (empty), so there is no typed read"
-content,cb_types,defender_ai_defeat_worth,0x1401aab80,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
-content,cb_types,defender_ai_victory_worth,0x1401aab80,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
-content,cb_types,defender_rel_head_is_ally,0x1401aab80,no handler read,"the census names the field but not its type (empty), so there is no typed read"
-content,cb_types,display_on_map,0x1401aab80,no handler read,"the census names the field but not its type (empty), so there is no typed read"
-content,cb_types,hostages_block_cb,0x1401aab80,no handler read,"the census names the field but not its type (empty), so there is no typed read"
-content,cb_types,is_valid,0x1401aab80,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
-content,cb_types,is_valid_title,0x1401aab80,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
-content,cb_types,on_add,0x1401aab80,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
-content,cb_types,on_add_posttitle,0x1401aab80,no handler read,the census did not resolve a handler field for this key
-content,cb_types,on_add_title,0x1401aab80,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
-content,cb_types,on_attacker_leader_death,0x1401aab80,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
-content,cb_types,on_defender_leader_death,0x1401aab80,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
-content,cb_types,on_fail,0x1401aab80,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
-content,cb_types,on_fail_posttitle,0x1401aab80,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
-content,cb_types,on_fail_title,0x1401aab80,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
-content,cb_types,on_invalidation,0x1401aab80,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
-content,cb_types,on_invalidation_posttitle,0x1401aab80,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
-content,cb_types,on_invalidation_title,0x1401aab80,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
-content,cb_types,on_reverse_demand,0x1401aab80,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
-content,cb_types,on_reverse_demand_posttitle,0x1401aab80,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
-content,cb_types,on_reverse_demand_title,0x1401aab80,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
-content,cb_types,on_success,0x1401aab80,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
-content,cb_types,on_success_posttitle,0x1401aab80,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
-content,cb_types,on_success_title,0x1401aab80,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
-content,cb_types,on_thirdparty_death,0x1401aab80,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
 content,cb_types,third_party_portrait,0x1401aab80,no handler read,"the census names the field but not its type (unknown), so there is no typed read"
 content,cb_types,threatening,0x1401aab80,no handler read,the census did not resolve a handler field for this key
+content,mercenaries,father,0x14082fb20,not a field,"token 0x2725 is an unproved runtime/legacy link (pointer at +0x68 with dwords +0x70/+0x74), not a father field; no shipped block uses it"
+content,mercenaries,name,0x14082fb20,not a field,"the key is the kind's identity (bases.csv identity=Name), carried by the Name surface"
 content,combat_tactics,effect,0x1403bf6d0,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
 content,combat_tactics,end_effect,0x1403bf6d0,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
 content,combat_tactics,enemy,0x1403bf6d0,no handler read,"the census names the field but not its type (unknown), so there is no typed read"
 content,combat_tactics,mean_time_to_happen,0x1403bf6d0,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
 content,combat_tactics,trigger,0x1403bf6d0,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
-content,council_positions,default_selection,0x140408250,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
-content,council_positions,selection,0x140408250,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
-content,council_positions,voting_patterns,0x140408250,no handler read,"the census names the field but not its type (unknown), so there is no typed read"
 content,council_voting,default,0x1404078e0,no handler read,the census did not resolve a handler field for this key
 content,cultures,alternate_start,0x14045d030,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
 content,cultures,file,0x14045d030,no handler read,the census did not resolve a handler field for this key
-content,cultures,second_graphical_culture,0x14045d030,no handler read,"the census names the field but not its type (field-group), so there is no typed read"
-content,cultures,unit_graphical_cultures,0x14045d030,no handler read,"the census names the field but not its type (unknown), so there is no typed read"
-content,execution_methods,extra_effect,0x1403564a0,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
-content,execution_methods,trigger,0x1403564a0,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
-content,execution_methods,weight_multiplier,0x1403564a0,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
-content,governments,allow_title_revokation,0x1407aef70,no handler read,the census did not resolve a handler field for this key
-content,governments,allowed_holdings,0x1407aef70,no handler read,the census did not resolve a handler field for this key
-content,governments,allowed_holdings_culture,0x1407aef70,no handler read,the census did not resolve a handler field for this key
-content,governments,allowed_holdings_culture_and_religion,0x1407aef70,no handler read,the census did not resolve a handler field for this key
-content,governments,allowed_holdings_religion,0x1407aef70,no handler read,the census did not resolve a handler field for this key
-content,governments,allows_matrilineal_marriage,0x1407aef70,no handler read,the census did not resolve a handler field for this key
-content,governments,barons_need_dynasty,0x1407aef70,no handler read,the census did not resolve a handler field for this key
-content,governments,can_be_granted_kingdoms_and_empires_by_other_government,0x1407aef70,no handler read,the census did not resolve a handler field for this key
-content,governments,can_build_castle,0x1407aef70,no handler read,the census did not resolve a handler field for this key
-content,governments,can_build_city,0x1407aef70,no handler read,the census did not resolve a handler field for this key
-content,governments,can_build_forts,0x1407aef70,no handler read,the census did not resolve a handler field for this key
-content,governments,can_build_holdings,0x1407aef70,no handler read,the census did not resolve a handler field for this key
-content,governments,can_build_temple,0x1407aef70,no handler read,the census did not resolve a handler field for this key
-content,governments,can_build_tribal,0x1407aef70,no handler read,the census did not resolve a handler field for this key
-content,governments,can_create_kingdoms,0x1407aef70,no handler read,the census did not resolve a handler field for this key
-content,governments,can_grant_kingdoms_and_empires_to_other_government,0x1407aef70,no handler read,the census did not resolve a handler field for this key
-content,governments,can_imprison_without_reason,0x1407aef70,no handler read,the census did not resolve a handler field for this key
-content,governments,can_revoke_without_reason,0x1407aef70,no handler read,the census did not resolve a handler field for this key
-content,governments,can_usurp_kingdoms_and_empires,0x1407aef70,no handler read,the census did not resolve a handler field for this key
-content,governments,character_modifier,0x1407aef70,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
 content,governments,corneredTileSpriteType,0x1407aef70,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
-content,governments,free_retract_vassalage,0x1407aef70,no handler read,the census did not resolve a handler field for this key
-content,governments,free_revoke_on_tiers,0x1407aef70,no handler read,the census did not resolve a handler field for this key
-content,governments,free_revoke_on_tiers_culture,0x1407aef70,no handler read,the census did not resolve a handler field for this key
-content,governments,free_revoke_on_tiers_culture_and_religion,0x1407aef70,no handler read,the census did not resolve a handler field for this key
-content,governments,free_revoke_on_tiers_religion,0x1407aef70,no handler read,the census did not resolve a handler field for this key
-content,governments,have_gender_laws,0x1407aef70,no handler read,the census did not resolve a handler field for this key
-content,governments,ignores_de_jure_laws,0x1407aef70,no handler read,the census did not resolve a handler field for this key
-content,governments,merchant_republic,0x1407aef70,no handler read,the census did not resolve a handler field for this key
-content,governments,preferred_holdings,0x1407aef70,no handler read,the census did not resolve a handler field for this key
-content,governments,unit_home_modifier,0x1407aef70,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
-content,governments,unit_modifier,0x1407aef70,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
-content,governments,uses_decadence,0x1407aef70,no handler read,the census did not resolve a handler field for this key
-content,governments,uses_jizya_tax,0x1407aef70,no handler read,the census did not resolve a handler field for this key
-content,governments,uses_piety_for_law_change,0x1407aef70,no handler read,the census did not resolve a handler field for this key
-content,job_actions,potential,0x140332710,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
-content,job_actions,trigger,0x140332710,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
-content,job_titles,dismiss_trigger,0x140a79470,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
-content,laws,ai_acceptance,0x140466370,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
 content,laws,ai_vassal_will_do,0x140466370,no handler read,the census did not resolve a handler field for this key
-content,laws,ai_will_do,0x140466370,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
 content,laws,ai_will_revoke,0x140466370,no handler read,the census did not resolve a handler field for this key
-content,laws,allow,0x140466370,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
-content,laws,button_name,0x140466370,no handler read,the census did not resolve a handler field for this key
-content,laws,effect,0x140466370,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
 content,laws,objects,0x140466370,no handler read,the census did not resolve a handler field for this key
-content,laws,pass_effect,0x140466370,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
-content,laws,revoke_allowed,0x140466370,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
-content,laws,revoke_effect,0x140466370,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
-content,laws,third_party_allow,0x140466370,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
-content,laws,third_party_score,0x140466370,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
 content,minor_titles,ai_will_do,0x140a7c820,no handler read,"the census names the field but not its type (field-group), so there is no typed read"
 content,nicknames,allow,0x140876150,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
-content,objectives,abort,0x1403690e0,no handler read,"the census names the field but not its type (field-group), so there is no typed read"
-content,objectives,abort_effect,0x1403690e0,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
-content,objectives,allow,0x1403690e0,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
-content,objectives,allow_join,0x1403690e0,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
-content,objectives,chance,0x1403690e0,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
-content,objectives,creation_effect,0x1403690e0,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
-content,objectives,effect,0x1403690e0,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
-content,objectives,good_traits,0x1403690e0,no handler read,"the census names the field but not its type (unknown), so there is no typed read"
-content,objectives,membership,0x1403690e0,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
-content,objectives,player_allow,0x1403690e0,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
-content,objectives,potential_traits,0x1403690e0,no handler read,"the census names the field but not its type (unknown), so there is no typed read"
-content,objectives,society_plot,0x1403690e0,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
-content,objectives,success,0x1403690e0,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
-content,offmap_policies,flags,0x140897ec0,no handler read,the census did not resolve a handler field for this key
-content,offmap_powers,beginning_of_history,0x1408a0d20,no handler read,"the census names the field but not its type (unknown), so there is no typed read"
-content,offmap_powers,boon_decisions_trigger,0x1408a0d20,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
-content,offmap_powers,button_name,0x1408a0d20,no handler read,the census did not resolve a handler field for this key
 content,offmap_powers,buttons,0x1408a0d20,no handler read,the census did not resolve a handler field for this key
 content,offmap_powers,coa_religion,0x1408a0d20,no handler read,the census did not resolve a handler field for this key
-content,offmap_powers,currency_gain,0x1408a0d20,no handler read,the census did not resolve a handler field for this key
-content,offmap_powers,diplomatic_range,0x1408a0d20,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
-content,offmap_powers,display_trigger,0x1408a0d20,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
-content,offmap_powers,governor_title,0x1408a0d20,no handler read,the census did not resolve a handler field for this key
 content,offmap_powers,holder_succession,0x1408a0d20,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
-content,offmap_powers,holder_title,0x1408a0d20,no handler read,the census did not resolve a handler field for this key
 content,offmap_powers,icon_triggers,0x1408a0d20,no handler read,the census did not resolve a handler field for this key
-content,offmap_powers,non_aggression_modifier,0x1408a0d20,no handler read,the census did not resolve a handler field for this key
-content,offmap_powers,policies,0x1408a0d20,no handler read,the census did not resolve a handler field for this key
-content,offmap_powers,statuses,0x1408a0d20,no handler read,the census did not resolve a handler field for this key
 content,offmap_powers,temple_names,0x1408a0d20,no handler read,"the census names the field but not its type (unknown), so there is no typed read"
-content,offmap_powers,tribute_decisions_trigger,0x1408a0d20,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
-content,offmap_powers,window_name,0x1408a0d20,no handler read,the census did not resolve a handler field for this key
-content,offmap_statuses,flags,0x140897ec0,no handler read,the census did not resolve a handler field for this key
-content,religion_modifiers,years,0x1408b1130,no handler read,the census did not resolve a handler field for this key
 content,religions,alternate_start,0x140993a20,no handler read,the census did not resolve a handler field for this key
 content,religions,corneredTileSpriteType,0x140993a20,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
 content,religions,name,0x140993a20,no handler read,token 0x1b is proved to be the script key name (0x140993a20#L104 -> FUN_1409933f0 string at +0x48); the member is deferred
-content,religions,has_coa_on_barony_only,0x140993a20,no handler read,"the census names the field but not its type (empty), so there is no typed read"
-content,religions,playable,0x140993a20,no handler read,"the census names the field but not its type (empty), so there is no typed read"
-content,retinue_subunits,modifier,0x1409d1cc0,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
-content,retinue_subunits,potential,0x1409d1cc0,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
+content,retinue_subunits,modifier,0x1409d1cc0,no handler read,"the census names the field but not its type (embedded-clause); the block is carried by the generated Modifiers property from modifier-kinds.csv (kModifierBlockKinds blockOffset 0x48)"
 content,societies,active,0x140a10f50,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
 content,societies,can_join_society,0x140a10f50,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
 content,societies,criminal,0x140a10f50,no handler read,the census did not resolve a handler field for this key
@@ -183,28 +55,10 @@ content,societies,show_society,0x140a10f50,no handler read,the census did not re
 content,societies,society_rank_up_decision,0x140a10f50,no handler read,the census did not resolve a handler field for this key
 content,societies,society_ranks_gfx,0x140a10f50,no handler read,the census did not resolve a handler field for this key
 content,societies,startup_populate,0x140a10f50,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
-content,succession_voting,candidate_vote_score,0x140a2e3e0,no handler read,"the census names the field but not its type (field-group), so there is no typed read"
-content,succession_voting,elector_selection,0x140a2e3e0,no handler read,"the census names the field but not its type (field-group), so there is no typed read"
-content,succession_voting,elector_stances,0x140a2e3e0,no handler read,the census did not resolve a handler field for this key
-content,succession_voting,elector_vote_strength,0x140a2e3e0,no handler read,"the census names the field but not its type (field-group), so there is no typed read"
 content,trade_routes,modifier,0x140a9f130,no handler read,"the census names the field but not its type (field-group), so there is no typed read"
-content,traits,child_compliment,0x140aa4c00,no handler read,"the census names the field but not its type (empty), so there is no typed read"
-content,traits,child_compliment_adj,0x140aa4c00,no handler read,the census did not resolve a handler field for this key
-content,traits,child_insult,0x140aa4c00,no handler read,"the census names the field but not its type (empty), so there is no typed read"
-content,traits,child_insult_adj,0x140aa4c00,no handler read,"the census names the field but not its type (empty), so there is no typed read"
 content,traits,congenital,0x140aa4c00,no handler read,the census did not resolve a handler field for this key
 content,traits,country,0x140aa4c00,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
-content,traits,female_compliment,0x140aa4c00,no handler read,"the census names the field but not its type (empty), so there is no typed read"
-content,traits,female_compliment_adj,0x140aa4c00,no handler read,"the census names the field but not its type (empty), so there is no typed read"
-content,traits,female_insult,0x140aa4c00,no handler read,"the census names the field but not its type (empty), so there is no typed read"
-content,traits,female_insult_adj,0x140aa4c00,no handler read,"the census names the field but not its type (empty), so there is no typed read"
-content,traits,male_compliment,0x140aa4c00,no handler read,"the census names the field but not its type (empty), so there is no typed read"
-content,traits,male_compliment_adj,0x140aa4c00,no handler read,"the census names the field but not its type (empty), so there is no typed read"
-content,traits,male_insult,0x140aa4c00,no handler read,"the census names the field but not its type (empty), so there is no typed read"
-content,traits,male_insult_adj,0x140aa4c00,no handler read,"the census names the field but not its type (empty), so there is no typed read"
 content,traits,opinions,0x140aa4c00,no handler read,the census did not resolve a handler field for this key
-content,traits,opposites,0x140aa4c00,no handler read,the census did not resolve a handler field for this key
-content,traits,potential,0x140aa4c00,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
 content,traits,province,0x140aa4c00,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
 content,triggered_modifiers,is_visible,0x140873ea0,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
 content,triggered_modifiers,key,0x140873ea0,no handler read,the census did not resolve a handler field for this key

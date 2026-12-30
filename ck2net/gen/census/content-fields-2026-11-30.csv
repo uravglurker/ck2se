@@ -345,7 +345,7 @@ cb_types,0x20,0x1401aab80,defender_rel_head_is_ally,0xbe4,,,,base-shift,0x1401AA
 cb_types,0x20,0x1401aab80,defender_unoccupied_warscore,0xcd0,4,undefined4,,flag-store,0x1401AAB80#L408; 0x1401AAB80#L411; 0x1401AAB80#L1,proved,
 cb_types,0x20,0x1401aab80,diplo_view_region,0xc18,0x20,string,,FUN_140c34030,0x1401AAB80#L362; 0x1401AAB80#L363; 0x1401AAB80#L1; 0x140C34030#L1,proved,
 cb_types,0x20,0x1401aab80,display_on_map,0xbe5,,,,base-shift,0x1401AAB80#L300; 0x1401AAB80#L301; 0x1401AAB80#L1,partial,base shift only
-cb_types,0x20,0x1401aab80,file,0x60,0x20,string,,FUN_1400b1240,0x1401AAB80#L29; 0x1401AAB80#L32; 0x1401AAB80#L1; 0x1400B1240#L1,proved,
+cb_types,0x20,0x1401aab80,name,0x60,0x20,string,,FUN_1400b1240,0x1401AAB80#L29; 0x1401AAB80#L32; 0x1401AAB80#L1; 0x1400B1240#L1,proved,
 cb_types,0x20,0x1401aab80,hostages_block_cb,0xbe7,,,,base-shift,0x1401AAB80#L378; 0x1401AAB80#L379; 0x1401AAB80#L1,partial,base shift only
 cb_types,0x20,0x1401aab80,hostile_against_others,0xbb9,1,bool,,base-shift+FUN_140c35430,0x1401AAB80#L187; 0x1401AAB80#L188; 0x1401AAB80#L1; 0x140C35430#L1,partial,shared tail
 cb_types,0x20,0x1401aab80,infamy_modifier,0xc38,4,int,,FUN_140c344c0,0x1401AAB80#L333; 0x1401AAB80#L334; 0x1401AAB80#L1; 0x140C344C0#L1,proved,
@@ -384,15 +384,15 @@ cb_types,0x20,0x1401aab80,piety_cost,0xbec,4,int,,FUN_140c352d0,0x1401AAB80#L274
 cb_types,0x20,0x1401aab80,press_claim,0xbbb,1,bool,,base-shift+FUN_140c35430,0x1401AAB80#L190; 0x1401AAB80#L191; 0x1401AAB80#L1; 0x140C35430#L1,partial,shared tail
 cb_types,0x20,0x1401aab80,prestige_cost,0xbf0,4,int,,FUN_140c344c0,0x1401AAB80#L284; 0x1401AAB80#L285; 0x1401AAB80#L1; 0x140C344C0#L1,proved,
 cb_types,0x20,0x1401aab80,reflect_titleholder_change,0xbca,1,bool,,base-shift+FUN_140c35430,0x1401AAB80#L250; 0x1401AAB80#L251; 0x1401AAB80#L1; 0x140C35430#L1,partial,shared tail
-cb_types,0x20,0x1401aab80,sprites,0x38,4,int,,raw-store,0x1401AAB80#L42; 0x1401AAB80#L44; 0x1401AAB80#L1,proved,
+cb_types,0x20,0x1401aab80,sprite,0x38,4,int,,raw-store,0x1401AAB80#L42; 0x1401AAB80#L44; 0x1401AAB80#L1,proved,
 cb_types,0x20,0x1401aab80,third_party_portrait,0xb60,,unknown,,FUN_1406db290,0x1401AAB80#L346; 0x1401AAB80#L347; 0x1401AAB80#L1; 0x1406DB290#L1,partial,
 cb_types,0x20,0x1401aab80,threatening,,,,,,0x1401AAB80#L392; 0x1401AAB80#L1,unresolved,
 cb_types,0x20,0x1401aab80,truce_days,0x3c,4,int,,FUN_1401561c0,0x1401AAB80#L184; 0x1401AAB80#L185; 0x1401AAB80#L1; 0x1401561C0#L1,proved,
 cb_types,0x20,0x1401aab80,war_name,0x40,0x20,string,,FUN_1400b1240,0x1401AAB80#L122; 0x1401AAB80#L125; 0x1401AAB80#L1; 0x1400B1240#L1,proved,
 mercenaries,0x22,0x14082fb20,,,,,,,0x14082FB20#L1,kind-summary,keys_found=9; keys_with_offset=9; shipped=107; census_status=proved
 mercenaries,0x22,0x14082fb20,archers,0x50,4,int,,base-shift+FUN_140c344c0,0x14082FB20#L65; 0x14082FB20#L66; 0x14082FB20#L1; 0x140C344C0#L1,partial,shared tail
-mercenaries,0x22,0x14082fb20,father,0x68,4,undefined4,,raw-store,0x14082FB20#L35; 0x14082FB20#L52; 0x14082FB20#L1,proved,
-mercenaries,0x22,0x14082fb20,file,0x10,0x20,string,,FUN_140c34030,0x14082FB20#L31; 0x14082FB20#L32; 0x14082FB20#L1; 0x140C34030#L1,proved,
+mercenaries,0x22,0x14082fb20,father,0x68,4,undefined4,,raw-store,0x14082FB20#L35; 0x14082FB20#L52; 0x14082FB20#L1,unresolved,"token 0x2725 is an unproved runtime/legacy link (pointer at +0x68 with dwords +0x70/+0x74), not a father field; no shipped block uses it"
+mercenaries,0x22,0x14082fb20,name,0x10,0x20,string,,FUN_140c34030,0x14082FB20#L31; 0x14082FB20#L32; 0x14082FB20#L1; 0x140C34030#L1,proved,
 mercenaries,0x22,0x14082fb20,heavy_infantry,0x40,4,int,,base-shift+FUN_140c344c0,0x14082FB20#L62; 0x14082FB20#L63; 0x14082FB20#L1; 0x140C344C0#L1,partial,shared tail
 mercenaries,0x22,0x14082fb20,knights,0x4c,4,int,,base-shift+FUN_140c344c0,0x14082FB20#L104; 0x14082FB20#L105; 0x14082FB20#L1; 0x140C344C0#L1,partial,shared tail
 mercenaries,0x22,0x14082fb20,light_cavalry,0x48,4,int,,base-shift+FUN_140c344c0,0x14082FB20#L27; 0x14082FB20#L28; 0x14082FB20#L1; 0x140C344C0#L1,partial,shared tail
@@ -513,7 +513,7 @@ offmap_powers,0x40,0x1408a0d20,currency_name,0x48,0x20,string,,FUN_1400b1240,0x1
 offmap_powers,0x40,0x1408a0d20,currency_reset_on_dynasty_change,0x505,1,bool,,FUN_1401708a0,0x1408A0D20#L357; 0x1408A0D20#L358; 0x1408A0D20#L1; 0x1401708A0#L1,proved,
 offmap_powers,0x40,0x1408a0d20,diplomatic_range,0x2e8,,embedded-clause,,vtable-slot3,0x1408A0D20#L293; 0x1408A0D20#L294; 0x1408A0D20#L1,partial,
 offmap_powers,0x40,0x1408a0d20,display_trigger,0x408,,embedded-clause,,vtable-slot3,0x1408A0D20#L373; 0x1408A0D20#L374; 0x1408A0D20#L1,partial,
-offmap_powers,0x40,0x1408a0d20,file,0x28,0x20,string,,FUN_1400b1240,0x1408A0D20#L48; 0x1408A0D20#L59; 0x1408A0D20#L1; 0x1400B1240#L1,proved,
+offmap_powers,0x40,0x1408a0d20,name,0x28,0x20,string,,FUN_1400b1240,0x1408A0D20#L48; 0x1408A0D20#L59; 0x1408A0D20#L1; 0x1400B1240#L1,proved,
 offmap_powers,0x40,0x1408a0d20,government,0xe8,0x20,string,,FUN_1400b1240,0x1408A0D20#L62; 0x1408A0D20#L73; 0x1408A0D20#L1; 0x1400B1240#L1,proved,
 offmap_powers,0x40,0x1408a0d20,governor_title,,,,,,0x1408A0D20#L174; 0x1408A0D20#L1,unresolved,
 offmap_powers,0x40,0x1408a0d20,holder_succession,0x128,,embedded-clause,,vtable-slot3,0x1408A0D20#L187; 0x1408A0D20#L188; 0x1408A0D20#L1,partial,
@@ -527,7 +527,7 @@ offmap_powers,0x40,0x1408a0d20,temple_names,0x468,,unknown,,FUN_1408a2900,0x1408
 offmap_powers,0x40,0x1408a0d20,tier,0x500,4,undefined4,,raw-store,0x1408A0D20#L90; 0x1408A0D20#L92; 0x1408A0D20#L1,proved,
 offmap_powers,0x40,0x1408a0d20,tribute_decisions_trigger,0x348,,embedded-clause,,vtable-slot3,0x1408A0D20#L318; 0x1408A0D20#L319; 0x1408A0D20#L1,partial,
 offmap_powers,0x40,0x1408a0d20,window_name,,,,,,0x1408A0D20#L344; 0x1408A0D20#L1,unresolved,
-offmap_policies,0x41,0x140897ec0,,,,,,,0x140897EC0#L1,kind-summary,"keys_found=2; keys_with_offset=1; shipped=9; census_status=proved; shared_handler_with=offmap_statuses; handler 0x140897ec0 comes from loader FUN_14038de10 vtable 0x14101fa98 slot 4, not the census ctor FUN_1408700e0 base"
+offmap_policies,0x41,0x140897ec0,,,,,,,0x140897EC0#L1,kind-summary,"keys_found=2; keys_with_offset=1; shipped=3; census_status=proved; shared_handler_with=offmap_statuses; handler 0x140897ec0 comes from loader FUN_14038de10 vtable 0x14101fa98 slot 4, not the census ctor FUN_1408700e0 base"
 offmap_policies,0x41,0x140897ec0,flags,,,,,,0x140897EC0#L49; 0x140897EC0#L214; 0x140897EC0#L1,unresolved,
 offmap_policies,0x41,0x140897ec0,frame,0x438,4,int,,FUN_1409097a0,0x140897EC0#L42; 0x140897EC0#L43; 0x140897EC0#L1; 0x1409097A0#L1,proved,
 offmap_statuses,0x42,0x140897ec0,,,,,,,0x140897EC0#L1,kind-summary,"keys_found=2; keys_with_offset=1; shipped=unknown; census_status=proved; shared_handler_with=offmap_policies; handler 0x140897ec0 comes from loader FUN_14038e480 vtable 0x14101fa98 slot 4, not the census ctor FUN_1408700e0 base"
@@ -611,10 +611,10 @@ alternate_start,0x45,0x14016eee0,requestlogin,0x174,1,bool,,FUN_140c35430,0x1401
 alternate_start,0x45,0x14016eee0,tooltipText,0x170,4,int,,FUN_1409097a0,0x14016EEE0#L152; 0x14016EEE0#L153; 0x14016EEE0#L1; 0x1409097A0#L1,proved,
 alternate_start,0x45,0x14016eee0,trigger,0x80,,embedded-clause,,vtable-slot3,0x14016EEE0#L99; 0x14016EEE0#L100; 0x14016EEE0#L1,partial,
 succession_voting,0x49,0x140a2e3e0,,,,,,,0x140A2E3E0#L1,kind-summary,keys_found=4; keys_with_offset=3; shipped=6; census_status=proved
-succession_voting,0x49,0x140a2e3e0,candidate_vote_score,0x18,,field-group,,pointer-alias,0x140A2E3E0#L31; 0x140A2E3E0#L32; 0x140A2E3E0#L1,partial,pointer alias to field group
-succession_voting,0x49,0x140a2e3e0,elector_selection,0xa8,,field-group,,pointer-alias,0x140A2E3E0#L34; 0x140A2E3E0#L35; 0x140A2E3E0#L1,partial,pointer alias to field group
+succession_voting,0x49,0x140a2e3e0,candidate_vote_score,0x18,,field-group,,pointer-alias,0x140A2E3E0#L31; 0x140A2E3E0#L32; 0x140A2E3E0#L1,partial,embedded value block at the object offset not a pointer alias
+succession_voting,0x49,0x140a2e3e0,elector_selection,0xa8,,field-group,,pointer-alias,0x140A2E3E0#L34; 0x140A2E3E0#L35; 0x140A2E3E0#L1,partial,embedded value block at the object offset not a pointer alias
 succession_voting,0x49,0x140a2e3e0,elector_stances,,,,,,0x140A2E3E0#L41; 0x140A2E3E0#L115; 0x140A2E3E0#L1,unresolved,
-succession_voting,0x49,0x140a2e3e0,elector_vote_strength,0x140,,field-group,,pointer-alias,0x140A2E3E0#L37; 0x140A2E3E0#L38; 0x140A2E3E0#L1,partial,pointer alias to field group
+succession_voting,0x49,0x140a2e3e0,elector_vote_strength,0x140,,field-group,,pointer-alias,0x140A2E3E0#L37; 0x140A2E3E0#L38; 0x140A2E3E0#L1,partial,embedded value block at the object offset not a pointer alias
 council_voting,0x33,0x1404078e0,,,,,,,0x1404078E0#L1,kind-summary,keys_found=3; keys_with_offset=2; shipped=19; census_status=proved
 council_voting,0x33,0x1404078e0,default,,,,,,0x1404078E0#L93; 0x1404078E0#L94; 0x1404078E0#L1,unresolved,
 council_voting,0x33,0x1404078e0,icon,0x30,4,int,,FUN_1409097a0,0x1404078E0#L33; 0x1404078E0#L34; 0x1404078E0#L1; 0x1409097A0#L1,proved,

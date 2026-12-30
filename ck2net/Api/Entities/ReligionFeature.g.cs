@@ -11,8 +11,8 @@ namespace Ck2Net.Api
     public sealed partial class ReligionFeature : ContentDefinition
     {
         internal const int kEntityReligionFeature = 50;
-        internal const int kExpectedHandMembers = 0;
-        internal static readonly string[] kHandMemberNames = {  };
+        internal const int kExpectedHandMembers = 4;
+        internal static readonly string[] kHandMemberNames = { "AiWillDo", "Effect", "Potential", "Trigger" };
 
         private readonly string _name = "";
 
@@ -28,5 +28,46 @@ namespace Ck2Net.Api
         public string Title => _name; // localisation key, not text
 
         public string Description => _name + "_desc"; // localisation key, not text
+
+        // 4 hand members live in ReligionFeature.cs; ck2net/gen/base/members.csv names them.
+
+        private T GetBag<T>(string field, T fallback)
+        {
+            IReadOnlyList<ContentValue> values = Values;
+            for (int index = values.Count - 1; index >= 0; index -= 1)
+            {
+                if (!string.Equals(values[index].Field, field, StringComparison.Ordinal))
+                    continue;
+                object? recorded = values[index].Value;
+                if (recorded is T typed)
+                    return typed;
+                if (recorded is int signedInt && typeof(T) == typeof(uint))
+                    return (T)(object)unchecked((uint)signedInt);
+                if (recorded != null && typeof(T).IsEnum)
+                    return (T)Enum.ToObject(typeof(T), recorded);
+                throw new InvalidCastException("ck2net: " + field + " recorded " +
+                    (recorded == null ? "null" : recorded.GetType().Name) + ", not " + typeof(T).Name);
+            }
+            return fallback;
+        }
+
+
+        public int Flag
+        {
+            get => GetBag<int>("flag", default(int));
+            set => Set("flag", value);
+        }
+
+        public string Group
+        {
+            get => GetBag<string>("group", default!);
+            set => Set("group", value);
+        }
+
+        public string Picture
+        {
+            get => GetBag<string>("picture", default!);
+            set => Set("picture", value);
+        }
     }
 }

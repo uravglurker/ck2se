@@ -118,8 +118,48 @@ internal static unsafe class RegistrationSelfTest
     private static string _declaredName = "";
     private static int _declaredOrder;
     private static int _declaredHasOrder;
+    private static byte[] _contentReadBuffer = Array.Empty<byte>();
+    private static int _contentReadCalls;
+    private static string _contentReadKind = "";
+    private static string _contentReadName = "";
     private static int _declaredCalls;
     private static readonly List<CapturedField> _declaredFields = new();
+    private static int _definitionClauseCalls;
+    private static string _definitionClauseKind = "";
+    private static string _definitionClauseMod = "";
+    private static string _definitionClauseName = "";
+    private static string _definitionClauseField = "";
+    private static int _definitionClauseMode = -1;
+    private static int _lawClauseCalls;
+    private static readonly List<int> _lawClauseSlots = new();
+    private static int _votingBlockCalls;
+    private static readonly List<int> _votingBlockSlots = new();
+    private static readonly List<int> _votingBlockFactors = new();
+    private static readonly List<int> _votingBlockMax = new();
+    private static int _votingStanceCalls;
+    private static int _votingStanceCount;
+    private static int _contentBlockCalls;
+    private static string _contentBlockKind = "";
+    private static string _contentBlockMod = "";
+    private static string _contentBlockName = "";
+    private static string _contentBlockField = "";
+    private static int _contentBlockFactor = -1;
+    private static int _contentBlockFloatCalls;
+    private static string _contentBlockFloatKind = "";
+    private static string _contentBlockFloatMod = "";
+    private static string _contentBlockFloatName = "";
+    private static string _contentBlockFloatField = "";
+    private static float _contentBlockFloatFactor = -1f;
+
+    private static int _scoreValueCalls;
+    private static int _scoreValueMode = -1;
+    private static nint _scoreValueBody;
+    private static nint _scoreValueState;
+    private static string _scoreValueName = string.Empty;
+    private static bool _scoreValueAccept = true;
+    private static int _hasScoreValueCalls;
+    private static string _hasScoreValueName = string.Empty;
+    private static byte _hasScoreValueAnswer = 1;
 
     private static nint _buildingPotentialBody;
     private static nint _minorTitleHoldBody;
@@ -131,7 +171,11 @@ internal static unsafe class RegistrationSelfTest
     private static nint _buildingTriggerState;
 
     private const int ValueTypeInt32 = 1;
+    private const int ValueTypeInt64 = 2;
+    private const int ValueTypeBool = 3;
     private const int ValueTypeFloat = 4;
+    private const int ValueTypeString = 5;
+    private const int ValueTypeStringList = 6;
 
     private static readonly FieldInfo BodiesField = typeof(Ck2NetRuntime).GetField(
         "Bodies", BindingFlags.NonPublic | BindingFlags.Static)!;
@@ -195,6 +239,24 @@ internal static unsafe class RegistrationSelfTest
                     (delegate* unmanaged[Cdecl]<nint, int, nint, int, byte>)&StandInSetEffectStatements,
                 DeclareContent =
                     (delegate* unmanaged[Cdecl]<nint, nint, nint, int, int, nint, int, int>)&StandInDeclareContent,
+                ReadContentFields =
+                    (delegate* unmanaged[Cdecl]<nint, nint, nint, int, int*, byte>)&StandInReadContentFields,
+                SetDefinitionClause =
+                    (delegate* unmanaged[Cdecl]<nint, nint, nint, nint, int, nint, nint, byte>)&StandInSetDefinitionClause,
+                SetLawClause =
+                    (delegate* unmanaged[Cdecl]<nint, nint, int, float, nint, nint, nint, int, int, int, byte>)&StandInSetLawClause,
+                SetSuccessionVotingBlock =
+                    (delegate* unmanaged[Cdecl]<nint, nint, int, int, int, int, nint, nint, nint, int, byte>)&StandInSetSuccessionVotingBlock,
+                SetSuccessionVotingStances =
+                    (delegate* unmanaged[Cdecl]<nint, nint, nint, int, byte>)&StandInSetSuccessionVotingStances,
+                SetContentWeightedBlock =
+                    (delegate* unmanaged[Cdecl]<nint, nint, nint, nint, int, nint, nint, nint, int, byte>)&StandInSetContentWeightedBlock,
+                SetContentWeightedBlockFloat =
+                    (delegate* unmanaged[Cdecl]<nint, nint, nint, nint, float, nint, nint, nint, int, byte>)&StandInSetContentWeightedBlockFloat,
+                RegisterScoreValue =
+                    (delegate* unmanaged[Cdecl]<nint, int, nint, nint, byte>)&StandInRegisterScoreValue,
+                HasScoreValue =
+                    (delegate* unmanaged[Cdecl]<nint, byte>)&StandInHasScoreValue,
                 RegisterBuilding =
                     (delegate* unmanaged[Cdecl]<nint, nint, nint, int, int, nint, int, nint, nint, nint, nint, byte>)&StandInRegisterBuilding,
                 RegisterMinorTitle =
@@ -276,6 +338,95 @@ internal static unsafe class RegistrationSelfTest
             Check(!Alive(_state) && Bodies().Count == beforeEffect,
                 "a refused effect releases its state and records nothing");
             _accept = true;
+
+            // Scripted score values: the ScoreValue builder maps Multiply/Add/Set/Wrap/AddAfter
+            // and a neutral define onto the mode bytes 0-5, Exists is prefilled from
+            // HasScoreValue, a neutral existing name registers nothing, two members throw
+            // ArgumentException, and a refusal releases the state.
+            _scoreValueAccept = true;
+            _scoreValueCalls = 0;
+            _hasScoreValueCalls = 0;
+            _hasScoreValueAnswer = 1;
+            int beforeScore = Bodies().Count;
+            ScoreValue? builtScore = null;
+            string scoreName = net.ScoreValue("probe_score", v =>
+            {
+                builtScore = v;
+                v.Multiply = me => 2.0;
+            });
+            Check(scoreName == "probe_score" && builtScore is { Exists: true },
+                "net.ScoreValue answers the name and prefills Exists from HasScoreValue");
+            Check(_scoreValueCalls == 1 && _scoreValueMode == 0 && _scoreValueBody != 0 &&
+                      _scoreValueState != 0,
+                "ScoreValue.Multiply on an existing name hands mode 0, a body and a state to RegisterScoreValue");
+            Check(Bodies().Contains(_scoreValueState) && Bodies().Count == beforeScore + 1,
+                "an accepted score-value registration records its state");
+            _hasScoreValueAnswer = 1;
+            net.ScoreValue("probe_score", v => v.Add = me => 1.0);
+            Check(_scoreValueMode == 1, "ScoreValue.Add hands mode 1");
+            net.ScoreValue("probe_score", v => v.Set = me => 5.0);
+            Check(_scoreValueMode == 2, "ScoreValue.Set hands mode 2");
+            net.ScoreValue("probe_score", v => v.Wrap = (Character me, double original) => original + 1.0);
+            Check(_scoreValueMode == 3 && _scoreValueBody == Ck2NetRuntime.ScoreValueWrapBody(),
+                "ScoreValue.Wrap hands mode 3 and the wrap body thunk");
+            net.ScoreValue("probe_score", v => v.AddAfter = me => 0.5);
+            Check(_scoreValueMode == 4, "ScoreValue.AddAfter hands mode 4");
+
+            _hasScoreValueAnswer = 0;
+            bool newExists = true;
+            net.ScoreValue("probe_score_new", v =>
+            {
+                newExists = v.Exists;
+                v.Multiply = me => 1.5;
+            });
+            Check(!newExists && _scoreValueMode == 5,
+                "ScoreValue.Multiply on a new name hands mode 5 (define) and Exists prefilled false");
+
+            int neutralCalls = _scoreValueCalls;
+            _hasScoreValueAnswer = 0;
+            net.ScoreValue("probe_score_neutral", v => { });
+            Check(_scoreValueCalls == neutralCalls + 1 && _scoreValueMode == 5 &&
+                      _scoreValueBody != 0 && _scoreValueState != 0,
+                "a neutral new name hands mode 5 with a neutral body");
+
+            neutralCalls = _scoreValueCalls;
+            _hasScoreValueAnswer = 1;
+            int neutralBodies = Bodies().Count;
+            net.ScoreValue("probe_score", v => { });
+            Check(_scoreValueCalls == neutralCalls && Bodies().Count == neutralBodies,
+                "a neutral existing name leaves the definition untouched (no RegisterScoreValue call)");
+
+            neutralCalls = _scoreValueCalls;
+            neutralBodies = Bodies().Count;
+            bool twoThrew = false;
+            try
+            {
+                net.ScoreValue("probe_score_two", v =>
+                {
+                    v.Multiply = me => 1.0;
+                    v.Add = me => 1.0;
+                });
+            }
+            catch (ArgumentException)
+            {
+                twoThrew = true;
+            }
+            Check(twoThrew && _scoreValueCalls == neutralCalls && Bodies().Count == neutralBodies,
+                "a body setting two members throws ArgumentException and registers nothing");
+
+            _hasScoreValueCalls = 0;
+            _hasScoreValueAnswer = 1;
+            bool present = net.HasScoreValue("probe_score");
+            Check(present && _hasScoreValueCalls == 1 && _hasScoreValueName == "probe_score",
+                "HasScoreValue asks the host for the exact name and returns its answer");
+            _scoreValueAccept = false;
+            int beforeRefusedScore = Bodies().Count;
+            net.ScoreValue("probe_score_refused", v => v.Multiply = me => 1.0);
+            nint refusedScoreState = _scoreValueState;
+            Check(refusedScoreState != 0 && !Alive(refusedScoreState) &&
+                      Bodies().Count == beforeRefusedScore,
+                "a refused score-value registration releases its state and records nothing");
+            _scoreValueAccept = true;
 
             _logLines.Clear();
             _eventTimeKind = 0;
@@ -999,7 +1150,20 @@ internal static unsafe class RegistrationSelfTest
                 "an empty composed option body still registers and writes no line");
 
             CheckArtifactRegistration(net);
+            CheckCouncilVotingRegistration(net);
+            CheckObjectiveExecutionRegistration(net);
+            CheckTraitRegistration(net);
+            CheckJobActionRegistration(net);
+            CheckCouncilPositionRegistration(net);
+            CheckCbTypeRegistration(net);
+            CheckMercenaryRegistration(net);
+            CheckGovernmentRegistration(net);
+            CheckRetinueSubunitRegistration(net);
+            CheckHoldingTypeRegistration(net);
+            CheckLawRegistration(net);
+            CheckSuccessionVotingRegistration(net);
             CheckBuildingRegistration(net);
+            CheckContentPrefill(net);
             CheckContentNames(net);
             CheckActionEventRegistration(net);
         }
@@ -1009,18 +1173,538 @@ internal static unsafe class RegistrationSelfTest
         }
     }
 
+    /// <summary>The trait content path: Order, enum/string/modifier fields reach DeclareContent and
+    /// Potential goes to the definition clause seam in Attach mode; a refused declaration emits no
+    /// clause call.</summary>
+    private static void CheckTraitRegistration(ICk2Net net)
+    {
+        _accept = true;
+        _declaredFields.Clear();
+        _declaredCalls = 0;
+        _definitionClauseCalls = 0;
+        _definitionClauseKind = "";
+        _definitionClauseMod = "";
+        _definitionClauseName = "";
+        _definitionClauseField = "";
+        _definitionClauseMode = -1;
+        string traitName = net.Trait("probe_trait", t =>
+        {
+            t.Order = 100;
+            t.Personality = true;
+            t.Attribute = TraitAttribute.Martial;
+            t.Modifiers.Martial = 1f;
+            t.Opposites = new[] { "craven" };
+            t.Potential = me => me.IsLanded;
+        });
+        Check(traitName == "probe_trait" && _declaredCalls == 1 &&
+              _declaredKind == "trait" && _declaredMod == "regtest" &&
+              _declaredName == "probe_trait",
+            "net.Trait answers the name and files the trait declaration with DeclareContent");
+        Check(_declaredHasOrder == 1 && _declaredOrder == 100,
+            "trait is saved by ordinal, so the required Order reaches the host");
+        Check(CapturedInt("personality") == 1 &&
+              CapturedFieldType("personality") == ValueTypeBool,
+            "Trait.Personality reaches the host as a bool under personality");
+        Check(CapturedInt("attribute") == (int)TraitAttribute.Martial,
+            "Trait.Attribute reaches the host as the enum's integer");
+        Check(CapturedFieldType("martial") == ValueTypeFloat &&
+              BitConverter.Int32BitsToSingle((int)CapturedInt("martial")) == 1f,
+            "Trait.Modifiers.Martial reaches the host as a Float under the script key martial");
+        Check(CapturedFieldType("opposites") == ValueTypeStringList,
+            "Trait.Opposites reaches the host as a StringList under opposites");
+        Check(_definitionClauseCalls == 1 && _definitionClauseKind == "trait" &&
+              _definitionClauseName == "probe_trait" &&
+              _definitionClauseField == "potential" &&
+              _definitionClauseMode == (int)ClauseInstall.Attach,
+            "Trait.Potential goes to SetDefinitionClause for trait/potential in Attach mode");
+
+        _declaredCalls = 0;
+        _definitionClauseCalls = 0;
+        _declaredFields.Clear();
+        net.Trait("probe_trait_two", t => { t.Order = 101; });
+        Check(_declaredCalls == 1 && _declaredFields.Count == 0 &&
+              _definitionClauseCalls == 0,
+            "a trait without Potential sends only DeclareContent");
+
+        _accept = false;
+        _declaredCalls = 0;
+        _definitionClauseCalls = 0;
+        _declaredFields.Clear();
+        net.Trait("refused_trait", t =>
+        {
+            t.Order = 102;
+            t.Potential = me => true;
+        });
+        Check(_declaredCalls == 1 && _definitionClauseCalls == 0,
+            "a refused Trait declaration emits no SetDefinitionClause call");
+        _accept = true;
+        _logLines.Clear();
+    }
+
+    /// <summary>The job_action content path: enum/scalar/string fields, the embedded modifier
+    /// block, the event list, and Trigger/Potential through DefinitionClause in Replace mode;
+    /// a refused declaration emits no clause call.</summary>
+    private static void CheckJobActionRegistration(ICk2Net net)
+    {
+        _accept = true;
+        _declaredFields.Clear();
+        _declaredCalls = 0;
+        _definitionClauseCalls = 0;
+        _definitionClauseKind = "";
+        _definitionClauseMod = "";
+        _definitionClauseName = "";
+        _definitionClauseField = "";
+        _definitionClauseMode = -1;
+        string actionName = net.JobAction("probe_action", a =>
+        {
+            a.Attribute = JobAttribute.Martial;
+            a.AttributeCap = 99;
+            a.Offmap = true;
+            a.LiegeModifier = "probe_event_modifier";
+            a.Events.Add("910.1");
+            a.Modifiers.Martial = 1f;
+            a.Trigger = me => me.IsLanded;
+        });
+        Check(actionName == "probe_action" && _declaredCalls == 1 &&
+              _declaredKind == "job_action" && _declaredMod == "regtest" &&
+              _declaredName == "probe_action",
+            "net.JobAction answers the name and files the job_action declaration with DeclareContent");
+        Check(CapturedInt("attribute") == (int)JobAttribute.Martial &&
+              CapturedFieldType("attribute") == ValueTypeInt32,
+            "JobAction.Attribute reaches the host as the enum's integer");
+        Check(CapturedInt("attribute_cap") == 99 && CapturedInt("offmap") == 1 &&
+              CapturedFieldType("offmap") == ValueTypeBool,
+            "JobAction.AttributeCap and Offmap reach the host as their scalar types");
+        Check(CapturedFieldNamed("liege_modifier").Type == ValueTypeString &&
+              CapturedFieldNamed("liege_modifier").Text == "probe_event_modifier",
+            "JobAction.LiegeModifier reaches the host as the event-modifier name string");
+        Check(CapturedFieldNamed("events").Type == ValueTypeStringList &&
+              CapturedFieldNamed("events").Items is { Length: 1 } events && events[0] == "910.1",
+            "JobAction.Events reaches the host as a StringList under events");
+        Check(CapturedFieldType("martial") == ValueTypeFloat &&
+              BitConverter.Int32BitsToSingle((int)CapturedInt("martial")) == 1f,
+            "JobAction.Modifiers.Martial reaches the host as a Float under martial");
+        Check(_definitionClauseCalls == 1 && _definitionClauseKind == "job_action" &&
+              _definitionClauseName == "probe_action" &&
+              _definitionClauseField == "trigger" &&
+              _definitionClauseMode == (int)ClauseInstall.Replace,
+            "JobAction.Trigger goes to SetDefinitionClause for job_action/trigger in Replace mode");
+
+        _declaredCalls = 0;
+        _definitionClauseCalls = 0;
+        _declaredFields.Clear();
+        net.JobAction("probe_action_potential", a => { a.Potential = me => me.IsLanded; });
+        Check(_declaredCalls == 1 && _definitionClauseCalls == 1 &&
+              _definitionClauseField == "potential" &&
+              _definitionClauseMode == (int)ClauseInstall.Replace,
+            "JobAction.Potential goes to SetDefinitionClause for job_action/potential in Replace mode");
+
+        _declaredCalls = 0;
+        _definitionClauseCalls = 0;
+        _declaredFields.Clear();
+        net.JobAction("probe_action_plain", a => { a.Offmap = false; });
+        Check(_declaredCalls == 1 && _definitionClauseCalls == 0,
+            "a job_action without clause delegates sends only DeclareContent");
+
+        _accept = false;
+        _declaredCalls = 0;
+        _definitionClauseCalls = 0;
+        _declaredFields.Clear();
+        net.JobAction("refused_action", a => { a.Trigger = me => true; });
+        Check(_declaredCalls == 1 && _definitionClauseCalls == 0,
+            "a refused JobAction declaration emits no SetDefinitionClause call");
+        _accept = true;
+        _logLines.Clear();
+    }
+
+    /// <summary>The council_position content path: scalar fields reach DeclareContent, the two
+    /// pointer clauses go to the definition clause seam in Replace mode, the two weighted blocks
+    /// go to the descriptor-driven block entry, omitted members send nothing, and a refused
+    /// declaration emits none of the follow-up calls.</summary>
+    private static void CheckCouncilPositionRegistration(ICk2Net net)
+    {
+        _accept = true;
+        _declaredFields.Clear();
+        _declaredCalls = 0;
+        _definitionClauseCalls = 0;
+        _definitionClauseKind = "";
+        _definitionClauseMod = "";
+        _definitionClauseName = "";
+        _definitionClauseField = "";
+        _definitionClauseMode = -1;
+        _contentBlockCalls = 0;
+        _contentBlockKind = "";
+        _contentBlockMod = "";
+        _contentBlockName = "";
+        _contentBlockField = "";
+        _contentBlockFactor = -1;
+        string positionName = net.CouncilPosition("probe_position", p =>
+        {
+            p.Icon = 3;
+            p.MayRequestLawChange = false;
+            p.Potential = me => me.IsLanded;
+            p.WarTarget = me => me.IsLanded;
+            p.Selection = new ScoreBlock { Factor = 2 };
+            p.DefaultSelection = new ScoreBlock { Factor = 4 };
+        });
+        Check(positionName == "probe_position" && _declaredCalls == 1 &&
+              _declaredKind == "council_position" && _declaredMod == "regtest" &&
+              _declaredName == "probe_position",
+            "net.CouncilPosition answers the name and files the council_position declaration with DeclareContent");
+        Check(CapturedInt("icon") == 3 &&
+              CapturedFieldType("icon") == ValueTypeInt32 &&
+              CapturedInt("may_request_law_change") == 0 &&
+              CapturedFieldType("may_request_law_change") == ValueTypeBool,
+            "CouncilPosition.Icon and MayRequestLawChange reach the host as Int32 and Bool");
+        Check(_definitionClauseCalls == 2 && _definitionClauseKind == "council_position" &&
+              _definitionClauseName == "probe_position" &&
+              _definitionClauseField == "war_target" &&
+              _definitionClauseMode == (int)ClauseInstall.Replace,
+            "CouncilPosition.Potential and WarTarget go to SetDefinitionClause in Replace mode");
+        Check(_contentBlockCalls == 2 && _contentBlockKind == "council_position" &&
+              _contentBlockMod == "regtest" && _contentBlockName == "probe_position" &&
+              _contentBlockField == "default_selection" && _contentBlockFactor == 4,
+            "CouncilPosition.Selection and DefaultSelection go to SetContentWeightedBlock");
+
+        _declaredCalls = 0;
+        _definitionClauseCalls = 0;
+        _contentBlockCalls = 0;
+        _declaredFields.Clear();
+        net.CouncilPosition("probe_position_plain", p => { p.Icon = 2; });
+        Check(_declaredCalls == 1 && _definitionClauseCalls == 0 && _contentBlockCalls == 0,
+            "a council_position without clauses or blocks sends only DeclareContent");
+
+        _accept = false;
+        _declaredCalls = 0;
+        _definitionClauseCalls = 0;
+        _contentBlockCalls = 0;
+        _declaredFields.Clear();
+        net.CouncilPosition("refused_position", p =>
+        {
+            p.Potential = me => true;
+            p.Selection = new ScoreBlock { Factor = 1 };
+        });
+        Check(_declaredCalls == 1 && _definitionClauseCalls == 0 && _contentBlockCalls == 0,
+            "a refused CouncilPosition declaration emits no clause or block call");
+        _accept = true;
+        _logLines.Clear();
+    }
+
+    /// <summary>The cb_type content path: scalar fields reach DeclareContent, every supplied clause
+    /// goes to SetDefinitionClause in Replace mode, every supplied float-factor weighted block goes
+    /// to SetContentWeightedBlockFloat, omitted members send nothing, and a refused declaration
+    /// emits none of the follow-up calls.</summary>
+    private static void CheckCbTypeRegistration(ICk2Net net)
+    {
+        _accept = true;
+        _declaredFields.Clear();
+        _declaredCalls = 0;
+        _definitionClauseCalls = 0;
+        _definitionClauseKind = "";
+        _definitionClauseMod = "";
+        _definitionClauseName = "";
+        _definitionClauseField = "";
+        _definitionClauseMode = -1;
+        _contentBlockFloatCalls = 0;
+        _contentBlockFloatKind = "";
+        _contentBlockFloatMod = "";
+        _contentBlockFloatName = "";
+        _contentBlockFloatField = "";
+        _contentBlockFloatFactor = -1f;
+        string cbName = net.CbType("probe_cb", cb =>
+        {
+            cb.TitleKey = "CB_NAME_PROBE";
+            cb.Sprite = 2;
+            cb.TruceDays = 365;
+            cb.IsPermanent = true;
+            cb.CheckDeJureTier = CbDeJureTier.Duke;
+            cb.IsValid = me => me.IsLanded;
+            cb.CanUse = me => me.IsLanded;
+            cb.OnAdd = me => me.SetFlag("probe_cb_added");
+            cb.AttackerAiVictoryWorth = new FloatScoreBlock { Factor = 1.5f };
+            cb.AiWillDo = new FloatScoreBlock { Factor = 0.5f };
+        });
+        Check(cbName == "probe_cb" && _declaredCalls == 1 &&
+              _declaredKind == "cb_type" && _declaredMod == "regtest" &&
+              _declaredName == "probe_cb",
+            "net.CbType answers the name and files the cb_type declaration with DeclareContent");
+        Check(CapturedFieldType("name") == ValueTypeString &&
+              CapturedFieldNamed("name").Text == "CB_NAME_PROBE" &&
+              CapturedFieldType("sprite") == ValueTypeInt32 &&
+              CapturedInt("sprite") == 2 &&
+              CapturedInt("truce_days") == 365 &&
+              CapturedFieldType("is_permanent") == ValueTypeBool &&
+              CapturedInt("is_permanent") == 1 &&
+              CapturedInt("check_de_jure_tier") == 3,
+            "CbType.TitleKey, Sprite, TruceDays, IsPermanent and CheckDeJureTier reach the host");
+        Check(_definitionClauseCalls == 3 && _definitionClauseKind == "cb_type" &&
+              _definitionClauseName == "probe_cb" &&
+              _definitionClauseMode == (int)ClauseInstall.Replace,
+            "CbType.IsValid, CanUse and OnAdd go to SetDefinitionClause in Replace mode");
+        Check(_contentBlockFloatCalls == 2 && _contentBlockFloatKind == "cb_type" &&
+              _contentBlockFloatMod == "regtest" && _contentBlockFloatName == "probe_cb" &&
+              _contentBlockFloatField == "ai_will_do" && _contentBlockFloatFactor == 0.5f,
+            "CbType.AttackerAiVictoryWorth and AiWillDo go to SetContentWeightedBlockFloat");
+
+        _declaredCalls = 0;
+        _definitionClauseCalls = 0;
+        _contentBlockFloatCalls = 0;
+        _declaredFields.Clear();
+        net.CbType("probe_cb_plain", cb => { cb.Sprite = 4; });
+        Check(_declaredCalls == 1 && _definitionClauseCalls == 0 && _contentBlockFloatCalls == 0,
+            "a cb_type without clauses or blocks sends only DeclareContent");
+
+        _accept = false;
+        _declaredCalls = 0;
+        _definitionClauseCalls = 0;
+        _contentBlockFloatCalls = 0;
+        _declaredFields.Clear();
+        net.CbType("refused_cb", cb =>
+        {
+            cb.IsValid = me => true;
+            cb.AiWillDo = new FloatScoreBlock { Factor = 1f };
+        });
+        Check(_declaredCalls == 1 && _definitionClauseCalls == 0 && _contentBlockFloatCalls == 0,
+            "a refused CbType declaration emits no clause or block call");
+        _accept = true;
+        _logLines.Clear();
+    }
+
+    /// <summary>The mercenary content path: the x1000 composition fields, the raw num_subunits
+    /// int, the special-troop name and count reach DeclareContent, and a refused declaration
+    /// stops there.</summary>
+    private static void CheckMercenaryRegistration(ICk2Net net)
+    {
+        _accept = true;
+        _declaredFields.Clear();
+        _declaredCalls = 0;
+        string mercName = net.Mercenary("probe_merc", m =>
+        {
+            m.LevySize = 3;
+            m.Pikemen = 500;
+            m.Archers = 0.25;
+            m.Galleys = 50;
+            m.NumSubunits = 4;
+            m.SpecialTroop = "horse_archers";
+            m.SpecialTroopCount = 2;
+        });
+        Check(mercName == "probe_merc" && _declaredCalls == 1 &&
+              _declaredKind == "mercenary" && _declaredMod == "regtest" &&
+              _declaredName == "probe_merc",
+            "net.Mercenary answers the name and files the mercenary declaration with DeclareContent");
+        Check(CapturedFieldType("levy_size") == ValueTypeInt32 &&
+              CapturedInt("levy_size") == 3000 &&
+              CapturedInt("pikemen") == 500000 &&
+              CapturedInt("archers") == 250 &&
+              CapturedInt("galleys") == 50000 &&
+              CapturedFieldType("num_subunits") == ValueTypeInt32 &&
+              CapturedInt("num_subunits") == 4 &&
+              CapturedFieldType("special_troop") == ValueTypeString &&
+              CapturedFieldNamed("special_troop").Text == "horse_archers" &&
+              CapturedInt("special_troop_count") == 2000,
+            "Mercenary composition counts, num_subunits, the special-troop name and count reach the host");
+
+        _declaredCalls = 0;
+        _declaredFields.Clear();
+        net.Mercenary("probe_merc_plain", m => { m.NumSubunits = 3; });
+        Check(_declaredCalls == 1 && CapturedInt("num_subunits") == 3 &&
+              _declaredFields.Count == 1,
+            "a mercenary declaration sends only the fields the builder sets");
+
+        _accept = false;
+        _declaredCalls = 0;
+        _declaredFields.Clear();
+        net.Mercenary("refused_merc", m => { m.LevySize = 1; });
+        Check(_declaredCalls == 1 && _declaredFields.Count == 1,
+            "a refused Mercenary declaration still files once and stops at DeclareContent");
+        _accept = true;
+        _logLines.Clear();
+    }
+
+    /// <summary>The government content path: the five section flags, a bit-packed bool, a
+    /// holding-name list and a prefixed modifier block key reach DeclareContent, and a refused
+    /// declaration stops there.</summary>
+    private static void CheckGovernmentRegistration(ICk2Net net)
+    {
+        _accept = true;
+        _declaredFields.Clear();
+        _declaredCalls = 0;
+        string govName = net.Government("probe_gov", GovernmentSection.Tribal, g =>
+        {
+            g.Aggression = 1.5;
+            g.AllowLooting = true;
+            g.PreferredHoldings.Add("castle");
+            g.UnitModifier.Martial = 0.5f;
+        });
+        Check(govName == "probe_gov" && _declaredCalls == 1 &&
+              _declaredKind == "government" && _declaredMod == "regtest" &&
+              _declaredName == "probe_gov",
+            "net.Government answers the name and files the government declaration with DeclareContent");
+        Check(CapturedFieldType("feudal") == ValueTypeBool &&
+              CapturedInt("feudal") == 0 &&
+              CapturedFieldType("tribal") == ValueTypeBool &&
+              CapturedInt("tribal") == 1 &&
+              CapturedFieldType("aggression") == ValueTypeInt32 &&
+              CapturedInt("aggression") == 1500 &&
+              CapturedFieldType("allow_looting") == ValueTypeBool &&
+              CapturedInt("allow_looting") == 1 &&
+              CapturedFieldType("preferred_holdings") == ValueTypeStringList &&
+              CapturedFieldNamed("preferred_holdings").Items is { Length: 1 } preferredHoldings &&
+              preferredHoldings[0] == "castle" &&
+              CapturedFieldType("unit_modifier.martial") == ValueTypeFloat,
+            "Government section flags, the x1000 aggression, the bit flag, the holding list and the prefixed modifier key reach the host");
+
+        _declaredCalls = 0;
+        _declaredFields.Clear();
+        net.Government("probe_gov_plain", g => { g.AllowLooting = true; });
+        Check(_declaredCalls == 1 && _declaredFields.Count == 1 &&
+              CapturedInt("allow_looting") == 1,
+            "a government declaration sends only the fields the builder sets (no section flags when none is chosen)");
+
+        _accept = false;
+        _declaredCalls = 0;
+        _declaredFields.Clear();
+        net.Government("refused_gov", g => { g.Aggression = 2; });
+        Check(_declaredCalls == 1 && _declaredFields.Count == 1,
+            "a refused Government declaration still files once and stops at DeclareContent");
+        _accept = true;
+        _logLines.Clear();
+    }
+
+    /// <summary>The retinue_subunit content path: the enum types, Q15 costs, shared cost flag,
+    /// special-troop name, modifier block key and the potential clause reach DeclareContent and
+    /// SetDefinitionClause; a refused declaration stops there.</summary>
+    private static void CheckRetinueSubunitRegistration(ICk2Net net)
+    {
+        _accept = true;
+        _declaredFields.Clear();
+        _declaredCalls = 0;
+        _definitionClauseCalls = 0;
+        _definitionClauseKind = "";
+        _definitionClauseMod = "";
+        _definitionClauseName = "";
+        _definitionClauseField = "";
+        _definitionClauseMode = -1;
+        string retinueName = net.RetinueSubunit("probe_ret", r =>
+        {
+            r.FirstType = RetinueUnitType.HeavyInfantry;
+            r.FirstAmount = 150;
+            r.SecondType = RetinueUnitType.Archers;
+            r.SecondAmount = 50;
+            r.HireCost = 75;
+            r.MaintenanceMultiplier = 0.75;
+            r.CostsPrestige = true;
+            r.SpecialTroops = "horse_archers";
+            r.Modifiers.Martial = 0.2f;
+            r.Potential = me => true;
+        });
+        Check(retinueName == "probe_ret" && _declaredCalls == 1 &&
+              _declaredKind == "retinue_subunit" && _declaredMod == "regtest" &&
+              _declaredName == "probe_ret",
+            "net.RetinueSubunit answers the name and files the retinue declaration with DeclareContent");
+        Check(CapturedFieldType("first_type") == ValueTypeInt32 &&
+              CapturedInt("first_type") == (int)RetinueUnitType.HeavyInfantry &&
+              CapturedFieldType("second_type") == ValueTypeInt32 &&
+              CapturedInt("second_type") == (int)RetinueUnitType.Archers &&
+              CapturedInt("first_amount") == 150 && CapturedInt("second_amount") == 50 &&
+              CapturedFieldType("hire_cost") == ValueTypeInt64 &&
+              CapturedInt("hire_cost") == 75L * 0x8000 &&
+              CapturedFieldType("maintenance_multiplier") == ValueTypeInt64 &&
+              CapturedInt("maintenance_multiplier") == 0x8000L * 3 / 4 &&
+              CapturedFieldType("costs_prestige") == ValueTypeBool &&
+              CapturedInt("costs_prestige") == 1 &&
+              CapturedFieldNamed("special_troops").Type == ValueTypeString &&
+              CapturedFieldNamed("special_troops").Text == "horse_archers" &&
+              CapturedFieldType("martial") == ValueTypeFloat,
+            "RetinueSubunit types, amounts, Q15 costs, cost flag, special-troop name and modifier key reach the host");
+        Check(_definitionClauseCalls == 1 && _definitionClauseKind == "retinue_subunit" &&
+              _definitionClauseName == "probe_ret" &&
+              _definitionClauseField == "potential" &&
+              _definitionClauseMode == (int)ClauseInstall.Replace,
+            "RetinueSubunit.Potential goes to the definition clause seam in Replace mode");
+
+        _declaredCalls = 0;
+        _declaredFields.Clear();
+        _definitionClauseCalls = 0;
+        net.RetinueSubunit("probe_ret_plain", r => { r.FirstAmount = 10; });
+        Check(_declaredCalls == 1 && _declaredFields.Count == 1 &&
+              CapturedInt("first_amount") == 10 && _definitionClauseCalls == 0,
+            "a retinue declaration sends only the fields the builder sets and no clause when Potential is null");
+
+        _accept = false;
+        _declaredCalls = 0;
+        _declaredFields.Clear();
+        _definitionClauseCalls = 0;
+        net.RetinueSubunit("refused_ret", r => { r.FirstAmount = 1; r.Potential = me => true; });
+        Check(_declaredCalls == 1 && _declaredFields.Count == 1 && _definitionClauseCalls == 0,
+            "a refused RetinueSubunit declaration emits no clause call");
+        _accept = true;
+        _logLines.Clear();
+    }
+
+    /// <summary>The modify-only holding_type path: Trigger goes to the definition clause seam
+    /// (Replace by default, Attach on request), no content declaration is filed, and a body with
+    /// no Trigger sends nothing.</summary>
+    private static void CheckHoldingTypeRegistration(ICk2Net net)
+    {
+        _accept = true;
+        _declaredFields.Clear();
+        _declaredCalls = 0;
+        _definitionClauseCalls = 0;
+        _definitionClauseKind = "";
+        _definitionClauseMod = "";
+        _definitionClauseName = "";
+        _definitionClauseField = "";
+        _definitionClauseMode = -1;
+        string name = net.HoldingType("tribal", h => { h.Trigger = me => true; });
+        Check(name == "tribal" && _declaredCalls == 0,
+            "net.HoldingType answers the name and files no content declaration (modify-only)");
+        Check(_definitionClauseCalls == 1 && _definitionClauseKind == "holding_type" &&
+              _definitionClauseName == "tribal" &&
+              _definitionClauseField == "trigger" &&
+              _definitionClauseMode == (int)ClauseInstall.Replace,
+            "HoldingType.Trigger goes to SetDefinitionClause for holding_type/trigger in Replace mode");
+
+        _definitionClauseCalls = 0;
+        _definitionClauseKind = "";
+        _definitionClauseName = "";
+        _definitionClauseField = "";
+        _definitionClauseMode = -1;
+        net.HoldingType("fort", h =>
+        {
+            h.TriggerInstall = ClauseInstall.Attach;
+            h.Trigger = me => true;
+        });
+        Check(_definitionClauseCalls == 1 && _definitionClauseName == "fort" &&
+              _definitionClauseField == "trigger" &&
+              _definitionClauseMode == (int)ClauseInstall.Attach,
+            "HoldingType.TriggerInstall.Attach reaches SetDefinitionClause in Attach mode");
+
+        _definitionClauseCalls = 0;
+        _declaredCalls = 0;
+        net.HoldingType("hospital", h => { });
+        Check(_definitionClauseCalls == 0 && _declaredCalls == 0,
+            "a HoldingType body with no Trigger sends nothing");
+    }
+
     /// <summary>The content registration path.</summary>
     private static void CheckArtifactRegistration(ICk2Net net)
     {
         _declaredFields.Clear();
         _declaredCalls = 0;
+        _definitionClauseCalls = 0;
+        _definitionClauseKind = "";
+        _definitionClauseName = "";
+        _definitionClauseField = "";
+        _definitionClauseMode = -1;
         Artifact? built = null;
         string artifactName = net.Artifact("loot_axe", artifact =>
         {
             built = artifact;
             artifact.Quality = 3;
+            artifact.Flags.Add("unique");
+            artifact.IsVisible = me => me.IsLanded;
             artifact.Modifiers.Martial = 2f;
-            artifact.Order = 7;
         });
 
         Check(artifactName == "loot_axe" && _declaredName == artifactName,
@@ -1040,11 +1724,12 @@ internal static unsafe class RegistrationSelfTest
         Check(built is not null && built.Modifiers.Martial == 2f,
             "the modifier reads back through the modifier block");
 
-        Check(_declaredHasOrder == 1 && _declaredOrder == 7,
-            "artifact is saved by ordinal, so the append index reaches the host");
+        Check(_declaredHasOrder == 0,
+            "artifact is saved by name, so no append index reaches the host");
 
         bool quality = false;
         bool martial = false;
+        bool flags = false;
         foreach (CapturedField field in _declaredFields)
         {
             if (field.Name == "quality")
@@ -1052,10 +1737,366 @@ internal static unsafe class RegistrationSelfTest
             else if (field.Name == "martial")
                 martial = field.Type == ValueTypeFloat &&
                     BitConverter.Int32BitsToSingle((int)field.Integer) == 2f;
+            else if (field.Name == "flags")
+                flags = field.Type == ValueTypeStringList &&
+                    field.Items is { Length: 1 } items && items[0] == "unique";
         }
-        Check(_declaredFields.Count == 2 && quality,
+        Check(_declaredFields.Count == 3 && quality,
             "the int field reaches the host as Int32 under its script key");
         Check(martial, "the modifier reaches the host as Float under its script key, in script units");
+        Check(flags, "Artifact.Flags reaches the host as a StringList under flags");
+        Check(_definitionClauseCalls == 1 && _definitionClauseKind == "artifact" &&
+              _definitionClauseField == "is_visible" &&
+              _definitionClauseMode == (int)ClauseInstall.Replace,
+            "Artifact.IsVisible goes to SetDefinitionClause for artifact/is_visible in Replace mode");
+
+        _accept = true;
+        _declaredFields.Clear();
+        _declaredCalls = 0;
+        _definitionClauseCalls = 0;
+        _definitionClauseKind = "";
+        _definitionClauseName = "";
+        _definitionClauseField = "";
+        _definitionClauseMode = -1;
+        Bloodline? builtBloodline = null;
+        string bloodlineName = net.Bloodline("probe_bloodline", bloodline =>
+        {
+            builtBloodline = bloodline;
+            bloodline.AllowBastards = true;
+            bloodline.Inheritance = BloodlineInheritance.Patrilineal;
+            bloodline.Flags.Add("historical_bloodline");
+            bloodline.Active = me => me.IsLanded;
+        });
+        Check(bloodlineName == "probe_bloodline" && _declaredCalls == 1 &&
+              _declaredKind == "bloodline" && _declaredName == "probe_bloodline" &&
+              _declaredHasOrder == 0,
+            "net.Bloodline answers the name and files the name-saved kind 'bloodline'");
+        Check(builtBloodline is not null && builtBloodline.Name == "probe_bloodline" &&
+              builtBloodline.Title == "probe_bloodline" &&
+              builtBloodline.Description == "probe_bloodline_desc" &&
+              builtBloodline.Inheritance == BloodlineInheritance.Patrilineal,
+            "the bloodline's identity and inheritance enum read back through the generated members");
+        Check(_definitionClauseCalls == 1 && _definitionClauseKind == "bloodline" &&
+              _definitionClauseField == "active" &&
+              _definitionClauseMode == (int)ClauseInstall.Replace,
+            "Bloodline.Active goes to SetDefinitionClause for bloodline/active in Replace mode");
+    }
+
+    /// <summary>The objective and execution_method registration path: objective fields, Order,
+    /// clauses and int-factor weighted blocks reach their seams; execution_method appends a
+    /// nameless vector entry with its clause and weighted block and sends no name.</summary>
+    private static void CheckObjectiveExecutionRegistration(ICk2Net net)
+    {
+        _accept = true;
+        _declaredFields.Clear();
+        _declaredCalls = 0;
+        _declaredHasOrder = 0;
+        _declaredOrder = 0;
+        _definitionClauseCalls = 0;
+        _definitionClauseKind = "";
+        _definitionClauseMod = "";
+        _definitionClauseName = "";
+        _definitionClauseField = "";
+        _definitionClauseMode = -1;
+        _contentBlockCalls = 0;
+        _contentBlockKind = "";
+        _contentBlockMod = "";
+        _contentBlockName = "";
+        _contentBlockField = "";
+        _contentBlockFactor = -1;
+        string objectiveName = net.Objective("plot_probe", o =>
+        {
+            o.Order = 7;
+            o.Type = ObjectiveType.LiegeTitles;
+            o.WarningLevel = 0.7;
+            o.PotentialTraits.Add("brave");
+            o.Allow = me => me.IsLanded;
+            o.Effect = me => { };
+            o.Chance = new ScoreBlock { Factor = 2 };
+            o.Membership = new ScoreBlock { Factor = 3 };
+        });
+        Check(objectiveName == "plot_probe" && _declaredCalls == 1 &&
+              _declaredKind == "objective" && _declaredName == "plot_probe" &&
+              _declaredHasOrder == 1 && _declaredOrder == 7,
+            "net.Objective answers the name and files the ordinal-saved objective with its Order");
+        Check(CapturedInt("type") == (int)ObjectiveType.LiegeTitles &&
+              CapturedInt("warning_level") == 700 &&
+              CapturedFieldType("potential_traits") == ValueTypeStringList,
+            "Objective type, milli warning_level and trait list reach the host under their script keys");
+        Check(_definitionClauseCalls == 2 && _definitionClauseKind == "objective" &&
+              _definitionClauseName == "plot_probe" &&
+              _definitionClauseField == "effect" &&
+              _definitionClauseMode == (int)ClauseInstall.Replace,
+            "Objective.Allow and Effect go to SetDefinitionClause in Replace mode");
+        Check(_contentBlockCalls == 2 && _contentBlockKind == "objective" &&
+              _contentBlockMod == "regtest" && _contentBlockName == "plot_probe" &&
+              _contentBlockField == "membership" && _contentBlockFactor == 3,
+            "Objective.Chance and Membership go to SetContentWeightedBlock (int factor)");
+
+        _accept = true;
+        _declaredFields.Clear();
+        _declaredCalls = 0;
+        _declaredHasOrder = 0;
+        _definitionClauseCalls = 0;
+        _contentBlockCalls = 0;
+        string methodName = net.ExecutionMethod("probe_method", m =>
+        {
+            m.Death = "death_execution_crushing";
+            m.Trigger = me => me.IsLanded;
+            m.ExtraEffect = me => { };
+            m.WeightMultiplier = new ScoreBlock { Factor = 4 };
+        });
+        Check(methodName == "probe_method" && _declaredCalls == 1 &&
+              _declaredKind == "execution_method" && _declaredName == "probe_method" &&
+              _declaredHasOrder == 0,
+            "net.ExecutionMethod answers the declaration key and files execution_method with no Order");
+        Check(CapturedFieldType("death") == ValueTypeString &&
+              CapturedFieldNamed("death").Text == "death_execution_crushing",
+            "ExecutionMethod.Death reaches the host as a String token name");
+        Check(_definitionClauseCalls == 2 && _definitionClauseKind == "execution_method" &&
+              _definitionClauseName == "probe_method" &&
+              _definitionClauseField == "extra_effect" &&
+              _definitionClauseMode == (int)ClauseInstall.Replace,
+            "ExecutionMethod.Trigger and ExtraEffect go to SetDefinitionClause in Replace mode");
+        Check(_contentBlockCalls == 1 && _contentBlockKind == "execution_method" &&
+              _contentBlockMod == "regtest" && _contentBlockName == "probe_method" &&
+              _contentBlockField == "weight_multiplier" && _contentBlockFactor == 4,
+            "ExecutionMethod.WeightMultiplier goes to SetContentWeightedBlock (int factor)");
+    }
+
+    /// <summary>The council_voting path: icon and pattern_type reach DeclareContent, each
+    /// Triggers entry goes to the definition clause seam as triggers.<key> in Replace mode, an
+    /// empty list sends no clause, and a refused declaration emits none of the follow-up calls.</summary>
+    private static void CheckCouncilVotingRegistration(ICk2Net net)
+    {
+        _accept = true;
+        _declaredFields.Clear();
+        _declaredCalls = 0;
+        _definitionClauseCalls = 0;
+        _definitionClauseKind = "";
+        _definitionClauseMod = "";
+        _definitionClauseName = "";
+        _definitionClauseField = "";
+        _definitionClauseMode = -1;
+        string votingName = net.CouncilVoting("loyalist_pattern_for", v =>
+        {
+            v.Icon = 4;
+            v.PatternType = PatternType.Against;
+            v.Triggers.Add(new CouncilVotingTrigger { Name = "default", Trigger = me => me.IsLanded });
+            v.Triggers.Add(new CouncilVotingTrigger { Name = "declare_war_interaction", Trigger = me => me.IsLanded });
+        });
+        Check(votingName == "loyalist_pattern_for" && _declaredCalls == 1 &&
+              _declaredKind == "council_voting" && _declaredName == "loyalist_pattern_for" &&
+              _declaredHasOrder == 0,
+            "net.CouncilVoting answers the name and files the council_voting declaration");
+        Check(CapturedInt("icon") == 4 && CapturedFieldType("icon") == ValueTypeInt32 &&
+              CapturedInt("pattern_type") == (int)PatternType.Against &&
+              CapturedFieldType("pattern_type") == ValueTypeInt32,
+            "CouncilVoting.Icon and PatternType reach the host as Int32 values");
+        Check(_definitionClauseCalls == 2 && _definitionClauseKind == "council_voting" &&
+              _definitionClauseName == "loyalist_pattern_for" &&
+              _definitionClauseField == "triggers.declare_war_interaction" &&
+              _definitionClauseMode == (int)ClauseInstall.Replace,
+            "CouncilVoting.Triggers entries go to SetDefinitionClause as triggers.<key> in Replace mode");
+
+        _declaredCalls = 0;
+        _definitionClauseCalls = 0;
+        _declaredFields.Clear();
+        net.CouncilVoting("plain_pattern", v => { v.Icon = 2; });
+        Check(_declaredCalls == 1 && _definitionClauseCalls == 0,
+            "a council_voting body with no Triggers sends only DeclareContent");
+
+        _accept = false;
+        _declaredCalls = 0;
+        _definitionClauseCalls = 0;
+        _declaredFields.Clear();
+        net.CouncilVoting("refused_pattern", v =>
+        {
+            v.Icon = 1;
+            v.Triggers.Add(new CouncilVotingTrigger { Name = "default", Trigger = me => true });
+        });
+        Check(_declaredCalls == 1 && _definitionClauseCalls == 0,
+            "a refused CouncilVoting declaration emits no clause call");
+        _accept = true;
+        _logLines.Clear();
+    }
+
+    /// <summary>The succession_voting content path: hand members reach their block, stance and
+    /// clause entries, a zero-member declaration sends only DeclareContent, and a refused
+    /// declaration emits none of the follow-up calls.</summary>
+    private static void CheckSuccessionVotingRegistration(ICk2Net net)
+    {
+        _declaredFields.Clear();
+        _declaredCalls = 0;
+        _definitionClauseCalls = 0;
+        _votingBlockCalls = 0;
+        _votingBlockSlots.Clear();
+        _votingBlockFactors.Clear();
+        _votingBlockMax.Clear();
+        _votingStanceCalls = 0;
+        _votingStanceCount = 0;
+        string votingName = net.SuccessionVoting("probe_vote", v =>
+        {
+            v.CandidateVoteScore = new ScoreBlock { Factor = 2 };
+            v.ElectorSelection = new ElectorSelection { Factor = 3, MaxAmount = 7 };
+            v.ElectorVoteStrength = new ScoreBlock { Factor = 4 };
+            var stance = new ElectorStance { Name = "elder", Icon = 2, Factor = 5 };
+            stance.Modifier.Add(new EventTimeModifier { Factor = 1000 });
+            v.ElectorStances.Add(stance);
+            v.CandidateTrigger = me => me.IsLanded;
+        });
+        Check(votingName == "probe_vote" && _declaredCalls == 1 &&
+              _declaredKind == "succession_voting" && _declaredMod == "regtest" &&
+              _declaredName == "probe_vote" && _declaredFields.Count == 0,
+            "net.SuccessionVoting hands its name to DeclareContent with no bag fields");
+        Check(_votingBlockCalls == 3 && _votingBlockSlots.Count == 3 &&
+              _votingBlockSlots[0] == 0 && _votingBlockSlots[1] == 1 &&
+              _votingBlockSlots[2] == 2 && _votingBlockFactors[0] == 2 &&
+              _votingBlockFactors[1] == 3 && _votingBlockFactors[2] == 4 &&
+              _votingBlockMax[1] == 7,
+            "the three supplied weighted blocks go to SetSuccessionVotingBlock slots 0, 1 and 2 "
+            + "with their int factors and max_amount");
+        Check(_votingStanceCalls == 1 && _votingStanceCount == 1,
+            "the non-empty stance list goes to SetSuccessionVotingStances");
+        Check(_definitionClauseCalls == 1 && _definitionClauseKind == "succession_voting" &&
+              _definitionClauseName == "probe_vote" &&
+              _definitionClauseField == "candidate_trigger" &&
+              _definitionClauseMode == (int)ClauseInstall.Replace,
+            "CandidateTrigger goes to SetDefinitionClause in Replace mode");
+
+        _declaredCalls = 0;
+        _votingBlockCalls = 0;
+        _votingStanceCalls = 0;
+        _definitionClauseCalls = 0;
+        net.SuccessionVoting("feudal_elective", v => { });
+        Check(_declaredCalls == 1 && _votingBlockCalls == 0 && _votingStanceCalls == 0 &&
+              _definitionClauseCalls == 0,
+            "a zero-member net.SuccessionVoting sends only DeclareContent and leaves the parsed "
+            + "blocks alone");
+
+        _accept = false;
+        _declaredCalls = 0;
+        _votingBlockCalls = 0;
+        _votingStanceCalls = 0;
+        _definitionClauseCalls = 0;
+        net.SuccessionVoting("refused_voting", v =>
+        {
+            v.CandidateVoteScore = new ScoreBlock { Factor = 2 };
+            v.CandidateTrigger = me => true;
+        });
+        Check(_declaredCalls == 1 && _votingBlockCalls == 0 && _votingStanceCalls == 0 &&
+              _definitionClauseCalls == 0,
+            "a refused SuccessionVoting declaration emits no block, stance or clause call");
+        _accept = true;
+        _logLines.Clear();
+    }
+
+    /// <summary>The law content path: supplied clauses only, refused declaration emits none, and
+    /// a zero-scalar-field declaration still sends its clause.</summary>
+    private static void CheckLawRegistration(ICk2Net net)
+    {
+        _accept = true;
+        _declaredFields.Clear();
+        _declaredCalls = 0;
+        _definitionClauseCalls = 0;
+        _lawClauseCalls = 0;
+        _lawClauseSlots.Clear();
+        _definitionClauseKind = "";
+        _definitionClauseMod = "";
+        _definitionClauseName = "";
+        _definitionClauseField = "";
+        _definitionClauseMode = -1;
+        string lawName = net.Law("probe_law", l =>
+        {
+            l.Section = LawSection.Laws;
+            l.Group = "probe_group";
+            l.Allow = me => me.IsLanded;
+        });
+        Check(lawName == "probe_law" && _declaredName == lawName &&
+              _declaredKind == "law" && _declaredMod == "regtest",
+            "net.Law hands its fields to DeclareContent under the mod and law name");
+        Check(_declaredFields.Count == 2 && CapturedFieldType("section") == ValueTypeInt32 &&
+              CapturedFieldType("group") == ValueTypeString,
+            "net.Law reaches DeclareContent with the scalar section and group fields");
+        Check(_definitionClauseCalls == 1 && _definitionClauseKind == "law" &&
+              _definitionClauseMod == "regtest" && _definitionClauseName == "probe_law" &&
+              _definitionClauseField == "allow" &&
+              _definitionClauseMode == (int)ClauseInstall.Replace,
+            "a supplied inline law clause goes to SetDefinitionClause in Replace mode");
+        Check(_lawClauseCalls == 0,
+            "omitted pointer/weighted law members send no SetLawClause call");
+
+        _declaredFields.Clear();
+        _declaredCalls = 0;
+        _definitionClauseCalls = 0;
+        _lawClauseCalls = 0;
+        _definitionClauseField = "";
+        _definitionClauseMode = -1;
+        net.Law("crown_authority_2", l => { l.Allow = me => true; });
+        Check(_declaredCalls == 1 && _declaredFields.Count == 0 && _declaredHasOrder == 0 &&
+              _declaredKind == "law",
+            "a zero-scalar-field net.Law declaration still reaches DeclareContent with no fields");
+        Check(_definitionClauseCalls == 1 && _definitionClauseName == "crown_authority_2" &&
+              _definitionClauseField == "allow" &&
+              _definitionClauseMode == (int)ClauseInstall.Replace,
+            "the zero-scalar-field declaration sends its one supplied inline clause");
+
+        _definitionClauseCalls = 0;
+        _lawClauseCalls = 0;
+        _lawClauseSlots.Clear();
+        _definitionClauseField = "";
+        _definitionClauseMode = -1;
+        net.Law("clause_law", l =>
+        {
+            l.Potential = me => true;
+            l.Effect = me => { };
+            l.DefaultSelection = new DecisionScore { Factor = 3f };
+            l.AiAcceptance = new AcceptanceScore
+            {
+                Factor = 5f,
+                YesThreshold = 12,
+                ShowMaybeForHuman = true,
+            };
+        });
+        Check(_definitionClauseCalls == 1 && _definitionClauseField == "effect" &&
+              _definitionClauseMode == (int)ClauseInstall.Replace,
+            "only the supplied inline effect goes through SetDefinitionClause");
+        Check(_lawClauseCalls == 3 && _lawClauseSlots.Count == 3 &&
+              _lawClauseSlots.Contains(0) && _lawClauseSlots.Contains(4) &&
+              _lawClauseSlots.Contains(6),
+            "the supplied pointer/weighted law members go to SetLawClause slots 0, 4 and 6: " +
+            string.Join(",", _lawClauseSlots));
+
+        _accept = false;
+        _declaredFields.Clear();
+        _declaredCalls = 0;
+        _definitionClauseCalls = 0;
+        _lawClauseCalls = 0;
+        _lawClauseSlots.Clear();
+        net.Law("refused_law", l =>
+        {
+            l.Section = LawSection.Laws;
+            l.Allow = me => true;
+            l.Potential = me => true;
+            l.AiWillDo = new DecisionScore { Factor = 2f };
+        });
+        Check(_declaredCalls == 1 && _declaredName == "refused_law",
+            "a refused Law declaration still calls DeclareContent once");
+        Check(_definitionClauseCalls == 0 && _lawClauseCalls == 0,
+            "a refused DeclareContent emits no SetDefinitionClause or SetLawClause call");
+        _accept = true;
+
+        _definitionClauseCalls = 0;
+        _definitionClauseKind = "";
+        _definitionClauseField = "";
+        _definitionClauseMode = -1;
+        string explicitName = net.DefinitionClause("law", "crown_authority_2", "allow",
+            ClauseInstall.Attach, me => true);
+        Check(explicitName == "crown_authority_2" && _definitionClauseCalls == 1 &&
+              _definitionClauseKind == "law" && _definitionClauseField == "allow" &&
+              _definitionClauseMode == (int)ClauseInstall.Attach,
+            "an explicit net.DefinitionClause on a law still installs independently");
+        _logLines.Clear();
     }
 
     /// <summary>The building kind's own registration.</summary>
@@ -1114,6 +2155,234 @@ internal static unsafe class RegistrationSelfTest
         Check(CapturedFieldType("gold_cost") == ValueTypeInt32 &&
                   CapturedFieldType("build_time") == ValueTypeInt32 && holding,
             "the bag reaches the entry as Int32 under each script key, the ctor argument included");
+    }
+
+    /// <summary>A net.Thing(name, builder) declaration whose name already resolves reads the live
+    /// object's readable fields into the bag before the builder runs; only what the builder sets
+    /// after the prefill is sent back, and an unresolved name still starts from defaults.</summary>
+    private static void CheckContentPrefill(ICk2Net net)
+    {
+        _contentReadBuffer = BuildContentReadBuffer(
+            ("gold_cost", 1, 1234, null, null),
+            ("build_time", 1, 42, null, null),
+            ("desc", 10, 0, "ca_desc_key", null),
+            ("prerequisites", 6, 0, null, new[] { "ca_wall_1", "ca_wall_2" }),
+            ("add_number_to_name", 3, 1, null, null));
+        _declaredFields.Clear();
+        _declaredCalls = 0;
+        _contentReadCalls = 0;
+        double seenGold = -1;
+        int seenBuild = -1;
+        string? seenDesc = null;
+        int seenPrerequisites = -1;
+        string? seenFirstPrerequisite = null;
+        net.Building("ca_wall_1", b =>
+        {
+            seenGold = b.GoldCost;
+            seenBuild = b.BuildTime;
+            seenDesc = b.Desc;
+            seenPrerequisites = b.Prerequisites.Count;
+            if (b.Prerequisites.Count > 0)
+                seenFirstPrerequisite = b.Prerequisites[0];
+            b.GoldCost = b.GoldCost + 50;
+        });
+        Check(_contentReadCalls == 2 && _contentReadKind == "building" &&
+              _contentReadName == "ca_wall_1",
+            "the prefill reads kind 'building' name 'ca_wall_1' before the builder runs");
+        Check(Math.Abs(seenGold - 1.234) < 1e-9 && seenBuild == 42 && seenDesc == "ca_desc_key" &&
+              seenPrerequisites == 2 && seenFirstPrerequisite == "ca_wall_1",
+            "the builder sees the existing building's scalar, string and list values: gold " +
+            seenGold + ", build_time " + seenBuild + ", desc " + seenDesc + ", prerequisites " +
+            seenPrerequisites);
+        Check(_declaredFields.Count == 1 && CapturedInt("gold_cost") >= 51233 &&
+              CapturedInt("gold_cost") <= 51235 &&
+              CapturedFieldType("gold_cost") == ValueTypeInt32,
+            "only the field the builder changed is sent back: gold_cost = current + 50 " +
+            "(got " + CapturedInt("gold_cost") + ", fields " + _declaredFields.Count + ")");
+
+        _declaredFields.Clear();
+        net.Building("ca_wall_1", b => b.Prerequisites.Add("ca_wall_3"));
+        CapturedField prerequisites = CapturedFieldNamed("prerequisites");
+        Check(_declaredFields.Count == 1 && prerequisites.Name == "prerequisites" &&
+              prerequisites.Type == ValueTypeStringList && prerequisites.Items is { Length: 3 } &&
+              prerequisites.Items[0] == "ca_wall_1" && prerequisites.Items[1] == "ca_wall_2" &&
+              prerequisites.Items[2] == "ca_wall_3",
+            "a prefilled list changed in place sends the whole list back, untouched fields stay out" +
+            " (fields " + _declaredFields.Count + ", name '" + prerequisites.Name + "', type " +
+            prerequisites.Type + ", items " +
+            (prerequisites.Items == null ? "null" : string.Join(",", prerequisites.Items)) + ")");
+
+        _contentReadBuffer = BuildContentReadBuffer(
+            ("ai_honor", 1, 10, null, null),
+            ("personality", 3, 1, null, null),
+            ("attribute", 7, 1, null, null),
+            ("random", 0, 1, null, null),
+            ("hidden", 7, 3, null, null),
+            ("male_insult", 10, 0, "M_KEY", null));
+        _declaredFields.Clear();
+        int seenHonor = -1;
+        bool seenPersonality = false;
+        TraitAttribute seenAttribute = TraitAttribute.Diplomacy;
+        byte seenRandom = 0;
+        TraitVisibility seenHidden = TraitVisibility.Visible;
+        string? seenInsult = null;
+        net.Trait("brave", t =>
+        {
+            t.Order = 100;
+            seenHonor = t.AiHonor;
+            seenPersonality = t.Personality;
+            seenAttribute = t.Attribute;
+            seenRandom = t.Random;
+            seenHidden = t.Hidden;
+            seenInsult = t.MaleInsult;
+            t.AiHonor = t.AiHonor + 5;
+        });
+        Check(seenHonor == 10 && seenPersonality && seenAttribute == TraitAttribute.Martial &&
+              seenRandom == 1 && seenHidden == TraitVisibility.Hidden &&
+              seenInsult == "M_KEY",
+            "the trait builder reads the prefilled scalar, flag, enum, int8 and string fields" +
+            $" (honor {seenHonor}, personality {seenPersonality}, attribute {seenAttribute}, " +
+            $"random {seenRandom}, hidden {seenHidden}, insult {seenInsult})");
+        Check(_declaredFields.Count == 1 && CapturedInt("ai_honor") == 15 &&
+              CapturedInt("personality") == long.MinValue &&
+              CapturedInt("attribute") == long.MinValue &&
+              CapturedInt("random") == long.MinValue &&
+              CapturedFieldType("male_insult") == -1,
+            "untouched prefilled create-only fields are dropped, so reading them does not refuse " +
+            "the declaration: fields " + _declaredFields.Count);
+
+        _declaredFields.Clear();
+        net.Trait("brave", t =>
+        {
+            t.Order = 101;
+            t.Attribute = TraitAttribute.Intrigue;
+        });
+        Check(CapturedInt("attribute") == (int)TraitAttribute.Intrigue &&
+              CapturedFieldType("attribute") == ValueTypeInt32,
+            "setting a prefilled create-only field after the prefill sends it, so the host's " +
+            "create-only refusal still fires");
+
+        _contentReadBuffer = BuildContentReadBuffer(
+            ("name", 10, 0, "offmap_china", null),
+            ("tier", 1, 4, null, null));
+        _declaredFields.Clear();
+        _declaredCalls = 0;
+        _contentReadCalls = 0;
+        uint seenTier = 0;
+        net.OffmapPower("offmap_china", p => { seenTier = p.Tier; });
+        Check(_contentReadCalls == 2 && seenTier == 4u,
+            "the offmap_power tier prefill reads the boxed Int32 as uint (got " + seenTier + ")");
+        _contentReadBuffer = BuildContentReadBuffer(
+            ("name", 10, 0, "offmap_high_tier", null),
+            ("tier", 1, 0xFFFFFFFFL, null, null));
+        uint seenHighTier = 0;
+        net.OffmapPower("offmap_high_tier", p => { seenHighTier = p.Tier; });
+        Check(seenHighTier == 0xFFFFFFFFu,
+            "a tier above int.MaxValue survives the Int32 prefill as the same u32 bits (got " + seenHighTier + ")");
+
+        _contentReadBuffer = Array.Empty<byte>();
+        _declaredFields.Clear();
+        _contentReadCalls = 0;
+        double freshGold = -1;
+        net.Building("ca_new_wall", b =>
+        {
+            freshGold = b.GoldCost;
+            b.GoldCost = 7;
+        });
+        Check(_contentReadCalls == 1 && freshGold == 0 &&
+              _declaredFields.Count == 1 && CapturedInt("gold_cost") == 7000,
+            "a name with no existing definition starts from defaults and sends only what the " +
+            "builder set (gold_cost 7000)");
+        _declaredFields.Clear();
+        _contentReadCalls = 0;
+        int unsetCount = -1;
+        net.Building("ca_list_wall", b =>
+        {
+            unsetCount = b.Prerequisites.Count;
+            b.Prerequisites.Add("ca_wall_1");
+            b.NotIfXExists.Add("ca_wall_2");
+        });
+        CapturedField freshPrerequisites = CapturedFieldNamed("prerequisites");
+        CapturedField freshNotIf = CapturedFieldNamed("not_if_x_exists");
+        Check(unsetCount == 0 && _declaredFields.Count == 2 &&
+              freshPrerequisites.Type == ValueTypeStringList &&
+              freshPrerequisites.Items is { Length: 1 } && freshPrerequisites.Items[0] == "ca_wall_1" &&
+              freshNotIf.Type == ValueTypeStringList &&
+              freshNotIf.Items is { Length: 1 } && freshNotIf.Items[0] == "ca_wall_2",
+            "Add on unset list members reaches the host as string-list fields with their items " +
+            "(unset count " + unsetCount + ", fields " + _declaredFields.Count + ")");
+        _contentReadBuffer = Array.Empty<byte>();
+    }
+
+    private static CapturedField CapturedFieldNamed(string name)
+    {
+        foreach (CapturedField field in _declaredFields)
+        {
+            if (field.Name == name)
+                return field;
+        }
+        return default;
+    }
+
+    private static byte[] BuildContentReadBuffer(
+        params (string Name, int Type, long Integer, string? Text, string[]? Items)[] fields)
+    {
+        var bytes = new List<byte>();
+        void Put32(int value)
+        {
+            bytes.Add((byte)value);
+            bytes.Add((byte)(value >> 8));
+            bytes.Add((byte)(value >> 16));
+            bytes.Add((byte)(value >> 24));
+        }
+        void Patch32(int at, int value)
+        {
+            bytes[at] = (byte)value;
+            bytes[at + 1] = (byte)(value >> 8);
+            bytes[at + 2] = (byte)(value >> 16);
+            bytes[at + 3] = (byte)(value >> 24);
+        }
+        int AppendText(string text)
+        {
+            int at = bytes.Count;
+            foreach (char ch in text)
+                bytes.Add((byte)ch);
+            bytes.Add(0);
+            return at;
+        }
+        for (int index = 0; index < 16 + fields.Length * 32; ++index)
+            bytes.Add(0);
+        Patch32(0, 1);
+        Patch32(4, 16);
+        Patch32(8, fields.Length);
+        Patch32(12, 0);
+        for (int index = 0; index < fields.Length; ++index)
+        {
+            int record = 16 + index * 32;
+            Patch32(record, AppendText(fields[index].Name));
+            Patch32(record + 4, fields[index].Type);
+            Patch32(record + 8, (int)fields[index].Integer);
+            Patch32(record + 12, (int)(fields[index].Integer >> 32));
+            Patch32(record + 16, fields[index].Text != null ? AppendText(fields[index].Text!) : -1);
+            string[]? items = fields[index].Items;
+            if (items != null && items.Length > 0)
+            {
+                var offsets = new int[items.Length];
+                for (int item = 0; item < items.Length; ++item)
+                    offsets[item] = AppendText(items[item]);
+                int arrayAt = bytes.Count;
+                foreach (int offset in offsets)
+                    Put32(offset);
+                Patch32(record + 20, arrayAt);
+                Patch32(record + 24, items.Length);
+            }
+            else
+            {
+                Patch32(record + 20, -1);
+                Patch32(record + 24, 0);
+            }
+        }
+        return bytes.ToArray();
     }
 
     /// <summary>The on_action seam: an enum member reaches the ABI entry as the game's own spelling.</summary>
@@ -1201,11 +2470,14 @@ internal static unsafe class RegistrationSelfTest
     /// <summary>One DeclaredField decoded while the call is live.</summary>
     private readonly struct CapturedField
     {
-        internal CapturedField(string name, int type, long integer)
+        internal CapturedField(string name, int type, long integer, string? text,
+            string[]? items)
         {
             Name = name;
             Type = type;
             Integer = integer;
+            Text = text;
+            Items = items;
         }
 
         internal string Name { get; }
@@ -1213,6 +2485,10 @@ internal static unsafe class RegistrationSelfTest
         internal int Type { get; }
 
         internal long Integer { get; }
+
+        internal string? Text { get; }
+
+        internal string[]? Items { get; }
     }
 
     /// <summary>The DeclaredField wire record (48 bytes, standard-layout) the host receives.</summary>
@@ -1245,9 +2521,132 @@ internal static unsafe class RegistrationSelfTest
         {
             DeclaredFieldWire wire = ((DeclaredFieldWire*)fields)[index];
             string fieldName = Marshal.PtrToStringUTF8(wire.Field) ?? "";
-            _declaredFields.Add(new CapturedField(fieldName, wire.Type, wire.Integer));
+            string? text = wire.Text != 0 ? Marshal.PtrToStringUTF8(wire.Text) : null;
+            string[]? items = null;
+            if (wire.Items != 0 && wire.ItemCount > 0)
+            {
+                items = new string[wire.ItemCount];
+                for (int item = 0; item < wire.ItemCount; ++item)
+                {
+                    nint pointer = ((nint*)wire.Items)[item];
+                    items[item] = Marshal.PtrToStringUTF8(pointer) ?? "";
+                }
+            }
+            _declaredFields.Add(new CapturedField(fieldName, wire.Type, wire.Integer, text, items));
         }
-        return 1;
+        return _accept ? 1 : 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte StandInReadContentFields(nint kindUtf8, nint nameUtf8, nint outBuffer,
+        int outCapacity, int* outWrittenBytes)
+    {
+        _contentReadCalls += 1;
+        _contentReadKind = Marshal.PtrToStringUTF8(kindUtf8) ?? "";
+        _contentReadName = Marshal.PtrToStringUTF8(nameUtf8) ?? "";
+        byte[] data = _contentReadBuffer;
+        if (outWrittenBytes != null) *outWrittenBytes = data.Length;
+        if (data.Length == 0)
+            return 1;
+        if (outBuffer == 0 || outCapacity < data.Length)
+            return 4;
+        Marshal.Copy(data, 0, outBuffer, data.Length);
+        return 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte StandInSetSuccessionVotingBlock(nint modId, nint name, int slot, int factor,
+        int hasMaxAmount, int maxAmount, nint body, nint state, nint specs, int count)
+    {
+        _votingBlockCalls += 1;
+        _votingBlockSlots.Add(slot);
+        _votingBlockFactors.Add(factor);
+        _votingBlockMax.Add(hasMaxAmount != 0 ? maxAmount : -1);
+        return slot >= 0 && slot <= 2 && count >= 0 && (count == 0 || specs != 0) &&
+               (body == 0) == (state == 0)
+            ? (byte)1
+            : (byte)0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte StandInSetContentWeightedBlock(nint kind, nint modId, nint name,
+        nint field, int factor, nint body, nint state, nint specs, int count)
+    {
+        _contentBlockCalls += 1;
+        _contentBlockKind = Marshal.PtrToStringUTF8(kind) ?? "";
+        _contentBlockMod = Marshal.PtrToStringUTF8(modId) ?? "";
+        _contentBlockName = Marshal.PtrToStringUTF8(name) ?? "";
+        _contentBlockField = Marshal.PtrToStringUTF8(field) ?? "";
+        _contentBlockFactor = factor;
+        return count >= 0 && (count == 0 || specs != 0) && (body == 0) == (state == 0)
+            ? (byte)1
+            : (byte)0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte StandInSetContentWeightedBlockFloat(nint kind, nint modId, nint name,
+        nint field, float factor, nint body, nint state, nint specs, int count)
+    {
+        _contentBlockFloatCalls += 1;
+        _contentBlockFloatKind = Marshal.PtrToStringUTF8(kind) ?? "";
+        _contentBlockFloatMod = Marshal.PtrToStringUTF8(modId) ?? "";
+        _contentBlockFloatName = Marshal.PtrToStringUTF8(name) ?? "";
+        _contentBlockFloatField = Marshal.PtrToStringUTF8(field) ?? "";
+        _contentBlockFloatFactor = factor;
+        return count >= 0 && (count == 0 || specs != 0) && (body == 0) == (state == 0)
+            ? (byte)1
+            : (byte)0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte StandInRegisterScoreValue(nint name, int mode, nint body, nint state)
+    {
+        ++_scoreValueCalls;
+        _scoreValueName = Marshal.PtrToStringUTF8(name) ?? string.Empty;
+        _scoreValueMode = mode;
+        _scoreValueBody = body;
+        _scoreValueState = state;
+        return _scoreValueAccept ? (byte)1 : (byte)0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte StandInHasScoreValue(nint name)
+    {
+        ++_hasScoreValueCalls;
+        _hasScoreValueName = Marshal.PtrToStringUTF8(name) ?? string.Empty;
+        return _hasScoreValueAnswer;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte StandInSetSuccessionVotingStances(nint modId, nint name, nint stances,
+        int count)
+    {
+        _votingStanceCalls += 1;
+        _votingStanceCount = count;
+        return count >= 0 && (count == 0 || stances != 0) ? (byte)1 : (byte)0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte StandInSetDefinitionClause(nint kind, nint modId, nint name, nint field,
+        int mode, nint body, nint state)
+    {
+        _definitionClauseCalls += 1;
+        _definitionClauseKind = Marshal.PtrToStringUTF8(kind) ?? "";
+        _definitionClauseMod = Marshal.PtrToStringUTF8(modId) ?? "";
+        _definitionClauseName = Marshal.PtrToStringUTF8(name) ?? "";
+        _definitionClauseField = Marshal.PtrToStringUTF8(field) ?? "";
+        _definitionClauseMode = mode;
+        return body != 0 && state != 0 && (mode == 0 || mode == 1) ? (byte)1 : (byte)0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte StandInSetLawClause(nint modId, nint name, int slot, float factor,
+        nint body, nint state, nint specs, int count, int yesThreshold, int showMaybe)
+    {
+        _lawClauseCalls += 1;
+        _lawClauseSlots.Add(slot);
+        return slot >= 0 && slot <= 6 && count >= 0 && (count == 0 || specs != 0) &&
+               showMaybe >= -1 && showMaybe <= 1 ? (byte)1 : (byte)0;
     }
 
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
@@ -1289,7 +2688,18 @@ internal static unsafe class RegistrationSelfTest
         {
             DeclaredFieldWire wire = ((DeclaredFieldWire*)fields)[index];
             string fieldName = Marshal.PtrToStringUTF8(wire.Field) ?? "";
-            _declaredFields.Add(new CapturedField(fieldName, wire.Type, wire.Integer));
+            string? text = wire.Text != 0 ? Marshal.PtrToStringUTF8(wire.Text) : null;
+            string[]? items = null;
+            if (wire.Items != 0 && wire.ItemCount > 0)
+            {
+                items = new string[wire.ItemCount];
+                for (int item = 0; item < wire.ItemCount; ++item)
+                {
+                    nint pointer = ((nint*)wire.Items)[item];
+                    items[item] = Marshal.PtrToStringUTF8(pointer) ?? "";
+                }
+            }
+            _declaredFields.Add(new CapturedField(fieldName, wire.Type, wire.Integer, text, items));
         }
         return 1;
     }
@@ -1314,7 +2724,7 @@ internal static unsafe class RegistrationSelfTest
         {
             DeclaredFieldWire wire = ((DeclaredFieldWire*)fields)[index];
             string fieldName = Marshal.PtrToStringUTF8(wire.Field) ?? "";
-            _declaredFields.Add(new CapturedField(fieldName, wire.Type, wire.Integer));
+            _declaredFields.Add(new CapturedField(fieldName, wire.Type, wire.Integer, null, null));
         }
         return 1;
     }

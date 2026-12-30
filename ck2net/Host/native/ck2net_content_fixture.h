@@ -35,6 +35,9 @@ namespace content
         int finaliseCalls = 0;
         int writeCalls = 0;
         int resetCalls = 0;
+        int writeExistingCalls = 0;
+        std::string writeExistingKind;
+        std::string writeExistingName;
 
         bool missingCtor = false;
         bool missingPrepare = false;

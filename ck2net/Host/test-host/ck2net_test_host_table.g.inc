@@ -1,7 +1,7 @@
 // GENERATED FILE - do not edit. Regenerate with: dotnet tools/Ck2se/Tools/bin/Release/net10.0/Ck2se.Tools.dll gen-abi
 //
 // Source: ck2net/gen/abi.csv
-//   sha256 5f2e6fd22eeaa3b62667bd21e5eaa50ea64fb714636f28953afb121feeb6696b; every function word points at its Stub<Name> stand-in.
+//   sha256 3fb249facccf97697ebf5bfd75e20e618f0ba70670132e89cdffc6d28ba66f73; every function word points at its Stub<Name> stand-in.
 
         table->RegisterTrigger = &StubRegisterTrigger;
         table->RegisterEffect = &StubRegisterEffect;
@@ -197,3 +197,13 @@
         table->SetDecisionConditionTooltip = &StubSetDecisionConditionTooltip;
         table->PushCharacterScope = &StubPushCharacterScope;
         table->PopCharacterScope = &StubPopCharacterScope;
+        table->RegisterJobTitle = &StubRegisterJobTitle;
+        table->SetDefinitionClause = &StubSetDefinitionClause;
+        table->SetLawClause = &StubSetLawClause;
+        table->SetSuccessionVotingBlock = &StubSetSuccessionVotingBlock;
+        table->SetSuccessionVotingStances = &StubSetSuccessionVotingStances;
+        table->RegisterScoreValue = &StubRegisterScoreValue;
+        table->HasScoreValue = &StubHasScoreValue;
+        table->ReadContentFields = &StubReadContentFields;
+        table->SetContentWeightedBlock = &StubSetContentWeightedBlock;
+        table->SetContentWeightedBlockFloat = &StubSetContentWeightedBlockFloat;

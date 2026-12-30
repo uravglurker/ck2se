@@ -214,7 +214,7 @@ internal static unsafe partial class BaseSelfTest
                     type.Name + "." + name + " is declared by the hand partial (the manifest names it hand)");
             }
         }
-        Check(entities == 62, "the assembly declares 62 entity types with a hand-count pair (" + entities + ")");
+        Check(entities == 66, "the assembly declares 66 entity types with a hand-count pair (" + entities + ")");
     }
 
     /// <summary>The identity each kind's bases.csv row declares, as a public read-only member: Id is the seeded runtime id, Name the registry key.</summary>
@@ -224,6 +224,9 @@ internal static unsafe partial class BaseSelfTest
         CheckReadOnly(typeof(Artifact), "Name", typeof(string));
         CheckReadOnly(typeof(Artifact), "Title", typeof(string));
         CheckReadOnly(typeof(Artifact), "Description", typeof(string));
+        CheckReadOnly(typeof(Bloodline), "Name", typeof(string));
+        CheckReadOnly(typeof(Bloodline), "Title", typeof(string));
+        CheckReadOnly(typeof(Bloodline), "Description", typeof(string));
         CheckReadOnly(typeof(Building), "Name", typeof(string));
         CheckReadOnly(typeof(Building), "Title", typeof(string));
         CheckReadOnly(typeof(Building), "Description", typeof(string));

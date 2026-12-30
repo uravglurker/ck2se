@@ -12,8 +12,8 @@ namespace Ck2Net.Api
     public sealed partial class Government : ContentDefinition
     {
         internal const int kEntityGovernment = 13;
-        internal const int kExpectedHandMembers = 0;
-        internal static readonly string[] kHandMemberNames = {  };
+        internal const int kExpectedHandMembers = 66;
+        internal static readonly string[] kHandMemberNames = { "Allow", "AllowLooting", "AllowTitleRevokation", "AllowedHoldings", "AllowedHoldingsCulture", "AllowedHoldingsCultureAndReligion", "AllowedHoldingsReligion", "AllowsMatrilinealMarriage", "BaronsNeedDynasty", "BuildsWithPiety", "BuildsWithPrestige", "CanBeGrantedKingdomsAndEmpiresByOtherGovernment", "CanBeGrantedKingdomsAndEmpiresByOtherGovernmentGroup", "CanBuildCastle", "CanBuildCity", "CanBuildForts", "CanBuildHoldings", "CanBuildHospitals", "CanBuildTemple", "CanBuildTribal", "CanChangeToNomadOnStart", "CanCreateEmpires", "CanCreateKingdoms", "CanDemandReligiousConversion", "CanGrantKingdomsAndEmpiresToOtherGovernment", "CanGrantKingdomsAndEmpiresToOtherGovernmentGroup", "CanImprisonWithoutReason", "CanInherit", "CanRevokeWithoutReason", "CanUsurpKingdomsAndEmpires", "CharacterModifier", "DukesCalledKings", "Effect", "FreeLeviesInOffensiveWar", "FreeRetractVassalage", "FreeRevokeOnTiers", "FreeRevokeOnTiersCulture", "FreeRevokeOnTiersCultureAndReligion", "FreeRevokeOnTiersReligion", "FromPotential", "GetsReligionOpinionPenalties", "GivesReligionOpinionPenalties", "HaveGenderLaws", "IgnoresDeJureLaws", "LandedInheritance", "MarriageIgnoreReligion", "MenCanTakeConsorts", "MerchantRepublic", "OffmapPower", "PassEffect", "Potential", "PreferredHoldings", "RevokeAllowed", "RevokeEffect", "Section", "ThirdPartyAllow", "ThirdPartyPotential", "UnitHomeModifier", "UnitModifier", "UsesBridePrice", "UsesDecadence", "UsesJizyaTax", "UsesPietyForLawChange", "UsesPrestigeForLawChange", "VassalGovernmentOpinionPenalties", "WomenCanTakeConsorts" };
 
         private readonly string _name = "";
 
@@ -30,6 +30,22 @@ namespace Ck2Net.Api
 
         public string Description => _name + "_desc"; // localisation key, not text
 
+        private ModifierBlock? _modifiers;
+
+        // The block's float is script units (2 is +2) and its store is x1000; ToMilliUnits applies here,
+        // never to a member this kind types itself.
+        public ModifierBlock Modifiers
+        {
+            get
+            {
+                if (_modifiers == null)
+                    _modifiers = new ModifierBlock(Values, Set);
+                return _modifiers;
+            }
+        }
+
+        // 66 hand members live in Government.cs; ck2net/gen/base/members.csv names them.
+
         private T GetBag<T>(string field, T fallback)
         {
             IReadOnlyList<ContentValue> values = Values;
@@ -40,6 +56,8 @@ namespace Ck2Net.Api
                 object? recorded = values[index].Value;
                 if (recorded is T typed)
                     return typed;
+                if (recorded is int signedInt && typeof(T) == typeof(uint))
+                    return (T)(object)unchecked((uint)signedInt);
                 if (recorded != null && typeof(T).IsEnum)
                     return (T)Enum.ToObject(typeof(T), recorded);
                 throw new InvalidCastException("ck2net: " + field + " recorded " +
@@ -51,80 +69,32 @@ namespace Ck2Net.Api
 
         public IList<string> AcceptsLiegeGovernments
         {
-            get => GetBag<IList<string>>("accepts_liege_governments", Array.Empty<string>());
+            get => List("accepts_liege_governments");
             set => Set("accepts_liege_governments", System.Linq.Enumerable.ToArray(value));
         }
 
         public IList<string> AcceptsLiegeGovernmentsCulture
         {
-            get => GetBag<IList<string>>("accepts_liege_governments_culture", Array.Empty<string>());
+            get => List("accepts_liege_governments_culture");
             set => Set("accepts_liege_governments_culture", System.Linq.Enumerable.ToArray(value));
         }
 
         public IList<string> AcceptsLiegeGovernmentsCultureAndReligion
         {
-            get => GetBag<IList<string>>("accepts_liege_governments_culture_and_religion", Array.Empty<string>());
+            get => List("accepts_liege_governments_culture_and_religion");
             set => Set("accepts_liege_governments_culture_and_religion", System.Linq.Enumerable.ToArray(value));
         }
 
         public IList<string> AcceptsLiegeGovernmentsReligion
         {
-            get => GetBag<IList<string>>("accepts_liege_governments_religion", Array.Empty<string>());
+            get => List("accepts_liege_governments_religion");
             set => Set("accepts_liege_governments_religion", System.Linq.Enumerable.ToArray(value));
         }
 
-        public int Aggression
+        public double Aggression // script units: x1000 in the engine, via ScriptUnits
         {
-            get => GetBag<int>("aggression", default(int));
-            set => Set("aggression", value);
-        }
-
-        public byte AllowLooting
-        {
-            get => GetBag<byte>("allow_looting", default(byte));
-            set => Set("allow_looting", value);
-        }
-
-        public IList<int> BuildsWithPrestige
-        {
-            get => GetBag<IList<int>>("builds_with_prestige", Array.Empty<int>());
-            set => Set("builds_with_prestige", System.Linq.Enumerable.ToArray(value));
-        }
-
-        public byte CanBeGrantedKingdomsAndEmpiresByOtherGovernmentGroup
-        {
-            get => GetBag<byte>("can_be_granted_kingdoms_and_empires_by_other_government_group", default(byte));
-            set => Set("can_be_granted_kingdoms_and_empires_by_other_government_group", value);
-        }
-
-        public byte CanBuildHospitals
-        {
-            get => GetBag<byte>("can_build_hospitals", default(byte));
-            set => Set("can_build_hospitals", value);
-        }
-
-        public byte CanChangeToNomadOnStart
-        {
-            get => GetBag<byte>("can_change_to_nomad_on_start", default(byte));
-            set => Set("can_change_to_nomad_on_start", value);
-        }
-
-        public byte CanCreateEmpires
-        {
-            get => GetBag<byte>("can_create_empires", default(byte));
-            set => Set("can_create_empires", value);
-        }
-
-        public byte CanDemandReligiousConversion
-        {
-            get => GetBag<byte>("can_demand_religious_conversion", default(byte));
-            set => Set("can_demand_religious_conversion", value);
-        }
-
-        public byte CanGrantKingdomsAndEmpiresToOtherGovernmentGroup
-        {
-            get => GetBag<byte>("can_grant_kingdoms_and_empires_to_other_government_group", default(byte));
-            set => Set("can_grant_kingdoms_and_empires_to_other_government_group", value);
+            get => ScriptUnits.FromMilliUnits(GetBag<int>("aggression", default(int)));
+            set => Set("aggression", ScriptUnits.ToMilliUnits(value));
         }
 
         public int CapitalMoveDelay
@@ -139,15 +109,15 @@ namespace Ck2Net.Api
             set => Set("commander_limit", value);
         }
 
-        public byte DukesCalledKings
+        public int DemesneSize
         {
-            get => GetBag<byte>("dukes_called_kings", default(byte));
-            set => Set("dukes_called_kings", value);
+            get => GetBag<int>("demesne_size", default(int));
+            set => Set("demesne_size", value);
         }
 
         public IList<string> ForcedContract
         {
-            get => GetBag<IList<string>>("forced_contract", Array.Empty<string>());
+            get => List("forced_contract");
             set => Set("forced_contract", System.Linq.Enumerable.ToArray(value));
         }
 
@@ -157,58 +127,34 @@ namespace Ck2Net.Api
             set => Set("frame_suffix", value);
         }
 
-        public byte FreeLeviesInOffensiveWar
-        {
-            get => GetBag<byte>("free_levies_in_offensive_war", default(byte));
-            set => Set("free_levies_in_offensive_war", value);
-        }
-
         public IList<string> FreeRevokeOnGovernments
         {
-            get => GetBag<IList<string>>("free_revoke_on_governments", Array.Empty<string>());
+            get => List("free_revoke_on_governments");
             set => Set("free_revoke_on_governments", System.Linq.Enumerable.ToArray(value));
         }
 
         public IList<string> FreeRevokeOnGovernmentsCulture
         {
-            get => GetBag<IList<string>>("free_revoke_on_governments_culture", Array.Empty<string>());
+            get => List("free_revoke_on_governments_culture");
             set => Set("free_revoke_on_governments_culture", System.Linq.Enumerable.ToArray(value));
         }
 
         public IList<string> FreeRevokeOnGovernmentsCultureAndReligion
         {
-            get => GetBag<IList<string>>("free_revoke_on_governments_culture_and_religion", Array.Empty<string>());
+            get => List("free_revoke_on_governments_culture_and_religion");
             set => Set("free_revoke_on_governments_culture_and_religion", System.Linq.Enumerable.ToArray(value));
         }
 
         public IList<string> FreeRevokeOnGovernmentsReligion
         {
-            get => GetBag<IList<string>>("free_revoke_on_governments_religion", Array.Empty<string>());
+            get => List("free_revoke_on_governments_religion");
             set => Set("free_revoke_on_governments_religion", System.Linq.Enumerable.ToArray(value));
-        }
-
-        public byte GetsReligionOpinionPenalties
-        {
-            get => GetBag<byte>("gets_religion_opinion_penalties", default(byte));
-            set => Set("gets_religion_opinion_penalties", value);
-        }
-
-        public byte GivesReligionOpinionPenalties
-        {
-            get => GetBag<byte>("gives_religion_opinion_penalties", default(byte));
-            set => Set("gives_religion_opinion_penalties", value);
         }
 
         public IList<string> IgnoreInVassalLimitCalculation
         {
-            get => GetBag<IList<string>>("ignore_in_vassal_limit_calculation", Array.Empty<string>());
+            get => List("ignore_in_vassal_limit_calculation");
             set => Set("ignore_in_vassal_limit_calculation", System.Linq.Enumerable.ToArray(value));
-        }
-
-        public byte LandedInheritance
-        {
-            get => GetBag<byte>("landed_inheritance", default(byte));
-            set => Set("landed_inheritance", value);
         }
 
         public int MaxConsorts
@@ -217,34 +163,22 @@ namespace Ck2Net.Api
             set => Set("max_consorts", value);
         }
 
-        public int MaxLiegeLevy
+        public double MaxLiegeLevy // script units: x1000 in the engine, via ScriptUnits
         {
-            get => GetBag<int>("max_liege_levy", default(int));
-            set => Set("max_liege_levy", value);
+            get => ScriptUnits.FromMilliUnits(GetBag<int>("max_liege_levy", default(int)));
+            set => Set("max_liege_levy", ScriptUnits.ToMilliUnits(value));
         }
 
-        public int MaxLiegeTax
+        public double MaxLiegeTax // script units: x1000 in the engine, via ScriptUnits
         {
-            get => GetBag<int>("max_liege_tax", default(int));
-            set => Set("max_liege_tax", value);
-        }
-
-        public byte MenCanTakeConsorts
-        {
-            get => GetBag<byte>("men_can_take_consorts", default(byte));
-            set => Set("men_can_take_consorts", value);
+            get => ScriptUnits.FromMilliUnits(GetBag<int>("max_liege_tax", default(int)));
+            set => Set("max_liege_tax", ScriptUnits.ToMilliUnits(value));
         }
 
         public IList<string> NoVassalTax
         {
-            get => GetBag<IList<string>>("no_vassal_tax", Array.Empty<string>());
+            get => List("no_vassal_tax");
             set => Set("no_vassal_tax", System.Linq.Enumerable.ToArray(value));
-        }
-
-        public uint OffmapPower
-        {
-            get => GetBag<uint>("offmap_power", default(uint));
-            set => Set("offmap_power", value);
         }
 
         public string TitlePrefix
@@ -253,34 +187,16 @@ namespace Ck2Net.Api
             set => Set("title_prefix", value);
         }
 
-        public byte UsesBridePrice
-        {
-            get => GetBag<byte>("uses_bride_price", default(byte));
-            set => Set("uses_bride_price", value);
-        }
-
-        public byte UsesPrestigeForLawChange
-        {
-            get => GetBag<byte>("uses_prestige_for_law_change", default(byte));
-            set => Set("uses_prestige_for_law_change", value);
-        }
-
         public IList<string> VassalCallToArms
         {
-            get => GetBag<IList<string>>("vassal_call_to_arms", Array.Empty<string>());
+            get => List("vassal_call_to_arms");
             set => Set("vassal_call_to_arms", System.Linq.Enumerable.ToArray(value));
         }
 
-        public byte VassalGovernmentOpinionPenalties
+        public int VassalLimit
         {
-            get => GetBag<byte>("vassal_government_opinion_penalties", default(byte));
-            set => Set("vassal_government_opinion_penalties", value);
-        }
-
-        public byte WomenCanTakeConsorts
-        {
-            get => GetBag<byte>("women_can_take_consorts", default(byte));
-            set => Set("women_can_take_consorts", value);
+            get => GetBag<int>("vassal_limit", default(int));
+            set => Set("vassal_limit", value);
         }
     }
 }

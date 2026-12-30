@@ -8,3 +8,67 @@ holding_category,tribal,5,0x14018B820#L340-L375,proved
 holding_category,nomad,6,0x14018B820#L340-L375,proved
 holding_category,fort,7,0x14018B820#L340-L375,inferred
 holding_category,hospital,8,0x14018B820#L340-L375,proved
+job_attribute,diplomacy,0,0x14017FB40#L6-L18,proved
+job_attribute,martial,1,0x14017FB40#L6-L18,proved
+job_attribute,stewardship,2,0x14017FB40#L6-L18,proved
+job_attribute,intrigue,3,0x14017FB40#L6-L18,proved
+job_attribute,learning,4,0x14017FB40#L6-L18,proved
+job_attribute,none,5,0x140A780B0#L25,proved
+law_type,realm,11170,0x1404640A0#L12-L14; tokens 0x14007E3F0#L1753,proved
+law_type,council,13138,0x1404640A0#L12-L14; tokens 0x14007E3F0#L3693,proved
+law_type,obligations,13139,0x1404640A0#L12-L14; tokens 0x14007E3F0#L3694,proved
+trait_attribute,diplomacy,0,0x14017FB40#L6-L18; 0x140AA4C00#L409-L412,proved
+trait_attribute,martial,1,0x14017FB40#L6-L18; 0x140AA4C00#L409-L412,proved
+trait_attribute,stewardship,2,0x14017FB40#L6-L18; 0x140AA4C00#L409-L412,proved
+trait_attribute,intrigue,3,0x14017FB40#L6-L18; 0x140AA4C00#L409-L412,proved
+trait_attribute,learning,4,0x14017FB40#L6-L18; 0x140AA4C00#L409-L412,proved
+trait_combat,rally,0,0x140AA4C00#L347-L369,proved
+trait_combat,envelope,1,0x140AA4C00#L347-L369,proved
+trait_combat,wedge,2,0x140AA4C00#L347-L369,proved
+trait_combat,hold_ground,3,0x140AA4C00#L347-L369,proved
+trait_combat,force_attack,4,0x140AA4C00#L347-L369,proved
+trait_combat,none,5,0x140AA4C00#L347-L369,proved
+trait_visibility,visible,0,0x140AA4C00#L541-L554; 0x140AA91B0#L21-L65,proved
+trait_visibility,same_trait,1,0x140AA4C00#L728-L742,proved
+trait_visibility,hidden_from_others,2,0x140AA4C00#L670-L684,proved
+trait_visibility,hidden,3,0x140AA4C00#L541-L554,proved
+culture_grammar_transform,spanish,0,0x14045EAC0#L353-L384,proved
+culture_grammar_transform,french,1,0x14045EAC0#L353-L384,proved
+culture_grammar_transform,greek,2,0x14045EAC0#L353-L384,proved
+culture_grammar_transform,russian,3,0x14045EAC0#L353-L384,proved
+culture_grammar_transform,none,4,0x14045EAC0#L353-L384,proved
+cb_de_jure_tier,none,0,0x140A4E9D0#L8-L23,proved
+cb_de_jure_tier,baron,1,0x140A4E9D0#L11-L12,proved
+cb_de_jure_tier,count,2,0x140A4E9D0#L8-L9,proved
+cb_de_jure_tier,duke,3,0x140A4E9D0#L14-L16,proved
+cb_de_jure_tier,king,4,0x140A4E9D0#L17-L19,proved
+cb_de_jure_tier,emperor,5,0x140A4E9D0#L20-L22,proved
+retinue_unit_type,light_infantry,0,0x1409D2130#L13-L32; game:common/retinue_subunits/00_retinue_subunits.txt#L1-L8,proved
+retinue_unit_type,heavy_infantry,1,0x1409D2130#L13-L32; game:common/retinue_subunits/00_retinue_subunits.txt#L1-L8,proved
+retinue_unit_type,pikemen,2,0x1409D2130#L13-L32; game:common/retinue_subunits/00_retinue_subunits.txt#L1-L8,proved
+retinue_unit_type,light_cavalry,3,0x1409D2130#L13-L32; game:common/retinue_subunits/00_retinue_subunits.txt#L1-L8,proved
+retinue_unit_type,heavy_cavalry,4,0x1409D2130#L13-L32; game:common/retinue_subunits/00_retinue_subunits.txt#L1-L8,proved
+retinue_unit_type,archers,5,0x1409D2130#L13-L32; game:common/retinue_subunits/00_retinue_subunits.txt#L1-L8,proved
+retinue_unit_type,special_troops,6,0x1409D2130#L13-L32; game:common/retinue_subunits/00_retinue_subunits.txt#L1-L8,proved
+bloodline_inheritance,all_descendants,0,0x140181B40#L47-L76,proved
+bloodline_inheritance,matrilineal,1,0x140181B40#L47-L76,proved
+bloodline_inheritance,patrilineal,2,0x140181B40#L47-L76,proved
+bloodline_inheritance,no_inheritance,3,0x140181B40#L47-L76,proved
+objective_type,character,0,0x140369010#L4-L44; 0x1403690E0#L112-L116,proved
+objective_type,spouse,1,0x140369010#L4-L44; 0x1403690E0#L112-L116,proved
+objective_type,rivals,2,0x140369010#L4-L44; 0x1403690E0#L112-L116,proved
+objective_type,friends,3,0x140369010#L4-L44; 0x1403690E0#L112-L116,proved
+objective_type,children,4,0x140369010#L4-L44; 0x1403690E0#L112-L116,proved
+objective_type,siblings,5,0x140369010#L4-L44; 0x1403690E0#L112-L116,proved
+objective_type,liege_titles,6,0x140369010#L4-L44; 0x1403690E0#L112-L116,proved
+objective_type,vassal_titles,7,0x140369010#L4-L44; 0x1403690E0#L112-L116,proved
+objective_type,realm_titles,8,0x140369010#L4-L44; 0x1403690E0#L112-L116,proved
+objective_type,independent_titles,9,0x140369010#L4-L44; 0x1403690E0#L112-L116,proved
+objective_type,realm_characters,10,0x140369010#L4-L44; 0x1403690E0#L112-L116,proved
+objective_type,realm_characters_plus,11,0x140369010#L4-L44; 0x1403690E0#L112-L116,proved
+objective_type,independent_rulers,12,0x140369010#L4-L44; 0x1403690E0#L112-L116,proved
+objective_type,liege_titles_w_claimant,13,0x140369010#L4-L44; 0x1403690E0#L112-L116,proved
+objective_type,rep_trade_posts,14,0x140369010#L4-L44; 0x1403690E0#L112-L116,proved
+pattern_type,for,0,0x1404078E0#L39-L64,proved
+pattern_type,against,1,0x1404078E0#L39-L64,proved
+pattern_type,abstain,2,0x1404078E0#L39-L64,proved

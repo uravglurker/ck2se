@@ -65,9 +65,36 @@ int wmain(int argc, wchar_t** argv) {
         // four real clauses.
         RunMinorTitleTests(module);
         dbgClones = g_scopeClones; dbgResolves = g_scopeResolves;
+        RunJobTitleTests(module);
+        dbgClones = g_scopeClones; dbgResolves = g_scopeResolves;
+        RunJobActionTests(module);
+        RunCouncilPositionTests(module);
+        RunCbTypeTests(module);
+        RunMercenaryTests(module);
+        RunGovernmentTests(module);
+        RunRetinueSubunitTests(module);
+        RunWonderTests(module);
+        RunTradeRouteOffmapTests(module);
+        RunArtifactBloodlineTests(module);
+        RunObjectiveExecutionTests(module);
+        RunCouncilVotingTests(module);
+        RunReligionFeatureTests(module);
+        RunHoldingTypeTests(module);
+        RunCultureTests(module);
+        RunReligionTests(module);
+        dbgClones = g_scopeClones; dbgResolves = g_scopeResolves;
+        RunTraitTests(module);
+        dbgClones = g_scopeClones; dbgResolves = g_scopeResolves;
+        RunLawTests(module);
+    RunSuccessionVotingTests(module);
+        dbgClones = g_scopeClones; dbgResolves = g_scopeResolves;
         RunOpinionModifierTests(module);
         dbgClones = g_scopeClones; dbgResolves = g_scopeResolves;
+        RunReligionModifierTests(module);
+        dbgClones = g_scopeClones; dbgResolves = g_scopeResolves;
         RunEventModifierTests(module);
+        dbgClones = g_scopeClones; dbgResolves = g_scopeResolves;
+        RunModifierBlockTests(module);
         dbgClones = g_scopeClones; dbgResolves = g_scopeResolves;
         RunGameRuleTests(module);
         dbgClones = g_scopeClones; dbgResolves = g_scopeResolves;
@@ -76,6 +103,8 @@ int wmain(int argc, wchar_t** argv) {
         RunDefinedTextTests(module);
         dbgClones = g_scopeClones; dbgResolves = g_scopeResolves;
         RunContentRegistryGuardTests(module);
+        dbgClones = g_scopeClones; dbgResolves = g_scopeResolves;
+        RunContentOverrideTests(module);
         dbgClones = g_scopeClones; dbgResolves = g_scopeResolves;
         RunContentManifestTests(module);
         dbgClones = g_scopeClones; dbgResolves = g_scopeResolves;
@@ -86,6 +115,8 @@ int wmain(int argc, wchar_t** argv) {
         RunTier2Tests(module);
         dbgClones = g_scopeClones; dbgResolves = g_scopeResolves;
         RunOverrideTests(module);
+        dbgClones = g_scopeClones; dbgResolves = g_scopeResolves;
+        RunScoreValueTests(module);
         dbgClones = g_scopeClones; dbgResolves = g_scopeResolves;
         RunManagedHostTests(module, argv[2], argv[3], argv[4]);
     }

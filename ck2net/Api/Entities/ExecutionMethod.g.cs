@@ -11,8 +11,10 @@ namespace Ck2Net.Api
     public sealed partial class ExecutionMethod : ContentDefinition
     {
         internal const int kEntityExecutionMethod = 24;
-        internal const int kExpectedHandMembers = 0;
-        internal static readonly string[] kHandMemberNames = {  };
+        internal const int kExpectedHandMembers = 3;
+        internal static readonly string[] kHandMemberNames = { "ExtraEffect", "Trigger", "WeightMultiplier" };
+
+        // 3 hand members live in ExecutionMethod.cs; ck2net/gen/base/members.csv names them.
 
         private T GetBag<T>(string field, T fallback)
         {
@@ -24,6 +26,8 @@ namespace Ck2Net.Api
                 object? recorded = values[index].Value;
                 if (recorded is T typed)
                     return typed;
+                if (recorded is int signedInt && typeof(T) == typeof(uint))
+                    return (T)(object)unchecked((uint)signedInt);
                 if (recorded != null && typeof(T).IsEnum)
                     return (T)Enum.ToObject(typeof(T), recorded);
                 throw new InvalidCastException("ck2net: " + field + " recorded " +
@@ -33,9 +37,9 @@ namespace Ck2Net.Api
         }
 
 
-        public uint Death
+        public string Death
         {
-            get => GetBag<uint>("death", default(uint));
+            get => GetBag<string>("death", default!);
             set => Set("death", value);
         }
     }

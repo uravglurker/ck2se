@@ -39,6 +39,14 @@ internal sealed unsafe partial class ImageHost
     }
 
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte RegisterScoreValueEntry(nint name, int mode, nint body, nint state) =>
+        RefuseByte("RegisterScoreValue", "a score-value registration writes an engine modifier object's vptr; a frozen image owns none");
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte HasScoreValueEntry(nint name) =>
+        RefuseByte("HasScoreValue", "the score-value name map is live engine state");
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
     private static byte CallOriginalTriggerEntry() => 0;
 
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
@@ -432,6 +440,56 @@ internal sealed unsafe partial class ImageHost
                                                 nint loseBody, nint loseState) =>
         RefuseByte("RegisterMinorTitle",
             "a minor-title registration inserts into the title database and attaches four clauses; an image owns neither");
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte RegisterJobTitleEntry(nint kind, nint modId, nint name, int order,
+                                              int hasOrder, nint fields, int fieldCount,
+                                              nint allowBody, nint allowState, nint dismissBody,
+                                              nint dismissState, nint gainBody, nint gainState,
+                                              nint loseBody, nint loseState, nint retireBody,
+                                              nint retireState, nint deathBody, nint deathState) =>
+        RefuseByte("RegisterJobTitle",
+            "a job-title registration inserts into the title database and attaches six clauses; an image owns neither");
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte SetDefinitionClauseEntry(nint kind, nint modId, nint name, nint field,
+                                                 int mode, nint body, nint state) =>
+        RefuseByte("SetDefinitionClause",
+            "installing a clause writes a live definition object; an image owns none");
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte SetLawClauseEntry(nint modId, nint name, int slot, float factor, nint body,
+                                          nint state, nint specs, int count, int yesThreshold,
+                                          int showMaybe) =>
+        RefuseByte("SetLawClause",
+            "installing a law clause or weighted block writes a live definition object; an image owns none");
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte SetSuccessionVotingBlockEntry(nint modId, nint name, int slot, int factor,
+                                                      int hasMaxAmount, int maxAmount, nint body,
+                                                      nint state, nint specs, int count) =>
+        RefuseByte("SetSuccessionVotingBlock",
+            "installing a succession voting weighted block writes a live definition object; an image owns none");
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte SetSuccessionVotingStancesEntry(nint modId, nint name, nint stances,
+                                                        int count) =>
+        RefuseByte("SetSuccessionVotingStances",
+            "installing succession voting stances allocates and frees live definition objects; an image owns none");
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte SetContentWeightedBlockEntry(nint kind, nint modId, nint name, nint field,
+                                                     int factor, nint body, nint state, nint specs,
+                                                     int count) =>
+        RefuseByte("SetContentWeightedBlock",
+            "installing a weighted block writes a live definition object; an image owns none");
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte SetContentWeightedBlockFloatEntry(nint kind, nint modId, nint name,
+                                                          nint field, float factor, nint body,
+                                                          nint state, nint specs, int count) =>
+        RefuseByte("SetContentWeightedBlockFloat",
+            "installing a weighted block writes a live definition object; an image owns none");
 
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
     private static byte HasMinorTitleEntry(nint character, nint name) =>

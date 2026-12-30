@@ -1773,6 +1773,146 @@
         return 1;
     }
 
+    int g_jobTitleCount = 0;
+    int g_definitionClauseCount = 0;
+    int g_lawClauseCount = 0;
+    std::vector<std::string> g_lawClauseKeys;
+
+    unsigned char __cdecl StubRegisterJobTitle(const char* kind, const char* modId,
+                                               const char* name, int order, int hasOrder,
+                                               const ck2net::content::DeclaredField* fields,
+                                               int fieldCount, void* allowBody, void* allowState,
+                                               void* dismissBody, void* dismissState, void* gainBody,
+                                               void* gainState, void* loseBody, void* loseState,
+                                               void* retireBody, void* retireState, void* deathBody,
+                                               void* deathState)
+    {
+        if (kind == nullptr || modId == nullptr || name == nullptr || fieldCount < 0 ||
+            (fieldCount > 0 && fields == nullptr))
+            return 0;
+        if ((allowBody == nullptr) != (allowState == nullptr) ||
+            (dismissBody == nullptr) != (dismissState == nullptr) ||
+            (gainBody == nullptr) != (gainState == nullptr) ||
+            (loseBody == nullptr) != (loseState == nullptr) ||
+            (retireBody == nullptr) != (retireState == nullptr) ||
+            (deathBody == nullptr) != (deathState == nullptr))
+            return 0;
+        Say("[table] RegisterJobTitle(kind=%s mod=%s name=%s order=%d/%d fields=%d allow=%s "
+            "dismiss=%s gain=%s lose=%s retire=%s death=%s)\n",
+            kind, modId, name, order, hasOrder, fieldCount, allowBody != nullptr ? "yes" : "no",
+            dismissBody != nullptr ? "yes" : "no", gainBody != nullptr ? "yes" : "no",
+            loseBody != nullptr ? "yes" : "no", retireBody != nullptr ? "yes" : "no",
+            deathBody != nullptr ? "yes" : "no");
+        ++g_jobTitleCount;
+        (void)fields;
+        return 1;
+    }
+
+    unsigned char __cdecl StubSetDefinitionClause(const char* kind, const char* modId,
+                                                  const char* name, const char* field, int mode,
+                                                  void* body, void* state)
+    {
+        if (kind == nullptr || modId == nullptr || name == nullptr || field == nullptr ||
+            body == nullptr || state == nullptr || (mode != 0 && mode != 1))
+            return 0;
+        Say("[table] SetDefinitionClause(kind=%s mod=%s name=%s field=%s mode=%s)\n", kind, modId,
+            name, field, mode == 0 ? "attach" : "replace");
+        ++g_definitionClauseCount;
+        return 1;
+    }
+
+    unsigned char __cdecl StubSetLawClause(const char* modId, const char* name, int slot,
+                                           float factor, void* body, void* state,
+                                           const EventTimeModifierSpec* specs, int count,
+                                           int yesThreshold, int showMaybe)
+    {
+        if (modId == nullptr || modId[0] == '\0' || name == nullptr || name[0] == '\0' ||
+            slot < 0 || slot > 6 || count < 0 || (count > 0 && specs == nullptr) ||
+            (body == nullptr) != (state == nullptr) || showMaybe < -1 || showMaybe > 1)
+            return 0;
+        if (slot <= 2 && body == nullptr) return 0;
+        if (slot <= 2 && count > 0) return 0;
+        if (slot != 6 && (yesThreshold != 0 || showMaybe != -1)) return 0;
+        for (int index = 0; index < count; ++index) {
+            if ((specs[index].body == nullptr) != (specs[index].state == nullptr)) return 0;
+        }
+        const std::string key = std::string(modId) + "\n" + name + "\n" +
+                                std::to_string(slot);
+        for (const std::string& seen : g_lawClauseKeys) {
+            if (seen == key) return 0;
+        }
+        g_lawClauseKeys.push_back(key);
+        Say("[table] SetLawClause(mod=%s name=%s slot=%d factor=%.3f body=%s entries=%d)\n",
+            modId, name, slot, factor, body != nullptr ? "yes" : "no", count);
+        ++g_lawClauseCount;
+        return 1;
+    }
+
+    unsigned char __cdecl StubSetSuccessionVotingBlock(const char* modId, const char* name,
+                                                       int slot, int factor, int hasMaxAmount,
+                                                       int maxAmount, void* body, void* state,
+                                                       const EventTimeModifierSpec* specs,
+                                                       int count) {
+        Say("[table] SetSuccessionVotingBlock(mod=%s name=%s slot=%d factor=%d max=%d/%d body=%s entries=%d)\n",
+            modId, name, slot, factor, hasMaxAmount, maxAmount, body != nullptr ? "yes" : "no",
+            count);
+        (void)specs;
+        return modId != nullptr && name != nullptr && slot >= 0 && slot <= 2 && count >= 0 &&
+               (count == 0 || specs != nullptr) && ((body == nullptr) == (state == nullptr));
+    }
+
+    unsigned char __cdecl StubSetSuccessionVotingStances(const char* modId, const char* name,
+                                                         const SuccessionVotingStanceSpec* stances,
+                                                         int count) {
+        Say("[table] SetSuccessionVotingStances(mod=%s name=%s count=%d)\n", modId, name, count);
+        return modId != nullptr && name != nullptr && count >= 0 &&
+               (count == 0 || stances != nullptr);
+    }
+
+    unsigned char __cdecl StubSetContentWeightedBlock(const char* kind, const char* modId,
+                                                      const char* name, const char* field,
+                                                      int factor, void* body, void* state,
+                                                      const EventTimeModifierSpec* specs,
+                                                      int count) {
+        Say("[table] SetContentWeightedBlock(kind=%s mod=%s name=%s field=%s factor=%d body=%s entries=%d)\n",
+            kind != nullptr ? kind : "?", modId != nullptr ? modId : "?",
+            name != nullptr ? name : "?", field != nullptr ? field : "?", factor,
+            body != nullptr ? "yes" : "no", count);
+        (void)specs;
+        return kind != nullptr && modId != nullptr && name != nullptr && field != nullptr &&
+               count >= 0 && (count == 0 || specs != nullptr) &&
+               ((body == nullptr) == (state == nullptr));
+    }
+
+    unsigned char __cdecl StubSetContentWeightedBlockFloat(const char* kind, const char* modId,
+                                                           const char* name, const char* field,
+                                                           float factor, void* body, void* state,
+                                                           const EventTimeModifierSpec* specs,
+                                                           int count) {
+        Say("[table] SetContentWeightedBlockFloat(kind=%s mod=%s name=%s field=%s factor=%g body=%s entries=%d)\n",
+            kind != nullptr ? kind : "?", modId != nullptr ? modId : "?",
+            name != nullptr ? name : "?", field != nullptr ? field : "?",
+            static_cast<double>(factor), body != nullptr ? "yes" : "no", count);
+        (void)specs;
+        return kind != nullptr && modId != nullptr && name != nullptr && field != nullptr &&
+               count >= 0 && (count == 0 || specs != nullptr) &&
+               ((body == nullptr) == (state == nullptr));
+    }
+
+    unsigned char __cdecl StubRegisterScoreValue(const char* name, int mode, void* body,
+                                                 void* state) {
+        Say("[table] RegisterScoreValue(name=%s mode=%d body=%s state=%s)\n",
+            name != nullptr ? name : "?", mode, body != nullptr ? "yes" : "no",
+            state != nullptr ? "yes" : "no");
+        return name != nullptr && name[0] != '\0' && mode >= 0 && mode <= 5 &&
+               body != nullptr && state != nullptr;
+    }
+
+    unsigned char __cdecl StubHasScoreValue(const char* name) {
+        Say("[table] HasScoreValue(name=%s)\n", name != nullptr ? name : "?");
+        return name != nullptr && name[0] != '\0' ? 1 : 0;
+    }
+
     unsigned char __cdecl StubRegisterBuilding(const char* kind, const char* modId,
                                                const char* name, int order, int hasOrder,
                                                const ck2net::content::DeclaredField* fields,
@@ -3446,6 +3586,20 @@
         g_testHostReadContentLastKindNull = false;
     }
 
+    // The test host has no live engine content registry, so a read finds no existing definition
+    // and every declaration starts from defaults (status 1 = no existing definition).
+    unsigned char __cdecl StubReadContentFields(const char* kindUtf8, const char* nameUtf8,
+                                                void* outBuffer, int outCapacity,
+                                                int* outWrittenBytes)
+    {
+        (void)kindUtf8;
+        (void)nameUtf8;
+        (void)outBuffer;
+        (void)outCapacity;
+        if (outWrittenBytes != nullptr) *outWrittenBytes = 0;
+        return 1;
+    }
+
     unsigned char __cdecl StubReadContent(const char* kindUtf8, void* outBuffer, int outCapacity,
                                           int* outWrittenBytes)
     {
@@ -3459,8 +3613,11 @@
 
         static const char* kCanonicalKinds[] = {
             "events", "event_blocks", "decisions", "buildings", "event_modifiers",
-            "opinion_modifiers", "minor_titles", "game_rules", "nicknames", "defined_text",
-            "on_actions", "namespaces",
+            "opinion_modifiers", "minor_titles", "job_titles", "job_actions",
+            "council_positions", "cb_types", "mercenaries", "culture_groups", "cultures",
+            "religion_groups", "religions", "religion_modifiers", "law_groups", "laws",
+            "governments", "retinue_subunits", "succession_voting", "game_rules", "nicknames",
+            "defined_text", "traits", "on_actions", "namespaces",
         };
         const std::string filter = kindUtf8 != nullptr ? kindUtf8 : "";
         if (!filter.empty())

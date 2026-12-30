@@ -22,6 +22,7 @@ namespace Ck2Net.Api
         /// field. 0x140730910#L24-L33</summary>
         public string TitleKey
         {
+            get => GetBag<string>("name", default!);
             set => Set("name", value);
         }
 

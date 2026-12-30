@@ -1171,8 +1171,8 @@ void VectorTruncate(void* vector, std::size_t keep) {
     fields[1] = begin + keep;
 }
 
-void* MakeDecisionClause(const char* name, int shape, void* body, void* state,
-                         void* token) {
+void* MakeNamedClause(const char* modId, const char* name, int shape, void* body, void* state,
+                      void* token) {
     if (body == nullptr) return nullptr;
 
     Ck2NetClauseInit init{};
@@ -1180,12 +1180,17 @@ void* MakeDecisionClause(const char* name, int shape, void* body, void* state,
     init.body = body;
     init.state = state;
     init.releaseState = &ReleaseManagedState;
-    init.modId = g_currentMod;
+    init.modId = modId;
     init.key = name;
     init.ctorArgs[0] = shape == CK2NET_CLAUSE_TRIGGER ? token : nullptr;
     init.ctorArgs[1] = nullptr;
     init.ctorArgs[2] = nullptr;
     return g_clause->create(&init, &g_engine);
+}
+
+void* MakeDecisionClause(const char* name, int shape, void* body, void* state,
+                         void* token) {
+    return MakeNamedClause(g_currentMod, name, shape, body, state, token);
 }
 
 // Events are built and registered rather than hooked; the pulse buckets are never rebuilt for an explicit fire.
@@ -1944,7 +1949,7 @@ void CollectRouteModifiers(void* character, std::vector<std::string>& out) {
     }
 }
 
-void CollectRouteFlags(void* character, int characterId, std::vector<std::string>& out) {
+void CollectRouteFlags(void* character, std::vector<std::string>& out) {
     out.clear();
     void* record = nullptr;
     if (!RouteRead(character, ck2net::kCharacterRecordOffset, record) || record == nullptr) return;
@@ -1974,7 +1979,6 @@ void CollectRouteFlags(void* character, int characterId, std::vector<std::string
                                   reinterpret_cast<std::uintptr_t>(idsBegin))) /
         sizeof(std::int32_t);
     if (count > static_cast<std::size_t>(kMaxCharacterFlags)) count = kMaxCharacterFlags;
-    const std::string suffix = std::to_string(characterId);
     for (std::size_t index = 0; index < count; ++index) {
         std::int32_t flagId = -1;
         if (!RouteRead(idsBegin, index * sizeof(std::int32_t), flagId)) break;
@@ -1985,12 +1989,7 @@ void CollectRouteFlags(void* character, int characterId, std::vector<std::string
                 static_cast<std::size_t>(flagId) * ck2net::kFlagNameStride,
             0, raw, static_cast<int>(sizeof(raw)));
         if (length <= 0) continue;
-        std::string name(raw, static_cast<std::size_t>(length));
-        if (name.size() > suffix.size() &&
-            name.compare(name.size() - suffix.size(), suffix.size(), suffix) == 0) {
-            name.resize(name.size() - suffix.size());
-        }
-        if (!name.empty()) out.push_back(std::move(name));
+        out.emplace_back(raw, static_cast<std::size_t>(length));
     }
 }
 
@@ -2543,7 +2542,7 @@ unsigned char __cdecl ReadCharacter(int characterId, void* outBuffer, int outCap
     std::vector<std::string> flags;
     CollectRouteTraits(target, traits);
     CollectRouteModifiers(target, modifiers);
-    CollectRouteFlags(target, resolvedId, flags);
+    CollectRouteFlags(target, flags);
 
     const bool hasPrimaryName = !primaryName.empty();
     const bool hasLiegeName = !liegeName.empty();

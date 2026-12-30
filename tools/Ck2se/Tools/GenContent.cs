@@ -18,7 +18,7 @@ public static class GenContent
         "category_stride", "parent_kind", "parent_create_id", "parent_container",
         "parent_field", "finaliser_id", "finaliser_scope", "save", "save_locator",
         "consumer", "engine_after_insert", "requires", "status", "locators", "note",
-        "id_vector",
+        "id_vector", "find", "find_id",
     };
 
     private static readonly string[] FieldColumns =
@@ -30,6 +30,26 @@ public static class GenContent
     private static readonly HashSet<string> Writers = new(StringComparer.Ordinal)
     {
         "raw", "engine-string", "engine-string-list", "engine-option-list", "clause-into-compound", "loc-key",
+        "job-title-action-list", "parent-name", "constant-int32",
+        "trait-visibility", "trait-string-alias", "event-modifier-name", "int32-alias", "years-alias",
+        "graphical-culture-list", "graphical-culture-single", "graphical-culture-append",
+        "culture-name-list", "culture-ref", "pointer-trigger", "weighted-block",
+        "council-voting-list", "special-troop-name",
+        "bit-flag", "holding-index-list", "tier-list", "cost-flag",
+        "token-list", "upgrade-ref-list", "stage-list", "string-map",
+        "int-token-list", "int-list", "int-list-list", "token-id-string", "date-string",
+        "object-list", "sub-object", "pointer-ref", "trait-list", "trigger-map",
+        "feature-list",
+    };
+
+    // Alias writers share an engine slot with a canonical width>0 row, so they are accepted on
+    // the type whose canonical row they alias (never as a second width>0 row).
+    private static readonly Dictionary<string, string[]> AliasWriters = new(StringComparer.Ordinal)
+    {
+        ["int32"] = new[] { "trait-visibility", "int32-alias", "years-alias" },
+        ["loc-key"] = new[] { "trait-string-alias" },
+        ["graphical-culture-ref"] = new[] { "graphical-culture-append" },
+        ["token-list"] = new[] { "int-token-list" },
     };
 
     private static readonly Dictionary<string, string> ExpectedWriter = new(StringComparer.Ordinal)
@@ -45,7 +65,38 @@ public static class GenContent
         ["loc-key-list"] = "engine-string-list",
         ["clause-trigger"] = "clause-into-compound",
         ["clause-effect"] = "clause-into-compound",
+        ["action-list"] = "job-title-action-list",
         ["loc-key"] = "loc-key",
+        ["parent-name"] = "parent-name",
+        ["const-int32"] = "constant-int32",
+        ["event-modifier-name"] = "event-modifier-name",
+        ["graphical-culture-list"] = "graphical-culture-list",
+        ["graphical-culture-ref"] = "graphical-culture-single",
+        ["name-list"] = "culture-name-list",
+        ["culture-ref"] = "culture-ref",
+        ["clause-trigger-pointer"] = "pointer-trigger",
+        ["weighted-block"] = "weighted-block",
+        ["council-voting-list"] = "council-voting-list",
+        ["special-troop-name"] = "special-troop-name",
+        ["bit-flag"] = "bit-flag",
+        ["holding-index-list"] = "holding-index-list",
+        ["tier-list"] = "tier-list",
+        ["cost-flag"] = "cost-flag",
+        ["token-list"] = "token-list",
+        ["upgrade-ref-list"] = "upgrade-ref-list",
+        ["stage-list"] = "stage-list",
+        ["string-map"] = "string-map",
+        ["int-token-list"] = "int-token-list",
+        ["int-list"] = "int-list",
+        ["int-list-list"] = "int-list-list",
+        ["token-id"] = "token-id-string",
+        ["date"] = "date-string",
+        ["object-list"] = "object-list",
+        ["sub-object"] = "sub-object",
+        ["pointer-ref"] = "pointer-ref",
+        ["trait-list"] = "trait-list",
+        ["trigger-map"] = "trigger-map",
+        ["feature-list"] = "feature-list",
     };
 
     private static readonly string[] EnumColumns = { "enum", "name", "value", "locator", "status" };
@@ -67,8 +118,9 @@ public static class GenContent
 
     private static readonly Dictionary<string, string> Inserts = new(StringComparer.Ordinal)
     {
-        ["hash+vector"] = "HashVector", ["vector"] = "Vector", ["slot"] = "Slot", ["category"] = "Category",
-        ["parent"] = "Parent", ["value"] = "Value", ["none"] = "None",
+        ["hash+vector"] = "HashVector", ["token-hash+vector"] = "TokenHashVector", ["vector"] = "Vector",
+        ["slot"] = "Slot", ["category"] = "Category", ["parent"] = "Parent", ["value"] = "Value",
+        ["none"] = "None",
     };
 
     private static readonly Dictionary<string, string> IdRules = new(StringComparer.Ordinal)
@@ -89,6 +141,15 @@ public static class GenContent
     private static readonly Dictionary<string, string> AfterInsert = new(StringComparer.Ordinal)
     {
         ["none"] = "None", ["parse:vtable3"] = "ParseVtable3",
+        ["after-insert: culture alias maps"] = "CultureAliasMaps",
+    };
+
+    private static readonly Dictionary<string, string> Finds = new(StringComparer.Ordinal)
+    {
+        ["none"] = "None", ["name-hash"] = "NameHash", ["name-scan"] = "NameScan",
+        ["token-hash"] = "TokenHash", ["token-search"] = "TokenSearch",
+        ["linear-scan"] = "LinearScan",
+        ["token-scan"] = "TokenScan",
     };
 
     private static readonly Dictionary<string, string> Statuses = new(StringComparer.Ordinal)
@@ -104,6 +165,7 @@ public static class GenContent
     private static readonly Dictionary<string, string> Access = new(StringComparer.Ordinal)
     {
         ["ctor"] = "kCtorArg", ["mod"] = "kMod", ["loader"] = "kLoader", ["derived"] = "kDerived", ["required"] = "kRequired",
+        ["create-only"] = "kCreateOnly",
     };
 
     private static readonly Dictionary<string, FieldType> ValueTypes = new(StringComparer.Ordinal)
@@ -120,9 +182,40 @@ public static class GenContent
         ["loc-key"] = new("LocKey", "string"),
         ["option-list"] = new("OptionList", "IList<string>"),
         ["loc-key-list"] = new("LocKeyList", "IList<string>"),
+        ["action-list"] = new("ActionList", "IList<string>"),
+        ["parent-name"] = new("ParentName", "string"),
+        ["const-int32"] = new("Int32", "int"),
+        ["event-modifier-name"] = new("EventModifierName", "string"),
+        ["graphical-culture-list"] = new("GraphicalCultureList", "IList<string>"),
+        ["graphical-culture-ref"] = new("GraphicalCultureRef", "string"),
+        ["name-list"] = new("NameList", "IList<string>"),
+        ["culture-ref"] = new("CultureRef", "string"),
+        ["clause-trigger-pointer"] = new("ClauseTriggerPointer", "string"),
+        ["weighted-block"] = new("WeightedBlock", "string"),
+        ["council-voting-list"] = new("CouncilVotingList", "IList<string>"),
+        ["special-troop-name"] = new("SpecialTroopName", "string"),
+        ["bit-flag"] = new("BitFlag", "bool"),
+        ["holding-index-list"] = new("HoldingIndexList", "IList<string>"),
+        ["tier-list"] = new("TierList", "IList<string>"),
+        ["cost-flag"] = new("Bool", "bool"),
+        ["token-list"] = new("TokenList", "IList<string>"),
+        ["upgrade-ref-list"] = new("UpgradeRefList", "IList<string>"),
+        ["stage-list"] = new("StageList", "object"),
+        ["string-map"] = new("StringMap", "object"),
+        ["int-token-list"] = new("TokenList", "IList<string>"),
+        ["int-list"] = new("IntList", "IList<int>"),
+        ["int-list-list"] = new("IntListList", "IList<IList<int>>"),
+        ["token-id"] = new("TokenId", "string"),
+        ["date"] = new("Date", "string"),
+        ["object-list"] = new("ObjectList", "object"),
+        ["sub-object"] = new("SubObject", "object"),
+        ["pointer-ref"] = new("PointerRef", "string"),
+        ["trait-list"] = new("TraitList", "IList<string>"),
+        ["trigger-map"] = new("TriggerMap", "IList<CouncilVotingTrigger>"),
+        ["feature-list"] = new("FeatureList", "IList<ReligionFeature>"),
     };
 
-    private sealed record FieldType(string Cpp, string? Cs, string? EnumName = null);
+    private sealed record FieldType(string Cpp, string? Cs, string? EnumName = null, int Bit = -1);
 
     private sealed class EnumValue
     {
@@ -141,6 +234,7 @@ public static class GenContent
         public FieldType Type = null!;
         public long Offset;
         public long Width;
+        public int Bit;
         public List<string> Access = new();
         public string Write = "";
         public string Locator = "";
@@ -167,6 +261,7 @@ public static class GenContent
     {
         public string KindName = "";
         public string Family = "";
+        public string Base = "";
         public long Loader;
         public string Wrapper = "";
         public string Shape = "";
@@ -193,6 +288,12 @@ public static class GenContent
         public string Consumer = "";
         public string AfterInsert = "";
         public string Requires = "";
+        public string Find = "";
+        public long? FindId;
+        public string ParentKind = "";
+        public long? ParentCreateId;
+        public string ParentContainer = "";
+        public long ParentField;
         public string Status = "";
         public string Locators = "";
         public string Note = "";
@@ -495,6 +596,20 @@ public static class GenContent
 
     private static FieldType ParseType(string text, Dictionary<string, string> row, HashSet<string> enums)
     {
+        if (text == "bit-flag" || text.StartsWith("bit-flag:", StringComparison.Ordinal))
+        {
+            int bit = 0;
+            if (text.StartsWith("bit-flag:", StringComparison.Ordinal))
+            {
+                if (!int.TryParse(text.Substring("bit-flag:".Length), out bit) || bit < 0 || bit > 8)
+                {
+                    Fail(row["#source"] + " row " + row["#line"] + ": bad bit-flag bit in '" + text + "'");
+                }
+            }
+
+            return new FieldType("BitFlag", "bool", null, bit);
+        }
+
         if (text.StartsWith("enum:", StringComparison.Ordinal))
         {
             string name = text.Substring("enum:".Length);
@@ -614,9 +729,13 @@ public static class GenContent
 
             string shape = MapValue(Shapes, RequireText(row, "shape"), row, "shape");
             string insert = MapValue(Inserts, RequireText(row, "insert"), row, "insert");
-            if (shape == "A1" && insert != "HashVector")
+            if (shape == "A1" && insert != "HashVector" && insert != "TokenHashVector")
             {
-                Fail(row["#source"] + " row " + row["#line"] + ": shape A1 requires insert 'hash+vector'");
+                Fail(row["#source"] + " row " + row["#line"] + ": shape A1 requires insert 'hash+vector' or 'token-hash+vector'");
+            }
+            if (shape == "A2" && insert != "Vector")
+            {
+                Fail(row["#source"] + " row " + row["#line"] + ": shape A2 (heap vector, no name hash) requires insert 'vector'");
             }
 
             long size = ParseNumber(row, "size");
@@ -648,17 +767,29 @@ public static class GenContent
 
                 List<string> access = ParseAccess(RequireText(field, "access"), field);
                 string write = RequireText(field, "write");
+                if (type.Cpp == "BitFlag" && width != 0)
+                {
+                    Fail(field["#source"] + " row " + field["#line"] + ": a bit-flag field is one bit in a shared byte, so its width must be 0");
+                }
                 if (!Writers.Contains(write))
                 {
                     Fail(field["#source"] + " row " + field["#line"] + ": unknown writer '" + write +
                          "'; the closed set is " + string.Join(", ", Writers) + "");
                 }
 
-                string expectedWriter = typeText.StartsWith("enum:", StringComparison.Ordinal) ? "raw" : ExpectedWriter[typeText];
-                if (write != expectedWriter)
+                string expectedWriter = typeText.StartsWith("enum:", StringComparison.Ordinal) ? "raw" :
+                    typeText.StartsWith("bit-flag", StringComparison.Ordinal) ? "bit-flag" : ExpectedWriter[typeText];
+                bool aliasWriter = AliasWriters.TryGetValue(typeText, out string[]? allowedAlias) &&
+                                   allowedAlias.Contains(write, StringComparer.Ordinal);
+                if (write != expectedWriter && !aliasWriter)
                 {
                     Fail(field["#source"] + " row " + field["#line"] + ": type " + typeText + " requires writer '" +
                          expectedWriter + "', not '" + write + "'");
+                }
+                if (aliasWriter && width != 0)
+                {
+                    Fail(field["#source"] + " row " + field["#line"] + ": alias writer '" + write +
+                         "' requires width 0 (one width>0 row per engine slot)");
                 }
 
                 fields.Add(new Field
@@ -669,6 +800,7 @@ public static class GenContent
                     Type = type,
                     Offset = offset,
                     Width = width,
+                    Bit = type.Bit < 0 ? 0 : type.Bit,
                     Access = access,
                     Write = write,
                     Locator = locator,
@@ -706,19 +838,25 @@ public static class GenContent
                 return string.CompareOrdinal(left.Script, right.Script) < 0 ? -1 : 1;
             });
 
-            List<string> ctorArgs = RequireText(row, "ctor_args")
+            // A kind whose constructor takes neither the name nor an ordinal leaves ctor_args
+            // empty (execution_method: FUN_140354810(obj) only; the object has no name field).
+            List<string> ctorArgs = OptionalText(row, "ctor_args")
                 .Split(',').Select(token => token.Trim()).Where(token => token != "").ToList();
+            if (ctorArgs.Count == 0 && ParseNumber(row, "name_offset") != 0)
+            {
+                Fail(row["#source"] + " row " + row["#line"] + ": an empty ctor_args means the ctor takes no name, so name_offset must be 0");
+            }
             var ctorFields = new List<string>();
             foreach (string token in ctorArgs)
             {
-                if (token == "$name" || token == "$ordinal" || token == "$id")
+                if (token == "$name" || token == "$ordinal" || token == "$id" || token == "$group")
                 {
                     continue;
                 }
 
                 if (token.StartsWith("$", StringComparison.Ordinal))
                 {
-                    Fail(row["#source"] + " row " + row["#line"] + ": unknown ctor token '" + token + "' (only $name, $ordinal and $id are supplied)");
+                    Fail(row["#source"] + " row " + row["#line"] + ": unknown ctor token '" + token + "' (only $name, $ordinal, $id and $group are supplied)");
                 }
 
                 Field? field = fields.FirstOrDefault(candidate => candidate.Script == token);
@@ -745,14 +883,67 @@ public static class GenContent
 
             foreach (string column in new[]
                      {
-                         "category_field", "category_base", "category_stride", "parent_kind",
-                         "parent_create_id", "parent_container", "parent_field",
+                         "category_field", "category_base", "category_stride",
                      })
             {
                 if (OptionalText(row, column) != "")
                 {
-                    Fail(row["#source"] + " row " + row["#line"] + ": '" + column + "' is set but shapes C and D are not implemented by this generator");
+                    Fail(row["#source"] + " row " + row["#line"] + ": '" + column + "' is set but shape C is not implemented by this generator");
                 }
+            }
+
+            string parentKind = OptionalText(row, "parent_kind");
+            string parentContainer = OptionalText(row, "parent_container");
+            long? parentCreateId = OptionalText(row, "parent_create_id") == ""
+                ? null
+                : ParseNumber(row, "parent_create_id");
+            long parentField = OptionalText(row, "parent_field") == ""
+                ? 0
+                : ParseNumber(row, "parent_field");
+            bool hasParent = parentKind != "" || parentContainer != "" || parentCreateId != null ||
+                             parentField != 0;
+            if (shape == "D")
+            {
+                // Shape D is a pair: the parent row (law_group) carries no parent columns, the
+                // child row (law) names its parent kind and links through the parent adapter.
+                if (!hasParent)
+                {
+                    if (insert == "Parent")
+                    {
+                        Fail(row["#source"] + " row " + row["#line"] + ": insert 'parent' needs the parent_* columns");
+                    }
+                }
+                else
+                {
+                    if (parentKind == "")
+                    {
+                        Fail(row["#source"] + " row " + row["#line"] + ": the child half of shape D requires 'parent_kind'");
+                    }
+
+                    if (parentCreateId == null)
+                    {
+                        Fail(row["#source"] + " row " + row["#line"] + ": the child half of shape D requires 'parent_create_id'");
+                    }
+
+                    if (!kindNames.Contains(parentKind))
+                    {
+                        Fail(row["#source"] + " row " + row["#line"] + ": parent_kind '" + parentKind + "' has no row in kinds.csv");
+                    }
+
+                    if (parentKind == kindName)
+                    {
+                        Fail(row["#source"] + " row " + row["#line"] + ": kind cannot be its own parent");
+                    }
+
+                    if (insert != "Parent")
+                    {
+                        Fail(row["#source"] + " row " + row["#line"] + ": the child half of shape D requires insert 'parent'");
+                    }
+                }
+            }
+            else if (hasParent)
+            {
+                Fail(row["#source"] + " row " + row["#line"] + ": parent columns are set but shape '" + shape + "' has no parent (only shape D does)");
             }
 
             if (ctorArgs.Contains("$id") && OptionalText(row, "id_rule") != "none")
@@ -760,11 +951,36 @@ public static class GenContent
                 Fail(row["#source"] + " row " + row["#line"] + ": ctor token '$id' is the object's identity, so id_rule must be none");
             }
 
+            string find = MapValue(Finds, RequireText(row, "find"), row, "find");
+            string findText = OptionalText(row, "find_id");
+            long? findId = findText == "" ? null : ParseNumber(row, "find_id");
+            if (find == "None" && findId != null)
+            {
+                Fail(row["#source"] + " row " + row["#line"] + ": find 'none' carries no find_id");
+            }
+
+            if (find == "LinearScan" && findId != null)
+            {
+                Fail(row["#source"] + " row " + row["#line"] + ": find 'linear-scan' is the plugin-side scan and carries no find_id");
+            }
+
+            if (find != "None" && find != "LinearScan" && findId == null)
+            {
+                Fail(row["#source"] + " row " + row["#line"] + ": find '" + find + "' requires find_id");
+            }
+
             Registry registry = ParseRegistry(RequireText(row, "registry"), row);
+            string baseEntity = OptionalText(row, "base");
+            if (baseEntity == "")
+            {
+                baseEntity = kindName;
+            }
+
             kinds.Add(new Kind
             {
                 KindName = kindName,
                 Family = RequireText(row, "family"),
+                Base = baseEntity,
                 Loader = ParseNumber(row, "loader_id"),
                 Wrapper = MapValue(Wrappers, RequireText(row, "wrapper"), row, "wrapper"),
                 Shape = shape,
@@ -791,6 +1007,12 @@ public static class GenContent
                 Consumer = RequireText(row, "consumer"),
                 AfterInsert = MapValue(AfterInsert, RequireText(row, "engine_after_insert"), row, "engine_after_insert"),
                 Requires = OptionalText(row, "requires"),
+                Find = find,
+                FindId = findId,
+                ParentKind = parentKind,
+                ParentCreateId = parentCreateId,
+                ParentContainer = parentContainer,
+                ParentField = parentField,
                 Status = MapValue(Statuses, RequireText(row, "status"), row, "status"),
                 Locators = RequireText(row, "locators"),
                 Note = RequireText(row, "note"),
@@ -807,29 +1029,87 @@ public static class GenContent
 
         List<Dictionary<string, string>> baseRows = ParseCsv(ToolCommon.ReadText(basesPath), "ck2net/gen/base/bases.csv");
         RequireColumns(baseRows, new[] { "entity", "base", "content_kind" }, "ck2net/gen/base/bases.csv");
-        var baseContentKinds = new HashSet<string>(StringComparer.Ordinal);
+        var baseEntities = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (Dictionary<string, string> row in baseRows)
         {
-            string contentKind = OptionalText(row, "content_kind");
-            if (contentKind == "")
+            string entity = RequireText(row, "entity");
+            if (baseEntities.ContainsKey(entity))
             {
-                continue;
+                Fail("ck2net/gen/base/bases.csv row " + row["#line"] + ": entity '" + entity + "' appears twice");
             }
 
-            if (baseContentKinds.Contains(contentKind))
+            baseEntities[entity] = OptionalText(row, "shape");
+        }
+
+        var kindByBase = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (Kind kind in kinds)
+        {
+            if (!baseEntities.TryGetValue(kind.Base, out string? shape))
             {
-                Fail("ck2net/gen/base/bases.csv row " + row["#line"] + ": content_kind '" + contentKind + "' already has a Base");
+                Fail("ck2net/gen/kinds.csv kind '" + kind.KindName + "': base '" + kind.Base + "' has no row in " +
+                     "ck2net/gen/base/bases.csv, so the kind has no Base to be its type");
             }
 
-            baseContentKinds.Add(contentKind);
+            if (shape != "" && shape != "definition-class")
+            {
+                Fail("ck2net/gen/kinds.csv kind '" + kind.KindName + "': base '" + kind.Base + "' is " + shape +
+                     ", so the kind has no content Base to be its type");
+            }
+
+            if (kindByBase.TryGetValue(kind.Base, out string? other))
+            {
+                Fail("ck2net/gen/kinds.csv: base '" + kind.Base + "' is used by kind '" + other + "' and kind '" +
+                     kind.KindName + "'");
+            }
+
+            kindByBase[kind.Base] = kind.KindName;
+        }
+
+        var kindsByRequiresToken = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        void AddRequiresTarget(string token, string kindName)
+        {
+            if (token == "")
+            {
+                return;
+            }
+
+            if (!kindsByRequiresToken.TryGetValue(token, out List<string>? targets))
+            {
+                targets = new List<string>();
+                kindsByRequiresToken[token] = targets;
+            }
+
+            if (!targets.Contains(kindName))
+            {
+                targets.Add(kindName);
+            }
         }
 
         foreach (Kind kind in kinds)
         {
-            if (!baseContentKinds.Contains(kind.Family))
+            AddRequiresTarget(kind.KindName, kind.KindName);
+            AddRequiresTarget(kind.Family, kind.KindName);
+        }
+
+        foreach (Kind kind in kinds)
+        {
+            if (kind.Requires == "")
             {
-                Fail("ck2net/gen/kinds.csv kind '" + kind.KindName + "': family '" + kind.Family + "' has no row in " +
-                     "ck2net/gen/base/bases.csv with that content_kind, so the kind has no Base to be its type");
+                continue;
+            }
+
+            foreach (string part in kind.Requires.Split(';'))
+            {
+                string token = part.Trim();
+                if (token == "" || !kindsByRequiresToken.TryGetValue(token, out List<string>? targets) ||
+                    targets.Count <= 1)
+                {
+                    continue;
+                }
+
+                Fail("ck2net/gen/kinds.csv kind '" + kind.KindName + "': requires '" + token +
+                     "' is ambiguous, matching kinds " + string.Join(", ", targets) +
+                     "; a requires target must name one kind or one unique family");
             }
         }
 
@@ -851,7 +1131,7 @@ public static class GenContent
             List<Field> fields = kind.Fields;
             List<string> fieldLines = fields.Select(field =>
                 "            { " + Quote(field.Script) + ", " + Quote(field.Cs) + ", " + HexLiteral(field.Offset) + ", " +
-                HexLiteral(field.Width) + ", Ck2NetValueType::" + field.Type.Cpp + ", " + string.Join(" | ", field.Access) + ", " +
+                HexLiteral(field.Width) + ", " + HexLiteral(field.Bit) + ", Ck2NetValueType::" + field.Type.Cpp + ", " + string.Join(" | ", field.Access) + ", " +
                 "Ck2NetStatus::" + field.Status + ", " + Quote(field.Write) + ", " + Quote(field.Clears) + ", " +
                 Quote(field.Default) + ", " + Quote(field.Locator) + " },").ToList();
             var constants = new List<string>
@@ -870,6 +1150,11 @@ public static class GenContent
                 "        inline constexpr std::uint32_t kIdField = " + HexLiteral(kind.IdField) + ";",
                 "        inline constexpr std::uint32_t kIdWidth = " + HexLiteral(kind.IdWidth) + ";",
                 "        inline constexpr std::uint32_t kIdVector = " + HexLiteral(kind.IdVector) + ";",
+                "        inline constexpr Ck2NetId kParentCreateId = " +
+                (kind.ParentCreateId == null ? "0u" : HexLiteral(kind.ParentCreateId.Value)) + ";",
+                "        inline constexpr std::uint32_t kParentField = " + HexLiteral(kind.ParentField) + ";",
+                "        inline constexpr Ck2NetId kFindId = " +
+                (kind.FindId == null ? "0u" : HexLiteral(kind.FindId.Value)) + ";",
                 "",
             };
             foreach (Field field in fields)
@@ -924,6 +1209,7 @@ public static class GenContent
             body.Add("");
             body.Add("        inline constexpr Ck2NetKindDesc kKind = {");
             body.Add("            " + Quote(kind.KindName) + ",");
+            body.Add("            " + Quote(kind.Family) + ",");
             body.Add("            kLoaderId,");
             body.Add("            kWrapper,");
             body.Add("            kDirIndex,");
@@ -952,6 +1238,10 @@ public static class GenContent
             body.Add("            " + Quote(kind.Requires) + ",");
             body.Add("            Ck2NetStatus::" + kind.Status + ",");
             body.Add("            " + Quote(string.Join(",", kind.CtorArgs)) + ",");
+            body.Add("            { " + Quote(kind.ParentKind) + ", kParentCreateId, " +
+                     Quote(kind.ParentContainer) + ", kParentField },");
+            body.Add("            Ck2NetFind::" + kind.Find + ",");
+            body.Add("            kFindId,");
             body.Add("        };");
             body.Add("    }");
             return string.Join("\n", body);
@@ -986,6 +1276,34 @@ public static class GenContent
             "        LocKey = 10,",
             "        OptionList = 11,",
             "        LocKeyList = 12,",
+            "        ActionList = 13,",
+            "        ParentName = 14,",
+            "        EventModifierName = 15,",
+            "        GraphicalCultureList = 16,",
+            "        GraphicalCultureRef = 17,",
+            "        NameList = 18,",
+            "        CultureRef = 19,",
+            "        ClauseTriggerPointer = 20,",
+            "        WeightedBlock = 21,",
+            "        CouncilVotingList = 22,",
+            "        SpecialTroopName = 23,",
+            "        BitFlag = 24,",
+            "        HoldingIndexList = 25,",
+            "        TierList = 26,",
+            "        TokenList = 27,",
+            "        UpgradeRefList = 28,",
+            "        StageList = 29,",
+            "        StringMap = 30,",
+            "        IntList = 31,",
+            "        IntListList = 32,",
+            "        TokenId = 33,",
+            "        Date = 34,",
+            "        ObjectList = 35,",
+            "        SubObject = 36,",
+            "        PointerRef = 37,",
+            "        TraitList = 38,",
+            "        TriggerMap = 39,",
+            "        FeatureList = 40,",
             "    };",
             "",
             "    inline constexpr std::uint8_t kCtorArg = 1u << 0;",
@@ -993,15 +1311,17 @@ public static class GenContent
             "    inline constexpr std::uint8_t kLoader = 1u << 2;",
             "    inline constexpr std::uint8_t kDerived = 1u << 3;",
             "    inline constexpr std::uint8_t kRequired = 1u << 4;",
+            "    inline constexpr std::uint8_t kCreateOnly = 1u << 5;",
             "",
             "    enum class Ck2NetShape : std::uint8_t { A1 = 0, A2 = 1, A3 = 2, B = 3, C = 4, D = 5, E = 6 };",
             "    enum class Ck2NetNest : std::uint8_t { None = 0, Field = 1, Object = 2 };",
             "    enum class Ck2NetScope : std::uint8_t { None = 0, Object = 1, Collection = 2 };",
-            "    enum class Ck2NetInsert : std::uint8_t { None = 0, HashVector = 1, Vector = 2, Slot = 3, Category = 4, Parent = 5, Value = 6 };",
+            "    enum class Ck2NetInsert : std::uint8_t { None = 0, HashVector = 1, Vector = 2, Slot = 3, Category = 4, Parent = 5, Value = 6, TokenHashVector = 7 };",
             "    enum class Ck2NetIdRule : std::uint8_t { None = 0, NextOrdinal = 1, SlotIndex = 2 };",
             "    enum class Ck2NetIdScan : std::uint8_t { None = 0, Vector = 1, Family = 2 };",
             "    enum class Ck2NetSave : std::uint8_t { None = 0, Name = 1, Ordinal = 2, NameAndOrdinal = 3 };",
-            "    enum class Ck2NetAfterInsert : std::uint8_t { None = 0, ParseVtable3 = 1 };",
+            "    enum class Ck2NetAfterInsert : std::uint8_t { None = 0, ParseVtable3 = 1, CultureAliasMaps = 2 };",
+            "    enum class Ck2NetFind : std::uint8_t { None = 0, NameHash = 1, TokenHash = 2, TokenSearch = 3, NameScan = 4, LinearScan = 5, TokenScan = 6 };",
             "    enum class Ck2NetWrapper : std::uint8_t { W0 = 0, W1 = 1, W2 = 2, W3 = 3, W4 = 4, W5 = 5 };",
             "    enum class Ck2NetStatus : std::uint8_t { Proved = 0, Inferred = 1 };",
             "",
@@ -1011,6 +1331,7 @@ public static class GenContent
             "        const char* name;",
             "        std::uint32_t offset;",
             "        std::uint32_t width;",
+            "        std::uint8_t bit;      // a bit-flag field's bit index in the byte at offset",
             "        Ck2NetValueType type;",
             "        std::uint8_t access;",
             "        Ck2NetStatus status;",
@@ -1040,9 +1361,18 @@ public static class GenContent
             "        Ck2NetId push;",
             "    };",
             "",
+            "    struct Ck2NetParentDesc",
+            "    {",
+            "        const char* kind;       // the parent kind name, empty when none",
+            "        Ck2NetId createId;      // the loader's find-or-create+attach helper",
+            "        const char* container;  // the parent registry, as manifest text",
+            "        std::uint32_t field;    // the child object's parent pointer field",
+            "    };",
+            "",
             "    struct Ck2NetKindDesc",
             "    {",
             "        const char* kind;",
+            "        const char* family;",
             "        Ck2NetId loader;",
             "        Ck2NetWrapper wrapper;",
             "        std::uint32_t dirIndex;",
@@ -1068,6 +1398,9 @@ public static class GenContent
             "        const char* requiresKinds; // a semicolon list; named so it is not the requires keyword",
             "        Ck2NetStatus status;",
             "        const char* ctorArgs;      // the ctor's argument list: $name, $ordinal, $id, then fields",
+            "        Ck2NetParentDesc parent;   // shape D: the parent kind and the link helper",
+            "        Ck2NetFind find;           // registry lookup shape: name hash, token hash or token search",
+            "        Ck2NetId findId;           // CK2AL id of the engine finder the shape calls",
             "    };",
             "",
             "    static_assert(std::is_standard_layout_v<Ck2NetFieldDesc>);",
@@ -1076,6 +1409,8 @@ public static class GenContent
             "    static_assert(std::is_trivially_copyable_v<Ck2NetRegistryDesc>);",
             "    static_assert(std::is_standard_layout_v<Ck2NetInsertDesc>);",
             "    static_assert(std::is_trivially_copyable_v<Ck2NetInsertDesc>);",
+            "    static_assert(std::is_standard_layout_v<Ck2NetParentDesc>);",
+            "    static_assert(std::is_trivially_copyable_v<Ck2NetParentDesc>);",
             "    static_assert(std::is_standard_layout_v<Ck2NetKindDesc>);",
             "    static_assert(std::is_trivially_copyable_v<Ck2NetKindDesc>);",
             "",
@@ -1174,8 +1509,8 @@ public static class GenContent
             "    public abstract class ContentDefinition",
             "    {",
             "        private readonly List<ContentValue> _values = new List<ContentValue>();",
-            "        private readonly Dictionary<string, ContentStringList> _lists =",
-            "            new Dictionary<string, ContentStringList>(StringComparer.Ordinal);",
+            "        private readonly Dictionary<string, IContentList> _lists =",
+            "            new Dictionary<string, IContentList>(StringComparer.Ordinal);",
             "",
             "        protected ContentDefinition(string contentKind)",
             "        {",
@@ -1186,32 +1521,78 @@ public static class GenContent
             "",
             "        public IReadOnlyList<ContentValue> Values => _values;",
             "",
-            "        protected void Set(string field, object? value) => _values.Add(new ContentValue(field, value));",
+            "        // The leading Values entries a prefill from an existing definition recorded; a",
+            "        // declaration sends only what the builder set after this boundary.",
+            "        internal int PrefillBaseline { get; private set; }",
             "",
-            "        protected IList<string> List(string field)",
+            "        internal void PrefillValue(string field, object? value) => Set(field, value);",
+            "",
+            "        internal IList<string> PrefillList(string field) => List(field);",
+            "",
+            "        internal void SealPrefill() => PrefillBaseline = _values.Count;",
+            "",
+            "        protected void Set(string field, object? value)",
             "        {",
-            "            if (!_lists.TryGetValue(field, out ContentStringList? list))",
+            "            _values.Add(new ContentValue(field, value));",
+            "            if (_lists.TryGetValue(field, out IContentList? list))",
+            "                list.Sync(value);",
+            "        }",
+            "",
+            "        protected IList<string> List(string field) => ListOf<string>(field);",
+            "",
+            "        protected IList<T> ListOf<T>(string field)",
+            "        {",
+            "            if (_lists.TryGetValue(field, out IContentList? existing))",
             "            {",
-            "                list = new ContentStringList(this, field);",
-            "                _lists.Add(field, list);",
+            "                if (existing is ContentList<T> typed)",
+            "                    return typed;",
+            "                throw new InvalidOperationException(\"ck2net: list field '\" + field +",
+            "                    \"' is already held as \" + existing.GetType().Name + \", not IList<\" +",
+            "                    typeof(T).Name + \">\");",
             "            }",
             "",
+            "            var list = new ContentList<T>(this, field, LatestRecorded<T>(field));",
+            "            _lists.Add(field, list);",
             "            return list;",
             "        }",
             "",
-            "        private sealed class ContentStringList : IList<string>",
+            "        private T[]? LatestRecorded<T>(string field)",
+            "        {",
+            "            for (int index = _values.Count - 1; index >= 0; index -= 1)",
+            "            {",
+            "                if (!string.Equals(_values[index].Field, field, StringComparison.Ordinal))",
+            "                    continue;",
+            "                object? recorded = _values[index].Value;",
+            "                if (recorded is T[] items)",
+            "                    return items;",
+            "                if (recorded == null)",
+            "                    return null;",
+            "                throw new InvalidCastException(\"ck2net: \" + field + \" recorded \" +",
+            "                    recorded.GetType().Name + \", not \" + typeof(T[]).Name);",
+            "            }",
+            "            return null;",
+            "        }",
+            "",
+            "        private interface IContentList",
+            "        {",
+            "            void Sync(object? value);",
+            "        }",
+            "",
+            "        private sealed class ContentList<T> : IList<T>, IContentList",
             "        {",
             "            private readonly ContentDefinition _owner;",
             "            private readonly string _field;",
-            "            private readonly List<string> _items = new List<string>();",
+            "            private readonly List<T> _items = new List<T>();",
             "",
-            "            internal ContentStringList(ContentDefinition owner, string field)",
+            "            internal ContentList(ContentDefinition owner, string field, T[]? initial)",
             "            {",
             "                _owner = owner;",
             "                _field = field;",
+            "                if (initial != null)",
+            "                    _items.AddRange(initial);",
             "            }",
             "",
-            "            public string this[int index]",
+            "            public T this[int index]",
             "            {",
             "                get => _items[index];",
             "                set",
@@ -1225,7 +1606,7 @@ public static class GenContent
             "",
             "            public bool IsReadOnly => false;",
             "",
-            "            public void Add(string item)",
+            "            public void Add(T item)",
             "            {",
             "                _items.Add(item);",
             "                Record();",
@@ -1237,21 +1618,21 @@ public static class GenContent
             "                Record();",
             "            }",
             "",
-            "            public bool Contains(string item) => _items.Contains(item);",
+            "            public bool Contains(T item) => _items.Contains(item);",
             "",
-            "            public void CopyTo(string[] array, int arrayIndex) => _items.CopyTo(array, arrayIndex);",
+            "            public void CopyTo(T[] array, int arrayIndex) => _items.CopyTo(array, arrayIndex);",
             "",
-            "            public IEnumerator<string> GetEnumerator() => _items.GetEnumerator();",
+            "            public IEnumerator<T> GetEnumerator() => _items.GetEnumerator();",
             "",
-            "            public int IndexOf(string item) => _items.IndexOf(item);",
+            "            public int IndexOf(T item) => _items.IndexOf(item);",
             "",
-            "            public void Insert(int index, string item)",
+            "            public void Insert(int index, T item)",
             "            {",
             "                _items.Insert(index, item);",
             "                Record();",
             "            }",
             "",
-            "            public bool Remove(string item)",
+            "            public bool Remove(T item)",
             "            {",
             "                bool removed = _items.Remove(item);",
             "                if (removed)",
@@ -1266,6 +1647,21 @@ public static class GenContent
             "            }",
             "",
             "            IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();",
+            "",
+            "            public void Sync(object? value)",
+            "            {",
+            "                if (value == null)",
+            "                {",
+            "                    _items.Clear();",
+            "                    return;",
+            "                }",
+            "",
+            "                if (value is T[] items)",
+            "                {",
+            "                    _items.Clear();",
+            "                    _items.AddRange(items);",
+            "                }",
+            "            }",
             "",
             "            private void Record() => _owner.Set(_field, _items.ToArray());",
             "        }",

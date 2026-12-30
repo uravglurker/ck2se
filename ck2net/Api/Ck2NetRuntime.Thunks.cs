@@ -289,5 +289,49 @@ namespace Ck2Net.Api
 
         internal static nint EffectWrapBody() =>
             (nint)(delegate* unmanaged[Cdecl]<nint, nint, nint, void>)&EffectWrapNone;
+
+        [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+        private static double ScoreValueNone(nint character, double input, nint state)
+        {
+            string? previous = EnterBody(state);
+            try
+            {
+                return Load<Func<Character, double>>(state)(FromPointer(character));
+            }
+            catch (Exception exception)
+            {
+                Report(exception, state, character);
+                return double.NaN;
+            }
+            finally
+            {
+                ExitBody(previous);
+            }
+        }
+
+        [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+        private static double ScoreValueWrap(nint character, double input, nint state)
+        {
+            string? previous = EnterBody(state);
+            try
+            {
+                return Load<Func<Character, double, double>>(state)(FromPointer(character), input);
+            }
+            catch (Exception exception)
+            {
+                Report(exception, state, character);
+                return double.NaN;
+            }
+            finally
+            {
+                ExitBody(previous);
+            }
+        }
+
+        internal static nint ScoreValueBody() =>
+            (nint)(delegate* unmanaged[Cdecl]<nint, double, nint, double>)&ScoreValueNone;
+
+        internal static nint ScoreValueWrapBody() =>
+            (nint)(delegate* unmanaged[Cdecl]<nint, double, nint, double>)&ScoreValueWrap;
     }
 }

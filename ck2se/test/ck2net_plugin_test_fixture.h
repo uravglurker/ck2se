@@ -601,6 +601,7 @@ extern std::uintptr_t g_overrideTriggerClassVtable[17];
 extern std::uintptr_t g_overrideScriptedTriggerClassVtable[17];
 extern std::uintptr_t g_overrideEffectClassVtable[15];
 void RunOverrideTests(HMODULE module);
+void RunScoreValueTests(HMODULE module);
 extern std::uintptr_t g_customTooltipVtable[15];
 extern std::uintptr_t g_hiddenTooltipVtable[15];
 extern std::uintptr_t g_triggerCustomTooltipVtable[17];
@@ -756,6 +757,8 @@ void BuildStandInEngine();
 extern std::vector<std::string> g_pluginLog;
 extern bool g_loggingProvided;
 extern bool g_addressLibraryProvided;
+extern bool g_missingEngineStringDestroy;
+extern int g_engineStringDestroyCalls;
 extern bool g_trampolineProvided;
 extern bool g_userDirectoryProvided;
 extern int g_installedId;
@@ -784,6 +787,7 @@ void __cdecl StandInWorldCtor();
 void __cdecl TestPushBack(void* vector, void** value);
 extern std::uintptr_t g_decisionVtable[33];
 extern std::uintptr_t g_allowBlockVtable[17];
+extern std::uintptr_t g_councilPositionBlockVtable[24];
 // defined_text: the entry ctor's stand-in writes this class word at entry+0, which the builder
 // compares with the class word the harness hands it.
 extern std::uintptr_t g_definedTextEntryVtable[8];
@@ -834,9 +838,343 @@ void* __cdecl StandInMinorTitleCtor(void* self, void* text, unsigned int ordinal
 void* __cdecl StandInMinorTitleInsert(void* registry, void* object);
 // A job-title definition in the title DB's +0x88 hash, and the give path's two stores.
 void* SeedJobTitleStandIn(const char* name, unsigned int ordinal);
+void InitJobTitleStandInBlocks(void* object);
+void* __cdecl StandInJobTitleCtor(void* self, void* text, unsigned int ordinal);
+void __cdecl StandInJobTitleFinaliser(void* object);
+extern int g_jobTitleFinaliseCalls;
+extern std::vector<std::string> g_jobTitleFinaliseNames;
+extern std::vector<std::string> g_jobTitleFinaliseActions;
+extern int g_titleHashInsertCalls;
+extern void* g_titleHashInsertLastHash;
+extern void* g_titleHashInsertLastObject;
 void __cdecl StandInGiveMinorTitle(void* character, void* definition, int mode, int flag);
 void __cdecl StandInRevokeMinorTitle(void* character, void* definition, int kind);
 void* FindMinorTitleStandIn(const char* name);
+void* FindJobTitleStandIn(const char* name);
+void* JobTitleStandInDatabase();
+
+// The job_action registry stand-in: the 0x28 hash+vector object behind DAT_141665DD8
+// (name hash count +0, 0x1ff bucket count +4, buckets +8, vector +0x10/+0x18/+0x20), the
+// 0x5c0 definition with its name at +0x10, trigger blocks at +0xb0/+0x110 and embedded
+// event_modifier block at +0x188; the ctor, finaliser, insert and finder the applier resolves.
+void ResetJobActionStandIn();
+void* JobActionStandInSlot();
+void* SeedJobActionStandIn(const char* name);
+void* FindJobActionStandIn(const char* name);
+void* __cdecl StandInJobActionCtor(void* self, void* text, unsigned int ordinal);
+void __cdecl StandInJobActionFinaliser(void* object);
+void* JobActionStandInVectorAt(int index);
+int JobActionStandInVectorCount();
+extern int g_jobActionFinaliseCalls;
+extern std::vector<std::string> g_jobActionFinaliseEvents;
+extern int g_jobActionCtorCalls;
+
+// The council_position shared manager stand-in: the 0x50 manager behind DAT_141665E38 with the
+// positions hash/vector at +0 (+0x1ff buckets) and the 0x1b8 definition (name +0x10, display
+// string +0x30, icon +0x50 default 1, law-change byte +0x54, pointer clauses +0x58/+0x180,
+// 0x90 weighted blocks +0x60/+0xf0); ctor 8232 and the shared name hash insert/find.
+void ResetCouncilPositionStandIn();
+void* CouncilPositionStandInSlot();
+void* SeedCouncilPositionStandIn(const char* name);
+void* FindCouncilPositionStandIn(const char* name);
+void* __cdecl StandInCouncilPositionCtor(void* self, void* text, unsigned int ordinal);
+void* CouncilPositionStandInVectorAt(int index);
+int CouncilPositionStandInVectorCount();
+extern int g_councilPositionCtorCalls;
+
+void RunCouncilPositionTests(HMODULE module);
+
+// The cb_type content kind stand-in: the 0xb0 manager behind DAT_141665D90 (name hash, main
+// vector +0x10, is_permanent vector +0x28, cached pointers +0x40..+0xa8) and the 0xcd8 object
+// (name +0x10, 5 trigger clauses, 18 effect clauses, 5 float-factor weighted blocks, scalars
+// +0xbb0..+0xcd4); ctor 4361 and the shared hash insert/find.
+void ResetCbTypeStandIn();
+void* CbTypeStandInSlot();
+void* SeedCbTypeStandIn(const char* name);
+void* FindCbTypeStandIn(const char* name);
+void* __cdecl StandInCbTypeCtor(void* self, void* text, unsigned int param3);
+void* CbTypeStandInVectorAt(int index);
+int CbTypeStandInVectorCount();
+void* CbTypeStandInPermanentAt(int index);
+int CbTypeStandInPermanentCount();
+void* CbTypeStandInCached(std::size_t offset);
+extern int g_cbTypeCtorCalls;
+
+void RunCbTypeTests(HMODULE module);
+
+// The mercenary content kind stand-in: the 0x28 manager behind DAT_141666D38 (name hash, vector
+// +0x10) and the 0x80 object (name +0x10, composition counts +0x38..+0x58, num_subunits +0x5c,
+// special-troop pointer +0x60, runtime links +0x68..+0x78); ctor 14899, insert 14912, find 8446.
+void ResetMercenaryStandIn();
+void* MercenaryStandInSlot();
+void* SeedMercenaryStandIn(const char* name);
+void* __cdecl StandInMercenaryCtor(void* self, void* text, unsigned int param3);
+void* MercenaryStandInVectorAt(int index);
+int MercenaryStandInVectorCount();
+extern int g_mercenaryCtorCalls;
+
+// The special_troops registry stand-in behind DAT_1416674C0 (hash at +0, same 0x28 layout) and
+// its sentinel DAT_1416674B8.
+void ResetSpecialTroopStandIn();
+void* SpecialTroopStandInSlot();
+void* SpecialTroopSentinelStandIn();
+void* SeedSpecialTroopStandIn(const char* name);
+
+void RunMercenaryTests(HMODULE module);
+
+// The retinue_subunit content kind stand-in: the heap vector behind DAT_141667448 (shape A2,
+// begin/end/cap at +0/+8/+0x10), the 0x4e0 objects (name +0x10, types/amounts +0x30..+0x3c,
+// special_troops +0x40, modifier block +0x48, potential clause +0x468, costs +0x4c8/+0x4d0/+0x4d8),
+// ctor 17095 and the linear-scan finder 17108 (sentinel on a miss).
+void ResetRetinueStandIn();
+void* RetinueStandInSlot();
+void* SeedRetinueStandIn(const char* name);
+void* __cdecl StandInRetinueCtor(void* self, void* text, unsigned int ordinal);
+void* __cdecl StandInRetinueFind(void* vector, void* nameString);
+void* RetinueStandInVectorAt(int index);
+int RetinueStandInVectorCount();
+extern int g_retinueCtorCalls;
+void RunRetinueSubunitTests(HMODULE module);
+
+// wonder/wonder_upgrade content-kind stand-ins: two shape-A3 database objects (0x48 bytes with
+// the vector header at +0x30/+0x38/+0x40), 0x280 wonder objects (name +0x10, clauses +0x58/+0x128)
+// and 0x970 wonder_upgrade objects (name +0x10, clauses +0x50/+0xb0/+0x110, modifier blocks
+// +0x218/+0x5b0), constructors 21629/21752 and the plugin-side linear name scan.
+void ResetWonderStandIn();
+void* WonderStandInSlot();
+void* WonderUpgradeStandInSlot();
+void* SeedWonderStandIn(const char* name);
+void* SeedWonderUpgradeStandIn(const char* name);
+void* __cdecl StandInWonderCtor(void* self, unsigned int ordinal, void* text);
+void* __cdecl StandInWonderUpgradeCtor(void* self, unsigned int ordinal, void* text);
+void* WonderStandInVectorAt(int index);
+int WonderStandInVectorCount();
+void* WonderUpgradeStandInVectorAt(int index);
+int WonderUpgradeStandInVectorCount();
+void* __cdecl StandInTokenListAppend(void* collection, unsigned int count, const void* value);
+void* __cdecl StandInUpgradeRefAppend(void* collection, unsigned int count, const void* value);
+extern int g_wonderCtorCalls;
+extern int g_wonderUpgradeCtorCalls;
+void RunWonderTests(HMODULE module);
+
+// trade_route / offmap_power / offmap_policy / offmap_status content-kind stand-ins.
+void ResetTradeOffmapStandIn();
+void* TradeRouteStandInSlot();
+void* OffmapPowerStandInSlot();
+void* OffmapPolicyStandInSlot();
+void* OffmapStatusStandInSlot();
+void* SeedTradeRouteStandIn(const char* name);
+void* __cdecl StandInTradeRouteCtor(void* self, void* text, unsigned int ordinal);
+void* __cdecl StandInTradeRouteHashInsert(void* hashHeader, void* object);
+void* __cdecl StandInTradeRouteFind(void* hashHeader, const void* name);
+int TradeRouteStandInVectorCount();
+void* TradeRouteStandInVectorAt(int index);
+void* SeedOffmapPowerStandIn(const char* name);
+void* __cdecl StandInOffmapPowerCtor(void* self, unsigned int token);
+void* __cdecl StandInOffmapPowerFind(void* vector, unsigned int token);
+void* OffmapPowerStandInSentinelCell();
+void* OffmapPowerStandInSentinel();
+void* OffmapPowerStandInFindRaw(const char* name);
+int OffmapPowerStandInVectorCount();
+void* OffmapPowerStandInVectorAt(int index);
+void* SeedOffmapPolicyStandIn(const char* name);
+void* SeedOffmapStatusStandIn(const char* name);
+int OffmapPolicyStandInVectorCount();
+void* OffmapPolicyStandInVectorAt(int index);
+int OffmapStatusStandInVectorCount();
+void* OffmapStatusStandInVectorAt(int index);
+void __cdecl StandInIntTokenGrow(void* header, std::size_t count);
+extern int g_tradeRouteCtorCalls;
+extern int g_offmapPowerCtorCalls;
+void RunTradeRouteOffmapTests(HMODULE module);
+
+// artifact / bloodline content-kind stand-ins.
+void ResetArtifactBloodlineStandIn();
+void* ArtifactStandInSlot();
+void* BloodlineStandInSlot();
+void* SeedArtifactStandIn(const char* name);
+void* SeedBloodlineStandIn(const char* name);
+int ArtifactStandInVectorCount();
+void* ArtifactStandInVectorAt(int index);
+int BloodlineStandInVectorCount();
+void* BloodlineStandInVectorAt(int index);
+void RunArtifactBloodlineTests(HMODULE module);
+
+// objective / execution_method content-kind stand-ins.
+void ResetObjectiveStandIn();
+void* ObjectiveStandInSlot();
+void* ObjectiveStandInManager();
+void* __cdecl StandInObjectiveCtor(void* self, void* text, unsigned int ordinal);
+void* SeedObjectiveStandIn(const char* name, std::size_t pairOffset);
+int ObjectiveStandInCount(std::size_t pairOffset);
+void* ObjectiveStandInAt(std::size_t pairOffset, int index);
+void ResetExecutionMethodStandIn();
+void* ExecutionMethodStandInRegistry();
+void* __cdecl StandInExecutionMethodCtor(void* self);
+void* SeedExecutionMethodStandIn();
+int ExecutionMethodStandInCount();
+void* ExecutionMethodStandInAt(int index);
+extern int g_executionMethodCtorCalls;
+void RunObjectiveExecutionTests(HMODULE module);
+void* CouncilVotingStandInSlot();
+void* SeedCouncilVotingStandIn(const char* name);
+void* FindCouncilVotingStandIn(const char* name);
+int CouncilVotingStandInVectorCount();
+void* CouncilVotingStandInVectorAt(int index);
+void RunCouncilVotingTests(HMODULE module);
+
+// religion_feature two-level registry stand-ins.
+void ResetReligionFeatureStandIn();
+void* ReligionFeatureDbSlot();
+void* ReligionFeatureDb();
+void* SeedReligionFeatureGroupStandIn(const char* name);
+void* SeedReligionFeatureChildStandIn(void* group, const char* name);
+void* __cdecl StandInReligionFeatureChildCtor(void* self, std::uint32_t token);
+void* __cdecl StandInReligionFeatureGroupCtor(void* self, std::uint32_t token);
+void* __cdecl StandInReligionFeatureFind(void* db, std::uint32_t token);
+int ReligionFeatureGroupChildCount(void* group);
+void* ReligionFeatureGroupChildAt(void* group, int index);
+void RunReligionFeatureTests(HMODULE module);
+
+// The holding_type modify-only stand-in: the fixed 9-slot pointer array behind DAT_1416674A0
+// and the nine 0x78 objects (class 0x18E, trigger clause at +0x10, slot index at +0x70).
+void ResetHoldingTypeStandIn();
+void* HoldingTypeStandInSlot();
+void* HoldingTypeStandInObject(int slot);
+void RunHoldingTypeTests(HMODULE module);
+
+// The government content kind: 0x1978 object on the shared decision manager +0x240/+0x250; the
+// ctor FUN_1407AE330 with five section flags; 0x196c..0x1971 bit-packed flags; three embedded
+// modifier blocks at +0xc88/+0x10a8/+0x14c8; holding/tier/string lists at +0x940..+0xc70.
+void ResetGovernmentStandIn();
+void* SeedGovernmentStandIn(const char* name, int section);
+void* __cdecl StandInGovernmentCtor(void* self, void* text, unsigned char feudal,
+                                    unsigned char republic, unsigned char theocracy,
+                                    unsigned char tribal, unsigned char nomadic);
+void* GovernmentManagerVectorAt(int offset, int index);
+int GovernmentManagerVectorCount(int offset);
+int __cdecl StandInHoldingIndexMap(int token);
+int __cdecl StandInTierMap(int token);
+extern int g_governmentCtorCalls;
+extern int g_governmentLastFlags;
+void RunGovernmentTests(HMODULE module);
+
+// The trait content kind's registry stand-in: the 0x258-byte DB with the 18 category vectors,
+// 19 cached pointers and name hash; the 0xfb0 objects with the script name at +0x368 and id at
+// +0xe8c; the ctor, hash insert, name finder and object finaliser the applier resolves.
+void ResetTraitStandIn();
+void* TraitStandInSlot();
+void* TraitStandInDatabase();
+void* SeedTraitStandIn(const char* name, unsigned int ordinal);
+void* FindTraitStandIn(const char* name);
+void* __cdecl StandInTraitCtor(void* self, void* text, unsigned int ordinal);
+void* __cdecl StandInTraitHashInsert(void* hashHeader, void* object);
+void* __cdecl StandInTraitFind(void* database, void* nameString);
+void __cdecl StandInTraitFinaliser(void* object);
+void InitTraitStandInObject(void* object, const char* name, unsigned int ordinal);
+void* TraitStandInVectorAt(std::size_t vectorOffset, int index);
+int TraitStandInVectorCount(std::size_t vectorOffset);
+extern int g_traitHashInsertCalls;
+extern void* g_traitHashInsertLastHash;
+extern void* g_traitHashInsertLastObject;
+extern int g_traitFinaliseCalls;
+extern std::vector<std::string> g_traitFinaliseNames;
+extern std::vector<std::string> g_traitFinaliseOpposites;
+
+void RunTraitTests(HMODULE module);
+
+// The culture/culture_group content kinds: registry DB stand-in, group ctor/finder, culture
+// ctor/hash insert/finder, alias map, name-list vector pushes and the embedded block namer.
+void ResetCultureStandIn();
+void* CultureStandInSlot();
+void* SeedCultureGroupStandIn(const char* name);
+void* SeedCultureStandIn(const char* name);
+void* FindCultureGroupStandIn(const char* name);
+void* FindCultureStandIn(const char* name);
+void* __cdecl StandInCultureContentGroupCtor(void* self, void* text, unsigned int ordinal);
+void* __cdecl StandInCultureContentCtor(void* self, void* parent, void* text);
+void* __cdecl StandInCultureContentGroupFind(void* database, void* nameString);
+void* __cdecl StandInCultureContentFind(void* database, void* nameString);
+void* __cdecl StandInCultureContentHashInsert(void* database, void* object);
+void __cdecl StandInCultureContentAliasMap(void* database, void* primary, void* alternate);
+void __cdecl StandInCultureContentStringVectorPush(void* vector, void* stringPointer);
+void __cdecl StandInCultureContentIntVectorPush(void* vector, int* value);
+void __cdecl StandInCultureContentBlockName(void* block, const char* name);
+void* StandInCultureContentGraphicalManager();
+void* __cdecl StandInCultureContentGraphicalLookup(void* manager, void* nameString);
+extern int g_cultureCtorCalls;
+extern int g_cultureGroupCtorCalls;
+extern std::vector<std::pair<std::string, std::string>> g_cultureAliasCalls;
+extern std::string g_cultureBlockName;
+extern bool g_cultureContentMode;
+void RunCultureTests(HMODULE module);
+
+// The religion/religion_group content kinds: the religion DB stand-in (groups +0x10, religions
+// +0x28, order list +0x58, next ordinal +0x70), the source 0x1a50 object and the DB-visible
+// 0x1aa0 clone FUN_140991270 registers.
+void ResetReligionStandIn();
+void* ReligionStandInSlot();
+void* SeedReligionGroupStandIn(const char* name);
+void* SeedReligionStandIn(const char* name);
+void* FindReligionGroupStandIn(const char* name);
+void* FindReligionStandIn(const char* name);
+void* ReligionSourceForClone(void* clone);
+void* ReligionCloneForSource(void* source);
+void* __cdecl StandInReligionContentGroupCtor(void* self, void* text, unsigned int ordinal);
+void* __cdecl StandInReligionContentCtor(void* self, void* parent, void* text);
+void* __cdecl StandInReligionContentGroupFind(void* database, void* nameString);
+void* __cdecl StandInReligionContentFind(void* database, void* nameString);
+void __cdecl StandInReligionContentClone(void* database, void* source);
+void __cdecl StandInReligionContentLinker(void* clone);
+void __cdecl StandInReligionContentFinaliser(void* clone);
+extern int g_religionCtorCalls;
+extern int g_religionGroupCtorCalls;
+extern int g_religionCloneCalls;
+extern int g_religionLinkerCalls;
+extern int g_religionFinaliserCalls;
+extern bool g_religionContentMode;
+void RunReligionTests(HMODULE module);
+
+// The succession_voting token-keyed registry stand-in: vector at +0x00/+0x08/+0x10, count +0x18,
+// bucket count 0x1ff at +0x1c and bucket pointers at +0x20; the object ctor lays out the 0x248
+// definition and finder FUN_140a2e3a0 walks buckets comparing the u32 token id at +0x10.
+void ResetSuccessionVotingStandIn();
+void* SuccessionVotingRegistry();
+void* SuccessionVotingCell();
+void* SeedSuccessionVotingStandIn(const char* name);
+void* FindSuccessionVotingStandIn(const char* name);
+void* __cdecl StandInSuccessionVotingCtor(void* self, unsigned int id);
+void* __cdecl StandInSuccessionVotingStanceCtor(void* self, void* nameText);
+unsigned char __cdecl StandInSuccessionVotingStanceDestroy(void* self, int flags);
+void* __cdecl StandInSuccessionVotingFind(void* registry, unsigned int id);
+int SuccessionVotingStanceDestroys();
+extern int g_successionVotingStanceCtors;
+void* SeedSuccessionVotingSharedEntry(void* object, std::size_t blockOffset);
+int SuccessionVotingSharedClauseDestroys();
+int SuccessionVotingSharedChildDestroys();
+void* SuccessionVotingSharedVtable();
+int SuccessionVotingClauseChildCount(void* clause);
+void* SeedScoreBlockSharedBaseTrigger(void* object, std::size_t blockOffset);
+int ScoreBlockSharedBaseTriggerDestroys();
+void* ScoreBlockSharedBaseTriggerVtable();
+
+// The law/law_group manager stand-in: the 0x328 decision manager behind the pointer cell, with
+// the law pair at +0x218, the group pair at +0x268, the council list at +0x290, the cached law
+// slots at +0x2c0..+0x318 and the default law group at DAT_141665E70.
+void* LawManagerSlot();
+void* LawManagerBase();
+void* LawDefaultGroupCell();
+void* LawDefaultGroupObject();
+void ResetLawStandIn();
+void* SeedLawGroupStandIn(const char* name);
+void* SeedLawStandIn(const char* name, int section);
+void* LawManagerVectorAt(std::size_t offset, int index);
+int LawManagerVectorCount(std::size_t offset);
+void* __cdecl StandInLawGroupCtor(void* self, void* text);
+void* __cdecl StandInLawGroupInsert(void* registry, void* object);
+void* __cdecl StandInLawGroupFind(void* hash, void* name);
+void __cdecl StandInLawAttachDefault(void* law, void* group);
+void __cdecl StandInLawAttachParent(void* manager, void* law, void* nameString);
 
 // The opinion-modifier registry stand-in: the 0x290 opinion manager's name hash and vector at
 // +0x240. The ctor writes the name std::string at +0x10 and the loader ordinal at +0x50; the
@@ -851,6 +1189,12 @@ void* __cdecl StandInOpinionModifierCtor(void* self, void* text, unsigned int or
 void* __cdecl StandInOpinionModifierInsert(void* registry, void* object);
 void* __cdecl StandInOpinionModifierFind(void* hash, const void* name);
 int OpinionModifierStandInInserts();
+// The religion-modifier registry stand-in: the same 0x290 opinion manager, second hash+vector
+// at +0x268 (relative offsets count 0, bucket 4, buckets 8, vector 16/24/32).
+void ResetReligionModifierStandIn();
+void* SeedReligionModifierStandIn(const char* name, unsigned int ordinal, int opinion);
+void* FindReligionModifierStandIn(const char* name);
+int ReligionModifierStandInInserts();
 
 // The event-modifier registry stand-in: the 0xc78 manager behind DAT_1417726D8, its name hash and
 // vector at +0, and the 0x420 definition entry the loader builds (name +0x368, icon +0x340, the
@@ -1069,6 +1413,7 @@ void __cdecl StandInEventSchedule(void* character, void* event, void* context, i
 void __cdecl StandInEventFire(void* /*manager*/, void* event, void* context, char runImmediate,
                               void* humanRecord, char, unsigned char);
 extern std::uintptr_t g_mtthEntryVtable[24];
+extern std::uintptr_t g_scoreValueEntryVtables[6][24];
 unsigned char __cdecl StandInMtthEntryDestroy(void* self, int flags);
 void __cdecl StandInMtthEntryApply(void* self, int* value, unsigned char* keepGoing, void*);
 void BuildStandInEventEngine();
@@ -1230,10 +1575,17 @@ void RunContentSelfCheckTests();
 void RunContentTests();
 void RunContentRegistryGuardTests(HMODULE module);
 void RunContentManifestTests(HMODULE module);
+void RunContentOverrideTests(HMODULE module);
 void RunDefinedTextTests(HMODULE module);
 void RunMinorTitleTests(HMODULE module);
+void RunJobTitleTests(HMODULE module);
+void RunJobActionTests(HMODULE module);
+void RunLawTests(HMODULE module);
+void RunSuccessionVotingTests(HMODULE module);
 void RunOpinionModifierTests(HMODULE module);
+void RunReligionModifierTests(HMODULE module);
 void RunEventModifierTests(HMODULE module);
+void RunModifierBlockTests(HMODULE module);
 void RunGameRuleTests(HMODULE module);
 void RunNicknameTests(HMODULE module);
 

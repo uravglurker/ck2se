@@ -11,8 +11,8 @@ namespace Ck2Net.Api
     public sealed partial class HoldingType : ContentDefinition
     {
         internal const int kEntityHoldingType = 38;
-        internal const int kExpectedHandMembers = 0;
-        internal static readonly string[] kHandMemberNames = {  };
+        internal const int kExpectedHandMembers = 1;
+        internal static readonly string[] kHandMemberNames = { "Trigger" };
 
         private readonly string _name = "";
 
@@ -28,5 +28,7 @@ namespace Ck2Net.Api
         public string Title => _name; // localisation key, not text
 
         public string Description => _name + "_desc"; // localisation key, not text
+
+        // 1 hand member lives in HoldingType.cs; ck2net/gen/base/members.csv names them.
     }
 }

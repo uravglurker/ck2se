@@ -4,7 +4,6 @@
 
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using Ck2Net.Api.Content;
 
 namespace Ck2Net.Api
@@ -12,8 +11,8 @@ namespace Ck2Net.Api
     public sealed partial class TradeRoute : ContentDefinition
     {
         internal const int kEntityTradeRoute = 20;
-        internal const int kExpectedHandMembers = 0;
-        internal static readonly string[] kHandMemberNames = {  };
+        internal const int kExpectedHandMembers = 2;
+        internal static readonly string[] kHandMemberNames = { "Start", "TradePostDisplayTrigger" };
 
         private readonly string _name = "";
 
@@ -28,6 +27,22 @@ namespace Ck2Net.Api
 
         public string Title => _name; // localisation key, not text
 
+        private ModifierBlock? _modifiers;
+
+        // The block's float is script units (2 is +2) and its store is x1000; ToMilliUnits applies here,
+        // never to a member this kind types itself.
+        public ModifierBlock Modifiers
+        {
+            get
+            {
+                if (_modifiers == null)
+                    _modifiers = new ModifierBlock(Values, Set);
+                return _modifiers;
+            }
+        }
+
+        // 2 hand members live in TradeRoute.cs; ck2net/gen/base/members.csv names them.
+
         private T GetBag<T>(string field, T fallback)
         {
             IReadOnlyList<ContentValue> values = Values;
@@ -38,6 +53,8 @@ namespace Ck2Net.Api
                 object? recorded = values[index].Value;
                 if (recorded is T typed)
                     return typed;
+                if (recorded is int signedInt && typeof(T) == typeof(uint))
+                    return (T)(object)unchecked((uint)signedInt);
                 if (recorded != null && typeof(T).IsEnum)
                     return (T)Enum.ToObject(typeof(T), recorded);
                 throw new InvalidCastException("ck2net: " + field + " recorded " +
@@ -47,28 +64,22 @@ namespace Ck2Net.Api
         }
 
 
-        public int Multiplier
+        public double Multiplier // script units: x1000 in the engine, via ScriptUnits
         {
-            get => GetBag<int>("multiplier", default(int));
-            set => Set("multiplier", value);
+            get => ScriptUnits.FromMilliUnits(GetBag<int>("multiplier", default(int)));
+            set => Set("multiplier", ScriptUnits.ToMilliUnits(value));
         }
 
-        public IList<string> Start
+        public double Wealth // script units: x1000 in the engine, via ScriptUnits
         {
-            get => GetBag<IList<string>>("start", Array.Empty<string>());
-            set => Set("start", System.Linq.Enumerable.ToArray(value));
+            get => ScriptUnits.FromMilliUnits(GetBag<int>("wealth", default(int)));
+            set => Set("wealth", ScriptUnits.ToMilliUnits(value));
         }
 
-        public int Wealth
+        public double WealthChange // script units: x1000 in the engine, via ScriptUnits
         {
-            get => GetBag<int>("wealth", default(int));
-            set => Set("wealth", value);
-        }
-
-        public int WealthChange
-        {
-            get => GetBag<int>("wealth_change", default(int));
-            set => Set("wealth_change", value);
+            get => ScriptUnits.FromMilliUnits(GetBag<int>("wealth_change", default(int)));
+            set => Set("wealth_change", ScriptUnits.ToMilliUnits(value));
         }
     }
 }

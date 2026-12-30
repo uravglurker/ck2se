@@ -11,8 +11,8 @@ namespace Ck2Net.Api
     public sealed partial class Objective : ContentDefinition
     {
         internal const int kEntityObjective = 17;
-        internal const int kExpectedHandMembers = 0;
-        internal static readonly string[] kHandMemberNames = {  };
+        internal const int kExpectedHandMembers = 16;
+        internal static readonly string[] kHandMemberNames = { "Abort", "AbortEffect", "Allow", "AllowJoin", "BadTraits", "Chance", "CreationEffect", "Effect", "GoodTraits", "Membership", "PlayerAllow", "Potential", "PotentialTraits", "SocietyPlot", "Success", "TargetPotential" };
 
         private readonly string _name = "";
 
@@ -31,6 +31,22 @@ namespace Ck2Net.Api
 
         public int Order { set => Set("$order", value); } // unique per mod: a recompile must not renumber a save
 
+        private ModifierBlock? _modifiers;
+
+        // The block's float is script units (2 is +2) and its store is x1000; ToMilliUnits applies here,
+        // never to a member this kind types itself.
+        public ModifierBlock Modifiers
+        {
+            get
+            {
+                if (_modifiers == null)
+                    _modifiers = new ModifierBlock(Values, Set);
+                return _modifiers;
+            }
+        }
+
+        // 16 hand members live in Objective.cs; ck2net/gen/base/members.csv names them.
+
         private T GetBag<T>(string field, T fallback)
         {
             IReadOnlyList<ContentValue> values = Values;
@@ -41,6 +57,8 @@ namespace Ck2Net.Api
                 object? recorded = values[index].Value;
                 if (recorded is T typed)
                     return typed;
+                if (recorded is int signedInt && typeof(T) == typeof(uint))
+                    return (T)(object)unchecked((uint)signedInt);
                 if (recorded != null && typeof(T).IsEnum)
                     return (T)Enum.ToObject(typeof(T), recorded);
                 throw new InvalidCastException("ck2net: " + field + " recorded " +
@@ -74,6 +92,12 @@ namespace Ck2Net.Api
             set => Set("diplomacy_icon", value);
         }
 
+        public bool Exclusive
+        {
+            get => GetBag<bool>("exclusive", false);
+            set => Set("exclusive", value);
+        }
+
         public bool ExpectationOfLiege
         {
             get => GetBag<bool>("expectation_of_liege", false);
@@ -84,6 +108,12 @@ namespace Ck2Net.Api
         {
             get => GetBag<bool>("intrigue_plot", false);
             set => Set("intrigue_plot", value);
+        }
+
+        public bool IsJobAmbition
+        {
+            get => GetBag<bool>("is_job_ambition", false);
+            set => Set("is_job_ambition", value);
         }
 
         public bool MilitaryPlot
@@ -110,10 +140,10 @@ namespace Ck2Net.Api
             set => Set("rel_head_loyalist", value);
         }
 
-        public uint Type
+        public ObjectiveType Type
         {
-            get => GetBag<uint>("type", default(uint));
-            set => Set("type", value);
+            get => GetBag<ObjectiveType>("type", (ObjectiveType)0);
+            set => Set("type", (int)value);
         }
 
         public bool VassalIntriguePlot
@@ -126,6 +156,12 @@ namespace Ck2Net.Api
         {
             get => GetBag<bool>("vassal_rank_plot", false);
             set => Set("vassal_rank_plot", value);
+        }
+
+        public double WarningLevel // script units: x1000 in the engine, via ScriptUnits
+        {
+            get => ScriptUnits.FromMilliUnits(GetBag<int>("warning_level", default(int)));
+            set => Set("warning_level", ScriptUnits.ToMilliUnits(value));
         }
     }
 }

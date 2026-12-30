@@ -82,6 +82,35 @@ namespace Ck2Net.Api
             return key;
         }
 
+        /// <summary>Registers one scripted score-value surface (mode 0 multiply, 1 add, 2 set, 3 wrap, 4 add-modifier, 5 define); answers the name.</summary>
+        internal static string RegisterScoreValue(string name, int mode, nint body, nint state, string kind)
+        {
+            if (!EnsureConfigure(kind, name, state))
+                return name;
+            Table host = Host;
+            byte registered;
+            fixed (byte* nameUtf8 = Utf8Z(name))
+                registered = host.RegisterScoreValue((nint)nameUtf8, mode, body, state);
+            if (registered == 0)
+            {
+                ReleaseState(state);
+                return name;
+            }
+            RecordOverrideBody(state, kind, name);
+            return name;
+        }
+
+        internal static unsafe bool HasScoreValue(string name)
+        {
+            if (!_bound)
+                return false;
+            Table host = Host;
+            byte present;
+            fixed (byte* nameUtf8 = Utf8Z(name))
+                present = host.HasScoreValue((nint)nameUtf8);
+            return present != 0;
+        }
+
         // Registration is Configure-only on the configuring thread: a thread with no mod id cannot touch
         // the registration maps or the native key table, even while another mod's Configure is running.
         private static bool EnsureConfigure(string kind, string name, nint state)

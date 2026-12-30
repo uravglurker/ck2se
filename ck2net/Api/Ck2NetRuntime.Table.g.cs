@@ -1,7 +1,7 @@
 // GENERATED FILE - do not edit. Regenerate with: dotnet tools/Ck2se/Tools/bin/Release/net10.0/Ck2se.Tools.dll gen-abi
 //
 // Source: ck2net/gen/abi.csv
-//   sha256 5f2e6fd22eeaa3b62667bd21e5eaa50ea64fb714636f28953afb121feeb6696b; 195 table words, ABI version 99, 1560 bytes on x64.
+//   sha256 3fb249facccf97697ebf5bfd75e20e618f0ba70670132e89cdffc6d28ba66f73; 205 table words, ABI version 106, 1640 bytes on x64.
 
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -10,13 +10,13 @@ namespace Ck2Net.Api
 {
     internal static unsafe partial class Ck2NetRuntime
     {
-        internal const int Version = 99;
+        internal const int Version = 106;
 
-        internal const int TableWords = 195;
+        internal const int TableWords = 205;
 
-        internal const int TableBytes = 1560;
+        internal const int TableBytes = 1640;
 
-        internal const int EntryCount = 194;
+        internal const int EntryCount = 204;
 
         /// <summary>The host's function table. Append, never insert or reorder.</summary>
         [StructLayout(LayoutKind.Sequential)]
@@ -370,7 +370,7 @@ namespace Ck2Net.Api
             public delegate* unmanaged[Cdecl]<nint, int, int*, int*, int, byte> ReadDecisions;
             // TakeDecision: POST /game/decisions/{name} on the game thread: finds the decision by name across the manager's section maps (0x14017C760 per pair), resolves the active player (SessionPlayerRead) and an optional targetCharacterId (0x1406E8480), gates on potential/allow in a clean 0x108 context (for a targeted decision: from_potential in the taker's scope, then potential and allow in the target's scope with FROM=taker), then runs the engine's own click path: operator_new 0x140DC423C for a 0x1B0 command, 0x14046FEC0 command ctor with the decision name string and the context, session from world+0x370 vtable slot 0xE0, the FUN_140C3AE70 refusal gate pre-checked (session+0x5D == 0 && (session+0x392 == 0 || session+0x3F0 != 0)) and 0x140C3AE70 hand-off; writes outCharacterId and outTargetId on 0; refusals log one line; plain values only, never a handle.
             public delegate* unmanaged[Cdecl]<nint, int, int*, int*, byte> TakeDecision;
-            // ReadCharacter: GET /game/character/{id} on the game thread: resolves the character by id through the engine's by-id lookup (0x1406E8480) after building a clean 0x108 route context with BuildRouteContext (the pump tick has no body attribution), reads id/name/age/birthday/isFemale/isAlive/isLanded/inCommand/tier from the fixed CCharacter offsets (id +0x14, validity +0x1e9, age +0x1ca, sex bit 0x04, birth +0xb8, name std::string +0x38), culture and public religion through the culture/religion getters, primary title through the primary-title body FUN_140200870 with CharacterTitleId/Rank/Name, liege and capital_holding via ResolveScopeLinkInContext over the route context (nav keys liege and capital_holding), traits from the u16 vector at +0x150..+0x158 indexed into the trait registry (registry cell DAT_141667540, name std::string at +0x368), character modifiers from record+0x9e4/+0x9f0 entries with the definition name at +0x368, flags from the id vector at record+0x70+0x10/+0x18 decoded through the pinned-image flag intern name vector (DAT_141770048, 0x20-byte std::string per id) with the trailing decimal character-id key suffix stripped, wealth/prestige/piety/score and the five attribute totals via the existing accessors (score is the int32 at realm-wrapper+0x40), then copies plain values into a flat buffer: 160-byte header (version 1, headerSize 160, int64 wealthQ15, ints id/age/birthday YYYYMMDD/isFemale/isAlive/isLanded/inCommand/tier/prestigeMilli/pietyMilli/scoreMilli/diplomacy/martial/stewardship/intrigue/learning, nameOffset/cultureOffset/religionOffset, primaryTitleId/Rank/NameOffset, liegeId/NameOffset, capitalHoldingId/Rank/NameOffset, traitCount/traitsOffset, modifierCount/modifiersOffset, flagCount/flagsOffset, 3 reserved ints) followed by one int32 offset array per non-empty string list and NUL-terminated UTF-8 strings at byte offsets from the buffer start; -1 marks absent ids/offsets, counts are capped (2048 traits, 4096 modifiers, 4096 flags); buffer too small writes required bytes and nothing else; fails closed with status 5 when the by-id lookup, primary title, in-command, trait registry, pinned flag name vector, title pool or clock cell or route context is unresolved; plain copied values only, never a handle.
+            // ReadCharacter: GET /game/character/{id} on the game thread: resolves the character by id through the engine's by-id lookup (0x1406E8480) after building a clean 0x108 route context with BuildRouteContext (the pump tick has no body attribution), reads id/name/age/birthday/isFemale/isAlive/isLanded/inCommand/tier from the fixed CCharacter offsets (id +0x14, validity +0x1e9, age +0x1ca, sex bit 0x04, birth +0xb8, name std::string +0x38), culture and public religion through the culture/religion getters, primary title through the primary-title body FUN_140200870 with CharacterTitleId/Rank/Name, liege and capital_holding via ResolveScopeLinkInContext over the route context (nav keys liege and capital_holding), traits from the u16 vector at +0x150..+0x158 indexed into the trait registry (registry cell DAT_141667540, name std::string at +0x368), character modifiers from record+0x9e4/+0x9f0 entries with the definition name at +0x368, flags from the id vector at record+0x70+0x10/+0x18 decoded through the pinned-image flag intern name vector (DAT_141770048, 0x20-byte std::string per id) verbatim, wealth/prestige/piety/score and the five attribute totals via the existing accessors (score is the int32 at realm-wrapper+0x40), then copies plain values into a flat buffer: 160-byte header (version 1, headerSize 160, int64 wealthQ15, ints id/age/birthday YYYYMMDD/isFemale/isAlive/isLanded/inCommand/tier/prestigeMilli/pietyMilli/scoreMilli/diplomacy/martial/stewardship/intrigue/learning, nameOffset/cultureOffset/religionOffset, primaryTitleId/Rank/NameOffset, liegeId/NameOffset, capitalHoldingId/Rank/NameOffset, traitCount/traitsOffset, modifierCount/modifiersOffset, flagCount/flagsOffset, 3 reserved ints) followed by one int32 offset array per non-empty string list and NUL-terminated UTF-8 strings at byte offsets from the buffer start; -1 marks absent ids/offsets, counts are capped (2048 traits, 4096 modifiers, 4096 flags); buffer too small writes required bytes and nothing else; fails closed with status 5 when the by-id lookup, primary title, in-command, trait registry, pinned flag name vector, title pool or clock cell or route context is unresolved; plain copied values only, never a handle.
             public delegate* unmanaged[Cdecl]<int, nint, int, int*, byte> ReadCharacter;
             // ReadTitle: GET /game/title/{id} on the game thread: resolves a title pool id through CharacterTitleGet (the handle is the pool record whose +0x50..+0x58 building vector has_building reads) or, with capital non-zero, the active player's capital holding through ResolveScopeLinkInContext over a fresh BuildRouteContext console context (world+0x3F0 through SessionPlayerRead, nav key capital_holding); reads name via CharacterTitleName (CTitle+0x10), tier via CharacterTitleRank (CTitle+0x3F0), holder id via CharacterTitleHolder (CTitle+0x498, character+0x14) or -1 when none, province id via CharacterTitleProvince (CTitle+0x3E4) and the present/built building names from the record's vector<CBuilding*> at +0x50..+0x58 (each building's std::string name at +0x368); writes a flat buffer of a 48-byte header (version 1, headerSize 48, id, tier, holderId, provinceId, buildingCount, buildingsOffset -1 none, nameOffset -1 none, 3 reserved ints), one int32 building-name offset array and trailing NUL-terminated UTF-8 strings at byte offsets from the buffer start; buffer too small writes required bytes and nothing else; fails closed with status 5 when the title wiring, pool/empty-title cells, title record, building vector or capital-route context is unresolved; plain copied values only, never a handle.
             public delegate* unmanaged[Cdecl]<int, int, nint, int, int*, byte> ReadTitle;
@@ -382,7 +382,7 @@ namespace Ck2Net.Api
             public delegate* unmanaged[Cdecl]<int, int*, byte> PlayCharacter;
             // FireEventForCharacter: Legacy fixed-shape targeted fire (retained for compatibility; the HTTP route uses FireEventWithController word 192): the console event fire in a fresh clean 0x108 console context whose receiver at context+0x48 is the live character resolved through the by-id lookup 0x1406E8480 (validity bit +0x1e9 & 2) when characterId is positive, or the active player (world+0x3F0) when 0; requires inGame, resolves namespace.id through the engine namespace table and id lookup 0x1406CF1B0, calls CEvent::Fire 0x1406CE130 synchronously with run_immediate 1; the 5th argument is the local human record resolved through 0x14078E890(world) when characterId is positive (the console shape: a visible event opens its window for the target and /game/events/choice answers it, while hidden events still take the engine's AI gate at 0x1406CE130#L166-L169; status 6 with no fire when the reader is unwired or the record is null) and null when characterId is 0 (the active-player path, unchanged); refuses a province_event (status 7), destroys the context with 0x1406D3BC0 after the call; writes the event id and receiver character id on 0; status byte: 0 fired, 1 launcher, 2 mainMenu, 3 phase unknown, 4 no such event, 5 player character unavailable (characterId 0), 6 engine unavailable, 7 event kind not fireable, 8 fire faulted, 9 target character not found, 10 invalid request (negative id); plain copied values only, never a handle.
             public delegate* unmanaged[Cdecl]<nint, int, int*, int*, byte> FireEventForCharacter;
-            // ReadContent: GET /game/content and GET /game/content/{kind} on the game thread: reads the plugin declaration ledger per mod and content kind (events, event_blocks, decisions, buildings, event_modifiers, opinion_modifiers, minor_titles, game_rules, nicknames, defined_text, on_actions, namespaces; kindUtf8 null/empty lists all, canonical or singular alias filters to one, unknown answers 6) with declared/recorded/applied counts and per-item name/id/stage (1 declared, 2 recorded, 3 applied), each kind append state (0 not applicable, 1 not run, 2 appended, 3 refused, 4 partial, 5 none) and whether the content append and event index rebuild ran, plus per-mod namespace ranges; writes a flat buffer of a 32-byte header (version 1, headerSize 32, modCount, modsOffset, configured, appendRan, eventIndexRebuildRan, eventIndexDirty), 24-byte mod records (nameOffset, kindCount, kindsOffset, rangeCount, rangesOffset, reserved), 32-byte kind records (kindOffset, declared, recorded, applied, itemCount, itemsOffset, appendState, reserved), 16-byte item records (nameOffset, id -1 none, stage, reserved), 16-byte range records (nameOffset, base, next, kind 1 namespace / 2 event block) and trailing NUL-terminated UTF-8 strings at byte offsets from the buffer start; read-only, no phase or body context required; buffer too small writes required bytes and nothing else.
+            // ReadContent: GET /game/content and GET /game/content/{kind} on the game thread: reads the plugin declaration ledger per mod and content kind (events, event_blocks, decisions, buildings, event_modifiers, opinion_modifiers, minor_titles, job_titles, job_actions, council_positions, culture_groups, cultures, religion_groups, religions, religion_modifiers, law_groups, laws, succession_voting, game_rules, nicknames, defined_text, traits, on_actions, namespaces; kindUtf8 null/empty lists all, canonical or singular alias filters to one, unknown answers 6) with declared/recorded/applied counts and per-item name/id/stage (1 declared, 2 recorded, 3 applied), each kind append state (0 not applicable, 1 not run, 2 appended, 3 refused, 4 partial, 5 none) and whether the content append and event index rebuild ran, plus per-mod namespace ranges; writes a flat buffer of a 32-byte header (version 1, headerSize 32, modCount, modsOffset, configured, appendRan, eventIndexRebuildRan, eventIndexDirty), 24-byte mod records (nameOffset, kindCount, kindsOffset, rangeCount, rangesOffset, reserved), 32-byte kind records (kindOffset, declared, recorded, applied, itemCount, itemsOffset, appendState, reserved), 16-byte item records (nameOffset, id -1 none, stage, reserved), 16-byte range records (nameOffset, base, next, kind 1 namespace / 2 event block) and trailing NUL-terminated UTF-8 strings at byte offsets from the buffer start; read-only, no phase or body context required; buffer too small writes required bytes and nothing else.
             public delegate* unmanaged[Cdecl]<nint, nint, int, int*, byte> ReadContent;
             // ReadGameRules: GET /game/gamerules and GET /game/gamerules/{name}: reads the engine game-rule database (static DB 0x1413d6c70, records 0x90 stride at +0x10/+0x18, record id at +0x10, options 0x60 stride at +0x18, title loc key at +0x30, dlc gate at +0x50, +0x89 participating) and each rule's current selection through the engine's own 0x140730F40 over the world's +0x530 game-rule state; rule and option names come from the id -> name array 0x141667590 (0x1fffe cells, 0x141667590..0x141767580; 0x141667588 is only the static table's last id, 0x140C37A40#L120-L123, while a name interned at load sits above it, bounded only by the token space 0x1fffd, 0x140C37D50#L64-L65); nameUtf8 null/empty lists all rules, otherwise only the named rule (exact script name) or status 7; writes a flat buffer of a 24-byte header (version 1, headerSize 24, ruleRecordSize 48, optionRecordSize 24, ruleCount, rulesOffset), 48-byte rule records (nameOffset, ruleId, titleOffset, dlcOffset, valueId, valueIndex, valueNameOffset, valueTextOffset, optionCount, optionsOffset, active, reserved), 24-byte option records (id, nameOffset, textOffset, descOffset, achievements flag byte at +16, altStartAchievements flag byte at +17, 2 reserved bytes, 1 reserved int at +20) and trailing NUL-terminated UTF-8 strings at byte offsets from the buffer start; -1 marks an absent field; buffer too small writes required bytes and nothing else; fails closed with status 5 when the DB, world cell, game-rule reader or token name wiring is unresolved or a call faults; plain copied values only, never a handle.
             public delegate* unmanaged[Cdecl]<nint, nint, int, int*, byte> ReadGameRules;
@@ -412,6 +412,26 @@ namespace Ck2Net.Api
             public delegate* unmanaged[Cdecl]<nint, nint, nint> PushCharacterScope;
             // PopCharacterScope: Closes the scope session PushCharacterScope opened on the game thread: restores the previous clause attribution and destroys the clean context; a null token is ignored, and anything but the active top token is refused with one line and nothing is popped.
             public delegate* unmanaged[Cdecl]<nint, void> PopCharacterScope;
+            // RegisterJobTitle: Records a job_title field bag plus six clause bodies (allow, dismiss_trigger, gain_effect, lose_effect, retire_effect, death_effect) pushed into the definition embedded clause blocks after the registry append; a name the registry already answers writes its fields into that definition, refusing identity, ordinal, action-list and loader-cached flag changes; refuses a wrong kind, missing name/mod/fields, body without state, unknown field or duplicate declaration with one line each and leaves nothing queued.
+            public delegate* unmanaged[Cdecl]<nint, nint, nint, int, int, nint, int, nint, nint, nint, nint, nint, nint, nint, nint, nint, nint, nint, nint, byte> RegisterJobTitle;
+            // SetDefinitionClause: Records one explicit clause install for an existing or just-appended definition: resolves the kind descriptor and its embedded compound clause field, validates the target class word 0x18E and engine clause vtable, then either attaches the managed child after the original children (mode 0) or destroys the original children through vtable slot 0 and installs the managed child as the only child (mode 1), after the content append window; refuses a bad mode, missing body/state, duplicate install or bad clause target with one line naming mod, kind, definition and field.
+            public delegate* unmanaged[Cdecl]<nint, nint, nint, nint, int, nint, nint, byte> SetDefinitionClause;
+            // SetLawClause: Records one law clause or weighted block for the content window: slot 0-2 are the pointer-stored trigger clauses potential (+0x3b8), from_potential (+0x3a8) and third_party_potential (+0x3b0), slot 3-6 the inline weighted blocks ai_will_do (+0x608, float factor), default_selection (+0x698, int factor, also sets byte +0x921 = 1), third_party_score (+0x728, int factor) and ai_acceptance (+0x7b8, int factor plus yes_threshold +0x90 and show_maybe_for_human +0x94). After the content append window the pointer trigger creates its 0x60 block when null or clears and reuses an existing one, the weighted block clears its old trigger children and entries then fills them through SetScoreBlock; refuses a wrong slot, missing mod/name, body without state, trigger with modifier entries, acceptance fields on another slot, duplicate mod/law/slot or bad show_maybe with one line each.
+            public delegate* unmanaged[Cdecl]<nint, nint, int, float, nint, nint, nint, int, int, int, byte> SetLawClause;
+            // SetSuccessionVotingBlock: Records one succession_voting weighted-block replacement for the content window: slot 0 candidate_vote_score (+0x18), slot 1 elector_selection (+0xa8, keeps its subclass vtable, max_amount at +0x138 when hasMaxAmount is 1) and slot 2 elector_vote_strength (+0x140). After the content append window the embedded block clears its old base-trigger children and 0x68 entries, then fills the int factor, base trigger and entries through SetScoreBlock with factorIsFloat=false; refuses a wrong slot, missing mod/name, missing or unpaired body/state, entry body without state, max_amount on another slot, duplicate mod/name/slot or a refused declaration with one line each.
+            public delegate* unmanaged[Cdecl]<nint, nint, int, int, int, int, nint, nint, nint, int, byte> SetSuccessionVotingBlock;
+            // SetSuccessionVotingStances: Records the elector_stances replacement for the content window (vector +0x1d0): each 48-byte stance spec names the stance, its int factor at +0x88, icon at +0xb0, base trigger and modifier entries. After the content append window each stance is built as an owned 0xb8 object (ctor FUN_140a2da60 with the name, then SetScoreBlock with factorIsFloat=false and the icon), then the existing owned stance objects are destroyed through vtable slot 0 with flag 1 and the vector is rebuilt; on a build failure the existing stances are left untouched. Refuses missing mod/name, a stance with no name, bad counts, body/state mismatch, non-zero reserved word, duplicate mod/name declaration or a refused declaration with one line each.
+            public delegate* unmanaged[Cdecl]<nint, nint, nint, int, byte> SetSuccessionVotingStances;
+            // RegisterScoreValue: Registers a scripted score-value surface at Configure: mode 0 multiply override, 1 add-points override, 2 set override, 3 wrap, 4 add-modifier (original then add points), 5 define a new name. For modes 0-4 it finds the named common/scripted_score_values entry, takes one of its shared modifier objects as anchor, copies the anchor class vtable and patches slots 19/20 (+0x98 float apply, +0xA0 int apply) with one host thunk, swaps the anchor vptr (kept for rollback) and neuters the other shared modifiers for a whole override; mode 5 inserts a new 0x50 object with a host modifier into the engine map for blocks parsed after Configure. Refuses a missing name, an empty modifier list (add a placeholder modifier in the .txt), a duplicate (first wins), an illegal name, a body outside Configure or an unresolved engine row with one log line and patches nothing.
+            public delegate* unmanaged[Cdecl]<nint, int, nint, nint, byte> RegisterScoreValue;
+            // HasScoreValue: Answers whether the engine score-value name map holds the exact name at the singleton plus 0x480; a lookup miss is told apart from a real object by its class vtable, with no log line.
+            public delegate* unmanaged[Cdecl]<nint, byte> HasScoreValue;
+            // ReadContentFields: Reads an existing definition's readable descriptor fields (plain scalar, enum, bool, float, std::string/loc-key and string-list rows stored at a declared offset; clause delegates, weighted blocks, option/action lists, parent links and constant-int32 mode words are excluded) so a net.Thing(name, builder) declaration starts from the .txt-loaded values; resolves the kind through the content descriptor, the registry through its rva and the object through the descriptor find shape (name hash, token hash or token search); writes a flat buffer of a 16-byte header (version 1, headerSize 16, fieldCount, reserved) and 32-byte field records (nameOffset, type Ck2NetValueType, int64 integer or float bits, textOffset -1 none, itemsOffset -1 none, itemCount, reserved) followed by trailing NUL-terminated UTF-8 names and strings and each string list's int32 string offsets at itemsOffset; a readable field with no managed bag member (for example succession_voting max_amount) is still read into the bag and stays inert; unknown or missing kind/name answers 6; no existing definition or no registry in this process answers 1; buffer too small writes the required byte count and nothing else and answers 4; the string assign helper unresolved answers 5; read-only, plain copied values only, never a handle.
+            public delegate* unmanaged[Cdecl]<nint, nint, nint, int, int*, byte> ReadContentFields;
+            // SetContentWeightedBlock: Records one weighted-block replacement for a kind descriptor field whose row type is weighted-block (field script, e.g. council_position selection or default_selection): the field offset is looked up in the kind's descriptor rather than a per-kind slot table. After the content append window the embedded block clears its old base-trigger children and 0x68 entries through the shared block writer and fills the int factor, base trigger and entries through SetScoreBlock with factorIsFloat=false, keeping the block vtable. Refuses an unknown kind or field, a field that is not a weighted-block row, a missing mod/name, an unpaired body/state, an entry body without state, a missing entry array, a duplicate kind/mod/name/field or a refused declaration with one line each.
+            public delegate* unmanaged[Cdecl]<nint, nint, nint, nint, int, nint, nint, nint, int, byte> SetContentWeightedBlock;
+            // SetContentWeightedBlockFloat: Records one float-factor weighted-block replacement for a kind descriptor field whose row type is weighted-block (a float-factor block such as cb_type's worth blocks): the field offset is looked up in the kind's descriptor rather than a per-kind slot table. After the content append window the embedded block clears its old base-trigger children and 0x68 entries through the shared block writer and fills the 32-bit float factor at block+0x88, base trigger and entries through SetScoreBlock with factorIsFloat=true, keeping the block vtable. Refuses an unknown kind or field, a field that is not a weighted-block row, a missing mod/name, an unpaired body/state, an entry body without state, a missing entry array, a duplicate kind/mod/name/field or a refused declaration with one line each.
+            public delegate* unmanaged[Cdecl]<nint, nint, nint, nint, float, nint, nint, nint, int, byte> SetContentWeightedBlockFloat;
         }
 
         /// <summary>Fills every null table word with a fail-closed stub so no bound table has a null word.</summary>
@@ -805,6 +825,26 @@ namespace Ck2Net.Api
                 table.PushCharacterScope = &RefuseAbiWord_73;
             if (table.PopCharacterScope == null)
                 table.PopCharacterScope = &RefuseAbiWord_55;
+            if (table.RegisterJobTitle == null)
+                table.RegisterJobTitle = &RefuseAbiWord_74;
+            if (table.SetDefinitionClause == null)
+                table.SetDefinitionClause = &RefuseAbiWord_75;
+            if (table.SetLawClause == null)
+                table.SetLawClause = &RefuseAbiWord_76;
+            if (table.SetSuccessionVotingBlock == null)
+                table.SetSuccessionVotingBlock = &RefuseAbiWord_77;
+            if (table.SetSuccessionVotingStances == null)
+                table.SetSuccessionVotingStances = &RefuseAbiWord_78;
+            if (table.RegisterScoreValue == null)
+                table.RegisterScoreValue = &RefuseAbiWord_0;
+            if (table.HasScoreValue == null)
+                table.HasScoreValue = &RefuseAbiWord_2;
+            if (table.ReadContentFields == null)
+                table.ReadContentFields = &RefuseAbiWord_79;
+            if (table.SetContentWeightedBlock == null)
+                table.SetContentWeightedBlock = &RefuseAbiWord_80;
+            if (table.SetContentWeightedBlockFloat == null)
+                table.SetContentWeightedBlockFloat = &RefuseAbiWord_81;
         }
 
         /// <summary>True when every function word of the table is non-null.</summary>
@@ -1003,7 +1043,17 @@ namespace Ck2Net.Api
                    table.FireEventWithController != null &&
                    table.SetDecisionConditionTooltip != null &&
                    table.PushCharacterScope != null &&
-                   table.PopCharacterScope != null;
+                   table.PopCharacterScope != null &&
+                   table.RegisterJobTitle != null &&
+                   table.SetDefinitionClause != null &&
+                   table.SetLawClause != null &&
+                   table.SetSuccessionVotingBlock != null &&
+                   table.SetSuccessionVotingStances != null &&
+                   table.RegisterScoreValue != null &&
+                   table.HasScoreValue != null &&
+                   table.ReadContentFields != null &&
+                   table.SetContentWeightedBlock != null &&
+                   table.SetContentWeightedBlockFloat != null;
         }
 
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
@@ -1300,6 +1350,38 @@ namespace Ck2Net.Api
 
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
     private static nint RefuseAbiWord_73(nint p0, nint p1)
+    { return 0; }
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte RefuseAbiWord_74(nint p0, nint p1, nint p2, int p3, int p4, nint p5, int p6, nint p7, nint p8, nint p9, nint p10, nint p11, nint p12, nint p13, nint p14, nint p15, nint p16, nint p17, nint p18)
+    { return 0; }
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte RefuseAbiWord_75(nint p0, nint p1, nint p2, nint p3, int p4, nint p5, nint p6)
+    { return 0; }
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte RefuseAbiWord_76(nint p0, nint p1, int p2, float p3, nint p4, nint p5, nint p6, int p7, int p8, int p9)
+    { return 0; }
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte RefuseAbiWord_77(nint p0, nint p1, int p2, int p3, int p4, int p5, nint p6, nint p7, nint p8, int p9)
+    { return 0; }
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte RefuseAbiWord_78(nint p0, nint p1, nint p2, int p3)
+    { return 0; }
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte RefuseAbiWord_79(nint p0, nint p1, nint p2, int p3, int* p4)
+    { return 0; }
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte RefuseAbiWord_80(nint p0, nint p1, nint p2, nint p3, int p4, nint p5, nint p6, nint p7, int p8)
+    { return 0; }
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte RefuseAbiWord_81(nint p0, nint p1, nint p2, nint p3, float p4, nint p5, nint p6, nint p7, int p8)
     { return 0; }
 
     }

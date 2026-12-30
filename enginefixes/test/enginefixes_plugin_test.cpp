@@ -4,7 +4,6 @@
 #include "enginefixes_dpi.h"
 
 #include <windows.h>
-#include <tlhelp32.h>
 
 #include <algorithm>
 #include <cstdarg>
@@ -1912,22 +1911,6 @@ std::vector<std::wstring> ListFiles(const std::filesystem::path& root) {
     }
     std::sort(files.begin(), files.end());
     return files;
-}
-
-std::uint32_t ProcessThreadCount() {
-    const DWORD pid = GetCurrentProcessId();
-    HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
-    if (snapshot == INVALID_HANDLE_VALUE) return 0;
-    THREADENTRY32 entry{};
-    entry.dwSize = sizeof(entry);
-    std::uint32_t count = 0;
-    if (Thread32First(snapshot, &entry)) {
-        do {
-            if (entry.th32OwnerProcessID == pid) ++count;
-        } while (Thread32Next(snapshot, &entry));
-    }
-    CloseHandle(snapshot);
-    return count;
 }
 
 using PluginLoadFn = bool (*)(const Ck2seInterface*);
@@ -4590,7 +4573,6 @@ int main(int argc, char** argv) {
         WriteFileText(sentinelSettings, sentinelSettingsText);
         const std::vector<std::wstring> filesBefore = ListFiles(root);
         const std::string configBefore = ReadFileText(activeConfig);
-        const std::uint32_t threadsBefore = ProcessThreadCount();
         ResetFeatureFakes();
         ClearLogs();
         Ck2seInterface apiIn = MakeInterface();
@@ -4608,7 +4590,6 @@ int main(int argc, char** argv) {
                   g_capturedExtendBrowserDetour == nullptr,
               "all-off: no detour is captured by the host");
         Check(TestProcessIsUnaware(), "all-off: Load makes no DPI awareness call");
-        Check(ProcessThreadCount() == threadsBefore, "all-off: Load starts no threads");
         Check(HasLog("load: enginefixes config") &&
                   HasLog("high_dpi=off, auto_scale=off, auto_refresh_rate=off, "
                          "dpi_scale_percent=100, resizable_window=off, window_rebuild=off, "

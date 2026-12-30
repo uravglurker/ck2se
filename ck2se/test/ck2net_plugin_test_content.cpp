@@ -69,11 +69,12 @@ void RunContentSelfCheckTests() {
         fixture.SetEngineOffset("economy_techpoints", 0x7a0);          // 0x140189DF0#L149-L151
         fixture.SetEngineOffset("culture_techpoints", 0x7a4);          // 0x140189DF0#L152-L154
         fixture.SetEngineOffset("potential", 0x4f0);                   // 0x140189DF0#L90-L94
+        fixture.SetEngineOffset("trigger", 0x490);                     // 0x140189DF0#L21-L25
     };
 
     {
         KindAudit clean = AuditKind(building);
-        Check(!clean.failed && clean.fieldCount == 15 && clean.checked == 14 &&
+        Check(!clean.failed && clean.fieldCount == 17 && clean.checked == 16 &&
                   clean.unverifiable == 1,
               "self-check: the generated building row passes the layout audit, with desc "
               "unverifiable as a localisation key");
@@ -282,7 +283,7 @@ void RunContentSelfCheckTests() {
         void* probe = std::calloc(building.size, 1);
         KindCheckResult all = CheckProbe(building, probe, engine, view);
         std::free(probe);
-        Check(all.verified == 14 && all.mismatched == 0 && all.unverifiable == 1,
+        Check(all.verified == 16 && all.mismatched == 0 && all.unverifiable == 1,
               "self-check: every field of the generated building row is verified");
 
         Ck2NetFieldDesc moved[3] = {ContentFieldNamed(building, "holding_type"),
@@ -450,6 +451,8 @@ void RunContentTests() {
                   fixture.calls[3] == "hash:ca_wall_2" && fixture.calls[4] == "push:ca_wall_2" &&
                   fixture.calls[5] == "finalise:ca_wall_2",
               "content: build, prepare, fields, insert, finalise is the order");
+        Check(fixture.writeExistingCalls == 0,
+              "content: the construct path never calls the existing-object block seam");
     }
 
     {
@@ -525,6 +528,9 @@ void RunContentTests() {
         Check(fixture.writeCalls == 1 && fixture.calls.size() == 1 &&
                   fixture.calls[0] == "write:holding_type",
               "content: the declared field is written onto the parsed object");
+        Check(fixture.writeExistingCalls == 1 && fixture.writeExistingKind == "building" &&
+                  fixture.writeExistingName == "ca_wall_2",
+              "content: the existing-object block seam runs once with the kind and name");
         Check(fixture.Find("ca_wall_2") == parsed && fixture.registry.listed.size() == 1,
               "content: the registry still answers one object, and it is the parsed one");
         Check(fixture.finaliseCalls == 0,
@@ -1512,8 +1518,8 @@ void RunContentManifestTests(HMODULE module) {
         const int modsOffset = intAt(bytes, 12);
         Check(stringAt(bytes, intAt(bytes, modsOffset)) == "testmod",
               "the mod is named testmod");
-        Check(intAt(bytes, modsOffset + 4) == 12,
-              "the unfiltered manifest lists all twelve content kinds");
+        Check(intAt(bytes, modsOffset + 4) == 41,
+              "the unfiltered manifest lists all forty-one content kinds");
         KindRow row;
         findKind(bytes, "event_modifiers", row);
         Check(row.found && row.declared == 1 && row.recorded == 1 && row.applied == 0,
@@ -1611,10 +1617,670 @@ void RunContentManifestTests(HMODULE module) {
               "its item carries the name and stage declared (1)");
     }
 
+    // A job_action declaration is in the content manifest under the job_actions family and
+    // answers both the canonical family filter and its singular alias.
+    clearPending();
+    resetApplied();
+    setContentRegistry(nullptr);
+    Check(declareContent("job_action", "testmod", "manifest_action", 0, 0, nullptr, 0) == 1,
+          "a job_action declaration is accepted for the append window");
+    {
+        std::vector<unsigned char> bytes;
+        Check(loadManifest("job_actions", bytes) == 0 &&
+                  loadManifest("job_action", bytes) == 0,
+              "the job_actions canonical name and job_action alias both filter");
+        KindRow row;
+        findKind(bytes, "job_actions", row);
+        Check(row.found && row.declared == 1 && row.recorded == 1 && row.applied == 0,
+              "the manifest lists job_actions with the declared and recorded declaration");
+        std::string name;
+        int id = 0;
+        int stage = 0;
+        firstItem(bytes, row, name, id, stage);
+        Check(name == "manifest_action" && stage == 2,
+              "the job_action item carries its name and stage recorded (2)");
+    }
+
+    // A council_position declaration is in the content manifest under council_positions and
+    // answers both the canonical family filter and its singular alias.
+    clearPending();
+    resetApplied();
+    setContentRegistry(nullptr);
+    Check(declareContent("council_position", "testmod", "manifest_position", 0, 0, nullptr, 0) ==
+              1,
+          "a council_position declaration is accepted for the append window");
+    {
+        std::vector<unsigned char> bytes;
+        Check(loadManifest("council_positions", bytes) == 0 &&
+                  loadManifest("council_position", bytes) == 0,
+              "the council_positions canonical name and council_position alias both filter");
+        KindRow row;
+        findKind(bytes, "council_positions", row);
+        Check(row.found && row.declared == 1 && row.recorded == 1 && row.applied == 0,
+              "the manifest lists council_positions with the declared and recorded declaration");
+        std::string name;
+        int id = 0;
+        int stage = 0;
+        firstItem(bytes, row, name, id, stage);
+        Check(name == "manifest_position" && stage == 2,
+              "the council_position item carries its name and stage recorded (2)");
+    }
+
+    // A mercenary declaration is in the content manifest under mercenaries and answers both the
+    // canonical family filter and its singular alias.
+    clearPending();
+    resetApplied();
+    setContentRegistry(nullptr);
+    Check(declareContent("mercenary", "testmod", "manifest_merc", 0, 0, nullptr, 0) == 1,
+          "a mercenary declaration is accepted for the append window");
+    {
+        std::vector<unsigned char> bytes;
+        Check(loadManifest("mercenaries", bytes) == 0 &&
+                  loadManifest("mercenary", bytes) == 0,
+              "the mercenaries canonical name and mercenary alias both filter");
+        KindRow row;
+        findKind(bytes, "mercenaries", row);
+        Check(row.found && row.declared == 1 && row.recorded == 1 && row.applied == 0,
+              "the manifest lists mercenaries with the declared and recorded declaration");
+        std::string name;
+        int id = 0;
+        int stage = 0;
+        firstItem(bytes, row, name, id, stage);
+        Check(name == "manifest_merc" && stage == 2,
+              "the mercenary item carries its name and stage recorded (2)");
+    }
+
+    // A government declaration is in the content manifest under governments and answers both the
+    // canonical family filter and its singular alias; the descriptor row makes a refused append
+    // report appendState refused (3) instead of the 0 a descriptor-less row answers.
+    clearPending();
+    resetApplied();
+    setContentRegistry(nullptr);
+    Check(declareContent("government", "testmod", "manifest_gov", 0, 0, nullptr, 0) == 1,
+          "a government declaration is accepted for the append window");
+    {
+        std::vector<unsigned char> bytes;
+        Check(loadManifest("governments", bytes) == 0 &&
+                  loadManifest("government", bytes) == 0,
+              "the governments canonical name and government alias both filter");
+        KindRow row;
+        findKind(bytes, "governments", row);
+        Check(row.found && row.declared == 1 && row.recorded == 1 && row.applied == 0,
+              "the manifest lists governments with the declared and recorded declaration");
+        std::string name;
+        int id = 0;
+        int stage = 0;
+        firstItem(bytes, row, name, id, stage);
+        Check(name == "manifest_gov" && stage == 2,
+              "the government item carries its name and stage recorded (2)");
+    }
+    applyContent();
+    {
+        std::vector<unsigned char> bytes;
+        Check(loadManifest("governments", bytes) == 0, "the government manifest reads after apply");
+        KindRow row;
+        findKind(bytes, "governments", row);
+        Check(row.found && row.appendState == 3,
+              "the governments row is backed by the government descriptor (a refused append "
+              "reports refused state 3)");
+    }
+
+    // The culture_group, culture, religion_group, religion and religion_modifier declarations
+    // each land in the manifest under their own canonical family and answer their singular alias.
+    clearPending();
+    resetApplied();
+    setContentRegistry(nullptr);
+    Check(declareContent("culture_group", "testmod", "manifest_culture_group", 0, 0, nullptr, 0) ==
+                  1 &&
+              declareContent("culture", "testmod", "manifest_culture", 0, 0, nullptr, 0) == 1 &&
+              declareContent("religion_group", "testmod", "manifest_religion_group", 0, 0,
+                             nullptr, 0) == 1 &&
+              declareContent("religion", "testmod", "manifest_religion", 0, 0, nullptr, 0) == 1 &&
+              declareContent("religion_modifier", "testmod", "manifest_religion_modifier", 0, 0,
+                             nullptr, 0) == 1,
+          "the culture and religion declarations are accepted for the append window");
+    {
+        std::vector<unsigned char> bytes;
+        Check(loadManifest(nullptr, bytes) == 0, "the manifest reads after culture/religion");
+        const char* const canonicals[] = {"culture_groups", "cultures", "religion_groups",
+                                          "religions", "religion_modifiers"};
+        const char* const aliases[] = {"culture_group", "culture", "religion_group",
+                                       "religion", "religion_modifier"};
+        const char* const names[] = {"manifest_culture_group", "manifest_culture",
+                                     "manifest_religion_group", "manifest_religion",
+                                     "manifest_religion_modifier"};
+        for (int index = 0; index < 5; ++index) {
+            Check(loadManifest(canonicals[index], bytes) == 0 &&
+                      loadManifest(aliases[index], bytes) == 0,
+                  "the canonical culture/religion name and its singular alias both filter");
+            KindRow row;
+            findKind(bytes, canonicals[index], row);
+            Check(row.found && row.declared == 1 && row.recorded == 1 && row.applied == 0,
+                  "the manifest lists the culture/religion kind with its declaration");
+            std::string name;
+            int id = 0;
+            int stage = 0;
+            firstItem(bytes, row, name, id, stage);
+            Check(name == names[index] && stage == 2,
+                  "the culture/religion item carries its name and stage recorded (2)");
+        }
+    }
+
     clearPending();
     resetApplied();
     setContentRegistry(nullptr);
     ResetEventModifierStandIn();
 }
 
+
+namespace {
+
+struct ReadProbeField {
+    std::string name;
+    int type = 0;
+    long long integer = 0;
+    bool hasText = false;
+    std::string text;
+    std::vector<std::string> items;
+};
+
+std::string ReadProbeText(const std::vector<unsigned char>& buffer, std::int32_t offset) {
+    if (offset < 0 || static_cast<std::size_t>(offset) >= buffer.size()) return "";
+    const char* text = reinterpret_cast<const char*>(buffer.data() + offset);
+    return std::string(text);
+}
+
+std::vector<ReadProbeField> ParseReadProbeFields(const void* data, int size) {
+    std::vector<ReadProbeField> fields;
+    if (data == nullptr || size < 16) return fields;
+    const unsigned char* bytes = static_cast<const unsigned char*>(data);
+    const std::vector<unsigned char> buffer(bytes, bytes + size);
+    std::int32_t version = 0, headerSize = 0, fieldCount = 0;
+    std::memcpy(&version, bytes + 0, 4);
+    std::memcpy(&headerSize, bytes + 4, 4);
+    std::memcpy(&fieldCount, bytes + 8, 4);
+    if (version != 1 || headerSize != 16 || fieldCount < 0) return fields;
+    for (int index = 0; index < fieldCount; ++index) {
+        const std::size_t record = 16 + static_cast<std::size_t>(index) * 32;
+        if (record + 32 > buffer.size()) break;
+        ReadProbeField field;
+        std::int32_t nameOffset = 0, type = 0, textOffset = -1, itemsOffset = -1, itemCount = 0;
+        std::memcpy(&nameOffset, bytes + record + 0, 4);
+        std::memcpy(&type, bytes + record + 4, 4);
+        std::memcpy(&field.integer, bytes + record + 8, 8);
+        std::memcpy(&textOffset, bytes + record + 16, 4);
+        std::memcpy(&itemsOffset, bytes + record + 20, 4);
+        std::memcpy(&itemCount, bytes + record + 24, 4);
+        field.name = ReadProbeText(buffer, nameOffset);
+        field.type = type;
+        if (textOffset >= 0) {
+            field.hasText = true;
+            field.text = ReadProbeText(buffer, textOffset);
+        }
+        for (int item = 0; item < itemCount; ++item) {
+            const std::size_t cell = static_cast<std::size_t>(itemsOffset) +
+                                     static_cast<std::size_t>(item) * 4;
+            if (itemsOffset < 0 || cell + 4 > buffer.size()) break;
+            std::int32_t at = 0;
+            std::memcpy(&at, bytes + cell, 4);
+            field.items.push_back(ReadProbeText(buffer, at));
+        }
+        fields.push_back(std::move(field));
+    }
+    return fields;
+}
+
+const ReadProbeField* ProbeFieldNamed(const std::vector<ReadProbeField>& fields,
+                                      const char* name) {
+    for (const ReadProbeField& field : fields) {
+        if (field.name == name) return &field;
+    }
+    return nullptr;
+}
+
+template <typename T>
+T ProbeRead(const void* object, std::size_t offset) {
+    T value{};
+    std::memcpy(&value, static_cast<const unsigned char*>(object) + offset, sizeof(T));
+    return value;
+}
+
+}  // namespace
+
+void RunContentOverrideTests(HMODULE module) {
+    using namespace ck2net;
+    using namespace ck2net::content;
+    std::printf("\n[content override: generic read, prefill values and list replace]\n");
+
+    auto readContentFields = reinterpret_cast<int (*)(const char*, const char*, void*, int, int*)>(
+        GetProcAddress(module, "Ck2NetTest_ReadContentFields"));
+    auto declareContent = reinterpret_cast<int (*)(const char*, const char*, const char*, int,
+                                                    int, const DeclaredField*, int)>(
+        GetProcAddress(module, "Ck2NetTest_DeclareContent"));
+    auto applyContent = reinterpret_cast<int (*)()>(
+        GetProcAddress(module, "Ck2NetTest_ApplyContent"));
+    auto resetApplied = reinterpret_cast<void (*)()>(
+        GetProcAddress(module, "Ck2NetTest_ResetContentApplied"));
+    auto clearPending = reinterpret_cast<void (*)()>(
+        GetProcAddress(module, "Ck2NetTest_ClearPendingContent"));
+    auto setContentRegistry = reinterpret_cast<void (*)(void*)>(
+        GetProcAddress(module, "Ck2NetTest_SetContentRegistry"));
+    auto buildingObject = reinterpret_cast<void* (*)(const char*)>(
+        GetProcAddress(module, "Ck2NetTest_BuildingObject"));
+    auto traitObject = reinterpret_cast<void* (*)(const char*)>(
+        GetProcAddress(module, "Ck2NetTest_TraitObject"));
+    Check(readContentFields != nullptr && declareContent != nullptr &&
+              applyContent != nullptr && resetApplied != nullptr &&
+              clearPending != nullptr && setContentRegistry != nullptr &&
+              buildingObject != nullptr && traitObject != nullptr,
+          "the content override seams are exported");
+    if (readContentFields == nullptr || declareContent == nullptr || applyContent == nullptr ||
+        resetApplied == nullptr || clearPending == nullptr || setContentRegistry == nullptr ||
+        buildingObject == nullptr || traitObject == nullptr)
+        return;
+
+    // The descriptor predicate: which field rows the generic read returns.
+    {
+        const Ck2NetFieldDesc* prerequisites = nullptr;
+        const Ck2NetFieldDesc* traitPotential = nullptr;
+        for (std::uint32_t index = 0; index < building::kKind.fieldCount; ++index) {
+            const Ck2NetFieldDesc& field = building::kKind.fields[index];
+            if (std::strcmp(field.script, "prerequisites") == 0) prerequisites = &field;
+        }
+        for (std::uint32_t index = 0; index < trait::kKind.fieldCount; ++index) {
+            const Ck2NetFieldDesc& field = trait::kKind.fields[index];
+            if (std::strcmp(field.script, "potential") == 0) traitPotential = &field;
+        }
+        std::uint32_t width = 0;
+        Check(prerequisites != nullptr &&
+                  FieldReadable(building::kKind, *prerequisites, width) && width == 0x18u,
+              "read predicate: a string-list field is readable with its 0x18 header width");
+        Check(traitPotential != nullptr &&
+                  !FieldReadable(trait::kKind, *traitPotential, width),
+              "read predicate: a clause field is not readable");
+        const Ck2NetFieldDesc* onlyRulers = nullptr;
+        const Ck2NetFieldDesc* vassalOpinion = nullptr;
+        for (std::uint32_t index = 0; index < law::kKind.fieldCount; ++index) {
+            const Ck2NetFieldDesc& field = law::kKind.fields[index];
+            if (std::strcmp(field.script, "only_rulers") == 0) onlyRulers = &field;
+            if (std::strcmp(field.script, "vassal_opinion") == 0) vassalOpinion = &field;
+        }
+        Check(onlyRulers != nullptr && !FieldReadable(law::kKind, *onlyRulers, width) &&
+                  vassalOpinion != nullptr && FieldReadable(law::kKind, *vassalOpinion, width) &&
+                  width == 4u,
+              "read predicate: a constant-int32 mode word is not readable, a plain int field is");
+        const Ck2NetFieldDesc* hiddenFromOthers = nullptr;
+        const Ck2NetFieldDesc* childAlias = nullptr;
+        const Ck2NetFieldDesc* opposites = nullptr;
+        for (std::uint32_t index = 0; index < trait::kKind.fieldCount; ++index) {
+            const Ck2NetFieldDesc& field = trait::kKind.fields[index];
+            if (std::strcmp(field.script, "hidden_from_others") == 0)
+                hiddenFromOthers = &field;
+            if (std::strcmp(field.script, "child_compliment_adj") == 0) childAlias = &field;
+            if (std::strcmp(field.script, "opposites") == 0) opposites = &field;
+        }
+        Check(hiddenFromOthers != nullptr &&
+                  FieldReadable(trait::kKind, *hiddenFromOthers, width) && width == 4u &&
+                  childAlias != nullptr && FieldReadable(trait::kKind, *childAlias, width) &&
+                  width == 0x20u &&
+                  opposites != nullptr && !FieldReadable(trait::kKind, *opposites, width),
+              "read predicate: width-0 visibility and string aliases are readable at their slot, "
+              "an action list is not");
+    }
+
+    // Building: read the seeded object's fields; scalar RMW writes, prerequisite list changes
+    // are refused on an existing building (the resolved pointer vector would go stale).
+    {
+        const std::size_t savedNames = g_buildingNames.size();
+        const int savedConstructs = g_buildingConstructs;
+        const int savedPrepares = g_buildingPrepares;
+        const int savedFinalises = g_buildingFinalises;
+        void* savedLast = g_lastBuildingObject;
+        setContentRegistry(BuildingRegistrySlot());
+        ResetContentStringListStandIn();
+        clearPending();
+        resetApplied();
+
+        alignas(16) unsigned char existing[0x7a8] = {};
+        std::string name("override_wall");
+        StandInBuildingCtor(existing, &name, 7, 1);
+        g_buildingNames.push_back("ca_wall_1");
+        g_buildingNames.push_back("ca_wall_2");
+        g_buildingNames.push_back("ca_wall_3");
+        const int constructsAfterSeed = g_buildingConstructs;
+        std::int32_t gold = 5000;
+        std::int32_t buildTime = 77;
+        std::memcpy(existing + 0x46c, &gold, sizeof(gold));
+        std::memcpy(existing + 0x478, &buildTime, sizeof(buildTime));
+        new (existing + 0x440) std::string("OLD_DESC");
+        alignas(16) unsigned char listStorage[0x20 * 4] = {};
+        new (listStorage) std::string("ca_wall_1");
+        new (listStorage + 0x20) std::string("ca_wall_2");
+        void* listBegin = listStorage;
+        void* listEnd = listStorage + 0x40;
+        void* listCap = listStorage + 0x80;
+        std::memcpy(existing + 0x690, &listBegin, sizeof(listBegin));
+        std::memcpy(existing + 0x698, &listEnd, sizeof(listEnd));
+        std::memcpy(existing + 0x6a0, &listCap, sizeof(listCap));
+
+        int required = 0;
+        unsigned char small[4] = {};
+        unsigned char* smallPtr = small;
+        Check(readContentFields("building", "override_wall", smallPtr, 4, &required) == 4 &&
+                  required > 16,
+              "read: a buffer too small answers 4 with the required byte count");
+        std::vector<unsigned char> buffer(static_cast<std::size_t>(required));
+        Check(readContentFields("building", "override_wall", buffer.data(), required,
+                                &required) == 0,
+              "read: the seeded building reads into the buffer");
+        const std::vector<ReadProbeField> fields = ParseReadProbeFields(buffer.data(), required);
+        const ReadProbeField* goldField = ProbeFieldNamed(fields, "gold_cost");
+        const ReadProbeField* timeField = ProbeFieldNamed(fields, "build_time");
+        const ReadProbeField* descField = ProbeFieldNamed(fields, "desc");
+        const ReadProbeField* listField = ProbeFieldNamed(fields, "prerequisites");
+        Check(goldField != nullptr && goldField->type == 1 && goldField->integer == 5000 &&
+                  timeField != nullptr && timeField->integer == 77 &&
+                  descField != nullptr && descField->type == 10 && descField->hasText &&
+                  descField->text == "OLD_DESC" &&
+                  listField != nullptr && listField->type == 6 &&
+                  listField->items.size() == 2 && listField->items[0] == "ca_wall_1" &&
+                  listField->items[1] == "ca_wall_2",
+              "read: scalar, string and string-list values come back at their declared offsets");
+        Check(ProbeFieldNamed(fields, "potential") == nullptr &&
+                  ProbeFieldNamed(fields, "upgrades_from") != nullptr,
+              "read: the clause field is absent and the plain-string field is present");
+        Check(readContentFields("building", "not_seeded", buffer.data(), required, &required) == 1,
+              "read: a name with no existing definition answers 1");
+        Check(readContentFields("not_a_kind", "override_wall", buffer.data(), required,
+                                &required) == 6 &&
+                  readContentFields("building", nullptr, buffer.data(), required, &required) == 6,
+              "read: an unknown kind or missing name answers 6");
+
+        // Scalar read-modify-write: gold_cost changes, build_time and the list stay.
+        DeclaredField scalarFields[2] = {};
+        scalarFields[0].field = "holding_type";
+        scalarFields[0].type = static_cast<std::uint32_t>(Ck2NetValueType::Enum);
+        scalarFields[0].integer = ProbeRead<std::int32_t>(existing, 0x480);
+        scalarFields[1].field = "gold_cost";
+        scalarFields[1].type = static_cast<std::uint32_t>(Ck2NetValueType::Int32);
+        scalarFields[1].integer = 5500;
+        Check(declareContent("building", "testmod", "override_wall", 100, 1, scalarFields, 2) == 1,
+              "override: a declaration with the scalar read-modify-write fields records");
+        applyContent();
+        std::int32_t dropped = 0;
+        std::memcpy(&dropped, existing + 0x46c, sizeof(dropped));
+        std::memcpy(&buildTime, existing + 0x478, sizeof(buildTime));
+        void* endAfterScalar = nullptr;
+        std::memcpy(&endAfterScalar, existing + 0x698, sizeof(endAfterScalar));
+        Check(dropped == 5500 && buildTime == 77 && endAfterScalar == listEnd &&
+                  std::string(MsStringText(listStorage)) == "ca_wall_1",
+              "override: gold_cost lands, untouched build_time and the list stay");
+        Check(g_buildingConstructs == constructsAfterSeed &&
+                  buildingObject("override_wall") == existing &&
+                  g_buildingPrepares == savedPrepares && g_buildingFinalises == savedFinalises,
+              "override: the existing building is written, nothing constructed or finalised");
+
+        // A prerequisite list change on an existing building is refused before the write.
+        clearPending();
+        resetApplied();
+        const char* changed[1] = {"ca_wall_3"};
+        DeclaredField listFields[2] = {};
+        listFields[0] = scalarFields[0];
+        listFields[1].field = "prerequisites";
+        listFields[1].type = static_cast<std::uint32_t>(Ck2NetValueType::StringList);
+        listFields[1].items = changed;
+        listFields[1].itemCount = 1;
+        Check(declareContent("building", "testmod", "override_wall", 101, 1, listFields, 2) == 1,
+              "override: a prerequisite change on an existing building records");
+        applyContent();
+        std::memcpy(&endAfterScalar, existing + 0x698, sizeof(endAfterScalar));
+        Check(PluginLogged("field 'prerequisites' cannot change on an existing building") &&
+                  endAfterScalar == listEnd && std::string(MsStringText(listStorage)) == "ca_wall_1",
+              "override: changing prerequisites on an existing building is one refusal line and "
+              "leaves the list untouched");
+
+        clearPending();
+        resetApplied();
+        DeclaredField notIfFields[2] = {};
+        notIfFields[0] = scalarFields[0];
+        notIfFields[1] = listFields[1];
+        notIfFields[1].field = "not_if_x_exists";
+        Check(declareContent("building", "testmod", "override_wall", 102, 1, notIfFields, 2) == 1,
+              "override: a not_if_x_exists change on an existing building records");
+        applyContent();
+        Check(PluginLogged("field 'not_if_x_exists' cannot change on an existing building"),
+              "override: changing not_if_x_exists on an existing building is one refusal line");
+
+        clearPending();
+        resetApplied();
+        setContentRegistry(nullptr);
+        ResetContentStringListStandIn();
+        g_buildingNames.resize(savedNames);
+        g_lastBuildingObject = savedLast;
+        g_buildingConstructs = savedConstructs;
+        g_buildingPrepares = savedPrepares;
+        g_buildingFinalises = savedFinalises;
+    }
+
+    // String-list replace on an existing object through a synthetic descriptor: the building kind
+    // refuses its own prerequisite lists, so probe the generic list writer with that same field row.
+    {
+        auto setContentKinds = reinterpret_cast<int (*)(const Ck2NetKindDesc* const*, int)>(
+            GetProcAddress(module, "Ck2NetTest_SetContentKinds"));
+        Check(setContentKinds != nullptr, "the synthetic content-kind seam is exported");
+        if (setContentKinds != nullptr) {
+            const Ck2NetFieldDesc* prereqRow = nullptr;
+            for (std::uint32_t index = 0; index < building::kKind.fieldCount; ++index) {
+                if (std::strcmp(building::kKind.fields[index].script, "prerequisites") == 0)
+                    prereqRow = &building::kKind.fields[index];
+            }
+            Ck2NetFieldDesc listField = prereqRow != nullptr ? *prereqRow : Ck2NetFieldDesc{};
+            Ck2NetKindDesc listKind = building::kKind;
+            listKind.kind = "probe_list";
+            listKind.ctorArgs = "$name,$ordinal";
+            listKind.fields = &listField;
+            listKind.fieldCount = 1;
+            const Ck2NetKindDesc* kinds[1] = {&listKind};
+
+            const std::size_t savedNames = g_buildingNames.size();
+            const int savedConstructs = g_buildingConstructs;
+            const int savedPrepares = g_buildingPrepares;
+            const int savedFinalises = g_buildingFinalises;
+            void* savedLast = g_lastBuildingObject;
+            setContentRegistry(BuildingRegistrySlot());
+            ResetContentStringListStandIn();
+            clearPending();
+            resetApplied();
+            setContentKinds(kinds, 1);
+
+            alignas(16) unsigned char existing[0x7a8] = {};
+            std::string name("override_list");
+            StandInBuildingCtor(existing, &name, 7, 1);
+            g_buildingNames.push_back("changed_first");
+            g_buildingNames.push_back("attempted_new_value");
+            const int constructsAfterSeed = g_buildingConstructs;
+            alignas(16) unsigned char listStorage[0x20 * 4] = {};
+            new (listStorage) std::string("keep_short");
+            new (listStorage + 0x20) std::string("long_heap_allocated_tail_one");
+            new (listStorage + 0x40) std::string("long_heap_allocated_tail_two");
+            void* listBegin = listStorage;
+            void* listEnd = listStorage + 0x60;
+            void* listCap = listStorage + 0x80;
+            std::memcpy(existing + 0x690, &listBegin, sizeof(listBegin));
+            std::memcpy(existing + 0x698, &listEnd, sizeof(listEnd));
+            std::memcpy(existing + 0x6a0, &listCap, sizeof(listCap));
+            g_missingEngineStringDestroy = false;
+            g_engineStringDestroyCalls = 0;
+
+            const char* shrunk[1] = {"changed_first"};
+            DeclaredField shrink[1] = {};
+            shrink[0].field = "prerequisites";
+            shrink[0].type = static_cast<std::uint32_t>(Ck2NetValueType::StringList);
+            shrink[0].items = shrunk;
+            shrink[0].itemCount = 1;
+            Check(declareContent("probe_list", "testmod", "override_list", 10, 1, shrink, 1) == 1,
+                  "list probe: a shrink declaration on an existing object records");
+            applyContent();
+            void* newEnd = nullptr;
+            std::memcpy(&newEnd, existing + 0x698, sizeof(newEnd));
+            const std::size_t countAfter =
+                static_cast<std::size_t>(static_cast<unsigned char*>(newEnd) - listStorage) / 0x20;
+            Check(countAfter == 1 && std::string(MsStringText(listStorage)) == "changed_first" &&
+                      g_engineStringDestroyCalls == 2,
+                  "list probe: shrink updates the kept element, drops two tail elements and "
+                  "calls the destructor once per dropped element");
+            Check(g_buildingConstructs == constructsAfterSeed &&
+                      buildingObject("override_list") == existing,
+                  "list probe: the existing object is written, nothing constructed");
+
+            // Unresolved destructor: refusal comes before the kept element is touched.
+            clearPending();
+            resetApplied();
+            alignas(16) unsigned char existing2[0x7a8] = {};
+            std::string name2("override_miss");
+            StandInBuildingCtor(existing2, &name2, 8, 1);
+            alignas(16) unsigned char listStorage2[0x20 * 4] = {};
+            new (listStorage2) std::string("KEPT_LONG_VALUE_BEFORE");
+            new (listStorage2 + 0x20) std::string("TAIL_LONG_VALUE_DROP");
+            void* begin2 = listStorage2;
+            void* end2 = listStorage2 + 0x40;
+            void* cap2 = listStorage2 + 0x80;
+            std::memcpy(existing2 + 0x690, &begin2, sizeof(begin2));
+            std::memcpy(existing2 + 0x698, &end2, sizeof(end2));
+            std::memcpy(existing2 + 0x6a0, &cap2, sizeof(cap2));
+            g_engineStringDestroyCalls = 0;
+            g_missingEngineStringDestroy = true;
+            const char* attempted[1] = {"attempted_new_value"};
+            DeclaredField attempt[1] = {};
+            attempt[0].field = "prerequisites";
+            attempt[0].type = static_cast<std::uint32_t>(Ck2NetValueType::StringList);
+            attempt[0].items = attempted;
+            attempt[0].itemCount = 1;
+            Check(declareContent("probe_list", "testmod", "override_miss", 11, 1,
+                                 attempt, 1) == 1,
+                  "list probe: a shrink declaration with the destructor unresolved records");
+            applyContent();
+            void* endAfter = nullptr;
+            std::memcpy(&endAfter, existing2 + 0x698, sizeof(endAfter));
+            const std::size_t countStill =
+                static_cast<std::size_t>(static_cast<unsigned char*>(endAfter) - listStorage2) / 0x20;
+            Check(countStill == 2 &&
+                      std::string(MsStringText(listStorage2)) == "KEPT_LONG_VALUE_BEFORE" &&
+                      g_engineStringDestroyCalls == 0 &&
+                      PluginLogged("the engine string destructor is not resolved"),
+                  "list probe: an unresolved string destructor refuses a shrink with one line "
+                  "before the kept element is changed");
+            g_missingEngineStringDestroy = false;
+
+            clearPending();
+            resetApplied();
+            setContentKinds(nullptr, 0);
+            setContentRegistry(nullptr);
+            ResetContentStringListStandIn();
+            g_buildingNames.resize(savedNames);
+            g_lastBuildingObject = savedLast;
+            g_buildingConstructs = savedConstructs;
+            g_buildingPrepares = savedPrepares;
+            g_buildingFinalises = savedFinalises;
+        }
+    }
+
+    // Trait: readable create-only fields are prefilled, untouched fields stay on write.
+    {
+        ResetTraitStandIn();
+        void* brave = SeedTraitStandIn("brave", 1);
+        Check(brave != nullptr, "read trait: the shipped trait seeds");
+        setContentRegistry(TraitStandInSlot());
+        clearPending();
+        resetApplied();
+        if (brave != nullptr) {
+            const std::int32_t aiHonor = 10;
+            const unsigned char personality = 1;
+            const std::int32_t attribute = 2;
+            const unsigned char randomByte = 1;
+            const std::int32_t hidden = 3;
+            std::memcpy(static_cast<unsigned char*>(brave) + 0xe90, &aiHonor, sizeof(aiHonor));
+            static_cast<unsigned char*>(brave)[0xf15] = personality;
+            std::memcpy(static_cast<unsigned char*>(brave) + 0xf10, &attribute, sizeof(attribute));
+            static_cast<unsigned char*>(brave)[0xf17] = randomByte;
+            std::memcpy(static_cast<unsigned char*>(brave) + 0xe88, &hidden, sizeof(hidden));
+            new (static_cast<unsigned char*>(brave) + 0x440) std::string("M_INSULT");
+
+            std::vector<unsigned char> buffer(8192);
+            int written = 0;
+            Check(readContentFields("trait", "brave", buffer.data(),
+                                    static_cast<int>(buffer.size()), &written) == 0,
+                  "read trait: the seeded trait reads");
+            const std::vector<ReadProbeField> fields =
+                ParseReadProbeFields(buffer.data(), written);
+            const ReadProbeField* honor = ProbeFieldNamed(fields, "ai_honor");
+            const ReadProbeField* flag = ProbeFieldNamed(fields, "personality");
+            const ReadProbeField* attr = ProbeFieldNamed(fields, "attribute");
+            const ReadProbeField* randomField = ProbeFieldNamed(fields, "random");
+            const ReadProbeField* hiddenField = ProbeFieldNamed(fields, "hidden");
+            const ReadProbeField* alias = ProbeFieldNamed(fields, "hidden_from_others");
+            const ReadProbeField* insult = ProbeFieldNamed(fields, "male_insult");
+            Check(honor != nullptr && honor->integer == 10 &&
+                      flag != nullptr && flag->type == 3 && flag->integer == 1 &&
+                      attr != nullptr && attr->type == 7 && attr->integer == 2 &&
+                      randomField != nullptr && randomField->type == 0 && randomField->integer == 1 &&
+                      hiddenField != nullptr && hiddenField->integer == 3 &&
+                      alias != nullptr && alias->integer == 3 &&
+                      insult != nullptr && insult->text == "M_INSULT",
+                  "read trait: create-only/derived flags and the visibility alias are readable");
+            Check(ProbeFieldNamed(fields, "potential") == nullptr &&
+                      ProbeFieldNamed(fields, "opposites") == nullptr,
+                  "read trait: the clause and the action list are not readable");
+
+            // A read-modify-write write lands only the named field; prefilled fields left alone stay.
+            DeclaredField write[1] = {};
+            write[0].field = "ai_honor";
+            write[0].type = static_cast<std::uint32_t>(Ck2NetValueType::Int32);
+            write[0].integer = 15;
+            Check(declareContent("trait", "testmod", "brave", 200, 1, write, 1) == 1,
+                  "override trait: a declaration naming the existing trait records");
+            applyContent();
+            Check(ProbeRead<std::int32_t>(brave, 0xe90) == 15 &&
+                      ProbeRead<unsigned char>(brave, 0xf15) == 1 &&
+                      ProbeRead<std::int32_t>(brave, 0xf10) == 2 &&
+                      ProbeRead<std::int32_t>(brave, 0xe88) == 3 &&
+                      std::string(MsStringText(static_cast<unsigned char*>(brave) + 0x440)) ==
+                          "M_INSULT",
+                  "override trait: ai_honor lands and untouched fields keep their values");
+
+            // Writing a prefilled create-only field after the prefill is still refused.
+            clearPending();
+            resetApplied();
+            DeclaredField refused[1] = {};
+            refused[0].field = "personality";
+            refused[0].type = static_cast<std::uint32_t>(Ck2NetValueType::Bool);
+            refused[0].integer = 0;
+            Check(declareContent("trait", "testmod", "brave", 201, 1, refused, 1) == 1,
+                  "override trait: a create-only field declaration records");
+            applyContent();
+            Check(ProbeRead<unsigned char>(brave, 0xf15) == 1 &&
+                      PluginLogged("field 'personality' cannot change on an existing definition"),
+                  "override trait: the create-only refusal still names the field");
+        }
+        clearPending();
+        resetApplied();
+        setContentRegistry(nullptr);
+        ResetTraitStandIn();
+    }
+
+    // A new declaration has no existing object: the read answers 1 and construct/insert still run.
+    {
+        setContentRegistry(BuildingRegistrySlot());
+        clearPending();
+        resetApplied();
+        int required = 0;
+        Check(readContentFields("building", "brand_new_wall", nullptr, 0, &required) == 1,
+              "new: the read answers 1 when no object holds the name");
+        clearPending();
+        resetApplied();
+        setContentRegistry(nullptr);
+    }
+}
+
 }  // namespace ck2net_test
+

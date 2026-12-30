@@ -101,7 +101,7 @@ get there:
 
 ### ABI
 
-Append-only table words 159-192 cover the HTTP/control surface; full signatures and contracts are in [ABI.md](ABI.md) (ABI version 99, from `ck2net/gen/abi.csv`).
+Append-only table words 159-192 cover the HTTP/control surface; full signatures and contracts are in [ABI.md](ABI.md) (ABI version 106, from `ck2net/gen/abi.csv`).
 Dispatch 159-160; status/time/session 161, 163, 164, 166, 167, 168, 171, 172, 190, 191; events/choices 169, 186, 170,
 192; decisions 173, 189, 174; characters/titles/data 175, 176, 177, 178, 179, 181, 182, 183, 184, 185, 187. Words 188
 (SetDecisionHighPriority), 193 (SetDecisionConditionTooltip), 194 (PushCharacterScope) and 195 (PopCharacterScope) are
@@ -480,10 +480,10 @@ accepted case-insensitively. `200` JSON:
   `culture`, `religion` (script keys).
 - `primaryTitle` (`{id,name,tier}` or `null`), `liege` (`{id,name}` or `null`; an independent ruler may resolve to
   itself), `capitalHolding` (`{id,name,tier}` or `null`).
-- `traits`, `modifiers`: script names (`genius`, `studying_hard`). `flags`: names with the trailing `<charId>` suffix
-  stripped, so `set_character_flag = do_not_disturb` reports `"do_not_disturb"`. Console `set_char_flag <flag>
-  [charId]` stores its argument verbatim; `HasFlag`/script lookups need the suffixed `<flag><charId>` name, and
-  clearing a script- or decision-set flag needs the suffixed `clr_char_flag` token.
+- `traits`, `modifiers`: script names (`genius`, `studying_hard`). `flags`: the character's interned flag names
+  verbatim, so `set_character_flag = do_not_disturb` and `SetFlag("do_not_disturb")` both report
+  `"do_not_disturb"` (a script `flag@target` entry keeps its target suffix). Console `set_char_flag <flag>
+  [charId]` stores its argument verbatim; pass the plain `<flag>` name to match a plain script flag or `HasFlag`.
 - `gold` is the Q15 treasury / 32768; `prestige`, `piety`, `score` are thousandths / 1000, unrounded. `diplomacy`,
   `martial`, `stewardship`, `intrigue`, `learning` are engine attribute totals (floored at 0).
 
@@ -648,8 +648,9 @@ synchronously and have taken effect when the reply arrives. Kind 2 (`event`, `de
 `prestige`, `kill`, `capital`, ...) answer `Command broadcasted` and queue the command for a later tick: `200
 {"ok":true,"output":"Command broadcasted"}` means queued, not applied - read state again after a tick. Engine gates
 apply unchanged (Ironman: `Commands disabled during Ironman mode`; multiplayer cheats; developer-only). `set_char_flag
-<flag> [charId]` stores the name verbatim (no character-id suffix): pass `<flag><charId>` for `HasFlag`/script
-lookups; `clr_char_flag` likewise needs the suffixed key for script/decision-set flags.
+<flag> [charId]` stores the name verbatim: pass the plain `<flag>` name that `HasFlag` and plain script
+`has_character_flag = <flag>` use, and the suffixed key only for a script's `flag@target` form. `clr_char_flag`
+uses the same key.
 `gold`/`add_gold`/`give_minor_title` are not console commands here (`200 ok:false` "Unknown command"); use `POST
 /game/character/{id}/minor-title`. Only run commands you mean on that save.
 
@@ -752,8 +753,10 @@ the declared/recorded/applied counts and item names/ids, whether content append 
 mod's namespace ranges. Read-only; no body context and no game phase (launcher, mainMenu, inGame answer alike). Kind
 filter: path segment (`/game/content/events`) or query (`/game/content?kind=events`); path wins; case-insensitive on
 the canonical name or singular alias; the reply reports the canonical name; anything else is `400` on the HTTP thread.
-Without a filter every mod's `kinds` array holds all twelve kinds in this order, zero-filled; a filter narrows only
-`kinds`, while `namespaces` stays.
+Without a filter every mod's `kinds` array holds all forty-one kinds in this order, zero-filled; a filter narrows
+only `kinds`, while `namespaces` stays. `holding_type` is modify-only (a fixed 9-slot array; only its `trigger` clause
+can be rewritten) and is deliberately not a manifest kind: it never appears in `kinds`, `/game/content/holding_types`
+is an unknown filter (`400`), and its clause install/refusal is a native log line only.
 
 | canonical | alias | kind |
 | --- | --- | --- |
@@ -764,9 +767,38 @@ Without a filter every mod's `kinds` array holds all twelve kinds in this order,
 | `event_modifiers` | `event_modifier` | append window (`event_modifier`) |
 | `opinion_modifiers` | `opinion_modifier` | append window (`opinion_modifier`) |
 | `minor_titles` | `minor_title` | append window (`minor_title`) |
+| `job_titles` | `job_title` | append window (`job_title`) |
+| `job_actions` | `job_action` | append window (`job_action`) |
+| `council_positions` | `council_position` | append window (`council_position`) |
+| `cb_types` | `cb_type` | append window (`cb_type`) |
+| `mercenaries` | `mercenary` | append window (`mercenary`) |
+| `culture_groups` | `culture_group` | append window (`culture_group`) |
+| `cultures` | `culture` | append window (`culture`) |
+| `religion_groups` | `religion_group` | append window (`religion_group`) |
+| `religions` | `religion` | append window (`religion`) |
+| `religion_modifiers` | `religion_modifier` | append window (`religion_modifier`) |
+| `religion_feature_groups` | `religion_feature_group` | append window (`religion_feature_group`) |
+| `religion_features` | `religion_feature` | append window (`religion_feature`) |
+| `law_groups` | `law_group` | append window (`law_group`) |
+| `laws` | `law` | append window (`law`) |
+| `governments` | `government` | append window (`government`) |
+| `retinue_subunits` | `retinue_subunit` | append window (`retinue_subunit`) |
+| `wonders` | `wonder` | append window (`wonder`) |
+| `wonder_upgrades` | `wonder_upgrade` | append window (`wonder_upgrade`) |
+| `trade_routes` | `trade_route` | append window (`trade_route`) |
+| `offmap_powers` | `offmap_power` | append window (`offmap_power`) |
+| `offmap_policies` | `offmap_policy` | append window (`offmap_policy`) |
+| `offmap_statuses` | `offmap_status` | append window (`offmap_status`) |
+| `artifacts` | `artifact` | append window (`artifact`) |
+| `bloodlines` | `bloodline` | append window (`bloodline`) |
+| `objectives` | `objective` | append window (`objective`) |
+| `execution_methods` | `execution_method` | append window (`execution_method`) |
+| `succession_voting` | `succession_voting` | append window (`succession_voting`) |
+| `council_voting` | `council_voting` | append window (`council_voting`) |
 | `game_rules` | `game_rule` | append window (`game_rule`) |
 | `nicknames` | `nickname` | append window (`nickname`) |
 | `defined_text` | `defined_text` | bespoke builder after the applier |
+| `traits` | `trait` | append window (`trait`) |
 | `on_actions` | `on_action` | direct (`RegisterAction` listener / `AddActionEvent`) |
 | `namespaces` | `namespace` | direct (`RegisterEventNamespace`) |
 

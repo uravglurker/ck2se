@@ -26,8 +26,17 @@ namespace Ck2Net.Host
         private static readonly string[] CanonicalKinds =
         {
             "events", "event_blocks", "decisions", "buildings", "event_modifiers",
-            "opinion_modifiers", "minor_titles", "game_rules", "nicknames", "defined_text",
-            "on_actions", "namespaces",
+            "opinion_modifiers", "minor_titles", "job_titles", "job_actions",
+            "council_positions", "cb_types", "mercenaries", "culture_groups", "cultures",
+            "religion_groups", "religions", "religion_modifiers",
+            "religion_feature_groups", "religion_features", "law_groups", "laws",
+            "governments", "retinue_subunits", "wonders", "wonder_upgrades", "trade_routes",
+            "offmap_powers", "offmap_policies", "offmap_statuses", "artifacts", "bloodlines",
+            "objectives", "execution_methods",
+            "succession_voting", "council_voting",
+            "game_rules", "nicknames",
+            "defined_text",
+            "traits", "on_actions", "namespaces",
         };
 
         private static readonly Dictionary<string, string> KindNames = CreateKindNames();
@@ -179,9 +188,38 @@ namespace Ck2Net.Host
             Add("event_modifiers", "event_modifier");
             Add("opinion_modifiers", "opinion_modifier");
             Add("minor_titles", "minor_title");
+            Add("job_titles", "job_title");
+            Add("job_actions", "job_action");
+            Add("council_positions", "council_position");
+            Add("cb_types", "cb_type");
+            Add("mercenaries", "mercenary");
+            Add("culture_groups", "culture_group");
+            Add("cultures", "culture");
+            Add("religion_groups", "religion_group");
+            Add("religions", "religion");
+            Add("religion_modifiers", "religion_modifier");
+            Add("religion_feature_groups", "religion_feature_group");
+            Add("religion_features", "religion_feature");
+            Add("law_groups", "law_group");
+            Add("laws", "law");
+            Add("governments", "government");
+            Add("retinue_subunits", "retinue_subunit");
+            Add("wonders", "wonder");
+            Add("wonder_upgrades", "wonder_upgrade");
+            Add("trade_routes", "trade_route");
+            Add("offmap_powers", "offmap_power");
+            Add("offmap_policies", "offmap_policy");
+            Add("offmap_statuses", "offmap_status");
+            Add("artifacts", "artifact");
+            Add("bloodlines", "bloodline");
+            Add("objectives", "objective");
+            Add("execution_methods", "execution_method");
+            Add("council_voting", "council_voting");
+            Add("succession_voting", "succession_voting");
             Add("game_rules", "game_rule");
             Add("nicknames", "nickname");
             Add("defined_text", "defined_text");
+            Add("traits", "trait");
             Add("on_actions", "on_action");
             Add("namespaces", "namespace");
             return map;

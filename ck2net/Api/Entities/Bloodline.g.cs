@@ -11,10 +11,23 @@ namespace Ck2Net.Api
     public sealed partial class Bloodline : ContentDefinition
     {
         internal const int kEntityBloodline = 3;
-        internal const int kExpectedHandMembers = 0;
-        internal static readonly string[] kHandMemberNames = {  };
+        internal const int kExpectedHandMembers = 2;
+        internal static readonly string[] kHandMemberNames = { "Active", "Flags" };
 
-        public int Order { set => Set("$order", value); } // unique per mod: a recompile must not renumber a save
+        private readonly string _name = "";
+
+        public Bloodline(string name)
+            : this()
+        {
+            ArgumentNullException.ThrowIfNull(name);
+            _name = name;
+        }
+
+        public string Name => _name;
+
+        public string Title => _name; // localisation key, not text
+
+        public string Description => _name + "_desc"; // localisation key, not text
 
         private ModifierBlock? _modifiers;
 
@@ -30,6 +43,8 @@ namespace Ck2Net.Api
             }
         }
 
+        // 2 hand members live in Bloodline.cs; ck2net/gen/base/members.csv names them.
+
         private T GetBag<T>(string field, T fallback)
         {
             IReadOnlyList<ContentValue> values = Values;
@@ -40,6 +55,8 @@ namespace Ck2Net.Api
                 object? recorded = values[index].Value;
                 if (recorded is T typed)
                     return typed;
+                if (recorded is int signedInt && typeof(T) == typeof(uint))
+                    return (T)(object)unchecked((uint)signedInt);
                 if (recorded != null && typeof(T).IsEnum)
                     return (T)Enum.ToObject(typeof(T), recorded);
                 throw new InvalidCastException("ck2net: " + field + " recorded " +
@@ -52,25 +69,19 @@ namespace Ck2Net.Api
         public bool AllowBastards
         {
             get => GetBag<bool>("allow_bastards", false);
-            set => TrySetAllowBastards(value);
+            set => Set("allow_bastards", value);
         }
 
-        private static bool _refusedAllowBastards;
-
-        public bool TrySetAllowBastards(bool value)
+        public BloodlineInheritance Inheritance
         {
-            if (!_refusedAllowBastards)
-            {
-                _refusedAllowBastards = true;
-                BaseLog.Refuse("Bloodline.AllowBastards", "no-mutator");
-            }
-            return false;
+            get => GetBag<BloodlineInheritance>("inheritance", (BloodlineInheritance)0);
+            set => Set("inheritance", (int)value);
         }
 
-        public uint Inheritance
+        public bool MatrilinealOverride
         {
-            get => GetBag<uint>("inheritance", default(uint));
-            set => Set("inheritance", value);
+            get => GetBag<bool>("matrilineal_override", false);
+            set => Set("matrilineal_override", value);
         }
 
         public string Picture
@@ -82,19 +93,7 @@ namespace Ck2Net.Api
         public bool Stacking
         {
             get => GetBag<bool>("stacking", false);
-            set => TrySetStacking(value);
-        }
-
-        private static bool _refusedStacking;
-
-        public bool TrySetStacking(bool value)
-        {
-            if (!_refusedStacking)
-            {
-                _refusedStacking = true;
-                BaseLog.Refuse("Bloodline.Stacking", "no-mutator");
-            }
-            return false;
+            set => Set("stacking", value);
         }
     }
 }

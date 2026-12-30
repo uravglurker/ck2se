@@ -10,6 +10,9 @@ void FillTable(Table* table, int version) {
     table->RegisterEffect = &TableRegisterEffect;
     table->RegisterTriggerOverride = &TableRegisterTriggerOverride;
     table->RegisterEffectOverride = &TableRegisterEffectOverride;
+    table->RegisterScoreValue = &TableRegisterScoreValue;
+    table->HasScoreValue = &TableHasScoreValue;
+    table->ReadContentFields = &TableReadContentFields;
     table->CallOriginalTrigger = &TableCallOriginalTrigger;
     table->CallOriginalEffect = &TableCallOriginalEffect;
     table->GetId = g_characterWired[kSlotGetId] ? &ck2net::CharacterGetId : &StubGetId;
@@ -63,6 +66,13 @@ void FillTable(Table* table, int version) {
     table->SetDecisionIcon = &TableSetDecisionIcon;
     table->RegisterBuilding = &TableRegisterBuilding;
     table->RegisterMinorTitle = &TableRegisterMinorTitle;
+    table->RegisterJobTitle = &TableRegisterJobTitle;
+    table->SetDefinitionClause = &TableSetDefinitionClause;
+    table->SetLawClause = &TableSetLawClause;
+    table->SetSuccessionVotingBlock = &TableSetSuccessionVotingBlock;
+    table->SetSuccessionVotingStances = &TableSetSuccessionVotingStances;
+    table->SetContentWeightedBlock = &TableSetContentWeightedBlock;
+    table->SetContentWeightedBlockFloat = &TableSetContentWeightedBlockFloat;
     table->FireEvent = &TableFireEvent;
     table->FireEventDelayed = &TableFireEventDelayed;
     table->SaveEventTarget = &TableSaveEventTarget;

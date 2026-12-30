@@ -334,10 +334,32 @@ if(CK2SE_NETHOST_DIR)
     ck2net_plugin_test_console.cpp
     ck2net_plugin_test_tier2.cpp
     ck2net_plugin_test_override.cpp
+    ck2net_plugin_test_score_value.cpp
     ck2net_plugin_test_content.cpp
     ck2net_plugin_test_minor_title.cpp
+    ck2net_plugin_test_job_title.cpp
+    ck2net_plugin_test_job_action.cpp
+    ck2net_plugin_test_council_position.cpp
+    ck2net_plugin_test_cb_type.cpp
+    ck2net_plugin_test_mercenary.cpp
+    ck2net_plugin_test_government.cpp
+    ck2net_plugin_test_retinue_subunit.cpp
+    ck2net_plugin_test_wonder.cpp
+    ck2net_plugin_test_trade_offmap.cpp
+    ck2net_plugin_test_artifact_bloodline.cpp
+    ck2net_plugin_test_objective_execution.cpp
+    ck2net_plugin_test_council_voting.cpp
+    ck2net_plugin_test_religion_feature.cpp
+    ck2net_plugin_test_holding_type.cpp
+    ck2net_plugin_test_culture.cpp
+    ck2net_plugin_test_religion.cpp
+    ck2net_plugin_test_trait.cpp
+    ck2net_plugin_test_law.cpp
+    ck2net_plugin_test_succession_voting.cpp
     ck2net_plugin_test_opinion_modifier.cpp
+    ck2net_plugin_test_religion_modifier.cpp
     ck2net_plugin_test_event_modifier.cpp
+    ck2net_plugin_test_modifier_block.cpp
     ck2net_plugin_test_game_rule.cpp
     ck2net_plugin_test_nickname.cpp
     ck2net_plugin_test_screenshot.cpp

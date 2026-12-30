@@ -11,8 +11,8 @@ namespace Ck2Net.Api
     public sealed partial class CouncilVoting : ContentDefinition
     {
         internal const int kEntityCouncilVoting = 33;
-        internal const int kExpectedHandMembers = 0;
-        internal static readonly string[] kHandMemberNames = {  };
+        internal const int kExpectedHandMembers = 1;
+        internal static readonly string[] kHandMemberNames = { "Triggers" };
 
         private readonly string _name = "";
 
@@ -29,6 +29,8 @@ namespace Ck2Net.Api
 
         public string Description => _name + "_desc"; // localisation key, not text
 
+        // 1 hand member lives in CouncilVoting.cs; ck2net/gen/base/members.csv names them.
+
         private T GetBag<T>(string field, T fallback)
         {
             IReadOnlyList<ContentValue> values = Values;
@@ -39,6 +41,8 @@ namespace Ck2Net.Api
                 object? recorded = values[index].Value;
                 if (recorded is T typed)
                     return typed;
+                if (recorded is int signedInt && typeof(T) == typeof(uint))
+                    return (T)(object)unchecked((uint)signedInt);
                 if (recorded != null && typeof(T).IsEnum)
                     return (T)Enum.ToObject(typeof(T), recorded);
                 throw new InvalidCastException("ck2net: " + field + " recorded " +
@@ -50,14 +54,14 @@ namespace Ck2Net.Api
 
         public int Icon
         {
-            get => GetBag<int>("icon", default(int));
+            get => GetBag<int>("icon", 1);
             set => Set("icon", value);
         }
 
-        public uint PatternType
+        public PatternType PatternType
         {
-            get => GetBag<uint>("pattern_type", default(uint));
-            set => Set("pattern_type", value);
+            get => GetBag<PatternType>("pattern_type", (PatternType)3);
+            set => Set("pattern_type", (int)value);
         }
     }
 }

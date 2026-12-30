@@ -489,6 +489,18 @@ void StubAddOverrideClass(std::uint64_t id, void* vtable) {
 
 void StubClearOverrideClasses() { g_stubOverrideClassCount = 0; }
 
+// The engine string destructor (id 2640 / 0x1400AF430) the content string-list writer calls when a
+// shorter list drops trailing elements on an existing definition.
+bool g_missingEngineStringDestroy = false;
+int g_engineStringDestroyCalls = 0;
+
+void __cdecl StandInEngineStringDestroy(void* at) {
+    ++g_engineStringDestroyCalls;
+    if (at == nullptr) return;
+    reinterpret_cast<std::string*>(at)->~basic_string();
+    std::memset(at, 0, 0x20);
+}
+
 std::uintptr_t __cdecl StubLookup(std::uint64_t id) {
     if (id == 17276) return reinterpret_cast<std::uintptr_t>(&StandInHoldingAddBuilding);
     for (int index = 0; index < g_stubOverrideClassCount; ++index) {
@@ -544,8 +556,209 @@ std::uintptr_t __cdecl StubLookup(std::uint64_t id) {
     if (address == 0x140A7A340) {
         return reinterpret_cast<std::uintptr_t>(&StandInMinorTitleCtor);
     }
+    // religion_feature child ctor (id 17014) and token finder (id 16768).
+    if (address == 0x140992B70) {
+        return reinterpret_cast<std::uintptr_t>(&StandInReligionFeatureGroupCtor);
+    }
+    if (address == 0x1409C4570) {
+        return reinterpret_cast<std::uintptr_t>(&StandInReligionFeatureChildCtor);
+    }
+    if (address == 0x1409927F0) {
+        return reinterpret_cast<std::uintptr_t>(&StandInReligionFeatureFind);
+    }
+    // objective and execution_method content-kind ctors (ids 7050 and 6923).
+    if (address == 0x140367250) {
+        return reinterpret_cast<std::uintptr_t>(&StandInObjectiveCtor);
+    }
+    if (address == 0x140354810) {
+        return reinterpret_cast<std::uintptr_t>(&StandInExecutionMethodCtor);
+    }
     if (address == 0x140A874E0) {
         return reinterpret_cast<std::uintptr_t>(&StandInMinorTitleInsert);
+    }
+    // The job-title ctor and object finaliser (ids 18048 and 18057).
+    if (address == 0x140A780B0) {
+        return reinterpret_cast<std::uintptr_t>(&StandInJobTitleCtor);
+    }
+    if (address == 0x140A79900) {
+        return reinterpret_cast<std::uintptr_t>(&StandInJobTitleFinaliser);
+    }
+    // The culture/culture_group content kinds: group ctor/finder, culture ctor/hash insert/find,
+    // the alias map, the name-list vector pushes and the embedded block namer.
+    // The religion/religion_group content kinds: group ctor/find, religion ctor, the clone
+    // insert FUN_140991270, the linker FUN_14099D5C0, the finaliser FUN_14099EB30 and the
+    // clone finder FUN_1409A6760 (which the runtime tests use too).
+    if (address == 0x140992C90) {
+        return reinterpret_cast<std::uintptr_t>(&StandInReligionContentGroupCtor);
+    }
+    if (address == 0x140992720) {
+        if (g_religionContentMode)
+            return reinterpret_cast<std::uintptr_t>(&StandInReligionContentGroupFind);
+        return g_missingCharacterEntryPoints
+                   ? 0
+                   : reinterpret_cast<std::uintptr_t>(&StandInReligionGroupFind);
+    }
+    if (address == 0x1409940E0) {
+        return reinterpret_cast<std::uintptr_t>(&StandInReligionContentCtor);
+    }
+    if (address == 0x140991270) {
+        return reinterpret_cast<std::uintptr_t>(&StandInReligionContentClone);
+    }
+    if (address == 0x14099D5C0) {
+        return reinterpret_cast<std::uintptr_t>(&StandInReligionContentLinker);
+    }
+    if (address == 0x14099EB30) {
+        return reinterpret_cast<std::uintptr_t>(&StandInReligionContentFinaliser);
+    }
+    if (address == 0x1409A6760) {
+        if (g_religionContentMode)
+            return reinterpret_cast<std::uintptr_t>(&StandInReligionContentFind);
+        return g_missingCharacterEntryPoints
+                   ? 0
+                   : reinterpret_cast<std::uintptr_t>(&StandInReligionFind);
+    }
+    // The culture/culture_group content kinds: group ctor/finder, culture ctor/hash insert/find,
+    // the alias map, the name-list vector pushes and the embedded block namer.
+    if (address == 0x14045C850) {
+        return reinterpret_cast<std::uintptr_t>(&StandInCultureContentGroupCtor);
+    }
+    if (address == 0x14045C690) {
+        return reinterpret_cast<std::uintptr_t>(&StandInCultureContentGroupFind);
+    }
+    if (address == 0x14045C770) {
+        return reinterpret_cast<std::uintptr_t>(&StandInCultureContentAliasMap);
+    }
+    if (address == 0x14045DD90) {
+        if (g_cultureContentMode)
+            return reinterpret_cast<std::uintptr_t>(&StandInCultureContentCtor);
+        if (g_missingCharacterIds) return 0;
+        ++g_witnessResolutions;
+        return address;
+    }
+    if (address == 0x140461EE0) {
+        return reinterpret_cast<std::uintptr_t>(&StandInCultureContentHashInsert);
+    }
+    if (address == 0x140461F80) {
+        if (g_cultureContentMode)
+            return reinterpret_cast<std::uintptr_t>(&StandInCultureContentFind);
+        return g_missingCharacterEntryPoints
+                   ? 0
+                   : reinterpret_cast<std::uintptr_t>(&StandInCultureFind);
+    }
+    if (address == 0x140169E00) {
+        return reinterpret_cast<std::uintptr_t>(&StandInCultureContentStringVectorPush);
+    }
+    if (address == 0x1400EB720) {
+        return reinterpret_cast<std::uintptr_t>(&StandInCultureContentIntVectorPush);
+    }
+    if (address == 0x140870910) {
+        return reinterpret_cast<std::uintptr_t>(&StandInCultureContentBlockName);
+    }
+    if (address == 0x1407B9820) {
+        return reinterpret_cast<std::uintptr_t>(&StandInCultureContentGraphicalManager);
+    }
+    if (address == 0x1407BA2E0) {
+        return reinterpret_cast<std::uintptr_t>(&StandInCultureContentGraphicalLookup);
+    }
+    // The job_action ctor and object finaliser (ids 6536 and 6543).
+    if (address == 0x140332120) {
+        return reinterpret_cast<std::uintptr_t>(&StandInJobActionCtor);
+    }
+    if (address == 0x140332A30) {
+        return reinterpret_cast<std::uintptr_t>(&StandInJobActionFinaliser);
+    }
+    // The council_position object ctor (id 8232).
+    if (address == 0x140407FD0) {
+        return reinterpret_cast<std::uintptr_t>(&StandInCouncilPositionCtor);
+    }
+    // The cb_type object ctor (id 4361).
+    if (address == 0x1401A9DE0) {
+        return reinterpret_cast<std::uintptr_t>(&StandInCbTypeCtor);
+    }
+    // The mercenary object ctor (id 14899), bespoke hash insert (id 14912) and name finder
+    // (id 8446): the harness drives the real content applier over the mercenary stand-in.
+    if (address == 0x14082F990) {
+        return reinterpret_cast<std::uintptr_t>(&StandInMercenaryCtor);
+    }
+    // The retinue_subunit object ctor (id 17095) and linear-scan finder (id 17108).
+    if (address == 0x1409D1AE0) {
+        return reinterpret_cast<std::uintptr_t>(&StandInRetinueCtor);
+    }
+    if (address == 0x1409D2EB0) {
+        return reinterpret_cast<std::uintptr_t>(&StandInRetinueFind);
+    }
+    // The wonder / wonder_upgrade ctors (ids 21629/21752) and the two collection append helpers
+    // (FUN_140C09450 id 21734, FUN_14026F4F0 id 5289).
+    if (address == 0x140BF7C20) {
+        return reinterpret_cast<std::uintptr_t>(&StandInWonderCtor);
+    }
+    if (address == 0x140C0AA60) {
+        return reinterpret_cast<std::uintptr_t>(&StandInWonderUpgradeCtor);
+    }
+    if (address == 0x140C09450) {
+        return reinterpret_cast<std::uintptr_t>(&StandInTokenListAppend);
+    }
+    if (address == 0x14026F4F0) {
+        return reinterpret_cast<std::uintptr_t>(&StandInUpgradeRefAppend);
+    }
+    // trade_route / offmap_power / offmap_policy / offmap_status content kinds.
+    if (address == 0x140A9ECE0) {
+        return reinterpret_cast<std::uintptr_t>(&StandInTradeRouteCtor);
+    }
+    if (address == 0x140AA1A60) {
+        return reinterpret_cast<std::uintptr_t>(&StandInTradeRouteHashInsert);
+    }
+    if (address == 0x140AA1B20) {
+        return reinterpret_cast<std::uintptr_t>(&StandInTradeRouteFind);
+    }
+    if (address == 0x1408A06C0) {
+        return reinterpret_cast<std::uintptr_t>(&StandInOffmapPowerCtor);
+    }
+    if (address == 0x1408A2500) {
+        return reinterpret_cast<std::uintptr_t>(&StandInOffmapPowerFind);
+    }
+    if (address == 0x1400EB7B0) {
+        return reinterpret_cast<std::uintptr_t>(&StandInIntTokenGrow);
+    }
+    // The government object ctor (id 14070), its holding/tier index maps (ids 17322/17933).
+    if (address == 0x1407AE330) {
+        return reinterpret_cast<std::uintptr_t>(&StandInGovernmentCtor);
+    }
+    if (address == 0x1409FA640) {
+        return reinterpret_cast<std::uintptr_t>(&StandInHoldingIndexMap);
+    }
+    if (address == 0x140A4E9D0) {
+        return reinterpret_cast<std::uintptr_t>(&StandInTierMap);
+    }
+    if (address == 0x140831770) {
+        return reinterpret_cast<std::uintptr_t>(&StandInOpinionModifierInsert);
+    }
+    if (address == 0x140431CC0) {
+        return reinterpret_cast<std::uintptr_t>(&StandInOpinionModifierFind);
+    }
+    // The trait ctor, hash insert, name finder and object finaliser (ids 18399, 18443, 18444
+    // and 18424): the harness drives the real content applier and fan-out over this registry.
+    if (address == 0x140AA4300) {
+        return reinterpret_cast<std::uintptr_t>(&StandInTraitCtor);
+    }
+    if (address == 0x140AAB140) {
+        return reinterpret_cast<std::uintptr_t>(&StandInTraitHashInsert);
+    }
+    if (address == 0x140AAB200) {
+        return reinterpret_cast<std::uintptr_t>(&StandInTraitFind);
+    }
+    if (address == 0x140AA7550) {
+        return reinterpret_cast<std::uintptr_t>(&StandInTraitFinaliser);
+    }
+    // The succession_voting object ctor (id 17703), stance ctor (17701) and token finder (17709).
+    if (address == 0x140A2DBE0) {
+        return reinterpret_cast<std::uintptr_t>(&StandInSuccessionVotingCtor);
+    }
+    if (address == 0x140A2DA60) {
+        return reinterpret_cast<std::uintptr_t>(&StandInSuccessionVotingStanceCtor);
+    }
+    if (address == 0x140A2E3A0) {
+        return reinterpret_cast<std::uintptr_t>(&StandInSuccessionVotingFind);
     }
     // The opinion-modifier ctor, hash insert and name-hash finder (ids 15649, 4373 and 4374):
     // the harness drives the real content applier over this registry.
@@ -642,6 +855,16 @@ std::uintptr_t __cdecl StubLookup(std::uint64_t id) {
             return g_missingDecisionCtor
                        ? 0
                        : reinterpret_cast<std::uintptr_t>(&StandInDecisionCtor);
+        case 0x140463BD0:
+            return reinterpret_cast<std::uintptr_t>(&StandInLawGroupCtor);
+        case 0x14046DA30:
+            return reinterpret_cast<std::uintptr_t>(&StandInLawGroupInsert);
+        case 0x14046DAD0:
+            return reinterpret_cast<std::uintptr_t>(&StandInLawGroupFind);
+        case 0x14046B770:
+            return reinterpret_cast<std::uintptr_t>(&StandInLawAttachParent);
+        case 0x1404650A0:
+            return reinterpret_cast<std::uintptr_t>(&StandInLawAttachDefault);
         case 0x14102C7D8: return reinterpret_cast<std::uintptr_t>(g_decisionVtable);
         case 0x14017C680: return reinterpret_cast<std::uintptr_t>(&TestDecisionMapInsert);
         case 0x1400CEFF0: return reinterpret_cast<std::uintptr_t>(&TestDecisionVectorPush);
@@ -652,15 +875,19 @@ std::uintptr_t __cdecl StubLookup(std::uint64_t id) {
                        : reinterpret_cast<std::uintptr_t>(&StandInDecisionTargetFilter);
         case 0x140DC423C: return reinterpret_cast<std::uintptr_t>(&TestDecisionAlloc);
         case 0x140DC4520: return reinterpret_cast<std::uintptr_t>(&TestDecisionFree);
-        // The decision row tooltip bodies (ids 8849, 8850, 15240, 12405) and the engine string
-        // destructor (2640): resolved so the tooltip wiring line passes at plugin load; the
-        // tooltip core tests drive their own stand-ins, so these addresses are never called here.
+        // The decision row tooltip bodies (ids 8849, 8850, 15240, 12405): resolved so the tooltip
+        // wiring line passes at plugin load; the tooltip core tests drive their own stand-ins,
+        // so these addresses are never called here. The engine string destructor (2640) is the
+        // content writer's list-shrink helper in the harness.
         case 0x1404654C0:
         case 0x140465890:
         case 0x14086DF90:
         case 0x1406996A0:
-        case 0x1400AF430:
             return address;
+        case 0x1400AF430:
+            return g_missingEngineStringDestroy
+                       ? 0
+                       : reinterpret_cast<std::uintptr_t>(&StandInEngineStringDestroy);
         case 0x1406CC120: return reinterpret_cast<std::uintptr_t>(&StandInEventManager);
         case 0x1406C6610:
             return g_missingEventCtor
@@ -675,7 +902,15 @@ std::uintptr_t __cdecl StubLookup(std::uint64_t id) {
         case 0x1406CF630: return reinterpret_cast<std::uintptr_t>(&StandInEventIndexBuild);
         case 0x1406CAA70: return reinterpret_cast<std::uintptr_t>(&StandInEventAvailable);
         case 0x14166601C: return reinterpret_cast<std::uintptr_t>(&g_testCourtiersMtthEvents);
+        // The weighted-block modifier entry classes the replacement path owns and destroys. Each
+        // class id maps to its own stand-in entry table so a wrong per-class id is distinguishable.
         case 0x141072330: return reinterpret_cast<std::uintptr_t>(g_mtthEntryVtable);
+        case 0x141072180: return reinterpret_cast<std::uintptr_t>(g_scoreValueEntryVtables[0]);
+        case 0x1410723E8: return reinterpret_cast<std::uintptr_t>(g_scoreValueEntryVtables[1]);
+        case 0x1410724A8: return reinterpret_cast<std::uintptr_t>(g_scoreValueEntryVtables[2]);
+        case 0x141072560: return reinterpret_cast<std::uintptr_t>(g_scoreValueEntryVtables[3]);
+        case 0x141072620: return reinterpret_cast<std::uintptr_t>(g_scoreValueEntryVtables[4]);
+        case 0x1410726E0: return reinterpret_cast<std::uintptr_t>(g_scoreValueEntryVtables[5]);
         case 0x140ACC080: return reinterpret_cast<std::uintptr_t>(&StandInMtthEntryTrigger);
         case 0x14082C720: return reinterpret_cast<std::uintptr_t>(&StandInMtthEntryApply);
         case 0x14082E850: return reinterpret_cast<std::uintptr_t>(&StandInMtthEvaluate);

@@ -58,6 +58,8 @@ namespace Ck2Net.Api
                 object? recorded = values[index].Value;
                 if (recorded is T typed)
                     return typed;
+                if (recorded is int signedInt && typeof(T) == typeof(uint))
+                    return (T)(object)unchecked((uint)signedInt);
                 if (recorded != null && typeof(T).IsEnum)
                     return (T)Enum.ToObject(typeof(T), recorded);
                 throw new InvalidCastException("ck2net: " + field + " recorded " +
@@ -267,7 +269,7 @@ namespace Ck2Net.Api
 
         public IList<string> NotIfXExists
         {
-            get => GetBag<IList<string>>("not_if_x_exists", Array.Empty<string>());
+            get => List("not_if_x_exists");
             set => Set("not_if_x_exists", System.Linq.Enumerable.ToArray(value));
         }
 
@@ -291,7 +293,7 @@ namespace Ck2Net.Api
 
         public IList<string> Prerequisites
         {
-            get => GetBag<IList<string>>("prerequisites", Array.Empty<string>());
+            get => List("prerequisites");
             set => Set("prerequisites", System.Linq.Enumerable.ToArray(value));
         }
 
