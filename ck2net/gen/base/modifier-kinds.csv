@@ -1,0 +1,2 @@
+kind,locator,note
+job_actions,0x140332710#L88 -> 0x140870C40#L25 -> 0x14086D420#L91,"the job_action parser's default arm forwards every modifier key to 0x140870C40, which reaches the block store 0x14086D420#L91; the embedded event_modifier sits at object+0x188 (0x140332120#L80)"

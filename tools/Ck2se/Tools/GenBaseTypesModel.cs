@@ -1188,9 +1188,9 @@ public static class GenBaseTypesModel
                 if (!propertyByKey.ContainsKey(key))
                 {
                     propertyOrder.Add(key);
+                    propertyByKey[key] = entry;
                 }
 
-                propertyByKey[key] = entry;
                 continue;
             }
 

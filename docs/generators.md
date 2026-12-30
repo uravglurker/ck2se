@@ -20,7 +20,9 @@ and a CK2 3.3.3 `CK2game.exe` (`--exe` or `CK2_GAME_EXE`). It writes
   writers, including `action-list` with its `job-title-action-list` writer,
   `parent-name` with the `parent-name` writer (shape D parent references),
   `const-int32` with the `constant-int32` writer (keys the engine parser maps
-  to a fixed word) and the `create-only` access token for fields that cannot
+  to a fixed word), `event-modifier-name` with the `event-modifier-name` writer
+  (an `event_modifier` name resolved to its engine pointer by `FUN_140874D00`)
+  and the `create-only` access token for fields that cannot
   change on an existing definition. Width-0 alias rows may use the
   `trait-visibility` writer (the two visibility spellings sharing `+0xe88`) or
   the `trait-string-alias` writer (the `child_compliment_adj` alias of
@@ -41,16 +43,21 @@ and a CK2 3.3.3 `CK2game.exe` (`--exe` or `CK2_GAME_EXE`). It writes
   `parent_kind`, `parent_create_id`, `parent_container` and `parent_field` and
   uses `insert=parent`, which emits the `Ck2NetParentDesc` fields of
   `Ck2NetKindDesc` and runs the link callback before the child's hash+vector
-  insert. A `requires` entry naming `job_actions` is satisfied by the
-  engine-loaded job-action registry before the append window; `law` requires
-  `law_group`, which the applier applies first even though `law` sorts before
-  it. Any other kind missing from `kinds.csv` still refuses the dependent kind.
+  insert. A `requires` entry may name a kind by its descriptor kind (`law`
+  requires `law_group`) or by its manifest family (`job_title` requires
+  `job_actions`, which resolves to the `job_action` kind): the applier applies
+  the required kind first and refuses the dependent when it is refused, even
+  when the dependent sorts before it. Any other kind missing from `kinds.csv`
+  stalls the dependent kind.
 - `ck2net/gen/base/`: inputs `bases.csv`, `overrides.csv`, `seeds.csv`,
-  `shared-paths.csv`, `enums.csv`, `exemptions.csv`; generated
-  `members.csv`, `modifier-keys.csv`, `native-keys.csv`. A content override
-  row with `status=proved` adds or upgrades a generated bag member (the
-  optional `path` supplies its read path); `status=hand` adds a hand member
-  the partial C# file declares.
+  `shared-paths.csv`, `modifier-kinds.csv`, `enums.csv`, `exemptions.csv`;
+  generated `members.csv`, `modifier-keys.csv`, `native-keys.csv`. A content
+  override row with `status=proved` adds or upgrades a generated bag member
+  (the optional `path` supplies its read path); `status=hand` adds a hand
+  member the partial C# file declares. `modifier-kinds.csv` names content
+  kinds beyond the census `applies_to` list that accept the shared modifier
+  vocabulary (and supplies the row locator/note for their generated
+  `modifier-keys.csv` rows); `job_action` adds its 415 rows that way.
 - `ck2net/gen/census/`: LF-normalized evidence censuses (SHA-256 over the
   tracked bytes). Some columns carry legacy analysis-corpus locator labels and
   note ids for bodies that are not shipped; the bodies are never read.
@@ -97,7 +104,7 @@ Tables marked "native, C#" exist under `ck2net/Host/native/gen/` and
 | --- | --- | --- |
 | `gen-abi` | `ck2net/gen/abi.csv` (every non-empty `docs` key must be a heading in `ck2net.md`, or in `ck2net-http.md` for an HTTP route key; every function word checked in `ck2net/Plugin/ck2net.cpp`) | ABI tables (native, C#, Surface, test-host) and the bounded body of `docs/ABI.md` |
 | `gen-content` | `kinds.csv`, `fields.csv`, `enums.csv`, `base/bases.csv` | content tables (native, C#) |
-| `import-base-members` | censuses (`runtime-members`, `content-fields`, `content-kinds`, `scope-links`, `modifier-keys`, `events-decisions`), `base/` inputs, `enums.csv`, `fields.csv`, the manifest | `base/members.csv`, `base/modifier-keys.csv` |
+| `import-base-members` | censuses (`runtime-members`, `content-fields`, `content-kinds`, `scope-links`, `modifier-keys`, `events-decisions`), `base/` inputs (`bases`, `overrides`, `seeds`, `shared-paths`, `modifier-kinds`, `enums`, `exemptions`), `enums.csv`, `fields.csv`, the manifest | `base/members.csv`, `base/modifier-keys.csv` |
 | `gen-native-keys` | `key-dispatch.csv`, `vtable-classes.csv`, `key-token-map.csv`, `writer-bodies.csv`, `base/members.csv`, `bases.csv`, `exemptions.csv`, the manifest | `base/native-keys.csv` |
 | `gen-base-types` | `base/bases.csv`, `members.csv`, `enums.csv`, `modifier-keys.csv`, `native-keys.csv`, `enums.csv`, `kinds.csv`, `fields.csv`, `events-decisions`, `key-dispatch.csv`, the manifest | `Provenance.g.cs`, `Enums.g.cs`, `<Base>.g.cs`, `ModifierBlock.g.cs`; native provenance, base and modifier tables |
 | `gen-scope-links` | `scope-links-2026-11-30.csv` | `ck2net_scope_link_table.h` |

@@ -102,6 +102,9 @@ namespace Ck2Net.Api
         /// <summary>Records one job title definition for the native loader, with its six clause bodies. A name the registry already answers starts prefilled from that definition's readable fields and writes the fields the builder sets into it; identity, ordinal, action-list and loader-cached flag changes are refused.</summary>
         string JobTitle(string name, Action<JobTitle> body);
 
+        /// <summary>Records one job_action definition for the native loader: its embedded modifier block, the two trigger clauses and the scalar fields. A name the registry already answers starts prefilled from that definition's readable fields and writes only what the builder sets; events and liege_modifier stay create-only.</summary>
+        string JobAction(string name, Action<JobAction> body);
+
         /// <summary>Records one trait definition for the native loader. A name the registry already answers starts prefilled from that shipped trait's readable fields and writes only what the builder sets; identity, ordinal, category-driving flags, opposites and loader-derived values are refused on an existing trait. Order is required on every declaration (a trait is saved by ordinal).</summary>
         string Trait(string name, Action<Trait> body);
 
@@ -382,6 +385,22 @@ namespace Ck2Net.Api
             Ck2NetRuntime.PrefillContent("job_title", name, definition);
             body(definition);
             Ck2NetRuntime.DeclareContent(name, definition);
+            return name;
+        }
+
+        public string JobAction(string name, Action<JobAction> body)
+        {
+            ArgumentNullException.ThrowIfNull(name);
+            ArgumentNullException.ThrowIfNull(body);
+
+            var definition = new JobAction(name);
+            Ck2NetRuntime.PrefillContent("job_action", name, definition);
+            body(definition);
+            int declared = Ck2NetRuntime.DeclareContent(name, definition);
+            if (declared != 0 && definition.Trigger != null)
+                DefinitionClause("job_action", name, "trigger", ClauseInstall.Replace, definition.Trigger);
+            if (declared != 0 && definition.Potential != null)
+                DefinitionClause("job_action", name, "potential", ClauseInstall.Replace, definition.Potential);
             return name;
         }
 

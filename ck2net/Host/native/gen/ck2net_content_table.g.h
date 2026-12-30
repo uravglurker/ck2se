@@ -1,6 +1,6 @@
 // GENERATED FILE - do not edit. Regenerate with: dotnet tools/Ck2se/Tools/bin/Release/net10.0/Ck2se.Tools.dll gen-content
-// Source: ck2net/gen/kinds.csv 61e8473eb30b1530ac1ace1d7f32bcea3a8d609844bccc436b56ed8399643dc8, fields.csv cc59d76d6cd2fe5a750b77cbf9b58a0f43058185db281216081f49b69760a674, enums.csv a5ad404f5a103275e94cb62c304bb42ecd2bfee86f55f192bcc77330e51fc488.
-// manifest sha256 c05774eba2ff7b4a4a6bd9e2f0053cbf2bf2de697d3d138a7f4585d299d22716; kinds 12, fields 189, enums 6.
+// Source: ck2net/gen/kinds.csv 3a744bbbc08e732cfa1d047f804b8933aae3b14fea7459da220547263a4b4f58, fields.csv 405b106a918d8562942d32ca572ea8c95470d4d13113f1b8ee369f7a92877605, enums.csv a5ad404f5a103275e94cb62c304bb42ecd2bfee86f55f192bcc77330e51fc488.
+// manifest sha256 12fb72387dc88e08b829f048a14ec2f871054d0209da4c99d9af30825b102449; kinds 13, fields 196, enums 6.
 
 #ifndef CK2NET_CONTENT_TABLE_G_H
 #define CK2NET_CONTENT_TABLE_G_H
@@ -29,6 +29,7 @@ namespace ck2net
         LocKeyList = 12,
         ActionList = 13,
         ParentName = 14,
+        EventModifierName = 15,
     };
 
     inline constexpr std::uint8_t kCtorArg = 1u << 0;
@@ -96,6 +97,7 @@ namespace ck2net
     struct Ck2NetKindDesc
     {
         const char* kind;
+        const char* family;
         Ck2NetId loader;
         Ck2NetWrapper wrapper;
         std::uint32_t dirIndex;
@@ -258,6 +260,7 @@ namespace ck2net
 
         inline constexpr Ck2NetKindDesc kKind = {
             "building",
+            "buildings",
             kLoaderId,
             kWrapper,
             kDirIndex,
@@ -318,6 +321,7 @@ namespace ck2net
 
         inline constexpr Ck2NetKindDesc kKind = {
             "defined_text",
+            "customizable_localisation",
             kLoaderId,
             kWrapper,
             kDirIndex,
@@ -384,6 +388,7 @@ namespace ck2net
 
         inline constexpr Ck2NetKindDesc kKind = {
             "event_modifier",
+            "event_modifiers",
             kLoaderId,
             kWrapper,
             kDirIndex,
@@ -461,6 +466,7 @@ namespace ck2net
 
         inline constexpr Ck2NetKindDesc kKind = {
             "game_rule",
+            "game_rules",
             kLoaderId,
             kWrapper,
             kDirIndex,
@@ -488,6 +494,101 @@ namespace ck2net
             "$id",
             { "", kParentCreateId, "", kParentField },
             Ck2NetFind::TokenSearch,
+            kFindId,
+        };
+    }
+
+    namespace job_action
+    {
+        inline constexpr Ck2NetId kLoaderId = 0x1998u;
+        inline constexpr Ck2NetWrapper kWrapper = Ck2NetWrapper::W3;
+        inline constexpr std::uint32_t kDirIndex = 0x29u;
+        inline constexpr Ck2NetId kCtorId = 0x1988u;
+        inline constexpr Ck2NetId kPrepareId = 0u;
+        inline constexpr Ck2NetId kInsertId = 0x1115u;
+        inline constexpr Ck2NetId kPushId = 0xa96u;
+        inline constexpr Ck2NetId kFinaliseId = 0x198fu;
+        inline constexpr std::uint32_t kSize = 0x5c0u;
+        inline constexpr std::uint32_t kRegistryRva = 0x1665dd8u;
+        inline constexpr std::uint32_t kNameOffset = 0x10u;
+        inline constexpr std::uint32_t kIdField = 0x0u;
+        inline constexpr std::uint32_t kIdWidth = 0x4u;
+        inline constexpr std::uint32_t kIdVector = 0x0u;
+        inline constexpr Ck2NetId kParentCreateId = 0u;
+        inline constexpr std::uint32_t kParentField = 0x0u;
+        inline constexpr Ck2NetId kFindId = 0x1116u;
+
+        inline constexpr std::uint32_t kOffsetEvents = 0x78u;
+        inline constexpr std::uint32_t kWidthEvents = 0x18u;
+        inline constexpr std::uint32_t kOffsetTrigger = 0xb0u;
+        inline constexpr std::uint32_t kWidthTrigger = 0x0u;
+        inline constexpr std::uint32_t kOffsetPotential = 0x110u;
+        inline constexpr std::uint32_t kWidthPotential = 0x0u;
+        inline constexpr std::uint32_t kOffsetAttribute = 0x170u;
+        inline constexpr std::uint32_t kWidthAttribute = 0x4u;
+        inline constexpr std::uint32_t kOffsetAttributeCap = 0x174u;
+        inline constexpr std::uint32_t kWidthAttributeCap = 0x4u;
+        inline constexpr std::uint32_t kOffsetLiegeModifier = 0x178u;
+        inline constexpr std::uint32_t kWidthLiegeModifier = 0x8u;
+        inline constexpr std::uint32_t kOffsetOffmap = 0x180u;
+        inline constexpr std::uint32_t kWidthOffmap = 0x1u;
+        inline constexpr Ck2NetFieldDesc kFields[] = {
+            { "events", "Events", 0x78u, 0x18u, Ck2NetValueType::StringList, kMod | kCreateOnly, Ck2NetStatus::Proved, "engine-string-list", "", "", "0x140332710#L43-L45" },
+            { "trigger", "Trigger", 0xb0u, 0x0u, Ck2NetValueType::ClauseTrigger, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "", "0x140332710#L35-L37" },
+            { "potential", "Potential", 0x110u, 0x0u, Ck2NetValueType::ClauseTrigger, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "", "0x140332710#L39-L41" },
+            { "attribute", "Attribute", 0x170u, 0x4u, Ck2NetValueType::Enum, kMod, Ck2NetStatus::Proved, "raw", "", "2", "0x140332710#L47-L51" },
+            { "attribute_cap", "AttributeCap", 0x174u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "2147483647", "0x140332710#L82-L86" },
+            { "liege_modifier", "LiegeModifier", 0x178u, 0x8u, Ck2NetValueType::EventModifierName, kMod | kCreateOnly, Ck2NetStatus::Proved, "event-modifier-name", "", "0", "0x140332710#L62-L81" },
+            { "offmap", "Offmap", 0x180u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140332710#L54-L61" },
+        };
+        inline constexpr std::uint32_t kFieldCount = 7u;
+
+        static_assert(sizeof(kFields) / sizeof(kFields[0]) == kFieldCount, "field table length does not match kFieldCount");
+        static_assert(kNameOffset + 0x20u <= kSize, "name_offset plus 0x20 exceeds kSize");
+        static_assert(kRegistryRva != 0u, "registry root must be non-zero");
+        static_assert(IsValidFieldWidth(kWidthEvents), "events has an invalid width");
+        static_assert(kOffsetEvents + kWidthEvents <= kSize, "events exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthTrigger), "trigger has an invalid width");
+        static_assert(IsValidFieldWidth(kWidthPotential), "potential has an invalid width");
+        static_assert(IsValidFieldWidth(kWidthAttribute), "attribute has an invalid width");
+        static_assert(kOffsetAttribute + kWidthAttribute <= kSize, "attribute exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthAttributeCap), "attribute_cap has an invalid width");
+        static_assert(kOffsetAttributeCap + kWidthAttributeCap <= kSize, "attribute_cap exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthLiegeModifier), "liege_modifier has an invalid width");
+        static_assert(kOffsetLiegeModifier + kWidthLiegeModifier <= kSize, "liege_modifier exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthOffmap), "offmap has an invalid width");
+        static_assert(kOffsetOffmap + kWidthOffmap <= kSize, "offmap exceeds kSize");
+
+        inline constexpr Ck2NetKindDesc kKind = {
+            "job_action",
+            "job_actions",
+            kLoaderId,
+            kWrapper,
+            kDirIndex,
+            Ck2NetShape::A1,
+            Ck2NetNest::None,
+            kSize,
+            kCtorId,
+            kPrepareId,
+            kFinaliseId,
+            Ck2NetScope::Object,
+            { kRegistryRva, 0x1u, 0x0u, 0x0u, 0x4u, 0x8u, 0x10u, 0x18u, 0x20u },
+            { Ck2NetInsert::HashVector, kInsertId, kPushId },
+            Ck2NetIdRule::None,
+            kIdField,
+            kIdWidth,
+            kIdVector,
+            Ck2NetIdScan::None,
+            kNameOffset,
+            Ck2NetSave::Name,
+            Ck2NetAfterInsert::ParseVtable3,
+            kFields,
+            kFieldCount,
+            "",
+            Ck2NetStatus::Proved,
+            "$name",
+            { "", kParentCreateId, "", kParentField },
+            Ck2NetFind::NameHash,
             kFindId,
         };
     }
@@ -651,6 +752,7 @@ namespace ck2net
 
         inline constexpr Ck2NetKindDesc kKind = {
             "job_title",
+            "job_titles",
             kLoaderId,
             kWrapper,
             kDirIndex,
@@ -943,6 +1045,7 @@ namespace ck2net
 
         inline constexpr Ck2NetKindDesc kKind = {
             "law",
+            "laws",
             kLoaderId,
             kWrapper,
             kDirIndex,
@@ -1029,6 +1132,7 @@ namespace ck2net
 
         inline constexpr Ck2NetKindDesc kKind = {
             "law_group",
+            "law_groups",
             kLoaderId,
             kWrapper,
             kDirIndex,
@@ -1142,6 +1246,7 @@ namespace ck2net
 
         inline constexpr Ck2NetKindDesc kKind = {
             "minor_title",
+            "minor_titles",
             kLoaderId,
             kWrapper,
             kDirIndex,
@@ -1202,6 +1307,7 @@ namespace ck2net
 
         inline constexpr Ck2NetKindDesc kKind = {
             "nickname",
+            "nicknames",
             kLoaderId,
             kWrapper,
             kDirIndex,
@@ -1269,6 +1375,7 @@ namespace ck2net
 
         inline constexpr Ck2NetKindDesc kKind = {
             "opinion_modifier",
+            "opinion_modifiers",
             kLoaderId,
             kWrapper,
             kDirIndex,
@@ -1339,6 +1446,7 @@ namespace ck2net
         static_assert(IsValidFieldWidth(kWidthCandidateTrigger), "candidate_trigger has an invalid width");
 
         inline constexpr Ck2NetKindDesc kKind = {
+            "succession_voting",
             "succession_voting",
             kLoaderId,
             kWrapper,
@@ -1767,6 +1875,7 @@ namespace ck2net
 
         inline constexpr Ck2NetKindDesc kKind = {
             "trait",
+            "traits",
             kLoaderId,
             kWrapper,
             kDirIndex,
@@ -1803,6 +1912,7 @@ namespace ck2net
             &defined_text::kKind,
             &event_modifier::kKind,
             &game_rule::kKind,
+            &job_action::kKind,
             &job_title::kKind,
             &law::kKind,
             &law_group::kKind,
@@ -1812,7 +1922,7 @@ namespace ck2net
             &succession_voting::kKind,
             &trait::kKind,
         };
-        inline constexpr std::uint32_t kKindCount = 12u;
+        inline constexpr std::uint32_t kKindCount = 13u;
     }
 }
 

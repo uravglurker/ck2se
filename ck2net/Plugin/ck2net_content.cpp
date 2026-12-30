@@ -7,8 +7,9 @@
 
 namespace ck2net_internal {
 
-// The embedded modifier block sits at offset 0: an i32[191] at +0x28, stored as object+0x28+4*slot.
-// A store must also clear the +0x391 byte, or the value is in the slot and never read (0x14086D420#L77).
+// The embedded modifier block sits at offset 0 for most kinds; job_action's is at +0x188:
+// an i32[191] at block+0x28, stored as block+0x28+4*slot. A store must also clear the
+// block+0x391 byte, or the value is in the slot and never read (0x14086D420#L77).
 constexpr std::size_t kModifierSlotArrayOffset = 0x28;   // i32[191]
 constexpr std::size_t kModifierSlotCount = 191;
 constexpr std::size_t kModifierHasValueOffset = 0x391;   // 0 = the block holds a value
@@ -16,6 +17,7 @@ constexpr std::size_t kModifierHasValueOffset = 0x391;   // 0 = the block holds 
 struct ModifierBlockKindRow {
     const char* kind;
     const char* locator;
+    std::uint32_t blockOffset = 0;
 };
 
 // Hand-written on purpose: modifier-keys.csv carries the key -> descriptor slot evidence, not
@@ -44,6 +46,13 @@ constexpr ModifierBlockKindRow kModifierBlockKinds[] = {
      "returns a new object, so it is not the in-place contract ContentConstruct calls: "
      "register the 0x420 definition (0x1408700E0), never 0x140866A00. 0x14086FCF0#L15 (the "
      "per-key handler hands every key but `tag` to FUN_14086D420, store #L91)"},
+    {"job_action",
+     "0x140332120#L80 (the ctor passes param_1+0x31 to FUN_1408700e0, so the 0x420-byte "
+     "block is at object+0x188); 0x140332710#L88 (the parser's default arm tail-jumps through "
+     "the shim 0x140870C40; 0x140870C40#L25 reaches FUN_14086D420, store #L91); the block's "
+     "has-value byte is read at object+0x519 (0x1401EDC10#L208) and the whole block is "
+     "accumulated at 0x1401EF8C0#L1025",
+     0x188u},
     {"law",
      "0x140464340#L30 (the ctor calls FUN_14086cd20 on the object, so the block is at +0); "
      "0x140466370#L385 (the handler's default arm calls FUN_14086D420, store #L91)"},
@@ -271,11 +280,12 @@ bool ModifierStoreValue(std::uint32_t type, std::int64_t wire, std::int32_t* mil
     return true;
 }
 
-void WriteModifierBlockValue(void* object, const ModifierSlotRow& row, std::int32_t milli) {
+void WriteModifierBlockValue(void* object, std::uint32_t blockOffset, const ModifierSlotRow& row,
+                             std::int32_t milli) {
     auto* bytes = static_cast<unsigned char*>(object);
-    std::memcpy(bytes + kModifierSlotArrayOffset + row.slot * sizeof(std::int32_t), &milli,
-                sizeof(milli));
-    bytes[kModifierHasValueOffset] = 0;
+    std::memcpy(bytes + blockOffset + kModifierSlotArrayOffset + row.slot * sizeof(std::int32_t),
+                &milli, sizeof(milli));
+    bytes[blockOffset + kModifierHasValueOffset] = 0;
 }
 
 bool AppendBlockValue(PendingContentDeclaration& declaration, const char* kind, const char* modId,
@@ -299,16 +309,19 @@ bool AppendBlockValue(PendingContentDeclaration& declaration, const char* kind, 
 void WriteDefinitionModifierBlock(const ck2net::Ck2NetKindDesc& kind, void* object,
                                   const char* name) {
     if (object == nullptr || name == nullptr || g_pendingContent.empty()) return;
+    const ModifierBlockKindRow* blockKind = FindModifierBlockKind(kind.kind);
+    const std::uint32_t blockOffset = blockKind != nullptr ? blockKind->blockOffset : 0u;
     for (const PendingContentDeclaration& declaration : g_pendingContent) {
         if (declaration.block.empty()) continue;
         if (declaration.kind != kind.kind || declaration.name != name) continue;
         for (const PendingBlockValue& value : declaration.block) {
             const ModifierSlotRow row{value.script.c_str(), value.slot, ""};
-            WriteModifierBlockValue(object, row, value.milli);
+            WriteModifierBlockValue(object, blockOffset, row, value.milli);
             Log(0, "%s '%s' (mod '%s'): %s written into the embedded modifier block at +0x%x "
                    "(slot %u, i32 x1000 = %d; the parser's own store is 0x14086D420#L91)",
                 kind.kind, name, declaration.modId.c_str(), value.script.c_str(),
-                static_cast<unsigned>(kModifierSlotArrayOffset + value.slot * sizeof(std::int32_t)),
+                static_cast<unsigned>(blockOffset + kModifierSlotArrayOffset +
+                                      value.slot * sizeof(std::int32_t)),
                 value.slot, value.milli);
         }
     }
@@ -358,6 +371,14 @@ int __cdecl TableDeclareContent(const char* kind, const char* modId, const char*
                     modId, name, wire.field, traitReason);
                 return 0;
             }
+        }
+        if (std::strcmp(kind, "job_action") == 0 &&
+            std::strcmp(wire.field, "display_on_map") == 0) {
+            Log(2, "ck2se: content: mod '%s' kind 'job_action' declaration '%s' refused: field "
+                   "'display_on_map' is a list of 0xb8-byte items whose key parser 0x140334360 is "
+                   "absent from the corpus - refused rather than guessed",
+                modId, name);
+            return 0;
         }
         if (std::strcmp(kind, "law") == 0 &&
             (std::strcmp(wire.field, "default_selection") == 0 ||
@@ -988,6 +1009,36 @@ bool ContentWriteField(const ck2net::Ck2NetKindDesc& kind, void* object,
     }
     if (writer == "trait-string-alias")
         return ContentWriteString(kind, object, field, value, error, capacity);
+    if (writer == "event-modifier-name") {
+        if (field.offset + sizeof(void*) > kind.size) {
+            std::snprintf(error, capacity, "event-modifier-name field exceeds the object");
+            return false;
+        }
+        auto getManager = reinterpret_cast<void*(__cdecl*)()>(
+            ContentResolveId(kIdModifierManager));
+        auto findByName = reinterpret_cast<void*(__cdecl*)(void*, void*)>(
+            ContentResolveId(kIdModifierFind));
+        auto assign = reinterpret_cast<void(__cdecl*)(void*, const char*, std::size_t)>(
+            ContentResolveId(kIdContentStringAssign));
+        if (getManager == nullptr || findByName == nullptr || assign == nullptr) {
+            std::snprintf(error, capacity,
+                          "the event-modifier name resolver is not resolved in this host");
+            return false;
+        }
+        void* manager = getManager();
+        if (manager == nullptr) {
+            std::snprintf(error, capacity, "the event_modifier manager is not in this process");
+            return false;
+        }
+        alignas(16) unsigned char text[0x20] = {};
+        *reinterpret_cast<std::size_t*>(text + 0x18) = 15;
+        const char* name = value.text != nullptr ? value.text : "";
+        assign(text, name, std::strlen(name));
+        void* resolved = findByName(manager, text);
+        std::memcpy(static_cast<unsigned char*>(object) + field.offset, &resolved,
+                    sizeof(resolved));
+        return true;
+    }
     std::snprintf(error, capacity, "writer '%s' is not implemented in this build", field.write);
     return false;
 }

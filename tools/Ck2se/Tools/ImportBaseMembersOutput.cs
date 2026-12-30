@@ -325,6 +325,32 @@ public static class ImportBaseMembersOutput
             modifierKeyOrder.Add(key);
         }
 
+        var modifierKindLocator = new Dictionary<string, string>(StringComparer.Ordinal);
+        var modifierKindNote = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (Row row in sources.ModifierKinds)
+        {
+            string kind = sources.Required(row, "kind");
+            if (!sources.EntityByContentKind.TryGetValue(kind, out string? entity))
+            {
+                ImportBaseMembersSources.Fail("modifier-kinds.csv row " + row.Line + ": kind '" + kind + "' has no bases.csv content_kind");
+            }
+
+            if (sources.ShapeByEntity[entity] != "definition-class")
+            {
+                ImportBaseMembersSources.Fail("modifier-kinds.csv row " + row.Line + ": kind '" + kind + "' is " + sources.ShapeByEntity[entity] +
+                    "; a modifier block needs definition-class");
+            }
+
+            if (acceptingKinds.Contains(kind))
+            {
+                ImportBaseMembersSources.Fail("modifier-kinds.csv row " + row.Line + ": kind '" + kind + "' already declares the modifier vocabulary");
+            }
+
+            acceptingKinds.Add(kind);
+            modifierKindLocator[kind] = sources.Required(row, "locator");
+            modifierKindNote[kind] = sources.Text(row, "note");
+        }
+
         var slotOwner = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (ModifierEvidence entry in modifierKeys.Values)
         {
@@ -438,8 +464,8 @@ public static class ImportBaseMembersOutput
                         ["token_id"] = entry.TokenId,
                         ["value_kind"] = entry.ValueKind,
                         ["cover"] = "property",
-                        ["locator"] = entry.Locator,
-                        ["note"] = entry.Note,
+                        ["locator"] = modifierKindLocator.TryGetValue(kind, out string? propertyLocator) ? propertyLocator : entry.Locator,
+                        ["note"] = modifierKindNote.TryGetValue(kind, out string? propertyNote) ? propertyNote : entry.Note,
                     });
                     continue;
                 }
@@ -454,8 +480,8 @@ public static class ImportBaseMembersOutput
                     ["token_id"] = "dynamic",
                     ["value_kind"] = entry.ValueKind,
                     ["cover"] = "string",
-                    ["locator"] = entry.Locator,
-                    ["note"] = entry.Note,
+                    ["locator"] = modifierKindLocator.TryGetValue(kind, out string? stringLocator) ? stringLocator : entry.Locator,
+                    ["note"] = modifierKindNote.TryGetValue(kind, out string? stringNote) ? stringNote : entry.Note,
                 });
             }
         }

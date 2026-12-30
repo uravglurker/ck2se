@@ -22,6 +22,7 @@ internal static class ContentSelfTest
         CheckSharedListWrapperContract();
         CheckDefinedTextSurface();
         CheckJobTitleSurface();
+        CheckJobActionSurface();
         CheckTraitSurface();
         CheckLawSurface();
         CheckSuccessionVotingSurface();
@@ -220,6 +221,43 @@ internal static class ContentSelfTest
             BindingFlags.NonPublic | BindingFlags.Static);
         Check(expected is not null && (int)expected.GetRawConstantValue()! == 6,
             "JobTitle carries six hand clause members");
+    }
+
+    /// <summary>The job_action surface: the scalar fields, the modifier block, the event-modifier
+    /// name string and the two hand trigger clause slots.</summary>
+    private static void CheckJobActionSurface()
+    {
+        var action = new JobAction("probe_action");
+        Check(action.ContentKind == "job_action", "JobAction.ContentKind is the manifest id 'job_action'");
+        Check(action.Attribute == JobAttribute.Stewardship && action.AttributeCap == 2147483647 &&
+              !action.Offmap,
+            "JobAction defaults read the ctor's attribute 2 (stewardship) and attribute_cap 0x7fffffff");
+        action.Attribute = JobAttribute.Martial;
+        action.AttributeCap = 25;
+        action.Offmap = true;
+        action.LiegeModifier = "probe_event_modifier";
+        action.Events.Add("910.1");
+        action.Modifiers.Martial = 1f;
+        action.Trigger = me => me.IsLanded;
+        action.Potential = me => me.IsLanded;
+        Check(Recorded(action, "attribute") is int and 1, "JobAction.Attribute records the enum's integer");
+        Check(Recorded(action, "attribute_cap") is int and 25,
+            "JobAction.AttributeCap records the int32");
+        Check(Recorded(action, "offmap") is bool and true, "JobAction.Offmap records the bool");
+        Check(Recorded(action, "liege_modifier") is string liege && liege == "probe_event_modifier",
+            "JobAction.LiegeModifier records the event-modifier name string");
+        Check(Recorded(action, "events") is string[] { Length: 1 } events && events[0] == "910.1",
+            "JobAction.Events records one snapshot of the event names");
+        Check(Recorded(action, "martial") is float martial && martial == 1f,
+            "JobAction.Modifiers.Martial records the modifier-block float under its script key");
+        Check(typeof(JobAction).GetProperty("Trigger")?.PropertyType == typeof(Func<Character, bool>) &&
+              typeof(JobAction).GetProperty("Potential")?.PropertyType == typeof(Func<Character, bool>) &&
+              typeof(JobAction).GetProperty("Modifiers")?.PropertyType == typeof(ModifierBlock),
+            "JobAction exposes Trigger, Potential and Modifiers");
+        FieldInfo? expected = typeof(JobAction).GetField("kExpectedHandMembers",
+            BindingFlags.NonPublic | BindingFlags.Static);
+        Check(expected is not null && (int)expected.GetRawConstantValue()! == 2,
+            "JobAction carries two hand clause members");
     }
 
     /// <summary>The trait surface: the content ctor shares the handle type, the enum types and

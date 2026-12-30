@@ -338,6 +338,7 @@ if(CK2SE_NETHOST_DIR)
     ck2net_plugin_test_content.cpp
     ck2net_plugin_test_minor_title.cpp
     ck2net_plugin_test_job_title.cpp
+    ck2net_plugin_test_job_action.cpp
     ck2net_plugin_test_trait.cpp
     ck2net_plugin_test_law.cpp
     ck2net_plugin_test_succession_voting.cpp

@@ -566,6 +566,13 @@ std::uintptr_t __cdecl StubLookup(std::uint64_t id) {
     if (address == 0x140A79900) {
         return reinterpret_cast<std::uintptr_t>(&StandInJobTitleFinaliser);
     }
+    // The job_action ctor and object finaliser (ids 6536 and 6543).
+    if (address == 0x140332120) {
+        return reinterpret_cast<std::uintptr_t>(&StandInJobActionCtor);
+    }
+    if (address == 0x140332A30) {
+        return reinterpret_cast<std::uintptr_t>(&StandInJobActionFinaliser);
+    }
     // The trait ctor, hash insert, name finder and object finaliser (ids 18399, 18443, 18444
     // and 18424): the harness drives the real content applier and fan-out over this registry.
     if (address == 0x140AA4300) {

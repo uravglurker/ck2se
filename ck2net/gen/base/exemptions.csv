@@ -108,8 +108,6 @@ content,governments,unit_modifier,0x1407aef70,no handler read,"the census names 
 content,governments,uses_decadence,0x1407aef70,no handler read,the census did not resolve a handler field for this key
 content,governments,uses_jizya_tax,0x1407aef70,no handler read,the census did not resolve a handler field for this key
 content,governments,uses_piety_for_law_change,0x1407aef70,no handler read,the census did not resolve a handler field for this key
-content,job_actions,potential,0x140332710,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
-content,job_actions,trigger,0x140332710,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
 content,laws,ai_vassal_will_do,0x140466370,no handler read,the census did not resolve a handler field for this key
 content,laws,ai_will_revoke,0x140466370,no handler read,the census did not resolve a handler field for this key
 content,laws,objects,0x140466370,no handler read,the census did not resolve a handler field for this key

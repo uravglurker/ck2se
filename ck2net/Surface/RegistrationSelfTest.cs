@@ -1079,6 +1079,7 @@ internal static unsafe class RegistrationSelfTest
 
             CheckArtifactRegistration(net);
             CheckTraitRegistration(net);
+            CheckJobActionRegistration(net);
             CheckLawRegistration(net);
             CheckSuccessionVotingRegistration(net);
             CheckBuildingRegistration(net);
@@ -1156,6 +1157,82 @@ internal static unsafe class RegistrationSelfTest
         });
         Check(_declaredCalls == 1 && _definitionClauseCalls == 0,
             "a refused Trait declaration emits no SetDefinitionClause call");
+        _accept = true;
+        _logLines.Clear();
+    }
+
+    /// <summary>The job_action content path: enum/scalar/string fields, the embedded modifier
+    /// block, the event list, and Trigger/Potential through DefinitionClause in Replace mode;
+    /// a refused declaration emits no clause call.</summary>
+    private static void CheckJobActionRegistration(ICk2Net net)
+    {
+        _accept = true;
+        _declaredFields.Clear();
+        _declaredCalls = 0;
+        _definitionClauseCalls = 0;
+        _definitionClauseKind = "";
+        _definitionClauseMod = "";
+        _definitionClauseName = "";
+        _definitionClauseField = "";
+        _definitionClauseMode = -1;
+        string actionName = net.JobAction("probe_action", a =>
+        {
+            a.Attribute = JobAttribute.Martial;
+            a.AttributeCap = 99;
+            a.Offmap = true;
+            a.LiegeModifier = "probe_event_modifier";
+            a.Events.Add("910.1");
+            a.Modifiers.Martial = 1f;
+            a.Trigger = me => me.IsLanded;
+        });
+        Check(actionName == "probe_action" && _declaredCalls == 1 &&
+              _declaredKind == "job_action" && _declaredMod == "regtest" &&
+              _declaredName == "probe_action",
+            "net.JobAction answers the name and files the job_action declaration with DeclareContent");
+        Check(CapturedInt("attribute") == (int)JobAttribute.Martial &&
+              CapturedFieldType("attribute") == ValueTypeInt32,
+            "JobAction.Attribute reaches the host as the enum's integer");
+        Check(CapturedInt("attribute_cap") == 99 && CapturedInt("offmap") == 1 &&
+              CapturedFieldType("offmap") == ValueTypeBool,
+            "JobAction.AttributeCap and Offmap reach the host as their scalar types");
+        Check(CapturedFieldNamed("liege_modifier").Type == ValueTypeString &&
+              CapturedFieldNamed("liege_modifier").Text == "probe_event_modifier",
+            "JobAction.LiegeModifier reaches the host as the event-modifier name string");
+        Check(CapturedFieldNamed("events").Type == ValueTypeStringList &&
+              CapturedFieldNamed("events").Items is { Length: 1 } events && events[0] == "910.1",
+            "JobAction.Events reaches the host as a StringList under events");
+        Check(CapturedFieldType("martial") == ValueTypeFloat &&
+              BitConverter.Int32BitsToSingle((int)CapturedInt("martial")) == 1f,
+            "JobAction.Modifiers.Martial reaches the host as a Float under martial");
+        Check(_definitionClauseCalls == 1 && _definitionClauseKind == "job_action" &&
+              _definitionClauseName == "probe_action" &&
+              _definitionClauseField == "trigger" &&
+              _definitionClauseMode == (int)ClauseInstall.Replace,
+            "JobAction.Trigger goes to SetDefinitionClause for job_action/trigger in Replace mode");
+
+        _declaredCalls = 0;
+        _definitionClauseCalls = 0;
+        _declaredFields.Clear();
+        net.JobAction("probe_action_potential", a => { a.Potential = me => me.IsLanded; });
+        Check(_declaredCalls == 1 && _definitionClauseCalls == 1 &&
+              _definitionClauseField == "potential" &&
+              _definitionClauseMode == (int)ClauseInstall.Replace,
+            "JobAction.Potential goes to SetDefinitionClause for job_action/potential in Replace mode");
+
+        _declaredCalls = 0;
+        _definitionClauseCalls = 0;
+        _declaredFields.Clear();
+        net.JobAction("probe_action_plain", a => { a.Offmap = false; });
+        Check(_declaredCalls == 1 && _definitionClauseCalls == 0,
+            "a job_action without clause delegates sends only DeclareContent");
+
+        _accept = false;
+        _declaredCalls = 0;
+        _definitionClauseCalls = 0;
+        _declaredFields.Clear();
+        net.JobAction("refused_action", a => { a.Trigger = me => true; });
+        Check(_declaredCalls == 1 && _definitionClauseCalls == 0,
+            "a refused JobAction declaration emits no SetDefinitionClause call");
         _accept = true;
         _logLines.Clear();
     }

@@ -852,6 +852,22 @@ void* FindMinorTitleStandIn(const char* name);
 void* FindJobTitleStandIn(const char* name);
 void* JobTitleStandInDatabase();
 
+// The job_action registry stand-in: the 0x28 hash+vector object behind DAT_141665DD8
+// (name hash count +0, 0x1ff bucket count +4, buckets +8, vector +0x10/+0x18/+0x20), the
+// 0x5c0 definition with its name at +0x10, trigger blocks at +0xb0/+0x110 and embedded
+// event_modifier block at +0x188; the ctor, finaliser, insert and finder the applier resolves.
+void ResetJobActionStandIn();
+void* JobActionStandInSlot();
+void* SeedJobActionStandIn(const char* name);
+void* FindJobActionStandIn(const char* name);
+void* __cdecl StandInJobActionCtor(void* self, void* text, unsigned int ordinal);
+void __cdecl StandInJobActionFinaliser(void* object);
+void* JobActionStandInVectorAt(int index);
+int JobActionStandInVectorCount();
+extern int g_jobActionFinaliseCalls;
+extern std::vector<std::string> g_jobActionFinaliseEvents;
+extern int g_jobActionCtorCalls;
+
 // The trait content kind's registry stand-in: the 0x258-byte DB with the 18 category vectors,
 // 19 cached pointers and name hash; the 0xfb0 objects with the script name at +0x368 and id at
 // +0xe8c; the ctor, hash insert, name finder and object finaliser the applier resolves.
@@ -1314,6 +1330,7 @@ void RunContentOverrideTests(HMODULE module);
 void RunDefinedTextTests(HMODULE module);
 void RunMinorTitleTests(HMODULE module);
 void RunJobTitleTests(HMODULE module);
+void RunJobActionTests(HMODULE module);
 void RunLawTests(HMODULE module);
 void RunSuccessionVotingTests(HMODULE module);
 void RunOpinionModifierTests(HMODULE module);

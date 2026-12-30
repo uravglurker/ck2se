@@ -120,7 +120,13 @@ const Ck2NetKindDesc* Applier::FindKind(const char* kind) const
     for (std::uint32_t index = 0; index < _host.kindCount; ++index)
     {
         const Ck2NetKindDesc* candidate = _host.kinds[index];
-        if (candidate != nullptr && std::strcmp(candidate->kind, kind) == 0)
+        if (candidate == nullptr)
+            continue;
+        if (std::strcmp(candidate->kind, kind) == 0)
+            return candidate;
+        // A requires entry may name the content family (job_actions) rather than the singular
+        // descriptor kind (job_action); the family is the manifest family column.
+        if (candidate->family != nullptr && std::strcmp(candidate->family, kind) == 0)
             return candidate;
     }
     return nullptr;
@@ -257,6 +263,7 @@ KindState Applier::ApplyKind(const Ck2NetKindDesc& kind)
 
     if (kind.requiresKinds != nullptr && kind.requiresKinds[0] != '\0')
     {
+        // A required kind may be named by its manifest family (job_actions -> job_action).
         const std::string requiredList(kind.requiresKinds);
         std::size_t start = 0;
         while (start <= requiredList.size())
@@ -270,21 +277,6 @@ KindState Applier::ApplyKind(const Ck2NetKindDesc& kind)
                 const Ck2NetKindDesc* requiredKind = FindKind(required.c_str());
                 if (requiredKind == nullptr)
                 {
-                    // The engine loads a small set of content kinds (job_actions) before the append
-                    // window (0x140388180#L445), so they need no descriptor row and are already
-                    // appended when an appending kind's finaliser resolves them.
-                    if (required == "job_actions")
-                    {
-                        Logf(kLogInfo,
-                             "ck2se: content: mod '%s' kind '%s' requires '%s', an engine-loaded "
-                             "registry consumed before the append window (0x140388180#L445); no "
-                             "descriptor row is needed",
-                             modId, kind.kind, required.c_str());
-                        if (end == requiredList.size())
-                            break;
-                        start = end + 1;
-                        continue;
-                    }
                     Logf(kLogError,
                          "ck2se: content: mod '%s' kind '%s' skipped: requires '%s', which is not in this build",
                          modId, kind.kind, required.c_str());
@@ -814,8 +806,12 @@ bool Applier::Validate(const Ck2NetKindDesc& kind,
                                           value.text.c_str(), declaration->modId.c_str()))
                     return false;
             }
-            else if (IsStringLike(desc->type))
+            else if (IsStringLike(desc->type) &&
+                     !(std::strcmp(kind.kind, "job_action") == 0 &&
+                       std::strcmp(desc->script, "events") == 0))
             {
+                // The job_action events list names events resolved by the object finaliser against
+                // the event manager, not definitions in the kind's own registry.
                 if (desc->type == Ck2NetValueType::String)
                 {
                     if (!CheckReference(kind, registry, declaredNames,

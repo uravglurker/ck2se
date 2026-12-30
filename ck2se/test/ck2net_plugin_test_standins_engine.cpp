@@ -292,6 +292,7 @@ void* __cdecl StandInEventModifierCtor(void* self, void* text, unsigned int ordi
 
 const ck2net::Ck2NetKindDesc g_standInEventModifierKind = {
     "event_modifier",                    // kind: the wire name EventModifier.cs sends
+    "event_modifiers",                   // family
     0,                                   // loader: not modelled here
     ck2net::Ck2NetWrapper::W0,           // wrapper
     0x17,                                // dirIndex: event_modifiers, the census's index
@@ -1584,6 +1585,153 @@ int LawManagerVectorCount(std::size_t offset) {
 }
 
 void* JobTitleStandInDatabase() { return g_minorTitleDatabase; }
+
+// --- job_action content-kind stand-ins ----------------------------------------------------
+extern int g_opinionNodeCount;
+// The registry (DAT_141665DD8) is the lazy 0x28 hash+vector object; job_action names are at
+// object+0x10, the two embedded trigger clauses at +0xb0/+0x110 and the embedded event_modifier
+// at +0x188 (has-value byte +0x519). Only the slots the harness reads are modelled.
+constexpr std::size_t kStandInJobActionSize = 0x5c0;
+constexpr std::size_t kStandInJobActionCount = 8;
+constexpr std::size_t kStandInJobActionNameOffset = 0x10;
+constexpr int kStandInJobActionBucketCount = 0x1ff;
+alignas(16) unsigned char g_jobActionDatabase[0x28];
+alignas(16) unsigned char g_jobActionObjects[kStandInJobActionCount][kStandInJobActionSize];
+void* g_jobActionBuckets[kStandInJobActionBucketCount];
+std::size_t g_jobActionObjectCount = 0;
+void* g_jobActionDatabaseSlot = nullptr;
+std::uintptr_t g_jobActionVtable[16];
+alignas(16) unsigned char g_jobActionBlockClass[0x60];
+int g_jobActionFinaliseCalls = 0;
+std::vector<std::string> g_jobActionFinaliseEvents;
+int g_jobActionCtorCalls = 0;
+static std::uintptr_t g_jobActionResolvedEvents[8];
+
+unsigned char __cdecl StandInJobActionValid(void*) { return 1; }
+
+void* JobActionStandInSlot() {
+    if (g_jobActionDatabaseSlot == nullptr) g_jobActionDatabaseSlot = g_jobActionDatabase;
+    return &g_jobActionDatabaseSlot;
+}
+
+void ResetJobActionStandIn() {
+    std::memset(g_jobActionDatabase, 0, sizeof(g_jobActionDatabase));
+    std::memset(g_jobActionObjects, 0, sizeof(g_jobActionObjects));
+    std::memset(g_jobActionBuckets, 0, sizeof(g_jobActionBuckets));
+    std::memset(g_jobActionBlockClass, 0, sizeof(g_jobActionBlockClass));
+    std::memset(g_jobActionVtable, 0, sizeof(g_jobActionVtable));
+    g_jobActionObjectCount = 0;
+    g_jobActionFinaliseCalls = 0;
+    g_jobActionFinaliseEvents.clear();
+    g_jobActionCtorCalls = 0;
+    g_opinionNodeCount = 0;
+    const int buckets = kStandInJobActionBucketCount;
+    std::memcpy(g_jobActionDatabase + 4, &buckets, sizeof(buckets));
+    void* bucketArray = g_jobActionBuckets;
+    std::memcpy(g_jobActionDatabase + 8, &bucketArray, sizeof(bucketArray));
+}
+
+void InitJobActionStandInBlocks(void* object) {
+    if (object == nullptr) return;
+    auto* bytes = static_cast<unsigned char*>(object);
+    void* block = g_jobActionBlockClass;
+    for (std::size_t offset : {std::size_t{0xb0}, std::size_t{0x110}}) {
+        std::memcpy(bytes + offset, &block, sizeof(block));
+        const std::uint32_t stamp = 0x18e;
+        std::memcpy(bytes + offset + 0x08, &stamp, sizeof(stamp));
+        void* empty = nullptr;
+        std::memcpy(bytes + offset + 0x10, &empty, sizeof(empty));
+        std::memcpy(bytes + offset + 0x18, &empty, sizeof(empty));
+        std::memcpy(bytes + offset + 0x20, &empty, sizeof(empty));
+    }
+    // The embedded event_modifier's has-value byte starts 1, like the 0x420 definition ctor.
+    bytes[0x188 + 0x391] = 1;
+}
+
+void* __cdecl StandInJobActionCtor(void* self, void* text, unsigned int ordinal) {
+    if (self == nullptr) return nullptr;
+    ++g_jobActionCtorCalls;
+    std::memset(self, 0, kStandInJobActionSize);
+    auto* bytes = static_cast<unsigned char*>(self);
+    g_jobActionVtable[6] = reinterpret_cast<std::uintptr_t>(&StandInJobActionValid);
+    void* vtable = g_jobActionVtable;
+    std::memcpy(bytes, &vtable, sizeof(vtable));
+    const std::uint32_t stamp = 0x18e;
+    std::memcpy(bytes + 0x08, &stamp, sizeof(stamp));
+    const char* name = text != nullptr ? MsStringText(text) : "";
+    WriteStandInStringAt(self, 0x10, name);
+    std::memcpy(bytes + 0x30, &ordinal, sizeof(ordinal));
+    WriteStandInStringAt(self, 0x38, name);
+    std::string description = std::string(name) + "_desc";
+    WriteStandInStringAt(self, 0x58, description.c_str());
+    const std::int32_t attribute = 2;
+    const std::int32_t cap = 0x7fffffff;
+    std::memcpy(bytes + 0x170, &attribute, sizeof(attribute));
+    std::memcpy(bytes + 0x174, &cap, sizeof(cap));
+    InitJobActionStandInBlocks(self);
+    return self;
+}
+
+// The object finaliser (0x140332A30): reads the events string vector at +0x78, resolves the names
+// into the pointer vector at +0x90, clears the string list and writes the count at +0xa8.
+void __cdecl StandInJobActionFinaliser(void* object) {
+    ++g_jobActionFinaliseCalls;
+    if (object == nullptr) return;
+    auto* bytes = static_cast<unsigned char*>(object);
+    auto* begin = *reinterpret_cast<unsigned char**>(bytes + 0x78);
+    auto* end = *reinterpret_cast<unsigned char**>(bytes + 0x80);
+    std::size_t count = 0;
+    for (unsigned char* cursor = begin; begin != nullptr && end != nullptr && cursor < end &&
+                                     count < 8;
+         cursor += 0x20) {
+        g_jobActionFinaliseEvents.emplace_back(MsStringText(cursor));
+        g_jobActionResolvedEvents[count] = 0x100000 + count;
+        ++count;
+    }
+    void* resolvedBegin = count > 0 ? g_jobActionResolvedEvents : nullptr;
+    void* resolvedEnd = count > 0 ? g_jobActionResolvedEvents + count : nullptr;
+    void* resolvedCap = resolvedEnd;
+    std::memcpy(bytes + 0x90, &resolvedBegin, sizeof(resolvedBegin));
+    std::memcpy(bytes + 0x98, &resolvedEnd, sizeof(resolvedEnd));
+    std::memcpy(bytes + 0xa0, &resolvedCap, sizeof(resolvedCap));
+    void* empty = nullptr;
+    std::memcpy(bytes + 0x78, &empty, sizeof(empty));
+    std::memcpy(bytes + 0x80, &empty, sizeof(empty));
+    std::memcpy(bytes + 0x88, &empty, sizeof(empty));
+    const std::int32_t resolvedCount = static_cast<std::int32_t>(count);
+    std::memcpy(bytes + 0xa8, &resolvedCount, sizeof(resolvedCount));
+}
+
+void* SeedJobActionStandIn(const char* name) {
+    if (name == nullptr || g_jobActionObjectCount >= kStandInJobActionCount) return nullptr;
+    auto* object = g_jobActionObjects[g_jobActionObjectCount++];
+    std::string storage(name);
+    StandInJobActionCtor(object, &storage, 0);
+    void* element = object;
+    TestPushBack(g_jobActionDatabase + 0x10, &element);
+    StandInOpinionModifierInsert(g_jobActionDatabase, object);
+    return object;
+}
+
+void* FindJobActionStandIn(const char* name) {
+    if (name == nullptr) return nullptr;
+    std::string key(name);
+    return StandInOpinionModifierFind(g_jobActionDatabase, &key);
+}
+
+void* JobActionStandInVectorAt(int index) {
+    auto** begin = *reinterpret_cast<void***>(g_jobActionDatabase + 0x10);
+    auto** end = *reinterpret_cast<void***>(g_jobActionDatabase + 0x18);
+    if (begin == nullptr || end == nullptr || index < 0 || begin + index >= end) return nullptr;
+    return begin[index];
+}
+
+int JobActionStandInVectorCount() {
+    auto** begin = *reinterpret_cast<void***>(g_jobActionDatabase + 0x10);
+    auto** end = *reinterpret_cast<void***>(g_jobActionDatabase + 0x18);
+    if (begin == nullptr || end == nullptr || end < begin) return 0;
+    return static_cast<int>(end - begin);
+}
 
 // --- trait content-kind stand-ins ---------------------------------------------------------
 // The trait registry is the 0x258-byte object (0x140AA9690#L12-L94): name hash count at +0,

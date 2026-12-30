@@ -49,6 +49,9 @@ namespace content
         case Ck2NetValueType::LocKey:
             return {CheckShape::Unverifiable,
                     "a localisation key is read by the localisation lookup, not a trigger"};
+        case Ck2NetValueType::EventModifierName:
+            return {CheckShape::Unverifiable,
+                    "an event-modifier name resolves to an engine pointer; there is no scalar view"};
         case Ck2NetValueType::LocKeyList:
             return {CheckShape::Unverifiable,
                     "a list of localisation keys is read by the localisation lookup, not a trigger"};

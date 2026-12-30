@@ -2036,6 +2036,15 @@ CK2SE_PLUGIN_EXPORT void* Ck2NetTest_BuildingObject(const char* name) {    if (n
 
 // The trait the trait DB's own finder answers by name, over the registry root the harness
 // points at. The finder is the id-18444 address and the registry is resolved from the kind.
+// The job_action the registry's own name finder answers. The registry root is indirect
+// (DAT_141665DD8 holds the 0x28 hash+vector object) and the object name is at +0x10.
+CK2SE_PLUGIN_EXPORT void* Ck2NetTest_JobActionObject(const char* name) {
+    if (name == nullptr) return nullptr;
+    void* registry = ContentResolveRegistry(ck2net::content::job_action::kKind);
+    if (registry == nullptr) return nullptr;
+    return ContentFindName(ck2net::content::job_action::kKind, registry, name);
+}
+
 CK2SE_PLUGIN_EXPORT void* Ck2NetTest_TraitObject(const char* name) {
     if (name == nullptr) return nullptr;
     void* registry = ContentResolveRegistry(ck2net::content::trait::kKind);

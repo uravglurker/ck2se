@@ -31,7 +31,7 @@ public static class GenContent
     {
         "raw", "engine-string", "engine-string-list", "engine-option-list", "clause-into-compound", "loc-key",
         "job-title-action-list", "parent-name", "constant-int32",
-        "trait-visibility", "trait-string-alias",
+        "trait-visibility", "trait-string-alias", "event-modifier-name",
     };
 
     // Alias writers share an engine slot with a canonical width>0 row, so they are accepted on
@@ -59,6 +59,7 @@ public static class GenContent
         ["loc-key"] = "loc-key",
         ["parent-name"] = "parent-name",
         ["const-int32"] = "constant-int32",
+        ["event-modifier-name"] = "event-modifier-name",
     };
 
     private static readonly string[] EnumColumns = { "enum", "name", "value", "locator", "status" };
@@ -144,6 +145,7 @@ public static class GenContent
         ["action-list"] = new("ActionList", "IList<string>"),
         ["parent-name"] = new("ParentName", "string"),
         ["const-int32"] = new("Int32", "int"),
+        ["event-modifier-name"] = new("EventModifierName", "string"),
     };
 
     private sealed record FieldType(string Cpp, string? Cs, string? EnumName = null);
@@ -1043,6 +1045,7 @@ public static class GenContent
             body.Add("");
             body.Add("        inline constexpr Ck2NetKindDesc kKind = {");
             body.Add("            " + Quote(kind.KindName) + ",");
+            body.Add("            " + Quote(kind.Family) + ",");
             body.Add("            kLoaderId,");
             body.Add("            kWrapper,");
             body.Add("            kDirIndex,");
@@ -1111,6 +1114,7 @@ public static class GenContent
             "        LocKeyList = 12,",
             "        ActionList = 13,",
             "        ParentName = 14,",
+            "        EventModifierName = 15,",
             "    };",
             "",
             "    inline constexpr std::uint8_t kCtorArg = 1u << 0;",
@@ -1178,6 +1182,7 @@ public static class GenContent
             "    struct Ck2NetKindDesc",
             "    {",
             "        const char* kind;",
+            "        const char* family;",
             "        Ck2NetId loader;",
             "        Ck2NetWrapper wrapper;",
             "        std::uint32_t dirIndex;",

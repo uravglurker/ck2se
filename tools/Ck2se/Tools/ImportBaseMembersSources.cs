@@ -32,6 +32,7 @@ public sealed class ImportBaseMembersSources
     public readonly string NavPath;
     public readonly string BasesPath;
     public readonly string OverridesPath;
+    public readonly string ModifierKindsPath;
     public readonly string SharedPathsPath;
     public readonly string SeedsPath;
     public readonly string EnumsPath;
@@ -141,6 +142,7 @@ public sealed class ImportBaseMembersSources
     public readonly Dictionary<string, string> ShapeByEntity = new(StringComparer.Ordinal);
     public readonly Dictionary<string, string> EntityByContentKind = new(StringComparer.Ordinal);
     public readonly List<Row> Overrides;
+    public readonly List<Row> ModifierKinds;
     public readonly Dictionary<string, Row> OverrideByKey = new(StringComparer.Ordinal);
     public readonly Dictionary<string, List<Row>> OverrideByScript = new(StringComparer.Ordinal);
     public readonly List<Row> Seeds;
@@ -156,6 +158,8 @@ public sealed class ImportBaseMembersSources
         ["buildings\0holding_type"] = "0",
         ["job_titles\0attribute"] = "5",
         ["job_titles\0show_in_council_screen"] = "1",
+        ["job_actions\0attribute"] = "2",
+        ["job_actions\0attribute_cap"] = "2147483647",
         ["traits\0attribute"] = "0",
         ["traits\0combat"] = "5",
         ["traits\0can_hold_titles"] = "1",
@@ -196,6 +200,7 @@ public sealed class ImportBaseMembersSources
         NavPath = Path.Combine(root, "ck2net", "gen", "census", "scope-links-2026-11-30.csv");
         BasesPath = Path.Combine(root, "ck2net", "gen", "base", "bases.csv");
         OverridesPath = Path.Combine(root, "ck2net", "gen", "base", "overrides.csv");
+        ModifierKindsPath = Path.Combine(root, "ck2net", "gen", "base", "modifier-kinds.csv");
         SharedPathsPath = Path.Combine(root, "ck2net", "gen", "base", "shared-paths.csv");
         SeedsPath = Path.Combine(root, "ck2net", "gen", "base", "seeds.csv");
         EnumsPath = Path.Combine(root, "ck2net", "gen", "base", "enums.csv");
@@ -347,6 +352,10 @@ public sealed class ImportBaseMembersSources
 
             list.Add(row);
         }
+
+        ModifierKinds = ParseCsv(ModifierKindsPath, "ck2net/gen/base/modifier-kinds.csv");
+        RequireColumns(ModifierKinds, new[] { "kind", "locator", "note" },
+            "ck2net/gen/base/modifier-kinds.csv");
 
         Seeds = ParseCsv(SeedsPath, "ck2net/gen/base/seeds.csv");
         RequireColumns(Seeds, new[]

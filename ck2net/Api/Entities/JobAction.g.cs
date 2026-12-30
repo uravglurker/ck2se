@@ -12,8 +12,8 @@ namespace Ck2Net.Api
     public sealed partial class JobAction : ContentDefinition
     {
         internal const int kEntityJobAction = 7;
-        internal const int kExpectedHandMembers = 0;
-        internal static readonly string[] kHandMemberNames = {  };
+        internal const int kExpectedHandMembers = 2;
+        internal static readonly string[] kHandMemberNames = { "Potential", "Trigger" };
 
         private readonly string _name = "";
 
@@ -29,6 +29,22 @@ namespace Ck2Net.Api
         public string Title => _name; // localisation key, not text
 
         public string Description => _name + "_desc"; // localisation key, not text
+
+        private ModifierBlock? _modifiers;
+
+        // The block's float is script units (2 is +2) and its store is x1000; ToMilliUnits applies here,
+        // never to a member this kind types itself.
+        public ModifierBlock Modifiers
+        {
+            get
+            {
+                if (_modifiers == null)
+                    _modifiers = new ModifierBlock(Values, Set);
+                return _modifiers;
+            }
+        }
+
+        // 2 hand members live in JobAction.cs; ck2net/gen/base/members.csv names them.
 
         private T GetBag<T>(string field, T fallback)
         {
@@ -49,15 +65,15 @@ namespace Ck2Net.Api
         }
 
 
-        public uint Attribute
+        public JobAttribute Attribute
         {
-            get => GetBag<uint>("attribute", default(uint));
-            set => Set("attribute", value);
+            get => GetBag<JobAttribute>("attribute", (JobAttribute)2);
+            set => Set("attribute", (int)value);
         }
 
         public int AttributeCap
         {
-            get => GetBag<int>("attribute_cap", default(int));
+            get => GetBag<int>("attribute_cap", 2147483647);
             set => Set("attribute_cap", value);
         }
 
@@ -67,9 +83,9 @@ namespace Ck2Net.Api
             set => Set("events", System.Linq.Enumerable.ToArray(value));
         }
 
-        public ulong LiegeModifier
+        public string LiegeModifier
         {
-            get => GetBag<ulong>("liege_modifier", default(ulong));
+            get => GetBag<string>("liege_modifier", default!);
             set => Set("liege_modifier", value);
         }
 
