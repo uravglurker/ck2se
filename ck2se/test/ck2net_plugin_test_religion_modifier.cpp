@@ -116,16 +116,37 @@ void RunReligionModifierTests(HMODULE module) {
                          aliases, 3) == 1,
           "hearthlight_oath_breaker declares through the same entry (authority/years aliases)");
 
+    // Omits months and stacking: the ctor defaults proved at 0x1408B0CB0 (-1 at +0x58, 1 at +0x6d)
+    // must read back unchanged.
+    DeclaredField minimal[1] = {};
+    minimal[0].field = "opinion";
+    minimal[0].type = static_cast<std::uint32_t>(Ck2NetValueType::Int32);
+    minimal[0].integer = 3;
+    Check(declareContent("religion_modifier", "testmod", "hearthlight_default", 0, 0, minimal, 1) ==
+              1,
+          "hearthlight_default declares with only opinion set");
+
     applyContent();
     Check(PluginLogged("content append: 1 kind(s)"),
           "the real applier runs the religion-modifier kind");
-    Check(ReligionModifierStandInInserts() == 3,
-          "both definitions went through the hash insert (the seeded shipped one plus two declarations)");
+    Check(ReligionModifierStandInInserts() == 4,
+          "all three definitions went through the hash insert (the seeded shipped one plus three declarations)");
 
     void* declarative = object("hearthlight_authority");
     void* aliased = object("hearthlight_oath_breaker");
-    Check(declarative != nullptr && aliased != nullptr,
-          "both declarations are found by name in the manager+0x268 registry");
+    void* defaulted = object("hearthlight_default");
+    Check(declarative != nullptr && aliased != nullptr && defaulted != nullptr,
+          "all declarations are found by name in the manager+0x268 registry");
+    if (defaulted != nullptr) {
+        int months = 0;
+        unsigned int ordinal = 0;
+        std::memcpy(&months, static_cast<unsigned char*>(defaulted) + 0x58, sizeof(months));
+        std::memcpy(&ordinal, static_cast<unsigned char*>(defaulted) + 0x50, sizeof(ordinal));
+        Check(months == -1, "hearthlight_default keeps the ctor default months -1 at +0x58");
+        Check(static_cast<unsigned char*>(defaulted)[0x6d] == 1,
+              "hearthlight_default keeps the ctor default stacking 1 at +0x6d");
+        Check(ordinal == 45, "hearthlight_default takes the ordinal after oath_breaker, 45");
+    }
     if (declarative != nullptr) {
         const char* name = MsStringText(static_cast<unsigned char*>(declarative) + 0x10);
         int opinion = 0;
@@ -177,7 +198,7 @@ void RunReligionModifierTests(HMODULE module) {
     Check(declareContent("religion_modifier", "testmod", "won_crusade", 0, 0, rewrite, 2) == 1,
           "a declaration naming the shipped modifier records");
     applyContent();
-    Check(ReligionModifierStandInInserts() == 3,
+    Check(ReligionModifierStandInInserts() == 4,
           "the existing-name write constructs and inserts nothing");
     Check(object("won_crusade") == shipped,
           "the shipped object is still the one the registry answers");

@@ -2120,7 +2120,8 @@ void* __cdecl StandInOpinionModifierFind(void* hash, const void* name) {
 }
 
 // The real ctor (0x1408B0CB0) assigns the name std::string at +0x10 and stores the third argument,
-// the loader's running index, at +0x50; the opinion at +0x54 starts 0 (#L54).
+// the loader's running index, at +0x50; the opinion at +0x54 starts 0 (#L54), months at +0x58
+// starts -1 (#L50) and the dword at +0x6c is 0x100, so stacking at +0x6d starts 1 (#L51).
 void* __cdecl StandInOpinionModifierCtor(void* self, void* text, unsigned int ordinal) {
     if (self == nullptr) return nullptr;
     std::memset(self, 0, kStandInOpinionModifierSize);
@@ -2128,6 +2129,9 @@ void* __cdecl StandInOpinionModifierCtor(void* self, void* text, unsigned int or
         std::memcpy(static_cast<unsigned char*>(self) + kOpinionNameOffset, text, 0x20);
     std::memcpy(static_cast<unsigned char*>(self) + kOpinionOrdinalOffset, &ordinal,
                 sizeof(ordinal));
+    const int months = -1;
+    std::memcpy(static_cast<unsigned char*>(self) + 0x58, &months, sizeof(months));
+    static_cast<unsigned char*>(self)[0x6d] = 1;
     return self;
 }
 
