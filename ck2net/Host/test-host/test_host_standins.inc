@@ -544,6 +544,19 @@
     }
     unsigned char __cdecl StubIsValid(void*) { return 1; }
     int __cdecl StubGetAge(void*) { return 42; }
+    int __cdecl StubCharacterName(void* character, char* buffer, int capacity)
+    {
+        if (buffer != nullptr && capacity > 0) buffer[0] = '\0';
+        if (buffer == nullptr || capacity <= 0) return -1;
+        if (character == nullptr) return 0;
+        const char* name = character == g_rulerCharacter ? "Ranulf"
+                           : character == g_kingdomHolder ? "Olaf"
+                                                          : "John";
+        const int length = static_cast<int>(std::strlen(name));
+        if (length >= capacity) return -1;
+        std::memcpy(buffer, name, static_cast<size_t>(length) + 1);
+        return length;
+    }
     int __cdecl StubGetPiety(void*) { return 10; }
     long long __cdecl StubGetWealth(void*) { return 100LL << 15; }
     int __cdecl StubGetPrestige(void*) { return 500; }

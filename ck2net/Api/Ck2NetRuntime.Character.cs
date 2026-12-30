@@ -22,6 +22,19 @@ namespace Ck2Net.Api
             return true;
         }
 
+        /// <summary>The character's stored name (the MSVC std::string at character+0x38), decoded from Windows-1252 into UTF-8; string.Empty for the empty handle or a refused read.</summary>
+        internal static unsafe string CharacterName(nint character)
+        {
+            if (character == 0)
+                return string.Empty;
+            const int capacity = 512;
+            byte* buffer = stackalloc byte[capacity];
+            int written = Host.CharacterName(character, buffer, capacity);
+            if (written <= 0)
+                return string.Empty;
+            return Encoding.UTF8.GetString(buffer, written);
+        }
+
         internal static unsafe bool EnterCharacterScope(nint character, out nint token)
         {
             token = 0;

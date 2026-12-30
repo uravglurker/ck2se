@@ -51,6 +51,7 @@ internal static unsafe partial class ScopeSelfTest
             ScopeFromfromTitle = (delegate* unmanaged[Cdecl]<nint, nint>)&StandInScopeFromfromTitle,
             TitleGet = (delegate* unmanaged[Cdecl]<int, nint*, int>)&StandInTitleGet,
             TitleName = (delegate* unmanaged[Cdecl]<nint, byte*, int, int>)&StandInTitleName,
+            CharacterName = (delegate* unmanaged[Cdecl]<nint, byte*, int, int>)&StandInCharacterName,
             TitleId = (delegate* unmanaged[Cdecl]<nint, int>)&StandInTitleId,
             TitleHolder = (delegate* unmanaged[Cdecl]<nint, nint>)&StandInTitleHolder,
             TraitNamed = (delegate* unmanaged[Cdecl]<nint, int*, nint*, int>)&StandInTraitNamed,
@@ -75,6 +76,11 @@ internal static unsafe partial class ScopeSelfTest
 
         Character me = Ck2NetRuntime.FromPointer(MePointer);
         Check(me.IsValid && me.Id == MeId, "the starting character is a valid handle");
+        Check(me.Name == "Al\u00edcia", "Character.Name reads the stand-in's UTF-8 name");
+        Check(default(Character).Name == string.Empty,
+            "an empty character handle has no name");
+        Check(Ck2NetRuntime.FromPointer(LiegePointer).Name == string.Empty,
+            "a refused name read answers the empty string");
 
         Character liege = me.Scope<Character>("liege");
         Check(liege.IsValid && liege.Id == LiegeId, "character -> liege resolves to the liege");

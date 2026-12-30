@@ -74,6 +74,11 @@ namespace Ck2Net.Api
             });
         }
 
+        /// <summary>The character's stored given name (the MSVC std::string at character+0x38), decoded from the engine's Windows-1252 into UTF-8; string.Empty for an empty or unreadable handle.</summary>
+        public string Name => _scope.Kind == ScopeKind.Character
+            ? Ck2NetRuntime.CharacterName(RawPointer)
+            : string.Empty;
+
         /// <summary>`wealth` (manifest WealthQ15 is the raw field): the treasury in gold, the Q15 int64 at
         /// record+0x1b4 read as raw / 32768.0. A write adds the difference through the engine's own income
         /// mutation as the nearest whole Q15 step, so `me.Wealth = me.Wealth` calls nothing and an exact double

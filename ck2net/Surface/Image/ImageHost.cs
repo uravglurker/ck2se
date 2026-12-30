@@ -12,6 +12,7 @@ namespace Ck2Net.Surface;
 internal sealed unsafe partial class ImageHost
 {
     private const int CharacterIdOffset = 0x14;
+    private const int CharacterNameOffset = 0x38;
     private const int CharacterAgeOffset = 0x1ca;
     private const int CharacterRecordOffset = 0x28;
     private const int RecordPrestigeOffset = 0x1a4;

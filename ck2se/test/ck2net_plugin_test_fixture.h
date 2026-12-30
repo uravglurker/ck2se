@@ -296,6 +296,7 @@ void __cdecl StandInScopeChainCopy(void* destination, const void* source, int de
 bool FillTitleFixtures();
 unsigned char* StandInTitleRecord(std::uint32_t id);
 void PlaceCtitleName(unsigned char* ctitle, const char* bytes, std::size_t length);
+void WriteStandInStringAt(void* object, std::size_t offset, const char* name);
 void BindStandInCtitle(unsigned char* object, std::uint32_t id);
 extern StandInVariable g_variables[kStandInVariableCount];
 extern int g_variableCount;
@@ -1335,6 +1336,7 @@ extern bool g_missingTitleCells;
 extern bool g_missingEmptyTitleCell;
 unsigned char* StandInTitleRecord(std::uint32_t id);
 void PlaceCtitleName(unsigned char* ctitle, const char* bytes, std::size_t length);
+void WriteStandInStringAt(void* object, std::size_t offset, const char* name);
 void BindStandInCtitle(unsigned char* object, std::uint32_t id);
 bool FillTitleFixtures();
 unsigned char __cdecl StandInEvaluateChildrenAnd(void* self, void* context);

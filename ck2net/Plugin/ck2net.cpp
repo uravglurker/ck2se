@@ -6,6 +6,7 @@ static_assert(sizeof(Table) == kAbiTableBytes, "the table layout is the ABI (kAb
 
 void FillTable(Table* table, int version) {
     table->Version = version;
+    table->CharacterName = &ck2net::CharacterName;
     table->RegisterTrigger = &TableRegisterTrigger;
     table->RegisterEffect = &TableRegisterEffect;
     table->RegisterTriggerOverride = &TableRegisterTriggerOverride;

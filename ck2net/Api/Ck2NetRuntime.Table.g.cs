@@ -1,7 +1,7 @@
 // GENERATED FILE - do not edit. Regenerate with: dotnet tools/Ck2se/Tools/bin/Release/net10.0/Ck2se.Tools.dll gen-abi
 //
 // Source: ck2net/gen/abi.csv
-//   sha256 6f8aa95e99ea3bce490ad739d79bd91aed47ae96fa31d05af0464ebeccd64f05; 206 table words, ABI version 107, 1648 bytes on x64.
+//   sha256 a6f7a66c41dd299ee749f4ff45c69273c089d9fba93e57a358d423c45099c2d4; 207 table words, ABI version 107, 1656 bytes on x64.
 
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -12,11 +12,11 @@ namespace Ck2Net.Api
     {
         internal const int Version = 107;
 
-        internal const int TableWords = 206;
+        internal const int TableWords = 207;
 
-        internal const int TableBytes = 1648;
+        internal const int TableBytes = 1656;
 
-        internal const int EntryCount = 205;
+        internal const int EntryCount = 206;
 
         /// <summary>The host's function table. Append, never insert or reorder.</summary>
         [StructLayout(LayoutKind.Sequential)]
@@ -434,6 +434,8 @@ namespace Ck2Net.Api
             public delegate* unmanaged[Cdecl]<nint, nint, nint, nint, float, nint, nint, nint, int, byte> SetContentWeightedBlockFloat;
             // RegisterDefinedTextV2: Records one defined_text provider whose entries and fallback carry either static text (a CSV localisation key or a literal carried as the entry key) or a scope-to-string callback body/state: 48-byte DefinedTextEntrySpecV2 entries {text, triggerBody, triggerState, weight, reserved, textBody, textState} plus fallback text/body/state; refuses a wrong kind, missing name/mod, entry with neither text nor callback or both, unpaired body/state, non-zero reserved word, duplicate name, name already held by a shipped provider, or a callback when the evaluator detour is not wired with one log line each; callback text needs the 0x140462F60 detour and a managed thunk returning a NUL-terminated UTF-8 answer.
             public delegate* unmanaged[Cdecl]<nint, nint, nint, nint, int, nint, nint, nint, byte, byte> RegisterDefinedTextV2;
+            // CharacterName: Writes the character's own name (the MSVC std::string at character+0x38) decoded from Windows-1252 to UTF-8 into the buffer and nul-terminates it; 0 and an empty string for the empty handle; -1 for a null buffer, non-positive capacity, an undefined byte or a bad string layout.
+            public delegate* unmanaged[Cdecl]<nint, byte*, int, int> CharacterName;
         }
 
         /// <summary>Fills every null table word with a fail-closed stub so no bound table has a null word.</summary>
@@ -849,6 +851,8 @@ namespace Ck2Net.Api
                 table.SetContentWeightedBlockFloat = &RefuseAbiWord_81;
             if (table.RegisterDefinedTextV2 == null)
                 table.RegisterDefinedTextV2 = &RefuseAbiWord_82;
+            if (table.CharacterName == null)
+                table.CharacterName = &RefuseAbiWord_25;
         }
 
         /// <summary>True when every function word of the table is non-null.</summary>
@@ -1058,7 +1062,8 @@ namespace Ck2Net.Api
                    table.ReadContentFields != null &&
                    table.SetContentWeightedBlock != null &&
                    table.SetContentWeightedBlockFloat != null &&
-                   table.RegisterDefinedTextV2 != null;
+                   table.RegisterDefinedTextV2 != null &&
+                   table.CharacterName != null;
         }
 
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
