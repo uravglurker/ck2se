@@ -587,6 +587,14 @@ bool ManagedHost::Load(HMODULE module, const wchar_t* goodNet, const wchar_t* ba
     Check(keyCount() == 0, "no Configure ran while the signal never held");
     Check(!PluginLogged("[2]"), "a session that never reaches the registry logs no error");
 
+    ResetTraitStandIn();
+    SeedTraitStandIn("brave", 1);
+    auto setContentRva = reinterpret_cast<void (*)(std::uint32_t, void*)>(
+        GetProcAddress(module, "Ck2NetTest_SetContentRva"));
+    Check(setContentRva != nullptr, "the content rva seam is exported for the trait window");
+    if (setContentRva != nullptr) setContentRva(0x1667540u, TraitStandInSlot());
+    InstallManagedHostScoreValueStandIns();
+
     g_pluginLog.clear();
     setRegistryProbe(3);
     resetRegistration();
@@ -696,7 +704,7 @@ bool ManagedHost::Load(HMODULE module, const wchar_t* goodNet, const wchar_t* ba
         if (line.find("event") != std::string::npos) std::printf("  ...   %s\n", line.c_str());
     Check(PluginLogged("event 'good.1' (mod 'boredom') opens a window and needs a description "
                        "key - refused"),
-          "the second good.1 is refused by its own missing description during Configure");
+          "the second good.1 is refused by its own missing description at apply");
     Check(PluginLogged("registered event 'good.1' (mod 'boredom') at good.1: id 1000001"),
           "the first event is named good.1 and filed at base + ordinal 1");
     Check(eventCounterValue() == 1100000,
@@ -705,8 +713,8 @@ bool ManagedHost::Load(HMODULE module, const wchar_t* goodNet, const wchar_t* ba
           "the range's base is the namespace counter's value, in the engine's numbering");
     Check(PluginLogged("base 1000000, 100000 ids from the namespace counter, which is now 1100000"),
           "the block line names the step the counter actually took (one namespace block)");
-    Check(keyCount() == 17,
-          "nine trigger keys and eight effect keys were registered through the table");
+    Check(keyCount() == 18,
+          "ten trigger keys and eight effect keys were registered through the table");
     Check(keyText(0) != nullptr && std::strcmp(keyText(0), "boredom_good_is_bored") == 0,
           "the trigger key is <mod id>_<name>: the folder prefixes the registered name");
     Check(keyText(1) != nullptr && std::strcmp(keyText(1), "boredom_good_bore") == 0,
@@ -736,6 +744,104 @@ bool ManagedHost::Load(HMODULE module, const wchar_t* goodNet, const wchar_t* ba
           "the rejected mod's recorded content is dropped too");
 
     {
+        auto hasScoreValue = reinterpret_cast<int (*)(const char*)>(
+            GetProcAddress(module, "Ck2NetTest_HasScoreValue"));
+        Check(hasScoreValue != nullptr,
+              "the score-value probe seam is exported for the rejected mod check");
+        Check(PluginLogged("good: configure begin") && PluginLogged("good: configure end"),
+              "the good mod logged its Configure begin and end lines");
+        {
+            auto contentLookup = reinterpret_cast<int (*)(const char*, const char*, int*)>(
+                GetProcAddress(module, "Ck2NetTest_ContentLookup"));
+            int phaseId = -1;
+            int phaseStatus = contentLookup != nullptr
+                                  ? contentLookup("trait", "good_phase_trait", &phaseId)
+                                  : -1;
+            const std::string phaseDetail =
+                "the trait declared in Configure applied at the content window with ordinal 2 (status " +
+                std::to_string(phaseStatus) + ", id " + std::to_string(phaseId) + ")";
+            Check(phaseStatus == 1 && phaseId == 2, phaseDetail.c_str());
+            FakeStatement statement{};
+            SetStatement(statement, "boredom_good_phase_trait_applied", kEqualsKind, kYesKind,
+                         "yes");
+            alignas(16) unsigned char meRecord[0x200] = {};
+            if (setScopeContext != nullptr) setScopeContext(g_scopeLive);
+            void* clause = detour(statement.bytes, 1, nullptr, nullptr);
+            int answer = 0;
+            if (clause != nullptr) {
+                *reinterpret_cast<void**>(statement.bytes + 0x48) =
+                    static_cast<void*>(meRecord);
+                auto evaluate = reinterpret_cast<unsigned char (*)(void*, void*)>(
+                    (*static_cast<void***>(clause))[6]);
+                answer = evaluate(clause, statement.bytes);
+                auto destroy = reinterpret_cast<void* (*)(void*, int)>(
+                    (*static_cast<void***>(clause))[0]);
+                destroy(clause, 1);
+            }
+            if (setScopeContext != nullptr) setScopeContext(nullptr);
+            Check(clause != nullptr && answer == 1,
+                  "a body registered in Configure sees the trait declared in the same Configure "
+                  "after the content window (ordinal 2)");
+        }
+        Check(PluginLogged("good: phase trait in Configure invalid id -1"),
+              "the trait declared in Configure does not resolve while Configure runs");
+        Check(PluginLogged("registered event 'good.20' (mod 'boredom') at good.20: id 1000020"),
+              "the same-Configure event good.20 was recorded at apply");
+        Check(PluginLogged("registered action listener: mod=boredom action=on_birth") &&
+                  PluginLogged("action 'on_birth' fires event 'good.20' from its own list"),
+              "OnAction and AddActionEvent queued after the event resolved its name at apply");
+        auto logIndex = [](const char* needle) -> int {
+            for (std::size_t index = 0; index < g_pluginLog.size(); ++index) {
+                if (g_pluginLog[index].find(needle) != std::string::npos)
+                    return static_cast<int>(index);
+            }
+            return -1;
+        };
+        const int endIndex = logIndex("good: configure end");
+        Check(endIndex >= 0 &&
+                  endIndex < logIndex("registered trigger 'boredom_good_is_bored'") &&
+                  endIndex < logIndex("registered effect 'boredom_good_bore'") &&
+                  endIndex < logIndex("registered decision 'good_tax'") &&
+                  endIndex < logIndex("registered event 'good.1'") &&
+                  endIndex < logIndex("registered event 'good.20'") &&
+                  endIndex < logIndex("event id range for namespace 'good'") &&
+                  endIndex < logIndex("registered action listener: mod=boredom action=on_birth") &&
+                  endIndex < logIndex("action 'on_birth' fires event 'good.20'"),
+              "every deferred registration and refusal is logged after Configure returns");
+        Check(PluginLogged("bad: sees good score yes"),
+              "the later bad mod sees the good mod's applied score value during Configure");
+        Check(PluginLogged("mod 'bad': decision 'good_tax' is already defined by mod 'good' - refused"),
+              "a later mod's duplicate decision is refused at record against the applied map");
+        Check(PluginLogged("mod 'bad': event namespace 'good' is already declared by mod 'good' - refused"),
+              "a later mod's namespace conflict is refused at record against the applied claim");
+        Check(PluginLogged("bad: pending score yes"),
+              "the bad mod's own queued mode-5 score value answers HasScoreValue while pending");
+        Check(decisionCount() == 1 && !PluginLogged("registered decision 'bad_decision'"),
+              "the rejected mod's decision never appears in the decision table");
+        Check(eventCount() == 2 && eventName(1) != nullptr &&
+                  std::strcmp(eventName(1), "good.20") == 0 &&
+                  !PluginLogged("registered event 'bad_namespace.1'"),
+              "the rejected mod's event never appears in the event table");
+        Check(eventCounterValue() == 1100000 && !PluginLogged("event namespace 'bad_namespace'"),
+              "the rejected mod's namespace never took a range");
+        int gainedEvents = 0;
+        for (const std::string& line : g_pluginLog) {
+            if (line.find("action 'on_birth' gained an event") != std::string::npos)
+                ++gainedEvents;
+        }
+        Check(!PluginLogged("registered action listener: mod=rejected") &&
+                  !PluginLogged("action 'on_birth' fires event 'bad_namespace.1'") &&
+                  gainedEvents == 1,
+              "the rejected mod appended no on_action listener and no action event");
+        Check(!PluginLogged("override registered: trigger 'is_landed'"),
+              "the rejected mod's trigger override was not registered");
+        Check(hasScoreValue != nullptr && hasScoreValue("bad_score") == 0,
+              "the rejected mod's score value name is absent from the engine map");
+        Check(hasScoreValue != nullptr && hasScoreValue("good_score") == 1,
+              "the good mod's score value define applied to the engine map");
+    }
+
+    {
         auto pendingContentCount = reinterpret_cast<int (*)()>(
             GetProcAddress(module, "Ck2NetTest_PendingContentCount"));
         auto pendingContentName = reinterpret_cast<const char* (*)(int)>(
@@ -755,12 +861,14 @@ bool ManagedHost::Load(HMODULE module, const wchar_t* goodNet, const wchar_t* ba
             const int weightedCount = pendingWeightedCount();
             const std::string pendingDetail =
                 std::string("the rejected mod's religion_feature declarations, clause and weighted block ") +
-                "were dropped and no pending content remains (content " +
+                "were dropped; only the good mod's applied trait declaration stays queued (content " +
                 std::to_string(pendingCount) + " '" +
                 (pendingFirst != nullptr ? pendingFirst : "<null>") + "', clauses " +
                 std::to_string(clauseCount) + ", weighted " + std::to_string(weightedCount) +
-                "; the good mod's building was refused for the missing game registry)";
-            Check(pendingCount == 0 && clauseCount == 0 && weightedCount == 0 &&
+                ")";
+            Check(pendingCount == 1 && pendingFirst != nullptr &&
+                      std::strcmp(pendingFirst, "good_phase_trait") == 0 &&
+                      clauseCount == 0 && weightedCount == 0 &&
                       PluginLogged("4 content record(s) dropped"),
                   pendingDetail.c_str());
             Check(PluginLogged("clause install recorded: mod 'bad'") &&
@@ -827,6 +935,7 @@ bool ManagedHost::Load(HMODULE module, const wchar_t* goodNet, const wchar_t* ba
         }
     }
 
+    if (setContentRva != nullptr) setContentRva(0, nullptr);
     auto gameWorkExecutorInstalled = reinterpret_cast<int (*)()>(
         GetProcAddress(module, "Ck2NetTest_GameWorkExecutorInstalled"));
     auto queueGameWork = reinterpret_cast<int (*)(void*)>(

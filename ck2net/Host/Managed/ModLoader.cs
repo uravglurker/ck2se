@@ -189,9 +189,11 @@ namespace Ck2Net.Host
                 try
                 {
                     mod.Configure(Ck2NetRuntime.Registry);
+                    Ck2NetRuntime.ApplyPending();
                 }
                 catch
                 {
+                    Ck2NetRuntime.DiscardPending(id);
                     Ck2NetRuntime.ClearModPath();
                     throw;
                 }

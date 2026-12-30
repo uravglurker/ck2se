@@ -547,9 +547,12 @@ bool ManagedHost::DecisionAndEvent() {
     std::printf("\n[event: built from C#, resolves by id, fires from a decision]\n");
 
     Check(eventWired() == 1, "the event engine is wired");
-    Check(eventCount() == 1, "one event was built and registered");
+    Check(eventCount() == 2, "two events were built and registered");
     Check(eventName(0) != nullptr && std::strcmp(eventName(0), "good.1") == 0,
           "the event carries the identifier the engine prints, good.1");
+    Check(eventName(1) != nullptr && std::strcmp(eventName(1), "good.20") == 0 &&
+              eventId(1) == 1000020,
+          "the same-Configure event good.20 is filed at base + ordinal 20");
     Check(eventSource(0) != nullptr && std::strcmp(eventSource(0), "boredom") == 0,
           "the event records the mod that defined it");
     Check(eventId(0) == 1000001, "the event is filed at the namespace base + its ordinal");
@@ -665,13 +668,14 @@ bool ManagedHost::DecisionAndEvent() {
     }
     Check(event != nullptr && *static_cast<void**>(event) == g_eventVtableStandIn,
           "the event carries the resolved vtable the ctor produced");
-    Check(EventVectorCount() == 1 && EventVectorAt(0) == event,
-          "the event is in the manager's owning vector at +0xD8");
+    Check(EventVectorCount() == 2 && EventVectorAt(0) == event &&
+              EventVectorAt(1) == eventObject(1),
+          "both events are in the manager's owning vector at +0xD8");
     Check(eventResolves(0) == 1,
           "the plugin's resolved engine lookup returns the event for its id");
     Check(StandInEventLookup(g_eventManagerStorage, 1000001) == event,
           "the engine's own lookup (stand-in) resolves id 1,000,001 to this object");
-    Check(g_eventRegisters == 1, "vt[6] registered the id pair exactly once");
+    Check(g_eventRegisters == 2, "vt[6] registered each id pair exactly once");
 
     auto* eventBytes = static_cast<unsigned char*>(event);
     Check(*reinterpret_cast<std::int32_t*>(eventBytes + 0x10) == 0x3D &&
@@ -734,8 +738,8 @@ bool ManagedHost::DecisionAndEvent() {
                   static_cast<const unsigned char*>(optionText) + 0x10) == "good_tax_ok",
           "the option text entry carries its loc key through the engine assign path");
 
-    Check(g_eventPreTriggerCtors == 1,
-          "the event's pre-trigger block was built once through the resolved ctor");
+    Check(g_eventPreTriggerCtors == 2,
+          "each event's pre-trigger block was built once through the resolved ctor");
     void* triggerBlock = eventTriggerBlock(0);
     Check(triggerBlock != nullptr, "the event carries a pre-trigger block at +0xF8");
     Check(triggerBlock != nullptr &&
@@ -870,7 +874,7 @@ bool ManagedHost::DecisionAndEvent() {
               "the schedule line names the mod, the id, the delay and both numbers");
     }
 
-    Check(eventCount() == 1, "the duplicate built no second event");
+    Check(eventCount() == 2, "the duplicate built no third event");
 
     {
         auto kindOf = [&](void* object) {
@@ -924,7 +928,7 @@ bool ManagedHost::DecisionAndEvent() {
 
     Check(plantScriptEvent("good", 9, 0) == 1,
           "an event this Api never registered is planted in the engine's id table");
-    Check(eventCount() == 1, "the planted event left no record behind: this Api does not own it");
+    Check(eventCount() == 2, "the planted event left no record behind: this Api does not own it");
     Check(plantScriptEvent("good", 10, 4) == 1, "a province-kind event is planted beside it");
 
     unsigned char optionContext[0x108] = {};

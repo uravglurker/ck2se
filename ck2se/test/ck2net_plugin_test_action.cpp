@@ -22,6 +22,21 @@ static_assert(offsetof(FakeActionWithEvents, events) == 0x60,
 FakeActionWithEvents g_onListAction;
 volatile int g_listFireCalls = 0;
 void* g_listLastFired = nullptr;
+int g_actionManagerMarker = 0;
+
+// The plugin's action wiring in the harness resolves its manager and name lookup through
+// StubLookup: an "on_birth" lookup answers the action layout with an events vector at +0x60.
+void* __cdecl StandInManagedActionManager() { return &g_actionManagerMarker; }
+
+void* __cdecl StandInActionAwareFind(void* dictionary, void* nameString) {
+    if (dictionary == &g_actionManagerMarker) {
+        if (nameString == nullptr) return nullptr;
+        const std::string* name = static_cast<const std::string*>(nameString);
+        if (*name == "on_birth") return &g_onListAction;
+        return nullptr;
+    }
+    return StandInOpinionModifierFind(dictionary, nameString);
+}
 
 int __cdecl StandInPushEvent(void* vector, void* event) {
     static_cast<std::vector<void*>*>(vector)->push_back(event);

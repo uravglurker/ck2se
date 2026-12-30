@@ -58,6 +58,8 @@ internal static unsafe class RegistrationSelfTest
     private static int _eventKind = -1;
     private static int _eventKindCalls;
     private static int _eventAtCalls;
+    private static int _namespaceCalls;
+    private static readonly List<string> _tableCalls = new();
     private static int _namespaceBase = 1000;
     private static string _eventPicture = string.Empty;
     private static string _eventBorder = string.Empty;
@@ -225,9 +227,13 @@ internal static unsafe class RegistrationSelfTest
             {
                 Version = Ck2NetRuntime.Version,
                 RegisterTrigger =
-                    (delegate* unmanaged[Cdecl]<nint, int, nint, nint, byte>)&StandInRegister,
+                    (delegate* unmanaged[Cdecl]<nint, int, nint, nint, byte>)&StandInRegisterTrigger,
                 RegisterEffect =
-                    (delegate* unmanaged[Cdecl]<nint, int, nint, nint, byte>)&StandInRegister,
+                    (delegate* unmanaged[Cdecl]<nint, int, nint, nint, byte>)&StandInRegisterEffect,
+                RegisterTriggerOverride =
+                    (delegate* unmanaged[Cdecl]<nint, int, nint, nint, byte>)&StandInRegisterTriggerOverride,
+                RegisterEffectOverride =
+                    (delegate* unmanaged[Cdecl]<nint, int, nint, nint, byte>)&StandInRegisterEffectOverride,
                 RegisterAction =
                     (delegate* unmanaged[Cdecl]<nint, nint, nint, byte>)&StandInRegisterAction,
                 RegisterDecision =
@@ -310,6 +316,7 @@ internal static unsafe class RegistrationSelfTest
             if (bound == Ck2NetRuntime.BindOk)
             {
                 RunChecks();
+                CheckTwoPhaseContract();
                 CheckModPath();
             }
         }
@@ -340,6 +347,7 @@ internal static unsafe class RegistrationSelfTest
             // Taken: the state stays alive and is recorded under the mod and script key.
             _accept = true;
             string keptKey = net.Trigger("kept", (Character me) => true);
+            Ck2NetRuntime.ApplyPending();
             nint kept = _state;
             Check(keptKey == "regtest_kept", "net.Trigger answers the script key regtest_kept (got '" + keptKey + "')");
             Check(kept != 0 && Alive(kept), "the accepted trigger's state handle is alive");
@@ -349,6 +357,7 @@ internal static unsafe class RegistrationSelfTest
             // Refused: the Api drops the handle it just made and records nothing.
             _accept = false;
             net.Trigger("kept", (Character me) => true);
+            Ck2NetRuntime.ApplyPending();
             nint refused = _state;
             Check(refused != 0 && refused != kept,
                 "the refused registration made its own state before the host answered");
@@ -358,6 +367,7 @@ internal static unsafe class RegistrationSelfTest
 
             _accept = true;
             net.Trigger("kept", (Character me) => true);
+            Ck2NetRuntime.ApplyPending();
             nint retried = _state;
             Check(retried != 0, "the retry makes a state before the host answers");
             Check(Alive(retried) && Bodies().Contains(retried),
@@ -369,6 +379,7 @@ internal static unsafe class RegistrationSelfTest
             int beforeEffect = Bodies().Count;
             _accept = false;
             string goneKey = net.Effect("gone", (Character me) => { });
+            Ck2NetRuntime.ApplyPending();
             Check(goneKey == "regtest_gone", "net.Effect answers the script key regtest_gone (got '" + goneKey + "')");
             Check(!Alive(_state) && Bodies().Count == beforeEffect,
                 "a refused effect releases its state and records nothing");
@@ -389,6 +400,7 @@ internal static unsafe class RegistrationSelfTest
                 builtScore = v;
                 v.Multiply = me => 2.0;
             });
+            Ck2NetRuntime.ApplyPending();
             Check(scoreName == "probe_score" && builtScore is { Exists: true },
                 "net.ScoreValue answers the name and prefills Exists from HasScoreValue");
             Check(_scoreValueCalls == 1 && _scoreValueMode == 0 && _scoreValueBody != 0 &&
@@ -398,13 +410,17 @@ internal static unsafe class RegistrationSelfTest
                 "an accepted score-value registration records its state");
             _hasScoreValueAnswer = 1;
             net.ScoreValue("probe_score", v => v.Add = me => 1.0);
+            Ck2NetRuntime.ApplyPending();
             Check(_scoreValueMode == 1, "ScoreValue.Add hands mode 1");
             net.ScoreValue("probe_score", v => v.Set = me => 5.0);
+            Ck2NetRuntime.ApplyPending();
             Check(_scoreValueMode == 2, "ScoreValue.Set hands mode 2");
             net.ScoreValue("probe_score", v => v.Wrap = (Character me, double original) => original + 1.0);
+            Ck2NetRuntime.ApplyPending();
             Check(_scoreValueMode == 3 && _scoreValueBody == Ck2NetRuntime.ScoreValueWrapBody(),
                 "ScoreValue.Wrap hands mode 3 and the wrap body thunk");
             net.ScoreValue("probe_score", v => v.AddAfter = me => 0.5);
+            Ck2NetRuntime.ApplyPending();
             Check(_scoreValueMode == 4, "ScoreValue.AddAfter hands mode 4");
 
             _hasScoreValueAnswer = 0;
@@ -414,12 +430,14 @@ internal static unsafe class RegistrationSelfTest
                 newExists = v.Exists;
                 v.Multiply = me => 1.5;
             });
+            Ck2NetRuntime.ApplyPending();
             Check(!newExists && _scoreValueMode == 5,
                 "ScoreValue.Multiply on a new name hands mode 5 (define) and Exists prefilled false");
 
             int neutralCalls = _scoreValueCalls;
             _hasScoreValueAnswer = 0;
             net.ScoreValue("probe_score_neutral", v => { });
+            Ck2NetRuntime.ApplyPending();
             Check(_scoreValueCalls == neutralCalls + 1 && _scoreValueMode == 5 &&
                       _scoreValueBody != 0 && _scoreValueState != 0,
                 "a neutral new name hands mode 5 with a neutral body");
@@ -457,6 +475,7 @@ internal static unsafe class RegistrationSelfTest
             _scoreValueAccept = false;
             int beforeRefusedScore = Bodies().Count;
             net.ScoreValue("probe_score_refused", v => v.Multiply = me => 1.0);
+            Ck2NetRuntime.ApplyPending();
             nint refusedScoreState = _scoreValueState;
             Check(refusedScoreState != 0 && !Alive(refusedScoreState) &&
                       Bodies().Count == beforeRefusedScore,
@@ -467,7 +486,13 @@ internal static unsafe class RegistrationSelfTest
             _eventTimeKind = 0;
             _eventTimeDays = 0;
             // An event id is a namespace and an ordinal: one handle, one ordinal per fixture.
+            _namespaceCalls = 0;
+            _eventAtCalls = 0;
             EventNamespace events = net.Namespace("regtest");
+            Check(events.Base == -1 && events.IsValid,
+                "a pending namespace claim reports Base -1 and IsValid true during Configure");
+            Check(_namespaceCalls == 0,
+                "Namespace queues without calling the host during Configure");
             int timeCallsBefore = _eventTimeCalls;
             string firstEventId = events.Event(1, e =>
             {
@@ -478,6 +503,13 @@ internal static unsafe class RegistrationSelfTest
             });
             Check(firstEventId == "regtest.1",
                 "EventNamespace.Event answers the event id regtest.1 (got '" + firstEventId + "')");
+            Check(_namespaceCalls == 0 && _eventAtCalls == 0,
+                "Namespace and Event queue without calling the host during Configure");
+            Ck2NetRuntime.ApplyPending();
+            Check(_namespaceCalls == 1 && _eventAtCalls == 1,
+                "apply calls RegisterEventNamespace once and RegisterEventAt once");
+            Check(events.IsValid && events.Base == 1000,
+                "after apply the namespace handle carries the range base (got " + events.Base + ")");
             Check(_eventAtName == firstEventId,
                 "the id EventNamespace.Event answers is the name RegisterEventAt filed (host saw '" + _eventAtName + "')");
             _fireEventCalls = 0;
@@ -500,6 +532,7 @@ internal static unsafe class RegistrationSelfTest
                 e.Kind = EventKind.Narrative;
                 e.Option(o => o.Text = "narrative_event_ok");
             });
+            Ck2NetRuntime.ApplyPending();
             Check(_eventKind == 2, "a declared EventKind.Narrative reaches the host as kind 2");
 
             _eventPicture = string.Empty;
@@ -512,6 +545,7 @@ internal static unsafe class RegistrationSelfTest
                 e.Border = "GFX_event_normal_frame_diplomacy";
                 e.Option(o => o.Text = "visual_event_ok");
             });
+            Ck2NetRuntime.ApplyPending();
             Check(_eventPicture == "GFX_evt_lovers" &&
                       _eventBorder == "GFX_event_normal_frame_diplomacy",
                 "the picture and the border the definition recorded reach the host");
@@ -526,6 +560,7 @@ internal static unsafe class RegistrationSelfTest
                 e.MeanTimeToHappen.Days = 7;
                 e.Option(o => o.Text = "mtth_months_ok");
             });
+            Ck2NetRuntime.ApplyPending();
             Check(_eventTimeKind == 1 && _eventTimeDays == 7,
                 "the last time scalar set is the base the host receives");
             events.Event(5, e =>
@@ -535,6 +570,7 @@ internal static unsafe class RegistrationSelfTest
                 e.MeanTimeToHappen.Years = 2;
                 e.Option(o => o.Text = "mtth_years_ok");
             });
+            Ck2NetRuntime.ApplyPending();
             Check(_eventTimeKind == 1 && _eventTimeDays == 730,
                 "years become n*365 days, the parser's own arithmetic");
 
@@ -549,6 +585,7 @@ internal static unsafe class RegistrationSelfTest
                 e.IsTriggeredOnly = false;
                 e.Option(o => o.Text = "triggered_false_ok");
             });
+            Ck2NetRuntime.ApplyPending();
             Check(_eventTriggeredOnlyCalls == 1 && _eventTriggeredOnlyValue == 0,
                 "a definition that writes is_triggered_only = false reaches the host as 0");
 
@@ -562,6 +599,7 @@ internal static unsafe class RegistrationSelfTest
                 e.IsTriggeredOnly = true;
                 e.Option(o => o.Text = "triggered_true_ok");
             });
+            Ck2NetRuntime.ApplyPending();
             Check(_eventTriggeredOnlyCalls == 1 && _eventTriggeredOnlyValue == 1,
                 "a definition that writes is_triggered_only = true reaches the host as 1");
 
@@ -575,6 +613,7 @@ internal static unsafe class RegistrationSelfTest
                 e.MeanTimeToHappen.Days = 30;
                 e.Option(o => o.Text = "triggered_unset_ok");
             });
+            Ck2NetRuntime.ApplyPending();
             Check(_eventTriggeredOnlyCalls == 0 && _eventTimeKind == 1 && _eventTimeDays == 30,
                 "an MTTH event that never mentions is_triggered_only leaves the derivation to the time block");
 
@@ -589,6 +628,7 @@ internal static unsafe class RegistrationSelfTest
                 e.IsTriggeredOnly = true;
                 e.Option(o => o.Text = "triggered_mtth_ok");
             });
+            Ck2NetRuntime.ApplyPending();
             Check(_eventTriggeredOnlyCalls == 1 && _eventTriggeredOnlyValue == 1 &&
                       _eventTimeKind == 1 && _eventTimeDays == 60 &&
                       _lastEventEntry == "triggered-only",
@@ -614,6 +654,7 @@ internal static unsafe class RegistrationSelfTest
                 e.MeanTimeToHappenModifier.Add(new EventTimeModifier { Factor = 2000f });
                 e.Option(o => o.Text = "mtth_modifier_ok");
             });
+            Ck2NetRuntime.ApplyPending();
             Check(_logLines.Count == 0 && _eventTimeModifierCalls == 1 &&
                       _eventTimeModifierCount == 2,
                 "a mean_time_to_happen modifier list is handed to the host as two entries");
@@ -642,11 +683,14 @@ internal static unsafe class RegistrationSelfTest
             int eventCallsBefore = _eventAtCalls;
             _namespaceBase = -1;
             EventNamespace detached = net.Namespace("detached");
-            _namespaceBase = 1000;
+            Check(detached.Base == -1 && detached.IsValid,
+                "a pending namespace claim reports Base -1 and IsValid true during Configure");
             detached.Event(1, e => e.Title = "detached_event_title");
-            Check(!detached.IsValid && _logLines.Count == 1 &&
+            Ck2NetRuntime.ApplyPending();
+            _namespaceBase = 1000;
+            Check(!detached.IsValid && detached.Base == -1 && _logLines.Count == 1 &&
                   _logLines[0].Contains("has no id range"),
-                "an event on a namespace handle with no range is refused with one line: " +
+                "an event under a namespace whose range failed at apply is refused with one line: " +
                 string.Join(" | ", _logLines));
 
             _logLines.Clear();
@@ -659,6 +703,7 @@ internal static unsafe class RegistrationSelfTest
 
             _accept = true;
             net.Trigger("throws", (Character me) => throw new InvalidOperationException("regtest"));
+            Ck2NetRuntime.ApplyPending();
             nint triggerState = _state;
             nint triggerBody = _body;
             byte answered = ((delegate* unmanaged[Cdecl]<nint, nint, nint, byte>)triggerBody)(
@@ -666,6 +711,7 @@ internal static unsafe class RegistrationSelfTest
             Check(answered == 0, "a throwing trigger answers false and its throw is logged");
 
             net.Effect("throws_too", (Character me) => throw new InvalidOperationException("regtest"));
+            Ck2NetRuntime.ApplyPending();
             nint effectState = _state;
             nint effectBody = _body;
             ((delegate* unmanaged[Cdecl]<nint, nint, nint, void>)effectBody)(0, 0, effectState);
@@ -677,8 +723,9 @@ internal static unsafe class RegistrationSelfTest
             {
                 d.Potential = me => throw new InvalidOperationException("decision");
             });
+            Ck2NetRuntime.ApplyPending();
             Check(attributedDecision == "attributed_decision" && _decisionName == attributedDecision,
-                "net.Decision answers the name RegisterDecision filed (returned '" + attributedDecision +
+                "net.Decision answers the name applied at the host (returned '" + attributedDecision +
                 "', host saw '" + _decisionName + "')");
             byte decisionAnswer = ((delegate* unmanaged[Cdecl]<nint, nint, nint, byte>)_decisionBody)(
                 FakeCharacter, 0, _decisionState);
@@ -710,6 +757,7 @@ internal static unsafe class RegistrationSelfTest
                 });
                 d.RevokeAllowed = me => false;
             });
+            Ck2NetRuntime.ApplyPending();
             Check(_logLines.Count == 0 && _decisionExtraCalls == 2,
                 "a decision hands its ai_will_do and revoke_allowed to the host");
             Check(_aiWillDoFactor == 1.5f && _aiWillDoCount == 1,
@@ -740,6 +788,7 @@ internal static unsafe class RegistrationSelfTest
                 d.ThirdPartyScore = new DecisionScore { Factor = 2f };
                 d.AiAcceptance = new AcceptanceScore { Factor = 3f, YesThreshold = 50 };
             });
+            Ck2NetRuntime.ApplyPending();
             Check(_decisionScopedCalls == 1 && _decisionSection == (int)DecisionSection.TargettedDecisions,
                 "a decision with a target section takes the scoped entry with that section token");
             Check(_decisionFromPotential != 0,
@@ -756,6 +805,7 @@ internal static unsafe class RegistrationSelfTest
                 "SetDecisionHighPriority carries IsHighPrio true after registration");
 
             net.Decision("plain_priority_off", d => { d.IsHighPrio = false; d.Effect = me => { }; });
+            Ck2NetRuntime.ApplyPending();
             Check(_decisionHighPriorityCalls == 2 &&
                       _decisionHighPriorityName == "plain_priority_off" &&
                       _decisionHighPriorityValue == 0,
@@ -784,6 +834,7 @@ internal static unsafe class RegistrationSelfTest
                     o.Effect = me => throw new InvalidOperationException("event two");
                 });
             });
+            Ck2NetRuntime.ApplyPending();
             Check(_optionScoreCalls == 1 && _optionScoreIndex == 0 &&
                       _optionScoreFactor == 1.5f && _optionScoreCount == 2,
                 "an event option's ai_chance reaches the host with its 1.5 base and two entries");
@@ -812,6 +863,7 @@ internal static unsafe class RegistrationSelfTest
             {
                 d.Potential = me => throw new InvalidOperationException("refused decision");
             });
+            Ck2NetRuntime.ApplyPending();
             nint refusedDecisionState = _decisionState;
             Check(refusedDecisionState != 0 && !Alive(refusedDecisionState) &&
                   !Bodies().Contains(refusedDecisionState),
@@ -837,6 +889,7 @@ internal static unsafe class RegistrationSelfTest
                     o.Effect = me => throw new InvalidOperationException("refused event");
                 });
             });
+            Ck2NetRuntime.ApplyPending();
             nint refusedEventState = _eventOptionState;
             Check(refusedEventState != 0 && !Alive(refusedEventState) &&
                   !Bodies().Contains(refusedEventState),
@@ -860,6 +913,7 @@ internal static unsafe class RegistrationSelfTest
                 d.Effect = me => { };
                 d.EffectTooltip = EffectTooltip.Custom("study_usage");
             });
+            Ck2NetRuntime.ApplyPending();
             Check(_tooltipCalls == 1 && _tooltipOptionIndex == -1 && _tooltipShape == 1 &&
                       _tooltipText == "study_usage",
                 "a decision's custom_tooltip reaches the host entry with the decision slot and its key: " +
@@ -887,6 +941,7 @@ internal static unsafe class RegistrationSelfTest
                     o.Effect = me => { };
                 });
             });
+            Ck2NetRuntime.ApplyPending();
             Check(_tooltipCalls == 1 && _tooltipOptionIndex == 0 && _tooltipShape == 2 &&
                       _tooltipText == null,
                 "an option's hidden_tooltip reaches the host entry with the option index and no key: " +
@@ -911,6 +966,7 @@ internal static unsafe class RegistrationSelfTest
                     o.EffectTooltip = EffectTooltip.Custom("poem_no_reg");
                 });
             });
+            Ck2NetRuntime.ApplyPending();
             Check(_eventOptionBody == 0 && _eventOptionState == 0,
                 "the tooltip-only option still registers with no effect body");
             Check(_tooltipCalls == 1 && _tooltipOptionIndex == 0 && _tooltipShape == 1 &&
@@ -939,6 +995,7 @@ internal static unsafe class RegistrationSelfTest
                     o.EffectTooltip = EffectTooltip.Hidden;
                 });
             });
+            Ck2NetRuntime.ApplyPending();
             Check(_eventAtCalls == 1 && _tooltipCalls == 1 && _tooltipOptionIndex == 0 &&
                       _tooltipShape == 2 && _tooltipText == null,
                 "a hidden tooltip with no effect reaches the host entry with the option index and " +
@@ -957,6 +1014,7 @@ internal static unsafe class RegistrationSelfTest
             {
                 d.EffectTooltip = EffectTooltip.Hidden;
             });
+            Ck2NetRuntime.ApplyPending();
             Check(_tooltipCalls == 1 && _tooltipOptionIndex == -1 && _tooltipShape == 2 &&
                       _tooltipText == null,
                 "a decision tooltip with no effect reaches the host entry with the decision slot " +
@@ -973,6 +1031,7 @@ internal static unsafe class RegistrationSelfTest
                 d.Allow = me => true;
                 d.AllowTooltip = "condition_line_key";
             });
+            Ck2NetRuntime.ApplyPending();
             Check(_conditionTooltipCalls == 1 && _conditionTooltipName == "condition_tooltip_decision" &&
                       _conditionTooltipText == "condition_line_key",
                 "a decision's AllowTooltip reaches SetDecisionConditionTooltip with its name and key: " +
@@ -982,6 +1041,7 @@ internal static unsafe class RegistrationSelfTest
 
             _conditionTooltipCalls = 0;
             net.Decision("condition_without_tooltip", d => { d.Allow = me => true; });
+            Ck2NetRuntime.ApplyPending();
             Check(_conditionTooltipCalls == 0,
                 "a decision without AllowTooltip never calls SetDecisionConditionTooltip");
 
@@ -993,6 +1053,7 @@ internal static unsafe class RegistrationSelfTest
                 d.Allow = me => true;
                 d.AllowTooltip = "condition_line_key";
             });
+            Ck2NetRuntime.ApplyPending();
             _rejectConditionTooltip = false;
             Check(_conditionTooltipCalls == 1,
                 "a refused condition tooltip still makes its one call before the refusal line");
@@ -1029,6 +1090,7 @@ internal static unsafe class RegistrationSelfTest
                         tooltip.Hidden(hidden => hidden.Do(me => { })));
                 };
             });
+            Ck2NetRuntime.ApplyPending();
             Check(_statementCalls.Count == 1 &&
                   _statementCalls[0].Name == "statement_decision" &&
                   _statementCalls[0].OptionIndex == -1 &&
@@ -1078,6 +1140,7 @@ internal static unsafe class RegistrationSelfTest
                             tooltip.Hidden(inner => inner.Do(me => { })));
                 });
             });
+            Ck2NetRuntime.ApplyPending();
             Check(_eventAtCalls == 1 && _statementCalls.Count == 2 &&
                   _statementCalls[0].OptionIndex == 0 && _statementCalls[1].OptionIndex == 1 &&
                   _statementCalls[0].Nodes.Count == 3 && _statementCalls[1].Nodes.Count == 3,
@@ -1116,6 +1179,7 @@ internal static unsafe class RegistrationSelfTest
                         tooltip.Do(me => { });
                     });
             });
+            Ck2NetRuntime.ApplyPending();
             Check(_statementCalls.Count == 1 && _statementCalls[0].Nodes.Count == 3 &&
                   _statementCalls[0].Nodes[0].Kind == 1 &&
                   _statementCalls[0].Nodes[0].Children == 2 &&
@@ -1140,6 +1204,7 @@ internal static unsafe class RegistrationSelfTest
                 };
                 d.EffectTooltip = EffectTooltip.Custom("line");
             });
+            Ck2NetRuntime.ApplyPending();
             Check(_tooltipCalls == 0 && _logLines.Count == 1 &&
                   _logLines[0].Contains("effect tooltip refused") &&
                   _logLines[0].Contains("2 top-level statements"),
@@ -1151,6 +1216,7 @@ internal static unsafe class RegistrationSelfTest
             _statementCalls.Clear();
             _decisionEffectBody = -1;
             net.Decision("empty_body_decision", d => d.EffectBody = _ => { });
+            Ck2NetRuntime.ApplyPending();
             Check(_statementCalls.Count == 0 && _logLines.Count == 0 &&
                   _decisionEffectBody == 0,
                 "an empty composed body registers with no statement call and no refusal line");
@@ -1161,6 +1227,7 @@ internal static unsafe class RegistrationSelfTest
             {
                 d.EffectBody = body => body.Custom("line_only_key", _ => { });
             });
+            Ck2NetRuntime.ApplyPending();
             Check(_statementCalls.Count == 1 && _statementCalls[0].Nodes.Count == 1 &&
                   _statementCalls[0].Nodes[0].Kind == 1 &&
                   _statementCalls[0].Nodes[0].Children == 0 &&
@@ -1181,6 +1248,7 @@ internal static unsafe class RegistrationSelfTest
                     o.EffectBody = _ => { };
                 });
             });
+            Ck2NetRuntime.ApplyPending();
             Check(_eventAtCalls == 1 && _statementCalls.Count == 0 && _logLines.Count == 0,
                 "an empty composed option body still registers and writes no line");
 
@@ -1208,6 +1276,346 @@ internal static unsafe class RegistrationSelfTest
         {
             Ck2NetRuntime.EndMod();
         }
+    }
+
+    private static void InConfigure(string modId, Action<ICk2Net> body)
+    {
+        Ck2NetRuntime.BeginMod(modId);
+        try
+        {
+            body(Ck2NetRuntime.Registry);
+            Ck2NetRuntime.ApplyPending();
+        }
+        finally
+        {
+            Ck2NetRuntime.EndMod();
+        }
+    }
+
+    /// <summary>The two-phase contract: Configure records without touching the host table and
+    /// apply populates it; a rejected Configure leaves nothing behind; pending queries answer
+    /// from the queue; FIFO ordering holds across kinds.</summary>
+    private static void CheckTwoPhaseContract()
+    {
+        // A1: every deferred kind records during Configure and applies only after it returns.
+        _accept = true;
+        _hasScoreValueAnswer = 1;
+        _scoreValueAccept = true;
+        _tableCalls.Clear();
+        _logLines.Clear();
+        _namespaceBase = 1000;
+        _namespaceCalls = 0;
+        _eventAtCalls = 0;
+        _decisionName = string.Empty;
+        _eventAtName = string.Empty;
+        _registeredName = string.Empty;
+        _scoreValueName = string.Empty;
+        _scoreValueCalls = 0;
+        _actionEventCalls = 0;
+        _actionEventName = string.Empty;
+        _actionEventEventName = string.Empty;
+        int bodiesBefore = Bodies().Count;
+        Ck2NetRuntime.BeginMod("regtest_phase");
+        try
+        {
+            ICk2Net net = Ck2NetRuntime.Registry;
+            net.Trigger("phase_trigger", (Character me) => true);
+            net.Effect("phase_effect", (Character me) => { });
+            net.OverrideTrigger("is_landed", (Character me) => false);
+            net.WrapEffect("add_trait", (Character me, Action original) => original());
+            net.ScoreValue("phase_score", v => v.Multiply = me => 2.0);
+            net.OnAction(OnActionKind.OnBirth, (ActionContext ctx) => { });
+            net.AddActionEvent("on_birth", "phase_ns.1");
+            net.Decision("phase_decision", d => d.Potential = me => true);
+            EventNamespace phaseNs = net.Namespace("phase_ns");
+            phaseNs.Event(1, e => e.Title = "phase_event_title");
+            Check(_tableCalls.Count == 0,
+                "during Configure no host registration entry is called (saw " +
+                string.Join(",", _tableCalls) + ")");
+            Check(Bodies().Count == bodiesBefore,
+                "during Configure Bodies holds no deferred body state");
+            Check(phaseNs.Base == -1 && phaseNs.IsValid,
+                "a pending namespace claim reports Base -1 and IsValid true during Configure");
+            Check(_namespaceCalls == 0 && _eventAtCalls == 0 && _decisionName.Length == 0 &&
+                  _registeredName.Length == 0 && _scoreValueName.Length == 0,
+                "during Configure the fake table saw no namespace, event, decision, action or score value");
+            Ck2NetRuntime.ApplyPending();
+            string applied = string.Join(",", _tableCalls);
+            Check(applied ==
+                  "trigger,effect,override,override,score_value,action,add_action_event,decision,namespace,event:phase_ns.1",
+                "after Configure returns every deferred kind reached the host table in FIFO order: " +
+                applied);
+            Check(Bodies().Count > bodiesBefore,
+                "after apply the accepted body states are recorded in Bodies");
+            Check(phaseNs.Base == 1000 && phaseNs.IsValid,
+                "after apply the namespace handle carries the range base (got " + phaseNs.Base + ")");
+            Check(_decisionName == "phase_decision" && _eventAtName == "phase_ns.1" &&
+                  _scoreValueName == "phase_score" && _actionEventEventName == "phase_ns.1",
+                "after apply the host saw the decision, the event, the score value and the action event");
+        }
+        finally
+        {
+            Ck2NetRuntime.EndMod();
+        }
+
+        // A2: a rejected Configure leaves nothing applied and frees everything it held.
+        _accept = true;
+        _hasScoreValueAnswer = 0;
+        _tableCalls.Clear();
+        _logLines.Clear();
+        int bodiesBeforeReject = Bodies().Count;
+        Ck2NetRuntime.BeginMod("regtest_reject");
+        try
+        {
+            ICk2Net net = Ck2NetRuntime.Registry;
+            net.Trigger("reject_trigger", (Character me) => true);
+            net.Decision("reject_decision", d => d.EffectBody = body => body.Do(me => { }));
+            EventNamespace rejectedNs = net.Namespace("reject_ns");
+            net.Trait("reject_trait", t =>
+            {
+                t.Order = 1;
+                t.Potential = me => true;
+            });
+            List<nint> pendingStates = PendingStates("regtest_reject");
+            List<nint> ownedBodies = BodiesOwnedBy("regtest_reject");
+            Check(pendingStates.Count >= 2 && pendingStates.TrueForAll(Alive),
+                "the queued body and compiled statement states are alive before rejection (got " +
+                pendingStates.Count + ")");
+            Check(ownedBodies.Count >= 1 && ownedBodies.TrueForAll(Alive),
+                "the content clause state is recorded in Bodies during Configure (got " +
+                ownedBodies.Count + ")");
+            Check(_tableCalls.Count == 0 && rejectedNs.Base == -1 && rejectedNs.IsValid,
+                "the rejected Configure reached no host entry and its namespace claim is pending");
+            Ck2NetRuntime.DiscardPending("regtest_reject");
+            Check(_tableCalls.Count == 0,
+                "DiscardPending leaves the host table untouched");
+            Check(pendingStates.TrueForAll(state => !Alive(state)),
+                "DiscardPending frees every GCHandle held by the pending operations");
+            Check(ownedBodies.TrueForAll(state => !Alive(state)),
+                "DiscardPending frees every content body state recorded in Bodies");
+            Check(BodiesOwnedBy("regtest_reject").Count == 0 &&
+                  Bodies().Count == bodiesBeforeReject,
+                "DiscardPending removes the mod's Bodies entries");
+            Check(rejectedNs.Base == -1 && !rejectedNs.IsValid,
+                "DiscardPending invalidates the pending namespace handle");
+            Check(PendingStates("regtest_reject").Count == 0,
+                "DiscardPending drops the mod's queued operations");
+        }
+        finally
+        {
+            Ck2NetRuntime.EndMod();
+        }
+
+        _tableCalls.Clear();
+        _logLines.Clear();
+        _decisionName = string.Empty;
+        _eventAtName = string.Empty;
+        EventNamespace recovered = null!;
+        InConfigure("regtest_recovered", net =>
+        {
+            net.Decision("reject_decision", d => d.Potential = me => true);
+            recovered = net.Namespace("reject_ns");
+            recovered.Event(1, e => e.Title = "recovered_event_title");
+        });
+        Check(_decisionName == "reject_decision" && _eventAtName == "reject_ns.1" &&
+              recovered.Base == 1000 && recovered.IsValid && _logLines.Count == 0,
+            "a later mod can register the decision and namespace a rejected Configure claimed");
+
+        // A3: pending-aware queries and FIFO duplicate decisions.
+        _accept = true;
+        _scoreValueAccept = true;
+        _hasScoreValueAnswer = 0;
+        _hasScoreValueCalls = 0;
+        _scoreValueCalls = 0;
+        _namespaceCalls = 0;
+        _eventAtCalls = 0;
+        _logLines.Clear();
+        _tableCalls.Clear();
+        Ck2NetRuntime.BeginMod("regtest_pending");
+        try
+        {
+            ICk2Net net = Ck2NetRuntime.Registry;
+            net.ScoreValue("pending_define", v => v.Multiply = me => 1.0);
+            Check(_scoreValueCalls == 0 && _hasScoreValueCalls == 1,
+                "a queued mode-5 define has made no host registration call yet");
+            int callsBeforeProbe = _hasScoreValueCalls;
+            Check(net.HasScoreValue("pending_define") && _hasScoreValueCalls == callsBeforeProbe,
+                "HasScoreValue answers a pending mode-5 define without a host call");
+            net.ScoreValue("pending_absent", v => v.Add = me => 1.0);
+            Check(!net.HasScoreValue("pending_absent") && _hasScoreValueAnswer == 0 &&
+                  _hasScoreValueCalls > callsBeforeProbe,
+                "a queued mode-1 Add on a missing name does not make HasScoreValue true");
+            EventNamespace pendingNs = net.Namespace("pending_ns");
+            EventNamespace pendingAgain = net.Namespace("pending_ns");
+            Check(ReferenceEquals(pendingNs, pendingAgain) && pendingNs.Base == -1 &&
+                  pendingNs.IsValid,
+                "a second same-mod Namespace returns the same pending handle, Base -1 and IsValid true");
+            Check(_tableCalls.Count == 0 && _namespaceCalls == 0,
+                "the pending scan has called no host entry yet");
+            net.Decision("pending_dup", d => d.Potential = me => true);
+            net.Decision("pending_dup", d => d.Potential = me => true);
+            Check(_logLines.Count == 0 && _tableCalls.Count == 0,
+                "same-mod duplicate decisions queue FIFO without a record-time refusal");
+            Ck2NetRuntime.ApplyPending();
+            Check(_tableCalls.Count == 4 && _tableCalls[0] == "score_value" &&
+                  _tableCalls[1] == "score_value" && _tableCalls[2] == "namespace" &&
+                  _tableCalls[3] == "decision",
+                "apply runs the pending defines, namespace and the first decision; the duplicate is refused before the host call: " +
+                string.Join(",", _tableCalls));
+            Check(pendingNs.Base == 1000 && pendingNs.IsValid,
+                "after apply the pending namespace handle carries the range base");
+            Check(_logLines.Count == 1 &&
+                  _logLines[0].Contains("decision 'pending_dup'") &&
+                  _logLines[0].Contains("already defined by mod 'regtest_pending'"),
+                "the second same-mod decision is refused at apply naming the first mod: " +
+                string.Join(" | ", _logLines));
+            _hasScoreValueAnswer = 1;
+            int probeCalls = _hasScoreValueCalls;
+            Check(net.HasScoreValue("pending_define") && _hasScoreValueCalls == probeCalls + 1,
+                "after apply pending score names are cleared and HasScoreValue asks the host");
+        }
+        finally
+        {
+            Ck2NetRuntime.EndMod();
+        }
+
+        EventNamespace owned = null!;
+        InConfigure("regtest_owner", net => { owned = net.Namespace("owned_ns"); });
+        Check(owned.Base == 1000 && owned.IsValid, "the owning mod's namespace applied");
+        _tableCalls.Clear();
+        _logLines.Clear();
+        Ck2NetRuntime.BeginMod("regtest_foreign");
+        try
+        {
+            ICk2Net net = Ck2NetRuntime.Registry;
+            EventNamespace foreign = net.Namespace("owned_ns");
+            Check(!foreign.IsValid && foreign.Base == -1 && _logLines.Count == 1 &&
+                  _logLines[0].Contains("already declared by mod 'regtest_owner'"),
+                "a second mod's Namespace on an owned name is refused naming the marker mod id: " +
+                string.Join(" | ", _logLines));
+            int eventsBefore = _eventAtCalls;
+            _logLines.Clear();
+            foreign.Event(1, e => e.Title = "foreign_event_title");
+            Check(_logLines.Count == 1 && _logLines[0].Contains("has no id range") &&
+                  _eventAtCalls == eventsBefore,
+                "an event on a refused namespace handle is refused with the no-range line: " +
+                string.Join(" | ", _logLines));
+            Ck2NetRuntime.ApplyPending();
+            Check(_tableCalls.Count == 0,
+                "the refused namespace and its event queued nothing");
+        }
+        finally
+        {
+            Ck2NetRuntime.EndMod();
+        }
+
+        _logLines.Clear();
+        int eventCallsBeforeForeign = _eventAtCalls;
+        Ck2NetRuntime.BeginMod("regtest_foreign2");
+        try
+        {
+            owned.Event(1, e => e.Title = "foreign_owned_event_title");
+            Check(_logLines.Count == 1 &&
+                  _logLines[0].Contains("event 'owned_ns.1' (mod 'regtest_foreign2') refused") &&
+                  _logLines[0].Contains("was not declared by this mod"),
+                "a foreign mod's Event on another mod's applied handle is refused with the owner line: " +
+                string.Join(" | ", _logLines));
+            Ck2NetRuntime.ApplyPending();
+            Check(_eventAtCalls == eventCallsBeforeForeign,
+                "the owned event is not queued from the foreign mod");
+        }
+        finally
+        {
+            Ck2NetRuntime.EndMod();
+        }
+
+        // A4: Namespace -> Event -> AddActionEvent apply in FIFO order.
+        _tableCalls.Clear();
+        _logLines.Clear();
+        _actionEventCalls = 0;
+        _actionEventName = string.Empty;
+        _actionEventEventName = string.Empty;
+        InConfigure("regtest_order", net =>
+        {
+            EventNamespace orderNs = net.Namespace("order_ns");
+            orderNs.Event(1, e => e.Title = "order_event_title");
+            net.AddActionEvent("on_birth", "order_ns.1");
+        });
+        Check(_tableCalls.Count == 3 && _tableCalls[0] == "namespace" &&
+              _tableCalls[1] == "event:order_ns.1" && _tableCalls[2] == "add_action_event",
+            "queued Namespace -> Event -> AddActionEvent applies in that FIFO order: " +
+            string.Join(",", _tableCalls));
+        Check(_actionEventCalls == 1 && _actionEventName == "on_birth" &&
+              _actionEventEventName == "order_ns.1",
+            "the AddActionEvent op resolves its names at apply");
+    }
+
+    private static readonly FieldInfo PendingField = typeof(Ck2NetRuntime).GetField(
+        "Pending", BindingFlags.NonPublic | BindingFlags.Static)!;
+
+    private static List<nint> PendingStates(string modId)
+    {
+        var states = new List<nint>();
+        if (PendingField.GetValue(null) is not IEnumerable pending)
+            return states;
+        foreach (object? op in pending)
+        {
+            if (op == null)
+                continue;
+            Type type = op.GetType();
+            PropertyInfo? modProperty = type.GetProperty("ModId",
+                BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Instance);
+            if (modProperty?.GetValue(op) is string owner && owner != modId)
+                continue;
+            PropertyInfo? stateProperty = type.GetProperty("State",
+                BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Instance);
+            if (stateProperty?.GetValue(op) is nint state && state != 0)
+                states.Add(state);
+            PropertyInfo? planProperty = type.GetProperty("StatementPlan",
+                BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Instance);
+            object? plan = planProperty?.GetValue(op);
+            if (plan != null)
+                AddPlanStates(plan, states);
+            PropertyInfo? plansProperty = type.GetProperty("StatementPlans",
+                BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Instance);
+            if (plansProperty?.GetValue(op) is Array plans)
+            {
+                foreach (object? item in plans)
+                {
+                    if (item != null)
+                        AddPlanStates(item, states);
+                }
+            }
+        }
+        return states;
+    }
+
+    private static void AddPlanStates(object plan, List<nint> states)
+    {
+        FieldInfo? statesField = plan.GetType().GetField("_states",
+            BindingFlags.NonPublic | BindingFlags.Instance);
+        if (statesField?.GetValue(plan) is not IEnumerable entries)
+            return;
+        foreach (object? entry in entries)
+        {
+            if (entry is nint state && state != 0)
+                states.Add(state);
+        }
+    }
+
+    private static List<nint> BodiesOwnedBy(string modId)
+    {
+        var owned = new List<nint>();
+        foreach (DictionaryEntry entry in Bodies())
+        {
+            if (entry.Key is not nint state || entry.Value == null)
+                continue;
+            PropertyInfo? modProperty = entry.Value.GetType().GetProperty("ModId",
+                BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Instance);
+            if (modProperty?.GetValue(entry.Value) is string owner && owner == modId)
+                owned.Add(state);
+        }
+        return owned;
     }
 
     /// <summary>ModPath inside Configure: the sample mod root holding descriptor.mod, a file
@@ -1459,6 +1867,7 @@ internal static unsafe class RegistrationSelfTest
             capturedBeforeWindow = ImmediateEventTraitRef.Id == -1 &&
                 !ImmediateEventTraitRef.IsValid;
         });
+        Ck2NetRuntime.ApplyPending();
         Check(captured == ImmediateEventTraitRef && capturedTitle == "immediate_event_trait" &&
               capturedBeforeWindow,
             "an immediately-run event builder lambda uses a content reference before its " +
@@ -2648,8 +3057,9 @@ internal static unsafe class RegistrationSelfTest
         _logLines.Clear();
         _registeredName = string.Empty;
         string actionName = net.OnAction(OnActionKind.OnBiYearlyPulse, (ActionContext ctx) => { });
+        Ck2NetRuntime.ApplyPending();
         Check(actionName == "on_bi_yearly_pulse" && _registeredName == actionName,
-            "OnActionKind.OnBiYearlyPulse reaches the action entry as exactly 'on_bi_yearly_pulse': " +
+            "OnActionKind.OnBiYearlyPulse reaches the action entry at apply as exactly 'on_bi_yearly_pulse': " +
             $"got '{_registeredName}', returned '{actionName}'");
 
         _logLines.Clear();
@@ -2657,6 +3067,7 @@ internal static unsafe class RegistrationSelfTest
         _actionEventName = string.Empty;
         _actionEventEventName = string.Empty;
         string appended = net.AddActionEvent("on_bi_yearly_pulse", "puer.1000");
+        Ck2NetRuntime.ApplyPending();
         Check(appended == "puer.1000" && _actionEventCalls == 1 &&
               _actionEventName == "on_bi_yearly_pulse" &&
               _actionEventEventName == "puer.1000",
@@ -2669,6 +3080,7 @@ internal static unsafe class RegistrationSelfTest
         _actionEventName = string.Empty;
         _actionEventEventName = string.Empty;
         net.AddActionEvent(OnActionKind.OnAdulthood, "puer.1055");
+        Ck2NetRuntime.ApplyPending();
         Check(_actionEventCalls == 1 &&
               _actionEventName == "on_adulthood" &&
               _actionEventEventName == "puer.1055",
@@ -2947,6 +3359,7 @@ internal static unsafe class RegistrationSelfTest
     private static byte StandInRegisterScoreValue(nint name, int mode, nint body, nint state)
     {
         ++_scoreValueCalls;
+        _tableCalls.Add("score_value");
         _scoreValueName = Marshal.PtrToStringUTF8(name) ?? string.Empty;
         _scoreValueMode = mode;
         _scoreValueBody = body;
@@ -2997,6 +3410,7 @@ internal static unsafe class RegistrationSelfTest
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
     private static byte StandInRegisterAction(nint name, nint body, nint state)
     {
+        _tableCalls.Add("action");
         _registeredName = Marshal.PtrToStringUTF8(name) ?? string.Empty;
         _body = body;
         _state = state;
@@ -3004,8 +3418,33 @@ internal static unsafe class RegistrationSelfTest
     }
 
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
-    private static byte StandInRegister(nint name, int kind, nint body, nint state)
+    private static byte StandInRegisterTrigger(nint name, int kind, nint body, nint state) =>
+        StandInRegisterKind("trigger", name, kind, body, state);
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte StandInRegisterEffect(nint name, int kind, nint body, nint state) =>
+        StandInRegisterKind("effect", name, kind, body, state);
+
+    private static byte StandInRegisterKind(string label, nint name, int kind, nint body, nint state)
     {
+        _tableCalls.Add(label);
+        _registeredName = Marshal.PtrToStringUTF8(name) ?? string.Empty;
+        _body = body;
+        _state = state;
+        return _accept ? (byte)1 : (byte)0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte StandInRegisterTriggerOverride(nint name, int wrap, nint body, nint state) =>
+        StandInRegisterOverrideKind(name, wrap, body, state);
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte StandInRegisterEffectOverride(nint name, int wrap, nint body, nint state) =>
+        StandInRegisterOverrideKind(name, wrap, body, state);
+
+    private static byte StandInRegisterOverrideKind(nint name, int wrap, nint body, nint state)
+    {
+        _tableCalls.Add("override");
         _registeredName = Marshal.PtrToStringUTF8(name) ?? string.Empty;
         _body = body;
         _state = state;
@@ -3078,6 +3517,7 @@ internal static unsafe class RegistrationSelfTest
     private static byte StandInRegisterDecision(nint name, nint potentialBody, nint potentialState,
         nint allowBody, nint allowState, nint effectBody, nint effectState)
     {
+        _tableCalls.Add("decision");
         _decisionName = Marshal.PtrToStringUTF8(name) ?? string.Empty;
         _decisionBody = potentialBody;
         _decisionState = potentialState;
@@ -3091,6 +3531,7 @@ internal static unsafe class RegistrationSelfTest
         nint potentialState, nint allowBody, nint allowState, nint effectBody, nint effectState,
         nint spec)
     {
+        _tableCalls.Add("decision");
         _decisionName = Marshal.PtrToStringUTF8(name) ?? string.Empty;
         _decisionBody = potentialBody;
         _decisionState = potentialState;
@@ -3201,13 +3642,19 @@ internal static unsafe class RegistrationSelfTest
     }
 
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
-    private static int StandInRegisterEventNamespace(nint name) => _namespaceBase;
+    private static int StandInRegisterEventNamespace(nint name)
+    {
+        ++_namespaceCalls;
+        _tableCalls.Add("namespace");
+        return _namespaceBase;
+    }
 
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
     private static byte StandInRegisterEventAt(nint name, nint namespaceName, int ordinal, nint titleKey,
         nint descKey, nint triggerBody, nint triggerState, int hideWindow, nint specs, int count)
     {
         _eventAtName = Marshal.PtrToStringUTF8(name) ?? string.Empty;
+        _tableCalls.Add("event:" + _eventAtName);
         ++_eventAtCalls;
         CaptureOptions(specs, count);
         return _accept ? (byte)1 : (byte)0;
@@ -3345,6 +3792,7 @@ internal static unsafe class RegistrationSelfTest
     private static byte StandInAddActionEvent(nint actionName, nint eventName)
     {
         ++_actionEventCalls;
+        _tableCalls.Add("add_action_event");
         _actionEventName = Marshal.PtrToStringUTF8(actionName) ?? string.Empty;
         _actionEventEventName = Marshal.PtrToStringUTF8(eventName) ?? string.Empty;
         return _accept ? (byte)1 : (byte)0;

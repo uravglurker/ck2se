@@ -228,6 +228,9 @@ extern FakeAction g_onDeathAction;
 extern FakeAction g_onYearlyAction;
 extern FakeAction g_longNameAction;
 extern FakeAction g_longNameOtherAction;
+extern int g_actionManagerMarker;
+void* __cdecl StandInManagedActionManager();
+void* __cdecl StandInActionAwareFind(void* dictionary, void* nameString);
 extern int g_actionMarker;
 extern volatile int g_actionLookupCalls;
 extern volatile int g_actionBodyCalls;
@@ -603,6 +606,8 @@ extern std::uintptr_t g_overrideScriptedTriggerClassVtable[17];
 extern std::uintptr_t g_overrideEffectClassVtable[15];
 void RunOverrideTests(HMODULE module);
 void RunScoreValueTests(HMODULE module);
+// Reinstalls the score-value class stand-ins for the managed-host fixture's applied score value.
+void InstallManagedHostScoreValueStandIns();
 extern std::uintptr_t g_customTooltipVtable[15];
 extern std::uintptr_t g_hiddenTooltipVtable[15];
 extern std::uintptr_t g_triggerCustomTooltipVtable[17];

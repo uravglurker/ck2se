@@ -773,7 +773,7 @@ std::uintptr_t __cdecl StubLookup(std::uint64_t id) {
         return reinterpret_cast<std::uintptr_t>(&StandInOpinionModifierInsert);
     }
     if (address == 0x1401AC900) {
-        return reinterpret_cast<std::uintptr_t>(&StandInOpinionModifierFind);
+        return reinterpret_cast<std::uintptr_t>(&StandInActionAwareFind);
     }
     // The nickname ctor (15308, 0x140875F70): the 0x148-byte definition the loaders build. Its
     // hash insert and name finder are the two ids above, which take a hash header - the nickname
@@ -838,6 +838,9 @@ std::uintptr_t __cdecl StubLookup(std::uint64_t id) {
         case 0x140ACB4A0: return address;  // the creator: present, but never called here
         case 0x140544C50: return address;  // the effect factory: present, never called here
         case 0x14022E720: return address;
+        case 0x1408AD280: return address;  // the on_action fire: the hook binds it, no fire here
+        case 0x1408AEF00:
+            return reinterpret_cast<std::uintptr_t>(&StandInManagedActionManager);
         case 0x1400B21E0: return reinterpret_cast<std::uintptr_t>(&TestPushBack);
         case 0x140ACD980: return g_ctorTrigger;
         case 0x140544A10: return g_ctorEffect;
