@@ -79,7 +79,7 @@ internal static partial class Validate
                 new FieldAnswer("ord", string.Empty, Verdict.Gap,
                     "no member reads the vector index: a row's slot in world+0x100 is not exposed"),
                 new FieldAnswer("name", string.Empty, Verdict.Gap,
-                    "Character exposes no name member, and this dump carries no character name"),
+                    "this dump carries no character name for Character.Name to read"),
                 new FieldAnswer("name_state", string.Empty, Verdict.NotCarried,
                     "0 rows carry it: a character has no name, so only a title row can say no-title"),
                 new FieldAnswer("loc", string.Empty, Verdict.Provenance,

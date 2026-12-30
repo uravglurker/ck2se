@@ -442,17 +442,25 @@ void TitleIdRefused(int id, const char* why) noexcept {
     Log(1, text);
 }
 
-// The first sight of a byte the code page leaves undefined, one line per value.
-bool g_badNameByteSaid[256] = {};
+struct NameReadLog {
+    const char* what;
+    bool headerSaid;
+    bool bytesSaid;
+    bool badByteSaid[256];
+};
 
-void TitleNameByteRefused(unsigned char value) noexcept {
-    if (g_badNameByteSaid[value]) return;
-    g_badNameByteSaid[value] = true;
-    char text[192];
+NameReadLog g_titleNameLog = {"title name", false, false, {}};
+NameReadLog g_characterNameLog = {"character name", false, false, {}};
+
+// The first sight of a byte the code page leaves undefined, one line per value.
+void NameByteRefused(NameReadLog& log, unsigned char value) noexcept {
+    if (log.badByteSaid[value]) return;
+    log.badByteSaid[value] = true;
+    char text[224];
     std::snprintf(text, sizeof(text),
-                  "title name: byte 0x%02x is not a character in Windows-1252 - answering no "
-                  "name, not a substituted one",
-                  static_cast<unsigned>(value));
+                  "%s: byte 0x%02x is not a character in Windows-1252 - answering no name, not "
+                  "a substituted one",
+                  log.what, static_cast<unsigned>(value));
     Log(2, text);
 }
 
@@ -473,28 +481,29 @@ bool CommittedReadable(const void* pointer, std::size_t bytes) noexcept {
     return begin + bytes <= regionEnd;
 }
 
-bool g_titleNameHeaderSaid = false;
-bool g_titleNameBytesSaid = false;
-
-void TitleNamePageRefused(bool header) noexcept {
-    bool& said = header ? g_titleNameHeaderSaid : g_titleNameBytesSaid;
+void NamePageRefused(NameReadLog& log, bool header) noexcept {
+    bool& said = header ? log.headerSaid : log.bytesSaid;
     if (said) return;
     said = true;
-    Log(2, header ? "title name: the CTitle's string header is not in a committed page - "
-                    "answering no name"
-                  : "title name: the string bytes are not in a committed page - answering no "
-                    "name");
+    char text[224];
+    std::snprintf(text, sizeof(text),
+                  header ? "%s: the string header is not in a committed page - answering no name"
+                         : "%s: the string bytes are not in a committed page - answering no name",
+                  log.what);
+    Log(2, text);
 }
 
-// The name std::string at CTitle+0x10: buffer at +0, size at +0x10, capacity at +0x18, with
-bool ReadTitleName(const void* ctitle, char* out, std::size_t* outSize) noexcept {
+// The name std::string at object+nameOffset: buffer at +0, size at +0x10, capacity at +0x18,
+// with the guards the engine's own layout implies; false for a bad layout or unreadable page.
+bool ReadNameString(const void* object, std::size_t nameOffset, NameReadLog& log, char* out,
+                    std::size_t* outSize) noexcept {
     out[0] = '\0';
     *outSize = 0;
-    if (ctitle == nullptr) return false;
+    if (object == nullptr) return false;
 
-    const auto* field = static_cast<const unsigned char*>(ctitle) + kTitleNameOffset;
+    const auto* field = static_cast<const unsigned char*>(object) + nameOffset;
     if (!CommittedReadable(field, 0x20)) {
-        TitleNamePageRefused(true);
+        NamePageRefused(log, true);
         return false;
     }
     std::uint64_t size = 0;
@@ -514,7 +523,7 @@ bool ReadTitleName(const void* ctitle, char* out, std::size_t* outSize) noexcept
     }
     if (size != 0) {
         if (!CommittedReadable(data, static_cast<std::size_t>(size))) {
-            TitleNamePageRefused(false);
+            NamePageRefused(log, false);
             return false;
         }
         __try {
@@ -530,7 +539,8 @@ bool ReadTitleName(const void* ctitle, char* out, std::size_t* outSize) noexcept
 }
 
 // Windows-1252 -> UTF-8 into the caller's buffer, cut at a character boundary when the
-int DecodeTitleName(const char* raw, std::size_t size, char* out, int capacity) noexcept {
+int DecodeName(const char* raw, std::size_t size, NameReadLog& log, char* out,
+               int capacity) noexcept {
     out[0] = '\0';
     const std::size_t room = static_cast<std::size_t>(capacity - 1);
     std::size_t used = 0;
@@ -538,7 +548,7 @@ int DecodeTitleName(const char* raw, std::size_t size, char* out, int capacity) 
         const auto value = static_cast<unsigned char>(raw[index]);
         const std::uint32_t point = CodePage1252Point(value);
         if (point == 0) {
-            TitleNameByteRefused(value);
+            NameByteRefused(log, value);
             out[0] = '\0';
             return -1;
         }
@@ -550,6 +560,19 @@ int DecodeTitleName(const char* raw, std::size_t size, char* out, int capacity) 
     }
     out[used] = '\0';
     return static_cast<int>(used);
+}
+
+// One engine std::string at object+nameOffset decoded from Windows-1252 to UTF-8 into the
+// caller's buffer, cut at a character boundary; the length written or -1 refused.
+int ReadDecodedName(const void* object, std::size_t nameOffset, NameReadLog& log, char* out,
+                    int capacity) noexcept {
+    if (out != nullptr && capacity > 0) out[0] = '\0';
+    if (object == nullptr || out == nullptr || capacity <= 0) return -1;
+    char raw[kTitleNameMax + 1];
+    std::size_t size = 0;
+    if (!ReadNameString(object, nameOffset, log, raw, &size)) return -1;
+    if (size == 0) return 0;
+    return DecodeName(raw, size, log, out, capacity);
 }
 
 }  // namespace character_host
@@ -832,11 +855,14 @@ int __cdecl CharacterTitleName(void* title, char* buffer, int capacity) noexcept
     const void* ctitle = found.ctitle;
     if (ctitle == nullptr || ctitle == empty) return -1;
 
-    char raw[kTitleNameMax + 1];
-    std::size_t size = 0;
-    if (!ReadTitleName(ctitle, raw, &size)) return -1;
-    if (size == 0) return 0;  // a real empty name is "", never the null of a no-title slot
-    return DecodeTitleName(raw, size, buffer, capacity);
+    return ReadDecodedName(ctitle, kTitleNameOffset, g_titleNameLog, buffer, capacity);
+}
+
+int __cdecl CharacterName(void* character, char* buffer, int capacity) noexcept {
+    if (buffer != nullptr && capacity > 0) buffer[0] = '\0';
+    if (buffer == nullptr || capacity <= 0) return -1;
+    if (character == nullptr) return 0;  // the empty handle answers the empty string
+    return ReadDecodedName(character, kCharacterNameOffset, g_characterNameLog, buffer, capacity);
 }
 
 int __cdecl CharacterTitleId(void* title) noexcept {

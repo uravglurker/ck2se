@@ -1190,6 +1190,9 @@ int __cdecl CharacterCultureNamed(const char* name, void** outObject) noexcept;
 // Get answers a pool record; Name, Rank and Id accept either shape and resolve a record to its +0x30 CTitle.
 // An object that is neither shape is refused with one line naming it, never read as the other shape.
 int __cdecl CharacterTitleGet(int id, void** outTitle) noexcept;
+// The character's own name (the std::string at character+0x38), Windows-1252 decoded to UTF-8:
+// the length written or -1 refused; the empty handle answers 0 and an empty string.
+int __cdecl CharacterName(void* character, char* buffer, int capacity) noexcept;
 // The title route's lookup: a refused id answers 0 with no per-id line (the route logs its own 404).
 int __cdecl CharacterTitleGetQuiet(int id, void** outTitle) noexcept;
 int __cdecl CharacterTitleName(void* title, char* buffer, int capacity) noexcept;

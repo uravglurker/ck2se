@@ -92,6 +92,17 @@ internal static unsafe partial class ScopeSelfTest
     }
 
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static unsafe int StandInCharacterName(nint character, byte* buffer, int capacity)
+    {
+        if (character != MePointer || buffer == null || capacity <= 0)
+            return -1;
+        const string name = "Al\u00edcia";
+        int written = Encoding.UTF8.GetBytes(name, new Span<byte>(buffer, capacity - 1));
+        buffer[written] = 0;
+        return written;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
     private static int StandInTitleId(nint title) => title switch
     {
         EmpirePointer => 9,

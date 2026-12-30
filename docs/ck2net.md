@@ -82,6 +82,7 @@ The table lists the hand-written `Character` members. Generated Base members (`A
 | --- | --- |
 | `IsValid` | a live character. A null, destroyed or empty handle answers false |
 | `Id`, `Age` | `int`: runtime character id (assigned once at creation) and age (read only) |
+| `Name` | `string`: the character's stored given name (the `std::string` at `character+0x38`, decoded from the engine's Windows-1252 to UTF-8, e.g. `"John"`); `string.Empty` for an empty handle or a refused read |
 | `Piety`, `Prestige` | `double` in script units: the stored int is thousandths (raw `PietyMilli`, `PrestigeMilli`). **Not rounded**: 399900 reads 399.9, so `me.Prestige >= 400` answers what script's raw int compare answers |
 | `Wealth` | `double` gold from the Q15 store (`raw / 32768.0`; raw `WealthQ15`, `Treasury`). A write adds the nearest whole Q15 delta through the engine's income mutation, so `me.Wealth = me.Wealth` calls nothing. It does not bump the player's `money_in` observer. An empty handle refuses with one line |
 | `Fertility`, `Health` | `double` in script units, **read only** (the engine recomputes both from their base; raw `FertilityMilli`, `HealthMilli`). `AddFertility` writes the base; the save's `fer` and `health` keys print the **base** slots, `BaseFertility` and `BaseHealth`, never these |

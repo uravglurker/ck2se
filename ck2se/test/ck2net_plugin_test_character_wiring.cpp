@@ -94,6 +94,51 @@ void RunCharacterWiringTests(HMODULE module, bool (*load)(const Ck2seInterface*)
     Check(invoke(ck2net::kSlotAi, character, nullptr, 0) == 1,
           "the shipped table's IsAi reads the stand-in's record flags byte");
 
+    {
+        auto characterName = reinterpret_cast<int (*)(void*, char*, int)>(
+            GetProcAddress(module, "Ck2NetTest_CharacterName"));
+        Check(characterName != nullptr, "the CharacterName seam is exported");
+        if (characterName != nullptr) {
+            alignas(16) unsigned char fixture[0x1F0] = {};
+            char name[64] = "x";
+            Check(characterName(nullptr, name, sizeof(name)) == 0 && name[0] == '\0',
+                  "an empty handle answers the empty string, not a refusal");
+            Check(characterName(nullptr, nullptr, 0) == -1,
+                  "a null buffer or zero capacity is refused");
+            WriteStandInStringAt(fixture, ck2net::kCharacterNameOffset, "John");
+            Check(characterName(fixture, name, sizeof(name)) == 4 &&
+                      std::strcmp(name, "John") == 0,
+                  "the name std::string at +0x38 reads as UTF-8 (John)");
+            WriteStandInStringAt(fixture, ck2net::kCharacterNameOffset,
+                                 "Mopsouest\xed" "a");
+            Check(characterName(fixture, name, sizeof(name)) == 12 &&
+                      std::strcmp(name, "Mopsouest\xc3\xad" "a") == 0,
+                  "a Windows-1252 byte decodes to UTF-8 (0xed -> i-acute)");
+            char small[11] = {};
+            Check(characterName(fixture, small, sizeof(small)) == 9 &&
+                      std::strcmp(small, "Mopsouest") == 0,
+                  "a short buffer cuts at a character boundary");
+            WriteStandInStringAt(fixture, ck2net::kCharacterNameOffset, "J\xfclich");
+            Check(characterName(fixture, name, sizeof(name)) == 7 &&
+                      std::strcmp(name, "J\xc3\xbclich") == 0,
+                  "0xfc decodes to u-umlaut");
+            const char* longName = "A long character name over sixteen bytes";
+            WriteStandInStringAt(fixture, ck2net::kCharacterNameOffset, longName);
+            const int longLength = static_cast<int>(std::strlen(longName));
+            Check(characterName(fixture, name, sizeof(name)) == longLength &&
+                      std::strcmp(name, longName) == 0,
+                  "a heap-backed name over the inline capacity is read");
+            name[0] = 'x';
+            WriteStandInStringAt(fixture, ck2net::kCharacterNameOffset, "");
+            Check(characterName(fixture, name, sizeof(name)) == 0 && name[0] == '\0',
+                  "a stored empty name is the empty string");
+            name[0] = 'x';
+            WriteStandInStringAt(fixture, ck2net::kCharacterNameOffset, "bad\x81" "name");
+            Check(characterName(fixture, name, sizeof(name)) == -1 && name[0] == '\0',
+                  "a byte Windows-1252 leaves undefined is refused, not substituted");
+        }
+    }
+
     FillHeresyFixtures();
     Place(g_character, ck2net::kCharacterReligionOffset,
           static_cast<void*>(g_religionCatholic));

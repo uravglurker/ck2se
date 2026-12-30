@@ -406,7 +406,7 @@ void RunPluginLoadTests(const wchar_t* pluginPath, HMODULE& module) {
             Check(registrationState() == 0, "mod Configure stays gated on the registry handshake");
             Check(PluginLogged("managed host ready"), "the managed host bind is logged");
             Check(PluginLogged("ABI 107"), "the ABI version agreed");
-            Check(PluginLogged("table 1648 bytes"), "the table size agreed");
+            Check(PluginLogged("table 1656 bytes"), "the table size agreed");
             Check(PluginLogged("managed host started on pump tick 1"),
                   "the start line names the pump tick it ran on");
             Check(!PluginLogged("content registration ran"),
