@@ -753,7 +753,7 @@ the declared/recorded/applied counts and item names/ids, whether content append 
 mod's namespace ranges. Read-only; no body context and no game phase (launcher, mainMenu, inGame answer alike). Kind
 filter: path segment (`/game/content/events`) or query (`/game/content?kind=events`); path wins; case-insensitive on
 the canonical name or singular alias; the reply reports the canonical name; anything else is `400` on the HTTP thread.
-Without a filter every mod's `kinds` array holds all thirty-nine kinds in this order, zero-filled; a filter narrows
+Without a filter every mod's `kinds` array holds all forty-one kinds in this order, zero-filled; a filter narrows
 only `kinds`, while `namespaces` stays. `holding_type` is modify-only (a fixed 9-slot array; only its `trigger` clause
 can be rewritten) and is deliberately not a manifest kind: it never appears in `kinds`, `/game/content/holding_types`
 is an unknown filter (`400`), and its clause install/refusal is a native log line only.
@@ -777,6 +777,8 @@ is an unknown filter (`400`), and its clause install/refusal is a native log lin
 | `religion_groups` | `religion_group` | append window (`religion_group`) |
 | `religions` | `religion` | append window (`religion`) |
 | `religion_modifiers` | `religion_modifier` | append window (`religion_modifier`) |
+| `religion_feature_groups` | `religion_feature_group` | append window (`religion_feature_group`) |
+| `religion_features` | `religion_feature` | append window (`religion_feature`) |
 | `law_groups` | `law_group` | append window (`law_group`) |
 | `laws` | `law` | append window (`law`) |
 | `governments` | `government` | append window (`government`) |

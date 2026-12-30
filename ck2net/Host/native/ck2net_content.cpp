@@ -920,7 +920,9 @@ bool Applier::Validate(const Ck2NetKindDesc& kind,
                      !(std::strcmp(kind.kind, "artifact") == 0) &&
                      !(std::strcmp(kind.kind, "bloodline") == 0) &&
                      !(std::strcmp(kind.kind, "objective") == 0) &&
-                     !(std::strcmp(kind.kind, "execution_method") == 0))
+                     !(std::strcmp(kind.kind, "execution_method") == 0) &&
+                     !(std::strcmp(kind.kind, "religion_feature_group") == 0) &&
+                     !(std::strcmp(kind.kind, "religion_feature") == 0))
             {
                 // The job_action events list names events resolved by the object finaliser against
                 // the event manager, not definitions in the kind's own registry.

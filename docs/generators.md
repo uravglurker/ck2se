@@ -110,6 +110,12 @@ and a CK2 3.3.3 `CK2game.exe` (`--exe` or `CK2_GAME_EXE`). It writes
   wonder_upgrade's `local_modifier`/`owner_modifier` blocks at `+0x218`/`+0x5b0` are hand
   `ModifierBlock` members with prefixed keys and named-block rows, and `wonder_stage` has a base
   row only so its `+0x10`/`+0x3a8` blocks have `modifier-kinds.csv` evidence),
+  `religion_feature_group` / `religion_feature` (`religion_features` family, shape A3 / shape D
+  on the religion DB vector at `rva:0x17742a8` indirect `+0x40/+0x48/+0x50`; group size `0x48`,
+  ctor 16771, loader 16765, push 2900; child size `0x1e8`, ctor 17014, insert parent, find
+  `token-hash` 16768, `requires=religion_feature_group`, `parent_field` 0 because the link callback
+  pushes the child into `group+0x18` instead of storing a pointer; the new `feature-list`
+  type/writer is a hand C# nested list, refused in the scalar field bag),
   `religion_modifier` (the opinion manager's second A1 registry at
   `+0x268`; ctor `15649`, insert `4373`, push `2710`, `id_rule=next_ordinal` because the
   loader passes its running `r12d` index at `0x1408B39BD`), plus

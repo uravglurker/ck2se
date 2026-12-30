@@ -82,6 +82,9 @@ namespace content
         case Ck2NetValueType::TriggerMap:
             return {CheckShape::Unverifiable,
                     "a keyed trigger map owns 0x70 trigger wrappers and a default pointer; there is no scalar view"};
+        case Ck2NetValueType::FeatureList:
+            return {CheckShape::Unverifiable,
+                    "a nested religion_feature list lives only in the C# builder; there is no engine slot"};
         case Ck2NetValueType::SpecialTroopName:
             return {CheckShape::Unverifiable,
                     "a special-troop name resolves to an engine pointer; there is no scalar view"};

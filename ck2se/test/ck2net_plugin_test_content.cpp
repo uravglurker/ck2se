@@ -1518,8 +1518,8 @@ void RunContentManifestTests(HMODULE module) {
         const int modsOffset = intAt(bytes, 12);
         Check(stringAt(bytes, intAt(bytes, modsOffset)) == "testmod",
               "the mod is named testmod");
-        Check(intAt(bytes, modsOffset + 4) == 39,
-              "the unfiltered manifest lists all thirty-nine content kinds");
+        Check(intAt(bytes, modsOffset + 4) == 41,
+              "the unfiltered manifest lists all forty-one content kinds");
         KindRow row;
         findKind(bytes, "event_modifiers", row);
         Check(row.found && row.declared == 1 && row.recorded == 1 && row.applied == 0,

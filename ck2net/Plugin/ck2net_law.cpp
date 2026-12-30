@@ -63,6 +63,24 @@ bool ContentLinkParent(const ck2net::Ck2NetKindDesc& kind, void* registry, void*
     if (registry == nullptr || object == nullptr) return false;
     if (std::strcmp(kind.kind, "culture") == 0 || std::strcmp(kind.kind, "religion") == 0)
         return ContentLinkParentCulture(kind, registry, object, parentName);
+    if (std::strcmp(kind.kind, "religion_feature") == 0) {
+        // The child stores no parent pointer; resolve the group by its block-name token and push
+        // the child into group+0x18 (the loader's 0x1409C5560#L36-L58 child vector).
+        if (parentName == nullptr || parentName[0] == '\0') return false;
+        const ck2net::Ck2NetKindDesc* groupKind = ContentKindDesc("religion_feature_group");
+        if (groupKind == nullptr) return false;
+        void* groupRegistry = ContentResolveRegistry(*groupKind);
+        if (groupRegistry == nullptr) return false;
+        void* group = ContentFindName(*groupKind, groupRegistry, parentName);
+        if (group == nullptr) return false;
+        PushBackFn push = g_pushBack;
+        if (push == nullptr)
+            push = reinterpret_cast<PushBackFn>(ContentResolveId(kind.insert.push));
+        if (push == nullptr) return false;
+        void* value = object;
+        push(static_cast<unsigned char*>(group) + 0x18, &value);
+        return true;
+    }
     if (std::strcmp(kind.kind, "law") != 0) return false;
     auto* manager = static_cast<unsigned char*>(registry) - kind.registry.add;
     if (parentName != nullptr && parentName[0] != '\0') {

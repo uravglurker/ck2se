@@ -1098,6 +1098,22 @@ namespace Ck2Net.Api
                     position.DefaultSelection);
         }
 
+        internal static void DeclareReligionFeatureMembers(string name, ReligionFeature feature)
+        {
+            if (feature.Trigger != null)
+                SetDefinitionClause("religion_feature", name, "trigger", ClauseInstall.Replace,
+                    feature.Trigger);
+            if (feature.Potential != null)
+                SetDefinitionClause("religion_feature", name, "potential", ClauseInstall.Replace,
+                    feature.Potential);
+            if (feature.Effect != null)
+                SetDefinitionClause("religion_feature", name, "effect", ClauseInstall.Replace,
+                    feature.Effect);
+            if (feature.AiWillDo != null)
+                SetContentWeightedBlock(CurrentModId, "religion_feature", name, "ai_will_do",
+                    feature.AiWillDo);
+        }
+
         private static void DeclareCouncilVotingMembers(string name, CouncilVoting voting)
         {
             foreach (CouncilVotingTrigger trigger in voting.Triggers)

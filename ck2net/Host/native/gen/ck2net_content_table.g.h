@@ -1,6 +1,6 @@
 // GENERATED FILE - do not edit. Regenerate with: dotnet tools/Ck2se/Tools/bin/Release/net10.0/Ck2se.Tools.dll gen-content
-// Source: ck2net/gen/kinds.csv f54c92b41cca8a6d9461eaf785256e64cd391d2e42be5a5a2d5b47218fca98e8, fields.csv 9a27f794914990a537abd398ac83689b3f285c5418a2e63ee0fe28f11fd01d15, enums.csv 945f989747db352290e1fd83ecbf19215258d90c714e387f99e2c95cd47080e2.
-// manifest sha256 6858ea151cb17979082f9f0a69a32c81a0f84ffd4a6710c1ab7654dfa27e5bfd; kinds 35, fields 695, enums 12.
+// Source: ck2net/gen/kinds.csv 6b2518c4ccf6664e482b77eacd1c9d6eb7ae9c9fb605b19ff412879705bbb894, fields.csv a677b6b90cbe6a14ecb71ca1a4e53fb3e1338ed59cf722fa79fa84c8a00c1287, enums.csv 945f989747db352290e1fd83ecbf19215258d90c714e387f99e2c95cd47080e2.
+// manifest sha256 431699dfece07a34e88d63be69dc0bdab82ba7e9e69b3629e60abc46c6a8320f; kinds 37, fields 704, enums 12.
 
 #ifndef CK2NET_CONTENT_TABLE_G_H
 #define CK2NET_CONTENT_TABLE_G_H
@@ -54,6 +54,7 @@ namespace ck2net
         PointerRef = 37,
         TraitList = 38,
         TriggerMap = 39,
+        FeatureList = 40,
     };
 
     inline constexpr std::uint8_t kCtorArg = 1u << 0;
@@ -4412,6 +4413,171 @@ namespace ck2net
         };
     }
 
+    namespace religion_feature
+    {
+        inline constexpr Ck2NetId kLoaderId = 0x417du;
+        inline constexpr Ck2NetWrapper kWrapper = Ck2NetWrapper::W3;
+        inline constexpr std::uint32_t kDirIndex = 0x4au;
+        inline constexpr Ck2NetId kCtorId = 0x4276u;
+        inline constexpr Ck2NetId kPrepareId = 0u;
+        inline constexpr Ck2NetId kInsertId = 0x1115u;
+        inline constexpr Ck2NetId kPushId = 0xb54u;
+        inline constexpr Ck2NetId kFinaliseId = 0u;
+        inline constexpr std::uint32_t kSize = 0x1e8u;
+        inline constexpr std::uint32_t kRegistryRva = 0x17742a8u;
+        inline constexpr std::uint32_t kNameOffset = 0x0u;
+        inline constexpr std::uint32_t kIdField = 0x10u;
+        inline constexpr std::uint32_t kIdWidth = 0x4u;
+        inline constexpr std::uint32_t kIdVector = 0x0u;
+        inline constexpr Ck2NetId kParentCreateId = 0x4183u;
+        inline constexpr std::uint32_t kParentField = 0x0u;
+        inline constexpr Ck2NetId kFindId = 0x4180u;
+
+        inline constexpr std::uint32_t kOffsetGroup = 0x0u;
+        inline constexpr std::uint32_t kWidthGroup = 0x0u;
+        inline constexpr std::uint32_t kOffsetPicture = 0x18u;
+        inline constexpr std::uint32_t kWidthPicture = 0x20u;
+        inline constexpr std::uint32_t kOffsetTrigger = 0x38u;
+        inline constexpr std::uint32_t kWidthTrigger = 0x0u;
+        inline constexpr std::uint32_t kOffsetPotential = 0x98u;
+        inline constexpr std::uint32_t kWidthPotential = 0x0u;
+        inline constexpr std::uint32_t kOffsetEffect = 0xf8u;
+        inline constexpr std::uint32_t kWidthEffect = 0x0u;
+        inline constexpr std::uint32_t kOffsetAiWillDo = 0x158u;
+        inline constexpr std::uint32_t kWidthAiWillDo = 0x0u;
+        inline constexpr std::uint32_t kOffsetFlag = 0x1e0u;
+        inline constexpr std::uint32_t kWidthFlag = 0x4u;
+        inline constexpr Ck2NetFieldDesc kFields[] = {
+            { "group", "Group", 0x0u, 0x0u, 0x0u, Ck2NetValueType::ParentName, kMod, Ck2NetStatus::Proved, "parent-name", "", "", "0x1409C5560#L40-L45" },
+            { "picture", "Picture", 0x18u, 0x20u, 0x0u, Ck2NetValueType::String, kMod, Ck2NetStatus::Proved, "engine-string", "", "", "0x1409C4570#L12-L14" },
+            { "trigger", "Trigger", 0x38u, 0x0u, 0x0u, Ck2NetValueType::ClauseTrigger, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "", "0x1409C4570#L15-L17" },
+            { "potential", "Potential", 0x98u, 0x0u, 0x0u, Ck2NetValueType::ClauseTrigger, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "", "0x1409C4570#L18-L19" },
+            { "effect", "Effect", 0xf8u, 0x0u, 0x0u, Ck2NetValueType::ClauseEffect, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "", "0x1409C4570#L20" },
+            { "ai_will_do", "AiWillDo", 0x158u, 0x0u, 0x0u, Ck2NetValueType::WeightedBlock, kMod, Ck2NetStatus::Proved, "weighted-block", "", "1", "0x1409C4570#L21-L23; 0x1409C56B0#L267" },
+            { "flag", "Flag", 0x1e0u, 0x4u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "1", "0x1409C4570#L24; 0x1409C56B0#L267" },
+        };
+        inline constexpr std::uint32_t kFieldCount = 7u;
+
+        static_assert(sizeof(kFields) / sizeof(kFields[0]) == kFieldCount, "field table length does not match kFieldCount");
+        static_assert(kNameOffset + 0x20u <= kSize, "name_offset plus 0x20 exceeds kSize");
+        static_assert(kRegistryRva != 0u, "registry root must be non-zero");
+        static_assert(kIdField + kIdWidth <= kSize, "the ordinal runs past kSize");
+        static_assert(IsValidFieldWidth(kWidthGroup), "group has an invalid width");
+        static_assert(IsValidFieldWidth(kWidthPicture), "picture has an invalid width");
+        static_assert(kOffsetPicture + kWidthPicture <= kSize, "picture exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthTrigger), "trigger has an invalid width");
+        static_assert(IsValidFieldWidth(kWidthPotential), "potential has an invalid width");
+        static_assert(IsValidFieldWidth(kWidthEffect), "effect has an invalid width");
+        static_assert(IsValidFieldWidth(kWidthAiWillDo), "ai_will_do has an invalid width");
+        static_assert(IsValidFieldWidth(kWidthFlag), "flag has an invalid width");
+        static_assert(kOffsetFlag + kWidthFlag <= kSize, "flag exceeds kSize");
+
+        inline constexpr Ck2NetKindDesc kKind = {
+            "religion_feature",
+            "religion_features",
+            kLoaderId,
+            kWrapper,
+            kDirIndex,
+            Ck2NetShape::D,
+            Ck2NetNest::None,
+            kSize,
+            kCtorId,
+            kPrepareId,
+            kFinaliseId,
+            Ck2NetScope::None,
+            { kRegistryRva, 0x1u, 0x0u, 0x0u, 0x0u, 0x0u, 0x40u, 0x48u, 0x50u },
+            { Ck2NetInsert::Parent, kInsertId, kPushId },
+            Ck2NetIdRule::None,
+            kIdField,
+            kIdWidth,
+            kIdVector,
+            Ck2NetIdScan::Vector,
+            kNameOffset,
+            Ck2NetSave::None,
+            Ck2NetAfterInsert::None,
+            kFields,
+            kFieldCount,
+            "religion_feature_group",
+            Ck2NetStatus::Proved,
+            "$name",
+            { "religion_feature_group", kParentCreateId, "group+0x18 child vector", kParentField },
+            Ck2NetFind::TokenHash,
+            kFindId,
+        };
+    }
+
+    namespace religion_feature_group
+    {
+        inline constexpr Ck2NetId kLoaderId = 0x417du;
+        inline constexpr Ck2NetWrapper kWrapper = Ck2NetWrapper::W3;
+        inline constexpr std::uint32_t kDirIndex = 0x4au;
+        inline constexpr Ck2NetId kCtorId = 0x4183u;
+        inline constexpr Ck2NetId kPrepareId = 0u;
+        inline constexpr Ck2NetId kInsertId = 0x0u;
+        inline constexpr Ck2NetId kPushId = 0xb54u;
+        inline constexpr Ck2NetId kFinaliseId = 0u;
+        inline constexpr std::uint32_t kSize = 0x48u;
+        inline constexpr std::uint32_t kRegistryRva = 0x17742a8u;
+        inline constexpr std::uint32_t kNameOffset = 0x0u;
+        inline constexpr std::uint32_t kIdField = 0x10u;
+        inline constexpr std::uint32_t kIdWidth = 0x4u;
+        inline constexpr std::uint32_t kIdVector = 0x0u;
+        inline constexpr Ck2NetId kParentCreateId = 0u;
+        inline constexpr std::uint32_t kParentField = 0x0u;
+        inline constexpr Ck2NetId kFindId = 0u;
+
+        inline constexpr std::uint32_t kOffsetFeatures = 0x0u;
+        inline constexpr std::uint32_t kWidthFeatures = 0x0u;
+        inline constexpr std::uint32_t kOffsetButtons = 0x30u;
+        inline constexpr std::uint32_t kWidthButtons = 0x18u;
+        inline constexpr Ck2NetFieldDesc kFields[] = {
+            { "features", "Features", 0x0u, 0x0u, 0x0u, Ck2NetValueType::FeatureList, kMod, Ck2NetStatus::Proved, "feature-list", "", "", "0x1409C5560#L36-L58" },
+            { "buttons", "Buttons", 0x30u, 0x18u, 0x0u, Ck2NetValueType::StringList, kMod, Ck2NetStatus::Proved, "engine-string-list", "", "", "0x1409C5560#L18-L20" },
+        };
+        inline constexpr std::uint32_t kFieldCount = 2u;
+
+        static_assert(sizeof(kFields) / sizeof(kFields[0]) == kFieldCount, "field table length does not match kFieldCount");
+        static_assert(kNameOffset + 0x20u <= kSize, "name_offset plus 0x20 exceeds kSize");
+        static_assert(kRegistryRva != 0u, "registry root must be non-zero");
+        static_assert(kIdField + kIdWidth <= kSize, "the ordinal runs past kSize");
+        static_assert(IsValidFieldWidth(kWidthFeatures), "features has an invalid width");
+        static_assert(IsValidFieldWidth(kWidthButtons), "buttons has an invalid width");
+        static_assert(kOffsetButtons + kWidthButtons <= kSize, "buttons exceeds kSize");
+
+        inline constexpr Ck2NetKindDesc kKind = {
+            "religion_feature_group",
+            "religion_features",
+            kLoaderId,
+            kWrapper,
+            kDirIndex,
+            Ck2NetShape::A3,
+            Ck2NetNest::None,
+            kSize,
+            kCtorId,
+            kPrepareId,
+            kFinaliseId,
+            Ck2NetScope::None,
+            { kRegistryRva, 0x1u, 0x0u, 0x0u, 0x0u, 0x0u, 0x40u, 0x48u, 0x50u },
+            { Ck2NetInsert::Vector, kInsertId, kPushId },
+            Ck2NetIdRule::None,
+            kIdField,
+            kIdWidth,
+            kIdVector,
+            Ck2NetIdScan::Vector,
+            kNameOffset,
+            Ck2NetSave::None,
+            Ck2NetAfterInsert::None,
+            kFields,
+            kFieldCount,
+            "",
+            Ck2NetStatus::Proved,
+            "$name",
+            { "", kParentCreateId, "", kParentField },
+            Ck2NetFind::LinearScan,
+            kFindId,
+        };
+    }
+
     namespace religion_group
     {
         inline constexpr Ck2NetId kLoaderId = 0x417cu;
@@ -5686,6 +5852,8 @@ namespace ck2net
             &offmap_status::kKind,
             &opinion_modifier::kKind,
             &religion::kKind,
+            &religion_feature::kKind,
+            &religion_feature_group::kKind,
             &religion_group::kKind,
             &religion_modifier::kKind,
             &retinue_subunit::kKind,
@@ -5695,7 +5863,7 @@ namespace ck2net
             &wonder::kKind,
             &wonder_upgrade::kKind,
         };
-        inline constexpr std::uint32_t kKindCount = 35u;
+        inline constexpr std::uint32_t kKindCount = 37u;
     }
 }
 

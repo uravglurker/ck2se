@@ -39,6 +39,7 @@ public static class GenContent
         "token-list", "upgrade-ref-list", "stage-list", "string-map",
         "int-token-list", "int-list", "int-list-list", "token-id-string", "date-string",
         "object-list", "sub-object", "pointer-ref", "trait-list", "trigger-map",
+        "feature-list",
     };
 
     // Alias writers share an engine slot with a canonical width>0 row, so they are accepted on
@@ -95,6 +96,7 @@ public static class GenContent
         ["pointer-ref"] = "pointer-ref",
         ["trait-list"] = "trait-list",
         ["trigger-map"] = "trigger-map",
+        ["feature-list"] = "feature-list",
     };
 
     private static readonly string[] EnumColumns = { "enum", "name", "value", "locator", "status" };
@@ -210,6 +212,7 @@ public static class GenContent
         ["pointer-ref"] = new("PointerRef", "string"),
         ["trait-list"] = new("TraitList", "IList<string>"),
         ["trigger-map"] = new("TriggerMap", "IList<CouncilVotingTrigger>"),
+        ["feature-list"] = new("FeatureList", "IList<ReligionFeature>"),
     };
 
     private sealed record FieldType(string Cpp, string? Cs, string? EnumName = null, int Bit = -1);
@@ -917,11 +920,6 @@ public static class GenContent
                         Fail(row["#source"] + " row " + row["#line"] + ": the child half of shape D requires 'parent_kind'");
                     }
 
-                    if (parentField == 0)
-                    {
-                        Fail(row["#source"] + " row " + row["#line"] + ": the child half of shape D requires 'parent_field'");
-                    }
-
                     if (parentCreateId == null)
                     {
                         Fail(row["#source"] + " row " + row["#line"] + ": the child half of shape D requires 'parent_create_id'");
@@ -1305,6 +1303,7 @@ public static class GenContent
             "        PointerRef = 37,",
             "        TraitList = 38,",
             "        TriggerMap = 39,",
+            "        FeatureList = 40,",
             "    };",
             "",
             "    inline constexpr std::uint8_t kCtorArg = 1u << 0;",

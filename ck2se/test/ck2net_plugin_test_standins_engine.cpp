@@ -4166,4 +4166,144 @@ void __cdecl StandInIntTokenGrow(void* header, std::size_t count) {
     std::memcpy(h + 16, &cap, sizeof(cap));
 }
 
+// --- religion_feature two-level registry stand-in -----------------------------------------
+// The religion DB stand-in: a 0x90 object whose +0x40/+0x48/+0x50 vector holds 0x48 feature
+// groups; each group's +0x18/+0x20/+0x28 vector holds 0x1e8 child features. Finder FUN_1409927F0
+// walks every group's children comparing child+0x10 token.
+alignas(16) unsigned char g_religionFeatureDb[0x90];
+void* g_religionFeatureDbSlot = nullptr;
+constexpr std::size_t kStandInRFGroupSize = 0x48;
+constexpr std::size_t kStandInRFGroupCount = 8;
+constexpr std::size_t kStandInRFChildSize = 0x1e8;
+constexpr std::size_t kStandInRFChildCount = 16;
+alignas(16) unsigned char g_rfGroups[kStandInRFGroupCount][kStandInRFGroupSize];
+alignas(16) unsigned char g_rfChildren[kStandInRFChildCount][kStandInRFChildSize];
+std::size_t g_rfGroupCount = 0;
+std::size_t g_rfChildCount = 0;
+alignas(16) unsigned char g_rfBlockClass[0x90];
+alignas(16) unsigned char g_rfClauseClass[0x60];
+
+void ResetReligionFeatureStandIn() {
+    std::memset(g_religionFeatureDb, 0, sizeof(g_religionFeatureDb));
+    std::memset(g_rfGroups, 0, sizeof(g_rfGroups));
+    std::memset(g_rfChildren, 0, sizeof(g_rfChildren));
+    std::memset(g_rfBlockClass, 0, sizeof(g_rfBlockClass));
+    std::memset(g_rfClauseClass, 0, sizeof(g_rfClauseClass));
+    g_rfGroupCount = 0;
+    g_rfChildCount = 0;
+    g_religionFeatureDbSlot = g_religionFeatureDb;
+}
+void* ReligionFeatureDbSlot() { return &g_religionFeatureDbSlot; }
+void* ReligionFeatureDb() { return g_religionFeatureDb; }
+
+void* SeedReligionFeatureGroupStandIn(const char* name) {
+    if (name == nullptr || g_rfGroupCount >= kStandInRFGroupCount) return nullptr;
+    auto* group = g_rfGroups[g_rfGroupCount++];
+    std::memset(group, 0, kStandInRFGroupSize);
+    const std::uint32_t stamp = 0x18e;
+    std::memcpy(group + 0x08, &stamp, sizeof(stamp));
+    std::string key(name);
+    const std::uint32_t token = static_cast<std::uint32_t>(StandInTokenId(&key));
+    std::memcpy(group + 0x10, &token, sizeof(token));
+    void* element = group;
+    TestPushBack(g_religionFeatureDb + 0x40, &element);
+    return group;
+}
+void* SeedReligionFeatureChildStandIn(void* group, const char* name) {
+    if (group == nullptr || name == nullptr || g_rfChildCount >= kStandInRFChildCount)
+        return nullptr;
+    auto* child = g_rfChildren[g_rfChildCount++];
+    std::string key(name);
+    const std::uint32_t token = static_cast<std::uint32_t>(StandInTokenId(&key));
+    StandInReligionFeatureChildCtor(child, token);
+    void* element = child;
+    TestPushBack(static_cast<unsigned char*>(group) + 0x18, &element);
+    return child;
+}
+void* __cdecl StandInReligionFeatureGroupCtor(void* self, std::uint32_t token) {
+    if (self == nullptr) return nullptr;
+    std::memset(self, 0, kStandInRFGroupSize);
+    auto* bytes = static_cast<unsigned char*>(self);
+    const std::uint32_t stamp = 0x18e;
+    std::memcpy(bytes + 0x08, &stamp, sizeof(stamp));
+    std::memcpy(bytes + 0x10, &token, sizeof(token));
+    return self;
+}
+void* __cdecl StandInReligionFeatureChildCtor(void* self, std::uint32_t token) {
+    if (self == nullptr) return nullptr;
+    std::memset(self, 0, kStandInRFChildSize);
+    auto* bytes = static_cast<unsigned char*>(self);
+    const std::uint32_t stamp = 0x18e;
+    void* vtable = g_rfClauseClass;
+    std::memcpy(bytes, &vtable, sizeof(vtable));
+    std::memcpy(bytes + 0x08, &stamp, sizeof(stamp));
+    std::memcpy(bytes + 0x10, &token, sizeof(token));
+    const std::size_t capacity = 15;
+    std::memcpy(bytes + 0x18 + 0x18, &capacity, sizeof(capacity));
+    void* clause = g_rfClauseClass;
+    std::memcpy(bytes + 0x38, &clause, sizeof(clause));
+    std::memcpy(bytes + 0x38 + 0x08, &stamp, sizeof(stamp));
+    std::memcpy(bytes + 0x98, &clause, sizeof(clause));
+    std::memcpy(bytes + 0x98 + 0x08, &stamp, sizeof(stamp));
+    std::memcpy(bytes + 0xf8, &clause, sizeof(clause));
+    std::memcpy(bytes + 0xf8 + 0x08, &stamp, sizeof(stamp));
+    void* block = g_rfBlockClass;
+    std::memcpy(bytes + 0x158, &block, sizeof(block));
+    std::memcpy(bytes + 0x158 + 0x08, &stamp, sizeof(stamp));
+    void* trigger = g_allowBlockVtable;
+    std::memcpy(bytes + 0x180, &trigger, sizeof(trigger));
+    std::memcpy(bytes + 0x188, &stamp, sizeof(stamp));
+    const std::int32_t factor = 1;
+    std::memcpy(bytes + 0x1e0, &factor, sizeof(factor));
+    return self;
+}
+void* __cdecl StandInReligionFeatureFind(void* db, std::uint32_t token) {
+    if (db == nullptr) return nullptr;
+    auto* base = static_cast<unsigned char*>(db);
+    void** groupBegin = nullptr;
+    void** groupEnd = nullptr;
+    std::memcpy(&groupBegin, base + 0x40, sizeof(groupBegin));
+    std::memcpy(&groupEnd, base + 0x48, sizeof(groupEnd));
+    for (void** groupCursor = groupBegin; groupBegin != nullptr && groupCursor < groupEnd;
+         ++groupCursor) {
+        void* group = *groupCursor;
+        if (group == nullptr) continue;
+        auto* groupBytes = static_cast<unsigned char*>(group);
+        void** childBegin = nullptr;
+        void** childEnd = nullptr;
+        std::memcpy(&childBegin, groupBytes + 0x18, sizeof(childBegin));
+        std::memcpy(&childEnd, groupBytes + 0x20, sizeof(childEnd));
+        for (void** childCursor = childBegin; childBegin != nullptr && childCursor < childEnd;
+             ++childCursor) {
+            void* child = *childCursor;
+            if (child == nullptr) continue;
+            std::uint32_t childToken = 0;
+            std::memcpy(&childToken, static_cast<unsigned char*>(child) + 0x10,
+                        sizeof(childToken));
+            if (childToken == token) return child;
+        }
+    }
+    return nullptr;
+}
+int ReligionFeatureGroupChildCount(void* group) {
+    if (group == nullptr) return -1;
+    auto* base = static_cast<unsigned char*>(group) + 0x18;
+    void** begin = nullptr;
+    void** end = nullptr;
+    std::memcpy(&begin, base, sizeof(begin));
+    std::memcpy(&end, base + 8, sizeof(end));
+    if (begin == nullptr || end == nullptr || end < begin) return 0;
+    return static_cast<int>(end - begin);
+}
+void* ReligionFeatureGroupChildAt(void* group, int index) {
+    if (group == nullptr || index < 0) return nullptr;
+    auto* base = static_cast<unsigned char*>(group) + 0x18;
+    void** begin = nullptr;
+    void** end = nullptr;
+    std::memcpy(&begin, base, sizeof(begin));
+    std::memcpy(&end, base + 8, sizeof(end));
+    if (begin == nullptr || end == nullptr || begin + index >= end) return nullptr;
+    return begin[index];
+}
+
 }  // namespace ck2net_test

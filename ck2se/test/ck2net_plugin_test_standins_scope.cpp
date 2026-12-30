@@ -556,6 +556,16 @@ std::uintptr_t __cdecl StubLookup(std::uint64_t id) {
     if (address == 0x140A7A340) {
         return reinterpret_cast<std::uintptr_t>(&StandInMinorTitleCtor);
     }
+    // religion_feature child ctor (id 17014) and token finder (id 16768).
+    if (address == 0x140992B70) {
+        return reinterpret_cast<std::uintptr_t>(&StandInReligionFeatureGroupCtor);
+    }
+    if (address == 0x1409C4570) {
+        return reinterpret_cast<std::uintptr_t>(&StandInReligionFeatureChildCtor);
+    }
+    if (address == 0x1409927F0) {
+        return reinterpret_cast<std::uintptr_t>(&StandInReligionFeatureFind);
+    }
     // objective and execution_method content-kind ctors (ids 7050 and 6923).
     if (address == 0x140367250) {
         return reinterpret_cast<std::uintptr_t>(&StandInObjectiveCtor);

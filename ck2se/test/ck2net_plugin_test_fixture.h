@@ -1023,6 +1023,19 @@ int CouncilVotingStandInVectorCount();
 void* CouncilVotingStandInVectorAt(int index);
 void RunCouncilVotingTests(HMODULE module);
 
+// religion_feature two-level registry stand-ins.
+void ResetReligionFeatureStandIn();
+void* ReligionFeatureDbSlot();
+void* ReligionFeatureDb();
+void* SeedReligionFeatureGroupStandIn(const char* name);
+void* SeedReligionFeatureChildStandIn(void* group, const char* name);
+void* __cdecl StandInReligionFeatureChildCtor(void* self, std::uint32_t token);
+void* __cdecl StandInReligionFeatureGroupCtor(void* self, std::uint32_t token);
+void* __cdecl StandInReligionFeatureFind(void* db, std::uint32_t token);
+int ReligionFeatureGroupChildCount(void* group);
+void* ReligionFeatureGroupChildAt(void* group, int index);
+void RunReligionFeatureTests(HMODULE module);
+
 // The holding_type modify-only stand-in: the fixed 9-slot pointer array behind DAT_1416674A0
 // and the nine 0x78 objects (class 0x18E, trigger clause at +0x10, slot index at +0x70).
 void ResetHoldingTypeStandIn();

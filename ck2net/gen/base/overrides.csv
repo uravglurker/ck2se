@@ -576,3 +576,12 @@ content,council_voting,icon,Icon,int,bag,,,,token 0xb3; sscanf via FUN_1409097A0
 content,council_voting,pattern_type,PatternType,PatternType,bag,,,,"token 0x330a; enum:pattern_type (for 0, against 1, abstain 2; default 3 unset)",proved,0x1404078E0#L39-L64,@0x34:i32
 content,council_voting,triggers,Triggers,IList<CouncilVotingTrigger>,hand,,compound,,keyed trigger map at +0x38 (key default at +0x50): each block key becomes one 0x70 trigger wrapper; the C# Triggers list sends each entry as triggers.<key> through the clause seam,hand,0x1404078E0#L65-L119,
 content,council_position,voting_patterns,VotingPatterns,IList<string>,hand,,compound,,pointer vector at +0x188 of council_voting objects resolved by name through FUN_1401AC900 on manager+0x28 (missing names store the sentinel DAT_141665E40); replaces the vector wholesale,hand,0x140408250#L86-L116,
+content,religion_feature_group,buttons,Buttons,IList<string>,bag,,,,token 0x363d; group buttons string list,proved,0x1409C5560#L18-L20,
+content,religion_feature_group,features,Features,IList<ReligionFeature>,hand,,compound,,C# nested feature list (not an engine field): each entry is declared as a religion_feature child under this group,hand,0x1409C5560#L36-L58,
+content,religion_feature,group,Group,string,bag,,,,structural parent religion_feature_group name (no object slot),proved,0x1409C5560#L40-L45,
+content,religion_feature,picture,Picture,string,bag,,,,token 0x1e4; picture GFX key at +0x18,proved,0x1409C4570#L12-L14,
+content,religion_feature,flag,Flag,int,bag,,,,the +0x1e0 int flag/factor slot (default 1; same slot as the ai_will_do factor),proved,0x1409C4570#L24,@0x1e0:i32
+content,religion_feature,trigger,Trigger,"Func<Character, bool>?",hand,,compound,,"embedded trigger clause at +0x38 (token 0x2877, vtable 0x140FF2D40); installed through the DefinitionClause seam",hand,0x1409C4570#L15-L17,
+content,religion_feature,potential,Potential,"Func<Character, bool>?",hand,,compound,,"embedded trigger clause at +0x98 (token 0x2aa1, vtable 0x140FF2D40); installed through the DefinitionClause seam",hand,0x1409C4570#L18-L19,
+content,religion_feature,effect,Effect,Action<Character>?,hand,,compound,,"embedded effect block at +0xf8 (token 0x59, vtable 0x14103E330); installed through the DefinitionClause seam",hand,0x1409C4570#L20,
+content,religion_feature,ai_will_do,AiWillDo,ScoreBlock?,hand,,compound,,"int-factor weighted block at +0x158 (token 0x293e, factor at +0x1e0 default 1); written through SetContentWeightedBlock",hand,0x1409C4570#L21-L23,

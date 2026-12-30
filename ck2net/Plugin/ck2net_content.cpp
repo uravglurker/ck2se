@@ -236,6 +236,8 @@ constexpr ContentKindDef kContentKindDefs[] = {
     {"religion_groups", "religion_group", "religion_group"},
     {"religions", "religion", "religion"},
     {"religion_modifiers", "religion_modifier", "religion_modifier"},
+    {"religion_feature_groups", "religion_feature_group", "religion_feature_group"},
+    {"religion_features", "religion_feature", "religion_feature"},
     {"law_groups", "law_group", "law_group"},
     {"laws", "law", "law"},
     {"governments", "government", "government"},
@@ -937,14 +939,45 @@ void ContentConstruct(const ck2net::Ck2NetKindDesc& kind, void* object, const ch
         std::memcpy(bytes + 0x34, &patternType, sizeof(patternType));
         return;
     }
-    void* ctor = ContentResolveId(kind.ctor);
-    if (ctor == nullptr)
-        return;
-
     alignas(16) unsigned char text[0x20] = {};
 // A zeroed string says capacity 0, which makes assign reallocate; 15 keeps a short name inline.
     *reinterpret_cast<std::size_t*>(text + 0x18) = 15;
     assign(text, name, std::strlen(name));
+
+    // religion_feature_group: the 0x48 group is built inline exactly as FUN_140992B70(DB, token)
+    // builds it (vtable 0x1410880A0, class 0x18E at +0x08, interned block-name token at +0x10,
+    // zero child and buttons vectors); the generic vector insert pushes it into DB+0x40.
+    if (std::strcmp(kind.kind, "religion_feature_group") == 0) {
+        std::memset(object, 0, kind.size);
+        auto* bytes = static_cast<unsigned char*>(object);
+        void* vtable = ContentResolveRva(0x10880a0u);
+        if (vtable != nullptr) std::memcpy(bytes, &vtable, sizeof(vtable));
+        const std::uint32_t classWord = 0x18eu;
+        std::memcpy(bytes + 0x08, &classWord, sizeof(classWord));
+        auto intern = reinterpret_cast<std::uint32_t(__cdecl*)(void*)>(
+            ContentResolveId(kIdTokenId));
+        if (intern != nullptr) {
+            const std::uint32_t token = intern(text);
+            std::memcpy(bytes + 0x10, &token, sizeof(token));
+        }
+        return;
+    }
+    void* ctor = ContentResolveId(kind.ctor);
+    if (ctor == nullptr)
+        return;
+
+    // religion_feature (child): FUN_1409C4570(obj, token) builds the 0x1e8 child with the
+    // picture string at +0x18, trigger +0x38, potential +0x98, effect +0xF8, the int-factor
+    // weighted block at +0x158 (factor +0x1E0 default 1) and the flag +0x1E0 default 1.
+    if (std::strcmp(kind.kind, "religion_feature") == 0) {
+        auto intern = reinterpret_cast<std::uint32_t(__cdecl*)(void*)>(
+            ContentResolveId(kIdTokenId));
+        if (intern == nullptr) return;
+        const std::uint32_t token = intern(text);
+        auto childCtor = reinterpret_cast<void*(__cdecl*)(void*, std::uint32_t)>(ctor);
+        childCtor(object, token);
+        return;
+    }
 
     // government: FUN_1407AE330(obj, name, feudal, republic, theocracy, tribal, nomadic) takes
     // the five section booleans the generic ctor call cannot pass (0x1407AE330#L13-L161). The
@@ -1162,6 +1195,8 @@ void ContentInsertHash(const ck2net::Ck2NetKindDesc& kind, void* registry, void*
     // objective: the generic hash header is pair 0 only; ContentAfterInsertObjective picks the
     // category pair from the name prefix and inserts into that pair's hash.
     if (std::strcmp(kind.kind, "objective") == 0) return;
+    // religion_feature child: the parent link pushes it into group+0x18; there is no name hash.
+    if (std::strcmp(kind.kind, "religion_feature") == 0) return;
     if (kind.insert.kind == ck2net::Ck2NetInsert::TokenHashVector) {
         // The loader's bespoke token-keyed insert (0x140A2DEC0#L243-L251): prepend a 0x10-byte
         // {object, next} node into buckets[id % bucketCount] and increment count, where the id
@@ -1224,6 +1259,8 @@ void ContentInsertVector(const ck2net::Ck2NetKindDesc& kind, void* registry, voi
     // objective: the generic push would file every objective into the Ambition pair; the hand
     // fan-out picks the pair from the name prefix.
     if (std::strcmp(kind.kind, "objective") == 0) return;
+    // religion_feature child: ContentLinkParent pushes it into its group's +0x18 child vector.
+    if (std::strcmp(kind.kind, "religion_feature") == 0) return;
     if (kind.insert.kind == ck2net::Ck2NetInsert::Value) {
         // Shape E: the vector holds the record itself, so the append copies `size` bytes into
         // `end` after growing, and the same identity id goes into the parallel u32 vector the
@@ -1624,8 +1661,43 @@ bool ContentWriteField(const ck2net::Ck2NetKindDesc& kind, void* object,
         }
         return true;
     }
-    if (writer == "parent-name")
+    if (writer == "parent-name") {
+        // religion_feature: the child stores no parent pointer; a supplied group name must match
+        // the group the existing child already sits in (a new child is linked after its fields).
+        if (std::strcmp(kind.kind, "religion_feature") == 0 && existing) {
+            const char* groupName = value.text != nullptr ? value.text : "";
+            if (groupName[0] == '\0') {
+                std::snprintf(error, capacity, "the religion_feature group name is empty");
+                return false;
+            }
+            const ck2net::Ck2NetKindDesc* groupKind = ContentKindDesc("religion_feature_group");
+            void* groupRegistry = groupKind != nullptr ? ContentResolveRegistry(*groupKind)
+                                                       : nullptr;
+            void* group = groupKind != nullptr && groupRegistry != nullptr
+                              ? ContentFindName(*groupKind, groupRegistry, groupName)
+                              : nullptr;
+            bool found = false;
+            if (group != nullptr) {
+                auto* bytes = static_cast<unsigned char*>(group) + 0x18;
+                void** begin = nullptr;
+                void** end = nullptr;
+                std::memcpy(&begin, bytes, sizeof(begin));
+                std::memcpy(&end, bytes + 8, sizeof(end));
+                for (void** cursor = begin; begin != nullptr && cursor < end; ++cursor) {
+                    if (*cursor == object) {
+                        found = true;
+                        break;
+                    }
+                }
+            }
+            if (!found) {
+                std::snprintf(error, capacity,
+                              "the existing religion_feature is not in group '%s'", groupName);
+                return false;
+            }
+        }
         return true;
+    }
     if (writer == "constant-int32") {
         if (field.offset + sizeof(std::int32_t) > kind.size) {
             std::snprintf(error, capacity, "constant field exceeds the object");
@@ -1752,6 +1824,12 @@ bool ContentWriteField(const ck2net::Ck2NetKindDesc& kind, void* object,
         std::snprintf(error, capacity,
                       "is a keyed trigger map; set it through the trigger-map entry "
                       "(triggers.<key>), not the scalar field bag");
+        return false;
+    }
+    if (writer == "feature-list") {
+        std::snprintf(error, capacity,
+                      "is a nested feature list; declare features through the ReligionFeature "
+                      "builder, not the scalar field bag");
         return false;
     }
     if (writer == "bit-flag") {
@@ -2207,6 +2285,33 @@ bool ContentWriteField(const ck2net::Ck2NetKindDesc& kind, void* object,
 
 void* ContentFindName(const ck2net::Ck2NetKindDesc& kind, void* registry, const char* name) {
     if (registry == nullptr || name == nullptr) return nullptr;
+    // religion_feature_group: token-keyed groups in the religion DB +0x40 vector; scan for the
+    // interned block-name token at group+0x10 (no name string, no engine string finder).
+    if (std::strcmp(kind.kind, "religion_feature_group") == 0) {
+        auto assign = reinterpret_cast<void(__cdecl*)(void*, const char*, std::size_t)>(
+            ContentResolveId(kIdContentStringAssign));
+        auto intern = reinterpret_cast<std::uint32_t(__cdecl*)(void*)>(
+            ContentResolveId(kIdTokenId));
+        if (assign == nullptr || intern == nullptr) return nullptr;
+        alignas(16) unsigned char text[0x20] = {};
+        *reinterpret_cast<std::size_t*>(text + 0x18) = 15;
+        assign(text, name, std::strlen(name));
+        const std::uint32_t token = intern(text);
+        auto* bytes = static_cast<unsigned char*>(registry) + kind.registry.begin;
+        void** begin = nullptr;
+        void** end = nullptr;
+        std::memcpy(&begin, bytes, sizeof(begin));
+        std::memcpy(&end, bytes + 8, sizeof(end));
+        for (void** cursor = begin; begin != nullptr && cursor < end; ++cursor) {
+            void* group = *cursor;
+            if (group == nullptr) continue;
+            std::uint32_t groupToken = 0;
+            std::memcpy(&groupToken, static_cast<unsigned char*>(group) + 0x10,
+                        sizeof(groupToken));
+            if (groupToken == token) return group;
+        }
+        return nullptr;
+    }
     // holding_type has no name hash or scan: the block name interns to a token and
     // FUN_1409FA640 maps the nine shipped tokens to slots 0..8 (9 = none, 0x1409FA640#L6-L32).
     // The registry is the fixed 9-pointer array behind DAT_1416674A0.

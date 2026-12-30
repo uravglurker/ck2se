@@ -138,8 +138,8 @@ namespace Ck2Net.Api
         /// <summary>Records one religion definition for the native loader: its parent group name (Group), scalar fields, five embedded modifier blocks and the parent/reformed strings. A name the registry already answers writes into the DB-visible clone and only what the builder sets; Parent, OriginalParent, Reformed, OriginalReformed and Intermarry stay create-only.</summary>
         string Religion(string name, Action<Religion> body);
 
-        /// <summary>Records one religion_feature group definition for a future builder. This build has no religion_feature descriptor (the two-level token-keyed group registry and the child clauses/effect/weighted block are not carried), so the declaration is skipped with one line at the append.</summary>
-        string ReligionFeature(string name, Action<ReligionFeature> body);
+        /// <summary>Records one religion_feature group definition and its nested child features: name is the top-level feature group block (religion_nature and the other shipped groups or a new group), Buttons is the group's string list, and each entry added with Feature(name, body) declares a religion_feature child (picture, trigger, potential, effect, ai_will_do) under this group. A group or child name the engine already holds is written in place; the group or child is created when absent.</summary>
+        string ReligionFeature(string name, Action<ReligionFeatureGroup> body);
 
         /// <summary>Records one religion_modifier definition for the native loader: its authority/opinion integer, months/years duration and the reason/behaviour flags. A name the registry already answers starts prefilled from that modifier's readable fields and writes only what the builder sets.</summary>
         string ReligionModifier(string name, Action<ReligionModifier> body);
@@ -646,15 +646,22 @@ namespace Ck2Net.Api
             return name;
         }
 
-        public string ReligionFeature(string name, Action<ReligionFeature> body)
+        public string ReligionFeature(string name, Action<ReligionFeatureGroup> body)
         {
             ArgumentNullException.ThrowIfNull(name);
             ArgumentNullException.ThrowIfNull(body);
 
-            var definition = new ReligionFeature(name);
-            Ck2NetRuntime.PrefillContent("religion_feature", name, definition);
-            body(definition);
-            Ck2NetRuntime.DeclareContent(name, definition);
+            var group = new ReligionFeatureGroup(name);
+            Ck2NetRuntime.PrefillContent("religion_feature_group", name, group);
+            body(group);
+            Ck2NetRuntime.DeclareContent(name, group);
+            foreach (ReligionFeature feature in group.Features)
+            {
+                if (string.IsNullOrEmpty(feature.Group))
+                    feature.Group = name;
+                Ck2NetRuntime.DeclareContent(feature.Name, feature);
+                Ck2NetRuntime.DeclareReligionFeatureMembers(feature.Name, feature);
+            }
             return name;
         }
 

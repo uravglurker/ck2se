@@ -28,7 +28,8 @@ namespace Ck2Net.Host
             "events", "event_blocks", "decisions", "buildings", "event_modifiers",
             "opinion_modifiers", "minor_titles", "job_titles", "job_actions",
             "council_positions", "cb_types", "mercenaries", "culture_groups", "cultures",
-            "religion_groups", "religions", "religion_modifiers", "law_groups", "laws",
+            "religion_groups", "religions", "religion_modifiers",
+            "religion_feature_groups", "religion_features", "law_groups", "laws",
             "governments", "retinue_subunits", "wonders", "wonder_upgrades", "trade_routes",
             "offmap_powers", "offmap_policies", "offmap_statuses", "artifacts", "bloodlines",
             "objectives", "execution_methods",
@@ -197,6 +198,8 @@ namespace Ck2Net.Host
             Add("religion_groups", "religion_group");
             Add("religions", "religion");
             Add("religion_modifiers", "religion_modifier");
+            Add("religion_feature_groups", "religion_feature_group");
+            Add("religion_features", "religion_feature");
             Add("law_groups", "law_group");
             Add("laws", "law");
             Add("governments", "government");
