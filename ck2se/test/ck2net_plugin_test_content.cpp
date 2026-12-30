@@ -69,11 +69,12 @@ void RunContentSelfCheckTests() {
         fixture.SetEngineOffset("economy_techpoints", 0x7a0);          // 0x140189DF0#L149-L151
         fixture.SetEngineOffset("culture_techpoints", 0x7a4);          // 0x140189DF0#L152-L154
         fixture.SetEngineOffset("potential", 0x4f0);                   // 0x140189DF0#L90-L94
+        fixture.SetEngineOffset("trigger", 0x490);                     // 0x140189DF0#L21-L25
     };
 
     {
         KindAudit clean = AuditKind(building);
-        Check(!clean.failed && clean.fieldCount == 15 && clean.checked == 14 &&
+        Check(!clean.failed && clean.fieldCount == 17 && clean.checked == 16 &&
                   clean.unverifiable == 1,
               "self-check: the generated building row passes the layout audit, with desc "
               "unverifiable as a localisation key");
@@ -282,7 +283,7 @@ void RunContentSelfCheckTests() {
         void* probe = std::calloc(building.size, 1);
         KindCheckResult all = CheckProbe(building, probe, engine, view);
         std::free(probe);
-        Check(all.verified == 14 && all.mismatched == 0 && all.unverifiable == 1,
+        Check(all.verified == 16 && all.mismatched == 0 && all.unverifiable == 1,
               "self-check: every field of the generated building row is verified");
 
         Ck2NetFieldDesc moved[3] = {ContentFieldNamed(building, "holding_type"),

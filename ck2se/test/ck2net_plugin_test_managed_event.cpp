@@ -317,7 +317,8 @@ void ManagedHost::Teardown() {
         contextLink != nullptr && scopeLinkEntry != nullptr && provinceTechEntry != nullptr &&
         setScopeContext != nullptr &&
         setContentRegistry != nullptr && setContentKinds != nullptr &&
-        declareContent != nullptr) {
+        declareContent != nullptr && setDefinitionClause != nullptr &&
+        applyPendingClauses != nullptr && clearPending != nullptr) {
         g_seamFrom = contextLink;
         g_seamScopeLink = scopeLinkEntry;
         g_seamProvinceTech = provinceTechEntry;
@@ -596,6 +597,47 @@ void ManagedHost::Teardown() {
                   "the trigger clause runs its own body with the same context");
             Check(g_buildingTriggerCalls == 1 && g_buildingTriggerScope != nullptr,
                   "the trigger body saw the call's scope");
+
+            // The descriptor carries potential/trigger clause rows, so the generic
+            // DefinitionClause seam reaches the same blocks the hand attach uses. A clause key
+            // sent in the field bag is refused; the generic Attach appends beside the hand
+            // child and Replace destroys it too.
+            g_pluginLog.clear();
+            ck2net::content::DeclaredField clauseAsField{};
+            clauseAsField.field = "potential";
+            clauseAsField.type = static_cast<std::uint32_t>(ck2net::Ck2NetValueType::ClauseTrigger);
+            Check(registerBuilding("testmod", "ca_clause_slot", 105, &clauseAsField, 1, nullptr,
+                                   nullptr, nullptr, nullptr) == 0 &&
+                      PluginLogged("building 'ca_clause_slot' (mod 'testmod') refused: field "
+                                   "'potential' is a clause slot; set the clause body instead of "
+                                   "a field"),
+                  "clause: a clause key sent as a field is refused at registration");
+
+            g_pluginLog.clear();
+            int genericState = 31;
+            int genericBody = 32;
+            int genericBody2 = 33;
+            const int genericLive = clauseLive();
+            const int genericFrees = clauseFrees();
+            Check(setDefinitionClause("building", "testmod", "ca_library", "potential", 0,
+                                      &genericBody, &genericState) == 1 &&
+                      setDefinitionClause("building", "testmod", "ca_library", "trigger", 0,
+                                          &genericBody, &genericState) == 1 &&
+                      setDefinitionClause("building", "othermod", "ca_library", "potential", 1,
+                                          &genericBody2, &genericState) == 1,
+                  "clause: DefinitionClause records both building slots and a replace");
+            Check(applyPendingClauses() == 3 && buildingClauseCount(building, 1) == 1 &&
+                      buildingClauseCount(building, 0) == 2 &&
+                      clauseLive() == genericLive + 1 && clauseFrees() == genericFrees + 2,
+                  "clause: attach appends beside the hand child; replace destroys both children "
+                  "and installs one");
+            Check(PluginLogged("building 'ca_library' (mod 'testmod'): potential trigger clause "
+                               "installed in the block at +0x4f0 (mode attach)") &&
+                      PluginLogged("building 'ca_library' (mod 'testmod'): trigger trigger clause "
+                                   "installed in the block at +0x490 (mode attach)") &&
+                      PluginLogged("building 'ca_library' (mod 'othermod'): potential trigger "
+                                   "clause installed in the block at +0x4f0 (mode replace)"),
+                  "clause: each install names the kind, slot, offset and mode");
         } else {
             Check(false, "the building fixture registered nothing: ca_library is not in the "
                          "registry, so the clause checks cannot run");
@@ -668,10 +710,11 @@ void ManagedHost::Teardown() {
               "written in its place");
 
         g_pluginLog.clear();
-        Check(buildingShutdown() == 2,
-              "the shutdown seam destroyed the two attached clauses");
+        Check(buildingShutdown() == 3,
+              "the shutdown seam destroyed the three attached clauses");
         Check(clauseLive() == clauseLiveBefore,
               "the building's clauses are gone: the clause module is back where it started");
+        clearPending();
     } else {
         Check(false, "the building registration seams are exported by the harness build");
     }

@@ -1,6 +1,6 @@
 // GENERATED FILE - do not edit. Regenerate with: dotnet tools/Ck2se/Tools/bin/Release/net10.0/Ck2se.Tools.dll gen-content
-// Source: ck2net/gen/kinds.csv 61e8473eb30b1530ac1ace1d7f32bcea3a8d609844bccc436b56ed8399643dc8, fields.csv 8db6dae756e78f4a859f80a7b8eea36301ea5cc7e0e0adb1a2471a01d372bd9a, enums.csv a5ad404f5a103275e94cb62c304bb42ecd2bfee86f55f192bcc77330e51fc488.
-// manifest sha256 50e075365a98f0c1be0db0179cd9473dbb333ac73da3aabdc58ebc5d99c5cc10; kinds 12, fields 187, enums 6.
+// Source: ck2net/gen/kinds.csv 61e8473eb30b1530ac1ace1d7f32bcea3a8d609844bccc436b56ed8399643dc8, fields.csv cc59d76d6cd2fe5a750b77cbf9b58a0f43058185db281216081f49b69760a674, enums.csv a5ad404f5a103275e94cb62c304bb42ecd2bfee86f55f192bcc77330e51fc488.
+// manifest sha256 c05774eba2ff7b4a4a6bd9e2f0053cbf2bf2de697d3d138a7f4585d299d22716; kinds 12, fields 189, enums 6.
 
 #ifndef CK2NET_CONTENT_TABLE_G_H
 #define CK2NET_CONTENT_TABLE_G_H
@@ -172,6 +172,10 @@ namespace ck2net
         inline constexpr std::uint32_t kWidthBuildTime = 0x4u;
         inline constexpr std::uint32_t kOffsetHolding = 0x480u;
         inline constexpr std::uint32_t kWidthHolding = 0x4u;
+        inline constexpr std::uint32_t kOffsetTrigger = 0x490u;
+        inline constexpr std::uint32_t kWidthTrigger = 0x0u;
+        inline constexpr std::uint32_t kOffsetPotential = 0x4f0u;
+        inline constexpr std::uint32_t kWidthPotential = 0x0u;
         inline constexpr std::uint32_t kOffsetExtraTechBuildingStart = 0x670u;
         inline constexpr std::uint32_t kWidthExtraTechBuildingStart = 0x4u;
         inline constexpr std::uint32_t kOffsetPrerequisites = 0x690u;
@@ -199,6 +203,8 @@ namespace ck2net
             { "gold_cost", "GoldCost", 0x46cu, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "0x470;0x474", "0", "0x140189DF0#L125-L129 (key 12423 = 0x3087: FUN_140c344c0 parses and stores value * 1000 - 0x140C352D0#L21-L22 - then zeroes +0x470); read as 'the building is free' at 0x1409FC8B0#L76 and as the cost at 0x14018AD90#L136 (x the tech modifier - floor 1 gold); ctor default 0 at 0x140188160#L79" },
             { "build_time", "BuildTime", 0x478u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "1", "0x140189DF0#L68-L70 (key 10152 = 0x27a8: FUN_1401561c0 stores the integer as written); read as days at 0x14018B0B0#L202 (x the tech modifier) and formatted at 0x14018FD90#L222; ctor default 1 at 0x140188160#L81" },
             { "holding_type", "Holding", 0x480u, 0x4u, Ck2NetValueType::Enum, kCtorArg | kMod, Ck2NetStatus::Proved, "raw", "", "", "0x140188160#L83; values 0x14018B820#L340-L375" },
+            { "trigger", "Trigger", 0x490u, 0x0u, Ck2NetValueType::ClauseTrigger, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "", "0x140189DF0#L21-L25; 0x140188160#L87-L88" },
+            { "potential", "Potential", 0x4f0u, 0x0u, Ck2NetValueType::ClauseTrigger, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "", "0x140189DF0#L90-L94; 0x140188160#L89-L90" },
             { "extra_tech_building_start", "ExtraTechBuildingStart", 0x670u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140189DF0#L180-L182 (key 12117 = 0x2f55: FUN_140c344c0 - x1000); read as the tech a holding needs at 0x1409FC8B0#L111 (added to the holding's level - vanilla writes 0.8 and 10.0 for this key); ctor default 0 at 0x140188160#L97" },
             { "prerequisites", "Prerequisites", 0x690u, 0x18u, Ck2NetValueType::StringList, kMod, Ck2NetStatus::Proved, "engine-string-list", "", "", "0x140189DF0#L28-L30 (key 0x279e: FUN_140170AF0 with param_1+0x690); the header is the 0x18 vector FUN_140170AF0 fills three words of and advances 0x20-byte elements through (0x140170AF0#L152-L207), so the row carries the 0x18 header width - the list adapter writes it and the audit places it; the resolved pointer vector sits at 0x6a8 (0x14018A4D0#L40-L152)" },
             { "not_if_x_exists", "NotIfXExists", 0x6c0u, 0x18u, Ck2NetValueType::StringList, kMod, Ck2NetStatus::Proved, "engine-string-list", "", "", "0x140189DF0#L63-L66 (key 0x279f: FUN_140170AF0 with param_1+0x6c0); the 0x18 vector header packs against upgrades_from at 0x6d8, so width 0x18 is the header while the 0x20 is the element stride" },
@@ -211,7 +217,7 @@ namespace ck2net
             { "economy_techpoints", "EconomyTechpoints", 0x7a0u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140189DF0#L149-L151 (key 12076 = 0x2f2c: FUN_140c344c0 - x1000); accumulated at 0x1409FD020#L291-L292 (holding +0xd2c) and shown as POINTTYPE_ECO at 0x140195CF0#L759-L766" },
             { "culture_techpoints", "CultureTechpoints", 0x7a4u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140189DF0#L152-L154 (key 12077 = 0x2f2d: FUN_140c344c0 - x1000); accumulated at 0x1409FD020#L293 (holding +0x1a6) and shown as POINTTYPE_CUL at 0x140195CF0#L779-L785" },
         };
-        inline constexpr std::uint32_t kFieldCount = 15u;
+        inline constexpr std::uint32_t kFieldCount = 17u;
 
         static_assert(sizeof(kFields) / sizeof(kFields[0]) == kFieldCount, "field table length does not match kFieldCount");
         static_assert(kNameOffset + 0x20u <= kSize, "name_offset plus 0x20 exceeds kSize");
@@ -225,6 +231,8 @@ namespace ck2net
         static_assert(kOffsetBuildTime + kWidthBuildTime <= kSize, "build_time exceeds kSize");
         static_assert(IsValidFieldWidth(kWidthHolding), "holding_type has an invalid width");
         static_assert(kOffsetHolding + kWidthHolding <= kSize, "holding_type exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthTrigger), "trigger has an invalid width");
+        static_assert(IsValidFieldWidth(kWidthPotential), "potential has an invalid width");
         static_assert(IsValidFieldWidth(kWidthExtraTechBuildingStart), "extra_tech_building_start has an invalid width");
         static_assert(kOffsetExtraTechBuildingStart + kWidthExtraTechBuildingStart <= kSize, "extra_tech_building_start exceeds kSize");
         static_assert(IsValidFieldWidth(kWidthPrerequisites), "prerequisites has an invalid width");

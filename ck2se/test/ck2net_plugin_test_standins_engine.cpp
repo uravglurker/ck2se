@@ -249,7 +249,9 @@ void* __cdecl StandInBuildingCtor(void* self, void* text, unsigned int ordinal,
     *reinterpret_cast<std::uint64_t*>(bytes + 0x458) = 15;
     bytes[0x440] = 0;
     *reinterpret_cast<void**>(bytes + 0x490) = g_buildingClauseClassWord;
+    *reinterpret_cast<std::uint32_t*>(bytes + 0x490 + 0x08) = 0x18eu;
     *reinterpret_cast<void**>(bytes + 0x4F0) = g_buildingClauseClassWord;
+    *reinterpret_cast<std::uint32_t*>(bytes + 0x4F0 + 0x08) = 0x18eu;
     *reinterpret_cast<std::uint32_t*>(bytes + 0x390) = 0x100u;
     g_lastBuildingObject = self;
     g_buildingNames.push_back(std::string(static_cast<const char*>(text != nullptr ? text : "")));

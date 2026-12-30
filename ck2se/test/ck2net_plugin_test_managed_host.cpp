@@ -440,6 +440,13 @@ bool ManagedHost::Load(HMODULE module, const wchar_t* goodNet, const wchar_t* ba
         GetProcAddress(module, "Ck2NetTest_BuildingClauseClass"));
     buildingShutdown = reinterpret_cast<int (*)()>(
         GetProcAddress(module, "Ck2NetTest_BuildingShutdown"));
+    setDefinitionClause = reinterpret_cast<int (*)(const char*, const char*, const char*,
+                                                   const char*, int, void*, void*)>(
+        GetProcAddress(module, "Ck2NetTest_SetDefinitionClause"));
+    applyPendingClauses = reinterpret_cast<int (*)()>(
+        GetProcAddress(module, "Ck2NetTest_ApplyPendingDefinitionClauses"));
+    clearPending = reinterpret_cast<void (*)()>(
+        GetProcAddress(module, "Ck2NetTest_ClearPendingContent"));
     contextLink = reinterpret_cast<void* (*)(int, void*)>(
         GetProcAddress(module, "Ck2NetTest_ContextLink"));
     setContentRegistry = reinterpret_cast<void (*)(void*)>(

@@ -3,12 +3,13 @@
 namespace ck2net_internal {
 
 
-bool BuildingFieldIsWritable(const char* name) {
-    if (name == nullptr) return false;
+const ck2net::Ck2NetFieldDesc* FindBuildingField(const char* name) {
+    if (name == nullptr) return nullptr;
     for (std::uint32_t index = 0; index < buildingkind::kFieldCount; ++index) {
-        if (std::strcmp(buildingkind::kFields[index].script, name) == 0) return true;
+        if (std::strcmp(buildingkind::kFields[index].script, name) == 0)
+            return &buildingkind::kFields[index];
     }
-    return false;
+    return nullptr;
 }
 
 void ReportUnwrittenBuildingField(const char* modId, const char* name, const char* field) {
@@ -186,13 +187,21 @@ unsigned char __cdecl TableRegisterBuilding(const char* kind, const char* modId,
             Log(2, "building '%s' (mod '%s') refused: a field has no name", name, modId);
             return 0;
         }
-        if (!BuildingFieldIsWritable(wire.field)) {
-            if (const ModifierSlotRow* row = FindKindBlockField("building", wire.field)) {
-                AppendBlockValue(declaration, "building", modId, name, *row, wire);
+        const ck2net::Ck2NetFieldDesc* row = FindBuildingField(wire.field);
+        if (row == nullptr) {
+            if (const ModifierSlotRow* blockRow = FindKindBlockField("building", wire.field)) {
+                AppendBlockValue(declaration, "building", modId, name, *blockRow, wire);
                 continue;
             }
             ReportUnwrittenBuildingField(modId, name, wire.field);
             continue;
+        }
+        if (row->type == ck2net::Ck2NetValueType::ClauseTrigger ||
+            row->type == ck2net::Ck2NetValueType::ClauseEffect) {
+            Log(2, "building '%s' (mod '%s') refused: field '%s' is a clause slot; set the "
+                   "clause body instead of a field",
+                name, modId, wire.field);
+            return 0;
         }
         PendingContentField field;
         field.field = wire.field;
