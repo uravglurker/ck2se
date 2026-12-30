@@ -1949,7 +1949,7 @@ void CollectRouteModifiers(void* character, std::vector<std::string>& out) {
     }
 }
 
-void CollectRouteFlags(void* character, int characterId, std::vector<std::string>& out) {
+void CollectRouteFlags(void* character, std::vector<std::string>& out) {
     out.clear();
     void* record = nullptr;
     if (!RouteRead(character, ck2net::kCharacterRecordOffset, record) || record == nullptr) return;
@@ -1979,7 +1979,6 @@ void CollectRouteFlags(void* character, int characterId, std::vector<std::string
                                   reinterpret_cast<std::uintptr_t>(idsBegin))) /
         sizeof(std::int32_t);
     if (count > static_cast<std::size_t>(kMaxCharacterFlags)) count = kMaxCharacterFlags;
-    const std::string suffix = std::to_string(characterId);
     for (std::size_t index = 0; index < count; ++index) {
         std::int32_t flagId = -1;
         if (!RouteRead(idsBegin, index * sizeof(std::int32_t), flagId)) break;
@@ -1990,12 +1989,7 @@ void CollectRouteFlags(void* character, int characterId, std::vector<std::string
                 static_cast<std::size_t>(flagId) * ck2net::kFlagNameStride,
             0, raw, static_cast<int>(sizeof(raw)));
         if (length <= 0) continue;
-        std::string name(raw, static_cast<std::size_t>(length));
-        if (name.size() > suffix.size() &&
-            name.compare(name.size() - suffix.size(), suffix.size(), suffix) == 0) {
-            name.resize(name.size() - suffix.size());
-        }
-        if (!name.empty()) out.push_back(std::move(name));
+        out.emplace_back(raw, static_cast<std::size_t>(length));
     }
 }
 
@@ -2548,7 +2542,7 @@ unsigned char __cdecl ReadCharacter(int characterId, void* outBuffer, int outCap
     std::vector<std::string> flags;
     CollectRouteTraits(target, traits);
     CollectRouteModifiers(target, modifiers);
-    CollectRouteFlags(target, resolvedId, flags);
+    CollectRouteFlags(target, flags);
 
     const bool hasPrimaryName = !primaryName.empty();
     const bool hasLiegeName = !liegeName.empty();

@@ -201,15 +201,9 @@ void WriteVariable(void* store, const char* name, std::int32_t value) noexcept {
     CallSetVariable(store, &key, &value);
 }
 
-// The engine's flag key: the name followed by the character id in decimal, no separator
-std::string FlagKey(const char* name, std::uint32_t characterId) {
-    char digits[16];
-    const int length = std::snprintf(digits, sizeof(digits), "%u", characterId);
-    std::string key(name);
-    if (length > 0) key.append(digits, static_cast<std::size_t>(length));
-    return key;
-}
-
+// A plain character flag is interned under the script name itself (0x140569400 clears the
+// name field and keeps the parse-time id; only the script's `flag@target` form builds a
+// suffixed key at runtime). The character's own store holds the interned ids.
 int ProbeFlag(const std::string& key) noexcept {
     auto probe = reinterpret_cast<int(__cdecl*)(const std::string*)>(g_engine.flagProbe);
     if (probe == nullptr) return -1;
@@ -2733,10 +2727,8 @@ unsigned char __cdecl CharacterHasFlag(void* character, const char* name) noexce
     if (!Alive(character) || name == nullptr || name[0] == '\0') return 0;
     void* store = FlagStore(character);
     if (store == nullptr) return 0;
-    std::uint32_t characterId = 0;
-    if (!SafeRead(character, kCharacterIdOffset, characterId)) return 0;
 
-    const int id = ProbeFlag(FlagKey(name, characterId));
+    const int id = ProbeFlag(std::string(name));
     if (id == -1) return 0;
     return FlagIdPresent(store, id) ? 1 : 0;
 }
@@ -2745,10 +2737,8 @@ void __cdecl CharacterSetFlag(void* character, const char* name) noexcept {
     if (!Alive(character) || name == nullptr || name[0] == '\0') return;
     void* store = FlagStore(character);
     if (store == nullptr) return;
-    std::uint32_t characterId = 0;
-    if (!SafeRead(character, kCharacterIdOffset, characterId)) return;
 
-    const int id = InternFlag(FlagKey(name, characterId));
+    const int id = InternFlag(std::string(name));
     if (id == -1) return;
     CallFlagSet(store, id);
 }
@@ -2758,10 +2748,8 @@ void __cdecl CharacterClearFlag(void* character, const char* name) noexcept {
     if (!Alive(character) || name == nullptr || name[0] == '\0') return;
     void* store = FlagStore(character);
     if (store == nullptr) return;
-    std::uint32_t characterId = 0;
-    if (!SafeRead(character, kCharacterIdOffset, characterId)) return;
 
-    const int id = ProbeFlag(FlagKey(name, characterId));
+    const int id = ProbeFlag(std::string(name));
     if (id == -1) return;
     CallFlagClear(store, id);
 }

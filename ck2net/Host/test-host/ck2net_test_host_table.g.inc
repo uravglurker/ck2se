@@ -1,7 +1,7 @@
 // GENERATED FILE - do not edit. Regenerate with: dotnet tools/Ck2se/Tools/bin/Release/net10.0/Ck2se.Tools.dll gen-abi
 //
 // Source: ck2net/gen/abi.csv
-//   sha256 f16e597bbe6446274609bb500f3f46baa7357d40a0d02cbaa378817ff4aba436; every function word points at its Stub<Name> stand-in.
+//   sha256 5b03ab49e3a7e9bd2449d8d534c33aa4e6b4b8bf3687bd6a375c28ff4c20cb59; every function word points at its Stub<Name> stand-in.
 
         table->RegisterTrigger = &StubRegisterTrigger;
         table->RegisterEffect = &StubRegisterEffect;

@@ -2350,8 +2350,8 @@ void RunCharacterAccessorTests() {
 
     ck2net::CharacterSetFlag(character, "orchard");
     Check(g_flagInternCalls == 1 && g_flagSetCalls == 1 && g_flagNameCount == 1 &&
-              g_flagNames[0].key == "orchard4242",
-          "SetFlag interns the name and the character id with no separator");
+              g_flagNames[0].key == "orchard",
+          "SetFlag interns the plain script name, the key has_character_flag looks up");
     Check(ck2net::CharacterHasFlag(character, "orchard") == 1,
           "HasFlag finds the flag SetFlag just wrote");
     Check(g_flagInternCalls == 1, "HasFlag on a present flag does not intern either");
@@ -2372,15 +2372,25 @@ void RunCharacterAccessorTests() {
     void* collisionCharacter = static_cast<void*>(g_characterFlagB);
     ck2net::CharacterSetFlag(character, "orchard4");
     ck2net::CharacterSetFlag(collisionCharacter, "orchard");
-    Check(g_flagNameCount == 1 && g_flagNames[0].key == "orchard44242",
-          "a digit-suffixed name and a plain name collide in the interned key");
+    Check(g_flagNameCount == 2 && g_flagNames[0].key == "orchard4" &&
+              g_flagNames[1].key == "orchard",
+          "distinct script names intern distinct keys, with no character id appended");
     Check(ck2net::CharacterHasFlag(character, "orchard4") == 1 &&
-              ck2net::CharacterHasFlag(collisionCharacter, "orchard") == 1,
-          "both spellings resolve to the one flag on their own character");
+              ck2net::CharacterHasFlag(character, "orchard") == 0 &&
+              ck2net::CharacterHasFlag(collisionCharacter, "orchard") == 1 &&
+              ck2net::CharacterHasFlag(collisionCharacter, "orchard4") == 0,
+          "the shared flag ids stay separate in each character's own store");
     ck2net::CharacterClearFlag(collisionCharacter, "orchard");
     Check(ck2net::CharacterHasFlag(collisionCharacter, "orchard") == 0 &&
               ck2net::CharacterHasFlag(character, "orchard4") == 1,
-          "the interned key is shared, the character stores are not");
+          "clearing on one character leaves the other character's flag set");
+
+    ck2net::CharacterSetFlag(character, "orchard4242");
+    Check(g_flagNameCount == 3 && g_flagNames[2].key == "orchard4242" &&
+              ck2net::CharacterHasFlag(character, "orchard4242") == 1 &&
+              ck2net::CharacterHasFlag(character, "orchard") == 0 &&
+              ck2net::CharacterHasFlag(character, "orchard4") == 1,
+          "a name ending in the character id is its own flag, not a suffixed spelling");
 
     FillLiveCharacter();
     Place(g_character, ck2net::kCharacterRecordOffset, static_cast<void*>(nullptr));
@@ -2418,6 +2428,12 @@ void RunCharacterAccessorTests() {
           "a missing probe or intern leaves the flag slots inert");
     ck2net::Character_Initialize(engine);
 
+    FillLiveCharacter();
+    ck2net::CharacterSetFlag(character, "orchard");
+    const int flagProbeCallsBeforeDestroyed = g_flagProbeCalls;
+    const int flagInternCallsBeforeDestroyed = g_flagInternCalls;
+    const int flagSetCallsBeforeDestroyed = g_flagSetCalls;
+    const int flagClearCallsBeforeDestroyed = g_flagClearCalls;
     Place(g_character, ck2net::kCharacterValidityFlagsOffset, static_cast<unsigned char>(0));
     Check(ck2net::CharacterIsValid(character) == 0, "a destroyed character is not valid");
     Check(ck2net::CharacterGetAge(character) == 0 && ck2net::CharacterGetId(character) == 0,
@@ -2440,6 +2456,15 @@ void RunCharacterAccessorTests() {
     Check(ck2net::CharacterHasVariable(character, "boredom") == 0 &&
               ck2net::CharacterGetVariable(character, "boredom") == 0,
           "a destroyed character has no variables");
+    Check(ck2net::CharacterHasFlag(character, "orchard") == 0,
+          "a destroyed character has no flags");
+    ck2net::CharacterSetFlag(character, "orchard");
+    ck2net::CharacterClearFlag(character, "orchard");
+    Check(g_flagProbeCalls == flagProbeCallsBeforeDestroyed &&
+              g_flagInternCalls == flagInternCallsBeforeDestroyed &&
+              g_flagSetCalls == flagSetCallsBeforeDestroyed &&
+              g_flagClearCalls == flagClearCallsBeforeDestroyed,
+          "a destroyed character's flag read or write reaches no engine call");
 
     FillLiveCharacter();
     Place(g_character, ck2net::kCharacterRecordOffset, static_cast<void*>(nullptr));
