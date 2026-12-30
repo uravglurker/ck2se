@@ -1340,6 +1340,28 @@ bool ContentWriteField(const ck2net::Ck2NetKindDesc& kind, void* object,
     }
     if (writer == "trait-string-alias")
         return ContentWriteString(kind, object, field, value, error, capacity);
+    if (writer == "int32-alias") {
+        // A width-0 alias of an int32 slot another script key owns (religion_modifier authority
+        // shares +0x54 with opinion, 0x1408B1130#L31-L33): store the integer at the shared offset.
+        if (field.offset + sizeof(std::int32_t) > kind.size) {
+            std::snprintf(error, capacity, "the int32 alias exceeds the object");
+            return false;
+        }
+        const std::int32_t stored = static_cast<std::int32_t>(value.integer);
+        std::memcpy(static_cast<unsigned char*>(object) + field.offset, &stored, sizeof(stored));
+        return true;
+    }
+    if (writer == "years-alias") {
+        // religion_modifier years (0x2883) parses as an integer then stores value * 12 into the
+        // months slot at +0x58 (0x1408B1130#L24-L29).
+        if (field.offset + sizeof(std::int32_t) > kind.size) {
+            std::snprintf(error, capacity, "the years alias exceeds the object");
+            return false;
+        }
+        const std::int32_t stored = static_cast<std::int32_t>(value.integer * 12);
+        std::memcpy(static_cast<unsigned char*>(object) + field.offset, &stored, sizeof(stored));
+        return true;
+    }
     if (writer == "graphical-culture-list")
         return WriteGraphicalCultureField(kind, object, field, value, true, error, capacity);
     if (writer == "graphical-culture-single")

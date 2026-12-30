@@ -2110,6 +2110,20 @@ CK2SE_PLUGIN_EXPORT void* Ck2NetTest_OpinionModifierObject(const char* name) {
     return ContentFindName(opinionmodifier::kKind, registry, name);
 }
 
+// The object the same opinion manager's religion-modifier hash answers by name: the registry
+// sits at manager+0x268 (the second hash+vector in the 0x290 manager).
+CK2SE_PLUGIN_EXPORT void* Ck2NetTest_ReligionModifierObject(const char* name) {
+    if (name == nullptr) return nullptr;
+    void* slot = ContentResolveRva(ck2net::content::religion_modifier::kRegistryRva);
+    if (slot == nullptr) return nullptr;
+    void* manager = *static_cast<void**>(slot);
+    if (manager == nullptr) return nullptr;
+    void* registry =
+        static_cast<unsigned char*>(manager) +
+        ck2net::content::religion_modifier::kKind.registry.add;
+    return ContentFindName(ck2net::content::religion_modifier::kKind, registry, name);
+}
+
 // The nickname the DB answers by name: the registry root is the singleton behind rva 0x1667350,
 // dereferenced, and its hash is 0x28 bytes in (registry.count) - the plugin's own finder does the
 // rest (0x1401AC900).

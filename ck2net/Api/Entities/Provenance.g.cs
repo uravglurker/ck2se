@@ -1,4 +1,4 @@
 // GENERATED FILE - do not edit. Regenerate with: dotnet tools/Ck2se/Tools/bin/Release/net10.0/Ck2se.Tools.dll gen-base-types
-// Manifest sha256 d7271996a6b95a25821371e6c3292599bc05ac8e5ce292e24c57a56acad67534
-//   bases 64, members 6016 (exempt 4712, hand 616, generated 688, native 76).
-//   Source: cfd0fef025aea06e2d7491a633fc4b1c38d295ce3c64cbda038845dd8ffa1a0e 99cd176822acdded3cc015fc3eb3dce4f96312ce38df014cc3ebef10a890ce0d eac42e44cf998c6a5af16db3592e90f550d8358e1d3ce9d7db2400d38e294d68
+// Manifest sha256 9a6ae37a913b25b50456f345445df2f37cf757316a944a2554cce3db0bfc5cb8
+//   bases 64, members 6020 (exempt 4711, hand 616, generated 693, native 76).
+//   Source: d996f288d5fdaa38c64cdd1faea9bd1aeaa12ef36246ef81578c70c2ccc5b845 460aaadf2b4e0cbf38318916118d8e4ebd508341d6b3813f6c5ac9d32b50672f eac42e44cf998c6a5af16db3592e90f550d8358e1d3ce9d7db2400d38e294d68

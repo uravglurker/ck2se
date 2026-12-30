@@ -78,6 +78,8 @@ int wmain(int argc, wchar_t** argv) {
         dbgClones = g_scopeClones; dbgResolves = g_scopeResolves;
         RunOpinionModifierTests(module);
         dbgClones = g_scopeClones; dbgResolves = g_scopeResolves;
+        RunReligionModifierTests(module);
+        dbgClones = g_scopeClones; dbgResolves = g_scopeResolves;
         RunEventModifierTests(module);
         dbgClones = g_scopeClones; dbgResolves = g_scopeResolves;
         RunModifierBlockTests(module);

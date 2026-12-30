@@ -31,7 +31,7 @@ public static class GenContent
     {
         "raw", "engine-string", "engine-string-list", "engine-option-list", "clause-into-compound", "loc-key",
         "job-title-action-list", "parent-name", "constant-int32",
-        "trait-visibility", "trait-string-alias", "event-modifier-name",
+        "trait-visibility", "trait-string-alias", "event-modifier-name", "int32-alias", "years-alias",
         "graphical-culture-list", "graphical-culture-single", "graphical-culture-append",
         "culture-name-list", "culture-ref",
     };
@@ -40,7 +40,7 @@ public static class GenContent
     // the type whose canonical row they alias (never as a second width>0 row).
     private static readonly Dictionary<string, string[]> AliasWriters = new(StringComparer.Ordinal)
     {
-        ["int32"] = new[] { "trait-visibility" },
+        ["int32"] = new[] { "trait-visibility", "int32-alias", "years-alias" },
         ["loc-key"] = new[] { "trait-string-alias" },
         ["graphical-culture-ref"] = new[] { "graphical-culture-append" },
     };

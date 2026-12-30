@@ -55,109 +55,49 @@ namespace Ck2Net.Api
         public bool BanishReason
         {
             get => GetBag<bool>("banish_reason", false);
-            set => TrySetBanishReason(value);
-        }
-
-        private static bool _refusedBanishReason;
-
-        public bool TrySetBanishReason(bool value)
-        {
-            if (!_refusedBanishReason)
-            {
-                _refusedBanishReason = true;
-                BaseLog.Refuse("ReligionModifier.BanishReason", "no-mutator");
-            }
-            return false;
+            set => Set("banish_reason", value);
         }
 
         public bool Crime
         {
             get => GetBag<bool>("crime", false);
-            set => TrySetCrime(value);
-        }
-
-        private static bool _refusedCrime;
-
-        public bool TrySetCrime(bool value)
-        {
-            if (!_refusedCrime)
-            {
-                _refusedCrime = true;
-                BaseLog.Refuse("ReligionModifier.Crime", "no-mutator");
-            }
-            return false;
+            set => Set("crime", value);
         }
 
         public bool Decay
         {
             get => GetBag<bool>("decay", false);
-            set => TrySetDecay(value);
-        }
-
-        private static bool _refusedDecay;
-
-        public bool TrySetDecay(bool value)
-        {
-            if (!_refusedDecay)
-            {
-                _refusedDecay = true;
-                BaseLog.Refuse("ReligionModifier.Decay", "no-mutator");
-            }
-            return false;
+            set => Set("decay", value);
         }
 
         public bool DisableNonAggressionPacts
         {
             get => GetBag<bool>("disable_non_aggression_pacts", false);
-            set => TrySetDisableNonAggressionPacts(value);
-        }
-
-        private static bool _refusedDisableNonAggressionPacts;
-
-        public bool TrySetDisableNonAggressionPacts(bool value)
-        {
-            if (!_refusedDisableNonAggressionPacts)
-            {
-                _refusedDisableNonAggressionPacts = true;
-                BaseLog.Refuse("ReligionModifier.DisableNonAggressionPacts", "no-mutator");
-            }
-            return false;
+            set => Set("disable_non_aggression_pacts", value);
         }
 
         public bool DivorceReason
         {
             get => GetBag<bool>("divorce_reason", false);
-            set => TrySetDivorceReason(value);
-        }
-
-        private static bool _refusedDivorceReason;
-
-        public bool TrySetDivorceReason(bool value)
-        {
-            if (!_refusedDivorceReason)
-            {
-                _refusedDivorceReason = true;
-                BaseLog.Refuse("ReligionModifier.DivorceReason", "no-mutator");
-            }
-            return false;
+            set => Set("divorce_reason", value);
         }
 
         public bool Enemy
         {
             get => GetBag<bool>("enemy", false);
-            set => TrySetEnemy(value);
+            set => Set("enemy", value);
         }
 
-        private static bool _refusedEnemy;
-
-        public bool TrySetEnemy(bool value)
+        public bool ExecuteReason
         {
-            if (!_refusedEnemy)
-            {
-                _refusedEnemy = true;
-                BaseLog.Refuse("ReligionModifier.Enemy", "no-mutator");
-            }
-            return false;
+            get => GetBag<bool>("execute_reason", false);
+            set => Set("execute_reason", value);
+        }
+
+        public bool Inherit
+        {
+            get => GetBag<bool>("inherit", false);
+            set => Set("inherit", value);
         }
 
         public int Months
@@ -169,37 +109,19 @@ namespace Ck2Net.Api
         public bool NonAggressionPact
         {
             get => GetBag<bool>("non_aggression_pact", false);
-            set => TrySetNonAggressionPact(value);
+            set => Set("non_aggression_pact", value);
         }
 
-        private static bool _refusedNonAggressionPact;
-
-        public bool TrySetNonAggressionPact(bool value)
+        public bool NonInterference
         {
-            if (!_refusedNonAggressionPact)
-            {
-                _refusedNonAggressionPact = true;
-                BaseLog.Refuse("ReligionModifier.NonAggressionPact", "no-mutator");
-            }
-            return false;
+            get => GetBag<bool>("non_interference", false);
+            set => Set("non_interference", value);
         }
 
         public bool Obedient
         {
             get => GetBag<bool>("obedient", false);
-            set => TrySetObedient(value);
-        }
-
-        private static bool _refusedObedient;
-
-        public bool TrySetObedient(bool value)
-        {
-            if (!_refusedObedient)
-            {
-                _refusedObedient = true;
-                BaseLog.Refuse("ReligionModifier.Obedient", "no-mutator");
-            }
-            return false;
+            set => Set("obedient", value);
         }
 
         public int Opinion
@@ -211,91 +133,43 @@ namespace Ck2Net.Api
         public bool PreparingAdventureAgainstMe
         {
             get => GetBag<bool>("preparing_adventure_against_me", false);
-            set => TrySetPreparingAdventureAgainstMe(value);
-        }
-
-        private static bool _refusedPreparingAdventureAgainstMe;
-
-        public bool TrySetPreparingAdventureAgainstMe(bool value)
-        {
-            if (!_refusedPreparingAdventureAgainstMe)
-            {
-                _refusedPreparingAdventureAgainstMe = true;
-                BaseLog.Refuse("ReligionModifier.PreparingAdventureAgainstMe", "no-mutator");
-            }
-            return false;
+            set => Set("preparing_adventure_against_me", value);
         }
 
         public bool PreparingInvasion
         {
             get => GetBag<bool>("preparing_invasion", false);
-            set => TrySetPreparingInvasion(value);
-        }
-
-        private static bool _refusedPreparingInvasion;
-
-        public bool TrySetPreparingInvasion(bool value)
-        {
-            if (!_refusedPreparingInvasion)
-            {
-                _refusedPreparingInvasion = true;
-                BaseLog.Refuse("ReligionModifier.PreparingInvasion", "no-mutator");
-            }
-            return false;
+            set => Set("preparing_invasion", value);
         }
 
         public bool PreparingToInvadeMe
         {
             get => GetBag<bool>("preparing_to_invade_me", false);
-            set => TrySetPreparingToInvadeMe(value);
-        }
-
-        private static bool _refusedPreparingToInvadeMe;
-
-        public bool TrySetPreparingToInvadeMe(bool value)
-        {
-            if (!_refusedPreparingToInvadeMe)
-            {
-                _refusedPreparingToInvadeMe = true;
-                BaseLog.Refuse("ReligionModifier.PreparingToInvadeMe", "no-mutator");
-            }
-            return false;
+            set => Set("preparing_to_invade_me", value);
         }
 
         public bool PrisonReason
         {
             get => GetBag<bool>("prison_reason", false);
-            set => TrySetPrisonReason(value);
-        }
-
-        private static bool _refusedPrisonReason;
-
-        public bool TrySetPrisonReason(bool value)
-        {
-            if (!_refusedPrisonReason)
-            {
-                _refusedPrisonReason = true;
-                BaseLog.Refuse("ReligionModifier.PrisonReason", "no-mutator");
-            }
-            return false;
+            set => Set("prison_reason", value);
         }
 
         public bool RevokeReason
         {
             get => GetBag<bool>("revoke_reason", false);
-            set => TrySetRevokeReason(value);
+            set => Set("revoke_reason", value);
         }
 
-        private static bool _refusedRevokeReason;
-
-        public bool TrySetRevokeReason(bool value)
+        public bool Stacking
         {
-            if (!_refusedRevokeReason)
-            {
-                _refusedRevokeReason = true;
-                BaseLog.Refuse("ReligionModifier.RevokeReason", "no-mutator");
-            }
-            return false;
+            get => GetBag<bool>("stacking", false);
+            set => Set("stacking", value);
+        }
+
+        public int Years
+        {
+            get => GetBag<int>("years", default(int));
+            set => Set("years", value);
         }
     }
 }

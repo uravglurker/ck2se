@@ -1993,6 +1993,9 @@ constexpr int kOpinionBucketCount = 0x1ff;
 constexpr std::size_t kOpinionNameOffset = 0x10;
 constexpr std::size_t kOpinionOrdinalOffset = 0x50;
 constexpr std::size_t kOpinionValueOffset = 0x54;
+// The religion-modifier registry is the same 0x290 manager's second hash+vector at +0x268:
+// count +0x268, 0x1ff buckets +0x26c/+0x270, vector +0x278/+0x280/+0x288.
+constexpr std::size_t kReligionHashOffset = 0x268;
 
 alignas(16) unsigned char g_opinionManager[kOpinionManagerSize];
 alignas(16) unsigned char
@@ -2007,6 +2010,13 @@ int g_opinionNodeCount = 0;
 std::size_t g_opinionObjectCount = 0;
 void* g_opinionManagerSlot = nullptr;
 int g_opinionInserts = 0;
+alignas(16) unsigned char
+    g_religionModifierObjects[kStandInOpinionModifierCount][kStandInOpinionModifierSize];
+void* g_religionModifierBuckets[kOpinionBucketCount];
+OpinionNode g_religionModifierNodes[kStandInOpinionModifierCount];
+int g_religionModifierNodeCount = 0;
+std::size_t g_religionModifierObjectCount = 0;
+int g_religionModifierInserts = 0;
 
 std::uint32_t OpinionNameHash(const char* text) {
     std::uint32_t hash = 0;
@@ -2057,9 +2067,15 @@ void ResetOpinionModifierStandIn() {
 }
 
 // The real insert (FUN_1401AC860) hashes the name at +0x10 and prepends a node to the bucket.
+// The same helper serves the opinion registry (+0x240) and the religion-modifier registry
+// (+0x268); the registry pointer it receives is the hash header itself.
 void* __cdecl StandInOpinionModifierInsert(void* registry, void* object) {
     if (registry == nullptr || object == nullptr) return nullptr;
-    ++g_opinionInserts;
+    const bool religion = registry == g_opinionManager + kReligionHashOffset;
+    if (religion)
+        ++g_religionModifierInserts;
+    else
+        ++g_opinionInserts;
     auto* bytes = static_cast<unsigned char*>(registry);
     int bucketCount = 0;
     void** buckets = nullptr;
@@ -2070,8 +2086,13 @@ void* __cdecl StandInOpinionModifierInsert(void* registry, void* object) {
     const std::size_t index =
         static_cast<std::size_t>(OpinionNameHash(name) % static_cast<std::uint32_t>(bucketCount));
     OpinionNode* node = nullptr;
-    if (g_opinionNodeCount < kStandInOpinionModifierCount)
-        node = &g_opinionNodes[g_opinionNodeCount++];
+    if (religion) {
+        if (g_religionModifierNodeCount < kStandInOpinionModifierCount)
+            node = &g_religionModifierNodes[g_religionModifierNodeCount++];
+    } else {
+        if (g_opinionNodeCount < kStandInOpinionModifierCount)
+            node = &g_opinionNodes[g_opinionNodeCount++];
+    }
     if (node == nullptr) return object;
     node->object = object;
     node->next = static_cast<OpinionNode*>(buckets[index]);
@@ -2136,6 +2157,53 @@ void* FindOpinionModifierStandIn(const char* name) {
 }
 
 int OpinionModifierStandInInserts() { return g_opinionInserts; }
+
+// The religion-modifier registry at the same manager's +0x268. The object is the same 0x70-byte
+// class: name std::string at +0x10, running ordinal at +0x50, authority/opinion at +0x54 and
+// months at +0x58 (0x1408B35E0#L333, 0x1408B0CB0#L43-L53, 0x1408B1130#L21/L27/L32).
+void ResetReligionModifierStandIn() {
+    std::memset(g_opinionManager + kReligionHashOffset, 0,
+                sizeof(g_opinionManager) - kReligionHashOffset);
+    std::memset(g_religionModifierObjects, 0, sizeof(g_religionModifierObjects));
+    std::memset(g_religionModifierBuckets, 0, sizeof(g_religionModifierBuckets));
+    std::memset(g_religionModifierNodes, 0, sizeof(g_religionModifierNodes));
+    g_religionModifierNodeCount = 0;
+    g_religionModifierObjectCount = 0;
+    g_religionModifierInserts = 0;
+    const int buckets = kOpinionBucketCount;
+    std::memcpy(g_opinionManager + kReligionHashOffset + 4, &buckets, sizeof(buckets));
+    void* bucketArray = g_religionModifierBuckets;
+    std::memcpy(g_opinionManager + kReligionHashOffset + 8, &bucketArray, sizeof(bucketArray));
+}
+
+void* SeedReligionModifierStandIn(const char* name, unsigned int ordinal, int opinion) {
+    if (name == nullptr ||
+        g_religionModifierObjectCount >= kStandInOpinionModifierCount)
+        return nullptr;
+    auto* object = g_religionModifierObjects[g_religionModifierObjectCount++];
+    std::memset(object, 0, kStandInOpinionModifierSize);
+    std::memset(object + kOpinionNameOffset, 0, 0x20);
+    const std::size_t length = std::strlen(name);
+    std::memcpy(object + kOpinionNameOffset, name, length);
+    const std::uint64_t size = length;
+    const std::uint64_t capacity = 15;
+    std::memcpy(object + kOpinionNameOffset + 0x10, &size, sizeof(size));
+    std::memcpy(object + kOpinionNameOffset + 0x18, &capacity, sizeof(capacity));
+    std::memcpy(object + kOpinionOrdinalOffset, &ordinal, sizeof(ordinal));
+    std::memcpy(object + kOpinionValueOffset, &opinion, sizeof(opinion));
+    void* element = object;
+    TestPushBack(g_opinionManager + kReligionHashOffset + 0x10, &element);
+    StandInOpinionModifierInsert(g_opinionManager + kReligionHashOffset, object);
+    return object;
+}
+
+void* FindReligionModifierStandIn(const char* name) {
+    if (name == nullptr) return nullptr;
+    std::string key(name);
+    return StandInOpinionModifierFind(g_opinionManager + kReligionHashOffset, &key);
+}
+
+int ReligionModifierStandInInserts() { return g_religionModifierInserts; }
 
 // The nickname DB on DAT_141667350: a 0x38-byte object of its own shape - 0x18e stamp at +0x08,
 // the definition vector at +0x10, and the name hash at +0x28 (count +0x28, 0x1ff buckets +0x2c,

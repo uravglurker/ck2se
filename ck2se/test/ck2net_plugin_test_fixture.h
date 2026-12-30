@@ -998,6 +998,12 @@ void* __cdecl StandInOpinionModifierCtor(void* self, void* text, unsigned int or
 void* __cdecl StandInOpinionModifierInsert(void* registry, void* object);
 void* __cdecl StandInOpinionModifierFind(void* hash, const void* name);
 int OpinionModifierStandInInserts();
+// The religion-modifier registry stand-in: the same 0x290 opinion manager, second hash+vector
+// at +0x268 (relative offsets count 0, bucket 4, buckets 8, vector 16/24/32).
+void ResetReligionModifierStandIn();
+void* SeedReligionModifierStandIn(const char* name, unsigned int ordinal, int opinion);
+void* FindReligionModifierStandIn(const char* name);
+int ReligionModifierStandInInserts();
 
 // The event-modifier registry stand-in: the 0xc78 manager behind DAT_1417726D8, its name hash and
 // vector at +0, and the 0x420 definition entry the loader builds (name +0x368, icon +0x340, the
@@ -1386,6 +1392,7 @@ void RunJobActionTests(HMODULE module);
 void RunLawTests(HMODULE module);
 void RunSuccessionVotingTests(HMODULE module);
 void RunOpinionModifierTests(HMODULE module);
+void RunReligionModifierTests(HMODULE module);
 void RunEventModifierTests(HMODULE module);
 void RunModifierBlockTests(HMODULE module);
 void RunGameRuleTests(HMODULE module);

@@ -28,7 +28,10 @@ and a CK2 3.3.3 `CK2game.exe` (`--exe` or `CK2_GAME_EXE`). It writes
   replacing or appending to that vector), `name-list` with the `culture-name-list`
   writer (the culture name lists and their weight total) and `culture-ref` with the
   `culture-ref` writer (a culture name resolved through the culture finder into the
-  `parent` pointer), plus `religion`/`religion_group` (`kinds.csv` rows `16772`/`16782`, the shared
+  `parent` pointer), `religion_modifier` (the opinion manager's second A1 registry at
+  `+0x268`; ctor `15649`, insert `4373`, push `2710`, `id_rule=next_ordinal` because the
+  loader passes its running `r12d` index at `0x1408B39BD`), plus
+  `religion`/`religion_group` (`kinds.csv` rows `16772`/`16782`, the shared
   `religions` family, `religion` requires the `religion_group` kind because the family is shared:
   `religion` is the 0x1a50 source, its insert helper `16760` (`FUN_140991270`) clones it into the
   0x1aa0 DB-visible object and its finaliser `16819` (`FUN_14099EB30`) runs on the clone; the
@@ -40,7 +43,10 @@ and a CK2 3.3.3 `CK2game.exe` (`--exe` or `CK2_GAME_EXE`). It writes
   change on an existing definition. Width-0 alias rows may use the
   `trait-visibility` writer (the two visibility spellings sharing `+0xe88`) or
   the `trait-string-alias` writer (the `child_compliment_adj` alias of
-  `female_compliment_adj` at `+0x520`) or `graphical-culture-append` for a
+  `female_compliment_adj` at `+0x520`), `int32-alias` (stores the int at the shared offset
+  another script key owns, as `religion_modifier` `authority` on the `opinion` `+0x54`
+  slot), `years-alias` (stores `value * 12` into the shared `months` `+0x58` slot for
+  `religion_modifier` `years`) or `graphical-culture-append` for a
   `graphical-culture-ref` alias; a trait row's shape C carries no
   `category_*` columns because its loader fan-out is hand-written
   (`ContentAfterInsertTrait`) rather than a single category byte. `ctor_args` accepts

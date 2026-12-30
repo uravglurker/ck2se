@@ -144,7 +144,6 @@ content,offmap_powers,temple_names,0x1408a0d20,no handler read,"the census names
 content,offmap_powers,tribute_decisions_trigger,0x1408a0d20,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
 content,offmap_powers,window_name,0x1408a0d20,no handler read,the census did not resolve a handler field for this key
 content,offmap_statuses,flags,0x140897ec0,no handler read,the census did not resolve a handler field for this key
-content,religion_modifiers,years,0x1408b1130,no handler read,the census did not resolve a handler field for this key
 content,religions,alternate_start,0x140993a20,no handler read,the census did not resolve a handler field for this key
 content,religions,corneredTileSpriteType,0x140993a20,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
 content,religions,name,0x140993a20,no handler read,token 0x1b is proved to be the script key name (0x140993a20#L104 -> FUN_1409933f0 string at +0x48); the member is deferred

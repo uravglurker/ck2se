@@ -1,6 +1,6 @@
 // GENERATED FILE - do not edit. Regenerate with: dotnet tools/Ck2se/Tools/bin/Release/net10.0/Ck2se.Tools.dll gen-content
-// Source: ck2net/gen/kinds.csv d489226530a3d1f341fd4121d594b4530752cec28635d958ef057ee8650bc6e7, fields.csv ce78fd49006d7a7a3fff36f7dba61e826749e5fc15c7b93f6c4ce23910a73eb6, enums.csv 097a3437fd8cd0357d68eb25fcad13624b439a3f0e66e5fccfaffbd95ac66496.
-// manifest sha256 a40a554279a869afbb01959fb6d2b85b895d68dcb0425a8ee2872db6e6ad2674; kinds 17, fields 358, enums 7.
+// Source: ck2net/gen/kinds.csv c35c3a544ac4e4da9bdc6ca232f31b87563daec880878b3ec0f6221386a78e80, fields.csv 2a155d3d1c553bf1998aa09a1771d053464e38db7fd9aab51015abec9b3ed347, enums.csv 097a3437fd8cd0357d68eb25fcad13624b439a3f0e66e5fccfaffbd95ac66496.
+// manifest sha256 4a87b881624261a575098e4116080eca52d48747d09d8d047fe343f8d8a5b118; kinds 18, fields 379, enums 7.
 
 #ifndef CK2NET_CONTENT_TABLE_G_H
 #define CK2NET_CONTENT_TABLE_G_H
@@ -2457,6 +2457,172 @@ namespace ck2net
         };
     }
 
+    namespace religion_modifier
+    {
+        inline constexpr Ck2NetId kLoaderId = 0x3d31u;
+        inline constexpr Ck2NetWrapper kWrapper = Ck2NetWrapper::W4;
+        inline constexpr std::uint32_t kDirIndex = 0x21u;
+        inline constexpr Ck2NetId kCtorId = 0x3d21u;
+        inline constexpr Ck2NetId kPrepareId = 0u;
+        inline constexpr Ck2NetId kInsertId = 0x1115u;
+        inline constexpr Ck2NetId kPushId = 0xa96u;
+        inline constexpr Ck2NetId kFinaliseId = 0u;
+        inline constexpr std::uint32_t kSize = 0x70u;
+        inline constexpr std::uint32_t kRegistryRva = 0x1667390u;
+        inline constexpr std::uint32_t kNameOffset = 0x10u;
+        inline constexpr std::uint32_t kIdField = 0x50u;
+        inline constexpr std::uint32_t kIdWidth = 0x4u;
+        inline constexpr std::uint32_t kIdVector = 0x0u;
+        inline constexpr Ck2NetId kParentCreateId = 0u;
+        inline constexpr std::uint32_t kParentField = 0x0u;
+        inline constexpr Ck2NetId kFindId = 0x1116u;
+
+        inline constexpr std::uint32_t kOffsetAuthority = 0x54u;
+        inline constexpr std::uint32_t kWidthAuthority = 0x0u;
+        inline constexpr std::uint32_t kOffsetOpinion = 0x54u;
+        inline constexpr std::uint32_t kWidthOpinion = 0x4u;
+        inline constexpr std::uint32_t kOffsetMonths = 0x58u;
+        inline constexpr std::uint32_t kWidthMonths = 0x4u;
+        inline constexpr std::uint32_t kOffsetYears = 0x58u;
+        inline constexpr std::uint32_t kWidthYears = 0x0u;
+        inline constexpr std::uint32_t kOffsetPrisonReason = 0x5cu;
+        inline constexpr std::uint32_t kWidthPrisonReason = 0x1u;
+        inline constexpr std::uint32_t kOffsetRevokeReason = 0x5du;
+        inline constexpr std::uint32_t kWidthRevokeReason = 0x1u;
+        inline constexpr std::uint32_t kOffsetExecuteReason = 0x5eu;
+        inline constexpr std::uint32_t kWidthExecuteReason = 0x1u;
+        inline constexpr std::uint32_t kOffsetBanishReason = 0x5fu;
+        inline constexpr std::uint32_t kWidthBanishReason = 0x1u;
+        inline constexpr std::uint32_t kOffsetDivorceReason = 0x60u;
+        inline constexpr std::uint32_t kWidthDivorceReason = 0x1u;
+        inline constexpr std::uint32_t kOffsetInherit = 0x61u;
+        inline constexpr std::uint32_t kWidthInherit = 0x1u;
+        inline constexpr std::uint32_t kOffsetPreparingInvasion = 0x65u;
+        inline constexpr std::uint32_t kWidthPreparingInvasion = 0x1u;
+        inline constexpr std::uint32_t kOffsetPreparingToInvadeMe = 0x66u;
+        inline constexpr std::uint32_t kWidthPreparingToInvadeMe = 0x1u;
+        inline constexpr std::uint32_t kOffsetPreparingAdventureAgainstMe = 0x67u;
+        inline constexpr std::uint32_t kWidthPreparingAdventureAgainstMe = 0x1u;
+        inline constexpr std::uint32_t kOffsetEnemy = 0x68u;
+        inline constexpr std::uint32_t kWidthEnemy = 0x1u;
+        inline constexpr std::uint32_t kOffsetCrime = 0x69u;
+        inline constexpr std::uint32_t kWidthCrime = 0x1u;
+        inline constexpr std::uint32_t kOffsetDisableNonAggressionPacts = 0x6au;
+        inline constexpr std::uint32_t kWidthDisableNonAggressionPacts = 0x1u;
+        inline constexpr std::uint32_t kOffsetNonAggressionPact = 0x6bu;
+        inline constexpr std::uint32_t kWidthNonAggressionPact = 0x1u;
+        inline constexpr std::uint32_t kOffsetDecay = 0x6cu;
+        inline constexpr std::uint32_t kWidthDecay = 0x1u;
+        inline constexpr std::uint32_t kOffsetStacking = 0x6du;
+        inline constexpr std::uint32_t kWidthStacking = 0x1u;
+        inline constexpr std::uint32_t kOffsetObedient = 0x6eu;
+        inline constexpr std::uint32_t kWidthObedient = 0x1u;
+        inline constexpr std::uint32_t kOffsetNonInterference = 0x6fu;
+        inline constexpr std::uint32_t kWidthNonInterference = 0x1u;
+        inline constexpr Ck2NetFieldDesc kFields[] = {
+            { "authority", "Authority", 0x54u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "int32-alias", "", "", "0x1408B1130#L31-L33" },
+            { "opinion", "Opinion", 0x54u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "", "0x1408B1130#L31-L33" },
+            { "months", "Months", 0x58u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "-1", "0x1408B1130#L20-L23" },
+            { "years", "Years", 0x58u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "years-alias", "", "", "0x1408B1130#L24-L29" },
+            { "prison_reason", "PrisonReason", 0x5cu, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1408B1130#L42-L44" },
+            { "revoke_reason", "RevokeReason", 0x5du, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1408B1130#L45-L47" },
+            { "execute_reason", "ExecuteReason", 0x5eu, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1408B1130#L52-L54" },
+            { "banish_reason", "BanishReason", 0x5fu, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1408B1130#L48-L50" },
+            { "divorce_reason", "DivorceReason", 0x60u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1408B1130#L66-L68" },
+            { "inherit", "Inherit", 0x61u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1408B1130#L30-L39" },
+            { "preparing_invasion", "PreparingInvasion", 0x65u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1408B1130#L12-L14" },
+            { "preparing_to_invade_me", "PreparingToInvadeMe", 0x66u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1408B1130#L60-L62" },
+            { "preparing_adventure_against_me", "PreparingAdventureAgainstMe", 0x67u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1408B1130#L63-L65" },
+            { "enemy", "Enemy", 0x68u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1408B1130#L15-L17" },
+            { "crime", "Crime", 0x69u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1408B1130#L69-L71" },
+            { "disable_non_aggression_pacts", "DisableNonAggressionPacts", 0x6au, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1408B1130#L57-L59" },
+            { "non_aggression_pact", "NonAggressionPact", 0x6bu, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1408B1130#L77-L79" },
+            { "decay", "Decay", 0x6cu, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1408B1130#L80-L82" },
+            { "stacking", "Stacking", 0x6du, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "1", "0x1408B1130#L73-L75" },
+            { "obedient", "Obedient", 0x6eu, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1408B1130#L83-L85" },
+            { "non_interference", "NonInterference", 0x6fu, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x1408B1130#L87-L89" },
+        };
+        inline constexpr std::uint32_t kFieldCount = 21u;
+
+        static_assert(sizeof(kFields) / sizeof(kFields[0]) == kFieldCount, "field table length does not match kFieldCount");
+        static_assert(kNameOffset + 0x20u <= kSize, "name_offset plus 0x20 exceeds kSize");
+        static_assert(kRegistryRva != 0u, "registry root must be non-zero");
+        static_assert(kIdField + kIdWidth <= kSize, "the ordinal runs past kSize");
+        static_assert(IsValidFieldWidth(kWidthAuthority), "authority has an invalid width");
+        static_assert(IsValidFieldWidth(kWidthOpinion), "opinion has an invalid width");
+        static_assert(kOffsetOpinion + kWidthOpinion <= kSize, "opinion exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthMonths), "months has an invalid width");
+        static_assert(kOffsetMonths + kWidthMonths <= kSize, "months exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthYears), "years has an invalid width");
+        static_assert(IsValidFieldWidth(kWidthPrisonReason), "prison_reason has an invalid width");
+        static_assert(kOffsetPrisonReason + kWidthPrisonReason <= kSize, "prison_reason exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthRevokeReason), "revoke_reason has an invalid width");
+        static_assert(kOffsetRevokeReason + kWidthRevokeReason <= kSize, "revoke_reason exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthExecuteReason), "execute_reason has an invalid width");
+        static_assert(kOffsetExecuteReason + kWidthExecuteReason <= kSize, "execute_reason exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthBanishReason), "banish_reason has an invalid width");
+        static_assert(kOffsetBanishReason + kWidthBanishReason <= kSize, "banish_reason exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthDivorceReason), "divorce_reason has an invalid width");
+        static_assert(kOffsetDivorceReason + kWidthDivorceReason <= kSize, "divorce_reason exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthInherit), "inherit has an invalid width");
+        static_assert(kOffsetInherit + kWidthInherit <= kSize, "inherit exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthPreparingInvasion), "preparing_invasion has an invalid width");
+        static_assert(kOffsetPreparingInvasion + kWidthPreparingInvasion <= kSize, "preparing_invasion exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthPreparingToInvadeMe), "preparing_to_invade_me has an invalid width");
+        static_assert(kOffsetPreparingToInvadeMe + kWidthPreparingToInvadeMe <= kSize, "preparing_to_invade_me exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthPreparingAdventureAgainstMe), "preparing_adventure_against_me has an invalid width");
+        static_assert(kOffsetPreparingAdventureAgainstMe + kWidthPreparingAdventureAgainstMe <= kSize, "preparing_adventure_against_me exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthEnemy), "enemy has an invalid width");
+        static_assert(kOffsetEnemy + kWidthEnemy <= kSize, "enemy exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthCrime), "crime has an invalid width");
+        static_assert(kOffsetCrime + kWidthCrime <= kSize, "crime exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthDisableNonAggressionPacts), "disable_non_aggression_pacts has an invalid width");
+        static_assert(kOffsetDisableNonAggressionPacts + kWidthDisableNonAggressionPacts <= kSize, "disable_non_aggression_pacts exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthNonAggressionPact), "non_aggression_pact has an invalid width");
+        static_assert(kOffsetNonAggressionPact + kWidthNonAggressionPact <= kSize, "non_aggression_pact exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthDecay), "decay has an invalid width");
+        static_assert(kOffsetDecay + kWidthDecay <= kSize, "decay exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthStacking), "stacking has an invalid width");
+        static_assert(kOffsetStacking + kWidthStacking <= kSize, "stacking exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthObedient), "obedient has an invalid width");
+        static_assert(kOffsetObedient + kWidthObedient <= kSize, "obedient exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthNonInterference), "non_interference has an invalid width");
+        static_assert(kOffsetNonInterference + kWidthNonInterference <= kSize, "non_interference exceeds kSize");
+
+        inline constexpr Ck2NetKindDesc kKind = {
+            "religion_modifier",
+            "religion_modifiers",
+            kLoaderId,
+            kWrapper,
+            kDirIndex,
+            Ck2NetShape::A1,
+            Ck2NetNest::None,
+            kSize,
+            kCtorId,
+            kPrepareId,
+            kFinaliseId,
+            Ck2NetScope::None,
+            { kRegistryRva, 0x1u, 0x268u, 0x0u, 0x4u, 0x8u, 0x10u, 0x18u, 0x20u },
+            { Ck2NetInsert::HashVector, kInsertId, kPushId },
+            Ck2NetIdRule::NextOrdinal,
+            kIdField,
+            kIdWidth,
+            kIdVector,
+            Ck2NetIdScan::Vector,
+            kNameOffset,
+            Ck2NetSave::None,
+            Ck2NetAfterInsert::None,
+            kFields,
+            kFieldCount,
+            "",
+            Ck2NetStatus::Proved,
+            "$name,$ordinal",
+            { "", kParentCreateId, "", kParentField },
+            Ck2NetFind::NameHash,
+            kFindId,
+        };
+    }
+
     namespace succession_voting
     {
         inline constexpr Ck2NetId kLoaderId = 0x452cu;
@@ -2973,10 +3139,11 @@ namespace ck2net
             &opinion_modifier::kKind,
             &religion::kKind,
             &religion_group::kKind,
+            &religion_modifier::kKind,
             &succession_voting::kKind,
             &trait::kKind,
         };
-        inline constexpr std::uint32_t kKindCount = 17u;
+        inline constexpr std::uint32_t kKindCount = 18u;
     }
 }
 
