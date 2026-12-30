@@ -1189,6 +1189,8 @@ struct PendingContentWeightedBlock {
     std::string name;
     std::string field;
     int factor = 1;
+    float factorFloat = 1.0f;
+    bool factorIsFloat = false;
     void* body = nullptr;
     void* state = nullptr;
     std::vector<EventTimeModifierSpec> specs;
@@ -1525,6 +1527,11 @@ unsigned char __cdecl TableSetContentWeightedBlock(const char* kind, const char*
                                                    const char* name, const char* field, int factor,
                                                    void* body, void* state,
                                                    const EventTimeModifierSpec* specs, int count);
+unsigned char __cdecl TableSetContentWeightedBlockFloat(const char* kind, const char* modId,
+                                                        const char* name, const char* field,
+                                                        float factor, void* body, void* state,
+                                                        const EventTimeModifierSpec* specs,
+                                                        int count);
 void ApplyPendingContentWeightedBlocks();
 bool ContentInstallPointerTrigger(unsigned char* object, const char* modId, const char* kind,
                                  const char* name, const char* field, std::size_t offset,
@@ -1533,6 +1540,10 @@ void ContentClearScoreBlock(unsigned char* block);
 bool ContentSetWeightedBlock(unsigned char* object, const char* modId, const char* kind,
                              const char* name, const char* field, std::size_t offset, int factor,
                              void* body, void* state, const EventTimeModifierSpec* specs, int count);
+bool ContentSetWeightedBlockFloat(unsigned char* object, const char* modId, const char* kind,
+                                  const char* name, const char* field, std::size_t offset,
+                                  float factor, void* body, void* state,
+                                  const EventTimeModifierSpec* specs, int count);
 const ck2net::Ck2NetKindDesc* ContentKindDesc(const char* kind);
 unsigned char __cdecl TableReadContentFields(const char* kindUtf8, const char* nameUtf8,
                                              void* outBuffer, int outCapacity,

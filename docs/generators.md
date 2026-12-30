@@ -30,8 +30,10 @@ and a CK2 3.3.3 `CK2game.exe` (`--exe` or `CK2_GAME_EXE`). It writes
   `culture-ref` writer (a culture name resolved through the culture finder into the
   `parent` pointer), `clause-trigger-pointer` with the `pointer-trigger` writer (a pointer-stored
   trigger clause whose 0x60 block is created or reused at the descriptor offset by the clause
-  seam), `weighted-block` with the `weighted-block` writer (a 0x90-byte int-factor weighted block
-  applied through the shared block writer at the descriptor offset) and `council-voting-list` with
+  seam), `weighted-block` with the `weighted-block` writer (a 0x90-byte weighted block applied
+  through the shared block writer at the descriptor offset; the int-factor entry `SetContentWeightedBlock`
+  writes an int at `+0x88`, the float-factor entry `SetContentWeightedBlockFloat` writes the 32-bit
+  float at `+0x88`) and `council-voting-list` with
   the `council-voting-list` writer (declared but refused: council_voting is not a carried kind),
   `religion_modifier` (the opinion manager's second A1 registry at
   `+0x268`; ctor `15649`, insert `4373`, push `2710`, `id_rule=next_ordinal` because the

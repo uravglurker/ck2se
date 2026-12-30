@@ -160,10 +160,12 @@ bool ContentInstallPointerTrigger(unsigned char* object, const char* modId, cons
     return true;
 }
 
-bool ContentSetWeightedBlock(unsigned char* object, const char* modId, const char* kind,
-                             const char* name, const char* field, std::size_t offset, int factor,
-                             void* body, void* state, const EventTimeModifierSpec* specs,
-                             int count) {
+namespace {
+
+bool InstallContentWeightedBlock(unsigned char* object, const char* modId, const char* kind,
+                                 const char* name, const char* field, std::size_t offset,
+                                 int factor, float factorFloat, bool factorIsFloat, void* body,
+                                 void* state, const EventTimeModifierSpec* specs, int count) {
     if (g_eventTimeEntryCtor == nullptr || g_eventTimeEntryVtable == nullptr ||
         g_pushBack == nullptr) {
         BlockRefuse(modId, kind, name, field,
@@ -172,21 +174,29 @@ bool ContentSetWeightedBlock(unsigned char* object, const char* modId, const cha
     }
     auto* block = object + offset;
     ContentClearScoreBlock(block);
-    if (!SetScoreBlock(block, name, field, modId, static_cast<float>(factor), body, state, specs,
-                       count, false)) {
+    const float value = factorIsFloat ? factorFloat : static_cast<float>(factor);
+    if (!SetScoreBlock(block, name, field, modId, value, body, state, specs, count,
+                       factorIsFloat)) {
         return false;
     }
-    Log(0, "%s '%s' (mod '%s'): %s weighted block installed at +0x%zx (int factor %d, %zu "
-           "modifier(s))",
-        kind != nullptr ? kind : "?", name, modId, field, offset, factor,
-        static_cast<std::size_t>(count));
+    if (factorIsFloat) {
+        Log(0, "%s '%s' (mod '%s'): %s weighted block installed at +0x%zx (float factor %g, %zu "
+               "modifier(s))",
+            kind != nullptr ? kind : "?", name, modId, field, offset,
+            static_cast<double>(factorFloat), static_cast<std::size_t>(count));
+    } else {
+        Log(0, "%s '%s' (mod '%s'): %s weighted block installed at +0x%zx (int factor %d, %zu "
+               "modifier(s))",
+            kind != nullptr ? kind : "?", name, modId, field, offset, factor,
+            static_cast<std::size_t>(count));
+    }
     return true;
 }
 
-unsigned char __cdecl TableSetContentWeightedBlock(const char* kind, const char* modId,
-                                                   const char* name, const char* field, int factor,
-                                                   void* body, void* state,
-                                                   const EventTimeModifierSpec* specs, int count) {
+unsigned char RecordContentWeightedBlock(const char* kind, const char* modId, const char* name,
+                                         const char* field, int factor, float factorFloat,
+                                         bool factorIsFloat, void* body, void* state,
+                                         const EventTimeModifierSpec* specs, int count) {
     if (kind == nullptr || kind[0] == '\0' || modId == nullptr || modId[0] == '\0' ||
         name == nullptr || name[0] == '\0' || field == nullptr || field[0] == '\0') {
         Log(2, "a weighted-block install is missing its kind, mod, definition or field - refused");
@@ -231,6 +241,8 @@ unsigned char __cdecl TableSetContentWeightedBlock(const char* kind, const char*
     pending.name = name;
     pending.field = field;
     pending.factor = factor;
+    pending.factorFloat = factorFloat;
+    pending.factorIsFloat = factorIsFloat;
     pending.body = body;
     pending.state = state;
     pending.specs.reserve(static_cast<std::size_t>(count));
@@ -239,6 +251,41 @@ unsigned char __cdecl TableSetContentWeightedBlock(const char* kind, const char*
     Log(0, "weighted block recorded: mod '%s' kind '%s' definition '%s' field '%s'", modId, kind,
         name, field);
     return 1;
+}
+
+}  // namespace
+
+bool ContentSetWeightedBlock(unsigned char* object, const char* modId, const char* kind,
+                             const char* name, const char* field, std::size_t offset, int factor,
+                             void* body, void* state, const EventTimeModifierSpec* specs,
+                             int count) {
+    return InstallContentWeightedBlock(object, modId, kind, name, field, offset, factor, 1.0f,
+                                        false, body, state, specs, count);
+}
+
+bool ContentSetWeightedBlockFloat(unsigned char* object, const char* modId, const char* kind,
+                                  const char* name, const char* field, std::size_t offset,
+                                  float factor, void* body, void* state,
+                                  const EventTimeModifierSpec* specs, int count) {
+    return InstallContentWeightedBlock(object, modId, kind, name, field, offset, 1, factor, true,
+                                        body, state, specs, count);
+}
+
+unsigned char __cdecl TableSetContentWeightedBlock(const char* kind, const char* modId,
+                                                   const char* name, const char* field, int factor,
+                                                   void* body, void* state,
+                                                   const EventTimeModifierSpec* specs, int count) {
+    return RecordContentWeightedBlock(kind, modId, name, field, factor, 1.0f, false, body, state,
+                                       specs, count);
+}
+
+unsigned char __cdecl TableSetContentWeightedBlockFloat(const char* kind, const char* modId,
+                                                        const char* name, const char* field,
+                                                        float factor, void* body, void* state,
+                                                        const EventTimeModifierSpec* specs,
+                                                        int count) {
+    return RecordContentWeightedBlock(kind, modId, name, field, 1, factor, true, body, state,
+                                       specs, count);
 }
 
 void ApplyPendingContentWeightedBlocks() {
@@ -278,11 +325,19 @@ void ApplyPendingContentWeightedBlocks() {
         }
         const EventTimeModifierSpec* specs =
             pending.specs.empty() ? nullptr : pending.specs.data();
-        if (ContentSetWeightedBlock(static_cast<unsigned char*>(object), pending.modId.c_str(),
-                                    pending.kind.c_str(), pending.name.c_str(),
-                                    pending.field.c_str(), row->offset, pending.factor,
-                                    pending.body, pending.state, specs,
-                                    static_cast<int>(pending.specs.size()))) {
+        const bool installed =
+            pending.factorIsFloat
+                ? ContentSetWeightedBlockFloat(
+                      static_cast<unsigned char*>(object), pending.modId.c_str(),
+                      pending.kind.c_str(), pending.name.c_str(), pending.field.c_str(),
+                      row->offset, pending.factorFloat, pending.body, pending.state, specs,
+                      static_cast<int>(pending.specs.size()))
+                : ContentSetWeightedBlock(
+                      static_cast<unsigned char*>(object), pending.modId.c_str(),
+                      pending.kind.c_str(), pending.name.c_str(), pending.field.c_str(),
+                      row->offset, pending.factor, pending.body, pending.state, specs,
+                      static_cast<int>(pending.specs.size()));
+        if (installed) {
             g_contentWeightedBlocksApplied += 1;
         }
     }

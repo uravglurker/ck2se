@@ -1,6 +1,6 @@
 // The council_position content kind: descriptor/fields, the shared manager registry, pointer
-// trigger clauses, int-factor weighted blocks, modify-existing safe/refuse rules and the
-// voting_patterns/override-map refusal.
+// trigger clauses, int- and float-factor weighted blocks, modify-existing safe/refuse rules and
+// the voting_patterns/override-map refusal.
 #include "ck2net_plugin_test_fixture.h"
 
 namespace ck2net_test {
@@ -113,6 +113,10 @@ void RunCouncilPositionTests(HMODULE module) {
                                                     const char*, int, void*, void*, const void*,
                                                     int)>(
         GetProcAddress(module, "Ck2NetTest_SetContentWeightedBlock"));
+    auto setContentBlockFloat = reinterpret_cast<int (*)(const char*, const char*, const char*,
+                                                         const char*, float, void*, void*,
+                                                         const void*, int)>(
+        GetProcAddress(module, "Ck2NetTest_SetContentWeightedBlockFloat"));
     auto applyPendingBlocks = reinterpret_cast<int (*)()>(
         GetProcAddress(module, "Ck2NetTest_ApplyPendingContentWeightedBlocks"));
     auto positionObject = reinterpret_cast<void* (*)(const char*)>(
@@ -124,16 +128,16 @@ void RunCouncilPositionTests(HMODULE module) {
     Check(declareContent != nullptr && applyContent != nullptr && resetApplied != nullptr &&
               clearPending != nullptr && setContentRegistry != nullptr &&
               setDefinitionClause != nullptr && applyPendingClauses != nullptr &&
-              setContentBlock != nullptr && applyPendingBlocks != nullptr &&
-              positionObject != nullptr && destroyClauses != nullptr && clauseLive != nullptr &&
-              clauseFrees != nullptr,
+              setContentBlock != nullptr && setContentBlockFloat != nullptr &&
+              applyPendingBlocks != nullptr && positionObject != nullptr &&
+              destroyClauses != nullptr && clauseLive != nullptr && clauseFrees != nullptr,
           "the council_position content seams are exported");
     if (declareContent == nullptr || applyContent == nullptr || resetApplied == nullptr ||
         clearPending == nullptr || setContentRegistry == nullptr ||
         setDefinitionClause == nullptr || applyPendingClauses == nullptr ||
-        setContentBlock == nullptr || applyPendingBlocks == nullptr ||
-        positionObject == nullptr || destroyClauses == nullptr || clauseLive == nullptr ||
-        clauseFrees == nullptr)
+        setContentBlock == nullptr || setContentBlockFloat == nullptr ||
+        applyPendingBlocks == nullptr || positionObject == nullptr ||
+        destroyClauses == nullptr || clauseLive == nullptr || clauseFrees == nullptr)
         return;
 
     auto resetAll = [&]() {
@@ -306,6 +310,51 @@ void RunCouncilPositionTests(HMODULE module) {
         }
         Check(destroyClauses(object) == 4 && clauseLive() == liveStart,
               "create: the four managed clauses tear down to the starting clause balance");
+        clearPending();
+        resetApplied();
+    }
+
+    // Float-factor path: SetContentWeightedBlockFloat writes the 32-bit float factor at
+    // block+0x88 without truncation, while the int entry keeps writing a fixed-point int there.
+    {
+        resetAll();
+        void* shipped = SeedCouncilPositionStandIn("loyalist");
+        int state = 1;
+        int blockBody = 4;
+        Check(shipped != nullptr &&
+                  declareContent("council_position", "testmod", "float_position", 0, 0, nullptr,
+                                 0) == 1 &&
+                  setContentBlock("council_position", "testmod", "float_position", "selection",
+                                  1500, &blockBody, &state, nullptr, 0) == 1 &&
+                  setContentBlockFloat("council_position", "testmod", "float_position",
+                                       "default_selection", 1.5f, nullptr, nullptr, nullptr,
+                                       0) == 1,
+              "float path: an int-factor block and a float-factor block record in one window");
+        Check(setContentBlockFloat("council_position", "testmod", "float_position",
+                                   "default_selection", 2.5f, nullptr, nullptr, nullptr, 0) == 0 &&
+                  PluginLogged("field 'default_selection' is already declared by this build"),
+              "float path: a duplicate float weighted block is refused");
+        applyContent();
+        void* object = positionObject("float_position");
+        if (object != nullptr) {
+            auto* bytes = static_cast<unsigned char*>(object);
+            int intFactor = 0;
+            std::memcpy(&intFactor, bytes + 0x60 + 0x88, sizeof(intFactor));
+            std::uint32_t floatBits = 0;
+            std::memcpy(&floatBits, bytes + 0xf0 + 0x88, sizeof(floatBits));
+            float floatFactor = 0.0f;
+            std::memcpy(&floatFactor, bytes + 0xf0 + 0x88, sizeof(floatFactor));
+            Check(intFactor == 1500,
+                  "float path: the int entry still writes int 1500 at selection +0x88");
+            Check(floatFactor == 1.5f && floatBits == 0x3fc00000u,
+                  "float path: the float entry writes 1.5f (0x3fc00000) at default_selection "
+                  "+0x88");
+        }
+        Check(object != nullptr && PositionBlockChildren(object, 0x60) == 1 &&
+                  PositionBlockChildren(object, 0xf0) == 0,
+              "float path: the base trigger is attached and the block has no stored entries");
+        Check(destroyClauses(object) == 1 && clauseLive() == liveStart,
+              "float path: the managed base trigger tears down to the starting clause balance");
         clearPending();
         resetApplied();
     }

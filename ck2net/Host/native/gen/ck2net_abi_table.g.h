@@ -1,15 +1,15 @@
 // GENERATED FILE - do not edit. Regenerate with: dotnet tools/Ck2se/Tools/bin/Release/net10.0/Ck2se.Tools.dll gen-abi
 //
 // Source: ck2net/gen/abi.csv
-//   sha256 2c48d0bce03e7b1af8ead0c6eecbdef8ba89dc24e837686114cdcff722f6f790; 204 table words, ABI version 105, 1632 bytes on x64.
+//   sha256 3fb249facccf97697ebf5bfd75e20e618f0ba70670132e89cdffc6d28ba66f73; 205 table words, ABI version 106, 1640 bytes on x64.
 //
 // Include inside the owning namespace. The table is append-only: a new entry goes at the
 // end of abi.csv and never between two existing rows.
 
-constexpr int kAbiTableVersion = 105;
-constexpr int kAbiTableWords = 204;
-constexpr int kAbiTableBytes = 1632;
-constexpr int kAbiEntryCount = 203;
+constexpr int kAbiTableVersion = 106;
+constexpr int kAbiTableWords = 205;
+constexpr int kAbiTableBytes = 1640;
+constexpr int kAbiEntryCount = 204;
 
 // One typedef per distinct native signature. A new ABI row names its typedef in abi.csv.
 using RegisterFn = unsigned char(__cdecl*)(const char* name, int valueKind, void* body, void* state);
@@ -152,6 +152,7 @@ using RegisterScoreValueFn = unsigned char(__cdecl*)(const char* name, int mode,
 using HasScoreValueFn = unsigned char(__cdecl*)(const char* name);
 using ReadContentFieldsFn = unsigned char(__cdecl*)(const char* kindUtf8, const char* nameUtf8, void* outBuffer, int outCapacity, int* outWrittenBytes);
 using SetContentWeightedBlockFn = unsigned char(__cdecl*)(const char* kind, const char* modId, const char* name, const char* field, int factor, void* body, void* state, const EventTimeModifierSpec* specs, int count);
+using SetContentWeightedBlockFloatFn = unsigned char(__cdecl*)(const char* kind, const char* modId, const char* name, const char* field, float factor, void* body, void* state, const EventTimeModifierSpec* specs, int count);
 
 struct Table {
     int Version;
@@ -358,6 +359,7 @@ struct Table {
     HasScoreValueFn HasScoreValue;
     ReadContentFieldsFn ReadContentFields;
     SetContentWeightedBlockFn SetContentWeightedBlock;
+    SetContentWeightedBlockFloatFn SetContentWeightedBlockFloat;
 };
 
 // 1 when every function word is set: a missing mirror assignment is refused rather than called.
@@ -564,5 +566,6 @@ inline bool AbiTableComplete(const Table& table) {
            table.RegisterScoreValue != nullptr &&
            table.HasScoreValue != nullptr &&
            table.ReadContentFields != nullptr &&
-           table.SetContentWeightedBlock != nullptr;
+           table.SetContentWeightedBlock != nullptr &&
+           table.SetContentWeightedBlockFloat != nullptr;
 }

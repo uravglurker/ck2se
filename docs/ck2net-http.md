@@ -101,7 +101,7 @@ get there:
 
 ### ABI
 
-Append-only table words 159-192 cover the HTTP/control surface; full signatures and contracts are in [ABI.md](ABI.md) (ABI version 105, from `ck2net/gen/abi.csv`).
+Append-only table words 159-192 cover the HTTP/control surface; full signatures and contracts are in [ABI.md](ABI.md) (ABI version 106, from `ck2net/gen/abi.csv`).
 Dispatch 159-160; status/time/session 161, 163, 164, 166, 167, 168, 171, 172, 190, 191; events/choices 169, 186, 170,
 192; decisions 173, 189, 174; characters/titles/data 175, 176, 177, 178, 179, 181, 182, 183, 184, 185, 187. Words 188
 (SetDecisionHighPriority), 193 (SetDecisionConditionTooltip), 194 (PushCharacterScope) and 195 (PopCharacterScope) are

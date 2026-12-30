@@ -485,6 +485,13 @@ internal sealed unsafe partial class ImageHost
             "installing a weighted block writes a live definition object; an image owns none");
 
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte SetContentWeightedBlockFloatEntry(nint kind, nint modId, nint name,
+                                                          nint field, float factor, nint body,
+                                                          nint state, nint specs, int count) =>
+        RefuseByte("SetContentWeightedBlockFloat",
+            "installing a weighted block writes a live definition object; an image owns none");
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
     private static byte HasMinorTitleEntry(nint character, nint name) =>
         RefuseByte("HasMinorTitle", "the title database's name hash is built at load, and the record's byte array is live state");
 

@@ -1006,8 +1006,11 @@ old children first; Attach keeps them); `Selection`/`DefaultSelection` use the g
 `SetContentWeightedBlock` entry (ABI 204), which looks up the `weighted-block` descriptor row,
 clears the block's old plugin-owned base-trigger children and 0x68 entries, and refills the int
 factor, base trigger and entries through `SetScoreBlock` with `factorIsFloat=false`, leaving the
-block vtable untouched. Both entries apply after the content append window. Omitted members send
-nothing.
+block vtable untouched. A field whose factor is a 32-bit float (like the `cb_type` worth blocks)
+uses the parallel `SetContentWeightedBlockFloat` entry (ABI 205), which performs the same clear and
+refill through `SetScoreBlock` with `factorIsFloat=true` and writes the float at `+0x88` instead of
+a fixed-point int; the descriptor row type is the same `weighted-block` in both cases. All entries
+apply after the content append window. Omitted members send nothing.
 
 `voting_patterns` (`+0x188`, a vector of resolved `council_voting*` from manager `+0x28`) and the
 parser's default-arm keyed override map (`+0x1a0`) are **refused one line** when supplied: they

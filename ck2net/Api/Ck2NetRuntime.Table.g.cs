@@ -1,7 +1,7 @@
 // GENERATED FILE - do not edit. Regenerate with: dotnet tools/Ck2se/Tools/bin/Release/net10.0/Ck2se.Tools.dll gen-abi
 //
 // Source: ck2net/gen/abi.csv
-//   sha256 2c48d0bce03e7b1af8ead0c6eecbdef8ba89dc24e837686114cdcff722f6f790; 204 table words, ABI version 105, 1632 bytes on x64.
+//   sha256 3fb249facccf97697ebf5bfd75e20e618f0ba70670132e89cdffc6d28ba66f73; 205 table words, ABI version 106, 1640 bytes on x64.
 
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -10,13 +10,13 @@ namespace Ck2Net.Api
 {
     internal static unsafe partial class Ck2NetRuntime
     {
-        internal const int Version = 105;
+        internal const int Version = 106;
 
-        internal const int TableWords = 204;
+        internal const int TableWords = 205;
 
-        internal const int TableBytes = 1632;
+        internal const int TableBytes = 1640;
 
-        internal const int EntryCount = 203;
+        internal const int EntryCount = 204;
 
         /// <summary>The host's function table. Append, never insert or reorder.</summary>
         [StructLayout(LayoutKind.Sequential)]
@@ -430,6 +430,8 @@ namespace Ck2Net.Api
             public delegate* unmanaged[Cdecl]<nint, nint, nint, int, int*, byte> ReadContentFields;
             // SetContentWeightedBlock: Records one weighted-block replacement for a kind descriptor field whose row type is weighted-block (field script, e.g. council_position selection or default_selection): the field offset is looked up in the kind's descriptor rather than a per-kind slot table. After the content append window the embedded block clears its old base-trigger children and 0x68 entries through the shared block writer and fills the int factor, base trigger and entries through SetScoreBlock with factorIsFloat=false, keeping the block vtable. Refuses an unknown kind or field, a field that is not a weighted-block row, a missing mod/name, an unpaired body/state, an entry body without state, a missing entry array, a duplicate kind/mod/name/field or a refused declaration with one line each.
             public delegate* unmanaged[Cdecl]<nint, nint, nint, nint, int, nint, nint, nint, int, byte> SetContentWeightedBlock;
+            // SetContentWeightedBlockFloat: Records one float-factor weighted-block replacement for a kind descriptor field whose row type is weighted-block (a float-factor block such as cb_type's worth blocks): the field offset is looked up in the kind's descriptor rather than a per-kind slot table. After the content append window the embedded block clears its old base-trigger children and 0x68 entries through the shared block writer and fills the 32-bit float factor at block+0x88, base trigger and entries through SetScoreBlock with factorIsFloat=true, keeping the block vtable. Refuses an unknown kind or field, a field that is not a weighted-block row, a missing mod/name, an unpaired body/state, an entry body without state, a missing entry array, a duplicate kind/mod/name/field or a refused declaration with one line each.
+            public delegate* unmanaged[Cdecl]<nint, nint, nint, nint, float, nint, nint, nint, int, byte> SetContentWeightedBlockFloat;
         }
 
         /// <summary>Fills every null table word with a fail-closed stub so no bound table has a null word.</summary>
@@ -841,6 +843,8 @@ namespace Ck2Net.Api
                 table.ReadContentFields = &RefuseAbiWord_79;
             if (table.SetContentWeightedBlock == null)
                 table.SetContentWeightedBlock = &RefuseAbiWord_80;
+            if (table.SetContentWeightedBlockFloat == null)
+                table.SetContentWeightedBlockFloat = &RefuseAbiWord_81;
         }
 
         /// <summary>True when every function word of the table is non-null.</summary>
@@ -1048,7 +1052,8 @@ namespace Ck2Net.Api
                    table.RegisterScoreValue != null &&
                    table.HasScoreValue != null &&
                    table.ReadContentFields != null &&
-                   table.SetContentWeightedBlock != null;
+                   table.SetContentWeightedBlock != null &&
+                   table.SetContentWeightedBlockFloat != null;
         }
 
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
@@ -1373,6 +1378,10 @@ namespace Ck2Net.Api
 
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
     private static byte RefuseAbiWord_80(nint p0, nint p1, nint p2, nint p3, int p4, nint p5, nint p6, nint p7, int p8)
+    { return 0; }
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte RefuseAbiWord_81(nint p0, nint p1, nint p2, nint p3, float p4, nint p5, nint p6, nint p7, int p8)
     { return 0; }
 
     }

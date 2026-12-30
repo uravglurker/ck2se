@@ -1862,6 +1862,15 @@ CK2SE_PLUGIN_EXPORT int Ck2NetTest_SetContentWeightedBlock(
                                          count);
 }
 
+CK2SE_PLUGIN_EXPORT int Ck2NetTest_SetContentWeightedBlockFloat(
+    const char* kind, const char* modId, const char* name, const char* field, float factor,
+    void* body, void* state, const EventTimeModifierSpec* specs, int count) {
+    Table table{};
+    FillTable(&table, 2);
+    return table.SetContentWeightedBlockFloat(kind, modId, name, field, factor, body, state,
+                                              specs, count);
+}
+
 CK2SE_PLUGIN_EXPORT int Ck2NetTest_ApplyPendingContentWeightedBlocks() {
     ApplyPendingContentWeightedBlocks();
     return g_contentWeightedBlocksApplied;
