@@ -8,6 +8,9 @@ namespace Ck2Net.Api
         /// <summary>Writes one line through the host's Log entry (ABI 13) at info level.</summary>
         void Log(string line);
 
+        /// <summary>The mod root folder: the absolute directory that holds descriptor.mod (the folder above ck2se\net), or the assembly's directory when the mod was loaded from a bare assembly path.</summary>
+        string ModPath { get; }
+
         /// <summary>The HTTP route surface: handlers run on server threads and must not touch game objects.</summary>
         HttpApi HttpApi { get; }
 
@@ -207,6 +210,8 @@ namespace Ck2Net.Api
         }
 
         public void Log(string line) => Ck2NetRuntime.WriteLog(line);
+
+        public string ModPath => Ck2NetRuntime.CurrentModPath;
 
         public HttpApi HttpApi => _httpApi;
 

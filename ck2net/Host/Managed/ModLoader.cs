@@ -184,10 +184,16 @@ namespace Ck2Net.Host
                     return Outcome.Rejected;
                 }
 
-                Ck2NetRuntime.BeginMod(id);
+                string root = ResolveRoot(folder);
+                Ck2NetRuntime.BeginMod(id, root);
                 try
                 {
                     mod.Configure(Ck2NetRuntime.Registry);
+                }
+                catch
+                {
+                    Ck2NetRuntime.ClearModPath();
+                    throw;
                 }
                 finally
                 {
@@ -195,7 +201,7 @@ namespace Ck2Net.Host
                 }
                 configured = true;
                 Configured[id] = folder;
-                AppendActiveMod(id, folder);
+                AppendActiveMod(id, root);
                 Log(0, $"ck2net: mod '{id}' configured ({type.FullName})");
                 return Outcome.Configured;
             }
@@ -317,23 +323,26 @@ namespace Ck2Net.Host
             return false;
         }
 
-        private static void AppendActiveMod(string id, string folder)
+        private static void AppendActiveMod(string id, string root)
         {
-            string root;
-            try
-            {
-                root = ResolveModRoot(folder);
-            }
-            catch (Exception)
-            {
-                root = folder;
-            }
-
             HostMod[] previous = _activeMods;
             var next = new HostMod[previous.Length + 1];
             Array.Copy(previous, next, previous.Length);
             next[previous.Length] = new HostMod(id, root);
             Volatile.Write(ref _activeMods, next);
+        }
+
+        /// <summary>The resolved root, or the assembly's folder when resolution fails.</summary>
+        internal static string ResolveRoot(string folder)
+        {
+            try
+            {
+                return ResolveModRoot(folder);
+            }
+            catch (Exception)
+            {
+                return folder;
+            }
         }
 
         // The plugin loads a mod from <mod>\ck2se\net; test fixtures pass the mod folder itself.

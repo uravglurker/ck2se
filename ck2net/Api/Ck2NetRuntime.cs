@@ -112,6 +112,10 @@ namespace Ck2Net.Api
 
         // The configuring thread's mod id; any other thread sees empty and is refused registration.
         [ThreadStatic] private static string? _modId;
+
+        // The configuring mod's root; left set after EndMod so ModPath answers the last configured
+        // mod's root, and cleared when that mod's Configure is rejected.
+        private static string? _modPath;
         private static readonly Dictionary<string, (string ModId, Decision Definition)> Decisions =
             new(StringComparer.Ordinal);
 

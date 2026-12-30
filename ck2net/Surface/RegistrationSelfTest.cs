@@ -1,11 +1,13 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.IO;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using Ck2Net.Api;
 using Ck2Net.Api.Content;
+using Ck2Net.Host;
 
 namespace Ck2Net.Surface;
 
@@ -276,7 +278,10 @@ internal static unsafe class RegistrationSelfTest
             int bound = Ck2NetRuntime.Rebind((nint)(&table));
             Check(bound == Ck2NetRuntime.BindOk, $"the stand-in table binds (result {bound})");
             if (bound == Ck2NetRuntime.BindOk)
+            {
                 RunChecks();
+                CheckModPath();
+            }
         }
         finally
         {
@@ -1171,6 +1176,83 @@ internal static unsafe class RegistrationSelfTest
         {
             Ck2NetRuntime.EndMod();
         }
+    }
+
+    /// <summary>ModPath inside Configure: the sample mod root holding descriptor.mod, a file
+    /// under it reads, the root above ck2se\net resolves the same, and the root stays answered
+    /// after Configure returns.</summary>
+    private static void CheckModPath()
+    {
+        _accept = true;
+        _logLines.Clear();
+        string? sampleAssembly = FindHearthlightAssembly();
+        if (sampleAssembly == null)
+        {
+            Check(false, "the Hearthlight sample assembly is built for the ModPath check");
+            return;
+        }
+
+        string sampleRoot = Path.GetDirectoryName(sampleAssembly)!;
+        string expectedRoot = Path.GetFullPath(sampleRoot);
+        Check(File.Exists(Path.Combine(expectedRoot, "descriptor.mod")) &&
+              File.Exists(Path.Combine(expectedRoot, "docs", "guide.md")),
+            "the sample output is a mod root holding descriptor.mod and docs/guide.md");
+
+        int result = ModLoader.LoadFolder(sampleRoot);
+        Check(result == 0, $"the Hearthlight sample configures from its mod root (result {result})");
+
+        string? line = null;
+        foreach (string candidate in _logLines)
+        {
+            if (candidate.StartsWith("hearthlight: mod path ", StringComparison.Ordinal))
+                line = candidate;
+        }
+        Check(line != null &&
+              line.StartsWith("hearthlight: mod path " + expectedRoot + ";",
+                  StringComparison.OrdinalIgnoreCase),
+            "ModPath inside Configure is the mod root holding descriptor.mod: " +
+            (line ?? string.Join(" | ", _logLines)));
+        string expectedGuide = File.ReadAllText(Path.Combine(expectedRoot, "docs", "guide.md")).Trim();
+        Check(line != null && line.EndsWith("; guide " + expectedGuide, StringComparison.Ordinal),
+            "a file under ModPath reads during Configure: " + (line ?? "(no line)"));
+        // By contract the shared registry answers the last-configured mod's root after Configure;
+        // a second LoadFolder would replace this value, so this is not a per-mod guarantee.
+        Check(Ck2NetRuntime.Registry.ModPath == expectedRoot,
+            "ModPath still answers the mod root after Configure returns (got '" +
+            Ck2NetRuntime.Registry.ModPath + "')");
+
+        string stripped = Path.Combine(expectedRoot, "ck2se", "net");
+        Check(string.Equals(ModLoader.ResolveRoot(stripped), expectedRoot,
+                  StringComparison.OrdinalIgnoreCase) &&
+              string.Equals(ModLoader.ResolveRoot(expectedRoot), expectedRoot,
+                  StringComparison.OrdinalIgnoreCase),
+            "ResolveRoot strips ck2se\\net and keeps a bare folder as its own root");
+    }
+
+    private static string? FindHearthlightAssembly()
+    {
+        string? repoRoot = null;
+        for (DirectoryInfo? dir = new(AppContext.BaseDirectory); dir != null; dir = dir.Parent)
+        {
+            if (File.Exists(Path.Combine(dir.FullName, "samples", "Hearthlight", "Hearthlight.csproj")))
+            {
+                repoRoot = dir.FullName;
+                break;
+            }
+        }
+        if (repoRoot == null)
+            return null;
+
+        string config = new DirectoryInfo(Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory))
+            .Parent?.Name ?? "Release";
+        foreach (string candidate in new[] { config, "Release", "Debug" })
+        {
+            string path = Path.Combine(repoRoot, "samples", "Hearthlight", "bin", candidate, "net10.0",
+                "Hearthlight.dll");
+            if (File.Exists(path))
+                return path;
+        }
+        return null;
     }
 
     /// <summary>The trait content path: Order, enum/string/modifier fields reach DeclareContent and
