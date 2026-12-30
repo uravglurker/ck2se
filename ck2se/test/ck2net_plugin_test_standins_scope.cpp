@@ -566,6 +566,43 @@ std::uintptr_t __cdecl StubLookup(std::uint64_t id) {
     if (address == 0x140A79900) {
         return reinterpret_cast<std::uintptr_t>(&StandInJobTitleFinaliser);
     }
+    // The culture/culture_group content kinds: group ctor/finder, culture ctor/hash insert/find,
+    // the alias map, the name-list vector pushes and the embedded block namer.
+    if (address == 0x14045C850) {
+        return reinterpret_cast<std::uintptr_t>(&StandInCultureContentGroupCtor);
+    }
+    if (address == 0x14045C690) {
+        return reinterpret_cast<std::uintptr_t>(&StandInCultureContentGroupFind);
+    }
+    if (address == 0x14045C770) {
+        return reinterpret_cast<std::uintptr_t>(&StandInCultureContentAliasMap);
+    }
+    if (address == 0x14045DD90) {
+        if (g_cultureContentMode)
+            return reinterpret_cast<std::uintptr_t>(&StandInCultureContentCtor);
+        if (g_missingCharacterIds) return 0;
+        ++g_witnessResolutions;
+        return address;
+    }
+    if (address == 0x140461EE0) {
+        return reinterpret_cast<std::uintptr_t>(&StandInCultureContentHashInsert);
+    }
+    if (address == 0x140461F80) {
+        if (g_cultureContentMode)
+            return reinterpret_cast<std::uintptr_t>(&StandInCultureContentFind);
+        return g_missingCharacterEntryPoints
+                   ? 0
+                   : reinterpret_cast<std::uintptr_t>(&StandInCultureFind);
+    }
+    if (address == 0x140169E00) {
+        return reinterpret_cast<std::uintptr_t>(&StandInCultureContentStringVectorPush);
+    }
+    if (address == 0x1400EB720) {
+        return reinterpret_cast<std::uintptr_t>(&StandInCultureContentIntVectorPush);
+    }
+    if (address == 0x140870910) {
+        return reinterpret_cast<std::uintptr_t>(&StandInCultureContentBlockName);
+    }
     // The job_action ctor and object finaliser (ids 6536 and 6543).
     if (address == 0x140332120) {
         return reinterpret_cast<std::uintptr_t>(&StandInJobActionCtor);

@@ -1,6 +1,6 @@
 // GENERATED FILE - do not edit. Regenerate with: dotnet tools/Ck2se/Tools/bin/Release/net10.0/Ck2se.Tools.dll gen-content
-// Source: ck2net/gen/kinds.csv d54016e6b132cf5458a30d049b61c9c12b47d5ef1864886404a37bd78e64e903, fields.csv 405b106a918d8562942d32ca572ea8c95470d4d13113f1b8ee369f7a92877605, enums.csv a5ad404f5a103275e94cb62c304bb42ecd2bfee86f55f192bcc77330e51fc488.
-// manifest sha256 79955cb65df8a97bcb13cb1e8e306f7b247e8fb6057c857df59630830dbe965d; kinds 13, fields 196, enums 6.
+// Source: ck2net/gen/kinds.csv a5b8300859f25b4fb829846f961c2342a2974251b18798fc4f4d3bbbcec5c178, fields.csv 336b22c9289d627b48add49ba05070f0f4ab4ed48d751d61e5b09f2d761765ad, enums.csv 097a3437fd8cd0357d68eb25fcad13624b439a3f0e66e5fccfaffbd95ac66496.
+// manifest sha256 efda725c2b2ad13ae139417f6a279915f85295e5c2ce427eb1bafe1af02e0060; kinds 15, fields 244, enums 7.
 
 #ifndef CK2NET_CONTENT_TABLE_G_H
 #define CK2NET_CONTENT_TABLE_G_H
@@ -30,6 +30,10 @@ namespace ck2net
         ActionList = 13,
         ParentName = 14,
         EventModifierName = 15,
+        GraphicalCultureList = 16,
+        GraphicalCultureRef = 17,
+        NameList = 18,
+        CultureRef = 19,
     };
 
     inline constexpr std::uint8_t kCtorArg = 1u << 0;
@@ -46,8 +50,8 @@ namespace ck2net
     enum class Ck2NetIdRule : std::uint8_t { None = 0, NextOrdinal = 1, SlotIndex = 2 };
     enum class Ck2NetIdScan : std::uint8_t { None = 0, Vector = 1, Family = 2 };
     enum class Ck2NetSave : std::uint8_t { None = 0, Name = 1, Ordinal = 2, NameAndOrdinal = 3 };
-    enum class Ck2NetAfterInsert : std::uint8_t { None = 0, ParseVtable3 = 1 };
-    enum class Ck2NetFind : std::uint8_t { None = 0, NameHash = 1, TokenHash = 2, TokenSearch = 3 };
+    enum class Ck2NetAfterInsert : std::uint8_t { None = 0, ParseVtable3 = 1, CultureAliasMaps = 2 };
+    enum class Ck2NetFind : std::uint8_t { None = 0, NameHash = 1, TokenHash = 2, TokenSearch = 3, NameScan = 4 };
     enum class Ck2NetWrapper : std::uint8_t { W0 = 0, W1 = 1, W2 = 2, W3 = 3, W4 = 4, W5 = 5 };
     enum class Ck2NetStatus : std::uint8_t { Proved = 0, Inferred = 1 };
 
@@ -288,6 +292,361 @@ namespace ck2net
             "$name,$ordinal,holding_type",
             { "", kParentCreateId, "", kParentField },
             Ck2NetFind::NameHash,
+            kFindId,
+        };
+    }
+
+    namespace culture
+    {
+        inline constexpr Ck2NetId kLoaderId = 0x2241u;
+        inline constexpr Ck2NetWrapper kWrapper = Ck2NetWrapper::W4;
+        inline constexpr std::uint32_t kDirIndex = 0x1au;
+        inline constexpr Ck2NetId kCtorId = 0x224bu;
+        inline constexpr Ck2NetId kPrepareId = 0u;
+        inline constexpr Ck2NetId kInsertId = 0x2268u;
+        inline constexpr Ck2NetId kPushId = 0xb54u;
+        inline constexpr Ck2NetId kFinaliseId = 0u;
+        inline constexpr std::uint32_t kSize = 0x830u;
+        inline constexpr std::uint32_t kRegistryRva = 0x176d9d0u;
+        inline constexpr std::uint32_t kNameOffset = 0xc0u;
+        inline constexpr std::uint32_t kIdField = 0x0u;
+        inline constexpr std::uint32_t kIdWidth = 0x4u;
+        inline constexpr std::uint32_t kIdVector = 0x0u;
+        inline constexpr Ck2NetId kParentCreateId = 0x2244u;
+        inline constexpr std::uint32_t kParentField = 0x128u;
+        inline constexpr Ck2NetId kFindId = 0x2269u;
+
+        inline constexpr std::uint32_t kOffsetGroup = 0x0u;
+        inline constexpr std::uint32_t kWidthGroup = 0x0u;
+        inline constexpr std::uint32_t kOffsetGraphicalCulture = 0x158u;
+        inline constexpr std::uint32_t kWidthGraphicalCulture = 0x0u;
+        inline constexpr std::uint32_t kOffsetGraphicalCultures = 0x158u;
+        inline constexpr std::uint32_t kWidthGraphicalCultures = 0x18u;
+        inline constexpr std::uint32_t kOffsetSecondGraphicalCulture = 0x158u;
+        inline constexpr std::uint32_t kWidthSecondGraphicalCulture = 0x0u;
+        inline constexpr std::uint32_t kOffsetUnitGraphicalCulture = 0x170u;
+        inline constexpr std::uint32_t kWidthUnitGraphicalCulture = 0x0u;
+        inline constexpr std::uint32_t kOffsetUnitGraphicalCultures = 0x170u;
+        inline constexpr std::uint32_t kWidthUnitGraphicalCultures = 0x18u;
+        inline constexpr std::uint32_t kOffsetModifier = 0x188u;
+        inline constexpr std::uint32_t kWidthModifier = 0x8u;
+        inline constexpr std::uint32_t kOffsetSecondaryEventPictures = 0x198u;
+        inline constexpr std::uint32_t kWidthSecondaryEventPictures = 0x20u;
+        inline constexpr std::uint32_t kOffsetMaleNames = 0x1b8u;
+        inline constexpr std::uint32_t kWidthMaleNames = 0x18u;
+        inline constexpr std::uint32_t kOffsetFemaleNames = 0x208u;
+        inline constexpr std::uint32_t kWidthFemaleNames = 0x18u;
+        inline constexpr std::uint32_t kOffsetAlternateStart = 0x258u;
+        inline constexpr std::uint32_t kWidthAlternateStart = 0x0u;
+        inline constexpr std::uint32_t kOffsetPrefix = 0x2b8u;
+        inline constexpr std::uint32_t kWidthPrefix = 0x1u;
+        inline constexpr std::uint32_t kOffsetHorde = 0x2b9u;
+        inline constexpr std::uint32_t kWidthHorde = 0x1u;
+        inline constexpr std::uint32_t kOffsetDynastyTitleNames = 0x2bau;
+        inline constexpr std::uint32_t kWidthDynastyTitleNames = 0x1u;
+        inline constexpr std::uint32_t kOffsetFounderNamedDynasties = 0x2bbu;
+        inline constexpr std::uint32_t kWidthFounderNamedDynasties = 0x1u;
+        inline constexpr std::uint32_t kOffsetDisinheritFromBlinding = 0x2bcu;
+        inline constexpr std::uint32_t kWidthDisinheritFromBlinding = 0x1u;
+        inline constexpr std::uint32_t kOffsetUsedForRandom = 0x2bdu;
+        inline constexpr std::uint32_t kWidthUsedForRandom = 0x1u;
+        inline constexpr std::uint32_t kOffsetDukesCalledKings = 0x2beu;
+        inline constexpr std::uint32_t kWidthDukesCalledKings = 0x1u;
+        inline constexpr std::uint32_t kOffsetCountTitlesHidden = 0x2bfu;
+        inline constexpr std::uint32_t kWidthCountTitlesHidden = 0x1u;
+        inline constexpr std::uint32_t kOffsetBaronTitlesHidden = 0x2c0u;
+        inline constexpr std::uint32_t kWidthBaronTitlesHidden = 0x1u;
+        inline constexpr std::uint32_t kOffsetSeafarer = 0x2c1u;
+        inline constexpr std::uint32_t kWidthSeafarer = 0x1u;
+        inline constexpr std::uint32_t kOffsetAllowLooting = 0x2c2u;
+        inline constexpr std::uint32_t kWidthAllowLooting = 0x1u;
+        inline constexpr std::uint32_t kOffsetAllowInRulerDesigner = 0x2c3u;
+        inline constexpr std::uint32_t kWidthAllowInRulerDesigner = 0x1u;
+        inline constexpr std::uint32_t kOffsetCastes = 0x2c4u;
+        inline constexpr std::uint32_t kWidthCastes = 0x1u;
+        inline constexpr std::uint32_t kOffsetNomadicInAltStart = 0x2c5u;
+        inline constexpr std::uint32_t kWidthNomadicInAltStart = 0x1u;
+        inline constexpr std::uint32_t kOffsetFeminist = 0x2c6u;
+        inline constexpr std::uint32_t kWidthFeminist = 0x1u;
+        inline constexpr std::uint32_t kOffsetDynastyNameFirst = 0x2c7u;
+        inline constexpr std::uint32_t kWidthDynastyNameFirst = 0x1u;
+        inline constexpr std::uint32_t kOffsetGrammarTransform = 0x2c8u;
+        inline constexpr std::uint32_t kWidthGrammarTransform = 0x4u;
+        inline constexpr std::uint32_t kOffsetMalePatronym = 0x2d0u;
+        inline constexpr std::uint32_t kWidthMalePatronym = 0x20u;
+        inline constexpr std::uint32_t kOffsetFemalePatronym = 0x2f0u;
+        inline constexpr std::uint32_t kWidthFemalePatronym = 0x20u;
+        inline constexpr std::uint32_t kOffsetFromDynastyPrefix = 0x310u;
+        inline constexpr std::uint32_t kWidthFromDynastyPrefix = 0x20u;
+        inline constexpr std::uint32_t kOffsetFromDynastySuffix = 0x330u;
+        inline constexpr std::uint32_t kWidthFromDynastySuffix = 0x20u;
+        inline constexpr std::uint32_t kOffsetBastardDynastyPrefix = 0x350u;
+        inline constexpr std::uint32_t kWidthBastardDynastyPrefix = 0x20u;
+        inline constexpr std::uint32_t kOffsetTribalName = 0x370u;
+        inline constexpr std::uint32_t kWidthTribalName = 0x20u;
+        inline constexpr std::uint32_t kOffsetPatGrfNameChance = 0x390u;
+        inline constexpr std::uint32_t kWidthPatGrfNameChance = 0x4u;
+        inline constexpr std::uint32_t kOffsetMatGrfNameChance = 0x394u;
+        inline constexpr std::uint32_t kWidthMatGrfNameChance = 0x4u;
+        inline constexpr std::uint32_t kOffsetFatherNameChance = 0x398u;
+        inline constexpr std::uint32_t kWidthFatherNameChance = 0x4u;
+        inline constexpr std::uint32_t kOffsetPatGrmNameChance = 0x39cu;
+        inline constexpr std::uint32_t kWidthPatGrmNameChance = 0x4u;
+        inline constexpr std::uint32_t kOffsetMatGrmNameChance = 0x3a0u;
+        inline constexpr std::uint32_t kWidthMatGrmNameChance = 0x4u;
+        inline constexpr std::uint32_t kOffsetMotherNameChance = 0x3a4u;
+        inline constexpr std::uint32_t kWidthMotherNameChance = 0x4u;
+        inline constexpr std::uint32_t kOffsetParent = 0x3f8u;
+        inline constexpr std::uint32_t kWidthParent = 0x8u;
+        inline constexpr std::uint32_t kOffsetIsNameRandomized = 0x82au;
+        inline constexpr std::uint32_t kWidthIsNameRandomized = 0x1u;
+        inline constexpr Ck2NetFieldDesc kFields[] = {
+            { "group", "Group", 0x0u, 0x0u, Ck2NetValueType::ParentName, kMod | kCreateOnly, Ck2NetStatus::Proved, "parent-name", "", "", "0x14045D030#L410-L444; 0x14045DD90#L109" },
+            { "graphical_culture", "GraphicalCulture", 0x158u, 0x0u, Ck2NetValueType::GraphicalCultureRef, kMod, Ck2NetStatus::Proved, "graphical-culture-single", "", "", "0x14045EAC0#L168-L208" },
+            { "graphical_cultures", "GraphicalCultures", 0x158u, 0x18u, Ck2NetValueType::GraphicalCultureList, kMod, Ck2NetStatus::Proved, "graphical-culture-list", "", "", "0x14045EAC0#L467-L571" },
+            { "second_graphical_culture", "SecondGraphicalCulture", 0x158u, 0x0u, Ck2NetValueType::GraphicalCultureRef, kMod, Ck2NetStatus::Proved, "graphical-culture-append", "", "", "0x14045EAC0#L50-L110" },
+            { "unit_graphical_culture", "UnitGraphicalCulture", 0x170u, 0x0u, Ck2NetValueType::GraphicalCultureRef, kMod, Ck2NetStatus::Proved, "graphical-culture-single", "", "", "0x14045EAC0#L596-L635" },
+            { "unit_graphical_cultures", "UnitGraphicalCultures", 0x170u, 0x18u, Ck2NetValueType::GraphicalCultureList, kMod, Ck2NetStatus::Proved, "graphical-culture-list", "", "", "0x14045EAC0#L636-L712" },
+            { "modifier", "Modifier", 0x188u, 0x8u, Ck2NetValueType::EventModifierName, kMod, Ck2NetStatus::Proved, "event-modifier-name", "", "0", "0x14045EAC0#L209-L214" },
+            { "secondary_event_pictures", "SecondaryEventPictures", 0x198u, 0x20u, Ck2NetValueType::LocKey, kMod, Ck2NetStatus::Proved, "loc-key", "", "", "0x14045EAC0#L433-L449" },
+            { "male_names", "MaleNames", 0x1b8u, 0x18u, Ck2NetValueType::NameList, kMod | kCreateOnly, Ck2NetStatus::Proved, "culture-name-list", "", "", "0x14045EAC0#L224-L274" },
+            { "female_names", "FemaleNames", 0x208u, 0x18u, Ck2NetValueType::NameList, kMod | kCreateOnly, Ck2NetStatus::Proved, "culture-name-list", "", "", "0x14045EAC0#L275-L325" },
+            { "alternate_start", "AlternateStart", 0x258u, 0x0u, Ck2NetValueType::ClauseTrigger, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "", "0x14045EAC0#L582-L587; 0x14045DD90#L152-L156" },
+            { "prefix", "Prefix", 0x2b8u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14045EAC0#L327-L329" },
+            { "horde", "Horde", 0x2b9u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14045EAC0#L395-L397" },
+            { "dynasty_title_names", "DynastyTitleNames", 0x2bau, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14045EAC0#L398-L400" },
+            { "founder_named_dynasties", "FounderNamedDynasties", 0x2bbu, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14045EAC0#L349-L351" },
+            { "disinherit_from_blinding", "DisinheritFromBlinding", 0x2bcu, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14045EAC0#L401-L403" },
+            { "used_for_random", "UsedForRandom", 0x2bdu, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "1", "0x14045EAC0#L404-L406; 0x14045DD90#L157" },
+            { "dukes_called_kings", "DukesCalledKings", 0x2beu, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14045EAC0#L407-L409" },
+            { "count_titles_hidden", "CountTitlesHidden", 0x2bfu, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14045EAC0#L390-L393" },
+            { "baron_titles_hidden", "BaronTitlesHidden", 0x2c0u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14045EAC0#L410-L412" },
+            { "seafarer", "Seafarer", 0x2c1u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14045EAC0#L463-L466" },
+            { "allow_looting", "AllowLooting", 0x2c2u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14045EAC0#L416-L419" },
+            { "allow_in_ruler_designer", "AllowInRulerDesigner", 0x2c3u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "1", "0x14045EAC0#L450-L453; 0x14045DD90#L158" },
+            { "castes", "Castes", 0x2c4u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14045EAC0#L573-L576" },
+            { "nomadic_in_alt_start", "NomadicInAltStart", 0x2c5u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14045EAC0#L588-L591" },
+            { "feminist", "Feminist", 0x2c6u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14045EAC0#L429-L432" },
+            { "dynasty_name_first", "DynastyNameFirst", 0x2c7u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14045EAC0#L458-L461" },
+            { "grammar_transform", "GrammarTransform", 0x2c8u, 0x4u, Ck2NetValueType::Enum, kMod, Ck2NetStatus::Proved, "raw", "", "4", "0x14045EAC0#L353-L384" },
+            { "male_patronym", "MalePatronym", 0x2d0u, 0x20u, Ck2NetValueType::String, kMod, Ck2NetStatus::Proved, "engine-string", "", "", "0x14045EAC0#L331-L336" },
+            { "female_patronym", "FemalePatronym", 0x2f0u, 0x20u, Ck2NetValueType::String, kMod, Ck2NetStatus::Proved, "engine-string", "", "", "0x14045EAC0#L220-L223" },
+            { "from_dynasty_prefix", "FromDynastyPrefix", 0x310u, 0x20u, Ck2NetValueType::String, kMod, Ck2NetStatus::Proved, "engine-string", "", "", "0x14045EAC0#L337-L340" },
+            { "from_dynasty_suffix", "FromDynastySuffix", 0x330u, 0x20u, Ck2NetValueType::String, kMod, Ck2NetStatus::Proved, "engine-string", "", "", "0x14045EAC0#L341-L344" },
+            { "bastard_dynasty_prefix", "BastardDynastyPrefix", 0x350u, 0x20u, Ck2NetValueType::String, kMod, Ck2NetStatus::Proved, "engine-string", "", "", "0x14045EAC0#L345-L348" },
+            { "tribal_name", "TribalName", 0x370u, 0x20u, Ck2NetValueType::LocKey, kMod, Ck2NetStatus::Proved, "loc-key", "", "TRIBAL_NAME_PROV", "0x14045EAC0#L385-L389; 0x14045DD90#L210-L212" },
+            { "pat_grf_name_chance", "PatGrfNameChance", 0x390u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "30", "0x14045EAC0#L118-L121" },
+            { "mat_grf_name_chance", "MatGrfNameChance", 0x394u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "10", "0x14045EAC0#L150-L153" },
+            { "father_name_chance", "FatherNameChance", 0x398u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "5", "0x14045EAC0#L154-L157" },
+            { "pat_grm_name_chance", "PatGrmNameChance", 0x39cu, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "10", "0x14045EAC0#L158-L163" },
+            { "mat_grm_name_chance", "MatGrmNameChance", 0x3a0u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "30", "0x14045EAC0#L146-L149" },
+            { "mother_name_chance", "MotherNameChance", 0x3a4u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "5", "0x14045EAC0#L164-L167" },
+            { "parent", "Parent", 0x3f8u, 0x8u, Ck2NetValueType::CultureRef, kMod | kCreateOnly, Ck2NetStatus::Proved, "culture-ref", "", "", "0x14045EAC0#L132-L143" },
+            { "is_name_randomized", "IsNameRandomized", 0x82au, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x14045EAC0#L592-L595" },
+        };
+        inline constexpr std::uint32_t kFieldCount = 42u;
+
+        static_assert(sizeof(kFields) / sizeof(kFields[0]) == kFieldCount, "field table length does not match kFieldCount");
+        static_assert(kNameOffset + 0x20u <= kSize, "name_offset plus 0x20 exceeds kSize");
+        static_assert(kRegistryRva != 0u, "registry root must be non-zero");
+        static_assert(IsValidFieldWidth(kWidthGroup), "group has an invalid width");
+        static_assert(IsValidFieldWidth(kWidthGraphicalCulture), "graphical_culture has an invalid width");
+        static_assert(IsValidFieldWidth(kWidthGraphicalCultures), "graphical_cultures has an invalid width");
+        static_assert(kOffsetGraphicalCultures + kWidthGraphicalCultures <= kSize, "graphical_cultures exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthSecondGraphicalCulture), "second_graphical_culture has an invalid width");
+        static_assert(IsValidFieldWidth(kWidthUnitGraphicalCulture), "unit_graphical_culture has an invalid width");
+        static_assert(IsValidFieldWidth(kWidthUnitGraphicalCultures), "unit_graphical_cultures has an invalid width");
+        static_assert(kOffsetUnitGraphicalCultures + kWidthUnitGraphicalCultures <= kSize, "unit_graphical_cultures exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthModifier), "modifier has an invalid width");
+        static_assert(kOffsetModifier + kWidthModifier <= kSize, "modifier exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthSecondaryEventPictures), "secondary_event_pictures has an invalid width");
+        static_assert(kOffsetSecondaryEventPictures + kWidthSecondaryEventPictures <= kSize, "secondary_event_pictures exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthMaleNames), "male_names has an invalid width");
+        static_assert(kOffsetMaleNames + kWidthMaleNames <= kSize, "male_names exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthFemaleNames), "female_names has an invalid width");
+        static_assert(kOffsetFemaleNames + kWidthFemaleNames <= kSize, "female_names exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthAlternateStart), "alternate_start has an invalid width");
+        static_assert(IsValidFieldWidth(kWidthPrefix), "prefix has an invalid width");
+        static_assert(kOffsetPrefix + kWidthPrefix <= kSize, "prefix exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthHorde), "horde has an invalid width");
+        static_assert(kOffsetHorde + kWidthHorde <= kSize, "horde exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthDynastyTitleNames), "dynasty_title_names has an invalid width");
+        static_assert(kOffsetDynastyTitleNames + kWidthDynastyTitleNames <= kSize, "dynasty_title_names exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthFounderNamedDynasties), "founder_named_dynasties has an invalid width");
+        static_assert(kOffsetFounderNamedDynasties + kWidthFounderNamedDynasties <= kSize, "founder_named_dynasties exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthDisinheritFromBlinding), "disinherit_from_blinding has an invalid width");
+        static_assert(kOffsetDisinheritFromBlinding + kWidthDisinheritFromBlinding <= kSize, "disinherit_from_blinding exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthUsedForRandom), "used_for_random has an invalid width");
+        static_assert(kOffsetUsedForRandom + kWidthUsedForRandom <= kSize, "used_for_random exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthDukesCalledKings), "dukes_called_kings has an invalid width");
+        static_assert(kOffsetDukesCalledKings + kWidthDukesCalledKings <= kSize, "dukes_called_kings exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthCountTitlesHidden), "count_titles_hidden has an invalid width");
+        static_assert(kOffsetCountTitlesHidden + kWidthCountTitlesHidden <= kSize, "count_titles_hidden exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthBaronTitlesHidden), "baron_titles_hidden has an invalid width");
+        static_assert(kOffsetBaronTitlesHidden + kWidthBaronTitlesHidden <= kSize, "baron_titles_hidden exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthSeafarer), "seafarer has an invalid width");
+        static_assert(kOffsetSeafarer + kWidthSeafarer <= kSize, "seafarer exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthAllowLooting), "allow_looting has an invalid width");
+        static_assert(kOffsetAllowLooting + kWidthAllowLooting <= kSize, "allow_looting exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthAllowInRulerDesigner), "allow_in_ruler_designer has an invalid width");
+        static_assert(kOffsetAllowInRulerDesigner + kWidthAllowInRulerDesigner <= kSize, "allow_in_ruler_designer exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthCastes), "castes has an invalid width");
+        static_assert(kOffsetCastes + kWidthCastes <= kSize, "castes exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthNomadicInAltStart), "nomadic_in_alt_start has an invalid width");
+        static_assert(kOffsetNomadicInAltStart + kWidthNomadicInAltStart <= kSize, "nomadic_in_alt_start exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthFeminist), "feminist has an invalid width");
+        static_assert(kOffsetFeminist + kWidthFeminist <= kSize, "feminist exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthDynastyNameFirst), "dynasty_name_first has an invalid width");
+        static_assert(kOffsetDynastyNameFirst + kWidthDynastyNameFirst <= kSize, "dynasty_name_first exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthGrammarTransform), "grammar_transform has an invalid width");
+        static_assert(kOffsetGrammarTransform + kWidthGrammarTransform <= kSize, "grammar_transform exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthMalePatronym), "male_patronym has an invalid width");
+        static_assert(kOffsetMalePatronym + kWidthMalePatronym <= kSize, "male_patronym exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthFemalePatronym), "female_patronym has an invalid width");
+        static_assert(kOffsetFemalePatronym + kWidthFemalePatronym <= kSize, "female_patronym exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthFromDynastyPrefix), "from_dynasty_prefix has an invalid width");
+        static_assert(kOffsetFromDynastyPrefix + kWidthFromDynastyPrefix <= kSize, "from_dynasty_prefix exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthFromDynastySuffix), "from_dynasty_suffix has an invalid width");
+        static_assert(kOffsetFromDynastySuffix + kWidthFromDynastySuffix <= kSize, "from_dynasty_suffix exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthBastardDynastyPrefix), "bastard_dynasty_prefix has an invalid width");
+        static_assert(kOffsetBastardDynastyPrefix + kWidthBastardDynastyPrefix <= kSize, "bastard_dynasty_prefix exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthTribalName), "tribal_name has an invalid width");
+        static_assert(kOffsetTribalName + kWidthTribalName <= kSize, "tribal_name exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthPatGrfNameChance), "pat_grf_name_chance has an invalid width");
+        static_assert(kOffsetPatGrfNameChance + kWidthPatGrfNameChance <= kSize, "pat_grf_name_chance exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthMatGrfNameChance), "mat_grf_name_chance has an invalid width");
+        static_assert(kOffsetMatGrfNameChance + kWidthMatGrfNameChance <= kSize, "mat_grf_name_chance exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthFatherNameChance), "father_name_chance has an invalid width");
+        static_assert(kOffsetFatherNameChance + kWidthFatherNameChance <= kSize, "father_name_chance exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthPatGrmNameChance), "pat_grm_name_chance has an invalid width");
+        static_assert(kOffsetPatGrmNameChance + kWidthPatGrmNameChance <= kSize, "pat_grm_name_chance exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthMatGrmNameChance), "mat_grm_name_chance has an invalid width");
+        static_assert(kOffsetMatGrmNameChance + kWidthMatGrmNameChance <= kSize, "mat_grm_name_chance exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthMotherNameChance), "mother_name_chance has an invalid width");
+        static_assert(kOffsetMotherNameChance + kWidthMotherNameChance <= kSize, "mother_name_chance exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthParent), "parent has an invalid width");
+        static_assert(kOffsetParent + kWidthParent <= kSize, "parent exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthIsNameRandomized), "is_name_randomized has an invalid width");
+        static_assert(kOffsetIsNameRandomized + kWidthIsNameRandomized <= kSize, "is_name_randomized exceeds kSize");
+
+        inline constexpr Ck2NetKindDesc kKind = {
+            "culture",
+            "cultures",
+            kLoaderId,
+            kWrapper,
+            kDirIndex,
+            Ck2NetShape::D,
+            Ck2NetNest::Object,
+            kSize,
+            kCtorId,
+            kPrepareId,
+            kFinaliseId,
+            Ck2NetScope::None,
+            { kRegistryRva, 0x1u, 0x0u, 0x0u, 0x4u, 0x8u, 0x10u, 0x18u, 0x20u },
+            { Ck2NetInsert::Parent, kInsertId, kPushId },
+            Ck2NetIdRule::None,
+            kIdField,
+            kIdWidth,
+            kIdVector,
+            Ck2NetIdScan::None,
+            kNameOffset,
+            Ck2NetSave::Name,
+            Ck2NetAfterInsert::CultureAliasMaps,
+            kFields,
+            kFieldCount,
+            "culture_group",
+            Ck2NetStatus::Proved,
+            "$group,$name",
+            { "culture_group", kParentCreateId, "group+0x10 list (+0x18 last, +0x20 count) + DB +0x00 name hash", kParentField },
+            Ck2NetFind::NameHash,
+            kFindId,
+        };
+    }
+
+    namespace culture_group
+    {
+        inline constexpr Ck2NetId kLoaderId = 0x2241u;
+        inline constexpr Ck2NetWrapper kWrapper = Ck2NetWrapper::W4;
+        inline constexpr std::uint32_t kDirIndex = 0x1au;
+        inline constexpr Ck2NetId kCtorId = 0x2244u;
+        inline constexpr Ck2NetId kPrepareId = 0u;
+        inline constexpr Ck2NetId kInsertId = 0x0u;
+        inline constexpr Ck2NetId kPushId = 0xb54u;
+        inline constexpr Ck2NetId kFinaliseId = 0u;
+        inline constexpr std::uint32_t kSize = 0x168u;
+        inline constexpr std::uint32_t kRegistryRva = 0x176d9d0u;
+        inline constexpr std::uint32_t kNameOffset = 0x58u;
+        inline constexpr std::uint32_t kIdField = 0x0u;
+        inline constexpr std::uint32_t kIdWidth = 0x4u;
+        inline constexpr std::uint32_t kIdVector = 0x0u;
+        inline constexpr Ck2NetId kParentCreateId = 0u;
+        inline constexpr std::uint32_t kParentField = 0x0u;
+        inline constexpr Ck2NetId kFindId = 0x2242u;
+
+        inline constexpr std::uint32_t kOffsetGraphicalCulture = 0x28u;
+        inline constexpr std::uint32_t kWidthGraphicalCulture = 0x0u;
+        inline constexpr std::uint32_t kOffsetGraphicalCultures = 0x28u;
+        inline constexpr std::uint32_t kWidthGraphicalCultures = 0x18u;
+        inline constexpr std::uint32_t kOffsetSecondGraphicalCulture = 0x28u;
+        inline constexpr std::uint32_t kWidthSecondGraphicalCulture = 0x0u;
+        inline constexpr std::uint32_t kOffsetUnitGraphicalCulture = 0x40u;
+        inline constexpr std::uint32_t kWidthUnitGraphicalCulture = 0x0u;
+        inline constexpr std::uint32_t kOffsetUnitGraphicalCultures = 0x40u;
+        inline constexpr std::uint32_t kWidthUnitGraphicalCultures = 0x18u;
+        inline constexpr std::uint32_t kOffsetAlternateStart = 0x108u;
+        inline constexpr std::uint32_t kWidthAlternateStart = 0x0u;
+        inline constexpr Ck2NetFieldDesc kFields[] = {
+            { "graphical_culture", "GraphicalCulture", 0x28u, 0x0u, Ck2NetValueType::GraphicalCultureRef, kMod, Ck2NetStatus::Proved, "graphical-culture-single", "", "", "0x14045D030#L183-L221" },
+            { "graphical_cultures", "GraphicalCultures", 0x28u, 0x18u, Ck2NetValueType::GraphicalCultureList, kMod, Ck2NetStatus::Proved, "graphical-culture-list", "", "", "0x14045D030#L45-L165" },
+            { "second_graphical_culture", "SecondGraphicalCulture", 0x28u, 0x0u, Ck2NetValueType::GraphicalCultureRef, kMod, Ck2NetStatus::Proved, "graphical-culture-append", "", "", "0x14045D030#L223-L282" },
+            { "unit_graphical_culture", "UnitGraphicalCulture", 0x40u, 0x0u, Ck2NetValueType::GraphicalCultureRef, kMod, Ck2NetStatus::Proved, "graphical-culture-single", "", "", "0x14045D030#L290-L328" },
+            { "unit_graphical_cultures", "UnitGraphicalCultures", 0x40u, 0x18u, Ck2NetValueType::GraphicalCultureList, kMod, Ck2NetStatus::Proved, "graphical-culture-list", "", "", "0x14045D030#L329-L404" },
+            { "alternate_start", "AlternateStart", 0x108u, 0x0u, Ck2NetValueType::ClauseTrigger, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "", "0x14045D030#L286-L289; 0x14045C850#L94-L99" },
+        };
+        inline constexpr std::uint32_t kFieldCount = 6u;
+
+        static_assert(sizeof(kFields) / sizeof(kFields[0]) == kFieldCount, "field table length does not match kFieldCount");
+        static_assert(kNameOffset + 0x20u <= kSize, "name_offset plus 0x20 exceeds kSize");
+        static_assert(kRegistryRva != 0u, "registry root must be non-zero");
+        static_assert(IsValidFieldWidth(kWidthGraphicalCulture), "graphical_culture has an invalid width");
+        static_assert(IsValidFieldWidth(kWidthGraphicalCultures), "graphical_cultures has an invalid width");
+        static_assert(kOffsetGraphicalCultures + kWidthGraphicalCultures <= kSize, "graphical_cultures exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthSecondGraphicalCulture), "second_graphical_culture has an invalid width");
+        static_assert(IsValidFieldWidth(kWidthUnitGraphicalCulture), "unit_graphical_culture has an invalid width");
+        static_assert(IsValidFieldWidth(kWidthUnitGraphicalCultures), "unit_graphical_cultures has an invalid width");
+        static_assert(kOffsetUnitGraphicalCultures + kWidthUnitGraphicalCultures <= kSize, "unit_graphical_cultures exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthAlternateStart), "alternate_start has an invalid width");
+
+        inline constexpr Ck2NetKindDesc kKind = {
+            "culture_group",
+            "cultures",
+            kLoaderId,
+            kWrapper,
+            kDirIndex,
+            Ck2NetShape::D,
+            Ck2NetNest::None,
+            kSize,
+            kCtorId,
+            kPrepareId,
+            kFinaliseId,
+            Ck2NetScope::None,
+            { kRegistryRva, 0x1u, 0x0u, 0x0u, 0x4u, 0x8u, 0x10u, 0x18u, 0x20u },
+            { Ck2NetInsert::Vector, kInsertId, kPushId },
+            Ck2NetIdRule::None,
+            kIdField,
+            kIdWidth,
+            kIdVector,
+            Ck2NetIdScan::None,
+            kNameOffset,
+            Ck2NetSave::Name,
+            Ck2NetAfterInsert::None,
+            kFields,
+            kFieldCount,
+            "",
+            Ck2NetStatus::Proved,
+            "$name",
+            { "", kParentCreateId, "", kParentField },
+            Ck2NetFind::NameScan,
             kFindId,
         };
     }
@@ -1909,6 +2268,8 @@ namespace ck2net
 
         inline constexpr const Ck2NetKindDesc* kKinds[] = {
             &building::kKind,
+            &culture::kKind,
+            &culture_group::kKind,
             &defined_text::kKind,
             &event_modifier::kKind,
             &game_rule::kKind,
@@ -1922,7 +2283,7 @@ namespace ck2net
             &succession_voting::kKind,
             &trait::kKind,
         };
-        inline constexpr std::uint32_t kKindCount = 13u;
+        inline constexpr std::uint32_t kKindCount = 15u;
     }
 }
 

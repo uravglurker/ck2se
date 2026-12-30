@@ -68,8 +68,6 @@ content,council_positions,voting_patterns,0x140408250,no handler read,"the censu
 content,council_voting,default,0x1404078e0,no handler read,the census did not resolve a handler field for this key
 content,cultures,alternate_start,0x14045d030,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
 content,cultures,file,0x14045d030,no handler read,the census did not resolve a handler field for this key
-content,cultures,second_graphical_culture,0x14045d030,no handler read,"the census names the field but not its type (field-group), so there is no typed read"
-content,cultures,unit_graphical_cultures,0x14045d030,no handler read,"the census names the field but not its type (unknown), so there is no typed read"
 content,execution_methods,extra_effect,0x1403564a0,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
 content,execution_methods,trigger,0x1403564a0,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
 content,execution_methods,weight_multiplier,0x1403564a0,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"

@@ -1,2 +1,3 @@
-kind,locator,note
-job_actions,0x140332710#L88 -> 0x140870C40#L25 -> 0x14086D420#L91,"the job_action parser's default arm forwards every modifier key to 0x140870C40, which reaches the block store 0x14086D420#L91; the embedded event_modifier sits at object+0x188 (0x140332120#L80)"
+kind,locator,note,entity
+job_actions,0x140332710#L88 -> 0x140870C40#L25 -> 0x14086D420#L91,"the job_action parser's default arm forwards every modifier key to 0x140870C40, which reaches the block store 0x14086D420#L91; the embedded event_modifier sits at object+0x188 (0x140332120#L80)",
+cultures,0x14045EAC0#L420-L428 -> 0x14086FFD0#L19 -> 0x14086D420#L91,"the culture parser's character_modifier arm resets and names the embedded event_modifier block at object+0x400 (0x14045DD90#L219 builds it with FUN_14086FFD0, 0x14045EAC0#L420-L428 resets and names it); entity picks the leaf culture base, not the culture_group owner of the census kind",culture

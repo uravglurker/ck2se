@@ -2052,6 +2052,22 @@ CK2SE_PLUGIN_EXPORT void* Ck2NetTest_TraitObject(const char* name) {
     return ContentFindName(ck2net::content::trait::kKind, registry, name);
 }
 
+// The culture/culture_group registry answers by name through its own two finders: the culture
+// hash finder (0x140461F80) and the culture_group linear scan (0x14045C690).
+CK2SE_PLUGIN_EXPORT void* Ck2NetTest_CultureObject(const char* name) {
+    if (name == nullptr) return nullptr;
+    void* registry = ContentResolveRegistry(ck2net::content::culture::kKind);
+    if (registry == nullptr) return nullptr;
+    return ContentFindName(ck2net::content::culture::kKind, registry, name);
+}
+
+CK2SE_PLUGIN_EXPORT void* Ck2NetTest_CultureGroupObject(const char* name) {
+    if (name == nullptr) return nullptr;
+    void* registry = ContentResolveRegistry(ck2net::content::culture_group::kKind);
+    if (registry == nullptr) return nullptr;
+    return ContentFindName(ck2net::content::culture_group::kKind, registry, name);
+}
+
 // The object the event-modifier manager's hash answers by name. The root is indirect (the
 // global at 0x17726D8 holds the 0xc78 manager) and the registry sits at +0.
 CK2SE_PLUGIN_EXPORT void* Ck2NetTest_EventModifierObject(const char* name) {

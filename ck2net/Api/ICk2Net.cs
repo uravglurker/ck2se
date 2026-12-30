@@ -108,6 +108,12 @@ namespace Ck2Net.Api
         /// <summary>Records one trait definition for the native loader. A name the registry already answers starts prefilled from that shipped trait's readable fields and writes only what the builder sets; identity, ordinal, category-driving flags, opposites and loader-derived values are refused on an existing trait. Order is required on every declaration (a trait is saved by ordinal).</summary>
         string Trait(string name, Action<Trait> body);
 
+        /// <summary>Records one culture_group definition for the native loader: the graphical culture lists and the optional alternate_start clause. A name the registry already answers starts prefilled from that shipped group's readable fields and writes only what the builder sets.</summary>
+        string CultureGroup(string name, Action<CultureGroup> body);
+
+        /// <summary>Records one culture definition for the native loader: its parent group name (Group), scalar fields, name lists, parent culture, event modifier pointer and embedded modifier block. A name the registry already answers writes only what the builder sets; Parent, MaleNames, FemaleNames and Group stay create-only.</summary>
+        string Culture(string name, Action<Culture> body);
+
         /// <summary>Records one succession_voting definition keyed by the elective law name (the script token). A name the registry already answers writes into that shipped definition; supplied weighted blocks and stances replace the parsed ones wholesale.</summary>
         string SuccessionVoting(string name, Action<SuccessionVoting> body);
 
@@ -401,6 +407,30 @@ namespace Ck2Net.Api
                 DefinitionClause("job_action", name, "trigger", ClauseInstall.Replace, definition.Trigger);
             if (declared != 0 && definition.Potential != null)
                 DefinitionClause("job_action", name, "potential", ClauseInstall.Replace, definition.Potential);
+            return name;
+        }
+
+        public string CultureGroup(string name, Action<CultureGroup> body)
+        {
+            ArgumentNullException.ThrowIfNull(name);
+            ArgumentNullException.ThrowIfNull(body);
+
+            var definition = new CultureGroup(name);
+            Ck2NetRuntime.PrefillContent("culture_group", name, definition);
+            body(definition);
+            Ck2NetRuntime.DeclareContent(name, definition);
+            return name;
+        }
+
+        public string Culture(string name, Action<Culture> body)
+        {
+            ArgumentNullException.ThrowIfNull(name);
+            ArgumentNullException.ThrowIfNull(body);
+
+            var definition = new Culture(name);
+            Ck2NetRuntime.PrefillContent("culture", name, definition);
+            body(definition);
+            Ck2NetRuntime.DeclareContent(name, definition);
             return name;
         }
 

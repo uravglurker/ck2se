@@ -42,6 +42,17 @@ namespace
         return type == Ck2NetValueType::String || type == Ck2NetValueType::StringList;
     }
 
+    bool IsCultureFreeText(const char* script)
+    {
+        if (script == nullptr) return false;
+        for (const char* freeText : {"male_patronym", "female_patronym", "from_dynasty_prefix",
+                                     "from_dynasty_suffix", "bastard_dynasty_prefix"})
+        {
+            if (std::strcmp(script, freeText) == 0) return true;
+        }
+        return false;
+    }
+
     bool IsOrdinalSaved(Ck2NetSave save)
     {
         return save == Ck2NetSave::Ordinal || save == Ck2NetSave::NameAndOrdinal;
@@ -808,7 +819,9 @@ bool Applier::Validate(const Ck2NetKindDesc& kind,
             }
             else if (IsStringLike(desc->type) &&
                      !(std::strcmp(kind.kind, "job_action") == 0 &&
-                       std::strcmp(desc->script, "events") == 0))
+                       std::strcmp(desc->script, "events") == 0) &&
+                     !(std::strcmp(kind.kind, "culture") == 0 &&
+                       IsCultureFreeText(desc->script)))
             {
                 // The job_action events list names events resolved by the object finaliser against
                 // the event manager, not definitions in the kind's own registry.

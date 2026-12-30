@@ -216,7 +216,8 @@ public static class ImportBaseMembersOutput
 
         var modifierKeys = new Dictionary<string, ModifierEvidence>(StringComparer.Ordinal);
         var modifierKeyOrder = new List<string>();
-        var acceptingKinds = new HashSet<string>(StringComparer.Ordinal);
+        var acceptingKinds = new List<(string Kind, string Entity)>();
+        var acceptingKeys = new HashSet<string>(StringComparer.Ordinal);
         foreach (Row row in modifierEvidence)
         {
             string key = sources.Required(row, "key");
@@ -308,7 +309,10 @@ public static class ImportBaseMembersOutput
                         sources.BaseByEntity[entity] + " for the content side");
                 }
 
-                acceptingKinds.Add(kind);
+                if (acceptingKeys.Add(kind + "\0" + entity))
+                {
+                    acceptingKinds.Add((kind, entity));
+                }
             }
 
             modifierKeys[key] = new ModifierEvidence
@@ -330,25 +334,40 @@ public static class ImportBaseMembersOutput
         foreach (Row row in sources.ModifierKinds)
         {
             string kind = sources.Required(row, "kind");
-            if (!sources.EntityByContentKind.TryGetValue(kind, out string? entity))
+            string explicitEntity = sources.Text(row, "entity");
+            string entity = "";
+            if (explicitEntity != "")
+            {
+                if (!sources.BaseByEntity.ContainsKey(explicitEntity))
+                {
+                    ImportBaseMembersSources.Fail("modifier-kinds.csv row " + row.Line + ": entity '" + explicitEntity + "' has no bases.csv row");
+                }
+
+                entity = explicitEntity;
+            }
+            else if (!sources.EntityByContentKind.TryGetValue(kind, out string? owner))
             {
                 ImportBaseMembersSources.Fail("modifier-kinds.csv row " + row.Line + ": kind '" + kind + "' has no bases.csv content_kind");
+            }
+            else
+            {
+                entity = owner;
             }
 
             if (sources.ShapeByEntity[entity] != "definition-class")
             {
-                ImportBaseMembersSources.Fail("modifier-kinds.csv row " + row.Line + ": kind '" + kind + "' is " + sources.ShapeByEntity[entity] +
+                ImportBaseMembersSources.Fail("modifier-kinds.csv row " + row.Line + ": entity '" + entity + "' is " + sources.ShapeByEntity[entity] +
                     "; a modifier block needs definition-class");
             }
 
-            if (acceptingKinds.Contains(kind))
+            if (!acceptingKeys.Add(kind + "\0" + entity))
             {
-                ImportBaseMembersSources.Fail("modifier-kinds.csv row " + row.Line + ": kind '" + kind + "' already declares the modifier vocabulary");
+                ImportBaseMembersSources.Fail("modifier-kinds.csv row " + row.Line + ": kind '" + kind + "' on entity '" + entity + "' already declares the modifier vocabulary");
             }
 
-            acceptingKinds.Add(kind);
-            modifierKindLocator[kind] = sources.Required(row, "locator");
-            modifierKindNote[kind] = sources.Text(row, "note");
+            acceptingKinds.Add((kind, entity));
+            modifierKindLocator[kind + "\0" + entity] = sources.Required(row, "locator");
+            modifierKindNote[kind + "\0" + entity] = sources.Text(row, "note");
         }
 
         var slotOwner = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -397,10 +416,12 @@ public static class ImportBaseMembersOutput
         }
 
         var modifierRows = new List<Dictionary<string, string>>();
-        foreach (string kind in acceptingKinds.OrderBy(kind => kind, StringComparer.Ordinal))
+        foreach ((string kind, string entity) in acceptingKinds
+                     .OrderBy(target => target.Kind, StringComparer.Ordinal)
+                     .ThenBy(target => target.Entity, StringComparer.Ordinal))
         {
-            string entity = sources.EntityByContentKind[kind];
             string baseName = sources.BaseByEntity[entity];
+            string targetKey = kind + "\0" + entity;
             foreach (ModifierEvidence entry in modifierKeyOrder.Select(key => modifierKeys[key])
                          .OrderBy(entry => entry.Key, StringComparer.Ordinal))
             {
@@ -464,8 +485,8 @@ public static class ImportBaseMembersOutput
                         ["token_id"] = entry.TokenId,
                         ["value_kind"] = entry.ValueKind,
                         ["cover"] = "property",
-                        ["locator"] = modifierKindLocator.TryGetValue(kind, out string? propertyLocator) ? propertyLocator : entry.Locator,
-                        ["note"] = modifierKindNote.TryGetValue(kind, out string? propertyNote) ? propertyNote : entry.Note,
+                        ["locator"] = modifierKindLocator.TryGetValue(targetKey, out string? propertyLocator) ? propertyLocator : entry.Locator,
+                        ["note"] = modifierKindNote.TryGetValue(targetKey, out string? propertyNote) ? propertyNote : entry.Note,
                     });
                     continue;
                 }
@@ -480,8 +501,8 @@ public static class ImportBaseMembersOutput
                     ["token_id"] = "dynamic",
                     ["value_kind"] = entry.ValueKind,
                     ["cover"] = "string",
-                    ["locator"] = modifierKindLocator.TryGetValue(kind, out string? stringLocator) ? stringLocator : entry.Locator,
-                    ["note"] = modifierKindNote.TryGetValue(kind, out string? stringNote) ? stringNote : entry.Note,
+                    ["locator"] = modifierKindLocator.TryGetValue(targetKey, out string? stringLocator) ? stringLocator : entry.Locator,
+                    ["note"] = modifierKindNote.TryGetValue(targetKey, out string? stringNote) ? stringNote : entry.Note,
                 });
             }
         }

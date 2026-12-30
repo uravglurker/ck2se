@@ -32,3 +32,8 @@ trait_visibility,visible,0,0x140AA4C00#L541-L554; 0x140AA91B0#L21-L65,proved
 trait_visibility,same_trait,1,0x140AA4C00#L728-L742,proved
 trait_visibility,hidden_from_others,2,0x140AA4C00#L670-L684,proved
 trait_visibility,hidden,3,0x140AA4C00#L541-L554,proved
+culture_grammar_transform,spanish,0,0x14045EAC0#L353-L384,proved
+culture_grammar_transform,french,1,0x14045EAC0#L353-L384,proved
+culture_grammar_transform,greek,2,0x14045EAC0#L353-L384,proved
+culture_grammar_transform,russian,3,0x14045EAC0#L353-L384,proved
+culture_grammar_transform,none,4,0x14045EAC0#L353-L384,proved

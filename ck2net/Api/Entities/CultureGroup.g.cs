@@ -4,6 +4,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Ck2Net.Api.Content;
 
 namespace Ck2Net.Api
@@ -49,43 +50,31 @@ namespace Ck2Net.Api
         public string GraphicalCulture
         {
             get => GetBag<string>("graphical_culture", default!);
-            set => TrySetGraphicalCulture(value);
+            set => Set("graphical_culture", value);
         }
 
-        private static bool _refusedGraphicalCulture;
-
-        public bool TrySetGraphicalCulture(string value)
+        public IList<string> GraphicalCultures
         {
-            if (!_refusedGraphicalCulture)
-            {
-                _refusedGraphicalCulture = true;
-                BaseLog.Refuse("CultureGroup.GraphicalCulture", "no-mutator");
-            }
-            return false;
+            get => List("graphical_cultures");
+            set => Set("graphical_cultures", System.Linq.Enumerable.ToArray(value));
         }
 
-        public ulong GraphicalCultures
+        public string SecondGraphicalCulture
         {
-            get => GetBag<ulong>("graphical_cultures", default(ulong));
-            set => Set("graphical_cultures", value);
+            get => GetBag<string>("second_graphical_culture", default!);
+            set => Set("second_graphical_culture", value);
         }
 
         public string UnitGraphicalCulture
         {
             get => GetBag<string>("unit_graphical_culture", default!);
-            set => TrySetUnitGraphicalCulture(value);
+            set => Set("unit_graphical_culture", value);
         }
 
-        private static bool _refusedUnitGraphicalCulture;
-
-        public bool TrySetUnitGraphicalCulture(string value)
+        public IList<string> UnitGraphicalCultures
         {
-            if (!_refusedUnitGraphicalCulture)
-            {
-                _refusedUnitGraphicalCulture = true;
-                BaseLog.Refuse("CultureGroup.UnitGraphicalCulture", "no-mutator");
-            }
-            return false;
+            get => List("unit_graphical_cultures");
+            set => Set("unit_graphical_cultures", System.Linq.Enumerable.ToArray(value));
         }
     }
 }

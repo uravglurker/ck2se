@@ -32,6 +32,8 @@ public static class GenContent
         "raw", "engine-string", "engine-string-list", "engine-option-list", "clause-into-compound", "loc-key",
         "job-title-action-list", "parent-name", "constant-int32",
         "trait-visibility", "trait-string-alias", "event-modifier-name",
+        "graphical-culture-list", "graphical-culture-single", "graphical-culture-append",
+        "culture-name-list", "culture-ref",
     };
 
     // Alias writers share an engine slot with a canonical width>0 row, so they are accepted on
@@ -40,6 +42,7 @@ public static class GenContent
     {
         ["int32"] = new[] { "trait-visibility" },
         ["loc-key"] = new[] { "trait-string-alias" },
+        ["graphical-culture-ref"] = new[] { "graphical-culture-append" },
     };
 
     private static readonly Dictionary<string, string> ExpectedWriter = new(StringComparer.Ordinal)
@@ -60,6 +63,10 @@ public static class GenContent
         ["parent-name"] = "parent-name",
         ["const-int32"] = "constant-int32",
         ["event-modifier-name"] = "event-modifier-name",
+        ["graphical-culture-list"] = "graphical-culture-list",
+        ["graphical-culture-ref"] = "graphical-culture-single",
+        ["name-list"] = "culture-name-list",
+        ["culture-ref"] = "culture-ref",
     };
 
     private static readonly string[] EnumColumns = { "enum", "name", "value", "locator", "status" };
@@ -104,12 +111,13 @@ public static class GenContent
     private static readonly Dictionary<string, string> AfterInsert = new(StringComparer.Ordinal)
     {
         ["none"] = "None", ["parse:vtable3"] = "ParseVtable3",
+        ["after-insert: culture alias maps"] = "CultureAliasMaps",
     };
 
     private static readonly Dictionary<string, string> Finds = new(StringComparer.Ordinal)
     {
-        ["none"] = "None", ["name-hash"] = "NameHash", ["token-hash"] = "TokenHash",
-        ["token-search"] = "TokenSearch",
+        ["none"] = "None", ["name-hash"] = "NameHash", ["name-scan"] = "NameScan",
+        ["token-hash"] = "TokenHash", ["token-search"] = "TokenSearch",
     };
 
     private static readonly Dictionary<string, string> Statuses = new(StringComparer.Ordinal)
@@ -146,6 +154,10 @@ public static class GenContent
         ["parent-name"] = new("ParentName", "string"),
         ["const-int32"] = new("Int32", "int"),
         ["event-modifier-name"] = new("EventModifierName", "string"),
+        ["graphical-culture-list"] = new("GraphicalCultureList", "IList<string>"),
+        ["graphical-culture-ref"] = new("GraphicalCultureRef", "string"),
+        ["name-list"] = new("NameList", "IList<string>"),
+        ["culture-ref"] = new("CultureRef", "string"),
     };
 
     private sealed record FieldType(string Cpp, string? Cs, string? EnumName = null);
@@ -751,14 +763,14 @@ public static class GenContent
             var ctorFields = new List<string>();
             foreach (string token in ctorArgs)
             {
-                if (token == "$name" || token == "$ordinal" || token == "$id")
+                if (token == "$name" || token == "$ordinal" || token == "$id" || token == "$group")
                 {
                     continue;
                 }
 
                 if (token.StartsWith("$", StringComparison.Ordinal))
                 {
-                    Fail(row["#source"] + " row " + row["#line"] + ": unknown ctor token '" + token + "' (only $name, $ordinal and $id are supplied)");
+                    Fail(row["#source"] + " row " + row["#line"] + ": unknown ctor token '" + token + "' (only $name, $ordinal, $id and $group are supplied)");
                 }
 
                 Field? field = fields.FirstOrDefault(candidate => candidate.Script == token);
@@ -1181,6 +1193,10 @@ public static class GenContent
             "        ActionList = 13,",
             "        ParentName = 14,",
             "        EventModifierName = 15,",
+            "        GraphicalCultureList = 16,",
+            "        GraphicalCultureRef = 17,",
+            "        NameList = 18,",
+            "        CultureRef = 19,",
             "    };",
             "",
             "    inline constexpr std::uint8_t kCtorArg = 1u << 0;",
@@ -1197,8 +1213,8 @@ public static class GenContent
             "    enum class Ck2NetIdRule : std::uint8_t { None = 0, NextOrdinal = 1, SlotIndex = 2 };",
             "    enum class Ck2NetIdScan : std::uint8_t { None = 0, Vector = 1, Family = 2 };",
             "    enum class Ck2NetSave : std::uint8_t { None = 0, Name = 1, Ordinal = 2, NameAndOrdinal = 3 };",
-            "    enum class Ck2NetAfterInsert : std::uint8_t { None = 0, ParseVtable3 = 1 };",
-            "    enum class Ck2NetFind : std::uint8_t { None = 0, NameHash = 1, TokenHash = 2, TokenSearch = 3 };",
+            "    enum class Ck2NetAfterInsert : std::uint8_t { None = 0, ParseVtable3 = 1, CultureAliasMaps = 2 };",
+            "    enum class Ck2NetFind : std::uint8_t { None = 0, NameHash = 1, TokenHash = 2, TokenSearch = 3, NameScan = 4 };",
             "    enum class Ck2NetWrapper : std::uint8_t { W0 = 0, W1 = 1, W2 = 2, W3 = 3, W4 = 4, W5 = 5 };",
             "    enum class Ck2NetStatus : std::uint8_t { Proved = 0, Inferred = 1 };",
             "",

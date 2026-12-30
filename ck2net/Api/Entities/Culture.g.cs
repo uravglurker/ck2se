@@ -4,6 +4,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Ck2Net.Api.Content;
 
 namespace Ck2Net.Api
@@ -26,5 +27,284 @@ namespace Ck2Net.Api
         public string Name => _name;
 
         public string Title => _name; // localisation key, not text
+
+        private ModifierBlock? _modifiers;
+
+        // The block's float is script units (2 is +2) and its store is x1000; ToMilliUnits applies here,
+        // never to a member this kind types itself.
+        public ModifierBlock Modifiers
+        {
+            get
+            {
+                if (_modifiers == null)
+                    _modifiers = new ModifierBlock(Values, Set);
+                return _modifiers;
+            }
+        }
+
+        private T GetBag<T>(string field, T fallback)
+        {
+            IReadOnlyList<ContentValue> values = Values;
+            for (int index = values.Count - 1; index >= 0; index -= 1)
+            {
+                if (!string.Equals(values[index].Field, field, StringComparison.Ordinal))
+                    continue;
+                object? recorded = values[index].Value;
+                if (recorded is T typed)
+                    return typed;
+                if (recorded != null && typeof(T).IsEnum)
+                    return (T)Enum.ToObject(typeof(T), recorded);
+                throw new InvalidCastException("ck2net: " + field + " recorded " +
+                    (recorded == null ? "null" : recorded.GetType().Name) + ", not " + typeof(T).Name);
+            }
+            return fallback;
+        }
+
+
+        public bool AllowInRulerDesigner
+        {
+            get => GetBag<bool>("allow_in_ruler_designer", false);
+            set => Set("allow_in_ruler_designer", value);
+        }
+
+        public bool AllowLooting
+        {
+            get => GetBag<bool>("allow_looting", false);
+            set => Set("allow_looting", value);
+        }
+
+        public bool BaronTitlesHidden
+        {
+            get => GetBag<bool>("baron_titles_hidden", false);
+            set => Set("baron_titles_hidden", value);
+        }
+
+        public string BastardDynastyPrefix
+        {
+            get => GetBag<string>("bastard_dynasty_prefix", default!);
+            set => Set("bastard_dynasty_prefix", value);
+        }
+
+        public bool Castes
+        {
+            get => GetBag<bool>("castes", false);
+            set => Set("castes", value);
+        }
+
+        public bool CountTitlesHidden
+        {
+            get => GetBag<bool>("count_titles_hidden", false);
+            set => Set("count_titles_hidden", value);
+        }
+
+        public bool DisinheritFromBlinding
+        {
+            get => GetBag<bool>("disinherit_from_blinding", false);
+            set => Set("disinherit_from_blinding", value);
+        }
+
+        public bool DukesCalledKings
+        {
+            get => GetBag<bool>("dukes_called_kings", false);
+            set => Set("dukes_called_kings", value);
+        }
+
+        public bool DynastyNameFirst
+        {
+            get => GetBag<bool>("dynasty_name_first", false);
+            set => Set("dynasty_name_first", value);
+        }
+
+        public bool DynastyTitleNames
+        {
+            get => GetBag<bool>("dynasty_title_names", false);
+            set => Set("dynasty_title_names", value);
+        }
+
+        public int FatherNameChance
+        {
+            get => GetBag<int>("father_name_chance", default(int));
+            set => Set("father_name_chance", value);
+        }
+
+        public IList<string> FemaleNames
+        {
+            get => List("female_names");
+            set => Set("female_names", System.Linq.Enumerable.ToArray(value));
+        }
+
+        public string FemalePatronym
+        {
+            get => GetBag<string>("female_patronym", default!);
+            set => Set("female_patronym", value);
+        }
+
+        public bool Feminist
+        {
+            get => GetBag<bool>("feminist", false);
+            set => Set("feminist", value);
+        }
+
+        public bool FounderNamedDynasties
+        {
+            get => GetBag<bool>("founder_named_dynasties", false);
+            set => Set("founder_named_dynasties", value);
+        }
+
+        public string FromDynastyPrefix
+        {
+            get => GetBag<string>("from_dynasty_prefix", default!);
+            set => Set("from_dynasty_prefix", value);
+        }
+
+        public string FromDynastySuffix
+        {
+            get => GetBag<string>("from_dynasty_suffix", default!);
+            set => Set("from_dynasty_suffix", value);
+        }
+
+        public CultureGrammarTransform GrammarTransform
+        {
+            get => GetBag<CultureGrammarTransform>("grammar_transform", (CultureGrammarTransform)0);
+            set => Set("grammar_transform", (int)value);
+        }
+
+        public string GraphicalCulture
+        {
+            get => GetBag<string>("graphical_culture", default!);
+            set => Set("graphical_culture", value);
+        }
+
+        public IList<string> GraphicalCultures
+        {
+            get => List("graphical_cultures");
+            set => Set("graphical_cultures", System.Linq.Enumerable.ToArray(value));
+        }
+
+        public string Group
+        {
+            get => GetBag<string>("group", default!);
+            set => Set("group", value);
+        }
+
+        public bool Horde
+        {
+            get => GetBag<bool>("horde", false);
+            set => Set("horde", value);
+        }
+
+        public bool IsNameRandomized
+        {
+            get => GetBag<bool>("is_name_randomized", false);
+            set => Set("is_name_randomized", value);
+        }
+
+        public IList<string> MaleNames
+        {
+            get => List("male_names");
+            set => Set("male_names", System.Linq.Enumerable.ToArray(value));
+        }
+
+        public string MalePatronym
+        {
+            get => GetBag<string>("male_patronym", default!);
+            set => Set("male_patronym", value);
+        }
+
+        public int MatGrfNameChance
+        {
+            get => GetBag<int>("mat_grf_name_chance", default(int));
+            set => Set("mat_grf_name_chance", value);
+        }
+
+        public int MatGrmNameChance
+        {
+            get => GetBag<int>("mat_grm_name_chance", default(int));
+            set => Set("mat_grm_name_chance", value);
+        }
+
+        public string Modifier
+        {
+            get => GetBag<string>("modifier", default!);
+            set => Set("modifier", value);
+        }
+
+        public int MotherNameChance
+        {
+            get => GetBag<int>("mother_name_chance", default(int));
+            set => Set("mother_name_chance", value);
+        }
+
+        public bool NomadicInAltStart
+        {
+            get => GetBag<bool>("nomadic_in_alt_start", false);
+            set => Set("nomadic_in_alt_start", value);
+        }
+
+        public string Parent
+        {
+            get => GetBag<string>("parent", default!);
+            set => Set("parent", value);
+        }
+
+        public int PatGrfNameChance
+        {
+            get => GetBag<int>("pat_grf_name_chance", default(int));
+            set => Set("pat_grf_name_chance", value);
+        }
+
+        public int PatGrmNameChance
+        {
+            get => GetBag<int>("pat_grm_name_chance", default(int));
+            set => Set("pat_grm_name_chance", value);
+        }
+
+        public bool Prefix
+        {
+            get => GetBag<bool>("prefix", false);
+            set => Set("prefix", value);
+        }
+
+        public bool Seafarer
+        {
+            get => GetBag<bool>("seafarer", false);
+            set => Set("seafarer", value);
+        }
+
+        public string SecondGraphicalCulture
+        {
+            get => GetBag<string>("second_graphical_culture", default!);
+            set => Set("second_graphical_culture", value);
+        }
+
+        public string SecondaryEventPictures
+        {
+            get => GetBag<string>("secondary_event_pictures", default!);
+            set => Set("secondary_event_pictures", value);
+        }
+
+        public string TribalName
+        {
+            get => GetBag<string>("tribal_name", default!);
+            set => Set("tribal_name", value);
+        }
+
+        public string UnitGraphicalCulture
+        {
+            get => GetBag<string>("unit_graphical_culture", default!);
+            set => Set("unit_graphical_culture", value);
+        }
+
+        public IList<string> UnitGraphicalCultures
+        {
+            get => List("unit_graphical_cultures");
+            set => Set("unit_graphical_cultures", System.Linq.Enumerable.ToArray(value));
+        }
+
+        public bool UsedForRandom
+        {
+            get => GetBag<bool>("used_for_random", false);
+            set => Set("used_for_random", value);
+        }
     }
 }

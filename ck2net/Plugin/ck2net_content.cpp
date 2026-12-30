@@ -53,6 +53,12 @@ constexpr ModifierBlockKindRow kModifierBlockKinds[] = {
      "has-value byte is read at object+0x519 (0x1401EDC10#L208) and the whole block is "
      "accumulated at 0x1401EF8C0#L1025",
      0x188u},
+    {"culture",
+     "0x14045DD90#L219 (the culture ctor calls FUN_14086FFD0 on object+0x400) -> "
+     "0x14086FFD0#L19 (FUN_14086CD20(param_1), so the 0x420 block is at +0x400); "
+     "0x14045EAC0#L420-L428 (the parser's character_modifier arm resets and names it); "
+     "the modifier keys accumulate through 0x14086D420#L91; the has-value byte is at +0x791",
+     0x400u},
     {"law",
      "0x140464340#L30 (the ctor calls FUN_14086cd20 on the object, so the block is at +0); "
      "0x140466370#L385 (the handler's default arm calls FUN_14086D420, store #L91)"},
@@ -328,6 +334,197 @@ void WriteDefinitionModifierBlock(const ck2net::Ck2NetKindDesc& kind, void* obje
     }
 }
 
+std::string ReadContentObjectString(const void* object, std::size_t offset) {
+    std::string text;
+    if (object == nullptr) return text;
+    const auto* bytes = static_cast<const unsigned char*>(object) + offset;
+    std::size_t size = 0;
+    std::size_t capacity = 0;
+    std::memcpy(&size, bytes + 0x10, sizeof(size));
+    std::memcpy(&capacity, bytes + 0x18, sizeof(capacity));
+    if (size > 4096) return text;
+    if (capacity < 16) {
+        if (size > 15) return text;
+        text.assign(reinterpret_cast<const char*>(bytes), size);
+        return text;
+    }
+    const char* heap = nullptr;
+    std::memcpy(&heap, bytes, sizeof(heap));
+    if (heap != nullptr && size > 0) text.assign(heap, size);
+    return text;
+}
+
+void FillContentString(unsigned char* text, const char* value, std::size_t length) {
+    std::memset(text, 0, 0x20);
+    *reinterpret_cast<std::size_t*>(text + 0x18) = 15;
+    auto assign = reinterpret_cast<void(__cdecl*)(void*, const char*, std::size_t)>(
+        ContentResolveId(kIdContentStringAssign));
+    if (assign != nullptr) assign(text, value != nullptr ? value : "", length);
+}
+
+void* ResolveGraphicalCultureName(const std::string& name) {
+    auto getManager = reinterpret_cast<void*(__cdecl*)()>(
+        ContentResolveId(kIdGraphicalCultureManager));
+    auto find = reinterpret_cast<void*(__cdecl*)(void*, void*)>(
+        ContentResolveId(kIdGraphicalCultureLookup));
+    if (getManager == nullptr || find == nullptr) return nullptr;
+    void* manager = getManager();
+    if (manager == nullptr) return nullptr;
+    alignas(16) unsigned char text[0x20] = {};
+    FillContentString(text, name.c_str(), name.size());
+    return find(manager, text);
+}
+
+bool WriteGraphicalCultureField(const ck2net::Ck2NetKindDesc& kind, void* object,
+                                const ck2net::Ck2NetFieldDesc& field,
+                                const ck2net::content::DeclaredField& value, bool replace,
+                                char* error, std::size_t capacity) {
+    if (field.offset + 0x18 > kind.size) {
+        std::snprintf(error, capacity, "the graphical culture list exceeds the object");
+        return false;
+    }
+    auto push = reinterpret_cast<void(__cdecl*)(void*, void*)>(ContentResolveId(2900));
+    if (push == nullptr) {
+        std::snprintf(error, capacity, "the vector push helper did not resolve");
+        return false;
+    }
+    struct VectorHeader {
+        unsigned char* begin;
+        unsigned char* end;
+        unsigned char* cap;
+    };
+    auto* header = reinterpret_cast<VectorHeader*>(static_cast<unsigned char*>(object) +
+                                                   field.offset);
+    if (replace) header->end = header->begin;
+    auto pushOne = [&](const std::string& name) -> bool {
+        void* resolved = ResolveGraphicalCultureName(name);
+        if (resolved == nullptr) {
+            std::snprintf(error, capacity, "graphical culture '%s' did not resolve", name.c_str());
+            return false;
+        }
+        void* element = resolved;
+        push(header, &element);
+        return true;
+    };
+    if (field.type == ck2net::Ck2NetValueType::GraphicalCultureRef) {
+        if (value.text == nullptr) {
+            std::snprintf(error, capacity, "the graphical culture name is missing");
+            return false;
+        }
+        return pushOne(value.text);
+    }
+    for (std::uint32_t index = 0; index < value.itemCount; ++index) {
+        if (!pushOne(value.items != nullptr && value.items[index] != nullptr
+                         ? value.items[index]
+                         : ""))
+            return false;
+    }
+    return true;
+}
+
+bool WriteCultureNameList(const ck2net::Ck2NetKindDesc& kind, void* object,
+                          const ck2net::Ck2NetFieldDesc& field,
+                          const ck2net::content::DeclaredField& value, char* error,
+                          std::size_t capacity) {
+    std::size_t primaryOffset = 0, altOffset = 0, weightOffset = 0, totalOffset = 0;
+    if (std::strcmp(field.script, "male_names") == 0) {
+        primaryOffset = 0x1b8;
+        altOffset = 0x1e8;
+        weightOffset = 0x1d0;
+        totalOffset = 0x200;
+    } else if (std::strcmp(field.script, "female_names") == 0) {
+        primaryOffset = 0x208;
+        altOffset = 0x220;
+        weightOffset = 0x238;
+        totalOffset = 0x250;
+    } else {
+        std::snprintf(error, capacity, "unknown culture name list '%s'", field.script);
+        return false;
+    }
+    if (totalOffset + sizeof(std::int32_t) > kind.size) {
+        std::snprintf(error, capacity, "the name list exceeds the object");
+        return false;
+    }
+    auto pushString = reinterpret_cast<void(__cdecl*)(void*, void*)>(
+        ContentResolveId(kIdCultureStringVectorPush));
+    auto pushInt = reinterpret_cast<void(__cdecl*)(void*, void*)>(
+        ContentResolveId(kIdCultureIntVectorPush));
+    if (pushString == nullptr || pushInt == nullptr) {
+        std::snprintf(error, capacity, "the culture name-list vector helpers did not resolve");
+        return false;
+    }
+    auto* bytes = static_cast<unsigned char*>(object);
+    for (std::uint32_t index = 0; index < value.itemCount; ++index) {
+        std::string entry = value.items != nullptr && value.items[index] != nullptr
+                                ? value.items[index]
+                                : "";
+        std::size_t colon = entry.find(':');
+        std::string namePart = colon == std::string::npos ? entry : entry.substr(0, colon);
+        std::int32_t weight = 100;
+        if (colon != std::string::npos) {
+            std::size_t colonEnd = entry.find(':', colon + 1);
+            std::string weightPart = entry.substr(
+                colon + 1, colonEnd == std::string::npos ? std::string::npos
+                                                         : colonEnd - colon - 1);
+            weight = std::atoi(weightPart.c_str());
+            if (weight < 0) weight = 0;
+        }
+        std::size_t under = namePart.find('_');
+        std::string primary = under == std::string::npos ? namePart : namePart.substr(0, under);
+        std::string alternate;
+        if (under != std::string::npos) {
+            std::size_t second = namePart.find('_', under + 1);
+            alternate = namePart.substr(under + 1, second == std::string::npos
+                                                        ? std::string::npos
+                                                        : second - under - 1);
+        }
+        alignas(16) unsigned char primaryText[0x20] = {};
+        alignas(16) unsigned char altText[0x20] = {};
+        FillContentString(primaryText, primary.c_str(), primary.size());
+        FillContentString(altText, alternate.c_str(), alternate.size());
+        pushString(bytes + primaryOffset, primaryText);
+        pushString(bytes + altOffset, altText);
+        pushInt(bytes + weightOffset, &weight);
+        std::int32_t total = 0;
+        std::memcpy(&total, bytes + totalOffset, sizeof(total));
+        total += weight;
+        std::memcpy(bytes + totalOffset, &total, sizeof(total));
+    }
+    return true;
+}
+
+bool WriteCultureRef(const ck2net::Ck2NetKindDesc& kind, void* object,
+                     const ck2net::Ck2NetFieldDesc& field,
+                     const ck2net::content::DeclaredField& value, char* error,
+                     std::size_t capacity) {
+    if (field.offset + sizeof(void*) > kind.size) {
+        std::snprintf(error, capacity, "the culture reference exceeds the object");
+        return false;
+    }
+    const ck2net::Ck2NetKindDesc* cultureKind = ContentKindDesc("culture");
+    if (cultureKind == nullptr) {
+        std::snprintf(error, capacity, "the culture kind is not in this build");
+        return false;
+    }
+    void* registry = ContentResolveRegistry(*cultureKind);
+    if (registry == nullptr) {
+        std::snprintf(error, capacity, "the culture registry is not in this process");
+        return false;
+    }
+    const char* name = value.text != nullptr ? value.text : "";
+    if (name[0] == '\0') {
+        std::snprintf(error, capacity, "the culture reference name is empty");
+        return false;
+    }
+    void* target = ContentFindName(*cultureKind, registry, name);
+    if (target == nullptr) {
+        std::snprintf(error, capacity, "culture '%s' does not resolve", name);
+        return false;
+    }
+    std::memcpy(static_cast<unsigned char*>(object) + field.offset, &target, sizeof(target));
+    return true;
+}
+
 int __cdecl TableDeclareContent(const char* kind, const char* modId, const char* name, int order,
                                 int hasOrder, const ck2net::content::DeclaredField* fields,
                                 int fieldCount) {
@@ -529,6 +726,18 @@ void ContentConstruct(const ck2net::Ck2NetKindDesc& kind, void* object, const ch
         return;
     }
 
+    // culture ($group,$name): the ctor is (object, parent group, name string). The parent group
+    // pointer is written by ContentLinkParentCulture after the construct; the ctor only stores it.
+    if (std::strcmp(kind.kind, "culture") == 0) {
+        reinterpret_cast<void(__cdecl*)(void*, void*, void*)>(ctor)(object, nullptr, text);
+        auto nameBlock = reinterpret_cast<void(__cdecl*)(void*, const char*)>(
+            ContentResolveId(kIdCultureBlockName));
+        if (nameBlock != nullptr)
+            nameBlock(static_cast<unsigned char*>(object) + 0x400, name);
+        WriteDefinitionModifierBlock(kind, object, name);
+        return;
+    }
+
     // `$id`: the ctor takes the object's identity and nothing else. The identity is the token id
     // of the name (0x140C37D50), which is the word the kind's registry searches on (game_rule:
     // the binary search over +0x10 at 0x140730270#L17-L40).
@@ -622,6 +831,9 @@ void ContentInsertHash(const ck2net::Ck2NetKindDesc& kind, void* registry, void*
 }
 
 void ContentInsertVector(const ck2net::Ck2NetKindDesc& kind, void* registry, void* object) {
+    // A culture is nested in its group list and the DB name hash; the DB +0x10 vector holds the
+    // groups, so the generic vector push would file the culture as a group.
+    if (std::strcmp(kind.kind, "culture") == 0) return;
     if (kind.insert.kind == ck2net::Ck2NetInsert::Value) {
         // Shape E: the vector holds the record itself, so the append copies `size` bytes into
         // `end` after growing, and the same identity id goes into the parallel u32 vector the
@@ -1010,6 +1222,16 @@ bool ContentWriteField(const ck2net::Ck2NetKindDesc& kind, void* object,
     }
     if (writer == "trait-string-alias")
         return ContentWriteString(kind, object, field, value, error, capacity);
+    if (writer == "graphical-culture-list")
+        return WriteGraphicalCultureField(kind, object, field, value, true, error, capacity);
+    if (writer == "graphical-culture-single")
+        return WriteGraphicalCultureField(kind, object, field, value, true, error, capacity);
+    if (writer == "graphical-culture-append")
+        return WriteGraphicalCultureField(kind, object, field, value, false, error, capacity);
+    if (writer == "culture-name-list")
+        return WriteCultureNameList(kind, object, field, value, error, capacity);
+    if (writer == "culture-ref")
+        return WriteCultureRef(kind, object, field, value, error, capacity);
     if (writer == "event-modifier-name") {
         if (field.offset + sizeof(void*) > kind.size) {
             std::snprintf(error, capacity, "event-modifier-name field exceeds the object");
@@ -1053,11 +1275,18 @@ void* ContentFindName(const ck2net::Ck2NetKindDesc& kind, void* registry, const 
     alignas(16) unsigned char text[0x20] = {};
     *reinterpret_cast<std::size_t*>(text + 0x18) = 15;
     assign(text, name, std::strlen(name));
-    if (kind.find == ck2net::Ck2NetFind::NameHash) {
+    if (kind.find == ck2net::Ck2NetFind::NameHash ||
+        kind.find == ck2net::Ck2NetFind::NameScan) {
         auto find = reinterpret_cast<void*(__cdecl*)(void*, void*)>(
             ContentResolveId(kind.findId));
         if (find == nullptr) return nullptr;
-        return find(static_cast<unsigned char*>(registry) + kind.registry.count, text);
+        void* found = find(static_cast<unsigned char*>(registry) + kind.registry.count, text);
+        if (found == nullptr) return nullptr;
+        if (kind.find == ck2net::Ck2NetFind::NameScan && kind.nameOffset != 0) {
+            // The group scan returns the default sentinel on a miss; accept only a real match.
+            if (ReadContentObjectString(found, kind.nameOffset) != name) return nullptr;
+        }
+        return found;
     }
     auto intern = reinterpret_cast<std::uint32_t(__cdecl*)(void*)>(
         ContentResolveId(kIdTokenId));
@@ -1071,6 +1300,76 @@ void* ContentFindName(const ck2net::Ck2NetKindDesc& kind, void* registry, const 
     auto byId = reinterpret_cast<void*(__cdecl*)(void*, std::uint32_t, char)>(
         ContentResolveId(kind.findId));
     return byId != nullptr ? byId(registry, id, 1) : nullptr;
+}
+
+bool ContentLinkParentCulture(const ck2net::Ck2NetKindDesc& kind, void* registry, void* object,
+                              const char* parentName) {
+    if (registry == nullptr || object == nullptr) return false;
+    if (parentName == nullptr || parentName[0] == '\0') return false;
+    const ck2net::Ck2NetKindDesc* parentKind = ContentKindDesc(kind.parent.kind);
+    if (parentKind == nullptr) return false;
+    void* parentRegistry = ContentResolveRegistry(*parentKind);
+    if (parentRegistry == nullptr) return false;
+    void* group = ContentFindName(*parentKind, parentRegistry, parentName);
+    if (group == nullptr) return false;
+    if (kind.parent.field != 0 && kind.parent.field + sizeof(group) <= kind.size)
+        std::memcpy(static_cast<unsigned char*>(object) + kind.parent.field, &group,
+                    sizeof(group));
+    auto* groupBytes = static_cast<unsigned char*>(group);
+    void* last = nullptr;
+    std::memcpy(&last, groupBytes + 0x18, sizeof(last));
+    void* node = ContentAllocate(0x20);
+    if (node == nullptr) return false;
+    std::memset(node, 0, 0x20);
+    auto* nodeBytes = static_cast<unsigned char*>(node);
+    std::memcpy(nodeBytes, &object, sizeof(object));
+    std::memcpy(nodeBytes + 8, &last, sizeof(last));
+    std::memcpy(groupBytes + 0x18, &node, sizeof(node));
+    std::int32_t count = 0;
+    std::memcpy(&count, groupBytes + 0x20, sizeof(count));
+    ++count;
+    std::memcpy(groupBytes + 0x20, &count, sizeof(count));
+    if (count == 1) {
+        std::memcpy(groupBytes + 0x10, &node, sizeof(node));
+    } else if (last != nullptr) {
+        std::memcpy(static_cast<unsigned char*>(last) + 0x10, &node, sizeof(node));
+    }
+    return true;
+}
+
+void ContentAfterInsertCulture(const ck2net::Ck2NetKindDesc& kind, void* registry, void* object) {
+    if (registry == nullptr || object == nullptr) return;
+    auto alias = reinterpret_cast<void(__cdecl*)(void*, void*, void*)>(
+        ContentResolveId(kIdCultureAliasMap));
+    if (alias == nullptr) return;
+    auto* bytes = static_cast<unsigned char*>(object);
+    auto fanOut = [&](std::size_t primaryOffset, std::size_t altOffset) {
+        auto* primaryHeader = reinterpret_cast<unsigned char**>(bytes + primaryOffset);
+        auto* altHeader = reinterpret_cast<unsigned char**>(bytes + altOffset);
+        if (primaryHeader[0] == nullptr || primaryHeader[1] == nullptr ||
+            altHeader[0] == nullptr || altHeader[1] == nullptr)
+            return;
+        if (primaryHeader[1] < primaryHeader[0] || altHeader[1] < altHeader[0]) return;
+        std::size_t primaryCount =
+            static_cast<std::size_t>(primaryHeader[1] - primaryHeader[0]) / 0x20;
+        std::size_t altCount = static_cast<std::size_t>(altHeader[1] - altHeader[0]) / 0x20;
+        std::size_t count = primaryCount < altCount ? primaryCount : altCount;
+        for (std::size_t index = 0; index < count; ++index) {
+            std::string primary = ReadContentObjectString(
+                primaryHeader[0] + index * 0x20, 0);
+            std::string alternate = ReadContentObjectString(
+                altHeader[0] + index * 0x20, 0);
+            if (primary.empty() || alternate.empty()) continue;
+            alignas(16) unsigned char primaryText[0x20] = {};
+            alignas(16) unsigned char altText[0x20] = {};
+            FillContentString(primaryText, primary.c_str(), primary.size());
+            FillContentString(altText, alternate.c_str(), alternate.size());
+            alias(registry, primaryText, altText);
+        }
+    };
+    fanOut(0x1b8, 0x1e8);
+    fanOut(0x208, 0x220);
+    (void)kind;
 }
 
 namespace {

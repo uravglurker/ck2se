@@ -58,6 +58,18 @@ namespace content
         case Ck2NetValueType::ParentName:
             return {CheckShape::Unverifiable,
                     "the parent adapter owns the layout; there is no scalar at a single offset"};
+        case Ck2NetValueType::GraphicalCultureList:
+            return {CheckShape::Unverifiable,
+                    "the graphical culture list is an 8-byte pointer vector owned by the adapter"};
+        case Ck2NetValueType::GraphicalCultureRef:
+            return {CheckShape::Unverifiable,
+                    "a graphical culture name resolves to an engine pointer; there is no scalar view"};
+        case Ck2NetValueType::NameList:
+            return {CheckShape::Unverifiable,
+                    "the culture name list owns three vector headers and a count, not a scalar or string list"};
+        case Ck2NetValueType::CultureRef:
+            return {CheckShape::Unverifiable,
+                    "a culture name resolves to an engine pointer; there is no scalar view"};
         default:
             break;
         }

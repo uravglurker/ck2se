@@ -21,17 +21,31 @@ and a CK2 3.3.3 `CK2game.exe` (`--exe` or `CK2_GAME_EXE`). It writes
   `parent-name` with the `parent-name` writer (shape D parent references),
   `const-int32` with the `constant-int32` writer (keys the engine parser maps
   to a fixed word), `event-modifier-name` with the `event-modifier-name` writer
-  (an `event_modifier` name resolved to its engine pointer by `FUN_140874D00`)
+  (an `event_modifier` name resolved to its engine pointer by `FUN_140874D00`),
+  `graphical-culture-list` with the `graphical-culture-list` writer (names resolved
+  through `FUN_1407BA2E0` into the 8-byte pointer vector), `graphical-culture-ref`
+  with the `graphical-culture-single` or `graphical-culture-append` writer (one name
+  replacing or appending to that vector), `name-list` with the `culture-name-list`
+  writer (the culture name lists and their weight total) and `culture-ref` with the
+  `culture-ref` writer (a culture name resolved through the culture finder into the
+  `parent` pointer)
   and the `create-only` access token for fields that cannot
   change on an existing definition. Width-0 alias rows may use the
   `trait-visibility` writer (the two visibility spellings sharing `+0xe88`) or
   the `trait-string-alias` writer (the `child_compliment_adj` alias of
-  `female_compliment_adj` at `+0x520`); a trait row's shape C carries no
+  `female_compliment_adj` at `+0x520`) or `graphical-culture-append` for a
+  `graphical-culture-ref` alias; a trait row's shape C carries no
   `category_*` columns because its loader fan-out is hand-written
-  (`ContentAfterInsertTrait`) rather than a single category byte. `kinds.csv` names each
-  registry's finder shape in `find` (`none`, `name-hash`, `token-hash`, `token-search`) and its
+  (`ContentAfterInsertTrait`) rather than a single category byte. `ctor_args` accepts
+  `$name`, `$ordinal`, `$id` and `$group`; `$group` is the shape D parent pointer
+  the culture ctor takes and `ContentLinkParentCulture` fills after the construct.
+  `kinds.csv` names each
+  registry's finder shape in `find` (`none`, `name-hash`, `name-scan`, `token-hash`, `token-search`) and its
   CK2AL id in `find_id`, so one data-driven `ContentFindName` serves every kind instead of
-  per-kind branches. Which fields the generic `ReadContentFields` entry can read back is derived
+  per-kind branches; `name-scan` is the linear-scan finder whose result is checked
+  against the name because a miss returns the default sentinel. `engine_after_insert`
+  accepts `after-insert: culture alias maps` for the culture name-alias fan-out
+  (`ContentAfterInsertCulture`), beside `none` and `parse:vtable3`. Which fields the generic `ReadContentFields` entry can read back is derived
   from the same field row: a plain scalar/enum/bool/float/`std::string`/string-list type stored at
   a declared offset (including the width-0 trait visibility and string aliases); clause delegates,
   weighted blocks, option/action lists, parent links and `constant-int32` mode words are
@@ -57,7 +71,10 @@ and a CK2 3.3.3 `CK2game.exe` (`--exe` or `CK2_GAME_EXE`). It writes
   member the partial C# file declares. `modifier-kinds.csv` names content
   kinds beyond the census `applies_to` list that accept the shared modifier
   vocabulary (and supplies the row locator/note for their generated
-  `modifier-keys.csv` rows); `job_action` adds its 415 rows that way.
+  `modifier-keys.csv` rows); `job_action` adds its 415 rows that way. Its
+  optional `entity` column selects a specific `bases.csv` entity when several
+  bases share the kind's `content_kind` (`cultures` maps to `culture_group` by
+  the census owner, so the `culture` row names `entity=culture`).
 - Content kinds map to `Base` types through two keys, not through `family`.
   `bases.csv` `content_kind` is the census kind a base belongs to; several
   bases may share it (`culture_group` and `culture` are both `cultures`,

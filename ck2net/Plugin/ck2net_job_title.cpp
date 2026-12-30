@@ -189,6 +189,10 @@ void ContentAfterInsert(const ck2net::Ck2NetKindDesc& kind, void* registry, void
     // that is not idempotent, so a modify-existing write does not re-run them.
     if (existing)
         return;
+    if (std::strcmp(kind.kind, "culture") == 0) {
+        ContentAfterInsertCulture(kind, registry, object);
+        return;
+    }
     if (std::strcmp(kind.kind, "trait") == 0) {
         ContentAfterInsertTrait(kind, registry, object);
         return;

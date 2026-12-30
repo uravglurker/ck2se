@@ -892,6 +892,30 @@ extern std::vector<std::string> g_traitFinaliseOpposites;
 
 void RunTraitTests(HMODULE module);
 
+// The culture/culture_group content kinds: registry DB stand-in, group ctor/finder, culture
+// ctor/hash insert/finder, alias map, name-list vector pushes and the embedded block namer.
+void ResetCultureStandIn();
+void* CultureStandInSlot();
+void* SeedCultureGroupStandIn(const char* name);
+void* SeedCultureStandIn(const char* name);
+void* FindCultureGroupStandIn(const char* name);
+void* FindCultureStandIn(const char* name);
+void* __cdecl StandInCultureContentGroupCtor(void* self, void* text, unsigned int ordinal);
+void* __cdecl StandInCultureContentCtor(void* self, void* parent, void* text);
+void* __cdecl StandInCultureContentGroupFind(void* database, void* nameString);
+void* __cdecl StandInCultureContentFind(void* database, void* nameString);
+void* __cdecl StandInCultureContentHashInsert(void* database, void* object);
+void __cdecl StandInCultureContentAliasMap(void* database, void* primary, void* alternate);
+void __cdecl StandInCultureContentStringVectorPush(void* vector, void* stringPointer);
+void __cdecl StandInCultureContentIntVectorPush(void* vector, int* value);
+void __cdecl StandInCultureContentBlockName(void* block, const char* name);
+extern int g_cultureCtorCalls;
+extern int g_cultureGroupCtorCalls;
+extern std::vector<std::pair<std::string, std::string>> g_cultureAliasCalls;
+extern std::string g_cultureBlockName;
+extern bool g_cultureContentMode;
+void RunCultureTests(HMODULE module);
+
 // The succession_voting token-keyed registry stand-in: vector at +0x00/+0x08/+0x10, count +0x18,
 // bucket count 0x1ff at +0x1c and bucket pointers at +0x20; the object ctor lays out the 0x248
 // definition and finder FUN_140a2e3a0 walks buckets comparing the u32 token id at +0x10.

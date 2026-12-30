@@ -901,6 +901,14 @@ constexpr std::uint64_t kIdContentAppendWindow = 7296;    // 0x140387290 the app
 constexpr std::uint64_t kIdLawGroupFindName = 8897;       // 0x14046DAD0 law-group name finder
 constexpr std::uint64_t kIdLawAttachDefaultGroup = 8846;  // 0x1404650A0 law -> group pointer and flags
 constexpr std::uint32_t kLawDefaultGroupCellRva = 0x1665E70; // DAT_141665E70, a cell to the default group
+// cultures (kinds.csv): the name-alias map insert, the string/int vector pushes, the graphical
+// culture lookup and its lazy manager, and the embedded block namer.
+constexpr std::uint64_t kIdCultureAliasMap = 8771;        // 0x14045C770 alias map insert
+constexpr std::uint64_t kIdCultureStringVectorPush = 3896; // 0x140169E00 vector<string> push
+constexpr std::uint64_t kIdCultureIntVectorPush = 3099;   // 0x1400EB720 vector<int> push
+constexpr std::uint64_t kIdGraphicalCultureManager = 14124; // 0x1407B9820 graphical culture DB
+constexpr std::uint64_t kIdGraphicalCultureLookup = 14128;  // 0x1407BA2E0 graphical culture find
+constexpr std::uint64_t kIdCultureBlockName = 15268;      // 0x140870910 name the embedded modifier block
 
 // defined_text: the loader builds the 0x58 provider inline (0x140463530#L208-L216),
 // so there is no provider ctor id; the 0x120 entry keeps its own ctor (0x140462AC0, 8820) and the
@@ -1500,8 +1508,10 @@ unsigned char __cdecl TableReadContentFields(const char* kindUtf8, const char* n
 void ContentAfterInsert(const ck2net::Ck2NetKindDesc& kind, void* registry, void* object,
                         bool existing);
 bool ContentLinkParent(const ck2net::Ck2NetKindDesc& kind, void* registry, void* object, const char* parentName);
+bool ContentLinkParentCulture(const ck2net::Ck2NetKindDesc& kind, void* registry, void* object, const char* parentName);
 void ContentAfterInsertLawAndGroup(const ck2net::Ck2NetKindDesc& kind, void* registry, void* object);
 void ContentAfterInsertTrait(const ck2net::Ck2NetKindDesc& kind, void* registry, void* object);
+void ContentAfterInsertCulture(const ck2net::Ck2NetKindDesc& kind, void* registry, void* object);
 unsigned char __cdecl TableRegisterDefinedText(const char* kind, const char* modId, const char* name, const DefinedTextEntrySpec* entries, int entryCount, const char* fallbackKey, unsigned char random);
 void BuildDefinedTexts();
 bool InstallContentWindow();
