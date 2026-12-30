@@ -1589,27 +1589,31 @@ Scripted score values use a related but separate object-level seam: see [Scripte
 A scripted score value in `common/scripted_score_values/*.txt` is a named bag of modifier objects that a weighted block copies by pointer at parse time. CK2NET can take over one of those shared modifiers (override or wrap its contribution) or add a new name for blocks parsed after `Configure`:
 
 ```csharp
-public delegate double ScoreFactor(Character me); // 1.0 = neutral multiplier
-public delegate double ScorePoints(Character me); // points: 1.0 = one unit
-
-net.OverrideScoreValue("interesting_courtier_selection_score", me => 2.0);       // multiply
-net.OverrideScoreValueAdd("interesting_courtier_selection_score", me => 3.0);    // add points
-net.OverrideScoreValueSet("interesting_courtier_selection_score", me => 10.0);   // absolute value
-net.WrapScoreValue("interesting_courtier_selection_score",
-    (Character me, double original) => original * 2.0);                          // original factor or points
-net.AddScoreValueModifier("interesting_courtier_selection_score", me => 1.5);   // keep the original, then add points
-net.ScoreValue("my_new_score", me => 1.25);                                      // define a new name
+net.ScoreValue("interesting_courtier_selection_score", s =>
+    s.Multiply = me => 2.0);                                                     // replace with value * f(me)
+net.ScoreValue("another_score", s => s.Add = me => 3.0);                         // replace with value + f(me)
+net.ScoreValue("another_score", s => s.Set = me => 10.0);                        // replace with f(me)
+net.ScoreValue("interesting_courtier_selection_score", s =>
+    s.Wrap = (Character me, double original) => original * 2.0);                 // original factor or points
+net.ScoreValue("interesting_courtier_selection_score", s =>
+    s.AddAfter = me => 1.5);                                                     // keep original math, then add points
+net.ScoreValue("my_new_score", s => s.Multiply = me => 1.25);                    // define a new name
+net.ScoreValue("my_plain_score", s => { });                                      // neutral define (1.0 multiplier)
 bool known = net.HasScoreValue("interesting_courtier_selection_score");          // exact-name map probe
 ```
 
-| Call | What runs |
+`net.ScoreValue(name, body)` hands a `Ck2Net.Api.ScoreValue` builder to `body`. `ScoreValue.Exists` is read-only and prefilled before the body runs: whether the engine's score-value name map already holds the exact name and has a script modifier to take over. Set at most one of the five delegate members; none is neutral (a new name is defined as a 1.0 multiplier; an existing definition is left untouched). A body that sets two members is refused with an `ArgumentException` (the host rejects the mod with that line). `Multiply` is also how a new name is defined (mode 5); `Add`, `Set`, `Wrap` and `AddAfter` need an existing `.txt` definition with at least one modifier.
+
+| Builder state | What runs |
 | --- | --- |
-| `OverrideScoreValue(name, factor)` | Replaces the anchor's contribution with `value * factor(me)` at the anchor's position; the original modifier math does not run |
-| `OverrideScoreValueAdd(name, points)` | Replaces it with `value + points(me)` |
-| `OverrideScoreValueSet(name, value)` | Replaces it with the absolute `value(me)` |
-| `WrapScoreValue(name, body)` | `body(me, original)` receives the anchor's original `+0x60` value divided by 1000 (a factor such as `1.5` when the anchor class is multiplicative, points such as `0.25` when it is additive) and returns the replacement applied the same way |
-| `AddScoreValueModifier(name, points)` | Runs the original anchor apply slot, then adds `points(me)` |
-| `ScoreValue(name, factor)` | Defines a new name in the engine map with one host multiplier modifier, for weighted blocks parsed after `Configure` |
+| `s.Multiply = me => f` (existing name) | Replaces the anchor's contribution with `value * f(me)` at the anchor's position; the original modifier math does not run |
+| `s.Add = me => f` | Replaces it with `value + f(me)` |
+| `s.Set = me => f` | Replaces it with the absolute `f(me)` |
+| `s.Wrap = (me, original) => g` | `g(me, original)` receives the anchor's original `+0x60` value divided by 1000 (a factor such as `1.5` when the anchor class is multiplicative, points such as `0.25` when it is additive) and returns the replacement applied the same way |
+| `s.AddAfter = me => f` | Runs the original anchor apply slot, then adds `f(me)` |
+| `s.Multiply = me => f` (new name) | Defines a new name in the engine map with one host multiplier modifier, for weighted blocks parsed after `Configure` |
+| none set (new name) | Neutral define: the new name is a 1.0 multiplier |
+| none set (existing name) | Leaves the definition untouched (no host registration) |
 | `HasScoreValue(name)` | Whether the engine's score-value name map holds the exact name |
 
 A 23-slot modifier class vtable is copied through slot 22; the host reads slot 23 for every class and never calls it (the extra read is inside the guarded copy and safe for the 23-slot classes).
@@ -1624,7 +1628,7 @@ A 23-slot modifier class vtable is copied through slot 22; the host reads slot 2
 
 **Global effect.** All referencing blocks share the identical modifier object pointers, so a registration changes every block that references the name - including the eight hardcoded AI acceptance blocks (`ask_for_excommunication_chance` and the rest). There is no per-block or per-caller scoping. Precedence between two mods naming the same score value is first registration wins, and the second is refused with one line naming the first mod. The anchor's class and position decide the ordering: additive classes are prepended at parse time, so an additive anchor sits at the front of the referencing block's modifier vector; a multiplicative anchor stays where the parse placed it.
 
-**Rollback and failure.** A rejected mod's `Configure` restores every anchor and neutered object's original vptr, drops the score-value entry, and its bodies are no longer reachable. A name created with `ScoreValue` stays in the engine's name map as an inert neutral multiplier (the map has no erase entry called here); it no longer runs the rejected mod's body. Because the name still resolves, a later `ScoreValue(name, ...)` is refused as already defined in `common/scripted_score_values`; a later `OverrideScoreValue(name, ...)` can take over that inert placeholder.
+**Rollback and failure.** A rejected mod's `Configure` restores every anchor and neutered object's original vptr, drops the score-value entry, and its bodies are no longer reachable. A name created with `ScoreValue` stays in the engine's name map as an inert neutral multiplier (the map has no erase entry called here); it no longer runs the rejected mod's body. Because the name still resolves, a later `ScoreValue(name, s => s.Multiply = ...)` for the same name is refused as already registered (the first registration wins); the map has no erase entry called here.
 
 **Late load and scope-change `score_value`.** `Configure` runs after the script parse. A `.txt` reference to a name that did not exist at parse time was logged and dropped by the engine, so a name defined only with `ScoreValue` works only for blocks parsed after registration (a CK2NET-built weighted block or a later parse), not for shipped `.txt` files. A `score_value = { ... }` inline block in a scope-change effect (`any_courtier = { score_value = { ... } }`) is not a named map entry and cannot be overridden by name; a **named** score value referenced inside that inline block goes through the same map and is affected normally. A score value's own definition cannot reference another score value at top level.
 

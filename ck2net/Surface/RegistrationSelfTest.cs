@@ -159,6 +159,7 @@ internal static unsafe class RegistrationSelfTest
     private static bool _scoreValueAccept = true;
     private static int _hasScoreValueCalls;
     private static string _hasScoreValueName = string.Empty;
+    private static byte _hasScoreValueAnswer = 1;
 
     private static nint _buildingPotentialBody;
     private static nint _minorTitleHoldBody;
@@ -338,35 +339,89 @@ internal static unsafe class RegistrationSelfTest
                 "a refused effect releases its state and records nothing");
             _accept = true;
 
-            // Scripted score values: every mode reaches RegisterScoreValue with its mode byte and
-            // a body; a refusal releases the state; HasScoreValue passes the name through.
+            // Scripted score values: the ScoreValue builder maps Multiply/Add/Set/Wrap/AddAfter
+            // and a neutral define onto the mode bytes 0-5, Exists is prefilled from
+            // HasScoreValue, a neutral existing name registers nothing, two members throw
+            // ArgumentException, and a refusal releases the state.
             _scoreValueAccept = true;
             _scoreValueCalls = 0;
+            _hasScoreValueCalls = 0;
+            _hasScoreValueAnswer = 1;
             int beforeScore = Bodies().Count;
-            string scoreName = net.OverrideScoreValue("probe_score", me => 2.0);
-            Check(scoreName == "probe_score", "OverrideScoreValue answers the score-value name");
+            ScoreValue? builtScore = null;
+            string scoreName = net.ScoreValue("probe_score", v =>
+            {
+                builtScore = v;
+                v.Multiply = me => 2.0;
+            });
+            Check(scoreName == "probe_score" && builtScore is { Exists: true },
+                "net.ScoreValue answers the name and prefills Exists from HasScoreValue");
             Check(_scoreValueCalls == 1 && _scoreValueMode == 0 && _scoreValueBody != 0 &&
                       _scoreValueState != 0,
-                "OverrideScoreValue hands mode 0, a body and a state to RegisterScoreValue");
+                "ScoreValue.Multiply on an existing name hands mode 0, a body and a state to RegisterScoreValue");
             Check(Bodies().Contains(_scoreValueState) && Bodies().Count == beforeScore + 1,
                 "an accepted score-value registration records its state");
-            net.OverrideScoreValueAdd("probe_score", me => 1.0);
-            Check(_scoreValueMode == 1, "OverrideScoreValueAdd hands mode 1");
-            net.OverrideScoreValueSet("probe_score", me => 5.0);
-            Check(_scoreValueMode == 2, "OverrideScoreValueSet hands mode 2");
-            net.WrapScoreValue("probe_score", (Character me, double original) => original + 1.0);
-            Check(_scoreValueMode == 3, "WrapScoreValue hands mode 3");
-            net.AddScoreValueModifier("probe_score", me => 0.5);
-            Check(_scoreValueMode == 4, "AddScoreValueModifier hands mode 4");
-            net.ScoreValue("probe_score_new", me => 1.5);
-            Check(_scoreValueMode == 5, "ScoreValue hands mode 5");
+            _hasScoreValueAnswer = 1;
+            net.ScoreValue("probe_score", v => v.Add = me => 1.0);
+            Check(_scoreValueMode == 1, "ScoreValue.Add hands mode 1");
+            net.ScoreValue("probe_score", v => v.Set = me => 5.0);
+            Check(_scoreValueMode == 2, "ScoreValue.Set hands mode 2");
+            net.ScoreValue("probe_score", v => v.Wrap = (Character me, double original) => original + 1.0);
+            Check(_scoreValueMode == 3 && _scoreValueBody == Ck2NetRuntime.ScoreValueWrapBody(),
+                "ScoreValue.Wrap hands mode 3 and the wrap body thunk");
+            net.ScoreValue("probe_score", v => v.AddAfter = me => 0.5);
+            Check(_scoreValueMode == 4, "ScoreValue.AddAfter hands mode 4");
+
+            _hasScoreValueAnswer = 0;
+            bool newExists = true;
+            net.ScoreValue("probe_score_new", v =>
+            {
+                newExists = v.Exists;
+                v.Multiply = me => 1.5;
+            });
+            Check(!newExists && _scoreValueMode == 5,
+                "ScoreValue.Multiply on a new name hands mode 5 (define) and Exists prefilled false");
+
+            int neutralCalls = _scoreValueCalls;
+            _hasScoreValueAnswer = 0;
+            net.ScoreValue("probe_score_neutral", v => { });
+            Check(_scoreValueCalls == neutralCalls + 1 && _scoreValueMode == 5 &&
+                      _scoreValueBody != 0 && _scoreValueState != 0,
+                "a neutral new name hands mode 5 with a neutral body");
+
+            neutralCalls = _scoreValueCalls;
+            _hasScoreValueAnswer = 1;
+            int neutralBodies = Bodies().Count;
+            net.ScoreValue("probe_score", v => { });
+            Check(_scoreValueCalls == neutralCalls && Bodies().Count == neutralBodies,
+                "a neutral existing name leaves the definition untouched (no RegisterScoreValue call)");
+
+            neutralCalls = _scoreValueCalls;
+            neutralBodies = Bodies().Count;
+            bool twoThrew = false;
+            try
+            {
+                net.ScoreValue("probe_score_two", v =>
+                {
+                    v.Multiply = me => 1.0;
+                    v.Add = me => 1.0;
+                });
+            }
+            catch (ArgumentException)
+            {
+                twoThrew = true;
+            }
+            Check(twoThrew && _scoreValueCalls == neutralCalls && Bodies().Count == neutralBodies,
+                "a body setting two members throws ArgumentException and registers nothing");
+
             _hasScoreValueCalls = 0;
+            _hasScoreValueAnswer = 1;
             bool present = net.HasScoreValue("probe_score");
             Check(present && _hasScoreValueCalls == 1 && _hasScoreValueName == "probe_score",
                 "HasScoreValue asks the host for the exact name and returns its answer");
             _scoreValueAccept = false;
             int beforeRefusedScore = Bodies().Count;
-            net.ScoreValue("probe_score_refused", me => 1.0);
+            net.ScoreValue("probe_score_refused", v => v.Multiply = me => 1.0);
             nint refusedScoreState = _scoreValueState;
             Check(refusedScoreState != 0 && !Alive(refusedScoreState) &&
                       Bodies().Count == beforeRefusedScore,
@@ -2541,7 +2596,7 @@ internal static unsafe class RegistrationSelfTest
     {
         ++_hasScoreValueCalls;
         _hasScoreValueName = Marshal.PtrToStringUTF8(name) ?? string.Empty;
-        return (byte)1;
+        return _hasScoreValueAnswer;
     }
 
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]

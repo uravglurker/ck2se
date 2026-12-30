@@ -2,12 +2,6 @@ using System;
 
 namespace Ck2Net.Api
 {
-    /// <summary>A scripted score-value multiplier: 1.0 is neutral.</summary>
-    public delegate double ScoreFactor(Character me);
-
-    /// <summary>Scripted score-value points: 1.0 is one point (one unit of the weighted block's base).</summary>
-    public delegate double ScorePoints(Character me);
-
     /// <summary>The registration surface handed to Configure.</summary>
     public interface ICk2Net
     {
@@ -48,23 +42,8 @@ namespace Ck2Net.Api
         /// <summary>Wraps an existing effect key: the body runs around the engine's clause, and calling its second argument (<c>Action</c>) invokes the original slot.</summary>
         string WrapEffect(string key, Action<Character, Action> body);
 
-        /// <summary>Replaces an existing scripted score value's contribution with a multiply by factor(me) at the anchor's position; the .txt definition needs at least one modifier to take over.</summary>
-        string OverrideScoreValue(string name, ScoreFactor factor);
-
-        /// <summary>Replaces an existing scripted score value's contribution with an addition of points(me) at the anchor's position.</summary>
-        string OverrideScoreValueAdd(string name, ScorePoints points);
-
-        /// <summary>Replaces an existing scripted score value's contribution with the absolute value(me) at the anchor's position.</summary>
-        string OverrideScoreValueSet(string name, ScoreFactor value);
-
-        /// <summary>Wraps an existing scripted score value's anchor: the body receives the original +0x60 scalar (factor or points according to the anchor class) and returns the replacement contribution.</summary>
-        string WrapScoreValue(string name, Func<Character, double, double> body);
-
-        /// <summary>Keeps an existing scripted score value's anchor math and adds points(me) after it.</summary>
-        string AddScoreValueModifier(string name, ScorePoints points);
-
-        /// <summary>Defines a new scripted score value name in the engine map for blocks parsed after Configure; pre-parsed .txt references were already dropped.</summary>
-        string ScoreValue(string name, ScoreFactor factor);
+        /// <summary>Registers one scripted score value through the builder: set exactly one of Multiply, Add, Set, Wrap or AddAfter; none is neutral (a new name is defined with a 1.0 multiplier, an existing definition is left untouched). Multiply also defines a new name; Add/Set/Wrap/AddAfter need an existing .txt definition with at least one modifier. Setting two members is refused with an ArgumentException. First registration of a name wins; a rejected mod rolls its changes back.</summary>
+        string ScoreValue(string name, Action<ScoreValue> body);
 
         /// <summary>Whether the engine's scripted score-value name map holds this exact name.</summary>
         bool HasScoreValue(string name);
@@ -297,58 +276,46 @@ namespace Ck2Net.Api
                 Ck2NetRuntime.EffectWrapBody(), Ck2NetRuntime.Store(body));
         }
 
-        public string OverrideScoreValue(string name, ScoreFactor factor)
-        {
-            ArgumentNullException.ThrowIfNull(name);
-            ArgumentNullException.ThrowIfNull(factor);
-            return Ck2NetRuntime.RegisterScoreValue(name, 0,
-                Ck2NetRuntime.ScoreValueBody(),
-                Ck2NetRuntime.Store(new Func<Character, double>(factor.Invoke)), "score value multiply");
-        }
-
-        public string OverrideScoreValueAdd(string name, ScorePoints points)
-        {
-            ArgumentNullException.ThrowIfNull(name);
-            ArgumentNullException.ThrowIfNull(points);
-            return Ck2NetRuntime.RegisterScoreValue(name, 1,
-                Ck2NetRuntime.ScoreValueBody(),
-                Ck2NetRuntime.Store(new Func<Character, double>(points.Invoke)), "score value add");
-        }
-
-        public string OverrideScoreValueSet(string name, ScoreFactor value)
-        {
-            ArgumentNullException.ThrowIfNull(name);
-            ArgumentNullException.ThrowIfNull(value);
-            return Ck2NetRuntime.RegisterScoreValue(name, 2,
-                Ck2NetRuntime.ScoreValueBody(),
-                Ck2NetRuntime.Store(new Func<Character, double>(value.Invoke)), "score value set");
-        }
-
-        public string WrapScoreValue(string name, Func<Character, double, double> body)
+        public string ScoreValue(string name, Action<ScoreValue> body)
         {
             ArgumentNullException.ThrowIfNull(name);
             ArgumentNullException.ThrowIfNull(body);
-            return Ck2NetRuntime.RegisterScoreValue(name, 3,
-                Ck2NetRuntime.ScoreValueWrapBody(), Ck2NetRuntime.Store(body), "score value wrap");
-        }
-
-        public string AddScoreValueModifier(string name, ScorePoints points)
-        {
-            ArgumentNullException.ThrowIfNull(name);
-            ArgumentNullException.ThrowIfNull(points);
-            return Ck2NetRuntime.RegisterScoreValue(name, 4,
-                Ck2NetRuntime.ScoreValueBody(),
-                Ck2NetRuntime.Store(new Func<Character, double>(points.Invoke)),
-                "score value add-modifier");
-        }
-
-        public string ScoreValue(string name, ScoreFactor factor)
-        {
-            ArgumentNullException.ThrowIfNull(name);
-            ArgumentNullException.ThrowIfNull(factor);
-            return Ck2NetRuntime.RegisterScoreValue(name, 5,
-                Ck2NetRuntime.ScoreValueBody(),
-                Ck2NetRuntime.Store(new Func<Character, double>(factor.Invoke)), "score value define");
+            var definition = new ScoreValue(Ck2NetRuntime.HasScoreValue(name));
+            body(definition);
+            int members = (definition.Multiply != null ? 1 : 0) + (definition.Add != null ? 1 : 0) +
+                (definition.Set != null ? 1 : 0) + (definition.Wrap != null ? 1 : 0) +
+                (definition.AddAfter != null ? 1 : 0);
+            if (members > 1)
+                throw new ArgumentException(
+                    $"score value '{name}' sets {members} members; set at most one of Multiply, Add, Set, Wrap or AddAfter",
+                    nameof(body));
+            if (definition.Multiply != null)
+                return Ck2NetRuntime.RegisterScoreValue(name, definition.Exists ? 0 : 5,
+                    Ck2NetRuntime.ScoreValueBody(),
+                    Ck2NetRuntime.Store(definition.Multiply),
+                    definition.Exists ? "score value multiply" : "score value define");
+            if (definition.Add != null)
+                return Ck2NetRuntime.RegisterScoreValue(name, 1,
+                    Ck2NetRuntime.ScoreValueBody(),
+                    Ck2NetRuntime.Store(definition.Add), "score value add");
+            if (definition.Set != null)
+                return Ck2NetRuntime.RegisterScoreValue(name, 2,
+                    Ck2NetRuntime.ScoreValueBody(),
+                    Ck2NetRuntime.Store(definition.Set), "score value set");
+            if (definition.Wrap != null)
+                return Ck2NetRuntime.RegisterScoreValue(name, 3,
+                    Ck2NetRuntime.ScoreValueWrapBody(), Ck2NetRuntime.Store(definition.Wrap),
+                    "score value wrap");
+            if (definition.AddAfter != null)
+                return Ck2NetRuntime.RegisterScoreValue(name, 4,
+                    Ck2NetRuntime.ScoreValueBody(),
+                    Ck2NetRuntime.Store(definition.AddAfter), "score value add-modifier");
+            if (!definition.Exists)
+                return Ck2NetRuntime.RegisterScoreValue(name, 5,
+                    Ck2NetRuntime.ScoreValueBody(),
+                    Ck2NetRuntime.Store(new Func<Character, double>(me => 1.0)),
+                    "score value define");
+            return name;
         }
 
         public bool HasScoreValue(string name)

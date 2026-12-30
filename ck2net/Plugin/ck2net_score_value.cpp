@@ -553,7 +553,7 @@ unsigned char TableRegisterScoreValue(const char* name, int mode, void* body, vo
     if (mode == kDefine) {
         if (object != nullptr) {
             Log(2, "score value '%s' (mod '%s') is already defined in "
-                   "common/scripted_score_values - refused; use OverrideScoreValue to change it",
+                   "common/scripted_score_values - refused; use the ScoreValue builder to change it",
                 name, g_currentMod);
             return 0;
         }

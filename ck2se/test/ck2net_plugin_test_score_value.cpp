@@ -627,8 +627,8 @@ void RunScoreValueTests(HMODULE module) {
         Check(registerScoreValue("moda", "shipped_score", 5, 0) == 0,
               "defining a name the engine map already holds is refused");
         Check(PluginLogged("already defined in common/scripted_score_values") &&
-                  PluginLogged("use OverrideScoreValue"),
-              "the define collision tells the mod to use OverrideScoreValue instead");
+                  PluginLogged("use the ScoreValue builder to change it"),
+              "the define collision tells the mod to use the ScoreValue builder instead");
 
         ResetScoreMap();
         const unsigned long long secondMark = scoreMark();
