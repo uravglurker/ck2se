@@ -1492,6 +1492,30 @@ Formatting caveats. The engine localises a defined_text result with an **empty `
 - A `$` in raw literal text stays literal; `$NAME$` is not substituted. One exception: static text that names a real CSV key whose value contains `$...$` expands those variables against the empty table and renders `NO_TEXT_FOR_KEY <name>`.
 - A literal `[` in the result is parsed as a command, so text that must render a bracket should not rely on the literal bracket surviving.
 - An unknown literal key costs one `"<key>" not defined!` log line per distinct literal on first use and one permanent localisation-store entry per distinct literal; a CSV key avoids both.
+- Entry text is expanded in the renderer's scope-view context (engine context kind `0xc`), not in a concrete character context, and this holds for static and computed text alike: a computed answer is fed into the same `[...]` recursion. The bracket pass splits the body on `.` and resolves a bare `[Command]` against the command table of the context's current kind (`0x140380E60`), which for an entry is the view table (`0x14165E570`): only the universal scope commands (GetFromRelation, GetFromReverseRelation, GetPrevRelation, GetDate, GetDateText, GetYear, GetMonth, GetDay, GetWeekday, GetWarName, GetDiploGiftSize, the insult and compliment relations, GetScopes) and named `defined_text` providers resolve there. Any character command must name its scope explicitly (`[This.GetBestName]`, not `[GetBestName]`): the `This` segment goes through the scope-name dispatch (`0x1403811D0` into `0x1406D9D20`) and converts the view into the concrete kind-0 character scope, while a bare character command matches neither table and renders empty.
+
+### Printing a character's name and title in text
+
+Event and decision text and defined_text entry text expand `[Scope.Command]` references through the engine's own name builders, so a styled name comes out the way the game prints it. Always name the scope (`[This.GetTitledName]`, `[Root.GetTitledName]`, `[From.GetTitledName]`): a bare `[GetTitledName]` renders empty in defined_text text (see Formatting caveats above).
+
+| Command | Renders |
+| --- | --- |
+| `GetTitledName` | style word, name and realm: `King John of Aquitaine` (the `TITLED_NAME` template) |
+| `GetTitledNameWithNick` | the same with the character's nickname |
+| `GetTitledFirstName` | style word and name: `King John` (the `TITLED_FIRST_NAME` template) |
+| `GetTitledFirstNameNoRegnal` | the same without the regnal number |
+| `GetBestName` | the game's best styled name: highest title, regnal number, nickname, family suffix |
+| `GetBestNameWithoutRegnalNumber` | the same without the regnal number |
+| `GetFirstName` | the stored given name |
+| `GetFirstNameWithNick` | the given name with the nickname |
+| `GetFullName` | given name and family/dynasty form |
+| `GetDynName` | given name and dynasty name |
+| `GetTitle` | the style word alone (`King`, `Jarl`, `Emir`) |
+| `GetHighestTitle` | the style word of the highest held title |
+| `PrimaryTitle.GetRulerTitle` | the style word of the primary title alone |
+| `PrimaryTitle.GetName` | the primary title's realm name alone (`Aquitaine`) |
+
+The engine builds these (GetBestName `0x1401E58E0`, GetTitledName `0x1401E34D0`), and the style word is keyed by culture, religion and gender in localisation (`duke_norse` is Jarl, `count_english` Earl, `king_female` Queen). A C# `Character.DisplayName` composed from `Character.Name` + `Character.PrimaryTitle.Name` + `Rank` and a tier table would disagree with them on exactly the cases the label matters: style words, regnal numbers, nicknames, the dynasty suffix, the highest-title pick and the current game language. The surface therefore offers the pieces `Character.Name` (the stored given name) and `Character.PrimaryTitle` (the `Title` handle, with `Title.Name` and `Title.Rank`), and these commands for rendered text, not a `DisplayName` member. A computed defined_text callback can return a string containing them (the Hearthlight sample returns `[This.GetBestName], a proud wanderer, age ...`) and the engine expands it; a C# string that the engine never renders (a log line, HTTP, UI) has only the raw pieces.
 
 ### Nicknames
 
