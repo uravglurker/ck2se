@@ -284,6 +284,46 @@ void RunTraitTests(HMODULE module) {
         ResetTraitStandIn();
     }
 
+    // Fan-out corner cases: legit_bastard sets both the cached pointer +0x1d8 and the bastard
+    // byte +0xf1a, and an education trait whose attribute is outside 0..4 joins only +0xa0 (no
+    // attribute vector), matching the loader.
+    {
+        ResetTraitStandIn();
+        setContentRegistry(TraitStandInSlot());
+        FieldBuilder legit;
+        Check(declareContent("trait", "testmod", "legit_bastard", 1, 1, legit.fields, 0) == 1,
+              "fan-out: the legit_bastard declaration records");
+        FieldBuilder badEducation;
+        badEducation.Bool("education", true);
+        badEducation.Int("attribute", 9);
+        Check(declareContent("trait", "testmod", "ck2net_probe_bad_edu", 2, 1,
+                             badEducation.fields, badEducation.count) == 1,
+              "fan-out: the out-of-range education trait declaration records");
+        applyContent();
+        void* legitObject = FindTraitStandIn("legit_bastard");
+        void* badEducationObject = FindTraitStandIn("ck2net_probe_bad_edu");
+        void* cachedLegit = nullptr;
+        if (legitObject != nullptr) {
+            auto* database = static_cast<unsigned char*>(TraitStandInDatabase());
+            std::memcpy(&cachedLegit, database + 0x1d8, sizeof(cachedLegit));
+        }
+        Check(legitObject != nullptr && cachedLegit == legitObject &&
+                  ReadAt<unsigned char>(legitObject, 0xf1a) == 1,
+              "fan-out: legit_bastard writes cached pointer +0x1d8 and the +0xf1a bastard flag");
+        Check(badEducationObject != nullptr && TraitVectorHas(0xa0, badEducationObject) &&
+                  !TraitVectorHas(0x28, badEducationObject) &&
+                  !TraitVectorHas(0x40, badEducationObject) &&
+                  !TraitVectorHas(0x58, badEducationObject) &&
+                  !TraitVectorHas(0x70, badEducationObject) &&
+                  !TraitVectorHas(0x88, badEducationObject),
+              "fan-out: an out-of-range education attribute pushes no attribute vector and stays "
+              "in +0xa0");
+        clearPending();
+        resetApplied();
+        setContentRegistry(nullptr);
+        ResetTraitStandIn();
+    }
+
     // Modify-existing: a shipped name writes its safe fields and modifier block onto the existing
     // object with no construct/insert/finalise; a new declaration in the same batch still takes
     // the next ordinal (the existing declaration does not consume one).
@@ -364,6 +404,17 @@ void RunTraitTests(HMODULE module) {
         Check(ReadAt<std::int32_t>(brave, 0xee8) == 42 &&
                   ReadAt<unsigned char>(brave, 0xee4) == 1,
               "modify: ruler_designer_cost writes 42 and mirrors +0xee4 so the finaliser stays out");
+
+        clearPending();
+        resetApplied();
+        FieldBuilder hiddenAlias;
+        hiddenAlias.Int("hidden_from_others", 1);
+        Check(declareContent("trait", "testmod", "brave", 1, 1, hiddenAlias.fields,
+                             hiddenAlias.count) == 1,
+              "modify: the hidden_from_others alias declaration records");
+        applyContent();
+        Check(ReadAt<unsigned char>(brave, 0xe88) == 2,
+              "modify: the hidden_from_others alias writer stores visibility code 2");
 
         clearPending();
         resetApplied();

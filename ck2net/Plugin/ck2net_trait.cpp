@@ -89,6 +89,7 @@ void ContentAfterInsertTrait(const ck2net::Ck2NetKindDesc& kind, void* registry,
         trait[0xF1A] = 1;
     } else if (name == "legit_bastard") {
         SetCachedPointer(database, 0x1D8, object);
+        trait[0xF1A] = 1;
     }
     if (name == "pregnant") {
         SetCachedPointer(database, 0x1E0, object);
@@ -132,8 +133,7 @@ void ContentAfterInsertTrait(const ck2net::Ck2NetKindDesc& kind, void* registry,
         std::uint32_t attribute = 0;
         std::memcpy(&attribute, trait + 0xF10, sizeof(attribute));
         static constexpr std::size_t kAttributeVectors[5] = {0x40, 0x70, 0x58, 0x28, 0x88};
-        PushTraitVector(database, attribute < 5 ? kAttributeVectors[attribute] : 0x40u, object,
-                        kind);
+        if (attribute < 5) PushTraitVector(database, kAttributeVectors[attribute], object, kind);
     } else if (trait[0xF0A] == 0) {
         PushTraitVector(database, 0xB8, object, kind);
     }
