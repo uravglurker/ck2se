@@ -26,7 +26,7 @@ namespace Ck2Net.Api
         /// <summary>The int-factor weighted block at +0xf0 (key default_selection, token 0x32f5): the default score for the position. Supplying a block replaces the parsed trigger, entries and factor wholesale; omitting it leaves the block alone.</summary>
         public ScoreBlock? DefaultSelection { get; set; }
 
-        /// <summary>The voting-pattern name list at +0x188 (key voting_patterns, token 0x330c): names resolved against the council_voting registry at manager+0x28; a missing name stores the engine sentinel. Replaces the vector wholesale; an empty list leaves the existing patterns (the writer is only called when the list is recorded).</summary>
+        /// <summary>The voting-pattern name list at +0x188 (key voting_patterns, token 0x330c): names resolved against the council_voting registry at manager+0x28; a missing name stores the engine sentinel. Whatever list the builder records (including an empty one from Clear()) replaces the vector wholesale; leaving the list untouched records nothing and keeps the parsed patterns.</summary>
         public IList<string> VotingPatterns => List("voting_patterns");
     }
 }

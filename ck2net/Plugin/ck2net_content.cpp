@@ -1738,6 +1738,8 @@ bool ContentWriteField(const ck2net::Ck2NetKindDesc& kind, void* object,
             if (name[0] == '\0') continue;
             void* found = ContentFindName(*votingKind, votingRegistry, name);
             if (found == nullptr) {
+                Log(1, "council_position voting_patterns: name '%s' does not resolve in the "
+                       "council_voting registry - sentinel stored", name);
                 if (auto** cell = static_cast<void**>(ContentResolveRva(0x1665e40u)))
                     found = *cell;
             }

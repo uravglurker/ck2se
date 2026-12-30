@@ -50,6 +50,16 @@ int PtrCount(void* object, std::size_t offset) {
     return static_cast<int>((end - begin) / 8);
 }
 
+void* FirstChild(void* wrapper) {
+    if (wrapper == nullptr) return nullptr;
+    auto* counter = static_cast<unsigned char*>(wrapper) + 0x20;
+    void** begin = nullptr;
+    std::memcpy(&begin, counter, sizeof(begin));
+    void* child = nullptr;
+    if (begin != nullptr) std::memcpy(&child, begin, sizeof(child));
+    return child;
+}
+
 void* PtrAt(void* object, std::size_t offset, int index) {
     auto* base = static_cast<unsigned char*>(object) + offset;
     unsigned char* begin = nullptr;
@@ -131,17 +141,18 @@ void RunCouncilVotingTests(HMODULE module) {
     auto destroyClauseSlot = reinterpret_cast<int (*)(void*, int)>(
         GetProcAddress(module, "Ck2NetTest_DestroyClauseSlot"));
     auto clauseLive = reinterpret_cast<int (*)()>(GetProcAddress(module, "Ck2NetTest_ClauseLive"));
+    auto clauseFrees = reinterpret_cast<int (*)()>(GetProcAddress(module, "Ck2NetTest_ClauseFrees"));
     Check(declareContent != nullptr && applyContent != nullptr && resetApplied != nullptr &&
               clearPending != nullptr && setContentRegistry != nullptr &&
               setContentRva != nullptr && votingObject != nullptr && positionObject != nullptr &&
               setDefinitionClause != nullptr && applyPendingClauses != nullptr &&
-              destroyClauseSlot != nullptr && clauseLive != nullptr,
+              destroyClauseSlot != nullptr && clauseLive != nullptr && clauseFrees != nullptr,
           "the council_voting content and clause seams are exported");
     if (declareContent == nullptr || applyContent == nullptr || resetApplied == nullptr ||
         clearPending == nullptr || setContentRegistry == nullptr || setContentRva == nullptr ||
         votingObject == nullptr || positionObject == nullptr ||
         setDefinitionClause == nullptr || applyPendingClauses == nullptr ||
-        destroyClauseSlot == nullptr || clauseLive == nullptr)
+        destroyClauseSlot == nullptr || clauseLive == nullptr || clauseFrees == nullptr)
         return;
     const int liveStart = clauseLive();
 
@@ -301,6 +312,103 @@ void RunCouncilVotingTests(HMODULE module) {
         clearPending();
         resetApplied();
         setContentRva(0x1665e40u, nullptr);
+    }
+
+    // requires: a council_position named in the same build as a new council_voting pattern
+    // resolves the new pattern (requires=council_voting applies the pattern kind first).
+    {
+        ResetCouncilPositionStandIn();
+        setContentRegistry(CouncilPositionStandInSlot());
+        void* position = SeedCouncilPositionStandIn("loyalist");
+        clearPending();
+        resetApplied();
+        FieldList patternFields;
+        patternFields.Int("icon", 2);
+        const char* names[1] = {"new_pattern"};
+        FieldList positionFields;
+        positionFields.List("voting_patterns", names, 1);
+        Check(position != nullptr &&
+                  declareContent("council_voting", "testmod", "new_pattern", 0, 0,
+                                 patternFields.fields, patternFields.count) == 1 &&
+                  declareContent("council_position", "testmod", "loyalist", 0, 0,
+                                 positionFields.fields, positionFields.count) == 1,
+              "requires: a new council_voting pattern and a council_position naming it record in "
+              "one build");
+        applyContent();
+        void* pattern = votingObject("new_pattern");
+        void* obj = positionObject("loyalist");
+        Check(pattern != nullptr && obj == position && PtrCount(obj, 0x188) == 1 &&
+                  PtrAt(obj, 0x188, 0) == pattern,
+              "requires: council_position waits for council_voting, so voting_patterns resolves "
+              "to the same-build pattern object and not the sentinel");
+        clearPending();
+        resetApplied();
+    }
+
+    // Wrapper reuse/replace: the same named key in the +0x38 vector and the same default key
+    // at +0x50 reuse their wrapper (no duplicate vector entry) and replace the old child.
+    {
+        ResetCouncilPositionStandIn();
+        setContentRegistry(CouncilVotingStandInSlot());
+        clearPending();
+        resetApplied();
+        FieldList fields;
+        fields.Int("icon", 1);
+        int body = 1;
+        int state = 2;
+        Check(declareContent("council_voting", "testmod", "reuse_pattern", 0, 0, fields.fields,
+                             fields.count) == 1 &&
+                  setDefinitionClause("council_voting", "testmod", "reuse_pattern",
+                                      "triggers.default", 0, &body, &state) == 1 &&
+                  setDefinitionClause("council_voting", "testmod", "reuse_pattern",
+                                      "triggers.key_x", 0, &body, &state) == 1,
+              "reuse: the pattern with default and named triggers records");
+        applyContent();
+        void* object = votingObject("reuse_pattern");
+        void* defaultWrapper = nullptr;
+        if (object != nullptr)
+            std::memcpy(&defaultWrapper, static_cast<unsigned char*>(object) + 0x50,
+                        sizeof(defaultWrapper));
+        void* namedWrapper = PtrAt(object, 0x38, 0);
+        void* oldDefaultChild = FirstChild(defaultWrapper);
+        void* oldNamedChild = FirstChild(namedWrapper);
+        Check(object != nullptr && defaultWrapper != nullptr && namedWrapper != nullptr &&
+                  PtrCount(object, 0x38) == 1 && WrapperChildren(defaultWrapper) == 1 &&
+                  WrapperChildren(namedWrapper) == 1,
+              "reuse: the first build created one default wrapper and one named wrapper");
+        clearPending();
+        resetApplied();
+        const int freesBefore = clauseFrees();
+        Check(declareContent("council_voting", "testmod", "reuse_pattern", 0, 0, fields.fields,
+                             fields.count) == 1 &&
+                  setDefinitionClause("council_voting", "testmod", "reuse_pattern",
+                                      "triggers.default", 1, &body, &state) == 1 &&
+                  setDefinitionClause("council_voting", "testmod", "reuse_pattern",
+                                      "triggers.key_x", 1, &body, &state) == 1,
+              "reuse: the replace declaration with the same two keys records");
+        applyContent();
+        void* replacedDefault = nullptr;
+        if (object != nullptr)
+            std::memcpy(&replacedDefault, static_cast<unsigned char*>(object) + 0x50,
+                        sizeof(replacedDefault));
+        Check(votingObject("reuse_pattern") == object && PtrCount(object, 0x38) == 1 &&
+                  PtrAt(object, 0x38, 0) == namedWrapper &&
+                  replacedDefault == defaultWrapper &&
+                  WrapperChildren(defaultWrapper) == 1 && WrapperChildren(namedWrapper) == 1 &&
+                  clauseFrees() == freesBefore + 2 &&
+                  FirstChild(defaultWrapper) != oldDefaultChild &&
+                  FirstChild(namedWrapper) != oldNamedChild,
+              "reuse: Replace finds the existing named wrapper in +0x38 and the default wrapper "
+              "at +0x50 (same pointers, no duplicate entry), destroys both old children and "
+              "installs one new child in each");
+        if (object != nullptr) {
+            Check(destroyClauseSlot(defaultWrapper, 0x10) == 1 &&
+                      destroyClauseSlot(namedWrapper, 0x10) == 1 &&
+                      clauseLive() == liveStart,
+                  "reuse: the replaced trigger clauses tear down cleanly");
+        }
+        clearPending();
+        resetApplied();
     }
 
     clearPending();

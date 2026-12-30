@@ -272,7 +272,8 @@ internal static class ContentSelfTest
     }
 
     /// <summary>The council_position surface: the scalar bag fields, the two pointer-stored
-    /// trigger clauses and the two weighted score blocks; voting_patterns is refused.</summary>
+    /// trigger clauses, the two weighted score blocks and the VotingPatterns IList<string> name
+    /// list (replaces the vector wholesale, sentinel on a missing name).</summary>
     private static void CheckCouncilPositionSurface()
     {
         var position = new CouncilPosition("probe_position");

@@ -1,6 +1,6 @@
 // The council_position content kind: descriptor/fields, the shared manager registry, pointer
 // trigger clauses, int- and float-factor weighted blocks, modify-existing safe/refuse rules and
-// the voting_patterns/override-map refusal.
+// the carried voting_patterns list and the override-map refusal.
 #include "ck2net_plugin_test_fixture.h"
 
 namespace ck2net_test {
@@ -164,8 +164,9 @@ void RunCouncilPositionTests(HMODULE module) {
                   kind.finaliser == 0u && kind.finaliserScope == Ck2NetScope::None &&
                   kind.save == Ck2NetSave::None && kind.find == Ck2NetFind::NameHash &&
                   kind.findId == 4374u && std::strcmp(kind.family, "council_positions") == 0 &&
-                  kind.requiresKinds[0] == '\0',
-              "descriptor: council_position is A1 hash+vector into the shared manager at 0x1665e38, "
+                  std::strcmp(kind.requiresKinds, "council_voting") == 0,
+              "descriptor: council_position is A1 hash+vector into the shared manager at 0x1665e38 "
+              "and requires council_voting (voting_patterns resolve same-build patterns), "
               "size 0x1b8, ctor 8232, finder 4374, no finaliser, save none, family council_positions");
         Check(kind.fieldCount == 7u, "fields: council_position carries all 7 descriptor rows");
         const Ck2NetFieldDesc* icon = PositionField(kind, "icon");
@@ -201,7 +202,7 @@ void RunCouncilPositionTests(HMODULE module) {
                   voting->type == Ck2NetValueType::CouncilVotingList &&
                   std::strcmp(voting->write, "council-voting-list") == 0,
               "fields: selection (+0x60) and default_selection (+0xf0) are weighted blocks and "
-              "voting_patterns (+0x188) is the refused council-voting list row");
+              "voting_patterns (+0x188) is the carried council-voting list row");
         const KindAudit audit = AuditKind(kind);
         Check(!audit.failed && audit.fieldCount == 7 && audit.checked == 2 &&
                   audit.unverifiable == 5,

@@ -410,6 +410,11 @@ bool InstallCouncilVotingTrigger(unsigned char* object, const char* modId, const
         BlockRefuse(modId, "council_voting", name, "triggers", "needs a managed body and its state");
         return false;
     }
+    if (g_clause == nullptr || g_pushBack == nullptr) {
+        BlockRefuse(modId, "council_voting", name, "triggers",
+                    "cannot build a trigger clause (the clause class or push_back did not resolve)");
+        return false;
+    }
     auto intern = reinterpret_cast<std::uint32_t(__cdecl*)(void*)>(ContentResolveId(kIdTokenId));
     auto assign = reinterpret_cast<void(__cdecl*)(void*, const char*, std::size_t)>(
         ContentResolveId(kIdContentStringAssign));
