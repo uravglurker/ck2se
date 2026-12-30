@@ -24,6 +24,9 @@ constexpr int kCultureHashNodeCount = 64;
 alignas(16) unsigned char g_cultureDb[kCultureDbSize];
 alignas(16) unsigned char g_cultureObjects[kCultureObjectCount][kCultureObjectSize];
 alignas(16) unsigned char g_cultureGroups[kCultureGroupObjectCount][kCultureGroupObjectSize];
+alignas(16) unsigned char g_cultureGroupSentinel[kCultureGroupObjectSize];
+std::unordered_map<std::string, void*> g_graphicalCultureTokens;
+int g_graphicalCultureCount = 0;
 void* g_cultureBuckets[kCultureBuckets];
 struct CultureHashNode {
     void* object;
@@ -102,12 +105,25 @@ void ResetObjectBody(void* object, std::size_t size) {
     std::memset(object, 0, size);
 }
 
+void* GraphicalCulturePointer(const std::string& name) {
+    auto found = g_graphicalCultureTokens.find(name);
+    if (found != g_graphicalCultureTokens.end()) return found->second;
+    void* token = reinterpret_cast<void*>(
+        static_cast<std::uintptr_t>(0x100000 + g_graphicalCultureCount++ * 0x10 + 1));
+    g_graphicalCultureTokens.emplace(name, token);
+    return token;
+}
+
 }  // namespace
 
 void ResetCultureStandIn() {
     std::memset(g_cultureDb, 0, sizeof(g_cultureDb));
     std::memset(g_cultureObjects, 0, sizeof(g_cultureObjects));
     std::memset(g_cultureGroups, 0, sizeof(g_cultureGroups));
+    std::memset(g_cultureGroupSentinel, 0, sizeof(g_cultureGroupSentinel));
+    WriteCultureStringAt(g_cultureGroupSentinel, 0x58, "noculturegroup");
+    g_graphicalCultureTokens.clear();
+    g_graphicalCultureCount = 0;
     std::memset(g_cultureBuckets, 0, sizeof(g_cultureBuckets));
     std::memset(g_cultureHashNodes, 0, sizeof(g_cultureHashNodes));
     g_cultureObjectCount = 0;
@@ -232,7 +248,7 @@ void* __cdecl StandInCultureContentCtor(void* self, void* parent, void* text) {
 }
 
 void* __cdecl StandInCultureContentGroupFind(void* database, void* nameString) {
-    if (database == nullptr || nameString == nullptr) return nullptr;
+    if (database == nullptr || nameString == nullptr) return &g_cultureGroupSentinel;
     const std::string name = MsStringText(nameString);
     auto** begin = *reinterpret_cast<void***>(static_cast<unsigned char*>(database) + 0x10);
     auto** end = *reinterpret_cast<void***>(static_cast<unsigned char*>(database) + 0x18);
@@ -240,7 +256,8 @@ void* __cdecl StandInCultureContentGroupFind(void* database, void* nameString) {
         void* group = *cursor;
         if (group != nullptr && CultureStringAt(group, 0x58) == name) return group;
     }
-    return nullptr;
+    // FUN_14045C690 returns DAT_141665e58 (name "noculturegroup") on a miss, not null.
+    return &g_cultureGroupSentinel;
 }
 
 void* __cdecl StandInCultureContentFind(void* database, void* nameString) {
@@ -312,6 +329,19 @@ void __cdecl StandInCultureContentBlockName(void* block, const char* name) {
     }
 }
 
+void* StandInCultureContentGraphicalManager() {
+    static int marker = 0;
+    return &marker;
+}
+
+void* __cdecl StandInCultureContentGraphicalLookup(void* manager, void* nameString) {
+    (void)manager;
+    if (nameString == nullptr) return nullptr;
+    const std::string name = MsStringText(nameString);
+    if (name.rfind("bad_", 0) == 0) return nullptr;
+    return GraphicalCulturePointer(name);
+}
+
 namespace {
 
 const ck2net::Ck2NetFieldDesc* CultureField(const ck2net::Ck2NetKindDesc& kind,
@@ -332,6 +362,16 @@ std::vector<std::string> ReadStringVectorAt(void* object, std::size_t offset) {
     for (auto* cursor = begin; cursor < end; cursor += 0x20)
         out.emplace_back(MsStringText(cursor));
     return out;
+}
+
+std::vector<void*> ReadPointerVectorAt(void* object, std::size_t offset) {
+    std::vector<void*> out;
+    if (object == nullptr) return out;
+    auto* header = static_cast<unsigned char*>(object) + offset;
+    auto* begin = *reinterpret_cast<void***>(header);
+    auto* end = *reinterpret_cast<void***>(header + 8);
+    if (begin == nullptr || end == nullptr || end < begin) return out;
+    return std::vector<void*>(begin, end);
 }
 
 std::vector<int> ReadIntVectorAt(void* object, std::size_t offset) {
@@ -536,6 +576,10 @@ void RunCultureTests(HMODULE module) {
             Check(first == last && first != nullptr && count == 1 && firstObject == object &&
                       parentPointer == group,
                   "create: the culture parent pointer and group list node link the child");
+            void* parentCulture = nullptr;
+            std::memcpy(&parentCulture, bytes + 0x3f8, sizeof(parentCulture));
+            Check(parentCulture == shippedCulture,
+                  "create: the parent culture name resolved to the shipped culture pointer at +0x3f8");
             Check(CultureStringAt(bytes, 0xc0) == "probe_culture" &&
                       CultureStringAt(bytes, 0xe0) == "probe_culture" &&
                       CultureStringAt(bytes, 0x100) == "probe_culture",
@@ -578,6 +622,74 @@ void RunCultureTests(HMODULE module) {
                                "embedded modifier block"),
                   "create: the base-offset block writer logs the culture slot");
         }
+        clearPending();
+        resetApplied();
+        setContentRegistry(nullptr);
+        ResetCultureStandIn();
+    }
+
+    // Culture_group graphical culture fields: list replace, append, single replace and the
+    // unresolved-name refusal; a modify-existing group rewrites the lists in place.
+    {
+        ResetCultureStandIn();
+        setContentRegistry(CultureStandInSlot());
+        clearPending();
+        resetApplied();
+        const char* graphicalItems[2] = {"northerngfx", "easterngfx"};
+        const char* unitItems[1] = {"westerngfx"};
+        CultureFieldBuilder groupFields;
+        groupFields.List("graphical_cultures", graphicalItems, 2);
+        groupFields.String("second_graphical_culture", "muslimgfx");
+        groupFields.List("unit_graphical_cultures", unitItems, 1);
+        Check(declareContent("culture_group", "testmod", "gfx_group", 0, 0,
+                             groupFields.fields, groupFields.count) == 1,
+              "graphical: the group declaration records");
+        applyContent();
+        void* group = cultureGroupObject("gfx_group");
+        Check(group != nullptr && g_cultureGroupCtorCalls == 1,
+              "graphical: the group was constructed once and is found by the group scan");
+        if (group != nullptr) {
+            const std::vector<void*> graphical = ReadPointerVectorAt(group, 0x28);
+            const std::vector<void*> unit = ReadPointerVectorAt(group, 0x40);
+            Check(graphical == std::vector<void*>{GraphicalCulturePointer("northerngfx"),
+                                                  GraphicalCulturePointer("easterngfx"),
+                                                  GraphicalCulturePointer("muslimgfx")},
+                  "graphical: graphical_cultures replaced the list and second_graphical_culture appended");
+            Check(unit == std::vector<void*>{GraphicalCulturePointer("westerngfx")},
+                  "graphical: unit_graphical_cultures filled the unit pointer vector");
+        }
+
+        clearPending();
+        resetApplied();
+        CultureFieldBuilder modify;
+        modify.String("graphical_culture", "muslimgfx");
+        modify.String("unit_graphical_culture", "easterngfx");
+        Check(declareContent("culture_group", "testmod", "gfx_group", 0, 0,
+                             modify.fields, modify.count) == 1,
+              "graphical: the modify-existing group declaration records");
+        applyContent();
+        Check(cultureGroupObject("gfx_group") == group && g_cultureGroupCtorCalls == 1,
+              "graphical: the existing group is written in place, nothing constructed");
+        if (group != nullptr) {
+            Check(ReadPointerVectorAt(group, 0x28) ==
+                      std::vector<void*>{GraphicalCulturePointer("muslimgfx")} &&
+                      ReadPointerVectorAt(group, 0x40) ==
+                          std::vector<void*>{GraphicalCulturePointer("easterngfx")},
+                  "graphical: graphical_culture and unit_graphical_culture replace each existing list with one");
+        }
+
+        clearPending();
+        resetApplied();
+        const char* badItems[1] = {"bad_gfx"};
+        CultureFieldBuilder bad;
+        bad.List("graphical_cultures", badItems, 1);
+        Check(declareContent("culture_group", "testmod", "bad_gfx_group", 0, 0,
+                             bad.fields, bad.count) == 1,
+              "graphical: the unresolved-name declaration records");
+        applyContent();
+        Check(PluginLogged("graphical culture 'bad_gfx' did not resolve") &&
+                  cultureGroupObject("bad_gfx_group") == nullptr,
+              "graphical: an unresolved graphical culture name refuses the declaration");
         clearPending();
         resetApplied();
         setContentRegistry(nullptr);
@@ -635,6 +747,7 @@ void RunCultureTests(HMODULE module) {
             {"group", "shipped_group", false},
             {"parent", "shipped_culture", false},
             {"male_names", nullptr, true},
+            {"female_names", nullptr, true},
         };
         for (const Refused& entry : refused) {
             clearPending();
@@ -680,8 +793,10 @@ void RunCultureTests(HMODULE module) {
         Check(declareContent("culture", "testmod", "orphan", 0, 0, fields.fields, fields.count) == 1,
               "refusal: the unknown-parent declaration records");
         applyContent();
-        Check(PluginLogged("names unknown culture_group 'missing_group'"),
-              "refusal: an unknown parent group refuses the declaration");
+        Check(PluginLogged("names unknown culture_group 'missing_group'") &&
+                  cultureGroupObject("missing_group") == nullptr,
+              "refusal: an unknown parent group refuses the declaration even though the group "
+              "finder returns the noculturegroup sentinel on a miss");
 
         clearPending();
         resetApplied();

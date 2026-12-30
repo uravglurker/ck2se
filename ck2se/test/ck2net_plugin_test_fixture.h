@@ -909,6 +909,8 @@ void __cdecl StandInCultureContentAliasMap(void* database, void* primary, void* 
 void __cdecl StandInCultureContentStringVectorPush(void* vector, void* stringPointer);
 void __cdecl StandInCultureContentIntVectorPush(void* vector, int* value);
 void __cdecl StandInCultureContentBlockName(void* block, const char* name);
+void* StandInCultureContentGraphicalManager();
+void* __cdecl StandInCultureContentGraphicalLookup(void* manager, void* nameString);
 extern int g_cultureCtorCalls;
 extern int g_cultureGroupCtorCalls;
 extern std::vector<std::pair<std::string, std::string>> g_cultureAliasCalls;

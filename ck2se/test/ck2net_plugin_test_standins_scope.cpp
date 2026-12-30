@@ -603,6 +603,12 @@ std::uintptr_t __cdecl StubLookup(std::uint64_t id) {
     if (address == 0x140870910) {
         return reinterpret_cast<std::uintptr_t>(&StandInCultureContentBlockName);
     }
+    if (address == 0x1407B9820) {
+        return reinterpret_cast<std::uintptr_t>(&StandInCultureContentGraphicalManager);
+    }
+    if (address == 0x1407BA2E0) {
+        return reinterpret_cast<std::uintptr_t>(&StandInCultureContentGraphicalLookup);
+    }
     // The job_action ctor and object finaliser (ids 6536 and 6543).
     if (address == 0x140332120) {
         return reinterpret_cast<std::uintptr_t>(&StandInJobActionCtor);
