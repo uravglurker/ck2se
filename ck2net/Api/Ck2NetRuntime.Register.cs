@@ -203,7 +203,19 @@ namespace Ck2Net.Api
 
         internal static string CurrentModId => _modId ?? string.Empty;
 
-        internal static void BeginMod(string id) => _modId = id ?? string.Empty;
+        internal static string CurrentModPath => _modPath ?? string.Empty;
+
+        internal static void BeginMod(string id)
+        {
+            _modId = id ?? string.Empty;
+            _modPath = null;
+        }
+
+        internal static void BeginMod(string id, string modPath)
+        {
+            _modId = id ?? string.Empty;
+            _modPath = modPath ?? string.Empty;
+        }
 
         internal static void EndMod() => _modId = null;
 

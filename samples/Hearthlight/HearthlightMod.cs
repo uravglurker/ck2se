@@ -1,3 +1,4 @@
+using System.IO;
 using Ck2Net.Api;
 using Hearthlight.Content;
 using Hearthlight.Decisions;
@@ -22,6 +23,9 @@ namespace Hearthlight
             HearthNicknames.Register(net);
             HearthGameRules.Register(net);
             HearthDefinedText.Register(net);
+            string guide = Path.Combine(net.ModPath, "docs", "guide.md");
+            string guideText = File.Exists(guide) ? File.ReadAllText(guide).Trim() : "(not shipped)";
+            net.Log("hearthlight: mod path " + net.ModPath + "; guide " + guideText);
             net.Log("hearthlight: registered 5 events, 2 decisions, 5 trigger/effect keys, "
                 + "a yearly on_action event, 2 buildings, 2 event modifiers, 2 opinion modifiers, "
                 + "a minor title, a nickname, a game rule and 2 defined_text providers");

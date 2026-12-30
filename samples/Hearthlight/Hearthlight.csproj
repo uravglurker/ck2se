@@ -26,6 +26,8 @@
             <HintPath>$(Ck2NetApiDir)\ck2net.api.dll</HintPath>
             <Private>false</Private>
         </Reference>
+        <None Update="docs\guide.md" CopyToOutputDirectory="PreserveNewest" />
+        <None Update="descriptor.mod" CopyToOutputDirectory="PreserveNewest" />
     </ItemGroup>
 
     <Target Name="CheckApi" BeforeTargets="ResolveAssemblyReferences"
