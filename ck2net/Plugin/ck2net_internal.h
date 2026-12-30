@@ -881,6 +881,7 @@ struct ScopeLinkTarget {
 // The content applier: definitions recorded at Configure are inserted at the append window.
 constexpr std::uint64_t kIdContentOperatorNew = 26477;    // 0x140DC423C operator_new
 constexpr std::uint64_t kIdContentStringAssign = 2685;    // 0x1400B1240 std::string::assign
+constexpr std::uint64_t kIdContentStringDestroy = 2640;   // 0x1400AF430 std::string destructor
 constexpr std::uint64_t kIdContentGrowStringList = 3901;  // 0x14016A170 vector<string> grow
 constexpr std::uint64_t kIdHoldingAddBuilding = 17276;     // 0x1409ED4A0 settlement add
 constexpr std::uint64_t kIdHoldingRemoveBuilding = 17277;  // 0x1409ED8B0 settlement remove
@@ -1493,7 +1494,11 @@ unsigned char __cdecl TableSetSuccessionVotingStances(const char* modId, const c
 void ApplyPendingSuccessionVotingBlocks();
 void ApplyPendingSuccessionVotingStances();
 const ck2net::Ck2NetKindDesc* ContentKindDesc(const char* kind);
-void ContentAfterInsert(const ck2net::Ck2NetKindDesc& kind, void* registry, void* object);
+unsigned char __cdecl TableReadContentFields(const char* kindUtf8, const char* nameUtf8,
+                                             void* outBuffer, int outCapacity,
+                                             int* outWrittenBytes);
+void ContentAfterInsert(const ck2net::Ck2NetKindDesc& kind, void* registry, void* object,
+                        bool existing);
 bool ContentLinkParent(const ck2net::Ck2NetKindDesc& kind, void* registry, void* object, const char* parentName);
 void ContentAfterInsertLawAndGroup(const ck2net::Ck2NetKindDesc& kind, void* registry, void* object);
 void ContentAfterInsertTrait(const ck2net::Ck2NetKindDesc& kind, void* registry, void* object);

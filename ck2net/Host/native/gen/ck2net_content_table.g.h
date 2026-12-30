@@ -1,6 +1,6 @@
 // GENERATED FILE - do not edit. Regenerate with: dotnet tools/Ck2se/Tools/bin/Release/net10.0/Ck2se.Tools.dll gen-content
-// Source: ck2net/gen/kinds.csv cc007eedc9c86d81e5cf55aabc3dc6f40e8a410e873976b90228302cc1baa3ea, fields.csv 1f601bada0d8839bf172b0dcc8dadab97308498a093e81cf162ad3b3377a7d24, enums.csv a5ad404f5a103275e94cb62c304bb42ecd2bfee86f55f192bcc77330e51fc488.
-// manifest sha256 7ed2bcbf78423b2c26e1ccd09c28011512838ae135d4a71a3012f256804c77b7; kinds 12, fields 183, enums 6.
+// Source: ck2net/gen/kinds.csv 61e8473eb30b1530ac1ace1d7f32bcea3a8d609844bccc436b56ed8399643dc8, fields.csv 1f601bada0d8839bf172b0dcc8dadab97308498a093e81cf162ad3b3377a7d24, enums.csv a5ad404f5a103275e94cb62c304bb42ecd2bfee86f55f192bcc77330e51fc488.
+// manifest sha256 826dc42cd41a7b51da951bc175fb00055fd8d2f13f35359681ad4e3c1d61d409; kinds 12, fields 183, enums 6.
 
 #ifndef CK2NET_CONTENT_TABLE_G_H
 #define CK2NET_CONTENT_TABLE_G_H
@@ -46,6 +46,7 @@ namespace ck2net
     enum class Ck2NetIdScan : std::uint8_t { None = 0, Vector = 1, Family = 2 };
     enum class Ck2NetSave : std::uint8_t { None = 0, Name = 1, Ordinal = 2, NameAndOrdinal = 3 };
     enum class Ck2NetAfterInsert : std::uint8_t { None = 0, ParseVtable3 = 1 };
+    enum class Ck2NetFind : std::uint8_t { None = 0, NameHash = 1, TokenHash = 2, TokenSearch = 3 };
     enum class Ck2NetWrapper : std::uint8_t { W0 = 0, W1 = 1, W2 = 2, W3 = 3, W4 = 4, W5 = 5 };
     enum class Ck2NetStatus : std::uint8_t { Proved = 0, Inferred = 1 };
 
@@ -121,6 +122,8 @@ namespace ck2net
         Ck2NetStatus status;
         const char* ctorArgs;      // the ctor's argument list: $name, $ordinal, $id, then fields
         Ck2NetParentDesc parent;   // shape D: the parent kind and the link helper
+        Ck2NetFind find;           // registry lookup shape: name hash, token hash or token search
+        Ck2NetId findId;           // CK2AL id of the engine finder the shape calls
     };
 
     static_assert(std::is_standard_layout_v<Ck2NetFieldDesc>);
@@ -159,6 +162,7 @@ namespace ck2net
         inline constexpr std::uint32_t kIdVector = 0x0u;
         inline constexpr Ck2NetId kParentCreateId = 0u;
         inline constexpr std::uint32_t kParentField = 0x0u;
+        inline constexpr Ck2NetId kFindId = 0x101au;
 
         inline constexpr std::uint32_t kOffsetDesc = 0x440u;
         inline constexpr std::uint32_t kWidthDesc = 0x20u;
@@ -272,6 +276,8 @@ namespace ck2net
             Ck2NetStatus::Proved,
             "$name,$ordinal,holding_type",
             { "", kParentCreateId, "", kParentField },
+            Ck2NetFind::NameHash,
+            kFindId,
         };
     }
 
@@ -293,6 +299,7 @@ namespace ck2net
         inline constexpr std::uint32_t kIdVector = 0x0u;
         inline constexpr Ck2NetId kParentCreateId = 0u;
         inline constexpr std::uint32_t kParentField = 0x0u;
+        inline constexpr Ck2NetId kFindId = 0u;
 
         inline constexpr const Ck2NetFieldDesc* kFields = nullptr;
         inline constexpr std::uint32_t kFieldCount = 0u;
@@ -329,6 +336,8 @@ namespace ck2net
             Ck2NetStatus::Proved,
             "$name",
             { "", kParentCreateId, "", kParentField },
+            Ck2NetFind::None,
+            kFindId,
         };
     }
 
@@ -350,6 +359,7 @@ namespace ck2net
         inline constexpr std::uint32_t kIdVector = 0x0u;
         inline constexpr Ck2NetId kParentCreateId = 0u;
         inline constexpr std::uint32_t kParentField = 0x0u;
+        inline constexpr Ck2NetId kFindId = 0x101au;
 
         inline constexpr std::uint32_t kOffsetIcon = 0x340u;
         inline constexpr std::uint32_t kWidthIcon = 0x4u;
@@ -392,6 +402,8 @@ namespace ck2net
             Ck2NetStatus::Proved,
             "$name",
             { "", kParentCreateId, "", kParentField },
+            Ck2NetFind::NameHash,
+            kFindId,
         };
     }
 
@@ -413,6 +425,7 @@ namespace ck2net
         inline constexpr std::uint32_t kIdVector = 0x28u;
         inline constexpr Ck2NetId kParentCreateId = 0u;
         inline constexpr std::uint32_t kParentField = 0x0u;
+        inline constexpr Ck2NetId kFindId = 0x3421u;
 
         inline constexpr std::uint32_t kOffsetOptions = 0x18u;
         inline constexpr std::uint32_t kWidthOptions = 0x18u;
@@ -466,6 +479,8 @@ namespace ck2net
             Ck2NetStatus::Proved,
             "$id",
             { "", kParentCreateId, "", kParentField },
+            Ck2NetFind::TokenSearch,
+            kFindId,
         };
     }
 
@@ -487,6 +502,7 @@ namespace ck2net
         inline constexpr std::uint32_t kIdVector = 0x0u;
         inline constexpr Ck2NetId kParentCreateId = 0u;
         inline constexpr std::uint32_t kParentField = 0x0u;
+        inline constexpr Ck2NetId kFindId = 0x46e3u;
 
         inline constexpr std::uint32_t kOffsetDignity = 0x50u;
         inline constexpr std::uint32_t kWidthDignity = 0x4u;
@@ -653,6 +669,8 @@ namespace ck2net
             Ck2NetStatus::Proved,
             "$name,$ordinal",
             { "", kParentCreateId, "", kParentField },
+            Ck2NetFind::NameHash,
+            kFindId,
         };
     }
 
@@ -674,6 +692,7 @@ namespace ck2net
         inline constexpr std::uint32_t kIdVector = 0x0u;
         inline constexpr Ck2NetId kParentCreateId = 0x22b4u;
         inline constexpr std::uint32_t kParentField = 0x398u;
+        inline constexpr Ck2NetId kFindId = 0x101au;
 
         inline constexpr std::uint32_t kOffsetIcon = 0x340u;
         inline constexpr std::uint32_t kWidthIcon = 0x4u;
@@ -942,6 +961,8 @@ namespace ck2net
             Ck2NetStatus::Proved,
             "$name,section",
             { "law_group", kParentCreateId, "manager+0x268 hash / manager+0x278 vector", kParentField },
+            Ck2NetFind::NameHash,
+            kFindId,
         };
     }
 
@@ -963,6 +984,7 @@ namespace ck2net
         inline constexpr std::uint32_t kIdVector = 0x0u;
         inline constexpr Ck2NetId kParentCreateId = 0u;
         inline constexpr std::uint32_t kParentField = 0x0u;
+        inline constexpr Ck2NetId kFindId = 0x22c1u;
 
         inline constexpr std::uint32_t kOffsetLawType = 0x68u;
         inline constexpr std::uint32_t kWidthLawType = 0x4u;
@@ -1025,6 +1047,8 @@ namespace ck2net
             Ck2NetStatus::Proved,
             "$name",
             { "", kParentCreateId, "", kParentField },
+            Ck2NetFind::NameHash,
+            kFindId,
         };
     }
 
@@ -1046,6 +1070,7 @@ namespace ck2net
         inline constexpr std::uint32_t kIdVector = 0x0u;
         inline constexpr Ck2NetId kParentCreateId = 0u;
         inline constexpr std::uint32_t kParentField = 0x0u;
+        inline constexpr Ck2NetId kFindId = 0x46e3u;
 
         inline constexpr std::uint32_t kOffsetGrantLimit = 0x2d0u;
         inline constexpr std::uint32_t kWidthGrantLimit = 0x4u;
@@ -1119,6 +1144,8 @@ namespace ck2net
             Ck2NetStatus::Proved,
             "$name,$ordinal",
             { "", kParentCreateId, "", kParentField },
+            Ck2NetFind::NameHash,
+            kFindId,
         };
     }
 
@@ -1140,6 +1167,7 @@ namespace ck2net
         inline constexpr std::uint32_t kIdVector = 0x0u;
         inline constexpr Ck2NetId kParentCreateId = 0u;
         inline constexpr std::uint32_t kParentField = 0x0u;
+        inline constexpr Ck2NetId kFindId = 0x1116u;
 
         inline constexpr const Ck2NetFieldDesc* kFields = nullptr;
         inline constexpr std::uint32_t kFieldCount = 0u;
@@ -1176,6 +1204,8 @@ namespace ck2net
             Ck2NetStatus::Proved,
             "$name",
             { "", kParentCreateId, "", kParentField },
+            Ck2NetFind::NameHash,
+            kFindId,
         };
     }
 
@@ -1197,6 +1227,7 @@ namespace ck2net
         inline constexpr std::uint32_t kIdVector = 0x0u;
         inline constexpr Ck2NetId kParentCreateId = 0u;
         inline constexpr std::uint32_t kParentField = 0x0u;
+        inline constexpr Ck2NetId kFindId = 0x1116u;
 
         inline constexpr std::uint32_t kOffsetOpinion = 0x54u;
         inline constexpr std::uint32_t kWidthOpinion = 0x4u;
@@ -1240,6 +1271,8 @@ namespace ck2net
             Ck2NetStatus::Proved,
             "$name,$ordinal",
             { "", kParentCreateId, "", kParentField },
+            Ck2NetFind::NameHash,
+            kFindId,
         };
     }
 
@@ -1261,6 +1294,7 @@ namespace ck2net
         inline constexpr std::uint32_t kIdVector = 0x0u;
         inline constexpr Ck2NetId kParentCreateId = 0u;
         inline constexpr std::uint32_t kParentField = 0x0u;
+        inline constexpr Ck2NetId kFindId = 0x452du;
 
         inline constexpr std::uint32_t kOffsetMaxAmount = 0x138u;
         inline constexpr std::uint32_t kWidthMaxAmount = 0x4u;
@@ -1308,6 +1342,8 @@ namespace ck2net
             Ck2NetStatus::Proved,
             "$id",
             { "", kParentCreateId, "", kParentField },
+            Ck2NetFind::TokenHash,
+            kFindId,
         };
     }
 
@@ -1329,6 +1365,7 @@ namespace ck2net
         inline constexpr std::uint32_t kIdVector = 0x0u;
         inline constexpr Ck2NetId kParentCreateId = 0u;
         inline constexpr std::uint32_t kParentField = 0x0u;
+        inline constexpr Ck2NetId kFindId = 0x480cu;
 
         inline constexpr std::uint32_t kOffsetMaleInsult = 0x440u;
         inline constexpr std::uint32_t kWidthMaleInsult = 0x20u;
@@ -1732,6 +1769,8 @@ namespace ck2net
             Ck2NetStatus::Proved,
             "$name,$ordinal",
             { "", kParentCreateId, "", kParentField },
+            Ck2NetFind::NameHash,
+            kFindId,
         };
     }
 

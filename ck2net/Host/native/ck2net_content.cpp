@@ -1032,7 +1032,7 @@ bool Applier::Build(const Ck2NetKindDesc& kind,
                     objects.clear();
                     return false;
                 }
-                if (!WriteFields(kind, item, existing))
+                if (!WriteFields(kind, item, existing, true))
                 {
                     for (void* built : objects)
                         engine.deallocate(built);
@@ -1041,13 +1041,10 @@ bool Applier::Build(const Ck2NetKindDesc& kind,
                 }
                 if (engine.writeExistingBlock != nullptr)
                     engine.writeExistingBlock(kind, existing, item.stored->name.c_str());
-                // job_title's post-insert fan-out (voter hash/vector, cached pointers) is not
-                // idempotent, so the modify path re-runs it only for the law kinds whose
-                // after-insert pass is.
-                if (engine.afterInsert != nullptr &&
-                    (std::strcmp(kind.kind, "law") == 0 ||
-                     std::strcmp(kind.kind, "law_group") == 0))
-                    engine.afterInsert(kind, registry, existing);
+                // The host decides which post-insert fan-out is idempotent enough to re-run on
+                // an existing object; the applier calls it for every existing write.
+                if (engine.afterInsert != nullptr)
+                    engine.afterInsert(kind, registry, existing, true);
                 written.push_back(existing);
                 continue;
             }
@@ -1117,7 +1114,7 @@ bool Applier::Build(const Ck2NetKindDesc& kind,
         if (kind.prepare != 0 && engine.prepare != nullptr)
             engine.prepare(kind, object);
 
-        if (!WriteFields(kind, item, object))
+        if (!WriteFields(kind, item, object, false))
         {
             engine.deallocate(object);
             for (void* built : objects)
@@ -1176,7 +1173,7 @@ bool Applier::Build(const Ck2NetKindDesc& kind,
         if (engine.insertVector != nullptr)
             engine.insertVector(kind, registry, object);
         if (engine.afterInsert != nullptr)
-            engine.afterInsert(kind, registry, object);
+            engine.afterInsert(kind, registry, object, false);
     }
     if (!written.empty())
         Logf(kLogInfo,
@@ -1186,7 +1183,7 @@ bool Applier::Build(const Ck2NetKindDesc& kind,
 }
 
 bool Applier::WriteFields(const Ck2NetKindDesc& kind, const ResolvedDeclaration& item,
-                          void* object)
+                          void* object, bool existing)
 {
     Engine& engine = _host.engine;
     for (std::uint32_t index = 0; index < kind.fieldCount; ++index)
@@ -1219,7 +1216,7 @@ bool Applier::WriteFields(const Ck2NetKindDesc& kind, const ResolvedDeclaration&
         wire.itemCount = static_cast<std::uint32_t>(items.size());
 
         char error[256] = {};
-        if (!engine.writeField(kind, object, field, wire, error, sizeof(error)))
+        if (!engine.writeField(kind, object, field, wire, existing, error, sizeof(error)))
         {
             Logf(kLogError,
                  "ck2se: content: mod '%s' kind '%s' declaration '%s' refused: field '%s' could not be written%s%s",

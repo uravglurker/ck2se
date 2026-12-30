@@ -87,7 +87,7 @@ namespace Ck2Net.Api
         /// <summary>Takes or finds the engine's id range for script namespace name and hands it back once: its Event(ordinal, body) is the only way to register an event.</summary>
         EventNamespace Namespace(string name);
 
-        /// <summary>Records one building definition for the native loader.</summary>
+        /// <summary>Records one building definition for the native loader. A name the registry already answers starts prefilled from that building's readable fields and writes back only the fields the builder sets.</summary>
         string Building(string name, Action<Building> body);
 
         /// <summary>Records one minor title definition for the native loader, with its four clause bodies.</summary>
@@ -96,13 +96,13 @@ namespace Ck2Net.Api
         /// <summary>Records one law group definition for the native loader: its type, slider strings and councillor flag.</summary>
         string LawGroup(string name, Action<LawGroup> body);
 
-        /// <summary>Records one law definition for the native loader: section, group and scalar fields. A name the registry already answers writes its scalar fields into that law; section and group changes are refused.</summary>
+        /// <summary>Records one law definition for the native loader: section, group and scalar fields. A name the registry already answers starts prefilled from that law's readable fields and writes its scalar fields into it; section and group changes are refused.</summary>
         string Law(string name, Action<Law> body);
 
-        /// <summary>Records one job title definition for the native loader, with its six clause bodies. A name the registry already answers writes the fields into that definition; identity, ordinal, action-list and loader-cached flag changes are refused.</summary>
+        /// <summary>Records one job title definition for the native loader, with its six clause bodies. A name the registry already answers starts prefilled from that definition's readable fields and writes the fields the builder sets into it; identity, ordinal, action-list and loader-cached flag changes are refused.</summary>
         string JobTitle(string name, Action<JobTitle> body);
 
-        /// <summary>Records one trait definition for the native loader. A name the registry already answers writes the modifiable fields into that shipped trait; identity, ordinal, category-driving flags, opposites and loader-derived values are refused on an existing trait. Order is required on every declaration (a trait is saved by ordinal).</summary>
+        /// <summary>Records one trait definition for the native loader. A name the registry already answers starts prefilled from that shipped trait's readable fields and writes only what the builder sets; identity, ordinal, category-driving flags, opposites and loader-derived values are refused on an existing trait. Order is required on every declaration (a trait is saved by ordinal).</summary>
         string Trait(string name, Action<Trait> body);
 
         /// <summary>Records one succession_voting definition keyed by the elective law name (the script token). A name the registry already answers writes into that shipped definition; supplied weighted blocks and stances replace the parsed ones wholesale.</summary>
@@ -127,7 +127,7 @@ namespace Ck2Net.Api
         /// <summary>Records one opinion modifier definition for the native loader.</summary>
         string OpinionModifier(string name, Action<OpinionModifier> body);
 
-        /// <summary>Records one event modifier definition for the native loader.</summary>
+        /// <summary>Records one event modifier definition for the native loader. A name the registry already answers starts prefilled (Icon) and writes the named modifier slots onto the existing definition.</summary>
         string EventModifier(string name, Action<EventModifier> body);
 
         /// <summary>Records one nickname definition for the native loader: the name is the whole definition and its localisation key.</summary>
@@ -331,6 +331,7 @@ namespace Ck2Net.Api
             ArgumentNullException.ThrowIfNull(body);
 
             var definition = new Building(name);
+            Ck2NetRuntime.PrefillContent("building", name, definition);
             body(definition);
             Ck2NetRuntime.DeclareContent(name, definition);
             return name;
@@ -342,6 +343,7 @@ namespace Ck2Net.Api
             ArgumentNullException.ThrowIfNull(body);
 
             var definition = new MinorTitle(name);
+            Ck2NetRuntime.PrefillContent("minor_title", name, definition);
             body(definition);
             Ck2NetRuntime.DeclareContent(name, definition);
             return name;
@@ -353,6 +355,7 @@ namespace Ck2Net.Api
             ArgumentNullException.ThrowIfNull(body);
 
             var definition = new LawGroup(name);
+            Ck2NetRuntime.PrefillContent("law_group", name, definition);
             body(definition);
             Ck2NetRuntime.DeclareContent(name, definition);
             return name;
@@ -364,6 +367,7 @@ namespace Ck2Net.Api
             ArgumentNullException.ThrowIfNull(body);
 
             var definition = new Law(name);
+            Ck2NetRuntime.PrefillContent("law", name, definition);
             body(definition);
             Ck2NetRuntime.DeclareContent(name, definition);
             return name;
@@ -375,6 +379,7 @@ namespace Ck2Net.Api
             ArgumentNullException.ThrowIfNull(body);
 
             var definition = new JobTitle(name);
+            Ck2NetRuntime.PrefillContent("job_title", name, definition);
             body(definition);
             Ck2NetRuntime.DeclareContent(name, definition);
             return name;
@@ -386,6 +391,7 @@ namespace Ck2Net.Api
             ArgumentNullException.ThrowIfNull(body);
 
             var definition = new SuccessionVoting(name);
+            Ck2NetRuntime.PrefillContent("succession_voting", name, definition);
             body(definition);
             Ck2NetRuntime.DeclareContent(name, definition);
             return name;
@@ -397,6 +403,7 @@ namespace Ck2Net.Api
             ArgumentNullException.ThrowIfNull(body);
 
             var definition = new Trait(name);
+            Ck2NetRuntime.PrefillContent("trait", name, definition);
             body(definition);
             int declared = Ck2NetRuntime.DeclareContent(name, definition);
             if (declared != 0 && definition.Potential != null)
@@ -460,6 +467,7 @@ namespace Ck2Net.Api
             ArgumentNullException.ThrowIfNull(body);
 
             var definition = new OpinionModifier(name);
+            Ck2NetRuntime.PrefillContent("opinion_modifier", name, definition);
             body(definition);
             Ck2NetRuntime.DeclareContent(name, definition);
             return name;
@@ -471,6 +479,7 @@ namespace Ck2Net.Api
             ArgumentNullException.ThrowIfNull(body);
 
             var definition = new EventModifier(name);
+            Ck2NetRuntime.PrefillContent("event_modifier", name, definition);
             body(definition);
             Ck2NetRuntime.DeclareContent(name, definition);
             return name;
@@ -484,6 +493,7 @@ namespace Ck2Net.Api
             ArgumentNullException.ThrowIfNull(body);
 
             var definition = new Nickname(name);
+            Ck2NetRuntime.PrefillContent("nickname", name, definition);
             body(definition);
             Ck2NetRuntime.DeclareContent(name, definition);
             return name;
@@ -495,6 +505,7 @@ namespace Ck2Net.Api
             ArgumentNullException.ThrowIfNull(body);
 
             var definition = new Artifact(name);
+            Ck2NetRuntime.PrefillContent("artifact", name, definition);
             body(definition);
             Ck2NetRuntime.DeclareContent(name, definition);
             return name;
@@ -506,6 +517,7 @@ namespace Ck2Net.Api
             ArgumentNullException.ThrowIfNull(body);
 
             var definition = new GameRule(name);
+            Ck2NetRuntime.PrefillContent("game_rule", name, definition);
             body(definition);
             Ck2NetRuntime.DeclareContent(name, definition);
             return name;

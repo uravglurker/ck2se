@@ -3556,6 +3556,20 @@
         g_testHostReadContentLastKindNull = false;
     }
 
+    // The test host has no live engine content registry, so a read finds no existing definition
+    // and every declaration starts from defaults (status 1 = no existing definition).
+    unsigned char __cdecl StubReadContentFields(const char* kindUtf8, const char* nameUtf8,
+                                                void* outBuffer, int outCapacity,
+                                                int* outWrittenBytes)
+    {
+        (void)kindUtf8;
+        (void)nameUtf8;
+        (void)outBuffer;
+        (void)outCapacity;
+        if (outWrittenBytes != nullptr) *outWrittenBytes = 0;
+        return 1;
+    }
+
     unsigned char __cdecl StubReadContent(const char* kindUtf8, void* outBuffer, int outCapacity,
                                           int* outWrittenBytes)
     {

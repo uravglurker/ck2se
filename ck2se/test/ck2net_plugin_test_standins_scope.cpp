@@ -489,6 +489,14 @@ void StubAddOverrideClass(std::uint64_t id, void* vtable) {
 
 void StubClearOverrideClasses() { g_stubOverrideClassCount = 0; }
 
+// The engine string destructor (id 2640 / 0x1400AF430) the content string-list writer calls when a
+// shorter list drops trailing elements on an existing definition.
+void __cdecl StandInEngineStringDestroy(void* at) {
+    if (at == nullptr) return;
+    reinterpret_cast<std::string*>(at)->~basic_string();
+    std::memset(at, 0, 0x20);
+}
+
 std::uintptr_t __cdecl StubLookup(std::uint64_t id) {
     if (id == 17276) return reinterpret_cast<std::uintptr_t>(&StandInHoldingAddBuilding);
     for (int index = 0; index < g_stubOverrideClassCount; ++index) {
@@ -693,15 +701,17 @@ std::uintptr_t __cdecl StubLookup(std::uint64_t id) {
                        : reinterpret_cast<std::uintptr_t>(&StandInDecisionTargetFilter);
         case 0x140DC423C: return reinterpret_cast<std::uintptr_t>(&TestDecisionAlloc);
         case 0x140DC4520: return reinterpret_cast<std::uintptr_t>(&TestDecisionFree);
-        // The decision row tooltip bodies (ids 8849, 8850, 15240, 12405) and the engine string
-        // destructor (2640): resolved so the tooltip wiring line passes at plugin load; the
-        // tooltip core tests drive their own stand-ins, so these addresses are never called here.
+        // The decision row tooltip bodies (ids 8849, 8850, 15240, 12405): resolved so the tooltip
+        // wiring line passes at plugin load; the tooltip core tests drive their own stand-ins,
+        // so these addresses are never called here. The engine string destructor (2640) is the
+        // content writer's list-shrink helper in the harness.
         case 0x1404654C0:
         case 0x140465890:
         case 0x14086DF90:
         case 0x1406996A0:
-        case 0x1400AF430:
             return address;
+        case 0x1400AF430:
+            return reinterpret_cast<std::uintptr_t>(&StandInEngineStringDestroy);
         case 0x1406CC120: return reinterpret_cast<std::uintptr_t>(&StandInEventManager);
         case 0x1406C6610:
             return g_missingEventCtor

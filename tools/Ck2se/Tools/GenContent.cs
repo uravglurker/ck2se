@@ -18,7 +18,7 @@ public static class GenContent
         "category_stride", "parent_kind", "parent_create_id", "parent_container",
         "parent_field", "finaliser_id", "finaliser_scope", "save", "save_locator",
         "consumer", "engine_after_insert", "requires", "status", "locators", "note",
-        "id_vector",
+        "id_vector", "find", "find_id",
     };
 
     private static readonly string[] FieldColumns =
@@ -103,6 +103,12 @@ public static class GenContent
     private static readonly Dictionary<string, string> AfterInsert = new(StringComparer.Ordinal)
     {
         ["none"] = "None", ["parse:vtable3"] = "ParseVtable3",
+    };
+
+    private static readonly Dictionary<string, string> Finds = new(StringComparer.Ordinal)
+    {
+        ["none"] = "None", ["name-hash"] = "NameHash", ["token-hash"] = "TokenHash",
+        ["token-search"] = "TokenSearch",
     };
 
     private static readonly Dictionary<string, string> Statuses = new(StringComparer.Ordinal)
@@ -211,6 +217,8 @@ public static class GenContent
         public string Consumer = "";
         public string AfterInsert = "";
         public string Requires = "";
+        public string Find = "";
+        public long? FindId;
         public string ParentKind = "";
         public long? ParentCreateId;
         public string ParentContainer = "";
@@ -847,6 +855,19 @@ public static class GenContent
                 Fail(row["#source"] + " row " + row["#line"] + ": ctor token '$id' is the object's identity, so id_rule must be none");
             }
 
+            string find = MapValue(Finds, RequireText(row, "find"), row, "find");
+            string findText = OptionalText(row, "find_id");
+            long? findId = findText == "" ? null : ParseNumber(row, "find_id");
+            if (find == "None" && findId != null)
+            {
+                Fail(row["#source"] + " row " + row["#line"] + ": find 'none' carries no find_id");
+            }
+
+            if (find != "None" && findId == null)
+            {
+                Fail(row["#source"] + " row " + row["#line"] + ": find '" + find + "' requires find_id");
+            }
+
             Registry registry = ParseRegistry(RequireText(row, "registry"), row);
             kinds.Add(new Kind
             {
@@ -878,6 +899,8 @@ public static class GenContent
                 Consumer = RequireText(row, "consumer"),
                 AfterInsert = MapValue(AfterInsert, RequireText(row, "engine_after_insert"), row, "engine_after_insert"),
                 Requires = OptionalText(row, "requires"),
+                Find = find,
+                FindId = findId,
                 ParentKind = parentKind,
                 ParentCreateId = parentCreateId,
                 ParentContainer = parentContainer,
@@ -964,6 +987,8 @@ public static class GenContent
                 "        inline constexpr Ck2NetId kParentCreateId = " +
                 (kind.ParentCreateId == null ? "0u" : HexLiteral(kind.ParentCreateId.Value)) + ";",
                 "        inline constexpr std::uint32_t kParentField = " + HexLiteral(kind.ParentField) + ";",
+                "        inline constexpr Ck2NetId kFindId = " +
+                (kind.FindId == null ? "0u" : HexLiteral(kind.FindId.Value)) + ";",
                 "",
             };
             foreach (Field field in fields)
@@ -1048,6 +1073,8 @@ public static class GenContent
             body.Add("            " + Quote(string.Join(",", kind.CtorArgs)) + ",");
             body.Add("            { " + Quote(kind.ParentKind) + ", kParentCreateId, " +
                      Quote(kind.ParentContainer) + ", kParentField },");
+            body.Add("            Ck2NetFind::" + kind.Find + ",");
+            body.Add("            kFindId,");
             body.Add("        };");
             body.Add("    }");
             return string.Join("\n", body);
@@ -1101,6 +1128,7 @@ public static class GenContent
             "    enum class Ck2NetIdScan : std::uint8_t { None = 0, Vector = 1, Family = 2 };",
             "    enum class Ck2NetSave : std::uint8_t { None = 0, Name = 1, Ordinal = 2, NameAndOrdinal = 3 };",
             "    enum class Ck2NetAfterInsert : std::uint8_t { None = 0, ParseVtable3 = 1 };",
+            "    enum class Ck2NetFind : std::uint8_t { None = 0, NameHash = 1, TokenHash = 2, TokenSearch = 3 };",
             "    enum class Ck2NetWrapper : std::uint8_t { W0 = 0, W1 = 1, W2 = 2, W3 = 3, W4 = 4, W5 = 5 };",
             "    enum class Ck2NetStatus : std::uint8_t { Proved = 0, Inferred = 1 };",
             "",
@@ -1176,6 +1204,8 @@ public static class GenContent
             "        Ck2NetStatus status;",
             "        const char* ctorArgs;      // the ctor's argument list: $name, $ordinal, $id, then fields",
             "        Ck2NetParentDesc parent;   // shape D: the parent kind and the link helper",
+            "        Ck2NetFind find;           // registry lookup shape: name hash, token hash or token search",
+            "        Ck2NetId findId;           // CK2AL id of the engine finder the shape calls",
             "    };",
             "",
             "    static_assert(std::is_standard_layout_v<Ck2NetFieldDesc>);",
@@ -1295,6 +1325,16 @@ public static class GenContent
             "        public string ContentKind { get; }",
             "",
             "        public IReadOnlyList<ContentValue> Values => _values;",
+            "",
+            "        // The leading Values entries a prefill from an existing definition recorded; a",
+            "        // declaration sends only what the builder set after this boundary.",
+            "        internal int PrefillBaseline { get; private set; }",
+            "",
+            "        internal void PrefillValue(string field, object? value) => Set(field, value);",
+            "",
+            "        internal IList<string> PrefillList(string field) => List(field);",
+            "",
+            "        internal void SealPrefill() => PrefillBaseline = _values.Count;",
             "",
             "        protected void Set(string field, object? value) => _values.Add(new ContentValue(field, value));",
             "",

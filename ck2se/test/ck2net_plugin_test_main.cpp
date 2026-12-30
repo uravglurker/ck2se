@@ -86,6 +86,8 @@ int wmain(int argc, wchar_t** argv) {
         dbgClones = g_scopeClones; dbgResolves = g_scopeResolves;
         RunContentRegistryGuardTests(module);
         dbgClones = g_scopeClones; dbgResolves = g_scopeResolves;
+        RunContentOverrideTests(module);
+        dbgClones = g_scopeClones; dbgResolves = g_scopeResolves;
         RunContentManifestTests(module);
         dbgClones = g_scopeClones; dbgResolves = g_scopeResolves;
         RunScopeLinkTests(module);

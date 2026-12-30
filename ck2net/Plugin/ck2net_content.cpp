@@ -1,5 +1,6 @@
 #include "ck2net_internal.h"
 #include "ck2net_character_internal.h"
+#include "ck2net_content_self_check.h"
 #include "ck2net_modifier_table.g.h"
 
 #include <algorithm>
@@ -704,8 +705,8 @@ bool ContentWriteString(const ck2net::Ck2NetKindDesc& kind, void* object,
 
 bool ContentWriteStringList(const ck2net::Ck2NetKindDesc& kind, void* object,
                             const ck2net::Ck2NetFieldDesc& field,
-                            const ck2net::content::DeclaredField& value, char* error,
-                            std::size_t capacity) {
+                            const ck2net::content::DeclaredField& value, bool existing,
+                            char* error, std::size_t capacity) {
     auto assign = reinterpret_cast<void(__cdecl*)(void*, const char*, std::size_t)>(
         ContentResolveId(kIdContentStringAssign));
     auto grow = reinterpret_cast<void(__cdecl*)(void*, std::size_t)>(
@@ -726,7 +727,36 @@ bool ContentWriteStringList(const ck2net::Ck2NetKindDesc& kind, void* object,
     };
     auto* header = reinterpret_cast<VectorHeader*>(
         static_cast<unsigned char*>(object) + field.offset);
-    for (std::uint32_t index = 0; index < value.itemCount; ++index) {
+
+    // On an existing object a declaration's list replaces the stored list: update the elements
+    // that stay in place through the engine's own assign (never memset a live std::string), then
+    // append the remainder or destroy the trailing elements the shorter list drops.
+    std::uint32_t existingCount = 0;
+    if (existing && header->begin != nullptr && header->end != nullptr &&
+        header->end >= header->begin)
+        existingCount = static_cast<std::uint32_t>((header->end - header->begin) / 0x20);
+
+    const std::uint32_t keep = existingCount < value.itemCount ? existingCount : value.itemCount;
+    for (std::uint32_t index = 0; index < keep; ++index) {
+        const char* item = value.items != nullptr ? value.items[index] : "";
+        assign(header->begin + static_cast<std::size_t>(index) * 0x20, item,
+               std::strlen(item));
+    }
+    if (value.itemCount < existingCount) {
+        auto destroy = reinterpret_cast<void(__cdecl*)(void*)>(
+            ContentResolveId(kIdContentStringDestroy));
+        if (destroy == nullptr) {
+            std::snprintf(error, capacity, "the engine string destructor is not resolved");
+            return false;
+        }
+        for (std::uint32_t index = value.itemCount; index < existingCount; ++index) {
+            unsigned char* slot = header->begin + static_cast<std::size_t>(index) * 0x20;
+            destroy(slot);
+            std::memset(slot, 0, 0x20);
+        }
+        header->end = header->begin + static_cast<std::size_t>(value.itemCount) * 0x20;
+    }
+    for (std::uint32_t index = existingCount; index < value.itemCount; ++index) {
         if (header->end == header->cap)
             grow(header, 1);
         if (header->end == nullptr) {
@@ -736,7 +766,8 @@ bool ContentWriteStringList(const ck2net::Ck2NetKindDesc& kind, void* object,
         unsigned char* slot = header->end;
         std::memset(slot, 0, 0x20);
         *reinterpret_cast<std::size_t*>(slot + 0x18) = 15;
-        assign(slot, value.items[index], std::strlen(value.items[index]));
+        const char* item = value.items != nullptr ? value.items[index] : "";
+        assign(slot, item, std::strlen(item));
         header->end += 0x20;
     }
     return true;
@@ -880,7 +911,7 @@ bool ContentWriteActionList(const ck2net::Ck2NetKindDesc& kind, void* object,
 
 bool ContentWriteField(const ck2net::Ck2NetKindDesc& kind, void* object,
                        const ck2net::Ck2NetFieldDesc& field,
-                       const ck2net::content::DeclaredField& value, char* error,
+                       const ck2net::content::DeclaredField& value, bool existing, char* error,
                        std::size_t capacity) {
     if (field.write == nullptr) {
         std::snprintf(error, capacity, "field has no writer");
@@ -927,7 +958,7 @@ bool ContentWriteField(const ck2net::Ck2NetKindDesc& kind, void* object,
     if (writer == "engine-string" || writer == "loc-key")
         return ContentWriteString(kind, object, field, value, error, capacity);
     if (writer == "engine-string-list")
-        return ContentWriteStringList(kind, object, field, value, error, capacity);
+        return ContentWriteStringList(kind, object, field, value, existing, error, capacity);
     if (writer == "engine-option-list")
         return ContentWriteOptionList(kind, object, field, value, error, capacity);
     if (writer == "job-title-action-list")
@@ -956,80 +987,155 @@ bool ContentWriteField(const ck2net::Ck2NetKindDesc& kind, void* object,
 }
 
 void* ContentFindName(const ck2net::Ck2NetKindDesc& kind, void* registry, const char* name) {
-    // The title DB carries four name hashes, each with its own finder; the generic registry find
-    // walks the building-shaped one and would misread the minor-title hash at +0x160. The
-    // opinion-modifier hash at manager+0x240 has object names at +0x10 and no vtable name getter,
-    // which the building finder at 0x14017C760 calls (+0x38), so it uses the plain hash lookup.
+    if (registry == nullptr || name == nullptr) return nullptr;
+    if (kind.find == ck2net::Ck2NetFind::None || kind.findId == 0) return nullptr;
     auto assign = reinterpret_cast<void(__cdecl*)(void*, const char*, std::size_t)>(
         ContentResolveId(kIdContentStringAssign));
-    if (assign == nullptr)
-        return nullptr;
+    if (assign == nullptr) return nullptr;
     alignas(16) unsigned char text[0x20] = {};
     *reinterpret_cast<std::size_t*>(text + 0x18) = 15;
     assign(text, name, std::strlen(name));
-
-    if (std::strcmp(kind.kind, "game_rule") == 0) {
-        // The rule DB is keyed by the token id of the name, not by a name string: the interner
-        // hands the id over and 0x140730270 binary-searches the records by the id at +0x10.
-        auto intern = reinterpret_cast<std::uint32_t(__cdecl*)(void*)>(
-            ContentResolveId(kIdTokenId));
-        auto byId = reinterpret_cast<void*(__cdecl*)(void*, std::uint32_t, char)>(
-            ContentResolveId(kIdGameRuleFind));
-        if (intern == nullptr || byId == nullptr)
-            return nullptr;
-        return byId(registry, intern(text), 1);
-    }
-
-    if (std::strcmp(kind.kind, "law_group") == 0) {
-        // The group hash has its own finder (FUN_14046DAD0) reading the name std::string at +0x28;
-        // the generic building-shaped finder's vtable name getter is not that (0x14046DAD0#L20-L63).
+    if (kind.find == ck2net::Ck2NetFind::NameHash) {
         auto find = reinterpret_cast<void*(__cdecl*)(void*, void*)>(
-            ContentResolveId(kIdLawGroupFindName));
-        if (find == nullptr)
-            return nullptr;
-        return find(registry, text);
+            ContentResolveId(kind.findId));
+        if (find == nullptr) return nullptr;
+        return find(static_cast<unsigned char*>(registry) + kind.registry.count, text);
     }
-
-    if (std::strcmp(kind.kind, "trait") == 0) {
-        // The trait DB's own name finder FUN_140aab200 (id 18444) walks the name hash and
-        // compares the script name at +0x368 through vtable slot +0x38.
-        auto find = reinterpret_cast<void*(__cdecl*)(void*, void*)>(
-            ContentResolveId(kIdTraitFindName));
-        if (find == nullptr)
-            return nullptr;
-        return find(registry, text);
-    }
-
-    if (std::strcmp(kind.kind, "succession_voting") == 0) {
-        // The registry is keyed by the u32 token id at object+0x10, not by a name string: intern
-        // the name and walk the bucket chain with FUN_140a2e3a0 (0x140A2E3A0#L10-L20).
-        auto intern = reinterpret_cast<std::uint32_t(__cdecl*)(void*)>(
-            ContentResolveId(kIdTokenId));
+    auto intern = reinterpret_cast<std::uint32_t(__cdecl*)(void*)>(
+        ContentResolveId(kIdTokenId));
+    if (intern == nullptr) return nullptr;
+    const std::uint32_t id = intern(text);
+    if (kind.find == ck2net::Ck2NetFind::TokenHash) {
         auto byId = reinterpret_cast<void*(__cdecl*)(void*, std::uint32_t)>(
-            ContentResolveId(kIdSuccessionVotingFind));
-        if (intern == nullptr || byId == nullptr)
-            return nullptr;
-        return byId(registry, intern(text));
+            ContentResolveId(kind.findId));
+        return byId != nullptr ? byId(registry, id) : nullptr;
+    }
+    auto byId = reinterpret_cast<void*(__cdecl*)(void*, std::uint32_t, char)>(
+        ContentResolveId(kind.findId));
+    return byId != nullptr ? byId(registry, id, 1) : nullptr;
+}
+
+namespace {
+
+struct ContentReadField {
+    const char* name = "";
+    int type = 0;
+    std::int64_t integer = 0;
+    bool hasText = false;
+    std::string text;
+    std::vector<std::string> items;
+};
+
+void Patch32(std::vector<unsigned char>& out, std::size_t at, std::int32_t value) {
+    std::memcpy(out.data() + at, &value, sizeof(value));
+}
+
+void Patch64(std::vector<unsigned char>& out, std::size_t at, std::int64_t value) {
+    std::memcpy(out.data() + at, &value, sizeof(value));
+}
+
+std::int32_t AppendText(std::vector<unsigned char>& out, const std::string& text) {
+    const std::int32_t at = static_cast<std::int32_t>(out.size());
+    out.insert(out.end(), text.begin(), text.end());
+    out.push_back(0);
+    return at;
+}
+
+}  // namespace
+
+// ABI ReadContentFields: reads the live definition's readable descriptor fields into a flat
+// buffer so the managed builder starts from the .txt-loaded values. See docs/ck2net.md
+// "Overriding an existing definition".
+unsigned char __cdecl TableReadContentFields(const char* kindUtf8, const char* nameUtf8,
+                                             void* outBuffer, int outCapacity,
+                                             int* outWrittenBytes) {
+    if (outWrittenBytes != nullptr) *outWrittenBytes = 0;
+    if (kindUtf8 == nullptr || kindUtf8[0] == '\0' || nameUtf8 == nullptr ||
+        nameUtf8[0] == '\0')
+        return 6;
+    const ck2net::Ck2NetKindDesc* kind = ContentKindDesc(kindUtf8);
+    if (kind == nullptr) return 6;
+    if (kind->find == ck2net::Ck2NetFind::None) return 1;
+    if (ContentResolveId(kIdContentStringAssign) == nullptr) return 5;
+    void* registry = ContentResolveRegistry(*kind);
+    if (registry == nullptr) return 1;
+    void* object = ContentFindName(*kind, registry, nameUtf8);
+    if (object == nullptr) return 1;
+
+    std::vector<ContentReadField> fields;
+    fields.reserve(kind->fieldCount);
+    for (std::uint32_t index = 0; index < kind->fieldCount; ++index) {
+        const ck2net::Ck2NetFieldDesc& desc = kind->fields[index];
+        std::uint32_t width = 0;
+        if (!ck2net::content::FieldReadable(*kind, desc, width)) continue;
+        ContentReadField entry;
+        entry.name = desc.script;
+        entry.type = static_cast<int>(desc.type);
+        switch (desc.type) {
+        case ck2net::Ck2NetValueType::Int8:
+        case ck2net::Ck2NetValueType::Int32:
+        case ck2net::Ck2NetValueType::Int64:
+        case ck2net::Ck2NetValueType::Bool:
+        case ck2net::Ck2NetValueType::Float:
+        case ck2net::Ck2NetValueType::Enum:
+            if (!ck2net::content::selfcheck_detail::ReadScalarAt(object, kind->size,
+                                                                  desc.offset, width, desc.type,
+                                                                  entry.integer))
+                continue;
+            break;
+        case ck2net::Ck2NetValueType::String:
+        case ck2net::Ck2NetValueType::LocKey:
+            if (!ck2net::content::selfcheck_detail::ReadStringAt(object, kind->size, desc.offset,
+                                                                 entry.text))
+                continue;
+            entry.hasText = true;
+            break;
+        case ck2net::Ck2NetValueType::StringList:
+        case ck2net::Ck2NetValueType::LocKeyList:
+            if (!ck2net::content::selfcheck_detail::ReadStringListAt(object, kind->size,
+                                                                      desc.offset, entry.items))
+                continue;
+            break;
+        default:
+            continue;
+        }
+        fields.push_back(std::move(entry));
     }
 
-    // job_title and minor_title are two name hashes in the same shared title DB; the same finder
-    // FUN_140A87680 walks either hash header (DB+0x88 or DB+0x160), which is what the registry
-    // root points at.
-    const bool titleHash = std::strcmp(kind.kind, "minor_title") == 0 ||
-                           std::strcmp(kind.kind, "job_title") == 0;
-    // Kinds whose objects name themselves with the std::string at +0x10 and expose no vtable name
-    // getter use the plain name-hash lookup 0x1401AC900: opinion_modifier, and nickname, whose root
-    // is the DB object itself with the hash at +0x28 (registry.count names that offset).
-    const bool plainHash = std::strcmp(kind.kind, "opinion_modifier") == 0 ||
-                           std::strcmp(kind.kind, "nickname") == 0;
-    auto find = reinterpret_cast<void*(__cdecl*)(void*, void*)>(
-        ContentResolveId(titleHash ? kIdMinorTitleFindName
-                                    : plainHash ? kIdContentFindNameHash
-                                                : kIdContentFindName));
-    if (find == nullptr)
-        return nullptr;
-    return find(plainHash ? static_cast<unsigned char*>(registry) + kind.registry.count : registry,
-                text);
+    std::vector<unsigned char> out(16 + fields.size() * 32, 0);
+    Patch32(out, 0, 1);
+    Patch32(out, 4, 16);
+    Patch32(out, 8, static_cast<std::int32_t>(fields.size()));
+    Patch32(out, 12, 0);
+    for (std::size_t index = 0; index < fields.size(); ++index) {
+        const ContentReadField& entry = fields[index];
+        const std::size_t base = 16 + index * 32;
+        Patch32(out, base + 0, AppendText(out, entry.name));
+        Patch32(out, base + 4, entry.type);
+        Patch64(out, base + 8, entry.integer);
+        Patch32(out, base + 16, entry.hasText ? AppendText(out, entry.text) : -1);
+        if (entry.items.empty()) {
+            Patch32(out, base + 20, -1);
+            Patch32(out, base + 24, 0);
+        } else {
+            std::vector<std::int32_t> offsets;
+            offsets.reserve(entry.items.size());
+            for (const std::string& item : entry.items)
+                offsets.push_back(AppendText(out, item));
+            const std::int32_t arrayAt = static_cast<std::int32_t>(out.size());
+            const auto* raw = reinterpret_cast<const unsigned char*>(offsets.data());
+            out.insert(out.end(), raw, raw + offsets.size() * sizeof(std::int32_t));
+            Patch32(out, base + 20, arrayAt);
+            Patch32(out, base + 24, static_cast<std::int32_t>(offsets.size()));
+        }
+        Patch32(out, base + 28, 0);
+    }
+    if (outWrittenBytes != nullptr) *outWrittenBytes = static_cast<int>(out.size());
+    if (outBuffer == nullptr || outCapacity < 0 ||
+        static_cast<std::size_t>(outCapacity) < out.size())
+        return 4;
+    std::memcpy(outBuffer, out.data(), out.size());
+    return 0;
 }
 
 std::uint32_t ContentMaxOrdinal(const ck2net::Ck2NetKindDesc& kind, void* registry) {

@@ -427,6 +427,32 @@ The key must be written `key = <value>` in one statement: a block body, a missin
 
 A registration answers the identifier the engine files the definition under, and that is what a reference elsewhere uses. A trigger is a function script calls. A decision and an event are objects the engine lists and opens, so they are defined rather than hooked: `net.Decision` and `net.Namespace(...).Event` build and register the object, which the engine reads like one parsed from `.txt`. Each call goes in `Configure`. Content definitions are a third shape: `net.Building`, `net.MinorTitle`, `net.JobTitle`, `net.Trait`, `net.LawGroup`, `net.Law`, `net.OpinionModifier`, `net.EventModifier`, `net.Nickname`, `net.GameRule` and `net.DefinedText` record one definition and its fields; the host applies them after `Configure` at the content append window, in deterministic mod order.
 
+### Overriding an existing definition
+
+`net.Thing(name, builder)` is both "define a new definition" and "modify the existing one": when `name` already resolves in the engine's registry (a shipped `.txt` definition or another `.txt` mod's), the builder does **not** start from defaults. The host reads the existing object's readable fields into the definition bag first, runs the builder on that bag, and writes back only the fields the builder set. A name the registry does not answer starts from defaults and is constructed and inserted as before. Nothing else changes: a declaration naming an existing definition skips construct/insert and writes onto the object the registry already answers.
+
+```csharp
+net.Building("ca_wall_1", b =>          // shipped building: prefilled from the parsed object
+{
+    b.GoldCost += 50;                   // reads the current 100.0 and sends back 150.0
+    b.Prerequisites = new List<string>(b.Prerequisites) { "ca_wall_2" }; // prefilled list plus one
+});
+
+net.Trait("brave", t =>
+{
+    t.Order = 101;
+    t.AiHonor += 5;                     // current value + 5; every untouched field stays
+});
+```
+
+**What is prefilled.** A descriptor field is readable when it is a plain scalar, enum, bool, float or `std::string`/loc-key or string-list stored at the declared offset: its current value is put in the bag before the builder runs. That includes create-only and loader/derived fields: the builder can read them (`t.Personality`, `l.Section`, `t.Random`), but setting one sends it and the applier refuses it on an existing object with one line naming the field (create-only or the loader owns it). **Untouched prefilled fields are not sent**: a field whose bag entry still comes only from the prefill is dropped before the declaration reaches the host, so reading a create-only field does not refuse the declaration by itself. A string-list a builder changes is written as the whole list: on an existing object the writer updates the kept elements in place, appends the rest and destroys the dropped tail, so the list is replaced, not appended to.
+
+**What is not readable.** Clauses (`Allow`, `GainEffect`, `Potential`, ...), weighted blocks (`ScoreBlock`, `DecisionScore`, `AiWillDo`, `DefaultSelection`, ...), option lists (`GameRule.Options`), job-title `Actions` lists, the selected `Law.Group` parent name, constant mode words (`Law.OnlyRulers` and its siblings) and the embedded `Modifiers` block cannot be read back into managed members. On an existing definition the builder sees their C# defaults (`null`, empty, 0); setting a clause delegate or weighted block still replaces or attaches it in place as before, and a modifier-block key still writes just the named slots onto the existing block, leaving the slots it does not name alone.
+
+**Per-kind exceptions stay few and named.** A `law`'s `Section` is readable from `+0x910` but cannot change on an existing law, and its `Group` parent link is write-only and refused on an existing law. A `job_title`'s action list and cached-pointer flags, a `trait`'s category/random/inherit-chance/derived fields and `Opposites`, and an existing `game_rule`'s option list are create-only or not readable. A `succession_voting`'s weighted blocks and `candidate_trigger` are write-only and its `max_amount` value has no bag member. `event_modifier`'s `Icon` is readable; its stat slots are the write-only `Modifiers` block. A new declaration (no existing object) still constructs and inserts and starts from defaults.
+
+The ABI entry `ReadContentFields` (ABI 203) serves this read; the field table in `ck2net/gen/fields.csv` is its single source, and the definition is read at `Configure` so a later CK2NET declaration's override is not yet visible to another mod's builder.
+
 ### Decision
 
 The decision stores no title and no description; both are localisation keys derived from the name: the title is `<name>_named` (falling back to `<name>`) and the description is `<name>_desc`.
@@ -655,7 +681,7 @@ Two rules ride along: the cost triple is exclusive in the parser, but the loader
 
 The two clauses are the engine's own: `Potential` (`potential`, `Func<Character, bool>`) is the building's potential block and `Trigger` (`trigger`, `Func<Character, bool>`) its trigger block. Both run through the same clause class an event's trigger body uses, so `Check`/`Do`, `me.From`, scope navigation and every character member work unchanged. **The scope is the holding's province, not a character**: the parameter is **empty**; `me.From` is the **ruler**; `Character.ScopeProvince` reads the province id as a typed `Province`; `Character.FromfromTitle` reads the FROMFROM scope's title as a typed `Title` (on the AI/available-building path the second hop sits at its own top, so `FROMFROM` is false there). A second `net.Building` of the same name in this build is refused, as is a body without its state.
 
-**A name the registry already answers is written into, not shadowed.** A `.txt` mod redefining a building gets the loader's own behaviour: the last object wins at lookup. To avoid one name answering two objects, a declaration whose name the registry already answers skips the insert and writes its fields onto the object that is there; the clause attach then resolves as it always did. Two declarations of one name from this build are still refused (one `Configure` asking twice is a mod bug).
+**A name the registry already answers is written into, not shadowed.** A `.txt` mod redefining a building gets the loader's own behaviour: the last object wins at lookup. To avoid one name answering two objects, a declaration whose name the registry already answers skips the insert and writes its fields onto the object that is there; the clause attach then resolves as it always did. The builder starts from the parsed object's readable fields (`GoldCost`, `BuildTime`, `Holding`, `Desc`, `Prerequisites`, ...), so `b.GoldCost += 50` reads the current value and writes back the new one. `Prerequisites` and `NotIfXExists` are prefilled string lists; their getter is an array snapshot, so assign a new list (`b.Prerequisites = new List<string>(b.Prerequisites) { "ca_wall_2" }`) and the list replaces the stored vector in place. The two clause delegates are write-only, and a changed prerequisite list does not re-run the finaliser's resolved pointer vector at `+0x6a8`. Two declarations of one name from this build are still refused (one `Configure` asking twice is a mod bug).
 
 ### A minor title definition and its four clauses
 
@@ -671,7 +697,7 @@ The two clauses are the engine's own: `Potential` (`potential`, `Func<Character,
 | `MonthlySalary` | `monthly_salary` | `double`, script units, stored Q15 |
 | `MonthlyPrestige` | `monthly_prestige` | `double`, script units, stored x1000 |
 
-`MonthlySalary` is a second fixed-point store: the engine stores the number as `value * 0x8000`, rounded half away from zero. So `t.MonthlySalary = 0.05` stores **1638** and reads back 0.04998779296875 - "0.05" is the script's spelling, not an exact round trip. `MonthlyPrestige` is thousandths: `t.MonthlyPrestige = 0.02` stores **20**.
+`MonthlySalary` is a second fixed-point store: the engine stores the number as `value * 0x8000`, rounded half away from zero. So `t.MonthlySalary = 0.05` stores **1638** and reads back 0.04998779296875 - "0.05" is the script's spelling, not an exact round trip. `MonthlyPrestige` is thousandths: `t.MonthlyPrestige = 0.02` stores **20**. On an existing minor title the builder reads these scalar fields prefilled and only the fields it sets are written back; the four clause delegates are write-only.
 
 The four clauses are the engine's own: `AllowedToHold` (`allowed_to_hold`) and `AllowedToGrant` (`allowed_to_grant`) are pre-trigger blocks (`Func<Character, bool>`); `GainEffect` (`gain_effect`) and `LoseEffect` (`lose_effect`) are effect blocks (`Action<Character>`). The two `allowed_to_*` keys are read by the kind's own handler; the two effects are read by the shared title handler. **The ordinal is the title's identity, not a decoration.** `has_minor_title` resolves the name in this hash and tests the character's ordinal byte array, and a title appended here continues above the highest shipped ordinal. `is_unique` is not carried: setting `IsUnique` logs a `no-mutator` refusal once, records nothing, and the declaration still registers with the engine default. `Message` is carried. Any other generated property not in the table records its field, and the registration is refused at `Configure` with one line - not a silent drop.
 
@@ -695,7 +721,7 @@ The four clauses are the engine's own: `AllowedToHold` (`allowed_to_hold`) and `
 | `Allow`, `DismissTrigger` | `allow`, `dismiss_trigger` | `Func<Character, bool>` trigger clauses (embedded blocks at `+0xb8`, `+0x2e8`) |
 | `GainEffect`, `LoseEffect`, `RetireEffect`, `DeathEffect` | `gain_effect`, `lose_effect`, `retire_effect`, `death_effect` | `Action<Character>` effect clauses (embedded blocks at `+0x118`, `+0x178`, `+0x1d8`, `+0x238`) |
 
-There is **no modifier block** in a job title: the base ctor never builds one and the parser rejects unknown keys, so only these rows are carried. Clause slots set on the body attach after the append (`Attach` order); an explicit `net.JobTitleClause` call can replace a slot. A field the loader caches or owns - the identity/ordinal, the `Actions` list and the flags mirrored into `DB+0x130..0x158` / `DB+0xb0` / `DB+0xc0` - is create-only: a declaration naming a shipped job title writes its other scalar/string fields into that object instead of inserting a second one, and refuses a create-only field with one line naming mod, kind, declaration and field.
+There is **no modifier block** in a job title: the base ctor never builds one and the parser rejects unknown keys, so only these rows are carried. Clause slots set on the body attach after the append (`Attach` order); an explicit `net.JobTitleClause` call can replace a slot. A field the loader caches or owns - the identity/ordinal, the `Actions` list and the flags mirrored into `DB+0x130..0x158` / `DB+0xb0` / `DB+0xc0` - is create-only: a declaration naming a shipped job title writes its other scalar/string fields into that object instead of inserting a second one, and refuses a create-only field with one line naming mod, kind, declaration and field. On an existing job title the builder reads the prefilled scalar and string fields (`Attribute`, `MonthlyPrestige`, `TitleKey`, ...), and only the fields it sets are written back; `Allow` and the other clause delegates are write-only, and reading a create-only flag does not refuse the declaration because an untouched prefilled field is not sent.
 
 ### A trait definition and a shipped-trait modification
 
@@ -717,6 +743,7 @@ net.Trait("hearthlight_probe_trait", t =>
 net.Trait("brave", t =>
 {
     t.Order = 101;
+    t.AiHonor += 5;                      // reads the shipped 10 and writes 15
     t.Modifiers.Martial = 3f;            // written onto the existing object; live at next recalc
 });
 ```
@@ -725,7 +752,7 @@ The 0xfb0-byte trait object lives in the trait registry (`DAT_141667540`, a lazy
 
 The generated bag carries the parser's safe fields and flags: the 12 opinion text keys (`MaleInsult`, ..., `ChildComplimentAdj`; the last shares `+0x520` with `FemaleComplimentAdj`), `Ai*`, all `*_Opinion` fields, `Birth`, `LeadershipTraits`, `BothParentHasTraitInheritChance`, `RulerDesignerCost`, `Combat`, `Attribute`, `CanHoldTitles`/`Customizer` (default true), `Random` (inverse byte: `yes` -> 0, `no` -> 1), the visibility enum members, `ReligiousBranch`, and the category flags. `Modifiers` is the generated modifier block (`Trait` is one of the ten modifier-block kinds); script-defined modifier names use its string indexer. The hand members are `Potential` (`Func<Character, bool>?`), `PotentialInstall` (`ClauseInstall`, `Attach` by default, `Replace` destroys the shipped children first; installed through `SetDefinitionClause("trait", name, "potential", ...)` after the append), and `Opposites` (`IList<string>?`, written as the 0x38-byte node list at `+0xe08` and consumed by the finaliser into the derived `+0xe38` id vector).
 
-**Modifying a shipped trait.** A declaration naming a trait the registry already answers writes into that object with no construct, no insert and no finaliser run. Safe fields are all modifier-block keys, AI/opinion/birth/leadership/inherit-chance/combat/ruler-designer-cost scalars, plain flags (`Blinding`, `CannotMarry`, `RebelInherited`, `Religious`, `PreventDecadence`, `SuccessionGfx`, `Vice`, `Virtue`, `IsIllness`, `Customizer`), the visibility aliases (`HiddenFromOthers` always stores code 2 and `SameTraitVisibility` always stores code 1 regardless of the enum value passed - they mirror the engine's fixed yes/no script keys) and the loc-key text fields; a modifier-block change reaches holders at their next character recalculation (the block is read live, not snapshotted), not instantly. Create-only fields are refused with one line naming mod, kind, declaration and field: `Personality`, `Lifestyle`, `Education`, `IsHealth`, `IsEpidemic`, `IsSymptom`, `Childhood`, `Leader`, `Random`, `InheritChance`, `CasteTier`, `ReligiousBranch`, `Incapacitating`, `InHiding`, `Pilgrimage`, `Immortal`, `CannotInherit`, `Inbred`, `Cached`, `Attribute` (on an education trait the loader already chose its category vector from it) and `Opposites`. The derived values (`+0xe38` opposite ids, category vectors, cached pointers, `+0xf98` cached holders, the computed ruler-designer cost) are never written directly; an explicit `RulerDesignerCost` sets the suppress flag `+0xee4 = 1` so the finaliser leaves it alone. Because the finaliser is not idempotent it is only run on newly constructed traits; a shipped trait's computed ruler-designer cost therefore stays at its load-time value unless a declaration supplies an explicit `RulerDesignerCost`. The omitted engine keys (`opinions`, `country`, `province`, `congenital`, `tolerates_<religion>`) are refused with one line. A trait registry whose highest ordinal is already 0xffff is refused at the kind's Bind even for a modify-only declaration (the applier's ordinal scan caps the kind before per-declaration validation).
+**Modifying a shipped trait.** A declaration naming a trait the registry already answers writes into that object with no construct, no insert and no finaliser run. The builder starts from the trait's readable fields, so `t.AiHonor += 5` reads the shipped value; only fields the builder sets are sent back, so reading a create-only field such as `t.Personality` or `t.Attribute` does not refuse the declaration. `Potential` and `Opposites` are write-only (`null` on the builder), and `Modifiers` is the write-only block (named slots merge onto the existing block). Safe fields are all modifier-block keys, AI/opinion/birth/leadership/inherit-chance/combat/ruler-designer-cost scalars, plain flags (`Blinding`, `CannotMarry`, `RebelInherited`, `Religious`, `PreventDecadence`, `SuccessionGfx`, `Vice`, `Virtue`, `IsIllness`, `Customizer`), the visibility aliases (`HiddenFromOthers` always stores code 2 and `SameTraitVisibility` always stores code 1 regardless of the enum value passed - they mirror the engine's fixed yes/no script keys) and the loc-key text fields; a modifier-block change reaches holders at their next character recalculation (the block is read live, not snapshotted), not instantly. Create-only fields are refused with one line naming mod, kind, declaration and field: `Personality`, `Lifestyle`, `Education`, `IsHealth`, `IsEpidemic`, `IsSymptom`, `Childhood`, `Leader`, `Random`, `InheritChance`, `CasteTier`, `ReligiousBranch`, `Incapacitating`, `InHiding`, `Pilgrimage`, `Immortal`, `CannotInherit`, `Inbred`, `Cached`, `Attribute` (on an education trait the loader already chose its category vector from it) and `Opposites`. The derived values (`+0xe38` opposite ids, category vectors, cached pointers, `+0xf98` cached holders, the computed ruler-designer cost) are never written directly; an explicit `RulerDesignerCost` sets the suppress flag `+0xee4 = 1` so the finaliser leaves it alone. Because the finaliser is not idempotent it is only run on newly constructed traits; a shipped trait's computed ruler-designer cost therefore stays at its load-time value unless a declaration supplies an explicit `RulerDesignerCost`. The omitted engine keys (`opinions`, `country`, `province`, `congenital`, `tolerates_<religion>`) are refused with one line. A trait registry whose highest ordinal is already 0xffff is refused at the kind's Bind even for a modify-only declaration (the applier's ordinal scan caps the kind before per-declaration validation).
 
 ### A law group and a law definition
 
@@ -780,9 +807,13 @@ with one line when reached as scalar declaration fields.
 
 **A name the registry already answers is written into.** A `net.Law` or `net.LawGroup` naming a
 shipped definition skips the construct and insert and writes its scalar fields onto the existing
-object; a `Section` or `Group` supplied for an existing law is refused with one line (the engine
-has no proved removal step for a law's group list, and changing the section flags on a live object
-would not repair the section lists). Each clause or weighted block member supplied on the `Law`
+object; the builder reads the prefilled scalar and string fields first (`Section`, `Icon`,
+`VassalOpinion`, `DiplomacyIcon`, ...), and `Section` can be inspected but setting it, or setting
+`Group`, is refused with one line (the engine has no proved removal step for a law's group list,
+and changing the section flags on a live object would not repair the section lists). `Group` is
+write-only and cannot be read back; the clause and weighted-block members are `null` on the
+builder and setting one still replaces or attaches that parsed clause in place. Each clause or
+weighted block member supplied on the `Law`
 body replaces that clause in place; a member left null is not sent, so the parsed clause it names
 is left alone. A new law under one of the 12 cached law names (`agnatic_succession`,
 `cognatic_succession`, ..., `request_sponsored_baptism`) also writes the cached pointer slot in the
@@ -844,7 +875,10 @@ an unregistered shipped name (`eldership_rules`, `byzantine_elective`, `hre_feud
 
 **A name the registry already answers is written into.** A `net.SuccessionVoting` naming a shipped
 definition (for example `feudal_elective`) skips the construct and insert and writes onto the
-existing object. Supplying a weighted block replaces that block wholesale: the old base-trigger
+existing object. Its weighted blocks and `CandidateTrigger` are write-only (`null` on the
+builder), and the one scalar descriptor row (`max_amount` at `+0x138`) has no bag member, so
+there is nothing prefilled to read on the body - set `ElectorSelection.MaxAmount` to write it.
+Supplying a weighted block replaces that block wholesale: the old base-trigger
 children and 0x68 entries are destroyed, then `SetScoreBlock` fills the int factor, base trigger
 and entries (the block is inline and its vtable, including `elector_selection`'s subclass vtable,
 is untouched); `MaxAmount` writes the plain int at `+0x138` only when supplied. Supplying a
@@ -874,7 +908,7 @@ The target block is validated before it is touched: its class word at `+0x08` is
 
 ### An opinion modifier definition and its opinion value
 
-`net.OpinionModifier("library_pos", m => { m.Opinion = 5; })` appends to the opinion manager's opinion-modifier registry. Its one carried field is `Opinion` (`opinion`, `int`, script points); the engine's opinion total reads that value directly, so a definition appended this way is worth exactly what it declared. The engine's own handler also takes `authority` and the duration/flag keys (`months`/`years`, `inherit`, the four `*_reason` booleans, `crime`, `stacking`, `decay`, `obedient`, ...); none is a field row, so a declaration that names one is refused at the append like any other unlisted key - one line naming the field, and the whole `opinion_modifier` kind is refused, nothing appended. A definition continues above the highest shipped ordinal.
+`net.OpinionModifier("library_pos", m => { m.Opinion = 5; })` appends to the opinion manager's opinion-modifier registry. Its one carried field is `Opinion` (`opinion`, `int`, script points); the engine's opinion total reads that value directly, so a definition appended this way is worth exactly what it declared. The engine's own handler also takes `authority` and the duration/flag keys (`months`/`years`, `inherit`, the four `*_reason` booleans, `crime`, `stacking`, `decay`, `obedient`, ...); none is a field row, so a declaration that names one is refused at the append like any other unlisted key - one line naming the field, and the whole `opinion_modifier` kind is refused, nothing appended. A definition continues above the highest shipped ordinal. On an existing modifier the builder reads the prefilled `Opinion`; untouched prefilled fields are not written back.
 
 ### An event modifier definition: an icon and the shared modifier block
 
@@ -904,10 +938,14 @@ A key with no row in this build's table (say `ambitious_opinion`, a script-defin
 **Modifying a shipped event modifier.** A declaration naming a definition the event-modifier manager already answers writes into that existing object in place - no construct, no insert, no second definition:
 
 ```csharp
-net.EventModifier("student_of_strategy", m => { m.Modifiers.Martial = 2f; });
+net.EventModifier("student_of_strategy", m =>
+{
+    m.Icon = m.Icon + 1;        // reads the prefilled icon (default -1 when unset)
+    m.Modifiers.Martial = 2f;   // named block slot writes onto the existing block
+});
 ```
 
-Safe fields are every modifier-block key (the 191 built-in slots and the script-defined names) and `Icon` (`int` at `+0x340`, read from the object, no cache). Any other field name is refused: the kind's descriptor carries only `icon`, so `is_visible`, `static_modifier_cap` and a rename (`key`) fail with `field '<x>' is not in the descriptor` and the whole `event_modifier` kind is refused (nothing appended or written); there is no create-only field among the fields this kind carries. Values are not snapshotted: an applied character modifier is a small instance holding the definition pointer, and each character recalculation reads the definition's block slots from that pointer. `AddModifier` only marks the character dirty, so a block change reaches holders at their next recalculation, not inside the same call. In-place writes keep the engine's cached definition pointers (engine fields hold pointers to named modifiers, e.g. the static `very_easy_player` entry) valid, and the name at `+0x368` and its localisation text are not writable through this kind, so nothing cached goes stale. A new event modifier's display name and description are localisation lookups keyed by the name (`<name>` and `<name>_desc`), performed once in the constructor.
+On an existing modifier `Icon` is prefilled and readable; the `Modifiers` block is write-only, so `m.Modifiers` starts empty and naming a slot merges that slot onto the existing block without clearing the others. Safe fields are every modifier-block key (the 191 built-in slots and the script-defined names) and `Icon` (`int` at `+0x340`, read from the object, no cache). Any other field name is refused: the kind's descriptor carries only `icon`, so `is_visible`, `static_modifier_cap` and a rename (`key`) fail with `field '<x>' is not in the descriptor` and the whole `event_modifier` kind is refused (nothing appended or written); there is no create-only field among the fields this kind carries. Values are not snapshotted: an applied character modifier is a small instance holding the definition pointer, and each character recalculation reads the definition's block slots from that pointer. `AddModifier` only marks the character dirty, so a block change reaches holders at their next recalculation, not inside the same call. In-place writes keep the engine's cached definition pointers (engine fields hold pointers to named modifiers, e.g. the static `very_easy_player` entry) valid, and the name at `+0x368` and its localisation text are not writable through this kind, so nothing cached goes stale. A new event modifier's display name and description are localisation lookups keyed by the name (`<name>` and `<name>_desc`), performed once in the constructor.
 
 `common/event_modifiers/*.txt` and `common/static_modifiers.txt` are parsed into this **one** registry with the same 0x420-byte entry shape, so a `static_modifiers.txt` name such as `very_easy_player` is findable by the same name lookup and reachable through `net.EventModifier`. Static modifiers are global game-feature and provincial modifiers by role, not character modifiers: changing a block value affects the game-feature/provincial consumers that hold the cached pointer, and `add_character_modifier` is not their authored use. Do not rename or duplicate a shipped static modifier; engine code keeps cached pointers to those definitions.
 
@@ -931,7 +969,7 @@ net.GameRule("hearthlight_hearth_rule", rule =>
 | `Groups` | `group` | the rule's groups; a rule may sit in several |
 | `AddOption(name, text, desc)` | `option` | one option: `name` is the option's id (the word `has_game_rule` compares), `text` and `desc` are localisation keys |
 
-At least one option is required: a rule with no option is refused by the applier. An appended record carries a fresh, hence largest, token id, so binary search stays valid.
+At least one option is required: a rule with no option is refused by the applier. An appended record carries a fresh, hence largest, token id, so binary search stays valid. On an existing rule the builder reads the prefilled `TitleKey` and `Groups` (a live list, so `rule.Groups.Add("RULE_GROUP_X")` records the new group list); `Options` is write-only, so `AddOption` on an existing rule still appends to the parsed option vector and a duplicate option name is refused.
 
 ### defined_text providers
 

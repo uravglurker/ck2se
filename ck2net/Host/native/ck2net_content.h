@@ -9,6 +9,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <string>
 #include <type_traits>
 #include <unordered_map>
@@ -74,9 +75,11 @@ namespace content
         bool (*finalise)(const Ck2NetKindDesc& kind, void* object);
         bool (*finaliseCollection)(const Ck2NetKindDesc& kind, void* registry);
 
-        // Runs once per newly constructed object right after the insert (before the finaliser):
-        // the loader's own post-insert fan-out (job_title's cached pointers and voter lists).
-        void (*afterInsert)(const Ck2NetKindDesc& kind, void* registry, void* object);
+        // Runs after the fields are written: on a new object after the insert (before the
+        // finaliser), and on a modify-existing object too. `existing` is true for the latter so
+        // a non-idempotent fan-out can skip it.
+        void (*afterInsert)(const Ck2NetKindDesc& kind, void* registry, void* object,
+                            bool existing);
 
         // Shape D: links a child to its parent after the construct and field writes, before the
         // insert. parentName is the declaration's parent-kind name (null for a kind whose
@@ -86,7 +89,7 @@ namespace content
 
         bool (*writeField)(const Ck2NetKindDesc& kind, void* object,
                            const Ck2NetFieldDesc& field, const DeclaredField& value,
-                           char* error, std::size_t capacity);
+                           bool existing, char* error, std::size_t capacity);
 
         void* (*findName)(const Ck2NetKindDesc& kind, void* registry, const char* name);
         std::uint32_t (*maxOrdinal)(const Ck2NetKindDesc& kind, void* registry);
@@ -105,6 +108,61 @@ namespace content
         Engine engine;
         void (*log)(int level, const char* line);
     };
+
+    // A descriptor field whose current value the generic read entry can read back off a live
+    // object: a scalar/enum/bool/float, a std::string, or a std::vector<std::string> stored at
+    // the declared offset. Clause delegates, weighted blocks, option/action lists, parent links
+    // and constant-int32 mode words have no plain stored value and are write-only. `readWidth`
+    // is the byte width to read (4 for a width-0 trait-visibility alias, 0x20 for a string,
+    // 0x18 for a string-list header, the field's own width for a scalar).
+    inline bool FieldReadable(const Ck2NetKindDesc& kind, const Ck2NetFieldDesc& field,
+                              std::uint32_t& readWidth)
+    {
+        readWidth = 0;
+        if (field.offset > kind.size)
+            return false;
+        switch (field.type)
+        {
+        case Ck2NetValueType::Int8:
+        case Ck2NetValueType::Int32:
+        case Ck2NetValueType::Int64:
+        case Ck2NetValueType::Bool:
+        case Ck2NetValueType::Float:
+        case Ck2NetValueType::Enum:
+            if (field.width != 0)
+            {
+                if (field.width > 8u || field.offset + field.width > kind.size)
+                    return false;
+                readWidth = field.width;
+                return true;
+            }
+            if (field.write != nullptr && std::strcmp(field.write, "trait-visibility") == 0 &&
+                field.offset + sizeof(std::uint32_t) <= kind.size)
+            {
+                readWidth = sizeof(std::uint32_t);
+                return true;
+            }
+            return false;
+        case Ck2NetValueType::String:
+        case Ck2NetValueType::LocKey:
+            if (field.width != 0 && field.width != 0x20u)
+                return false;
+            if (field.offset + 0x20u > kind.size)
+                return false;
+            readWidth = 0x20u;
+            return true;
+        case Ck2NetValueType::StringList:
+        case Ck2NetValueType::LocKeyList:
+            if (field.width != 0 && field.width != 0x18u)
+                return false;
+            if (field.offset + 0x18u > kind.size)
+                return false;
+            readWidth = 0x18u;
+            return true;
+        default:
+            return false;
+        }
+    }
 
     // A kind is applied whole or not at all. Working is the cycle guard.
     enum class KindState : std::uint8_t { Unseen, Working, Appended, Refused, Partial };
@@ -173,7 +231,8 @@ namespace content
                    void* registry, std::vector<void*>& objects);
         // Writes one declaration's fields onto an object that already exists. No construct, no
         // insert: the object is the one the registry answers by name.
-        bool WriteFields(const Ck2NetKindDesc& kind, const ResolvedDeclaration& item, void* object);
+        bool WriteFields(const Ck2NetKindDesc& kind, const ResolvedDeclaration& item, void* object,
+                         bool existing);
         bool CheckReference(const Ck2NetKindDesc& kind, void* registry,
                             const std::unordered_set<std::string>& declaredNames,
                             const char* ownName, const char* field, const char* reference,

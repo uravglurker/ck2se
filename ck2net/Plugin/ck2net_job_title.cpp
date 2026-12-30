@@ -177,13 +177,18 @@ bool InstallClauseOnObject(const ck2net::Ck2NetKindDesc& kind, void* object, con
 
 // The loader's post-insert fan-out (0x140A82C30#L391-L413): six cached pointer slots follow
 // +0x2c0..+0x2c5 and a voter joins the title DB voter hash at +0xb0 and vector at +0xc0.
-void ContentAfterInsert(const ck2net::Ck2NetKindDesc& kind, void* registry, void* object) {
+void ContentAfterInsert(const ck2net::Ck2NetKindDesc& kind, void* registry, void* object,
+                        bool existing) {
     if (registry == nullptr || object == nullptr)
         return;
     if (std::strcmp(kind.kind, "law") == 0 || std::strcmp(kind.kind, "law_group") == 0) {
         ContentAfterInsertLawAndGroup(kind, registry, object);
         return;
     }
+    // The trait fan-out and job_title's cached-pointer/voter list are loader-after-insert work
+    // that is not idempotent, so a modify-existing write does not re-run them.
+    if (existing)
+        return;
     if (std::strcmp(kind.kind, "trait") == 0) {
         ContentAfterInsertTrait(kind, registry, object);
         return;

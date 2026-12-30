@@ -189,9 +189,10 @@ namespace
     }
 
     bool FixtureWriteField(const Ck2NetKindDesc& kind, void* object,
-                           const Ck2NetFieldDesc& field, const DeclaredField& value, char* error,
-                           std::size_t capacity)
+                           const Ck2NetFieldDesc& field, const DeclaredField& value,
+                           bool existing, char* error, std::size_t capacity)
     {
+        (void)existing;
         if (g_fixture == nullptr)
         {
             std::snprintf(error, capacity, "no fixture");

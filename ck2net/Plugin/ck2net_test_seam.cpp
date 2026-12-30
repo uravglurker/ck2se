@@ -1972,6 +1972,14 @@ CK2SE_PLUGIN_EXPORT int Ck2NetTest_DeclareContent(
     return table.DeclareContent(kind, modId, name, order, hasOrder, fields, fieldCount);
 }
 
+CK2SE_PLUGIN_EXPORT int Ck2NetTest_ReadContentFields(const char* kind, const char* name,
+                                                     void* outBuffer, int outCapacity,
+                                                     int* outWrittenBytes) {
+    Table table{};
+    FillTable(&table, 2);
+    return table.ReadContentFields(kind, name, outBuffer, outCapacity, outWrittenBytes);
+}
+
 CK2SE_PLUGIN_EXPORT int Ck2NetTest_SetContentKinds(const ck2net::Ck2NetKindDesc* const* kinds,
                                                    int count) {
 #if defined(CK2NET_TEST_SEAMS)

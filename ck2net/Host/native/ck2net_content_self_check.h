@@ -391,7 +391,7 @@ namespace content
         }
 
         char error[256] = {};
-        if (!engine.writeField(kind, object, field, wire, error, sizeof(error)))
+        if (!engine.writeField(kind, object, field, wire, false, error, sizeof(error)))
         {
             result.verdict = FieldVerdict::Unverifiable;
             result.line = std::string("the field writer refused the probe value: ") +

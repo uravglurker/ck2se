@@ -1622,4 +1622,391 @@ void RunContentManifestTests(HMODULE module) {
     ResetEventModifierStandIn();
 }
 
+
+namespace {
+
+struct ReadProbeField {
+    std::string name;
+    int type = 0;
+    long long integer = 0;
+    bool hasText = false;
+    std::string text;
+    std::vector<std::string> items;
+};
+
+std::string ReadProbeText(const std::vector<unsigned char>& buffer, std::int32_t offset) {
+    if (offset < 0 || static_cast<std::size_t>(offset) >= buffer.size()) return "";
+    const char* text = reinterpret_cast<const char*>(buffer.data() + offset);
+    return std::string(text);
+}
+
+std::vector<ReadProbeField> ParseReadProbeFields(const void* data, int size) {
+    std::vector<ReadProbeField> fields;
+    if (data == nullptr || size < 16) return fields;
+    const unsigned char* bytes = static_cast<const unsigned char*>(data);
+    const std::vector<unsigned char> buffer(bytes, bytes + size);
+    std::int32_t version = 0, headerSize = 0, fieldCount = 0;
+    std::memcpy(&version, bytes + 0, 4);
+    std::memcpy(&headerSize, bytes + 4, 4);
+    std::memcpy(&fieldCount, bytes + 8, 4);
+    if (version != 1 || headerSize != 16 || fieldCount < 0) return fields;
+    for (int index = 0; index < fieldCount; ++index) {
+        const std::size_t record = 16 + static_cast<std::size_t>(index) * 32;
+        if (record + 32 > buffer.size()) break;
+        ReadProbeField field;
+        std::int32_t nameOffset = 0, type = 0, textOffset = -1, itemsOffset = -1, itemCount = 0;
+        std::memcpy(&nameOffset, bytes + record + 0, 4);
+        std::memcpy(&type, bytes + record + 4, 4);
+        std::memcpy(&field.integer, bytes + record + 8, 8);
+        std::memcpy(&textOffset, bytes + record + 16, 4);
+        std::memcpy(&itemsOffset, bytes + record + 20, 4);
+        std::memcpy(&itemCount, bytes + record + 24, 4);
+        field.name = ReadProbeText(buffer, nameOffset);
+        field.type = type;
+        if (textOffset >= 0) {
+            field.hasText = true;
+            field.text = ReadProbeText(buffer, textOffset);
+        }
+        for (int item = 0; item < itemCount; ++item) {
+            const std::size_t cell = static_cast<std::size_t>(itemsOffset) +
+                                     static_cast<std::size_t>(item) * 4;
+            if (itemsOffset < 0 || cell + 4 > buffer.size()) break;
+            std::int32_t at = 0;
+            std::memcpy(&at, bytes + cell, 4);
+            field.items.push_back(ReadProbeText(buffer, at));
+        }
+        fields.push_back(std::move(field));
+    }
+    return fields;
+}
+
+const ReadProbeField* ProbeFieldNamed(const std::vector<ReadProbeField>& fields,
+                                      const char* name) {
+    for (const ReadProbeField& field : fields) {
+        if (field.name == name) return &field;
+    }
+    return nullptr;
+}
+
+template <typename T>
+T ProbeRead(const void* object, std::size_t offset) {
+    T value{};
+    std::memcpy(&value, static_cast<const unsigned char*>(object) + offset, sizeof(T));
+    return value;
+}
+
+}  // namespace
+
+void RunContentOverrideTests(HMODULE module) {
+    using namespace ck2net;
+    using namespace ck2net::content;
+    std::printf("\n[content override: generic read, prefill values and list replace]\n");
+
+    auto readContentFields = reinterpret_cast<int (*)(const char*, const char*, void*, int, int*)>(
+        GetProcAddress(module, "Ck2NetTest_ReadContentFields"));
+    auto declareContent = reinterpret_cast<int (*)(const char*, const char*, const char*, int,
+                                                    int, const DeclaredField*, int)>(
+        GetProcAddress(module, "Ck2NetTest_DeclareContent"));
+    auto applyContent = reinterpret_cast<int (*)()>(
+        GetProcAddress(module, "Ck2NetTest_ApplyContent"));
+    auto resetApplied = reinterpret_cast<void (*)()>(
+        GetProcAddress(module, "Ck2NetTest_ResetContentApplied"));
+    auto clearPending = reinterpret_cast<void (*)()>(
+        GetProcAddress(module, "Ck2NetTest_ClearPendingContent"));
+    auto setContentRegistry = reinterpret_cast<void (*)(void*)>(
+        GetProcAddress(module, "Ck2NetTest_SetContentRegistry"));
+    auto buildingObject = reinterpret_cast<void* (*)(const char*)>(
+        GetProcAddress(module, "Ck2NetTest_BuildingObject"));
+    auto traitObject = reinterpret_cast<void* (*)(const char*)>(
+        GetProcAddress(module, "Ck2NetTest_TraitObject"));
+    Check(readContentFields != nullptr && declareContent != nullptr &&
+              applyContent != nullptr && resetApplied != nullptr &&
+              clearPending != nullptr && setContentRegistry != nullptr &&
+              buildingObject != nullptr && traitObject != nullptr,
+          "the content override seams are exported");
+    if (readContentFields == nullptr || declareContent == nullptr || applyContent == nullptr ||
+        resetApplied == nullptr || clearPending == nullptr || setContentRegistry == nullptr ||
+        buildingObject == nullptr || traitObject == nullptr)
+        return;
+
+    // The descriptor predicate: which field rows the generic read returns.
+    {
+        const Ck2NetFieldDesc* prerequisites = nullptr;
+        const Ck2NetFieldDesc* traitPotential = nullptr;
+        for (std::uint32_t index = 0; index < building::kKind.fieldCount; ++index) {
+            const Ck2NetFieldDesc& field = building::kKind.fields[index];
+            if (std::strcmp(field.script, "prerequisites") == 0) prerequisites = &field;
+        }
+        for (std::uint32_t index = 0; index < trait::kKind.fieldCount; ++index) {
+            const Ck2NetFieldDesc& field = trait::kKind.fields[index];
+            if (std::strcmp(field.script, "potential") == 0) traitPotential = &field;
+        }
+        std::uint32_t width = 0;
+        Check(prerequisites != nullptr &&
+                  FieldReadable(building::kKind, *prerequisites, width) && width == 0x18u,
+              "read predicate: a string-list field is readable with its 0x18 header width");
+        Check(traitPotential != nullptr &&
+                  !FieldReadable(trait::kKind, *traitPotential, width),
+              "read predicate: a clause field is not readable");
+        const Ck2NetFieldDesc* onlyRulers = nullptr;
+        const Ck2NetFieldDesc* vassalOpinion = nullptr;
+        for (std::uint32_t index = 0; index < law::kKind.fieldCount; ++index) {
+            const Ck2NetFieldDesc& field = law::kKind.fields[index];
+            if (std::strcmp(field.script, "only_rulers") == 0) onlyRulers = &field;
+            if (std::strcmp(field.script, "vassal_opinion") == 0) vassalOpinion = &field;
+        }
+        Check(onlyRulers != nullptr && !FieldReadable(law::kKind, *onlyRulers, width) &&
+                  vassalOpinion != nullptr && FieldReadable(law::kKind, *vassalOpinion, width) &&
+                  width == 4u,
+              "read predicate: a constant-int32 mode word is not readable, a plain int field is");
+        const Ck2NetFieldDesc* hiddenFromOthers = nullptr;
+        const Ck2NetFieldDesc* childAlias = nullptr;
+        const Ck2NetFieldDesc* opposites = nullptr;
+        for (std::uint32_t index = 0; index < trait::kKind.fieldCount; ++index) {
+            const Ck2NetFieldDesc& field = trait::kKind.fields[index];
+            if (std::strcmp(field.script, "hidden_from_others") == 0)
+                hiddenFromOthers = &field;
+            if (std::strcmp(field.script, "child_compliment_adj") == 0) childAlias = &field;
+            if (std::strcmp(field.script, "opposites") == 0) opposites = &field;
+        }
+        Check(hiddenFromOthers != nullptr &&
+                  FieldReadable(trait::kKind, *hiddenFromOthers, width) && width == 4u &&
+                  childAlias != nullptr && FieldReadable(trait::kKind, *childAlias, width) &&
+                  width == 0x20u &&
+                  opposites != nullptr && !FieldReadable(trait::kKind, *opposites, width),
+              "read predicate: width-0 visibility and string aliases are readable at their slot, "
+              "an action list is not");
+    }
+
+    // Building: read the seeded object's fields and replace a string list in place.
+    {
+        const std::size_t savedNames = g_buildingNames.size();
+        const int savedConstructs = g_buildingConstructs;
+        const int savedPrepares = g_buildingPrepares;
+        const int savedFinalises = g_buildingFinalises;
+        void* savedLast = g_lastBuildingObject;
+        setContentRegistry(BuildingRegistrySlot());
+        ResetContentStringListStandIn();
+        clearPending();
+        resetApplied();
+
+        alignas(16) unsigned char existing[0x7a8] = {};
+        std::string name("override_wall");
+        StandInBuildingCtor(existing, &name, 7, 1);
+        g_buildingNames.push_back("ca_wall_1");
+        g_buildingNames.push_back("ca_wall_2");
+        g_buildingNames.push_back("ca_wall_3");
+        const int constructsAfterSeed = g_buildingConstructs;
+        std::int32_t gold = 5000;
+        std::int32_t buildTime = 77;
+        std::memcpy(existing + 0x46c, &gold, sizeof(gold));
+        std::memcpy(existing + 0x478, &buildTime, sizeof(buildTime));
+        new (existing + 0x440) std::string("OLD_DESC");
+        alignas(16) unsigned char listStorage[0x20 * 4] = {};
+        new (listStorage) std::string("ca_wall_1");
+        new (listStorage + 0x20) std::string("ca_wall_2");
+        void* listBegin = listStorage;
+        void* listEnd = listStorage + 0x40;
+        void* listCap = listStorage + 0x80;
+        std::memcpy(existing + 0x690, &listBegin, sizeof(listBegin));
+        std::memcpy(existing + 0x698, &listEnd, sizeof(listEnd));
+        std::memcpy(existing + 0x6a0, &listCap, sizeof(listCap));
+
+        int required = 0;
+        unsigned char small[4] = {};
+        unsigned char* smallPtr = small;
+        Check(readContentFields("building", "override_wall", smallPtr, 4, &required) == 4 &&
+                  required > 16,
+              "read: a buffer too small answers 4 with the required byte count");
+        std::vector<unsigned char> buffer(static_cast<std::size_t>(required));
+        Check(readContentFields("building", "override_wall", buffer.data(), required,
+                                &required) == 0,
+              "read: the seeded building reads into the buffer");
+        const std::vector<ReadProbeField> fields = ParseReadProbeFields(buffer.data(), required);
+        const ReadProbeField* goldField = ProbeFieldNamed(fields, "gold_cost");
+        const ReadProbeField* timeField = ProbeFieldNamed(fields, "build_time");
+        const ReadProbeField* descField = ProbeFieldNamed(fields, "desc");
+        const ReadProbeField* listField = ProbeFieldNamed(fields, "prerequisites");
+        Check(goldField != nullptr && goldField->type == 1 && goldField->integer == 5000 &&
+                  timeField != nullptr && timeField->integer == 77 &&
+                  descField != nullptr && descField->type == 10 && descField->hasText &&
+                  descField->text == "OLD_DESC" &&
+                  listField != nullptr && listField->type == 6 &&
+                  listField->items.size() == 2 && listField->items[0] == "ca_wall_1" &&
+                  listField->items[1] == "ca_wall_2",
+              "read: scalar, string and string-list values come back at their declared offsets");
+        Check(ProbeFieldNamed(fields, "potential") == nullptr &&
+                  ProbeFieldNamed(fields, "upgrades_from") != nullptr,
+              "read: the clause field is absent and the plain-string field is present");
+        Check(readContentFields("building", "not_seeded", buffer.data(), required, &required) == 1,
+              "read: a name with no existing definition answers 1");
+        Check(readContentFields("not_a_kind", "override_wall", buffer.data(), required,
+                                &required) == 6 &&
+                  readContentFields("building", nullptr, buffer.data(), required, &required) == 6,
+              "read: an unknown kind or missing name answers 6");
+
+        // Apply the read-modify-write result: one scalar changes, the list grows by one item.
+        DeclaredField fieldsWire[3] = {};
+        fieldsWire[0].field = "holding_type";
+        fieldsWire[0].type = static_cast<std::uint32_t>(Ck2NetValueType::Enum);
+        fieldsWire[0].integer = ProbeRead<std::int32_t>(existing, 0x480);
+        fieldsWire[1].field = "gold_cost";
+        fieldsWire[1].type = static_cast<std::uint32_t>(Ck2NetValueType::Int32);
+        fieldsWire[1].integer = 5500;
+        const char* grown[3] = {"ca_wall_1", "ca_wall_2", "ca_wall_3"};
+        fieldsWire[2].field = "prerequisites";
+        fieldsWire[2].type = static_cast<std::uint32_t>(Ck2NetValueType::StringList);
+        fieldsWire[2].items = grown;
+        fieldsWire[2].itemCount = 3;
+        Check(declareContent("building", "testmod", "override_wall", 100, 1, fieldsWire, 3) == 1,
+              "override: a declaration with the read-modify-write fields records");
+        applyContent();
+        std::int32_t dropped = 0;
+        std::memcpy(&dropped, existing + 0x46c, sizeof(dropped));
+        std::memcpy(&buildTime, existing + 0x478, sizeof(buildTime));
+        void* newEnd = nullptr;
+        std::memcpy(&newEnd, existing + 0x698, sizeof(newEnd));
+        const std::size_t countAfter =
+            static_cast<std::size_t>(static_cast<unsigned char*>(newEnd) - listStorage) / 0x20;
+        auto* lastSlot = static_cast<unsigned char*>(newEnd) - 0x20;
+        const std::string third(reinterpret_cast<const char*>(lastSlot),
+                                ProbeRead<std::size_t>(lastSlot + 0x10, 0));
+        Check(dropped == 5500 && buildTime == 77 && countAfter == 3 &&
+                  std::string(MsStringText(listStorage)) == "ca_wall_1" &&
+                  third == "ca_wall_3",
+              "override: gold_cost lands, untouched build_time stays, and the list grows in place "
+              "to three items");
+        Check(g_buildingConstructs == constructsAfterSeed &&
+                  buildingObject("override_wall") == existing &&
+                  g_buildingPrepares == savedPrepares && g_buildingFinalises == savedFinalises,
+              "override: the existing building is written, nothing constructed or finalised");
+
+        // A shorter list destroys the trailing elements and shortens the vector.
+        clearPending();
+        resetApplied();
+        DeclaredField shrink[2] = {};
+        shrink[0] = fieldsWire[0];
+        const char* only[1] = {"ca_wall_1"};
+        shrink[1].field = "prerequisites";
+        shrink[1].type = static_cast<std::uint32_t>(Ck2NetValueType::StringList);
+        shrink[1].items = only;
+        shrink[1].itemCount = 1;
+        Check(declareContent("building", "testmod", "override_wall", 101, 1, shrink, 2) == 1,
+              "override: a shorter list declaration records");
+        applyContent();
+        std::memcpy(&newEnd, existing + 0x698, sizeof(newEnd));
+        const std::size_t countShrunk =
+            static_cast<std::size_t>(static_cast<unsigned char*>(newEnd) - listStorage) / 0x20;
+        Check(countShrunk == 1 && std::string(MsStringText(listStorage)) == "ca_wall_1",
+              "override: a shorter list drops its tail and keeps the first item");
+
+        clearPending();
+        resetApplied();
+        setContentRegistry(nullptr);
+        ResetContentStringListStandIn();
+        g_buildingNames.resize(savedNames);
+        g_lastBuildingObject = savedLast;
+        g_buildingConstructs = savedConstructs;
+        g_buildingPrepares = savedPrepares;
+        g_buildingFinalises = savedFinalises;
+    }
+
+    // Trait: readable create-only fields are prefilled, untouched fields stay on write.
+    {
+        ResetTraitStandIn();
+        void* brave = SeedTraitStandIn("brave", 1);
+        Check(brave != nullptr, "read trait: the shipped trait seeds");
+        setContentRegistry(TraitStandInSlot());
+        clearPending();
+        resetApplied();
+        if (brave != nullptr) {
+            const std::int32_t aiHonor = 10;
+            const unsigned char personality = 1;
+            const std::int32_t attribute = 2;
+            const unsigned char randomByte = 1;
+            const std::int32_t hidden = 3;
+            std::memcpy(static_cast<unsigned char*>(brave) + 0xe90, &aiHonor, sizeof(aiHonor));
+            static_cast<unsigned char*>(brave)[0xf15] = personality;
+            std::memcpy(static_cast<unsigned char*>(brave) + 0xf10, &attribute, sizeof(attribute));
+            static_cast<unsigned char*>(brave)[0xf17] = randomByte;
+            std::memcpy(static_cast<unsigned char*>(brave) + 0xe88, &hidden, sizeof(hidden));
+            new (static_cast<unsigned char*>(brave) + 0x440) std::string("M_INSULT");
+
+            std::vector<unsigned char> buffer(8192);
+            int written = 0;
+            Check(readContentFields("trait", "brave", buffer.data(),
+                                    static_cast<int>(buffer.size()), &written) == 0,
+                  "read trait: the seeded trait reads");
+            const std::vector<ReadProbeField> fields =
+                ParseReadProbeFields(buffer.data(), written);
+            const ReadProbeField* honor = ProbeFieldNamed(fields, "ai_honor");
+            const ReadProbeField* flag = ProbeFieldNamed(fields, "personality");
+            const ReadProbeField* attr = ProbeFieldNamed(fields, "attribute");
+            const ReadProbeField* randomField = ProbeFieldNamed(fields, "random");
+            const ReadProbeField* hiddenField = ProbeFieldNamed(fields, "hidden");
+            const ReadProbeField* alias = ProbeFieldNamed(fields, "hidden_from_others");
+            const ReadProbeField* insult = ProbeFieldNamed(fields, "male_insult");
+            Check(honor != nullptr && honor->integer == 10 &&
+                      flag != nullptr && flag->type == 3 && flag->integer == 1 &&
+                      attr != nullptr && attr->type == 7 && attr->integer == 2 &&
+                      randomField != nullptr && randomField->type == 0 && randomField->integer == 1 &&
+                      hiddenField != nullptr && hiddenField->integer == 3 &&
+                      alias != nullptr && alias->integer == 3 &&
+                      insult != nullptr && insult->text == "M_INSULT",
+                  "read trait: create-only/derived flags and the visibility alias are readable");
+            Check(ProbeFieldNamed(fields, "potential") == nullptr &&
+                      ProbeFieldNamed(fields, "opposites") == nullptr,
+                  "read trait: the clause and the action list are not readable");
+
+            // A read-modify-write write lands only the named field; prefilled fields left alone stay.
+            DeclaredField write[1] = {};
+            write[0].field = "ai_honor";
+            write[0].type = static_cast<std::uint32_t>(Ck2NetValueType::Int32);
+            write[0].integer = 15;
+            Check(declareContent("trait", "testmod", "brave", 200, 1, write, 1) == 1,
+                  "override trait: a declaration naming the existing trait records");
+            applyContent();
+            Check(ProbeRead<std::int32_t>(brave, 0xe90) == 15 &&
+                      ProbeRead<unsigned char>(brave, 0xf15) == 1 &&
+                      ProbeRead<std::int32_t>(brave, 0xf10) == 2 &&
+                      ProbeRead<std::int32_t>(brave, 0xe88) == 3 &&
+                      std::string(MsStringText(static_cast<unsigned char*>(brave) + 0x440)) ==
+                          "M_INSULT",
+                  "override trait: ai_honor lands and untouched fields keep their values");
+
+            // Writing a prefilled create-only field after the prefill is still refused.
+            clearPending();
+            resetApplied();
+            DeclaredField refused[1] = {};
+            refused[0].field = "personality";
+            refused[0].type = static_cast<std::uint32_t>(Ck2NetValueType::Bool);
+            refused[0].integer = 0;
+            Check(declareContent("trait", "testmod", "brave", 201, 1, refused, 1) == 1,
+                  "override trait: a create-only field declaration records");
+            applyContent();
+            Check(ProbeRead<unsigned char>(brave, 0xf15) == 1 &&
+                      PluginLogged("field 'personality' cannot change on an existing definition"),
+                  "override trait: the create-only refusal still names the field");
+        }
+        clearPending();
+        resetApplied();
+        setContentRegistry(nullptr);
+        ResetTraitStandIn();
+    }
+
+    // A new declaration has no existing object: the read answers 1 and construct/insert still run.
+    {
+        setContentRegistry(BuildingRegistrySlot());
+        clearPending();
+        resetApplied();
+        int required = 0;
+        Check(readContentFields("building", "brand_new_wall", nullptr, 0, &required) == 1,
+              "new: the read answers 1 when no object holds the name");
+        clearPending();
+        resetApplied();
+        setContentRegistry(nullptr);
+    }
+}
+
 }  // namespace ck2net_test
+

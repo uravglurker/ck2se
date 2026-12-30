@@ -1,15 +1,15 @@
 // GENERATED FILE - do not edit. Regenerate with: dotnet tools/Ck2se/Tools/bin/Release/net10.0/Ck2se.Tools.dll gen-abi
 //
 // Source: ck2net/gen/abi.csv
-//   sha256 8b07405b674e5cc0cea374ef06bc34815d8dbb5f49bee289c70b9aafabe00295; 202 table words, ABI version 103, 1616 bytes on x64.
+//   sha256 1f5135b8efafb9677bdfb10c4fa3ce3e66e3da3ac856e0f017c31a31890398bc; 203 table words, ABI version 104, 1624 bytes on x64.
 //
 // Include inside the owning namespace. The table is append-only: a new entry goes at the
 // end of abi.csv and never between two existing rows.
 
-constexpr int kAbiTableVersion = 103;
-constexpr int kAbiTableWords = 202;
-constexpr int kAbiTableBytes = 1616;
-constexpr int kAbiEntryCount = 201;
+constexpr int kAbiTableVersion = 104;
+constexpr int kAbiTableWords = 203;
+constexpr int kAbiTableBytes = 1624;
+constexpr int kAbiEntryCount = 202;
 
 // One typedef per distinct native signature. A new ABI row names its typedef in abi.csv.
 using RegisterFn = unsigned char(__cdecl*)(const char* name, int valueKind, void* body, void* state);
@@ -150,6 +150,7 @@ using SetSuccessionVotingBlockFn = unsigned char(__cdecl*)(const char* modId, co
 using SetSuccessionVotingStancesFn = unsigned char(__cdecl*)(const char* modId, const char* name, const SuccessionVotingStanceSpec* stances, int count);
 using RegisterScoreValueFn = unsigned char(__cdecl*)(const char* name, int mode, void* body, void* state);
 using HasScoreValueFn = unsigned char(__cdecl*)(const char* name);
+using ReadContentFieldsFn = unsigned char(__cdecl*)(const char* kindUtf8, const char* nameUtf8, void* outBuffer, int outCapacity, int* outWrittenBytes);
 
 struct Table {
     int Version;
@@ -354,6 +355,7 @@ struct Table {
     SetSuccessionVotingStancesFn SetSuccessionVotingStances;
     RegisterScoreValueFn RegisterScoreValue;
     HasScoreValueFn HasScoreValue;
+    ReadContentFieldsFn ReadContentFields;
 };
 
 // 1 when every function word is set: a missing mirror assignment is refused rather than called.
@@ -558,5 +560,6 @@ inline bool AbiTableComplete(const Table& table) {
            table.SetSuccessionVotingBlock != nullptr &&
            table.SetSuccessionVotingStances != nullptr &&
            table.RegisterScoreValue != nullptr &&
-           table.HasScoreValue != nullptr;
+           table.HasScoreValue != nullptr &&
+           table.ReadContentFields != nullptr;
 }

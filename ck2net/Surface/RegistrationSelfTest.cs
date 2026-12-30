@@ -118,6 +118,10 @@ internal static unsafe class RegistrationSelfTest
     private static string _declaredName = "";
     private static int _declaredOrder;
     private static int _declaredHasOrder;
+    private static byte[] _contentReadBuffer = Array.Empty<byte>();
+    private static int _contentReadCalls;
+    private static string _contentReadKind = "";
+    private static string _contentReadName = "";
     private static int _declaredCalls;
     private static readonly List<CapturedField> _declaredFields = new();
     private static int _definitionClauseCalls;
@@ -221,6 +225,8 @@ internal static unsafe class RegistrationSelfTest
                     (delegate* unmanaged[Cdecl]<nint, int, nint, int, byte>)&StandInSetEffectStatements,
                 DeclareContent =
                     (delegate* unmanaged[Cdecl]<nint, nint, nint, int, int, nint, int, int>)&StandInDeclareContent,
+                ReadContentFields =
+                    (delegate* unmanaged[Cdecl]<nint, nint, nint, int, int*, byte>)&StandInReadContentFields,
                 SetDefinitionClause =
                     (delegate* unmanaged[Cdecl]<nint, nint, nint, nint, int, nint, nint, byte>)&StandInSetDefinitionClause,
                 SetLawClause =
@@ -1076,6 +1082,7 @@ internal static unsafe class RegistrationSelfTest
             CheckLawRegistration(net);
             CheckSuccessionVotingRegistration(net);
             CheckBuildingRegistration(net);
+            CheckContentPrefill(net);
             CheckContentNames(net);
             CheckActionEventRegistration(net);
         }
@@ -1438,6 +1445,199 @@ internal static unsafe class RegistrationSelfTest
             "the bag reaches the entry as Int32 under each script key, the ctor argument included");
     }
 
+    /// <summary>A net.Thing(name, builder) declaration whose name already resolves reads the live
+    /// object's readable fields into the bag before the builder runs; only what the builder sets
+    /// after the prefill is sent back, and an unresolved name still starts from defaults.</summary>
+    private static void CheckContentPrefill(ICk2Net net)
+    {
+        _contentReadBuffer = BuildContentReadBuffer(
+            ("gold_cost", 1, 1234, null, null),
+            ("build_time", 1, 42, null, null),
+            ("desc", 10, 0, "ca_desc_key", null),
+            ("prerequisites", 6, 0, null, new[] { "ca_wall_1", "ca_wall_2" }),
+            ("add_number_to_name", 3, 1, null, null));
+        _declaredFields.Clear();
+        _declaredCalls = 0;
+        _contentReadCalls = 0;
+        double seenGold = -1;
+        int seenBuild = -1;
+        string? seenDesc = null;
+        int seenPrerequisites = -1;
+        string? seenFirstPrerequisite = null;
+        net.Building("ca_wall_1", b =>
+        {
+            seenGold = b.GoldCost;
+            seenBuild = b.BuildTime;
+            seenDesc = b.Desc;
+            seenPrerequisites = b.Prerequisites.Count;
+            if (b.Prerequisites.Count > 0)
+                seenFirstPrerequisite = b.Prerequisites[0];
+            b.GoldCost = b.GoldCost + 50;
+        });
+        Check(_contentReadCalls == 2 && _contentReadKind == "building" &&
+              _contentReadName == "ca_wall_1",
+            "the prefill reads kind 'building' name 'ca_wall_1' before the builder runs");
+        Check(Math.Abs(seenGold - 1.234) < 1e-9 && seenBuild == 42 && seenDesc == "ca_desc_key" &&
+              seenPrerequisites == 2 && seenFirstPrerequisite == "ca_wall_1",
+            "the builder sees the existing building's scalar, string and list values: gold " +
+            seenGold + ", build_time " + seenBuild + ", desc " + seenDesc + ", prerequisites " +
+            seenPrerequisites);
+        Check(_declaredFields.Count == 1 && CapturedInt("gold_cost") >= 51233 &&
+              CapturedInt("gold_cost") <= 51235 &&
+              CapturedFieldType("gold_cost") == ValueTypeInt32,
+            "only the field the builder changed is sent back: gold_cost = current + 50 " +
+            "(got " + CapturedInt("gold_cost") + ", fields " + _declaredFields.Count + ")");
+
+        _declaredFields.Clear();
+        net.Building("ca_wall_1", b =>
+            b.Prerequisites = new List<string>(b.Prerequisites) { "ca_wall_3" });
+        CapturedField prerequisites = CapturedFieldNamed("prerequisites");
+        Check(_declaredFields.Count == 1 && prerequisites.Name == "prerequisites" &&
+              prerequisites.Type == ValueTypeStringList && prerequisites.Items is { Length: 3 } &&
+              prerequisites.Items[0] == "ca_wall_1" && prerequisites.Items[1] == "ca_wall_2" &&
+              prerequisites.Items[2] == "ca_wall_3",
+            "a prefilled list changed in place sends the whole list back, untouched fields stay out" +
+            " (fields " + _declaredFields.Count + ", name '" + prerequisites.Name + "', type " +
+            prerequisites.Type + ", items " +
+            (prerequisites.Items == null ? "null" : string.Join(",", prerequisites.Items)) + ")");
+
+        _contentReadBuffer = BuildContentReadBuffer(
+            ("ai_honor", 1, 10, null, null),
+            ("personality", 3, 1, null, null),
+            ("attribute", 7, 1, null, null),
+            ("random", 0, 1, null, null),
+            ("hidden", 7, 3, null, null),
+            ("male_insult", 10, 0, "M_KEY", null));
+        _declaredFields.Clear();
+        int seenHonor = -1;
+        bool seenPersonality = false;
+        TraitAttribute seenAttribute = TraitAttribute.Diplomacy;
+        byte seenRandom = 0;
+        TraitVisibility seenHidden = TraitVisibility.Visible;
+        string? seenInsult = null;
+        net.Trait("brave", t =>
+        {
+            t.Order = 100;
+            seenHonor = t.AiHonor;
+            seenPersonality = t.Personality;
+            seenAttribute = t.Attribute;
+            seenRandom = t.Random;
+            seenHidden = t.Hidden;
+            seenInsult = t.MaleInsult;
+            t.AiHonor = t.AiHonor + 5;
+        });
+        Check(seenHonor == 10 && seenPersonality && seenAttribute == TraitAttribute.Martial &&
+              seenRandom == 1 && seenHidden == TraitVisibility.Hidden &&
+              seenInsult == "M_KEY",
+            "the trait builder reads the prefilled scalar, flag, enum, int8 and string fields" +
+            $" (honor {seenHonor}, personality {seenPersonality}, attribute {seenAttribute}, " +
+            $"random {seenRandom}, hidden {seenHidden}, insult {seenInsult})");
+        Check(_declaredFields.Count == 1 && CapturedInt("ai_honor") == 15 &&
+              CapturedInt("personality") == long.MinValue &&
+              CapturedInt("attribute") == long.MinValue &&
+              CapturedInt("random") == long.MinValue &&
+              CapturedFieldType("male_insult") == -1,
+            "untouched prefilled create-only fields are dropped, so reading them does not refuse " +
+            "the declaration: fields " + _declaredFields.Count);
+
+        _declaredFields.Clear();
+        net.Trait("brave", t =>
+        {
+            t.Order = 101;
+            t.Attribute = TraitAttribute.Intrigue;
+        });
+        Check(CapturedInt("attribute") == (int)TraitAttribute.Intrigue &&
+              CapturedFieldType("attribute") == ValueTypeInt32,
+            "setting a prefilled create-only field after the prefill sends it, so the host's " +
+            "create-only refusal still fires");
+
+        _contentReadBuffer = Array.Empty<byte>();
+        _declaredFields.Clear();
+        _contentReadCalls = 0;
+        double freshGold = -1;
+        net.Building("ca_new_wall", b =>
+        {
+            freshGold = b.GoldCost;
+            b.GoldCost = 7;
+        });
+        Check(_contentReadCalls == 1 && freshGold == 0 &&
+              _declaredFields.Count == 1 && CapturedInt("gold_cost") == 7000,
+            "a name with no existing definition starts from defaults and sends only what the " +
+            "builder set (gold_cost 7000)");
+        _contentReadBuffer = Array.Empty<byte>();
+    }
+
+    private static CapturedField CapturedFieldNamed(string name)
+    {
+        foreach (CapturedField field in _declaredFields)
+        {
+            if (field.Name == name)
+                return field;
+        }
+        return default;
+    }
+
+    private static byte[] BuildContentReadBuffer(
+        params (string Name, int Type, long Integer, string? Text, string[]? Items)[] fields)
+    {
+        var bytes = new List<byte>();
+        void Put32(int value)
+        {
+            bytes.Add((byte)value);
+            bytes.Add((byte)(value >> 8));
+            bytes.Add((byte)(value >> 16));
+            bytes.Add((byte)(value >> 24));
+        }
+        void Patch32(int at, int value)
+        {
+            bytes[at] = (byte)value;
+            bytes[at + 1] = (byte)(value >> 8);
+            bytes[at + 2] = (byte)(value >> 16);
+            bytes[at + 3] = (byte)(value >> 24);
+        }
+        int AppendText(string text)
+        {
+            int at = bytes.Count;
+            foreach (char ch in text)
+                bytes.Add((byte)ch);
+            bytes.Add(0);
+            return at;
+        }
+        for (int index = 0; index < 16 + fields.Length * 32; ++index)
+            bytes.Add(0);
+        Patch32(0, 1);
+        Patch32(4, 16);
+        Patch32(8, fields.Length);
+        Patch32(12, 0);
+        for (int index = 0; index < fields.Length; ++index)
+        {
+            int record = 16 + index * 32;
+            Patch32(record, AppendText(fields[index].Name));
+            Patch32(record + 4, fields[index].Type);
+            Patch32(record + 8, (int)fields[index].Integer);
+            Patch32(record + 12, (int)(fields[index].Integer >> 32));
+            Patch32(record + 16, fields[index].Text != null ? AppendText(fields[index].Text!) : -1);
+            string[]? items = fields[index].Items;
+            if (items != null && items.Length > 0)
+            {
+                var offsets = new int[items.Length];
+                for (int item = 0; item < items.Length; ++item)
+                    offsets[item] = AppendText(items[item]);
+                int arrayAt = bytes.Count;
+                foreach (int offset in offsets)
+                    Put32(offset);
+                Patch32(record + 20, arrayAt);
+                Patch32(record + 24, items.Length);
+            }
+            else
+            {
+                Patch32(record + 20, -1);
+                Patch32(record + 24, 0);
+            }
+        }
+        return bytes.ToArray();
+    }
+
     /// <summary>The on_action seam: an enum member reaches the ABI entry as the game's own spelling.</summary>
     private static void CheckActionEventRegistration(ICk2Net net)
     {
@@ -1523,11 +1723,14 @@ internal static unsafe class RegistrationSelfTest
     /// <summary>One DeclaredField decoded while the call is live.</summary>
     private readonly struct CapturedField
     {
-        internal CapturedField(string name, int type, long integer)
+        internal CapturedField(string name, int type, long integer, string? text,
+            string[]? items)
         {
             Name = name;
             Type = type;
             Integer = integer;
+            Text = text;
+            Items = items;
         }
 
         internal string Name { get; }
@@ -1535,6 +1738,10 @@ internal static unsafe class RegistrationSelfTest
         internal int Type { get; }
 
         internal long Integer { get; }
+
+        internal string? Text { get; }
+
+        internal string[]? Items { get; }
     }
 
     /// <summary>The DeclaredField wire record (48 bytes, standard-layout) the host receives.</summary>
@@ -1567,9 +1774,37 @@ internal static unsafe class RegistrationSelfTest
         {
             DeclaredFieldWire wire = ((DeclaredFieldWire*)fields)[index];
             string fieldName = Marshal.PtrToStringUTF8(wire.Field) ?? "";
-            _declaredFields.Add(new CapturedField(fieldName, wire.Type, wire.Integer));
+            string? text = wire.Text != 0 ? Marshal.PtrToStringUTF8(wire.Text) : null;
+            string[]? items = null;
+            if (wire.Items != 0 && wire.ItemCount > 0)
+            {
+                items = new string[wire.ItemCount];
+                for (int item = 0; item < wire.ItemCount; ++item)
+                {
+                    nint pointer = ((nint*)wire.Items)[item];
+                    items[item] = Marshal.PtrToStringUTF8(pointer) ?? "";
+                }
+            }
+            _declaredFields.Add(new CapturedField(fieldName, wire.Type, wire.Integer, text, items));
         }
         return _accept ? 1 : 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte StandInReadContentFields(nint kindUtf8, nint nameUtf8, nint outBuffer,
+        int outCapacity, int* outWrittenBytes)
+    {
+        _contentReadCalls += 1;
+        _contentReadKind = Marshal.PtrToStringUTF8(kindUtf8) ?? "";
+        _contentReadName = Marshal.PtrToStringUTF8(nameUtf8) ?? "";
+        byte[] data = _contentReadBuffer;
+        if (outWrittenBytes != null) *outWrittenBytes = data.Length;
+        if (data.Length == 0)
+            return 1;
+        if (outBuffer == 0 || outCapacity < data.Length)
+            return 4;
+        Marshal.Copy(data, 0, outBuffer, data.Length);
+        return 0;
     }
 
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
@@ -1676,7 +1911,18 @@ internal static unsafe class RegistrationSelfTest
         {
             DeclaredFieldWire wire = ((DeclaredFieldWire*)fields)[index];
             string fieldName = Marshal.PtrToStringUTF8(wire.Field) ?? "";
-            _declaredFields.Add(new CapturedField(fieldName, wire.Type, wire.Integer));
+            string? text = wire.Text != 0 ? Marshal.PtrToStringUTF8(wire.Text) : null;
+            string[]? items = null;
+            if (wire.Items != 0 && wire.ItemCount > 0)
+            {
+                items = new string[wire.ItemCount];
+                for (int item = 0; item < wire.ItemCount; ++item)
+                {
+                    nint pointer = ((nint*)wire.Items)[item];
+                    items[item] = Marshal.PtrToStringUTF8(pointer) ?? "";
+                }
+            }
+            _declaredFields.Add(new CapturedField(fieldName, wire.Type, wire.Integer, text, items));
         }
         return 1;
     }
@@ -1701,7 +1947,7 @@ internal static unsafe class RegistrationSelfTest
         {
             DeclaredFieldWire wire = ((DeclaredFieldWire*)fields)[index];
             string fieldName = Marshal.PtrToStringUTF8(wire.Field) ?? "";
-            _declaredFields.Add(new CapturedField(fieldName, wire.Type, wire.Integer));
+            _declaredFields.Add(new CapturedField(fieldName, wire.Type, wire.Integer, null, null));
         }
         return 1;
     }

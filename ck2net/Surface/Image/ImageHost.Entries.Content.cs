@@ -38,6 +38,16 @@ internal sealed unsafe partial class ImageHost
             "a defined_text provider is appended to the engine's live localisation vector, which a frozen image does not own");
 
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte ReadContentFieldsEntry(nint kindUtf8, nint nameUtf8, nint outBuffer,
+        int outCapacity, int* outWrittenBytes)
+    {
+        if (outWrittenBytes != null) *outWrittenBytes = 0;
+        RefuseByte("ReadContentFields",
+            "a frozen image has no live engine registry to read an existing definition from");
+        return 1;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
     private static byte ReadContentEntry(nint kindUtf8, nint outBuffer, int outCapacity,
         int* outWrittenBytes)
     {

@@ -438,6 +438,115 @@ namespace Ck2Net.Api
             _ => 1,
         };
 
+        private static unsafe string ReadUtf8z(byte[] buffer, int offset)
+        {
+            if (offset < 0 || offset >= buffer.Length)
+                return string.Empty;
+            int end = offset;
+            while (end < buffer.Length && buffer[end] != 0)
+                ++end;
+            return Encoding.UTF8.GetString(buffer, offset, end - offset);
+        }
+
+        /// <summary>Reads the live existing definition's readable fields (ABI ReadContentFields)
+        /// into the definition bag as the prefilled baseline before the builder runs. Status 1
+        /// (no existing definition) or any other non-zero answer leaves the bag untouched so a
+        /// new declaration starts from defaults.</summary>
+        internal static unsafe void PrefillContent(string kind, string name,
+            ContentDefinition definition)
+        {
+            if (!_bound || string.IsNullOrEmpty(kind) || string.IsNullOrEmpty(name))
+                return;
+
+            byte[]? data = null;
+            fixed (byte* kindUtf8 = Utf8Z(kind))
+            fixed (byte* nameUtf8 = Utf8Z(name))
+            {
+                int required = 0;
+                byte status = Host.ReadContentFields((nint)kindUtf8, (nint)nameUtf8, 0, 0,
+                    &required);
+                if (status == 4 && required >= 16)
+                {
+                    byte[] buffer = new byte[required];
+                    fixed (byte* outUtf8 = buffer)
+                    {
+                        int written = 0;
+                        status = Host.ReadContentFields((nint)kindUtf8, (nint)nameUtf8,
+                            (nint)outUtf8, required, &written);
+                        if (status == 0 && written >= 16)
+                        {
+                            if (written != buffer.Length)
+                                Array.Resize(ref buffer, written);
+                            data = buffer;
+                        }
+                    }
+                }
+            }
+            if (data == null)
+                return;
+
+            int version = BitConverter.ToInt32(data, 0);
+            int headerSize = BitConverter.ToInt32(data, 4);
+            int fieldCount = BitConverter.ToInt32(data, 8);
+            if (version != 1 || headerSize < 16 || fieldCount < 0)
+                return;
+            for (int index = 0; index < fieldCount; ++index)
+            {
+                int record = headerSize + index * 32;
+                if (record < 0 || record + 32 > data.Length)
+                    break;
+                string field = ReadUtf8z(data, BitConverter.ToInt32(data, record));
+                if (field.Length == 0)
+                    continue;
+                int type = BitConverter.ToInt32(data, record + 4);
+                long integer = BitConverter.ToInt64(data, record + 8);
+                int textOffset = BitConverter.ToInt32(data, record + 16);
+                int itemsOffset = BitConverter.ToInt32(data, record + 20);
+                int itemCount = BitConverter.ToInt32(data, record + 24);
+                switch (type)
+                {
+                case 0:
+                    definition.PrefillValue(field, unchecked((byte)integer));
+                    break;
+                case 1:
+                    definition.PrefillValue(field, unchecked((int)integer));
+                    break;
+                case 2:
+                    definition.PrefillValue(field, integer);
+                    break;
+                case 3:
+                    definition.PrefillValue(field, integer != 0);
+                    break;
+                case 4:
+                    definition.PrefillValue(field,
+                        BitConverter.Int32BitsToSingle(unchecked((int)integer)));
+                    break;
+                case 5:
+                case 10:
+                    if (textOffset >= 0)
+                        definition.PrefillValue(field, ReadUtf8z(data, textOffset));
+                    break;
+                case 6:
+                case 12:
+                {
+                    IList<string> list = definition.PrefillList(field);
+                    for (int item = 0; item < itemCount; ++item)
+                    {
+                        int cell = itemsOffset + item * 4;
+                        if (cell < 0 || cell + 4 > data.Length)
+                            break;
+                        list.Add(ReadUtf8z(data, BitConverter.ToInt32(data, cell)));
+                    }
+                    break;
+                }
+                case 7:
+                    definition.PrefillValue(field, unchecked((int)integer));
+                    break;
+                }
+            }
+            definition.SealPrefill();
+        }
+
         /// <summary>Hands one content definition to the native host; 0 when the host refused it.</summary>
         internal static unsafe int DeclareContent(string name, ContentDefinition definition)
         {
@@ -455,10 +564,13 @@ namespace Ck2Net.Api
             }
 
             var values = new Dictionary<string, ContentValue>(StringComparer.Ordinal);
+            var authored = new HashSet<string>(StringComparer.Ordinal);
             int order = 0;
             bool hasOrder = false;
-            foreach (ContentValue value in definition.Values)
+            int baseline = definition.PrefillBaseline;
+            for (int index = 0; index < definition.Values.Count; ++index)
             {
+                ContentValue value = definition.Values[index];
                 if (string.Equals(value.Field, "$order", StringComparison.Ordinal))
                 {
                     if (value.Value is int recordedOrder)
@@ -469,7 +581,19 @@ namespace Ck2Net.Api
                     continue;
                 }
                 values[value.Field] = value;
+                if (index >= baseline)
+                    authored.Add(value.Field);
             }
+            // Prefilled values the builder left untouched are not writes: only what the builder
+            // set after the baseline is sent back to the host.
+            var untouched = new List<string>();
+            foreach (string field in values.Keys)
+            {
+                if (!authored.Contains(field))
+                    untouched.Add(field);
+            }
+            foreach (string field in untouched)
+                values.Remove(field);
 
             var allocations = new List<nint>();
             nint Utf8(string? text)

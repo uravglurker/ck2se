@@ -26,7 +26,14 @@ and a CK2 3.3.3 `CK2game.exe` (`--exe` or `CK2_GAME_EXE`). It writes
   the `trait-string-alias` writer (the `child_compliment_adj` alias of
   `female_compliment_adj` at `+0x520`); a trait row's shape C carries no
   `category_*` columns because its loader fan-out is hand-written
-  (`ContentAfterInsertTrait`) rather than a single category byte. `insert` also accepts `token-hash+vector` for an A1 registry
+  (`ContentAfterInsertTrait`) rather than a single category byte. `kinds.csv` names each
+  registry's finder shape in `find` (`none`, `name-hash`, `token-hash`, `token-search`) and its
+  CK2AL id in `find_id`, so one data-driven `ContentFindName` serves every kind instead of
+  per-kind branches. Which fields the generic `ReadContentFields` entry can read back is derived
+  from the same field row: a plain scalar/enum/bool/float/`std::string`/string-list type stored at
+  a declared offset (including the width-0 trait visibility and string aliases); clause delegates,
+  weighted blocks, option/action lists, parent links and `constant-int32` mode words are
+  write-only. `insert` also accepts `token-hash+vector` for an A1 registry
   keyed by the u32 token id at the object (no name string, no shared hash helper): the host
   prepends a 0x10-byte bucket node and pushes the vector itself. `kinds.csv` shape D rows form a
   parent and

@@ -37,7 +37,7 @@ bool BuildingRegisterWired(const char* modId) {
     const bool havePush = ContentResolveId(buildingkind::kPushId) != nullptr;
     const bool haveFinalise = ContentResolveId(buildingkind::kFinaliseId) != nullptr;
     const bool haveRegistry = ContentResolveRva(buildingkind::kRegistryRva) != nullptr;
-    const bool haveFind = ContentResolveId(kIdContentFindName) != nullptr;
+    const bool haveFind = ContentResolveId(buildingkind::kKind.findId) != nullptr;
     if (!haveRegistry) {
         // The registry rva is inside the game image only; a host that is not the game resolves
         // nothing, and appending into a wild pointer is the fault this line replaces.

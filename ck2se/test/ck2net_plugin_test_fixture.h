@@ -1304,6 +1304,7 @@ void RunContentSelfCheckTests();
 void RunContentTests();
 void RunContentRegistryGuardTests(HMODULE module);
 void RunContentManifestTests(HMODULE module);
+void RunContentOverrideTests(HMODULE module);
 void RunDefinedTextTests(HMODULE module);
 void RunMinorTitleTests(HMODULE module);
 void RunJobTitleTests(HMODULE module);
