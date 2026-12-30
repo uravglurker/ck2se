@@ -1690,6 +1690,41 @@ void RunContentManifestTests(HMODULE module) {
               "the mercenary item carries its name and stage recorded (2)");
     }
 
+    // A government declaration is in the content manifest under governments and answers both the
+    // canonical family filter and its singular alias; the descriptor row makes a refused append
+    // report appendState refused (3) instead of the 0 a descriptor-less row answers.
+    clearPending();
+    resetApplied();
+    setContentRegistry(nullptr);
+    Check(declareContent("government", "testmod", "manifest_gov", 0, 0, nullptr, 0) == 1,
+          "a government declaration is accepted for the append window");
+    {
+        std::vector<unsigned char> bytes;
+        Check(loadManifest("governments", bytes) == 0 &&
+                  loadManifest("government", bytes) == 0,
+              "the governments canonical name and government alias both filter");
+        KindRow row;
+        findKind(bytes, "governments", row);
+        Check(row.found && row.declared == 1 && row.recorded == 1 && row.applied == 0,
+              "the manifest lists governments with the declared and recorded declaration");
+        std::string name;
+        int id = 0;
+        int stage = 0;
+        firstItem(bytes, row, name, id, stage);
+        Check(name == "manifest_gov" && stage == 2,
+              "the government item carries its name and stage recorded (2)");
+    }
+    applyContent();
+    {
+        std::vector<unsigned char> bytes;
+        Check(loadManifest("governments", bytes) == 0, "the government manifest reads after apply");
+        KindRow row;
+        findKind(bytes, "governments", row);
+        Check(row.found && row.appendState == 3,
+              "the governments row is backed by the government descriptor (a refused append "
+              "reports refused state 3)");
+    }
+
     // The culture_group, culture, religion_group, religion and religion_modifier declarations
     // each land in the manifest under their own canonical family and answer their singular alias.
     clearPending();

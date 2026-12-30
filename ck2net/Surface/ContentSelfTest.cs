@@ -553,6 +553,11 @@ internal static class ContentSelfTest
             "Government.Section records the five ctor section flags with one true");
         gov.AllowLooting = true;
         gov.AllowsMatrilinealMarriage = false;
+        Check(gov.CanBuildHoldings,
+            "Government.CanBuildHoldings defaults true from the four build-holding bits");
+        gov.CanBuildCastle = false;
+        Check(!gov.CanBuildHoldings,
+            "Government.CanBuildHoldings derives false when one of the four bits is false");
         gov.CanBuildHoldings = false;
         Check(Recorded(gov, "allow_looting") is bool looting && looting &&
               Recorded(gov, "allows_matrilineal_marriage") is bool matrilineal && !matrilineal &&

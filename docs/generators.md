@@ -68,7 +68,7 @@ and a CK2 3.3.3 `CK2game.exe` (`--exe` or `CK2_GAME_EXE`). It writes
   `num_subunits` default 3, and the create-only special-troop pair `special_troop_count` (+0x54)
   and `special_troop` (+0x60, the `special-troop-name` writer); the census `father` row is
   corrected to unresolved because token `0x2725` is an unproved runtime link),
-  `enum:cb_de_jure_tier` rows 0..5, plus `government` (`governments` family, `A1` on the shared
+  plus `government` (`governments` family, `A1` on the shared
   0x328 decision manager `rva:0x176dad8` indirect at `add=0x240`/vector `+0x250`; size `0x1978`, ctor
   14070 `FUN_1407AE330(obj, name, feudal, republic, theocracy, tribal, nomadic)` with five ctor fields
   and a `ContentConstruct` wrapper, insert 4121, push 2710, finder 4122 `name-hash`, save name, no

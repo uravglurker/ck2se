@@ -133,16 +133,19 @@ void RunGovernmentTests(HMODULE module) {
         GetProcAddress(module, "Ck2NetTest_ApplyPendingDefinitionClauses"));
     auto destroyLawClauses = reinterpret_cast<int (*)(void*)>(
         GetProcAddress(module, "Ck2NetTest_DestroyLawClauses"));
+    auto readContentFields = reinterpret_cast<int (*)(const char*, const char*, void*, int, int*)>(
+        GetProcAddress(module, "Ck2NetTest_ReadContentFields"));
     Check(declareContent != nullptr && applyContent != nullptr && resetApplied != nullptr &&
               clearPending != nullptr && setContentRegistry != nullptr &&
               setContentRva != nullptr && governmentObject != nullptr &&
               setDefinitionClause != nullptr && applyPendingClauses != nullptr &&
-              destroyLawClauses != nullptr,
-          "the government content and clause seams are exported");
+              destroyLawClauses != nullptr && readContentFields != nullptr,
+          "the government content, read and clause seams are exported");
     if (declareContent == nullptr || applyContent == nullptr || resetApplied == nullptr ||
         clearPending == nullptr || setContentRegistry == nullptr || setContentRva == nullptr ||
         governmentObject == nullptr || setDefinitionClause == nullptr ||
-        applyPendingClauses == nullptr || destroyLawClauses == nullptr)
+        applyPendingClauses == nullptr || destroyLawClauses == nullptr ||
+        readContentFields == nullptr)
         return;
 
     auto resetAll = [&]() {
@@ -309,6 +312,82 @@ void RunGovernmentTests(HMODULE module) {
         resetApplied();
     }
 
+    // Generic read: BitFlag rows come back as Bool values and string lists come back as items;
+    // the can_build_holdings alias (bit on the group row) is not readable.
+    {
+        resetAll();
+        FieldBuilder fields;
+        fields.Bool("allow_looting", true);
+        fields.Bool("allow_title_revokation", false);
+        const char* names[] = {"muslim_government", "tribal_government"};
+        fields.List("accepts_liege_governments", names, 2);
+        Check(declareContent("government", "testmod", "read_gov", 0, 0, fields.fields,
+                             fields.count) == 1,
+              "read: the government declaration records");
+        applyContent();
+        void* object = governmentObject("read_gov");
+        Check(object != nullptr, "read: the government object is answerable");
+        std::vector<unsigned char> buffer(65536);
+        int written = 0;
+        Check(readContentFields("government", "read_gov", buffer.data(),
+                                static_cast<int>(buffer.size()), &written) == 0 &&
+                  written >= 16,
+              "read: ReadContentFields answers the government object");
+        auto fieldAt = [&](const char* name, int& type, long long& integer,
+                           std::vector<std::string>& items) -> bool {
+            if (written < 16) return false;
+            std::int32_t version = 0, header = 0, count = 0;
+            std::memcpy(&version, buffer.data(), 4);
+            std::memcpy(&header, buffer.data() + 4, 4);
+            std::memcpy(&count, buffer.data() + 8, 4);
+            if (version != 1 || header < 16 || count < 0) return false;
+            auto textAt = [&](std::int32_t at) -> std::string {
+                if (at < 0 || static_cast<std::size_t>(at) >= buffer.size()) return {};
+                return std::string(reinterpret_cast<const char*>(buffer.data() + at));
+            };
+            for (int index = 0; index < count; ++index) {
+                const std::size_t at = static_cast<std::size_t>(header) + index * 32;
+                if (at + 32 > buffer.size()) break;
+                std::int32_t nameAt = 0, typeAt = 0, itemsAt = -1, itemCount = 0;
+                long long integerAt = 0;
+                std::memcpy(&nameAt, buffer.data() + at, 4);
+                std::memcpy(&typeAt, buffer.data() + at + 4, 4);
+                std::memcpy(&integerAt, buffer.data() + at + 8, 8);
+                std::memcpy(&itemsAt, buffer.data() + at + 20, 4);
+                std::memcpy(&itemCount, buffer.data() + at + 24, 4);
+                if (textAt(nameAt) != name) continue;
+                type = typeAt;
+                integer = integerAt;
+                items.clear();
+                for (int item = 0; item < itemCount; ++item) {
+                    std::int32_t cell = 0;
+                    const std::size_t cellAt = static_cast<std::size_t>(itemsAt) + item * 4;
+                    if (itemsAt < 0 || cellAt + 4 > buffer.size()) break;
+                    std::memcpy(&cell, buffer.data() + cellAt, 4);
+                    items.push_back(textAt(cell));
+                }
+                return true;
+            }
+            return false;
+        };
+        int type = -1;
+        long long integer = -1;
+        std::vector<std::string> items;
+        Check(fieldAt("allow_looting", type, integer, items) && type == 3 && integer == 1 &&
+                  fieldAt("allow_title_revokation", type, integer, items) && type == 3 &&
+                  integer == 0,
+              "read: the bit-flag rows read back as Bool values (allow_looting 1, "
+              "allow_title_revokation 0)");
+        Check(fieldAt("accepts_liege_governments", type, integer, items) && type == 6 &&
+                  items.size() == 2 && items[0] == "muslim_government" &&
+                  items[1] == "tribal_government",
+              "read: the string-list field reads back its items");
+        Check(!fieldAt("can_build_holdings", type, integer, items),
+              "read: the can_build_holdings alias row is not readable (its four bits are)");
+        clearPending();
+        resetApplied();
+    }
+
     // Section: a republic flag packs bit 1; two flags refuse; an existing government refuses a
     // section change; color/offmap_power/group refuse.
     {
@@ -382,6 +461,9 @@ void RunGovernmentTests(HMODULE module) {
         fields.Bool("allow_looting", true);
         const char* holdings[] = {"temple"};
         fields.List("preferred_holdings", holdings, 1);
+        fields.Float("court_size_modifier", 0.25f);
+        fields.Float("unit_modifier.martial", 0.3f);
+        fields.Float("character_modifier.martial", 0.4f);
         Check(declareContent("government", "testmod", "shipped_gov", 0, 0, fields.fields,
                              fields.count) == 1,
               "modify fields: the safe-field declaration records");
@@ -393,9 +475,16 @@ void RunGovernmentTests(HMODULE module) {
         if (shipped != nullptr) {
             Check(GovWord(shipped, 0x193c) == 1200 && GovByte(shipped, 0x196d) == 0x74 &&
                       GovIntListCount(shipped, 0x940) == 1 &&
-                      GovIntListAt(shipped, 0x940, 0) == 2,
-                  "modify fields: the existing government takes the scalar, the bit flag and the "
-                  "replaced holding list");
+                      GovIntListAt(shipped, 0x940, 0) == 2 &&
+                      GovWord(shipped, 0x28 + 189 * 4) == 250 &&
+                      GovByte(shipped, 0x391) == 0 &&
+                      GovWord(shipped, 0xc88 + 0x28 + 85 * 4) == 300 &&
+                      GovByte(shipped, 0xc88 + 0x391) == 0 &&
+                      GovWord(shipped, 0x14c8 + 0x28 + 85 * 4) == 400 &&
+                      GovByte(shipped, 0x14c8 + 0x391) == 0,
+                  "modify fields: the existing government takes the scalar, the bit flag, the "
+                  "replaced holding list and the base + named modifier-block values (has-value "
+                  "cleared)");
         }
         clearPending();
         resetApplied();

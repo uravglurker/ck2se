@@ -25,7 +25,7 @@ namespace Ck2Net.Api
 
         internal const int kHandMembers = 66;
 
-        /// <summary>The section block whose five ctor flags are packed into 0x196c bits 0..4; defaults to feudal on a new government and is refused on an existing one.</summary>
+        /// <summary>The section block whose five ctor flags are packed into 0x196c bits 0..4; defaults to feudal on a new government and is refused on an existing one. Read limit: prefill never populates the width-0 ctor fields, so a definition loaded from the game reads back as Feudal until the builder sets Section (setting it on an existing government is refused).</summary>
         public GovernmentSection Section
         {
             get
@@ -92,8 +92,13 @@ namespace Ck2Net.Api
         public bool MenCanTakeConsorts { get => Flag("men_can_take_consorts", true); set => SetFlag("men_can_take_consorts", value); }
         public bool MarriageIgnoreReligion { get => Flag("marriage_ignore_religion", false); set => SetFlag("marriage_ignore_religion", value); }
 
-        /// <summary>The alias key that writes four bits together: can_build_castle/city at 0x196e bits 6/7 and can_build_temple/tribal at 0x196f bits 0/1.</summary>
-        public bool CanBuildHoldings { get => Flag("can_build_holdings", false); set => SetFlag("can_build_holdings", value); }
+        /// <summary>The alias key that writes four bits together: can_build_castle/city at 0x196e bits 6/7 and can_build_temple/tribal at 0x196f bits 0/1. The getter derives from those four readable bits (the alias row itself is not prefilled).</summary>
+        public bool CanBuildHoldings
+        {
+            get => Flag("can_build_castle", true) && Flag("can_build_city", true) &&
+                   Flag("can_build_temple", true) && Flag("can_build_tribal", true);
+            set => SetFlag("can_build_holdings", value);
+        }
 
         // Holding-index lists (names resolved through FUN_1409FA640 into the int vector).
         public IList<string> PreferredHoldings

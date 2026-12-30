@@ -6385,6 +6385,33 @@ namespace
                     return Fail("GET /game/content?kind=opinion_modifiers passed kind '%s'",
                                 g_testHostReadContentLastKind.c_str());
 
+                problem = CheckHttp(port, "content filter governments", "GET",
+                                    "/game/content/government", "", 200,
+                                    {"\"ok\":true", "\"kind\":\"governments\""});
+                if (!problem.empty()) return Fail("%s", problem.c_str());
+                if (g_testHostReadContentLastKind != "governments")
+                    return Fail("GET /game/content/government passed kind '%s' (expected the "
+                                "canonical governments)",
+                                g_testHostReadContentLastKind.c_str());
+                problem = CheckHttp(port, "content filter governments canonical", "GET",
+                                    "/game/content/governments", "", 200,
+                                    {"\"ok\":true", "\"kind\":\"governments\""});
+                if (!problem.empty()) return Fail("%s", problem.c_str());
+                problem = CheckHttp(port, "content filter cb_types", "GET",
+                                    "/game/content/cb_type", "", 200,
+                                    {"\"ok\":true", "\"kind\":\"cb_types\""});
+                if (!problem.empty()) return Fail("%s", problem.c_str());
+                if (g_testHostReadContentLastKind != "cb_types")
+                    return Fail("GET /game/content/cb_type passed kind '%s'",
+                                g_testHostReadContentLastKind.c_str());
+                problem = CheckHttp(port, "content filter mercenaries", "GET",
+                                    "/game/content/mercenary", "", 200,
+                                    {"\"ok\":true", "\"kind\":\"mercenaries\""});
+                if (!problem.empty()) return Fail("%s", problem.c_str());
+                if (g_testHostReadContentLastKind != "mercenaries")
+                    return Fail("GET /game/content/mercenary passed kind '%s'",
+                                g_testHostReadContentLastKind.c_str());
+
                 const int contentCallsBefore = g_testHostReadContentCalls;
                 problem = CheckHttp(port, "content unknown kind", "GET", "/game/content/unknown",
                                     "", 400, {"{\"status\":400", "kind must be one of"});
