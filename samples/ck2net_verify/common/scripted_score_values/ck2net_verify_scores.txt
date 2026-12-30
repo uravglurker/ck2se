@@ -1,3 +1,0 @@
-ck2net_verify_probe_score = {
-	modifier = { factor = 1 }
-}

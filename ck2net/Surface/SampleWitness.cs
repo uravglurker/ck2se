@@ -190,24 +190,18 @@ internal static class SampleWitness
 
     private static void Compare(RunFacts facts, SampleSource source, List<string> problems)
     {
-        int factKeys = facts.Triggers.Count + facts.Effects.Count;
-        if (facts.Events.Count == 0 && facts.Decisions.Count == 0 && factKeys == 0)
+        if (facts.Events.Count == 0 && facts.Decisions.Count == 0)
         {
-            problems.Add("the Configure segment registered no event, decision, trigger or effect - "
-                + "an empty run cannot witness the sample's declarations");
+            problems.Add("the Configure segment registered no event and no decision - an empty run "
+                + "cannot witness the sample's declarations");
             return;
         }
-        int sourceKeys = source.Triggers.Count + source.Effects.Count;
-        if (source.Events.Count == 0 && source.Decisions.Count == 0 && sourceKeys == 0)
+        if (source.Events.Count == 0 || source.Fires == 0)
         {
-            problems.Add("no .cs file under the sample declares an event through "
-                + "net.Namespace(...).Event(ordinal, ...), a decision or a trigger/effect key");
-            return;
-        }
-        if (source.Events.Count > 0 && source.Fires == 0)
-        {
-            problems.Add("declares no FireEvent site - there is nothing for the fire check to "
-                + "resolve");
+            problems.Add(source.Events.Count == 0
+                ? "no .cs file under the sample declares an event through "
+                    + "net.Namespace(...).Event(ordinal, ...)"
+                : "declares no FireEvent site - there is nothing for the fire check to resolve");
             return;
         }
 

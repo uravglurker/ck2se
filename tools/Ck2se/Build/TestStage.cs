@@ -338,9 +338,8 @@ public sealed partial class BuildContext
                 {
                     Match? match = LastOutputMatch(@"\[ck2net\] test-host fixtures: (\d+) run\(s\) passed");
                     string runs = match is not null ? $"{match.Groups[1].Value} runs passed" : "passed";
-                    int witnesses = Regex.Matches(LastOutputText, @"sample witness: ok - ").Count;
-                    string witness = witnesses >= 2 ? "2 ok" : witnesses == 1 ? "1 ok (partial)" : "not confirmed";
-                    AddSuiteResult("ck2net test-host fixtures", $"{runs}; sample runs + witnesses {witness}");
+                    string witness = LastOutputText.Contains("sample witness: ok", StringComparison.Ordinal) ? "ok" : "not confirmed";
+                    AddSuiteResult("ck2net test-host fixtures", $"{runs}; sample run + witness {witness}");
                 }
             }),
             ("ck2net plugin harness", InvokePluginHarness),

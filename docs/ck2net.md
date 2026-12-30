@@ -2,7 +2,7 @@
 
 CK2NET is the C# mod layer for Crusader Kings II 3.3.3. A mod is one C# class library compiled against the host's `ck2net.api.dll` and loaded by the CK2NET core plugin. It registers script triggers and effects, defines decisions, events and content (buildings, minor titles, job titles, law groups and laws, opinion and event modifiers, nicknames, game rules and `defined_text` providers), listens to on_actions, can override or wrap existing script keys, and can serve its own HTTP routes. A `.txt` file then uses a registered key the way it uses a shipped one. The author writes no offset, pointer cast or `ck2se` header unless they opt into Tier 3 (`Pointer`).
 
-Related documents: [ck2net-templates.md](ck2net-templates.md) (scaffold, project layout, build, deploy - start here), [samples/hearthlight.md](samples/hearthlight.md) (worked sample), [samples/ck2net_verify.md](samples/ck2net_verify.md) (probe and HTTP route sample), [ck2net-http.md](ck2net-http.md) (HTTP API and routes), [ck2net-webui.md](ck2net-webui.md) (web UI API contract), [testing.md](testing.md) and [build.md](build.md) (running a game, build verbs, test tiers), [ABI.md](ABI.md) (native host table; maintainers only), [README.md](../README.md), [ck2se.md](ck2se.md), [plugins/wasd-pan.md](plugins/wasd-pan.md).
+Related documents: [ck2net-templates.md](ck2net-templates.md) (scaffold, project layout, build, deploy - start here), [samples/hearthlight.md](samples/hearthlight.md) (worked sample), [ck2net-http.md](ck2net-http.md) (HTTP API and routes), [ck2net-webui.md](ck2net-webui.md) (web UI API contract), [testing.md](testing.md) and [build.md](build.md) (running a game, build verbs, test tiers), [ABI.md](ABI.md) (native host table; maintainers only), [README.md](../README.md), [ck2se.md](ck2se.md), [plugins/wasd-pan.md](plugins/wasd-pan.md).
 
 ## Core concepts
 
@@ -788,7 +788,7 @@ one line if reached.
 
 ### Succession voting definitions and weighted blocks
 
-`net.SuccessionVoting("ck2net_verify_probe_voting", v => { ... })` records one definition in the
+`net.SuccessionVoting("hearthlight_probe_voting", v => { ... })` records one definition in the
 `succession_voting` registry (`DAT_1416674f0`): the A1 token-keyed registry whose vector is at
 `+0x00/+0x08/+0x10`, hash count `+0x18`, bucket count `0x1ff` at `+0x1c` and bucket nodes at
 `+0x20`; the object is `0x248` bytes (ctor `FUN_140a2dbe0`). The registry key is the **u32 token id
@@ -1235,7 +1235,7 @@ ck2se host                # host, Api, fixtures, sample
 ck2se host --run          # + fixture runs, sample run, sample witness
 ```
 
-From PowerShell prefix the commands with `.\` (`.\ck2se test`). `ck2se test` runs the Surface `--self-test` and `--validate`, the compatibility harness, the host fixture runs, the sample witnesses, and the other Tier A suites. `ck2se host --run` loads the built samples from `build\ck2net-fixtures\mods\hearthlight` and `build\ck2net-fixtures\mods\ck2net_verify` and writes their logs to `%TEMP%\hearthlight-host-run.log` and `%TEMP%\ck2net-verify-host-run.log`. These harnesses prove load, registration and shape; only a run inside the game proves live behaviour. Test tiers, requirements and output layout are in [testing.md](testing.md) and [build.md](build.md). To run a mod in the game, start the game through `CK2SE.exe` with `-mod <mod>` (the bare mod name, last on the command line) so CK2NET loads its assembly, and tick the mod in the CK2 launcher's mod list so the game mounts its localisation and script files too. The `CK2NET` plugin itself is a core plugin and needs no `-mod` entry. See [README.md](../README.md) for install and launch.
+From PowerShell prefix the commands with `.\` (`.\ck2se test`). `ck2se test` runs the Surface `--self-test` and `--validate`, the compatibility harness, the host fixture runs, the sample witnesses, and the other Tier A suites. `ck2se host --run` loads the built sample from `build\ck2net-fixtures\mods\hearthlight` and writes its log to `%TEMP%\hearthlight-host-run.log`. These harnesses prove load, registration and shape; only a run inside the game proves live behaviour. Test tiers, requirements and output layout are in [testing.md](testing.md) and [build.md](build.md). To run a mod in the game, start the game through `CK2SE.exe` with `-mod <mod>` (the bare mod name, last on the command line) so CK2NET loads its assembly, and tick the mod in the CK2 launcher's mod list so the game mounts its localisation and script files too. The `CK2NET` plugin itself is a core plugin and needs no `-mod` entry. See [README.md](../README.md) for install and launch.
 
 ## Host ABI
 

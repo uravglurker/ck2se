@@ -145,7 +145,6 @@ pass `-p:Ck2NetApiDir` / `CK2SE_DIR`) before building. `-n` names the project,
 assembly, namespace and descriptor (a C# identifier); `--id` is the mod id, also
 the folder under `ModsRoot` and the `[Ck2NetMod]` id (lowercase letters, digits,
 underscores; it prefixes every script key). The generated `README.md` repeats
-the build, deploy and config steps. Worked samples:
-[samples/hearthlight.md](samples/hearthlight.md) and
-[samples/ck2net_verify.md](samples/ck2net_verify.md); API manual:
+the build, deploy and config steps. Worked sample:
+[samples/hearthlight.md](samples/hearthlight.md); API manual:
 [ck2net.md](ck2net.md).
