@@ -901,6 +901,16 @@ The ten kinds with a modifier block are `artifact`, `bloodline`, `building`, `ev
 
 A key with no row in this build's table (say `ambitious_opinion`, a script-defined key) is one log line per (kind, key) naming the kind, the definition and the field, and is not written - never a guessed slot. The refusal is per key, not per declaration, so every other key of the definition is still written. A kind's own handler still wins over the block: a law's `vassal_opinion` stays the law's field.
 
+**Modifying a shipped event modifier.** A declaration naming a definition the event-modifier manager already answers writes into that existing object in place - no construct, no insert, no second definition:
+
+```csharp
+net.EventModifier("student_of_strategy", m => { m.Modifiers.Martial = 2f; });
+```
+
+Safe fields are every modifier-block key (the 191 built-in slots and the script-defined names) and `Icon` (`int` at `+0x340`, read from the object, no cache). Any other field name is refused: the kind's descriptor carries only `icon`, so `is_visible`, `static_modifier_cap` and a rename (`key`) fail with `field '<x>' is not in the descriptor` and the whole `event_modifier` kind is refused (nothing appended or written); there is no create-only field among the fields this kind carries. Values are not snapshotted: an applied character modifier is a small instance holding the definition pointer, and each character recalculation reads the definition's block slots from that pointer. `AddModifier` only marks the character dirty, so a block change reaches holders at their next recalculation, not inside the same call. In-place writes keep the engine's cached definition pointers (engine fields hold pointers to named modifiers, e.g. the static `very_easy_player` entry) valid, and the name at `+0x368` and its localisation text are not writable through this kind, so nothing cached goes stale. A new event modifier's display name and description are localisation lookups keyed by the name (`<name>` and `<name>_desc`), performed once in the constructor.
+
+`common/event_modifiers/*.txt` and `common/static_modifiers.txt` are parsed into this **one** registry with the same 0x420-byte entry shape, so a `static_modifiers.txt` name such as `very_easy_player` is findable by the same name lookup and reachable through `net.EventModifier`. Static modifiers are global game-feature and provincial modifiers by role, not character modifiers: changing a block value affects the game-feature/provincial consumers that hold the cached pointer, and `add_character_modifier` is not their authored use. Do not rename or duplicate a shipped static modifier; engine code keeps cached pointers to those definitions.
+
 ### A game rule definition
 
 `net.GameRule("hearthlight_hearth_rule", rule => { ... })` records one game rule. `has_game_rule` (and `Character.HasGameRule`) asks the rule's selected option id and compares it with the option name's token id, so an option's `name` is the word the rule value carries.
