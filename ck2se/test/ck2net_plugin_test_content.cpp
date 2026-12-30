@@ -1518,8 +1518,8 @@ void RunContentManifestTests(HMODULE module) {
         const int modsOffset = intAt(bytes, 12);
         Check(stringAt(bytes, intAt(bytes, modsOffset)) == "testmod",
               "the mod is named testmod");
-        Check(intAt(bytes, modsOffset + 4) == 17,
-              "the unfiltered manifest lists all seventeen content kinds");
+        Check(intAt(bytes, modsOffset + 4) == 18,
+              "the unfiltered manifest lists all eighteen content kinds");
         KindRow row;
         findKind(bytes, "event_modifiers", row);
         Check(row.found && row.declared == 1 && row.recorded == 1 && row.applied == 0,
@@ -1615,6 +1615,30 @@ void RunContentManifestTests(HMODULE module) {
         firstItem(bytes, row, name, id, stage);
         Check(name == "manifest_bldg" && stage == 1,
               "its item carries the name and stage declared (1)");
+    }
+
+    // A job_action declaration is in the content manifest under the job_actions family and
+    // answers both the canonical family filter and its singular alias.
+    clearPending();
+    resetApplied();
+    setContentRegistry(nullptr);
+    Check(declareContent("job_action", "testmod", "manifest_action", 0, 0, nullptr, 0) == 1,
+          "a job_action declaration is accepted for the append window");
+    {
+        std::vector<unsigned char> bytes;
+        Check(loadManifest("job_actions", bytes) == 0 &&
+                  loadManifest("job_action", bytes) == 0,
+              "the job_actions canonical name and job_action alias both filter");
+        KindRow row;
+        findKind(bytes, "job_actions", row);
+        Check(row.found && row.declared == 1 && row.recorded == 1 && row.applied == 0,
+              "the manifest lists job_actions with the declared and recorded declaration");
+        std::string name;
+        int id = 0;
+        int stage = 0;
+        firstItem(bytes, row, name, id, stage);
+        Check(name == "manifest_action" && stage == 2,
+              "the job_action item carries its name and stage recorded (2)");
     }
 
     clearPending();

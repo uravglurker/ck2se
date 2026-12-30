@@ -135,6 +135,7 @@ constexpr ContentKindDef kContentKindDefs[] = {
     {"opinion_modifiers", "opinion_modifier", "opinion_modifier"},
     {"minor_titles", "minor_title", "minor_title"},
     {"job_titles", "job_title", "job_title"},
+    {"job_actions", "job_action", "job_action"},
     {"law_groups", "law_group", "law_group"},
     {"laws", "law", "law"},
     {"succession_voting", "succession_voting", "succession_voting"},

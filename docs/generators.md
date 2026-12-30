@@ -48,7 +48,7 @@ and a CK2 3.3.3 `CK2game.exe` (`--exe` or `CK2_GAME_EXE`). It writes
   `job_actions`, which resolves to the `job_action` kind): the applier applies
   the required kind first and refuses the dependent when it is refused, even
   when the dependent sorts before it. Any other kind missing from `kinds.csv`
-  stalls the dependent kind.
+  refuses the dependent kind.
 - `ck2net/gen/base/`: inputs `bases.csv`, `overrides.csv`, `seeds.csv`,
   `shared-paths.csv`, `modifier-kinds.csv`, `enums.csv`, `exemptions.csv`;
   generated `members.csv`, `modifier-keys.csv`, `native-keys.csv`. A content

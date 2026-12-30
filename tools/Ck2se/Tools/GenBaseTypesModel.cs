@@ -1185,6 +1185,11 @@ public static class GenBaseTypesModel
                     Fail(GenBaseTypesRules.RowLabel(row) + ": '" + key + "' carries a different member, slot, token or value kind than the row another accepting kind declares");
                 }
 
+                // The first accepting kind in CSV order owns the shared ModifierBlock property
+                // (address, locator and note): generated ModifierBlock.g.cs and the native slot
+                // table must not change when a later kind adds a different row locator. Reordering
+                // the accepting kinds therefore can change the generated table - keep the canonical
+                // (artifact) rows first unless the table is intentionally regenerated.
                 if (!propertyByKey.ContainsKey(key))
                 {
                     propertyOrder.Add(key);

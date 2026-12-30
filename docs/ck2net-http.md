@@ -753,8 +753,8 @@ the declared/recorded/applied counts and item names/ids, whether content append 
 mod's namespace ranges. Read-only; no body context and no game phase (launcher, mainMenu, inGame answer alike). Kind
 filter: path segment (`/game/content/events`) or query (`/game/content?kind=events`); path wins; case-insensitive on
 the canonical name or singular alias; the reply reports the canonical name; anything else is `400` on the HTTP thread.
-Without a filter every mod's `kinds` array holds all twelve kinds in this order, zero-filled; a filter narrows only
-`kinds`, while `namespaces` stays.
+Without a filter every mod's `kinds` array holds all eighteen kinds in this order, zero-filled; a filter narrows
+only `kinds`, while `namespaces` stays.
 
 | canonical | alias | kind |
 | --- | --- | --- |
@@ -765,6 +765,12 @@ Without a filter every mod's `kinds` array holds all twelve kinds in this order,
 | `event_modifiers` | `event_modifier` | append window (`event_modifier`) |
 | `opinion_modifiers` | `opinion_modifier` | append window (`opinion_modifier`) |
 | `minor_titles` | `minor_title` | append window (`minor_title`) |
+| `job_titles` | `job_title` | append window (`job_title`) |
+| `job_actions` | `job_action` | append window (`job_action`) |
+| `law_groups` | `law_group` | append window (`law_group`) |
+| `laws` | `law` | append window (`law`) |
+| `succession_voting` | `succession_voting` | append window (`succession_voting`) |
+| `traits` | `trait` | append window (`trait`) |
 | `game_rules` | `game_rule` | append window (`game_rule`) |
 | `nicknames` | `nickname` | append window (`nickname`) |
 | `defined_text` | `defined_text` | bespoke builder after the applier |
