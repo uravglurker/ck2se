@@ -1591,8 +1591,8 @@ A scripted score value in `common/scripted_score_values/*.txt` is a named bag of
 ```csharp
 net.ScoreValue("interesting_courtier_selection_score", s =>
     s.Multiply = me => 2.0);                                                     // replace with value * f(me)
-net.ScoreValue("another_score", s => s.Add = me => 3.0);                         // replace with value + f(me)
-net.ScoreValue("another_score", s => s.Set = me => 10.0);                        // replace with f(me)
+net.ScoreValue("another_existing_score", s => s.Add = me => 3.0);                // replace with value + f(me) (needs an existing .txt name)
+net.ScoreValue("another_existing_score", s => s.Set = me => 10.0);               // replace with f(me) (needs an existing .txt name)
 net.ScoreValue("interesting_courtier_selection_score", s =>
     s.Wrap = (Character me, double original) => original * 2.0);                 // original factor or points
 net.ScoreValue("interesting_courtier_selection_score", s =>
@@ -1602,7 +1602,7 @@ net.ScoreValue("my_plain_score", s => { });                                     
 bool known = net.HasScoreValue("interesting_courtier_selection_score");          // exact-name map probe
 ```
 
-`net.ScoreValue(name, body)` hands a `Ck2Net.Api.ScoreValue` builder to `body`. `ScoreValue.Exists` is read-only and prefilled before the body runs: whether the engine's score-value name map already holds the exact name and has a script modifier to take over. Set at most one of the five delegate members; none is neutral (a new name is defined as a 1.0 multiplier; an existing definition is left untouched). A body that sets two members is refused with an `ArgumentException` (the host rejects the mod with that line). `Multiply` is also how a new name is defined (mode 5); `Add`, `Set`, `Wrap` and `AddAfter` need an existing `.txt` definition with at least one modifier.
+`net.ScoreValue(name, body)` hands a `Ck2Net.Api.ScoreValue` builder to `body`. `ScoreValue.Exists` is read-only and prefilled before the body runs: whether the engine's score-value name map already holds the exact name. It does not inspect the modifier list - a `.txt` definition whose block has no script modifier still prefills `Exists` true and is refused on registration by the anchor rule. Set at most one of the five delegate members; none is neutral (a new name is defined as a 1.0 multiplier; an existing definition is left untouched). A body that sets two members is refused with an `ArgumentException` (the host rejects the mod with that line). `Multiply` is also how a new name is defined (mode 5); `Add`, `Set`, `Wrap` and `AddAfter` need an existing `.txt` definition with at least one modifier.
 
 | Builder state | What runs |
 | --- | --- |
@@ -1628,7 +1628,7 @@ A 23-slot modifier class vtable is copied through slot 22; the host reads slot 2
 
 **Global effect.** All referencing blocks share the identical modifier object pointers, so a registration changes every block that references the name - including the eight hardcoded AI acceptance blocks (`ask_for_excommunication_chance` and the rest). There is no per-block or per-caller scoping. Precedence between two mods naming the same score value is first registration wins, and the second is refused with one line naming the first mod. The anchor's class and position decide the ordering: additive classes are prepended at parse time, so an additive anchor sits at the front of the referencing block's modifier vector; a multiplicative anchor stays where the parse placed it.
 
-**Rollback and failure.** A rejected mod's `Configure` restores every anchor and neutered object's original vptr, drops the score-value entry, and its bodies are no longer reachable. A name created with `ScoreValue` stays in the engine's name map as an inert neutral multiplier (the map has no erase entry called here); it no longer runs the rejected mod's body. Because the name still resolves, a later `ScoreValue(name, s => s.Multiply = ...)` for the same name is refused as already registered (the first registration wins); the map has no erase entry called here.
+**Rollback and failure.** A rejected mod's `Configure` restores every anchor and neutered object's original vptr, drops the score-value entry, and its bodies are no longer reachable. A name created with `ScoreValue` stays in the engine's name map as an inert neutral multiplier (the map has no erase entry called here); it no longer runs the rejected mod's body. Because the name still resolves, a later `ScoreValue(name, s => s.Multiply = ...)` sees `Exists` true and takes over that inert placeholder (mode 0); a neutral body leaves it untouched. While a live registration stands, a second mod's attempt is refused first-wins.
 
 **Late load and scope-change `score_value`.** `Configure` runs after the script parse. A `.txt` reference to a name that did not exist at parse time was logged and dropped by the engine, so a name defined only with `ScoreValue` works only for blocks parsed after registration (a CK2NET-built weighted block or a later parse), not for shipped `.txt` files. A `score_value = { ... }` inline block in a scope-change effect (`any_courtier = { score_value = { ... } }`) is not a named map entry and cannot be overridden by name; a **named** score value referenced inside that inline block goes through the same map and is affected normally. A score value's own definition cannot reference another score value at top level.
 

@@ -10,7 +10,7 @@ namespace Ck2Net.Api
             Exists = exists;
         }
 
-        /// <summary>Whether the engine's scripted score-value name map already holds this exact name and has a script modifier to take over (prefilled before the body runs).</summary>
+        /// <summary>Whether the engine's scripted score-value name map already holds this exact name (prefilled before the body runs). A name whose block has no script modifier still prefills true and is refused on registration by the anchor rule.</summary>
         public bool Exists { get; }
 
         /// <summary>Replaces the contribution with <c>value * f(me)</c> at the anchor's position; also defines a new name (a new name starts from a 1.0 base, so its result is f(me)).</summary>
