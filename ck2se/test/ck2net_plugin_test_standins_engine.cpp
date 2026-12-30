@@ -1531,7 +1531,10 @@ void __cdecl StandInLawAttachParent(void* manager, void* law, void* nameString) 
         std::memcpy(static_cast<unsigned char*>(manager) + 0x320, &group, sizeof(group));
 }
 
+void ResetSharedScoreValueStandIn();
+
 void ResetLawStandIn() {
+    ResetSharedScoreValueStandIn();
     std::memset(g_lawManagerStandIn, 0, sizeof(g_lawManagerStandIn));
     std::memset(g_lawDefaultGroupStandIn, 0, sizeof(g_lawDefaultGroupStandIn));
     g_lawObjectPoolCount = 0;
@@ -2243,6 +2246,13 @@ int g_successionVotingSharedEntryCount = 0;
 int g_successionVotingSharedChildCount = 0;
 int g_successionVotingSharedClauseDestroys = 0;
 int g_successionVotingSharedChildDestroys = 0;
+// A compiled scripted-trigger child as the weighted-block parser pushes a scripted_score_value's
+// top-level trigger children straight into block+0x38: owned by the score value, shared by every
+// block that references it.
+std::uintptr_t g_sharedBaseTriggerVtable[24];
+alignas(16) unsigned char g_sharedBaseTriggerChildren[8][0x70];
+int g_sharedBaseTriggerCount = 0;
+int g_sharedBaseTriggerDestroys = 0;
 
 unsigned char __cdecl StandInSuccessionVotingSharedDestroy(void* self, int) {
     ++g_successionVotingSharedClauseDestroys;
@@ -2257,7 +2267,14 @@ unsigned char __cdecl StandInSuccessionVotingSharedChildDestroy(void* self, int)
     return 0;
 }
 
-void ResetSuccessionVotingStandIn() {
+unsigned char __cdecl StandInSharedBaseTriggerDestroy(void* self, int) {
+    ++g_sharedBaseTriggerDestroys;
+    void* reset = g_successionVotingObjectVtable;  // a marker no live vtable carries
+    std::memcpy(self, &reset, sizeof(reset));
+    return 0;
+}
+
+void ResetSharedScoreValueStandIn() {
     g_successionVotingSharedEntryCount = 0;
     g_successionVotingSharedChildCount = 0;
     g_successionVotingSharedClauseDestroys = 0;
@@ -2272,6 +2289,16 @@ void ResetSuccessionVotingStandIn() {
         slot = reinterpret_cast<std::uintptr_t>(&StandInBool);
     g_successionVotingSharedChildVtable[0] =
         reinterpret_cast<std::uintptr_t>(&StandInSuccessionVotingSharedChildDestroy);
+    g_sharedBaseTriggerCount = 0;
+    g_sharedBaseTriggerDestroys = 0;
+    for (std::uintptr_t& slot : g_sharedBaseTriggerVtable)
+        slot = reinterpret_cast<std::uintptr_t>(&StandInBool);
+    g_sharedBaseTriggerVtable[0] =
+        reinterpret_cast<std::uintptr_t>(&StandInSharedBaseTriggerDestroy);
+}
+
+void ResetSuccessionVotingStandIn() {
+    ResetSharedScoreValueStandIn();
     std::memset(g_successionVotingRegistry, 0, sizeof(g_successionVotingRegistry));
     std::memset(g_successionVotingPool, 0, sizeof(g_successionVotingPool));
     std::memset(g_successionVotingBuckets, 0, sizeof(g_successionVotingBuckets));
@@ -2444,9 +2471,28 @@ void* SeedSuccessionVotingSharedEntry(void* object, std::size_t blockOffset) {
     return entry;
 }
 
+// Puts one shared scripted_score_value trigger child into a block's base trigger children vector
+// (block+0x38), the way the weighted-block parser appends the score value's top-level trigger
+// children for every block that references it.
+void* SeedScoreBlockSharedBaseTrigger(void* object, std::size_t blockOffset) {
+    if (object == nullptr || g_sharedBaseTriggerCount >= 8) return nullptr;
+    auto* block = static_cast<unsigned char*>(object) + blockOffset;
+    auto* child = g_sharedBaseTriggerChildren[g_sharedBaseTriggerCount++];
+    std::memset(child, 0, 0x70);
+    void* vtable = g_sharedBaseTriggerVtable;
+    std::memcpy(child, &vtable, sizeof(vtable));
+    const std::uint32_t stamp = 0x18e;
+    std::memcpy(child + 0x08, &stamp, sizeof(stamp));
+    void* value = child;
+    TestPushBack(block + 0x28 + 0x10, &value);
+    return child;
+}
+
 int SuccessionVotingSharedClauseDestroys() { return g_successionVotingSharedClauseDestroys; }
 int SuccessionVotingSharedChildDestroys() { return g_successionVotingSharedChildDestroys; }
 void* SuccessionVotingSharedVtable() { return g_successionVotingSharedVtable; }
+int ScoreBlockSharedBaseTriggerDestroys() { return g_sharedBaseTriggerDestroys; }
+void* ScoreBlockSharedBaseTriggerVtable() { return g_sharedBaseTriggerVtable; }
 
 int SuccessionVotingClauseChildCount(void* clause) {
     if (clause == nullptr) return -1;

@@ -1526,6 +1526,10 @@ bool SetScoreBlock(void* blockVoid, const char* name, const char* slotName, cons
 // Parsed weighted blocks also push shared scripted_score_value entries into block+0x10; those are
 // not owned by the block and must not be destroyed on replacement.
 bool TakeOwnedScoreEntry(void* entry);
+// Whether the base trigger clause was created by this plugin's SetScoreBlock (and is removed from
+// that set). Parsed weighted blocks also push shared scripted_score_value top-level trigger
+// children into block+0x38; those are not owned by the block and must not be destroyed.
+bool TakeOwnedScoreBaseTrigger(void* clause);
 unsigned char __cdecl TableSetDecisionExtra(const char* name, int slotKind, float factor, void* body, void* state, const EventTimeModifierSpec* specs, int count);
 unsigned char __cdecl TableSetEventOptionScore(const char* name, int optionIndex, float factor, void* body, void* state, const EventTimeModifierSpec* specs, int count);
 bool RebuildEventIndex();

@@ -66,14 +66,28 @@ void DestroyClauseChildren(unsigned char* container) {
         *reinterpret_cast<void***>(container + kBlockChildrenOffset + 8) = begin;
 }
 
-// A weighted block replacement: destroys the old base-trigger children and any modifier entries
-// this plugin built (each child first, then the entry through its vtable slot 0), then leaves the
+// A weighted block replacement: destroys the base-trigger children and modifier entries this
+// plugin built (each child first, then the entry through its vtable slot 0), then leaves the
 // vectors empty for SetScoreBlock to fill. The block object and its vtable are untouched. A
-// parsed entries vector also carries entries owned by scripted_score_values definitions and shared
-// by every block referencing them; the engine's own block destructor never destroys entries
-// (0x14082DC40 frees only the pointer array), so those pointers are dropped, not destroyed.
+// parsed block's entries vector also carries entries owned by scripted_score_values definitions
+// and shared by every block referencing them, and its base trigger children vector carries the
+// score value's shared top-level trigger children; the engine's own block destructor never
+// destroys entries (0x14082DC40 frees only the pointer array), so pointers that are not
+// plugin-owned are dropped, not destroyed.
 void ClearScoreBlock(unsigned char* block) {
-    DestroyClauseChildren(block + kEventModifierTriggerOffset);
+    auto* trigger = block + kEventModifierTriggerOffset;
+    auto** triggerBegin = *reinterpret_cast<void***>(trigger + kBlockChildrenOffset);
+    auto** triggerEnd = *reinterpret_cast<void***>(trigger + kBlockChildrenOffset + 8);
+    if (triggerBegin != nullptr && triggerEnd != nullptr && triggerEnd >= triggerBegin) {
+        for (auto** child = triggerBegin; child < triggerEnd; ++child) {
+            if (!TakeOwnedScoreBaseTrigger(*child)) continue;
+            void** vtable = *reinterpret_cast<void***>(*child);
+            if (vtable != nullptr && vtable[0] != nullptr)
+                reinterpret_cast<void(__cdecl*)(void*, int)>(vtable[0])(*child, 1);
+        }
+    }
+    if (triggerBegin != nullptr)
+        *reinterpret_cast<void***>(trigger + kBlockChildrenOffset + 8) = triggerBegin;
     auto** begin = *reinterpret_cast<void***>(block + kEventModifierEntriesOffset);
     auto** end = *reinterpret_cast<void***>(block + kEventModifierEntriesOffset + 8);
     if (begin != nullptr && end != nullptr && end >= begin) {

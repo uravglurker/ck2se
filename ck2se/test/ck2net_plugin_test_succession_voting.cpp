@@ -406,6 +406,81 @@ void RunSuccessionVotingTests(HMODULE module) {
               "parsed layout: teardown closes the clause balance");
     }
 
+    // A parsed block's base trigger children vector (block+0x38) can also hold the shared
+    // top-level trigger children of a scripted_score_value referenced by the block: the parser
+    // appends those child pointers (0x14082DCE0#L106-L141) just as it pushes the shared entries.
+    // Replacement must drop the pointers without destroying the shared children, while the
+    // plugin's own base trigger child stays owned and is torn down on the next replacement.
+    {
+        resetAll();
+        void* object = SeedSuccessionVotingStandIn("feudal_elective");
+        Check(object != nullptr, "parsed base trigger: the shipped feudal_elective seeds");
+        auto* bytes = static_cast<unsigned char*>(object);
+        void* selectionVtable = nullptr;
+        std::memcpy(&selectionVtable, bytes + 0xa8, sizeof(selectionVtable));
+        void* shared = SeedScoreBlockSharedBaseTrigger(object, 0xa8);
+        void* sharedVtable = nullptr;
+        if (shared != nullptr) std::memcpy(&sharedVtable, shared, sizeof(sharedVtable));
+        Check(shared != nullptr && VotingBlockChildren(object, 0xa8) == 1 &&
+                  sharedVtable == ScoreBlockSharedBaseTriggerVtable(),
+              "parsed base trigger: elector_selection holds one shared scripted_score_value trigger child");
+        int body = 41;
+        int state = 42;
+        Spec plain{600, 0, nullptr, nullptr};
+        Spec entries[1] = {plain};
+        const int liveBefore = clauseLive();
+        Check(setVotingBlock("testmod", "feudal_elective", 1, 5, 1, 4, &body, &state, entries,
+                             1) == 1,
+              "parsed base trigger: an elector_selection replacement records");
+        applyContent();
+        int factor = 0;
+        int maxAmount = 0;
+        std::memcpy(&factor, bytes + 0xa8 + 0x88, sizeof(factor));
+        std::memcpy(&maxAmount, bytes + 0x138, sizeof(maxAmount));
+        void* selectionAfter = nullptr;
+        std::memcpy(&selectionAfter, bytes + 0xa8, sizeof(selectionAfter));
+        auto** triggerBegin =
+            *reinterpret_cast<void***>(bytes + 0xa8 + 0x28 + 0x10);
+        auto** triggerEnd = *reinterpret_cast<void***>(bytes + 0xa8 + 0x28 + 0x18);
+        void* newBase = triggerBegin != nullptr && triggerEnd != nullptr &&
+                                triggerEnd > triggerBegin
+                            ? triggerBegin[0]
+                            : nullptr;
+        void* newBaseVtable = nullptr;
+        if (newBase != nullptr) std::memcpy(&newBaseVtable, newBase, sizeof(newBaseVtable));
+        Check(factor == 5 && maxAmount == 4 && selectionAfter == selectionVtable &&
+                  VotingBlockChildren(object, 0xa8) == 1 &&
+                  VotingEntries(object, 0xa8) == 1 &&
+                  VotingEntryFactor(object, 0xa8, 0) == 600 && newBase != nullptr &&
+                  newBase != shared &&
+                  newBaseVtable != ScoreBlockSharedBaseTriggerVtable() &&
+                  clauseLive() == liveBefore + 1,
+              "parsed base trigger: the block is refilled with its own managed base trigger and entry");
+        Check(ScoreBlockSharedBaseTriggerDestroys() == 0 &&
+                  sharedVtable == ScoreBlockSharedBaseTriggerVtable() &&
+                  *reinterpret_cast<std::uint32_t*>(static_cast<unsigned char*>(shared) + 0x08) ==
+                      0x18eu,
+              "parsed base trigger: the shared trigger child survives the replacement untouched");
+        const int liveAfterFirst = clauseLive();
+        const int freesAfterFirst = clauseFrees();
+        clearPending();
+        resetApplied();
+        Check(setVotingBlock("testmod", "feudal_elective", 1, 6, 0, 0, nullptr, nullptr,
+                             nullptr, 0) == 1,
+              "parsed base trigger: a triggerless replacement records");
+        applyContent();
+        Check(VotingBlockChildren(object, 0xa8) == 0 && VotingEntries(object, 0xa8) == 0 &&
+                  clauseFrees() == freesAfterFirst + 1 &&
+                  clauseLive() == liveAfterFirst - 1 &&
+                  ScoreBlockSharedBaseTriggerDestroys() == 0 &&
+                  sharedVtable == ScoreBlockSharedBaseTriggerVtable(),
+              "parsed base trigger: the plugin's own base trigger is destroyed and the shared child still survives");
+        clearPending();
+        resetApplied();
+        Check(destroyClauses(object) >= 0 && clauseLive() == liveStart,
+              "parsed base trigger: teardown closes the clause balance");
+    }
+
     // Stances: the owned 0xb8 list is replaced wholesale, destroying the old objects first.
     {
         resetAll();

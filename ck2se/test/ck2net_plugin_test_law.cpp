@@ -965,6 +965,115 @@ void RunLawTests(HMODULE module) {
         resetApplied();
     }
 
+    // A parsed law weighted block can reference a scripted_score_value: the parser appends the
+    // score value's shared entry pointers into block+0x10 and its top-level trigger children into
+    // block+0x38 (0x14082DCE0#L95-L141). Law's ClearScoreBlock must drop those pointers without
+    // destroying the shared entry or trigger child, while still tearing down plugin-owned clauses.
+    {
+        resetAll();
+        void* lawObject = SeedLawStandIn("shared_score_law", 0);
+        Check(lawObject != nullptr, "law parsed layout: a seeded law stands in");
+        if (lawObject != nullptr) {
+            const int liveStart = clauseLive();
+            auto* bytes = static_cast<unsigned char*>(lawObject);
+            void* sharedEntry = SeedSuccessionVotingSharedEntry(lawObject, 0x608);
+            void* sharedBase = SeedScoreBlockSharedBaseTrigger(lawObject, 0x608);
+            auto entryCount = [bytes](std::size_t blockOffset) -> int {
+                auto** begin = *reinterpret_cast<void***>(bytes + blockOffset + 0x10);
+                auto** end = *reinterpret_cast<void***>(bytes + blockOffset + 0x18);
+                if (begin == nullptr || end == nullptr || end < begin) return 0;
+                return static_cast<int>(end - begin);
+            };
+            auto childCount = [bytes](std::size_t blockOffset) -> int {
+                auto** begin =
+                    *reinterpret_cast<void***>(bytes + blockOffset + 0x28 + 0x10);
+                auto** end = *reinterpret_cast<void***>(bytes + blockOffset + 0x28 + 0x18);
+                if (begin == nullptr || end == nullptr || end < begin) return 0;
+                return static_cast<int>(end - begin);
+            };
+            void* sharedEntryVtable = nullptr;
+            void* sharedBaseVtable = nullptr;
+            if (sharedEntry != nullptr)
+                std::memcpy(&sharedEntryVtable, sharedEntry, sizeof(sharedEntryVtable));
+            if (sharedBase != nullptr)
+                std::memcpy(&sharedBaseVtable, sharedBase, sizeof(sharedBaseVtable));
+            Check(sharedEntry != nullptr && sharedBase != nullptr &&
+                      entryCount(0x608) == 1 &&
+                      SuccessionVotingClauseChildCount(sharedEntry) == 1 &&
+                      childCount(0x608) == 1 &&
+                      sharedEntryVtable == SuccessionVotingSharedVtable() &&
+                      sharedBaseVtable == ScoreBlockSharedBaseTriggerVtable(),
+                  "law parsed layout: ai_will_do holds one shared scripted_score_value entry and one shared trigger child");
+            struct Spec {
+                int factor;
+                int reserved;
+                void* body;
+                void* state;
+            };
+            int body = 51;
+            int state = 52;
+            Spec replacement{500, 0, &body, &state};
+            const int liveBefore = clauseLive();
+            Check(setLawClause("testmod", "shared_score_law", 3, 2.5f, &body, &state,
+                               &replacement, 1, 0, -1) == 1,
+                  "law parsed layout: an ai_will_do replacement records");
+            Check(applyPendingLawClauses() == 1, "law parsed layout: the replacement applies");
+            float factor = 0.0f;
+            std::memcpy(&factor, bytes + 0x608 + 0x88, sizeof(factor));
+            auto** triggerBegin =
+                *reinterpret_cast<void***>(bytes + 0x608 + 0x28 + 0x10);
+            auto** triggerEnd = *reinterpret_cast<void***>(bytes + 0x608 + 0x28 + 0x18);
+            void* newBase = triggerBegin != nullptr && triggerEnd != nullptr &&
+                                    triggerEnd > triggerBegin
+                                ? triggerBegin[0]
+                                : nullptr;
+            void* newBaseVtable = nullptr;
+            if (newBase != nullptr)
+                std::memcpy(&newBaseVtable, newBase, sizeof(newBaseVtable));
+            auto** entriesBegin = *reinterpret_cast<void***>(bytes + 0x608 + 0x10);
+            auto** entriesEnd = *reinterpret_cast<void***>(bytes + 0x608 + 0x18);
+            void* newEntry = entriesBegin != nullptr && entriesEnd != nullptr &&
+                                     entriesEnd > entriesBegin
+                                 ? entriesBegin[0]
+                                 : nullptr;
+            int newEntryFactor = 0;
+            if (newEntry != nullptr)
+                std::memcpy(&newEntryFactor, static_cast<unsigned char*>(newEntry) + 0x60,
+                            sizeof(newEntryFactor));
+            Check(factor == 2.5f && childCount(0x608) == 1 && entryCount(0x608) == 1 &&
+                      newEntryFactor == 500 && newBase != nullptr &&
+                      newBase != sharedBase &&
+                      newBaseVtable != ScoreBlockSharedBaseTriggerVtable() &&
+                      newEntry != sharedEntry && clauseLive() == liveBefore + 2,
+                  "law parsed layout: ai_will_do is refilled with its own base trigger and one 0x68 entry");
+            Check(SuccessionVotingSharedClauseDestroys() == 0 &&
+                      SuccessionVotingSharedChildDestroys() == 0 &&
+                      ScoreBlockSharedBaseTriggerDestroys() == 0 &&
+                      sharedEntryVtable == SuccessionVotingSharedVtable() &&
+                      sharedBaseVtable == ScoreBlockSharedBaseTriggerVtable() &&
+                      SuccessionVotingClauseChildCount(sharedEntry) == 1,
+                  "law parsed layout: the shared entry, its child and the shared trigger child survive the replacement untouched");
+            const int liveAfterFirst = clauseLive();
+            const int freesAfterFirst = clauseFrees();
+            clearPending();
+            resetApplied();
+            Check(setLawClause("testmod", "shared_score_law", 3, 1.5f, &body, &state, nullptr,
+                               0, 0, -1) == 1 &&
+                      applyPendingLawClauses() == 1,
+                  "law parsed layout: a second ai_will_do replacement applies");
+            Check(childCount(0x608) == 1 && entryCount(0x608) == 0 &&
+                      clauseFrees() == freesAfterFirst + 2 &&
+                      clauseLive() == liveAfterFirst - 1 &&
+                      ScoreBlockSharedBaseTriggerDestroys() == 0 &&
+                      SuccessionVotingSharedClauseDestroys() == 0,
+                  "law parsed layout: the plugin's own base trigger and entry are destroyed while the shared children survive");
+            Check(destroyLawClauses(lawObject) == 1 && clauseLive() == liveStart,
+                  "law parsed layout: teardown closes the clause balance");
+        }
+        clearPending();
+        resetApplied();
+    }
+
     // Modify-existing: a declaration naming a seeded law writes scalars and replaces only the
     // clause slot it supplies; an omitted slot keeps its original child.
     {

@@ -498,6 +498,17 @@ void __cdecl StandInEventFire(void* /*manager*/, void* event, void* context, cha
 }
 
 std::uintptr_t g_mtthEntryVtable[24];
+// One stand-in table per scripted_score_value entry class so a wrong per-class vtable id cannot
+// silently resolve to the event-time entry table.
+std::uintptr_t g_scoreValueEntryVtables[6][24];
+
+void InitMtthEntryVtable(std::uintptr_t (&table)[24]) {
+    for (std::uintptr_t& slot : table)
+        slot = reinterpret_cast<std::uintptr_t>(&StandInBool);
+    table[0] = reinterpret_cast<std::uintptr_t>(&StandInMtthEntryDestroy);
+    table[6] = reinterpret_cast<std::uintptr_t>(&StandInMtthEntryTrigger);
+    table[20] = reinterpret_cast<std::uintptr_t>(&StandInMtthEntryApply);
+}
 
 void BuildStandInEventEngine() {
     std::memset(g_eventManagerStorage, 0, sizeof(g_eventManagerStorage));
@@ -514,11 +525,8 @@ void BuildStandInEventEngine() {
     for (std::uintptr_t& slot : g_eventPickerVtableStandIn)
         slot = reinterpret_cast<std::uintptr_t>(&StandInBool);
     g_eventPickerVtableStandIn[0] = reinterpret_cast<std::uintptr_t>(&StandInPickerDestroy);
-    for (std::uintptr_t& slot : g_mtthEntryVtable)
-        slot = reinterpret_cast<std::uintptr_t>(&StandInBool);
-    g_mtthEntryVtable[0] = reinterpret_cast<std::uintptr_t>(&StandInMtthEntryDestroy);
-    g_mtthEntryVtable[6] = reinterpret_cast<std::uintptr_t>(&StandInMtthEntryTrigger);
-    g_mtthEntryVtable[20] = reinterpret_cast<std::uintptr_t>(&StandInMtthEntryApply);
+    InitMtthEntryVtable(g_mtthEntryVtable);
+    for (auto& table : g_scoreValueEntryVtables) InitMtthEntryVtable(table);
 }
 
 int EventVectorCount() {

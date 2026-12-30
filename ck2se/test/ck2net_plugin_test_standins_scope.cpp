@@ -732,16 +732,15 @@ std::uintptr_t __cdecl StubLookup(std::uint64_t id) {
         case 0x1406CF630: return reinterpret_cast<std::uintptr_t>(&StandInEventIndexBuild);
         case 0x1406CAA70: return reinterpret_cast<std::uintptr_t>(&StandInEventAvailable);
         case 0x14166601C: return reinterpret_cast<std::uintptr_t>(&g_testCourtiersMtthEvents);
-        case 0x141072330:
-        // The weighted-block modifier entry classes the replacement path owns and destroys. They
-        // all resolve to the one stand-in entry table the harness builds entries with.
-        case 0x141072180:
-        case 0x1410723E8:
-        case 0x1410724A8:
-        case 0x141072560:
-        case 0x141072620:
-        case 0x1410726E0:
-            return reinterpret_cast<std::uintptr_t>(g_mtthEntryVtable);
+        // The weighted-block modifier entry classes the replacement path owns and destroys. Each
+        // class id maps to its own stand-in entry table so a wrong per-class id is distinguishable.
+        case 0x141072330: return reinterpret_cast<std::uintptr_t>(g_mtthEntryVtable);
+        case 0x141072180: return reinterpret_cast<std::uintptr_t>(g_scoreValueEntryVtables[0]);
+        case 0x1410723E8: return reinterpret_cast<std::uintptr_t>(g_scoreValueEntryVtables[1]);
+        case 0x1410724A8: return reinterpret_cast<std::uintptr_t>(g_scoreValueEntryVtables[2]);
+        case 0x141072560: return reinterpret_cast<std::uintptr_t>(g_scoreValueEntryVtables[3]);
+        case 0x141072620: return reinterpret_cast<std::uintptr_t>(g_scoreValueEntryVtables[4]);
+        case 0x1410726E0: return reinterpret_cast<std::uintptr_t>(g_scoreValueEntryVtables[5]);
         case 0x140ACC080: return reinterpret_cast<std::uintptr_t>(&StandInMtthEntryTrigger);
         case 0x14082C720: return reinterpret_cast<std::uintptr_t>(&StandInMtthEntryApply);
         case 0x14082E850: return reinterpret_cast<std::uintptr_t>(&StandInMtthEvaluate);

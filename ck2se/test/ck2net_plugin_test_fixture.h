@@ -895,6 +895,9 @@ int SuccessionVotingSharedClauseDestroys();
 int SuccessionVotingSharedChildDestroys();
 void* SuccessionVotingSharedVtable();
 int SuccessionVotingClauseChildCount(void* clause);
+void* SeedScoreBlockSharedBaseTrigger(void* object, std::size_t blockOffset);
+int ScoreBlockSharedBaseTriggerDestroys();
+void* ScoreBlockSharedBaseTriggerVtable();
 
 // The law/law_group manager stand-in: the 0x328 decision manager behind the pointer cell, with
 // the law pair at +0x218, the group pair at +0x268, the council list at +0x290, the cached law
@@ -1145,6 +1148,7 @@ void __cdecl StandInEventSchedule(void* character, void* event, void* context, i
 void __cdecl StandInEventFire(void* /*manager*/, void* event, void* context, char runImmediate,
                               void* humanRecord, char, unsigned char);
 extern std::uintptr_t g_mtthEntryVtable[24];
+extern std::uintptr_t g_scoreValueEntryVtables[6][24];
 unsigned char __cdecl StandInMtthEntryDestroy(void* self, int flags);
 void __cdecl StandInMtthEntryApply(void* self, int* value, unsigned char* keepGoing, void*);
 void BuildStandInEventEngine();

@@ -655,16 +655,23 @@ unsigned char __cdecl TableSetEventTimeModifiers(const char* name,
     return 1;
 }
 
-// Entries created by SetScoreBlock (the plugin's own weighted-block builder) are the only entries
-// a replacement may destroy. A parsed weighted block's entries vector also holds pointers to
-// scripted_score_values entries shared with every other block that references the score value
-// (0x14082DCE0#L95-L117 pushes those entries straight into block+0x10); the engine's own block
-// destructor (0x14082DC40) never destroys entries, it only frees the pointer array.
+// Entries and base trigger clauses created by SetScoreBlock (the plugin's own weighted-block
+// builder) are the only ones a replacement may destroy. A parsed weighted block's entries vector
+// also holds pointers to scripted_score_values entries shared with every other block that
+// references the score value (0x14082DCE0#L95-L117 pushes those entries straight into block+0x10),
+// and its base trigger children vector holds pointers to the score value's top-level trigger
+// children (0x14082DCE0#L106-L141); the engine's own block destructor (0x14082DC40) never destroys
+// entries, it only frees the pointer array, and the score value keeps owning its trigger children.
 namespace {
 std::vector<void*> g_ownedScoreEntries;
+std::vector<void*> g_ownedScoreBaseTriggers;
 
 void RememberOwnedScoreEntry(void* entry) {
     if (entry != nullptr) g_ownedScoreEntries.push_back(entry);
+}
+
+void RememberOwnedScoreBaseTrigger(void* clause) {
+    if (clause != nullptr) g_ownedScoreBaseTriggers.push_back(clause);
 }
 }  // namespace
 
@@ -673,6 +680,17 @@ bool TakeOwnedScoreEntry(void* entry) {
     for (auto it = g_ownedScoreEntries.begin(); it != g_ownedScoreEntries.end(); ++it) {
         if (*it == entry) {
             g_ownedScoreEntries.erase(it);
+            return true;
+        }
+    }
+    return false;
+}
+
+bool TakeOwnedScoreBaseTrigger(void* clause) {
+    if (clause == nullptr) return false;
+    for (auto it = g_ownedScoreBaseTriggers.begin(); it != g_ownedScoreBaseTriggers.end(); ++it) {
+        if (*it == clause) {
+            g_ownedScoreBaseTriggers.erase(it);
             return true;
         }
     }
@@ -810,6 +828,7 @@ bool SetScoreBlock(void* blockVoid, const char* name, const char* slotName, cons
             static_cast<std::int32_t>(factor);
     }
     for (int index = 0; index < appended; ++index) RememberOwnedScoreEntry(entries[index]);
+    RememberOwnedScoreBaseTrigger(baseClause);
     return true;
 }
 
