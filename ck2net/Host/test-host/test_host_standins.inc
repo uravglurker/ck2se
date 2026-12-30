@@ -1999,14 +1999,18 @@
     // defined_text: the entry list the ABI delivers, plus the harness's transcription of the
     // engine's choice for the two cases a mod can express - a triggered entry ahead of an
     // unconditional one, and the fallback when nothing qualifies. The engine's 0x140462F60 is the
-    // only chooser in the game; this records what it would walk.
+    // only chooser in the game; this records what it would walk. A callback entry keeps a marker
+    // key the way the real host's evaluator detour does, and its chosen text is the callback's
+    // answer.
     struct DefinedTextRecord
     {
         std::string name;
         std::vector<std::string> keys;
         std::vector<unsigned char> triggered;
         std::vector<int> weights;
+        std::vector<unsigned char> callbacks;
         std::string fallback;
+        bool fallbackCallback = false;
         bool random = true;
         std::string chosen;
     };
@@ -2021,37 +2025,58 @@
         return nullptr;
     }
 
-    unsigned char __cdecl StubRegisterDefinedText(const char* kind, const char* modId,
-                                                  const char* name,
-                                                  const DefinedTextEntrySpec* entries,
-                                                  int entryCount, const char* fallbackKey,
-                                                  unsigned char random)
+    struct DefinedTextEntrySource
     {
-        if (kind == nullptr || modId == nullptr || name == nullptr || entryCount < 0 ||
-            (entryCount > 0 && entries == nullptr))
-            return 0;
-        for (int index = 0; index < entryCount; ++index) {
-            if (entries[index].localisationKey == nullptr ||
-                entries[index].localisationKey[0] == '\0')
-                return 0;
-            if ((entries[index].triggerBody == nullptr) != (entries[index].triggerState == nullptr))
-                return 0;
-        }
+        std::string key;
+        void* triggerBody = nullptr;
+        void* triggerState = nullptr;
+        int weight = 1;
+        void* textBody = nullptr;
+        void* textState = nullptr;
+    };
 
+    bool InvokeDefinedTextCallback(void* body, void* state, std::string& out)
+    {
+        out.clear();
+        if (body == nullptr) return false;
+        auto callback = reinterpret_cast<const char* (__cdecl*)(void*, void*)>(body);
+        const char* answer = callback(FakeCharacter, state);
+        if (answer == nullptr) return false;
+        out = answer;
+        return true;
+    }
+
+    unsigned char RecordStubDefinedText(const std::vector<DefinedTextEntrySource>& entries,
+                                        const char* name, const char* fallbackKey,
+                                        void* fallbackBody, void* fallbackState,
+                                        unsigned char random)
+    {
         DefinedTextRecord record;
         record.name = name;
         record.fallback = fallbackKey != nullptr ? fallbackKey : "";
+        record.fallbackCallback = fallbackBody != nullptr;
         record.random = random != 0;
+        int callbackCount = 0;
+        int callbackSerial = 0;
         std::vector<unsigned char> qualifies;
-        for (int index = 0; index < entryCount; ++index) {
-            record.keys.emplace_back(entries[index].localisationKey);
-            record.triggered.push_back(entries[index].triggerBody != nullptr ? 1 : 0);
-            record.weights.push_back(entries[index].weight);
-            bool answer = entries[index].triggerBody == nullptr;
+        for (const DefinedTextEntrySource& entry : entries) {
+            if (entry.textBody != nullptr) {
+                ++callbackSerial;
+                record.keys.push_back("__ck2net_defined_text_cb_" +
+                                      std::to_string(callbackSerial) + "__");
+                record.callbacks.push_back(1);
+                ++callbackCount;
+            } else {
+                record.keys.push_back(entry.key);
+                record.callbacks.push_back(0);
+            }
+            record.triggered.push_back(entry.triggerBody != nullptr ? 1 : 0);
+            record.weights.push_back(entry.weight);
+            bool answer = entry.triggerBody == nullptr;
             if (!answer) {
                 auto body = reinterpret_cast<unsigned char(__cdecl*)(void*, void*, void*)>(
-                    entries[index].triggerBody);
-                answer = body(FakeCharacter, nullptr, entries[index].triggerState) != 0;
+                    entry.triggerBody);
+                answer = body(FakeCharacter, nullptr, entry.triggerState) != 0;
             }
             qualifies.push_back(answer ? 1 : 0);
         }
@@ -2059,6 +2084,7 @@
         // use_first_valid = yes: the first qualifying entry answers. random = true weights every
         // qualifying entry and draws one; this harness has no LCG, so it takes the highest weight,
         // which is how a case whose first qualifying entry is not the heaviest shows the choice.
+        const int entryCount = static_cast<int>(entries.size());
         int picked = -1;
         if (!record.random) {
             for (int index = 0; index < entryCount; ++index) {
@@ -2077,14 +2103,60 @@
                 }
             }
         }
-        if (picked >= 0) record.chosen = record.keys[static_cast<std::size_t>(picked)];
-        else if (!record.fallback.empty()) record.chosen = record.fallback;
-        Say("[table] RegisterDefinedText(name=%s entries=%d fallback=%s random=%d "
+        bool answered = false;
+        if (picked >= 0) {
+            const DefinedTextEntrySource& entry = entries[static_cast<std::size_t>(picked)];
+            if (entry.textBody != nullptr)
+                answered = InvokeDefinedTextCallback(entry.textBody, entry.textState, record.chosen);
+            else {
+                record.chosen = entry.key;
+                answered = true;
+            }
+        }
+        if (!answered) {
+            if (record.fallbackCallback) {
+                answered = InvokeDefinedTextCallback(fallbackBody, fallbackState, record.chosen);
+                if (!answered) record.chosen.clear();
+            } else if (!record.fallback.empty()) {
+                record.chosen = record.fallback;
+            }
+        }
+        const char* fallbackLabel = record.fallbackCallback
+            ? "callback"
+            : (record.fallback.empty() ? "none" : record.fallback.c_str());
+        Say("[table] RegisterDefinedText(name=%s entries=%d callbacks=%d fallback=%s random=%d "
             "chosen=%s)\n",
-            name, entryCount, record.fallback.empty() ? "none" : record.fallback.c_str(),
-            record.random ? 1 : 0, record.chosen.empty() ? "none" : record.chosen.c_str());
+            name, entryCount, callbackCount, fallbackLabel, record.random ? 1 : 0,
+            record.chosen.empty() ? "none" : record.chosen.c_str());
         g_definedTextRecords.push_back(std::move(record));
         return 1;
+    }
+
+    unsigned char __cdecl StubRegisterDefinedText(const char* kind, const char* modId,
+                                                  const char* name,
+                                                  const DefinedTextEntrySpec* entries,
+                                                  int entryCount, const char* fallbackKey,
+                                                  unsigned char random)
+    {
+        if (kind == nullptr || modId == nullptr || name == nullptr || entryCount < 0 ||
+            (entryCount > 0 && entries == nullptr))
+            return 0;
+        std::vector<DefinedTextEntrySource> sources;
+        sources.reserve(static_cast<std::size_t>(entryCount));
+        for (int index = 0; index < entryCount; ++index) {
+            if (entries[index].localisationKey == nullptr ||
+                entries[index].localisationKey[0] == '\0')
+                return 0;
+            if ((entries[index].triggerBody == nullptr) != (entries[index].triggerState == nullptr))
+                return 0;
+            DefinedTextEntrySource source;
+            source.key = entries[index].localisationKey;
+            source.triggerBody = entries[index].triggerBody;
+            source.triggerState = entries[index].triggerState;
+            source.weight = entries[index].weight;
+            sources.push_back(std::move(source));
+        }
+        return RecordStubDefinedText(sources, name, fallbackKey, nullptr, nullptr, random);
     }
 
     unsigned char __cdecl StubRegisterDefinedTextV2(
@@ -2096,23 +2168,34 @@
             (entryCount > 0 && entries == nullptr))
             return 0;
         if ((fallbackBody == nullptr) != (fallbackState == nullptr)) return 0;
-        if (fallbackBody != nullptr) return 0;
-        std::vector<DefinedTextEntrySpec> legacy(static_cast<std::size_t>(entryCount));
+        const bool fallbackHasText = fallbackText != nullptr && fallbackText[0] != '\0';
+        if (fallbackBody != nullptr && fallbackHasText) return 0;
+        std::vector<DefinedTextEntrySource> sources;
+        sources.reserve(static_cast<std::size_t>(entryCount));
         for (int index = 0; index < entryCount; ++index) {
-            if (entries[index].textBody != nullptr || entries[index].textState != nullptr)
-                return 0;
-            if ((entries[index].triggerBody == nullptr) !=
-                (entries[index].triggerState == nullptr))
-                return 0;
-            legacy[static_cast<std::size_t>(index)].localisationKey = entries[index].text;
-            legacy[static_cast<std::size_t>(index)].triggerBody = entries[index].triggerBody;
-            legacy[static_cast<std::size_t>(index)].triggerState = entries[index].triggerState;
-            legacy[static_cast<std::size_t>(index)].weight = entries[index].weight;
-            legacy[static_cast<std::size_t>(index)].reserved = entries[index].reserved;
+            const DefinedTextEntrySpecV2& entry = entries[index];
+            const bool hasText = entry.text != nullptr && entry.text[0] != '\0';
+            const bool hasBody = entry.textBody != nullptr;
+            const bool hasState = entry.textState != nullptr;
+            if (hasBody != hasState) return 0;
+            if (hasBody && hasText) return 0;
+            if (!hasBody && !hasText) return 0;
+            if ((entry.triggerBody == nullptr) != (entry.triggerState == nullptr)) return 0;
+            if (entry.reserved != 0) return 0;
+            DefinedTextEntrySource source;
+            if (hasBody) {
+                source.textBody = entry.textBody;
+                source.textState = entry.textState;
+            } else {
+                source.key = entry.text;
+            }
+            source.triggerBody = entry.triggerBody;
+            source.triggerState = entry.triggerState;
+            source.weight = entry.weight;
+            sources.push_back(std::move(source));
         }
-        return StubRegisterDefinedText(kind, modId, name,
-                                       legacy.empty() ? nullptr : legacy.data(), entryCount,
-                                       fallbackText, random);
+        return RecordStubDefinedText(sources, name, fallbackText, fallbackBody, fallbackState,
+                                     random);
     }
 
     // The generated fill points every table word at its Stub<Name>. These bridge the entries
