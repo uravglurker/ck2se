@@ -112,6 +112,18 @@ namespace
         std::int32_t reserved;
     };
     static_assert(sizeof(DefinedTextEntrySpec) == 32, "the defined_text entry is 32 bytes on x64");
+    // Mirrors ck2net::DefinedTextEntrySpecV2: static text or a scope-to-string callback per entry.
+    struct DefinedTextEntrySpecV2
+    {
+        const char* text;
+        void* triggerBody;
+        void* triggerState;
+        std::int32_t weight;
+        std::int32_t reserved;
+        void* textBody;
+        void* textState;
+    };
+    static_assert(sizeof(DefinedTextEntrySpecV2) == 48, "the defined_text V2 entry is 48 bytes on x64");
     // Mirrors ck2net::EffectStatementSpec: one pre-order node of a composed effect body.
     struct EffectStatementSpec
     {

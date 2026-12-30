@@ -547,9 +547,13 @@ std::uintptr_t __cdecl StubLookup(std::uint64_t id) {
         return reinterpret_cast<std::uintptr_t>(&StandInMinorTitleFind);
     }
     // defined_text's 0x120 entry ctor (id 8820 -> 0x140462AC0). The harness builds the provider
-    // through the bespoke builder and reads the entry layout back.
+    // through the bespoke builder and reads the entry layout back. Its evaluator (id 8825 ->
+    // 0x140462F60) resolves so the callback detour installs; the trampoline is the stand-in.
     if (address == 0x140462AC0) {
         return reinterpret_cast<std::uintptr_t>(&StandInDefinedTextEntryCtor);
+    }
+    if (address == 0x140462F60) {
+        return address;
     }
     // The minor-title ctor and hash insert: resolved so the registration's wiring check passes,
     // never called (this harness does not run the applier for a minor title).

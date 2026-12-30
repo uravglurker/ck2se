@@ -1431,20 +1431,31 @@ At least one option is required: a rule with no option is refused by the applier
 
 ### defined_text providers
 
-`net.DefinedText("GetHearthGuest", d => { ... })` registers a `defined_text` provider. The name is the `[GetXxx]` reference key the localisation renderer resolves by linear scan. Each entry names a localisation key, an optional trigger and a weight factor (1 by default); `d.Fallback("key")` sets the text when no entry qualifies; `d.Random` keeps the engine's weighted choice (`true`, the default) or answers the first qualifying entry (`false`, the `.txt` file's `use_first_valid = yes`).
+`net.DefinedText("GetHearthGuest", d => { ... })` registers a `defined_text` provider. The name is the `[GetXxx]` reference key the localisation renderer resolves by linear scan. Each entry carries its text, an optional `when` predicate (`Func<Character, bool>`) and a weight factor (1 by default); `d.Fallback(...)` sets the text when no entry qualifies; `d.Random` keeps the engine's weighted choice (`true`, the default) or answers the first qualifying entry (`false`, the `.txt` file's `use_first_valid = yes`). No CSV localisation file is required.
+
+Text has two forms, told apart by the overload:
+
+- **Static text** (`Entry(string, when:, weight:)`, `Fallback(string)`): the string is the entry's localisation key. When a deployed CSV has a row for it, the engine resolves it as before; when none exists, the engine renders the string verbatim, so any phrase can be an inline literal with no CSV row. An entry with a null `when` qualifies unconditionally; an entry with no weight gets weight 1.
+- **Computed text** (`Entry(Func<Character, string>, when:, weight:)`, `Fallback(Func<Character, string>)`): the callback runs on the game thread during rendering with the entry's scope character (a renderer with no scope passes an empty handle) and its returned string replaces the key before the engine localises it. The callback should return a phrase or a CSV key; the same rules below apply to its answer.
 
 ```csharp
 net.DefinedText("GetHearthGuest", d =>
 {
-    d.Entry("hearthlight_guest_kind", t => t.HasTrait("kind") || t.HasTrait("charitable"), 2);
-    d.Entry("hearthlight_guest_vagrant", t => t.HasTrait("proud"), 1);
-    d.Entry("hearthlight_guest_plain", t => !t.IsAi);
-    d.Fallback("hearthlight_guest_fallback");
+    d.Entry("A kind guest.", when: me => me.HasTrait("kind") || me.HasTrait("charitable"), weight: 2);
+    d.Entry(me => $"A guest aged {me.Age}.", when: me => me.HasTrait("proud"), weight: 1);
+    d.Entry("hearthlight_guest_plain", when: me => !me.IsAi);
+    d.Fallback("A stranger.");
     d.Random = false;
 });
 ```
 
-An entry with a null trigger qualifies unconditionally; an entry with no weight gets weight 1. The host builds the engine's provider and its entries and appends them to the live localisation vector; a host that is not the game refuses the entry by name.
+The host builds the engine's provider and its entries and appends them to the live localisation vector; a host that is not the game refuses the entry by name. A mod provider must not collide with a shipped provider or another declaration of the same name: either is refused with one log line. Computed text needs a detour on the engine's provider evaluator (`0x140462F60`) and calls the trampoline first so the entry's trigger clause, weighted selection and RNG advance still run; when the trampoline is missing the hook logs once and refuses, and a computed entry or fallback is then refused at registration while static text still works. A callback that throws is caught in managed code, logged once for its provider entry, and falls back to the provider's fallback text or an empty string, as a failed clause does.
+
+Formatting caveats. The engine localises a defined_text result with an **empty `$VAR$` table** and then expands `[...]` recursively (depth cap 100):
+
+- A `$` in raw literal text stays literal; `$NAME$` is not substituted. One exception: static text that names a real CSV key whose value contains `$...$` expands those variables against the empty table and renders `NO_TEXT_FOR_KEY <name>`.
+- A literal `[` in the result is parsed as a command, so text that must render a bracket should not rely on the literal bracket surviving.
+- An unknown literal key costs one `"<key>" not defined!` log line per distinct literal on first use and one permanent localisation-store entry per distinct literal; a CSV key avoids both.
 
 ### Nicknames
 

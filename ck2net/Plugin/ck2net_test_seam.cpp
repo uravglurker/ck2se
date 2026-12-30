@@ -1693,6 +1693,22 @@ CK2SE_PLUGIN_EXPORT int Ck2NetTest_RegisterDefinedText(
                                      static_cast<unsigned char>(random != 0));
 }
 
+CK2SE_PLUGIN_EXPORT int Ck2NetTest_RegisterDefinedTextV2(
+    const char* modId, const char* name, const DefinedTextEntrySpecV2* entries, int entryCount,
+    const char* fallbackText, void* fallbackBody, void* fallbackState, int random) {
+    if (modId == nullptr || name == nullptr) return -1;
+    Table table{};
+    FillTable(&table, 2);
+    return table.RegisterDefinedTextV2("defined_text", modId, name, entries, entryCount,
+                                       fallbackText, fallbackBody, fallbackState,
+                                       static_cast<unsigned char>(random != 0));
+}
+
+CK2SE_PLUGIN_EXPORT void* Ck2NetTest_EvaluateDefinedText(void* provider, void* out,
+                                                         void* context) {
+    return DefinedTextEvaluateDetour(provider, out, context);
+}
+
 CK2SE_PLUGIN_EXPORT int Ck2NetTest_BuildDefinedTexts() {
     BuildDefinedTexts();
     return static_cast<int>(g_pendingDefinedTexts.size());
@@ -1754,6 +1770,7 @@ CK2SE_PLUGIN_EXPORT void Ck2NetTest_ClearPendingContent() {
     g_pendingContentWeightedBlocks.clear();
     g_contentWeightedBlocksApplied = 0;
     g_pendingDefinedTexts.clear();
+    DefinedTextClearCallbacks();
     // The building entries are what the clause attach walks; leaving them would re-attach a
     // body on the next apply, and the window is one apply per load in the game.
     g_pendingBuildings.clear();

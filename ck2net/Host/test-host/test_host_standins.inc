@@ -2066,6 +2066,34 @@
         return 1;
     }
 
+    unsigned char __cdecl StubRegisterDefinedTextV2(
+        const char* kind, const char* modId, const char* name,
+        const DefinedTextEntrySpecV2* entries, int entryCount, const char* fallbackText,
+        void* fallbackBody, void* fallbackState, unsigned char random)
+    {
+        if (kind == nullptr || modId == nullptr || name == nullptr || entryCount < 0 ||
+            (entryCount > 0 && entries == nullptr))
+            return 0;
+        if ((fallbackBody == nullptr) != (fallbackState == nullptr)) return 0;
+        if (fallbackBody != nullptr) return 0;
+        std::vector<DefinedTextEntrySpec> legacy(static_cast<std::size_t>(entryCount));
+        for (int index = 0; index < entryCount; ++index) {
+            if (entries[index].textBody != nullptr || entries[index].textState != nullptr)
+                return 0;
+            if ((entries[index].triggerBody == nullptr) !=
+                (entries[index].triggerState == nullptr))
+                return 0;
+            legacy[static_cast<std::size_t>(index)].localisationKey = entries[index].text;
+            legacy[static_cast<std::size_t>(index)].triggerBody = entries[index].triggerBody;
+            legacy[static_cast<std::size_t>(index)].triggerState = entries[index].triggerState;
+            legacy[static_cast<std::size_t>(index)].weight = entries[index].weight;
+            legacy[static_cast<std::size_t>(index)].reserved = entries[index].reserved;
+        }
+        return StubRegisterDefinedText(kind, modId, name,
+                                       legacy.empty() ? nullptr : legacy.data(), entryCount,
+                                       fallbackText, random);
+    }
+
     // The generated fill points every table word at its Stub<Name>. These bridge the entries
     // the test-host never calls directly, so no word of the bound table is null.
     unsigned char __cdecl StubAddOpinion(void*, void*, const char*, int, int, int) { return 0; }

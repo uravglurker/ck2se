@@ -82,6 +82,18 @@ namespace Ck2Net.Api
             }
         }
 
+        private static readonly HashSet<nint> ReportedOnceStates = new();
+
+        /// <summary>A defined_text text callback renders every frame its text is drawn: one log line per callback state, not one per render.</summary>
+        private static void ReportOnce(Exception exception, nint state, nint character)
+        {
+            bool first;
+            lock (ReportedOnceStates)
+                first = ReportedOnceStates.Add(state);
+            if (first)
+                Report(exception, state, character);
+        }
+
         /// <summary>The scope id for a failure line; an empty handle or a detached table is 0.</summary>
         private static int ScopeId(nint character)
         {
