@@ -1676,16 +1676,25 @@ void RunContentManifestTests(HMODULE module) {
         GetProcAddress(module, "Ck2NetTest_ClearPendingContent"));
     auto setContentRegistry = reinterpret_cast<void (*)(void*)>(
         GetProcAddress(module, "Ck2NetTest_SetContentRegistry"));
+    auto setContentRva = reinterpret_cast<void (*)(std::uint32_t, void*)>(
+        GetProcAddress(module, "Ck2NetTest_SetContentRva"));
+    auto objectiveObject = reinterpret_cast<void* (*)(const char*)>(
+        GetProcAddress(module, "Ck2NetTest_ObjectiveObject"));
+    auto traitObject = reinterpret_cast<void* (*)(const char*)>(
+        GetProcAddress(module, "Ck2NetTest_TraitObject"));
     auto contentLookup = reinterpret_cast<int (*)(const char*, const char*, int*)>(
         GetProcAddress(module, "Ck2NetTest_ContentLookup"));
     Check(readContent != nullptr && declareContent != nullptr &&
               registerBuilding != nullptr && applyContent != nullptr &&
               resetApplied != nullptr && clearPending != nullptr &&
-              setContentRegistry != nullptr && contentLookup != nullptr,
+              setContentRegistry != nullptr && setContentRva != nullptr &&
+              objectiveObject != nullptr && traitObject != nullptr &&
+              contentLookup != nullptr,
           "the content manifest seams are exported");
     if (readContent == nullptr || declareContent == nullptr || registerBuilding == nullptr ||
         applyContent == nullptr || resetApplied == nullptr || clearPending == nullptr ||
-        setContentRegistry == nullptr || contentLookup == nullptr)
+        setContentRegistry == nullptr || setContentRva == nullptr ||
+        objectiveObject == nullptr || traitObject == nullptr || contentLookup == nullptr)
         return;
 
     clearPending();
@@ -2109,6 +2118,84 @@ void RunContentManifestTests(HMODULE module) {
         clearPending();
         resetApplied();
         setContentRegistry(nullptr);
+        ResetTraitStandIn();
+    }
+
+    // Same-window references: an objective lists a trait declared in the same window. The
+    // objective kind appends before the trait kind in kKinds order, so the trait-list write is
+    // deferred until every kind has appended and then resolves the trait's assigned ordinal.
+    {
+        ResetObjectiveStandIn();
+        ResetTraitStandIn();
+        SeedTraitStandIn("brave", 1);
+        setContentRegistry(ObjectiveStandInSlot());
+        setContentRva(0x1667540u, TraitStandInSlot());
+        clearPending();
+        resetApplied();
+        const std::size_t logMark = g_pluginLog.size();
+
+        const char* traitItems[2] = {"window_trait", "brave"};
+        DeclaredField objectiveFields[2] = {};
+        objectiveFields[0].field = "type";
+        objectiveFields[0].type = static_cast<std::uint32_t>(Ck2NetValueType::Int32);
+        objectiveFields[0].integer = 0;
+        objectiveFields[1].field = "potential_traits";
+        objectiveFields[1].type = static_cast<std::uint32_t>(Ck2NetValueType::StringList);
+        objectiveFields[1].items = traitItems;
+        objectiveFields[1].itemCount = 2;
+        Check(declareContent("objective", "testmod", "obj_window_refs", 1, 1, objectiveFields,
+                             2) == 1,
+              "same-window: the objective declaration records in the same window");
+        Check(declareContent("trait", "testmod", "window_trait", 5, 1, nullptr, 0) == 1,
+              "same-window: the trait declaration records in the same window");
+        applyContent();
+
+        void* objective = objectiveObject("obj_window_refs");
+        void* declaredTrait = traitObject("window_trait");
+        int outId = 0;
+        Check(declaredTrait != nullptr &&
+                  contentLookup("trait", "window_trait", &outId) == 1 && outId == 2,
+              "same-window: the trait appended with ordinal 2 after the seeded trait");
+        auto vectorCount = [](void* object, std::size_t offset) {
+            if (object == nullptr) return -1;
+            auto* base = static_cast<unsigned char*>(object) + offset;
+            unsigned char* begin = nullptr;
+            unsigned char* end = nullptr;
+            std::memcpy(&begin, base + 0, sizeof(begin));
+            std::memcpy(&end, base + 8, sizeof(end));
+            if (begin == nullptr || end == nullptr || end < begin) return 0;
+            return static_cast<int>((end - begin) / 4);
+        };
+        auto vectorAt = [](void* object, std::size_t offset, int index) {
+            auto* base = static_cast<unsigned char*>(object) + offset;
+            unsigned char* begin = nullptr;
+            std::memcpy(&begin, base + 0, sizeof(begin));
+            std::int32_t value = 0;
+            if (begin == nullptr || index < 0) return value;
+            std::memcpy(&value, begin + static_cast<std::size_t>(index) * 4, 4);
+            return value;
+        };
+        Check(objective != nullptr && ObjectiveStandInCount(0x00) == 2 &&
+                  vectorCount(objective, 0x408) == 2 && vectorAt(objective, 0x408, 0) == 2 &&
+                  vectorAt(objective, 0x408, 1) == 1,
+              "same-window: the objective's trait vector holds the declared trait's ordinal 2 "
+              "and the shipped trait's ordinal 1");
+        bool refusalLine = false;
+        for (std::size_t index = logMark; index < g_pluginLog.size(); ++index) {
+            const std::string& line = g_pluginLog[index];
+            if (line.find("does not resolve") != std::string::npos ||
+                line.find("refused") != std::string::npos ||
+                line.find("skipped") != std::string::npos ||
+                line.find("could not") != std::string::npos)
+                refusalLine = true;
+        }
+        Check(!refusalLine,
+              "same-window: no refusal line for a trait declared in the same window");
+
+        clearPending();
+        resetApplied();
+        setContentRegistry(nullptr);
+        ResetObjectiveStandIn();
         ResetTraitStandIn();
     }
 

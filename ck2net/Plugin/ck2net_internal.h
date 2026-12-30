@@ -1620,6 +1620,7 @@ void ContentAfterInsertTrait(const ck2net::Ck2NetKindDesc& kind, void* registry,
 void ContentAfterInsertObjective(const ck2net::Ck2NetKindDesc& kind, void* registry, void* object);
 void ContentDiscardContent(const ck2net::Ck2NetKindDesc& kind, const char* name);
 void ContentClearExecutionMethodNames();
+void ContentClearDeferredFields();
 bool ContentInstallEmbeddedTrigger(unsigned char* container, const char* modId, const char* kind,
                                    const char* name, const char* field, void* body, void* state,
                                    bool replace);

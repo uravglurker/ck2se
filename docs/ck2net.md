@@ -461,7 +461,7 @@ A reference converts implicitly to its name, so every member that takes a defini
 
 **A refused declaration.** A declaration the host refuses (a bad field, a create-only write on an existing definition, a duplicate order, ...) leaves its manifest row at stage `recorded` with no id; the reference stays unresolved (`IsValid == false`, `Id == -1`) and writes one warning line on the first unresolved read after the window, then nothing more. Reading a reference never throws, including when the host has no content ledger.
 
-**Same-window references.** A reference used as a field value carries only the name to the apply pass. Whether a declaration that names another definition declared in the same `Configure` resolves is that reference field's apply ordering rule (the objective trait lists against the trait kind, for example), not part of the reference mechanism.
+**Same-window references.** A reference used as a field value carries only the name to the apply pass. A field that names another definition declared in the same `Configure` resolves whatever order the kinds apply in: when the target kind has not appended yet, the field write is deferred until every kind in the window has appended, then resolved. The kind apply order and the assigned ordinals or save identities do not change. A name that is neither declared in the window nor shipped still refuses the declaration with one line, as before.
 
 ### Overriding an existing definition
 

@@ -1595,6 +1595,7 @@ CK2SE_PLUGIN_EXPORT void Ck2NetTest_ResetContentApplied() {
     g_contentAppendStates.clear();
     g_definitionClausesApplied = 0;
     ContentClearExecutionMethodNames();
+    ContentClearDeferredFields();
 }
 
 CK2SE_PLUGIN_EXPORT unsigned char Ck2NetTest_ReadContent(const char* kindUtf8, void* outBuffer,
@@ -1769,6 +1770,7 @@ CK2SE_PLUGIN_EXPORT int Ck2NetTest_PendingContentWeightedBlockCount() {
 // Drops what a harness recorded, so a later Configure starts from the same empty window.
 CK2SE_PLUGIN_EXPORT void Ck2NetTest_ClearPendingContent() {
     g_pendingContent.clear();
+    ContentClearDeferredFields();
     g_pendingMinorTitles.clear();
     g_pendingJobTitles.clear();
     g_pendingDefinitionClauses.clear();

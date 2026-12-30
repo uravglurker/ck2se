@@ -9,6 +9,59 @@
 
 namespace ck2net_internal {
 
+namespace {
+
+struct DeferredContentFieldWrite {
+    const ck2net::Ck2NetKindDesc* kind = nullptr;
+    void* object = nullptr;
+    const ck2net::Ck2NetFieldDesc* field = nullptr;
+    bool existing = false;
+    std::uint32_t type = 0;
+    std::int64_t integer = 0;
+    std::string text;
+    std::vector<std::string> items;
+};
+
+std::vector<DeferredContentFieldWrite> g_deferredContentFieldWrites;
+bool g_resolvingDeferredContentFields = false;
+
+// The kind apply order is fixed by the manifest, so a reference field naming a declaration of a
+// kind that has not appended yet is deferred until every kind in the window has been appended.
+bool ContentDeclaredInThisWindow(const char* kind, const char* name) {
+    if (g_resolvingDeferredContentFields || kind == nullptr || name == nullptr ||
+        name[0] == '\0')
+        return false;
+    for (const PendingContentDeclaration& pending : g_pendingContent) {
+        if (pending.kind == kind && pending.name == name) return true;
+    }
+    return false;
+}
+
+void DeferContentField(const ck2net::Ck2NetKindDesc& kind, void* object,
+                       const ck2net::Ck2NetFieldDesc& field,
+                       const ck2net::content::DeclaredField& value, bool existing) {
+    DeferredContentFieldWrite write;
+    write.kind = &kind;
+    write.object = object;
+    write.field = &field;
+    write.existing = existing;
+    write.type = value.type;
+    write.integer = value.integer;
+    if (value.text != nullptr) write.text = value.text;
+    for (std::uint32_t index = 0; index < value.itemCount; ++index) {
+        if (value.items != nullptr && value.items[index] != nullptr)
+            write.items.emplace_back(value.items[index]);
+    }
+    g_deferredContentFieldWrites.push_back(std::move(write));
+}
+
+}  // namespace
+
+void ContentClearDeferredFields() {
+    g_deferredContentFieldWrites.clear();
+    g_resolvingDeferredContentFields = false;
+}
+
 // The embedded modifier block sits at offset 0 for most kinds; job_action's is at +0x188:
 // an i32[191] at block+0x28, stored as block+0x28+4*slot. A store must also clear the
 // block+0x391 byte, or the value is in the slot and never read (0x14086D420#L77).
@@ -647,7 +700,7 @@ bool WriteCultureNameList(const ck2net::Ck2NetKindDesc& kind, void* object,
 
 bool WriteCultureRef(const ck2net::Ck2NetKindDesc& kind, void* object,
                      const ck2net::Ck2NetFieldDesc& field,
-                     const ck2net::content::DeclaredField& value, char* error,
+                     const ck2net::content::DeclaredField& value, bool existing, char* error,
                      std::size_t capacity) {
     if (field.offset + sizeof(void*) > kind.size) {
         std::snprintf(error, capacity, "the culture reference exceeds the object");
@@ -670,6 +723,10 @@ bool WriteCultureRef(const ck2net::Ck2NetKindDesc& kind, void* object,
     }
     void* target = ContentFindName(*cultureKind, registry, name);
     if (target == nullptr) {
+        if (ContentDeclaredInThisWindow("culture", name)) {
+            DeferContentField(kind, object, field, value, existing);
+            return true;
+        }
         std::snprintf(error, capacity, "culture '%s' does not resolve", name);
         return false;
     }
@@ -1821,7 +1878,7 @@ bool ContentWriteField(const ck2net::Ck2NetKindDesc& kind, void* object,
     if (writer == "culture-name-list")
         return WriteCultureNameList(kind, object, field, value, error, capacity);
     if (writer == "culture-ref")
-        return WriteCultureRef(kind, object, field, value, error, capacity);
+        return WriteCultureRef(kind, object, field, value, existing, error, capacity);
     if (writer == "pointer-trigger") {
         std::snprintf(error, capacity,
                       "is a pointer-stored trigger clause; install it through the clause seam, "
@@ -1851,6 +1908,17 @@ bool ContentWriteField(const ck2net::Ck2NetKindDesc& kind, void* object,
             std::snprintf(error, capacity,
                           "the council_voting registry or list adapter is not in this host");
             return false;
+        }
+        for (std::uint32_t index = 0; index < value.itemCount; ++index) {
+            const char* name = value.items != nullptr && value.items[index] != nullptr
+                                   ? value.items[index]
+                                   : "";
+            if (name[0] == '\0') continue;
+            if (ContentFindName(*votingKind, votingRegistry, name) == nullptr &&
+                ContentDeclaredInThisWindow("council_voting", name)) {
+                DeferContentField(kind, object, field, value, existing);
+                return true;
+            }
         }
         auto* base = static_cast<unsigned char*>(object) + field.offset;
         unsigned char* begin = nullptr;
@@ -2018,6 +2086,17 @@ bool ContentWriteField(const ck2net::Ck2NetKindDesc& kind, void* object,
                           "the wonder_upgrade registry or upgrade-ref adapter is not in this host");
             return false;
         }
+        for (std::uint32_t index = 0; index < value.itemCount; ++index) {
+            const char* name = value.items != nullptr && value.items[index] != nullptr
+                                   ? value.items[index]
+                                   : "";
+            if (name[0] == '\0') continue;
+            if (ContentFindName(*upgradeKind, upgradeRegistry, name) == nullptr &&
+                ContentDeclaredInThisWindow("wonder_upgrade", name)) {
+                DeferContentField(kind, object, field, value, existing);
+                return true;
+            }
+        }
         void* sentinel = nullptr;
         if (auto** cell = static_cast<void**>(ContentResolveRva(0x185a830u)))
             sentinel = *cell;
@@ -2130,6 +2209,24 @@ bool ContentWriteField(const ck2net::Ck2NetKindDesc& kind, void* object,
             std::snprintf(error, capacity,
                           "the trait registry or trait-list adapter is not in this host");
             return false;
+        }
+        bool defer = false;
+        for (std::uint32_t index = 0; index < value.itemCount; ++index) {
+            const char* name = value.items != nullptr && value.items[index] != nullptr
+                                   ? value.items[index]
+                                   : "";
+            if (name[0] == '\0') continue;
+            if (ContentFindName(*traitKind, traitRegistry, name) != nullptr) continue;
+            if (ContentDeclaredInThisWindow("trait", name)) {
+                defer = true;
+                continue;
+            }
+            std::snprintf(error, capacity, "trait '%s' does not resolve", name);
+            return false;
+        }
+        if (defer) {
+            DeferContentField(kind, object, field, value, existing);
+            return true;
         }
         auto* base = static_cast<unsigned char*>(object) + field.offset;
         for (std::uint32_t index = 0; index < value.itemCount; ++index) {
@@ -2328,12 +2425,52 @@ bool ContentWriteField(const ck2net::Ck2NetKindDesc& kind, void* object,
         const char* name = value.text != nullptr ? value.text : "";
         assign(text, name, std::strlen(name));
         void* resolved = findByName(manager, text);
+        if (resolved == nullptr && ContentDeclaredInThisWindow("event_modifier", name)) {
+            DeferContentField(kind, object, field, value, existing);
+            return true;
+        }
         std::memcpy(static_cast<unsigned char*>(object) + field.offset, &resolved,
                     sizeof(resolved));
         return true;
     }
     std::snprintf(error, capacity, "writer '%s' is not implemented in this build", field.write);
     return false;
+}
+
+void ContentResolveDeferredFields() {
+    if (g_deferredContentFieldWrites.empty()) return;
+    std::vector<DeferredContentFieldWrite> pending;
+    pending.swap(g_deferredContentFieldWrites);
+    g_resolvingDeferredContentFields = true;
+    for (const DeferredContentFieldWrite& write : pending) {
+        if (write.kind == nullptr || write.field == nullptr) continue;
+        bool appended = false;
+        for (const ContentAppendKindState& state : g_contentAppendStates) {
+            if (std::strcmp(state.kind, write.kind->kind) != 0) continue;
+            appended = state.state == static_cast<int>(ck2net::content::KindState::Appended);
+            break;
+        }
+        if (!appended) continue;
+        std::vector<const char*> pointers;
+        pointers.reserve(write.items.size());
+        for (const std::string& item : write.items) pointers.push_back(item.c_str());
+        ck2net::content::DeclaredField wire{};
+        wire.field = write.field->script;
+        wire.type = write.type;
+        wire.integer = write.integer;
+        wire.text = write.text.empty() ? nullptr : write.text.c_str();
+        wire.items = pointers.empty() ? nullptr : pointers.data();
+        wire.itemCount = static_cast<std::uint32_t>(pointers.size());
+        char error[256] = {};
+        if (!ContentWriteField(*write.kind, write.object, *write.field, wire, write.existing,
+                               error, sizeof(error))) {
+            Log(2, "ck2se: content: kind '%s' field '%s' could not resolve after the content "
+                   "window: %s",
+                write.kind->kind, write.field->script,
+                error[0] != '\0' ? error : "unknown error");
+        }
+    }
+    g_resolvingDeferredContentFields = false;
 }
 
 void* ContentFindName(const ck2net::Ck2NetKindDesc& kind, void* registry, const char* name) {
@@ -3543,6 +3680,9 @@ void ApplyContent() {
             if (std::strcmp(item.kind, canonical) == 0) item.stage = kContentStageApplied;
         }
     }
+    // References to another definition in the same window resolve only after every kind has
+    // appended; a deferred field on a refused kind is dropped with the kind.
+    ContentResolveDeferredFields();
     Log(0, "content append: %zu kind(s) from %zu declaration(s)", appended,
         g_pendingContent.size());
     AttachBuildingClauses();

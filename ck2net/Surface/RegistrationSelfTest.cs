@@ -1400,6 +1400,11 @@ internal static unsafe class RegistrationSelfTest
               oppositeItems[0] == "static_opposite_trait",
             "Trait.Opposites.Add accepts a TraitRef and records its name");
 
+        net.Trait(StaticOppositeTraitRef, t => { t.Order = 121; });
+        Check(_declaredCalls == 2 && _declaredKind == "trait" &&
+              _declaredName == "static_opposite_trait",
+            "the trait an objective lists is declared through its own TraitRef in the same Configure");
+
         _declaredFields.Clear();
         _declaredCalls = 0;
         _declaredName = string.Empty;
