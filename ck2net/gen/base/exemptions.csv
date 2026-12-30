@@ -173,23 +173,9 @@ content,societies,society_rank_up_decision,0x140a10f50,no handler read,the censu
 content,societies,society_ranks_gfx,0x140a10f50,no handler read,the census did not resolve a handler field for this key
 content,societies,startup_populate,0x140a10f50,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
 content,trade_routes,modifier,0x140a9f130,no handler read,"the census names the field but not its type (field-group), so there is no typed read"
-content,traits,child_compliment,0x140aa4c00,no handler read,"the census names the field but not its type (empty), so there is no typed read"
-content,traits,child_compliment_adj,0x140aa4c00,no handler read,the census did not resolve a handler field for this key
-content,traits,child_insult,0x140aa4c00,no handler read,"the census names the field but not its type (empty), so there is no typed read"
-content,traits,child_insult_adj,0x140aa4c00,no handler read,"the census names the field but not its type (empty), so there is no typed read"
 content,traits,congenital,0x140aa4c00,no handler read,the census did not resolve a handler field for this key
 content,traits,country,0x140aa4c00,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
-content,traits,female_compliment,0x140aa4c00,no handler read,"the census names the field but not its type (empty), so there is no typed read"
-content,traits,female_compliment_adj,0x140aa4c00,no handler read,"the census names the field but not its type (empty), so there is no typed read"
-content,traits,female_insult,0x140aa4c00,no handler read,"the census names the field but not its type (empty), so there is no typed read"
-content,traits,female_insult_adj,0x140aa4c00,no handler read,"the census names the field but not its type (empty), so there is no typed read"
-content,traits,male_compliment,0x140aa4c00,no handler read,"the census names the field but not its type (empty), so there is no typed read"
-content,traits,male_compliment_adj,0x140aa4c00,no handler read,"the census names the field but not its type (empty), so there is no typed read"
-content,traits,male_insult,0x140aa4c00,no handler read,"the census names the field but not its type (empty), so there is no typed read"
-content,traits,male_insult_adj,0x140aa4c00,no handler read,"the census names the field but not its type (empty), so there is no typed read"
 content,traits,opinions,0x140aa4c00,no handler read,the census did not resolve a handler field for this key
-content,traits,opposites,0x140aa4c00,no handler read,the census did not resolve a handler field for this key
-content,traits,potential,0x140aa4c00,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
 content,traits,province,0x140aa4c00,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
 content,triggered_modifiers,is_visible,0x140873ea0,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
 content,triggered_modifiers,key,0x140873ea0,no handler read,the census did not resolve a handler field for this key

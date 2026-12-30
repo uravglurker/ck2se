@@ -154,8 +154,10 @@ internal static unsafe class RegistrationSelfTest
     private static nint _buildingTriggerState;
 
     private const int ValueTypeInt32 = 1;
+    private const int ValueTypeBool = 3;
     private const int ValueTypeFloat = 4;
     private const int ValueTypeString = 5;
+    private const int ValueTypeStringList = 6;
 
     private static readonly FieldInfo BodiesField = typeof(Ck2NetRuntime).GetField(
         "Bodies", BindingFlags.NonPublic | BindingFlags.Static)!;
@@ -1070,6 +1072,7 @@ internal static unsafe class RegistrationSelfTest
                 "an empty composed option body still registers and writes no line");
 
             CheckArtifactRegistration(net);
+            CheckTraitRegistration(net);
             CheckLawRegistration(net);
             CheckSuccessionVotingRegistration(net);
             CheckBuildingRegistration(net);
@@ -1080,6 +1083,74 @@ internal static unsafe class RegistrationSelfTest
         {
             Ck2NetRuntime.EndMod();
         }
+    }
+
+    /// <summary>The trait content path: Order, enum/string/modifier fields reach DeclareContent and
+    /// Potential goes to the definition clause seam in Attach mode; a refused declaration emits no
+    /// clause call.</summary>
+    private static void CheckTraitRegistration(ICk2Net net)
+    {
+        _accept = true;
+        _declaredFields.Clear();
+        _declaredCalls = 0;
+        _definitionClauseCalls = 0;
+        _definitionClauseKind = "";
+        _definitionClauseMod = "";
+        _definitionClauseName = "";
+        _definitionClauseField = "";
+        _definitionClauseMode = -1;
+        string traitName = net.Trait("probe_trait", t =>
+        {
+            t.Order = 100;
+            t.Personality = true;
+            t.Attribute = TraitAttribute.Martial;
+            t.Modifiers.Martial = 1f;
+            t.Opposites = new[] { "craven" };
+            t.Potential = me => me.IsLanded;
+        });
+        Check(traitName == "probe_trait" && _declaredCalls == 1 &&
+              _declaredKind == "trait" && _declaredMod == "regtest" &&
+              _declaredName == "probe_trait",
+            "net.Trait answers the name and files the trait declaration with DeclareContent");
+        Check(_declaredHasOrder == 1 && _declaredOrder == 100,
+            "trait is saved by ordinal, so the required Order reaches the host");
+        Check(CapturedInt("personality") == 1 &&
+              CapturedFieldType("personality") == ValueTypeBool,
+            "Trait.Personality reaches the host as a bool under personality");
+        Check(CapturedInt("attribute") == (int)TraitAttribute.Martial,
+            "Trait.Attribute reaches the host as the enum's integer");
+        Check(CapturedFieldType("martial") == ValueTypeFloat &&
+              BitConverter.Int32BitsToSingle((int)CapturedInt("martial")) == 1f,
+            "Trait.Modifiers.Martial reaches the host as a Float under the script key martial");
+        Check(CapturedFieldType("opposites") == ValueTypeStringList,
+            "Trait.Opposites reaches the host as a StringList under opposites");
+        Check(_definitionClauseCalls == 1 && _definitionClauseKind == "trait" &&
+              _definitionClauseName == "probe_trait" &&
+              _definitionClauseField == "potential" &&
+              _definitionClauseMode == (int)ClauseInstall.Attach,
+            "Trait.Potential goes to SetDefinitionClause for trait/potential in Attach mode");
+
+        _declaredCalls = 0;
+        _definitionClauseCalls = 0;
+        _declaredFields.Clear();
+        net.Trait("probe_trait_two", t => { t.Order = 101; });
+        Check(_declaredCalls == 1 && _declaredFields.Count == 0 &&
+              _definitionClauseCalls == 0,
+            "a trait without Potential sends only DeclareContent");
+
+        _accept = false;
+        _declaredCalls = 0;
+        _definitionClauseCalls = 0;
+        _declaredFields.Clear();
+        net.Trait("refused_trait", t =>
+        {
+            t.Order = 102;
+            t.Potential = me => true;
+        });
+        Check(_declaredCalls == 1 && _definitionClauseCalls == 0,
+            "a refused Trait declaration emits no SetDefinitionClause call");
+        _accept = true;
+        _logLines.Clear();
     }
 
     /// <summary>The content registration path.</summary>

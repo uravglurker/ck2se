@@ -131,6 +131,7 @@ constexpr ContentKindDef kContentKindDefs[] = {
     {"game_rules", "game_rule", "game_rule"},
     {"nicknames", "nickname", "nickname"},
     {"defined_text", "defined_text", nullptr},
+    {"traits", "trait", "trait"},
     {"on_actions", "on_action", nullptr},
     {"namespaces", "namespace", nullptr},
 };
@@ -339,6 +340,23 @@ int __cdecl TableDeclareContent(const char* kind, const char* modId, const char*
             Log(2, "content declaration '%s' (mod '%s', kind '%s') refused: a field has no name",
                 name, modId, kind);
             return 0;
+        }
+        if (std::strcmp(kind, "trait") == 0) {
+            const char* traitReason = nullptr;
+            if (std::strcmp(wire.field, "opinions") == 0)
+                traitReason = "is the deprecated opinions list this build does not carry";
+            else if (std::strcmp(wire.field, "country") == 0 ||
+                     std::strcmp(wire.field, "province") == 0)
+                traitReason = "is a nested modifier block this build does not carry";
+            else if (std::strcmp(wire.field, "congenital") == 0)
+                traitReason = "is accepted and discarded by the engine parser and is not carried here";
+            else if (std::strncmp(wire.field, "tolerates_", 10) == 0)
+                traitReason = "is a dynamic religion prefix this build does not carry";
+            if (traitReason != nullptr) {
+                Log(2, "ck2se: content: mod '%s' kind 'trait' declaration '%s' refused: field '%s' %s",
+                    modId, name, wire.field, traitReason);
+                return 0;
+            }
         }
         if (std::strcmp(kind, "law") == 0 &&
             (std::strcmp(wire.field, "default_selection") == 0 ||
@@ -883,6 +901,13 @@ bool ContentWriteField(const ck2net::Ck2NetKindDesc& kind, void* object,
             const unsigned char highPriority = static_cast<unsigned char>(value.integer != 0);
             static_cast<unsigned char*>(object)[0x91e] = highPriority;
         }
+        // The trait parser's ruler_designer_cost arm also sets +0xee4 = 1 so the finaliser skips
+        // its computed cost (0x140AA4C00#L526-L530, 0x140AA7550#L384).
+        if (std::strcmp(kind.kind, "trait") == 0 &&
+            std::strcmp(field.script, "ruler_designer_cost") == 0 &&
+            field.offset + 0x4 <= kind.size) {
+            static_cast<unsigned char*>(object)[0xee4] = 1;
+        }
         return true;
     }
     if (writer == "parent-name")
@@ -907,6 +932,25 @@ bool ContentWriteField(const ck2net::Ck2NetKindDesc& kind, void* object,
         return ContentWriteOptionList(kind, object, field, value, error, capacity);
     if (writer == "job-title-action-list")
         return ContentWriteActionList(kind, object, field, value, error, capacity);
+    if (writer == "trait-visibility") {
+        // The two alias script keys share the visibility int at +0xe88 with `hidden`; the engine
+        // parser stores a fixed code for each key (0x140AA4C00#L670-L684, #L728-L742).
+        std::uint32_t code = 0;
+        if (std::strcmp(field.script, "hidden_from_others") == 0) code = 2;
+        else if (std::strcmp(field.script, "same_trait_visibility") == 0) code = 1;
+        else {
+            std::snprintf(error, capacity, "trait-visibility writer called for a non-visibility field");
+            return false;
+        }
+        if (field.offset + sizeof(code) > kind.size) {
+            std::snprintf(error, capacity, "trait visibility alias exceeds the object");
+            return false;
+        }
+        std::memcpy(static_cast<unsigned char*>(object) + field.offset, &code, sizeof(code));
+        return true;
+    }
+    if (writer == "trait-string-alias")
+        return ContentWriteString(kind, object, field, value, error, capacity);
     std::snprintf(error, capacity, "writer '%s' is not implemented in this build", field.write);
     return false;
 }
@@ -941,6 +985,16 @@ void* ContentFindName(const ck2net::Ck2NetKindDesc& kind, void* registry, const 
         // the generic building-shaped finder's vtable name getter is not that (0x14046DAD0#L20-L63).
         auto find = reinterpret_cast<void*(__cdecl*)(void*, void*)>(
             ContentResolveId(kIdLawGroupFindName));
+        if (find == nullptr)
+            return nullptr;
+        return find(registry, text);
+    }
+
+    if (std::strcmp(kind.kind, "trait") == 0) {
+        // The trait DB's own name finder FUN_140aab200 (id 18444) walks the name hash and
+        // compares the script name at +0x368 through vtable slot +0x38.
+        auto find = reinterpret_cast<void*(__cdecl*)(void*, void*)>(
+            ContentResolveId(kIdTraitFindName));
         if (find == nullptr)
             return nullptr;
         return find(registry, text);

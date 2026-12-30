@@ -554,6 +554,20 @@ std::uintptr_t __cdecl StubLookup(std::uint64_t id) {
     if (address == 0x140A79900) {
         return reinterpret_cast<std::uintptr_t>(&StandInJobTitleFinaliser);
     }
+    // The trait ctor, hash insert, name finder and object finaliser (ids 18399, 18443, 18444
+    // and 18424): the harness drives the real content applier and fan-out over this registry.
+    if (address == 0x140AA4300) {
+        return reinterpret_cast<std::uintptr_t>(&StandInTraitCtor);
+    }
+    if (address == 0x140AAB140) {
+        return reinterpret_cast<std::uintptr_t>(&StandInTraitHashInsert);
+    }
+    if (address == 0x140AAB200) {
+        return reinterpret_cast<std::uintptr_t>(&StandInTraitFind);
+    }
+    if (address == 0x140AA7550) {
+        return reinterpret_cast<std::uintptr_t>(&StandInTraitFinaliser);
+    }
     // The succession_voting object ctor (id 17703), stance ctor (17701) and token finder (17709).
     if (address == 0x140A2DBE0) {
         return reinterpret_cast<std::uintptr_t>(&StandInSuccessionVotingCtor);

@@ -11,8 +11,8 @@ namespace Ck2Net.Api
     public sealed partial class Trait : ContentDefinition
     {
         internal const int kEntityTrait = 10;
-        internal const int kExpectedHandMembers = 0;
-        internal static readonly string[] kHandMemberNames = {  };
+        internal const int kExpectedHandMembers = 2;
+        internal static readonly string[] kHandMemberNames = { "Opposites", "Potential" };
 
         private readonly string _name = "";
         private readonly int _ordinal;
@@ -48,6 +48,8 @@ namespace Ck2Net.Api
                 return _modifiers;
             }
         }
+
+        // 2 hand members live in Trait.cs; ck2net/gen/base/members.csv names them.
 
         private T GetBag<T>(string field, T fallback)
         {
@@ -110,10 +112,10 @@ namespace Ck2Net.Api
             set => Set("ambition_opinion", value);
         }
 
-        public uint Attribute
+        public TraitAttribute Attribute
         {
-            get => GetBag<uint>("attribute", default(uint));
-            set => Set("attribute", value);
+            get => GetBag<TraitAttribute>("attribute", (TraitAttribute)0);
+            set => Set("attribute", (int)value);
         }
 
         public int Birth
@@ -142,7 +144,7 @@ namespace Ck2Net.Api
 
         public bool CanHoldTitles
         {
-            get => GetBag<bool>("can_hold_titles", false);
+            get => GetBag<bool>("can_hold_titles", true);
             set => Set("can_hold_titles", value);
         }
 
@@ -164,6 +166,30 @@ namespace Ck2Net.Api
             set => Set("caste_tier", value);
         }
 
+        public string ChildCompliment
+        {
+            get => GetBag<string>("child_compliment", default!);
+            set => Set("child_compliment", value);
+        }
+
+        public string ChildComplimentAdj
+        {
+            get => GetBag<string>("child_compliment_adj", default!);
+            set => Set("child_compliment_adj", value);
+        }
+
+        public string ChildInsult
+        {
+            get => GetBag<string>("child_insult", default!);
+            set => Set("child_insult", value);
+        }
+
+        public string ChildInsultAdj
+        {
+            get => GetBag<string>("child_insult_adj", default!);
+            set => Set("child_insult_adj", value);
+        }
+
         public bool Childhood
         {
             get => GetBag<bool>("childhood", false);
@@ -176,15 +202,15 @@ namespace Ck2Net.Api
             set => Set("church_opinion", value);
         }
 
-        public uint Combat
+        public TraitCombat Combat
         {
-            get => GetBag<uint>("combat", default(uint));
-            set => Set("combat", value);
+            get => GetBag<TraitCombat>("combat", (TraitCombat)5);
+            set => Set("combat", (int)value);
         }
 
         public bool Customizer
         {
-            get => GetBag<bool>("customizer", false);
+            get => GetBag<bool>("customizer", true);
             set => Set("customizer", value);
         }
 
@@ -200,16 +226,40 @@ namespace Ck2Net.Api
             set => Set("enatic", value);
         }
 
-        public uint Hidden
+        public string FemaleCompliment
         {
-            get => GetBag<uint>("hidden", default(uint));
-            set => Set("hidden", value);
+            get => GetBag<string>("female_compliment", default!);
+            set => Set("female_compliment", value);
         }
 
-        public uint HiddenFromOthers
+        public string FemaleComplimentAdj
         {
-            get => GetBag<uint>("hidden_from_others", default(uint));
-            set => Set("hidden_from_others", value);
+            get => GetBag<string>("female_compliment_adj", default!);
+            set => Set("female_compliment_adj", value);
+        }
+
+        public string FemaleInsult
+        {
+            get => GetBag<string>("female_insult", default!);
+            set => Set("female_insult", value);
+        }
+
+        public string FemaleInsultAdj
+        {
+            get => GetBag<string>("female_insult_adj", default!);
+            set => Set("female_insult_adj", value);
+        }
+
+        public TraitVisibility Hidden
+        {
+            get => GetBag<TraitVisibility>("hidden", (TraitVisibility)0);
+            set => Set("hidden", (int)value);
+        }
+
+        public TraitVisibility HiddenFromOthers
+        {
+            get => GetBag<TraitVisibility>("hidden_from_others", (TraitVisibility)0);
+            set => Set("hidden_from_others", (int)value);
         }
 
         public bool Immortal
@@ -296,6 +346,30 @@ namespace Ck2Net.Api
             set => Set("lifestyle", value);
         }
 
+        public string MaleCompliment
+        {
+            get => GetBag<string>("male_compliment", default!);
+            set => Set("male_compliment", value);
+        }
+
+        public string MaleComplimentAdj
+        {
+            get => GetBag<string>("male_compliment_adj", default!);
+            set => Set("male_compliment_adj", value);
+        }
+
+        public string MaleInsult
+        {
+            get => GetBag<string>("male_insult", default!);
+            set => Set("male_insult", value);
+        }
+
+        public string MaleInsultAdj
+        {
+            get => GetBag<string>("male_insult_adj", default!);
+            set => Set("male_insult_adj", value);
+        }
+
         public int OppositeOpinion
         {
             get => GetBag<int>("opposite_opinion", default(int));
@@ -368,10 +442,10 @@ namespace Ck2Net.Api
             set => Set("same_religion_opinion", value);
         }
 
-        public uint SameTraitVisibility
+        public TraitVisibility SameTraitVisibility
         {
-            get => GetBag<uint>("same_trait_visibility", default(uint));
-            set => Set("same_trait_visibility", value);
+            get => GetBag<TraitVisibility>("same_trait_visibility", (TraitVisibility)0);
+            set => Set("same_trait_visibility", (int)value);
         }
 
         public int SexAppealOpinion

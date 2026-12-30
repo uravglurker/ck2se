@@ -156,6 +156,10 @@ public sealed class ImportBaseMembersSources
         ["buildings\0holding_type"] = "0",
         ["job_titles\0attribute"] = "5",
         ["job_titles\0show_in_council_screen"] = "1",
+        ["traits\0attribute"] = "0",
+        ["traits\0combat"] = "5",
+        ["traits\0can_hold_titles"] = "1",
+        ["traits\0customizer"] = "1",
     };
 
     public readonly List<Row> Manifest;

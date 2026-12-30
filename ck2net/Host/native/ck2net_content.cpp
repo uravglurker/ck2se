@@ -50,8 +50,13 @@ namespace
     bool IsOrdinalRule(Ck2NetIdRule rule) { return rule == Ck2NetIdRule::NextOrdinal; }
 
     // The highest id the store can hold: 4 bytes (or an unset width) is the whole 32-bit space.
+    // A trait id is stored and saved as u16 by the character trait vector and the save writer
+    // (0x1401E8E50#L54, 0x1401E93B0#L27, 0x14022CC40#L237), so the trait ordinal space ends at
+    // 0xFFFF even though its own id field is 4 bytes.
     std::uint32_t OrdinalLimit(const Ck2NetKindDesc& kind)
     {
+        if (kind.kind != nullptr && std::strcmp(kind.kind, "trait") == 0)
+            return 0xFFFFu;
         if (kind.idWidth == 0 || kind.idWidth >= 4)
             return 0xFFFFFFFFu;
         return (1u << (8u * kind.idWidth)) - 1u;
@@ -875,18 +880,26 @@ bool Applier::Validate(const Ck2NetKindDesc& kind,
 
         if (IsOrdinalRule(kind.idRule))
         {
-            if (nextOrdinal > OrdinalLimit(kind))
+            // A declaration naming a definition the registry already answers is written into that
+            // object and never constructed: it must not consume an ordinal, or the next appended
+            // object's id would no longer equal its index in the registry vector.
+            const bool existing = engine.findName != nullptr &&
+                engine.findName(kind, registry, declaration->name.c_str()) != nullptr;
+            if (!existing)
             {
-                Logf(kLogError,
-                     "ck2se: content: mod '%s' kind '%s' declaration '%s' refused: the ordinal "
-                     "space at +%#x is full at %u",
-                     declaration->modId.c_str(), kind.kind, declaration->name.c_str(),
-                     kind.idField, nextOrdinal);
-                return false;
+                if (nextOrdinal > OrdinalLimit(kind))
+                {
+                    Logf(kLogError,
+                         "ck2se: content: mod '%s' kind '%s' declaration '%s' refused: the ordinal "
+                         "space at +%#x is full at %u",
+                         declaration->modId.c_str(), kind.kind, declaration->name.c_str(),
+                         kind.idField, nextOrdinal);
+                    return false;
+                }
+                item.ordinal = nextOrdinal;
+                if (nextOrdinal != 0xFFFFFFFFu)
+                    ++nextOrdinal;
             }
-            item.ordinal = nextOrdinal;
-            if (nextOrdinal != 0xFFFFFFFFu)
-                ++nextOrdinal;
         }
         resolved.push_back(std::move(item));
     }

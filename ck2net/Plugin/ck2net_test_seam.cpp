@@ -1780,6 +1780,23 @@ CK2SE_PLUGIN_EXPORT int Ck2NetTest_DestroyJobTitleClauses(void* object) {
     return destroyed;
 }
 
+// Tears down the managed children of one embedded clause block at `offset` (the trait potential
+// at +0xf38, for instance): the same loop as the job-title destroy over one slot.
+CK2SE_PLUGIN_EXPORT int Ck2NetTest_DestroyClauseSlot(void* object, int offset) {
+    if (object == nullptr || offset < 0) return -1;
+    auto* container = static_cast<unsigned char*>(object) + offset;
+    auto** begin = *reinterpret_cast<void***>(container + kBlockChildrenOffset);
+    auto** end = *reinterpret_cast<void***>(container + kBlockChildrenOffset + 8);
+    if (begin == nullptr || end == nullptr || end < begin) return 0;
+    int destroyed = 0;
+    for (auto** child = begin; child < end; ++child) {
+        DestroyDecisionClause(*child);
+        ++destroyed;
+    }
+    VectorTruncate(container + kBlockChildrenOffset, 0);
+    return destroyed;
+}
+
 CK2SE_PLUGIN_EXPORT int Ck2NetTest_SetDefinitionClause(const char* kind, const char* modId,
                                                        const char* name, const char* field,
                                                        int mode, void* body, void* state) {
@@ -2007,6 +2024,15 @@ CK2SE_PLUGIN_EXPORT void* Ck2NetTest_BuildingObject(const char* name) {    if (n
     void* registry = ContentResolveRegistry(buildingkind::kKind);
     if (registry == nullptr) return nullptr;
     return ContentFindName(buildingkind::kKind, registry, name);
+}
+
+// The trait the trait DB's own finder answers by name, over the registry root the harness
+// points at. The finder is the id-18444 address and the registry is resolved from the kind.
+CK2SE_PLUGIN_EXPORT void* Ck2NetTest_TraitObject(const char* name) {
+    if (name == nullptr) return nullptr;
+    void* registry = ContentResolveRegistry(ck2net::content::trait::kKind);
+    if (registry == nullptr) return nullptr;
+    return ContentFindName(ck2net::content::trait::kKind, registry, name);
 }
 
 // The object the event-modifier manager's hash answers by name. The root is indirect (the

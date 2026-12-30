@@ -325,6 +325,7 @@ constexpr std::uint64_t kIdScriptedTechRecord = 17774;         // 0x140A37480
 constexpr std::uint64_t kIdScriptedNameEquals = 2720;          // 0x1400B2750
 constexpr std::uint64_t kIdScriptedTraitFind = 18438;          // 0x140AAAF50
 constexpr std::uint64_t kIdScriptedTraitRegistry = 202265;     // 0x141667540
+constexpr std::uint64_t kIdTraitFindName = 18444;              // 0x140AAB200 FUN_140aab200 trait name finder
 
 // create_character: the engine creator and the writers the execute body applies
 // after it. The two dynasty cells are reached by RVA from the pinned image, not by id.

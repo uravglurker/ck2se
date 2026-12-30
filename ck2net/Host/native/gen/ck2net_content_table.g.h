@@ -1,6 +1,6 @@
 // GENERATED FILE - do not edit. Regenerate with: dotnet tools/Ck2se/Tools/bin/Release/net10.0/Ck2se.Tools.dll gen-content
-// Source: ck2net/gen/kinds.csv 808ebd6cc161e885d436fb36756c27815250653b643edaa69bd57879ac25dcac, fields.csv e3151dd9de9f063783152b3a7a8281baa897e113b73656cde55bcd4359b2dbf3, enums.csv 9ef1758bffb0639e054ac2a1e6b790701dd2670e7bfcf932ed7fb5c4df58f1fe.
-// manifest sha256 c94360e82fb4dce52e7b5f03cd04ad2243344f58aa4531439511e11d57b16dc2; kinds 11, fields 109, enums 3.
+// Source: ck2net/gen/kinds.csv cc007eedc9c86d81e5cf55aabc3dc6f40e8a410e873976b90228302cc1baa3ea, fields.csv 1f601bada0d8839bf172b0dcc8dadab97308498a093e81cf162ad3b3377a7d24, enums.csv a5ad404f5a103275e94cb62c304bb42ecd2bfee86f55f192bcc77330e51fc488.
+// manifest sha256 7ed2bcbf78423b2c26e1ccd09c28011512838ae135d4a71a3012f256804c77b7; kinds 12, fields 183, enums 6.
 
 #ifndef CK2NET_CONTENT_TABLE_G_H
 #define CK2NET_CONTENT_TABLE_G_H
@@ -1311,6 +1311,430 @@ namespace ck2net
         };
     }
 
+    namespace trait
+    {
+        inline constexpr Ck2NetId kLoaderId = 0x4805u;
+        inline constexpr Ck2NetWrapper kWrapper = Ck2NetWrapper::W4;
+        inline constexpr std::uint32_t kDirIndex = 0x11u;
+        inline constexpr Ck2NetId kCtorId = 0x47dfu;
+        inline constexpr Ck2NetId kPrepareId = 0u;
+        inline constexpr Ck2NetId kInsertId = 0x480bu;
+        inline constexpr Ck2NetId kPushId = 0xb54u;
+        inline constexpr Ck2NetId kFinaliseId = 0x47f8u;
+        inline constexpr std::uint32_t kSize = 0xfb0u;
+        inline constexpr std::uint32_t kRegistryRva = 0x1667540u;
+        inline constexpr std::uint32_t kNameOffset = 0x368u;
+        inline constexpr std::uint32_t kIdField = 0xe8cu;
+        inline constexpr std::uint32_t kIdWidth = 0x4u;
+        inline constexpr std::uint32_t kIdVector = 0x0u;
+        inline constexpr Ck2NetId kParentCreateId = 0u;
+        inline constexpr std::uint32_t kParentField = 0x0u;
+
+        inline constexpr std::uint32_t kOffsetMaleInsult = 0x440u;
+        inline constexpr std::uint32_t kWidthMaleInsult = 0x20u;
+        inline constexpr std::uint32_t kOffsetMaleCompliment = 0x460u;
+        inline constexpr std::uint32_t kWidthMaleCompliment = 0x20u;
+        inline constexpr std::uint32_t kOffsetFemaleInsult = 0x480u;
+        inline constexpr std::uint32_t kWidthFemaleInsult = 0x20u;
+        inline constexpr std::uint32_t kOffsetFemaleCompliment = 0x4a0u;
+        inline constexpr std::uint32_t kWidthFemaleCompliment = 0x20u;
+        inline constexpr std::uint32_t kOffsetMaleInsultAdj = 0x4c0u;
+        inline constexpr std::uint32_t kWidthMaleInsultAdj = 0x20u;
+        inline constexpr std::uint32_t kOffsetMaleComplimentAdj = 0x4e0u;
+        inline constexpr std::uint32_t kWidthMaleComplimentAdj = 0x20u;
+        inline constexpr std::uint32_t kOffsetFemaleInsultAdj = 0x500u;
+        inline constexpr std::uint32_t kWidthFemaleInsultAdj = 0x20u;
+        inline constexpr std::uint32_t kOffsetChildComplimentAdj = 0x520u;
+        inline constexpr std::uint32_t kWidthChildComplimentAdj = 0x0u;
+        inline constexpr std::uint32_t kOffsetFemaleComplimentAdj = 0x520u;
+        inline constexpr std::uint32_t kWidthFemaleComplimentAdj = 0x20u;
+        inline constexpr std::uint32_t kOffsetChildInsult = 0x540u;
+        inline constexpr std::uint32_t kWidthChildInsult = 0x20u;
+        inline constexpr std::uint32_t kOffsetChildCompliment = 0x560u;
+        inline constexpr std::uint32_t kWidthChildCompliment = 0x20u;
+        inline constexpr std::uint32_t kOffsetChildInsultAdj = 0x580u;
+        inline constexpr std::uint32_t kWidthChildInsultAdj = 0x20u;
+        inline constexpr std::uint32_t kOffsetCombat = 0xe00u;
+        inline constexpr std::uint32_t kWidthCombat = 0x4u;
+        inline constexpr std::uint32_t kOffsetOpposites = 0xe08u;
+        inline constexpr std::uint32_t kWidthOpposites = 0x0u;
+        inline constexpr std::uint32_t kOffsetReligiousBranch = 0xe68u;
+        inline constexpr std::uint32_t kWidthReligiousBranch = 0x20u;
+        inline constexpr std::uint32_t kOffsetHidden = 0xe88u;
+        inline constexpr std::uint32_t kWidthHidden = 0x4u;
+        inline constexpr std::uint32_t kOffsetHiddenFromOthers = 0xe88u;
+        inline constexpr std::uint32_t kWidthHiddenFromOthers = 0x0u;
+        inline constexpr std::uint32_t kOffsetSameTraitVisibility = 0xe88u;
+        inline constexpr std::uint32_t kWidthSameTraitVisibility = 0x0u;
+        inline constexpr std::uint32_t kOffsetAiHonor = 0xe90u;
+        inline constexpr std::uint32_t kWidthAiHonor = 0x4u;
+        inline constexpr std::uint32_t kOffsetAiRationality = 0xe94u;
+        inline constexpr std::uint32_t kWidthAiRationality = 0x4u;
+        inline constexpr std::uint32_t kOffsetAiAmbition = 0xe98u;
+        inline constexpr std::uint32_t kWidthAiAmbition = 0x4u;
+        inline constexpr std::uint32_t kOffsetAiGreed = 0xe9cu;
+        inline constexpr std::uint32_t kWidthAiGreed = 0x4u;
+        inline constexpr std::uint32_t kOffsetAiZeal = 0xea0u;
+        inline constexpr std::uint32_t kWidthAiZeal = 0x4u;
+        inline constexpr std::uint32_t kOffsetChurchOpinion = 0xea4u;
+        inline constexpr std::uint32_t kWidthChurchOpinion = 0x4u;
+        inline constexpr std::uint32_t kOffsetSpouseOpinion = 0xea8u;
+        inline constexpr std::uint32_t kWidthSpouseOpinion = 0x4u;
+        inline constexpr std::uint32_t kOffsetSexAppealOpinion = 0xeacu;
+        inline constexpr std::uint32_t kWidthSexAppealOpinion = 0x4u;
+        inline constexpr std::uint32_t kOffsetVassalOpinion = 0xeb0u;
+        inline constexpr std::uint32_t kWidthVassalOpinion = 0x4u;
+        inline constexpr std::uint32_t kOffsetLiegeOpinion = 0xeb4u;
+        inline constexpr std::uint32_t kWidthLiegeOpinion = 0x4u;
+        inline constexpr std::uint32_t kOffsetInfidelOpinion = 0xeb8u;
+        inline constexpr std::uint32_t kWidthInfidelOpinion = 0x4u;
+        inline constexpr std::uint32_t kOffsetOppositeOpinion = 0xebcu;
+        inline constexpr std::uint32_t kWidthOppositeOpinion = 0x4u;
+        inline constexpr std::uint32_t kOffsetSameOpinion = 0xec0u;
+        inline constexpr std::uint32_t kWidthSameOpinion = 0x4u;
+        inline constexpr std::uint32_t kOffsetSameOpinionIfSameReligion = 0xec4u;
+        inline constexpr std::uint32_t kWidthSameOpinionIfSameReligion = 0x4u;
+        inline constexpr std::uint32_t kOffsetSameReligionOpinion = 0xec8u;
+        inline constexpr std::uint32_t kWidthSameReligionOpinion = 0x4u;
+        inline constexpr std::uint32_t kOffsetTwinOpinion = 0xeccu;
+        inline constexpr std::uint32_t kWidthTwinOpinion = 0x4u;
+        inline constexpr std::uint32_t kOffsetAmbitionOpinion = 0xed0u;
+        inline constexpr std::uint32_t kWidthAmbitionOpinion = 0x4u;
+        inline constexpr std::uint32_t kOffsetTribalOpinion = 0xed4u;
+        inline constexpr std::uint32_t kWidthTribalOpinion = 0x4u;
+        inline constexpr std::uint32_t kOffsetUnreformedTribalOpinion = 0xed8u;
+        inline constexpr std::uint32_t kWidthUnreformedTribalOpinion = 0x4u;
+        inline constexpr std::uint32_t kOffsetInheritChance = 0xedcu;
+        inline constexpr std::uint32_t kWidthInheritChance = 0x4u;
+        inline constexpr std::uint32_t kOffsetBothParentHasTraitInheritChance = 0xee0u;
+        inline constexpr std::uint32_t kWidthBothParentHasTraitInheritChance = 0x4u;
+        inline constexpr std::uint32_t kOffsetRulerDesignerCost = 0xee8u;
+        inline constexpr std::uint32_t kWidthRulerDesignerCost = 0x4u;
+        inline constexpr std::uint32_t kOffsetCustomizer = 0xeecu;
+        inline constexpr std::uint32_t kWidthCustomizer = 0x1u;
+        inline constexpr std::uint32_t kOffsetLeadershipTraits = 0xef0u;
+        inline constexpr std::uint32_t kWidthLeadershipTraits = 0x4u;
+        inline constexpr std::uint32_t kOffsetBirth = 0xef4u;
+        inline constexpr std::uint32_t kWidthBirth = 0x4u;
+        inline constexpr std::uint32_t kOffsetCasteTier = 0xef8u;
+        inline constexpr std::uint32_t kWidthCasteTier = 0x4u;
+        inline constexpr std::uint32_t kOffsetLifestyle = 0xf04u;
+        inline constexpr std::uint32_t kWidthLifestyle = 0x1u;
+        inline constexpr std::uint32_t kOffsetIsHealth = 0xf05u;
+        inline constexpr std::uint32_t kWidthIsHealth = 0x1u;
+        inline constexpr std::uint32_t kOffsetIsEpidemic = 0xf06u;
+        inline constexpr std::uint32_t kWidthIsEpidemic = 0x1u;
+        inline constexpr std::uint32_t kOffsetIsIllness = 0xf07u;
+        inline constexpr std::uint32_t kWidthIsIllness = 0x1u;
+        inline constexpr std::uint32_t kOffsetAgnatic = 0xf08u;
+        inline constexpr std::uint32_t kWidthAgnatic = 0x1u;
+        inline constexpr std::uint32_t kOffsetEnatic = 0xf09u;
+        inline constexpr std::uint32_t kWidthEnatic = 0x1u;
+        inline constexpr std::uint32_t kOffsetIncapacitating = 0xf0au;
+        inline constexpr std::uint32_t kWidthIncapacitating = 0x1u;
+        inline constexpr std::uint32_t kOffsetPilgrimage = 0xf0bu;
+        inline constexpr std::uint32_t kWidthPilgrimage = 0x1u;
+        inline constexpr std::uint32_t kOffsetInHiding = 0xf0cu;
+        inline constexpr std::uint32_t kWidthInHiding = 0x1u;
+        inline constexpr std::uint32_t kOffsetInbred = 0xf0du;
+        inline constexpr std::uint32_t kWidthInbred = 0x1u;
+        inline constexpr std::uint32_t kOffsetAttribute = 0xf10u;
+        inline constexpr std::uint32_t kWidthAttribute = 0x4u;
+        inline constexpr std::uint32_t kOffsetEducation = 0xf14u;
+        inline constexpr std::uint32_t kWidthEducation = 0x1u;
+        inline constexpr std::uint32_t kOffsetPersonality = 0xf15u;
+        inline constexpr std::uint32_t kWidthPersonality = 0x1u;
+        inline constexpr std::uint32_t kOffsetLeader = 0xf16u;
+        inline constexpr std::uint32_t kWidthLeader = 0x1u;
+        inline constexpr std::uint32_t kOffsetRandom = 0xf17u;
+        inline constexpr std::uint32_t kWidthRandom = 0x1u;
+        inline constexpr std::uint32_t kOffsetImmortal = 0xf18u;
+        inline constexpr std::uint32_t kWidthImmortal = 0x1u;
+        inline constexpr std::uint32_t kOffsetCached = 0xf22u;
+        inline constexpr std::uint32_t kWidthCached = 0x1u;
+        inline constexpr std::uint32_t kOffsetCannotMarry = 0xf26u;
+        inline constexpr std::uint32_t kWidthCannotMarry = 0x1u;
+        inline constexpr std::uint32_t kOffsetBlinding = 0xf27u;
+        inline constexpr std::uint32_t kWidthBlinding = 0x1u;
+        inline constexpr std::uint32_t kOffsetCannotInherit = 0xf28u;
+        inline constexpr std::uint32_t kWidthCannotInherit = 0x1u;
+        inline constexpr std::uint32_t kOffsetRebelInherited = 0xf29u;
+        inline constexpr std::uint32_t kWidthRebelInherited = 0x1u;
+        inline constexpr std::uint32_t kOffsetReligious = 0xf2au;
+        inline constexpr std::uint32_t kWidthReligious = 0x1u;
+        inline constexpr std::uint32_t kOffsetPreventDecadence = 0xf2bu;
+        inline constexpr std::uint32_t kWidthPreventDecadence = 0x1u;
+        inline constexpr std::uint32_t kOffsetChildhood = 0xf2du;
+        inline constexpr std::uint32_t kWidthChildhood = 0x1u;
+        inline constexpr std::uint32_t kOffsetCanHoldTitles = 0xf2eu;
+        inline constexpr std::uint32_t kWidthCanHoldTitles = 0x1u;
+        inline constexpr std::uint32_t kOffsetIsSymptom = 0xf30u;
+        inline constexpr std::uint32_t kWidthIsSymptom = 0x1u;
+        inline constexpr std::uint32_t kOffsetVice = 0xf31u;
+        inline constexpr std::uint32_t kWidthVice = 0x1u;
+        inline constexpr std::uint32_t kOffsetVirtue = 0xf32u;
+        inline constexpr std::uint32_t kWidthVirtue = 0x1u;
+        inline constexpr std::uint32_t kOffsetSuccessionGfx = 0xf33u;
+        inline constexpr std::uint32_t kWidthSuccessionGfx = 0x1u;
+        inline constexpr std::uint32_t kOffsetPotential = 0xf38u;
+        inline constexpr std::uint32_t kWidthPotential = 0x0u;
+        inline constexpr Ck2NetFieldDesc kFields[] = {
+            { "male_insult", "MaleInsult", 0x440u, 0x20u, Ck2NetValueType::LocKey, kMod, Ck2NetStatus::Proved, "loc-key", "", "", "0x140AA4C00#L629-L632" },
+            { "male_compliment", "MaleCompliment", 0x460u, 0x20u, Ck2NetValueType::LocKey, kMod, Ck2NetStatus::Proved, "loc-key", "", "", "0x140AA4C00#L633-L636" },
+            { "female_insult", "FemaleInsult", 0x480u, 0x20u, Ck2NetValueType::LocKey, kMod, Ck2NetStatus::Proved, "loc-key", "", "", "0x140AA4C00#L637-L640" },
+            { "female_compliment", "FemaleCompliment", 0x4a0u, 0x20u, Ck2NetValueType::LocKey, kMod, Ck2NetStatus::Proved, "loc-key", "", "", "0x140AA4C00#L641-L644" },
+            { "male_insult_adj", "MaleInsultAdj", 0x4c0u, 0x20u, Ck2NetValueType::LocKey, kMod, Ck2NetStatus::Proved, "loc-key", "", "", "0x140AA4C00#L645-L648" },
+            { "male_compliment_adj", "MaleComplimentAdj", 0x4e0u, 0x20u, Ck2NetValueType::LocKey, kMod, Ck2NetStatus::Proved, "loc-key", "", "", "0x140AA4C00#L649-L652" },
+            { "female_insult_adj", "FemaleInsultAdj", 0x500u, 0x20u, Ck2NetValueType::LocKey, kMod, Ck2NetStatus::Proved, "loc-key", "", "", "0x140AA4C00#L653-L656" },
+            { "child_compliment_adj", "ChildComplimentAdj", 0x520u, 0x0u, Ck2NetValueType::LocKey, kMod, Ck2NetStatus::Proved, "trait-string-alias", "", "", "0x140AA4C00#L694-L695" },
+            { "female_compliment_adj", "FemaleComplimentAdj", 0x520u, 0x20u, Ck2NetValueType::LocKey, kMod, Ck2NetStatus::Proved, "loc-key", "", "", "0x140AA4C00#L657-L661" },
+            { "child_insult", "ChildInsult", 0x540u, 0x20u, Ck2NetValueType::LocKey, kMod, Ck2NetStatus::Proved, "loc-key", "", "", "0x140AA4C00#L611-L614" },
+            { "child_compliment", "ChildCompliment", 0x560u, 0x20u, Ck2NetValueType::LocKey, kMod, Ck2NetStatus::Proved, "loc-key", "", "", "0x140AA4C00#L686-L689" },
+            { "child_insult_adj", "ChildInsultAdj", 0x580u, 0x20u, Ck2NetValueType::LocKey, kMod, Ck2NetStatus::Proved, "loc-key", "", "", "0x140AA4C00#L690-L692" },
+            { "combat", "Combat", 0xe00u, 0x4u, Ck2NetValueType::Enum, kMod, Ck2NetStatus::Proved, "raw", "", "5", "0x140AA4C00#L347-L369" },
+            { "opposites", "Opposites", 0xe08u, 0x0u, Ck2NetValueType::ActionList, kMod | kCreateOnly, Ck2NetStatus::Proved, "job-title-action-list", "", "", "0x140AA4C00#L75-L180" },
+            { "religious_branch", "ReligiousBranch", 0xe68u, 0x20u, Ck2NetValueType::LocKey, kMod | kCreateOnly, Ck2NetStatus::Proved, "loc-key", "", "", "0x140AA4C00#L603-L606" },
+            { "hidden", "Hidden", 0xe88u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "0", "0x140AA4C00#L541-L554" },
+            { "hidden_from_others", "HiddenFromOthers", 0xe88u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "trait-visibility", "", "", "0x140AA4C00#L670-L684" },
+            { "same_trait_visibility", "SameTraitVisibility", 0xe88u, 0x0u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "trait-visibility", "", "", "0x140AA4C00#L728-L742" },
+            { "ai_honor", "AiHonor", 0xe90u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L462" },
+            { "ai_rationality", "AiRationality", 0xe94u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L465" },
+            { "ai_ambition", "AiAmbition", 0xe98u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L459" },
+            { "ai_greed", "AiGreed", 0xe9cu, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L468" },
+            { "ai_zeal", "AiZeal", 0xea0u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L456" },
+            { "church_opinion", "ChurchOpinion", 0xea4u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L482" },
+            { "spouse_opinion", "SpouseOpinion", 0xea8u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L497" },
+            { "sex_appeal_opinion", "SexAppealOpinion", 0xeacu, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L512" },
+            { "vassal_opinion", "VassalOpinion", 0xeb0u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L488" },
+            { "liege_opinion", "LiegeOpinion", 0xeb4u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L485" },
+            { "infidel_opinion", "InfidelOpinion", 0xeb8u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L491" },
+            { "opposite_opinion", "OppositeOpinion", 0xebcu, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L494" },
+            { "same_opinion", "SameOpinion", 0xec0u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L500" },
+            { "same_opinion_if_same_religion", "SameOpinionIfSameReligion", 0xec4u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L503" },
+            { "same_religion_opinion", "SameReligionOpinion", 0xec8u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L509" },
+            { "twin_opinion", "TwinOpinion", 0xeccu, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L506" },
+            { "ambition_opinion", "AmbitionOpinion", 0xed0u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L557" },
+            { "tribal_opinion", "TribalOpinion", 0xed4u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L627" },
+            { "unreformed_tribal_opinion", "UnreformedTribalOpinion", 0xed8u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L663" },
+            { "inherit_chance", "InheritChance", 0xedcu, 0x4u, Ck2NetValueType::Int32, kMod | kCreateOnly, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L590" },
+            { "both_parent_has_trait_inherit_chance", "BothParentHasTraitInheritChance", 0xee0u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L706" },
+            { "ruler_designer_cost", "RulerDesignerCost", 0xee8u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L526-L530" },
+            { "customizer", "Customizer", 0xeecu, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "1", "0x140AA4C00#L560" },
+            { "leadership_traits", "LeadershipTraits", 0xef0u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L538" },
+            { "birth", "Birth", 0xef4u, 0x4u, Ck2NetValueType::Int32, kMod, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L322-L327" },
+            { "caste_tier", "CasteTier", 0xef8u, 0x4u, Ck2NetValueType::Int32, kMod | kCreateOnly, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L600" },
+            { "lifestyle", "Lifestyle", 0xf04u, 0x1u, Ck2NetValueType::Bool, kMod | kCreateOnly, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L442" },
+            { "is_health", "IsHealth", 0xf05u, 0x1u, Ck2NetValueType::Bool, kMod | kCreateOnly, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L449" },
+            { "is_epidemic", "IsEpidemic", 0xf06u, 0x1u, Ck2NetValueType::Bool, kMod | kCreateOnly, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L515" },
+            { "is_illness", "IsIllness", 0xf07u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L44-L51" },
+            { "agnatic", "Agnatic", 0xf08u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L401" },
+            { "enatic", "Enatic", 0xf09u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L475" },
+            { "incapacitating", "Incapacitating", 0xf0au, 0x1u, Ck2NetValueType::Bool, kMod | kCreateOnly, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L421" },
+            { "pilgrimage", "Pilgrimage", 0xf0bu, 0x1u, Ck2NetValueType::Bool, kMod | kCreateOnly, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L428" },
+            { "in_hiding", "InHiding", 0xf0cu, 0x1u, Ck2NetValueType::Bool, kMod | kCreateOnly, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L618" },
+            { "inbred", "Inbred", 0xf0du, 0x1u, Ck2NetValueType::Bool, kMod | kCreateOnly, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L329" },
+            { "attribute", "Attribute", 0xf10u, 0x4u, Ck2NetValueType::Enum, kMod | kCreateOnly, Ck2NetStatus::Proved, "raw", "", "0", "0x140AA4C00#L409-L412" },
+            { "education", "Education", 0xf14u, 0x1u, Ck2NetValueType::Bool, kMod | kCreateOnly, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L413" },
+            { "personality", "Personality", 0xf15u, 0x1u, Ck2NetValueType::Bool, kMod | kCreateOnly, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L435" },
+            { "leader", "Leader", 0xf16u, 0x1u, Ck2NetValueType::Bool, kMod | kCreateOnly, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L67" },
+            { "random", "Random", 0xf17u, 0x1u, Ck2NetValueType::Int8, kMod | kCreateOnly, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L370-L385" },
+            { "immortal", "Immortal", 0xf18u, 0x1u, Ck2NetValueType::Bool, kMod | kCreateOnly, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L566" },
+            { "cached", "Cached", 0xf22u, 0x1u, Ck2NetValueType::Bool, kMod | kCreateOnly, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L387" },
+            { "cannot_marry", "CannotMarry", 0xf26u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L574" },
+            { "blinding", "Blinding", 0xf27u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L532" },
+            { "cannot_inherit", "CannotInherit", 0xf28u, 0x1u, Ck2NetValueType::Bool, kMod | kCreateOnly, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L585" },
+            { "rebel_inherited", "RebelInherited", 0xf29u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L593" },
+            { "religious", "Religious", 0xf2au, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L391" },
+            { "prevent_decadence", "PreventDecadence", 0xf2bu, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L581" },
+            { "childhood", "Childhood", 0xf2du, 0x1u, Ck2NetValueType::Bool, kMod | kCreateOnly, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L698" },
+            { "can_hold_titles", "CanHoldTitles", 0xf2eu, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "1", "0x140AA4C00#L708" },
+            { "is_symptom", "IsSymptom", 0xf30u, 0x1u, Ck2NetValueType::Bool, kMod | kCreateOnly, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L711" },
+            { "vice", "Vice", 0xf31u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L714" },
+            { "virtue", "Virtue", 0xf32u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L717" },
+            { "succession_gfx", "SuccessionGfx", 0xf33u, 0x1u, Ck2NetValueType::Bool, kMod, Ck2NetStatus::Proved, "raw", "", "", "0x140AA4C00#L720" },
+            { "potential", "Potential", 0xf38u, 0x0u, Ck2NetValueType::ClauseTrigger, kMod, Ck2NetStatus::Proved, "clause-into-compound", "", "", "0x140AA4C00#L395-L397" },
+        };
+        inline constexpr std::uint32_t kFieldCount = 74u;
+
+        static_assert(sizeof(kFields) / sizeof(kFields[0]) == kFieldCount, "field table length does not match kFieldCount");
+        static_assert(kNameOffset + 0x20u <= kSize, "name_offset plus 0x20 exceeds kSize");
+        static_assert(kRegistryRva != 0u, "registry root must be non-zero");
+        static_assert(kIdField + kIdWidth <= kSize, "the ordinal runs past kSize");
+        static_assert(IsValidFieldWidth(kWidthMaleInsult), "male_insult has an invalid width");
+        static_assert(kOffsetMaleInsult + kWidthMaleInsult <= kSize, "male_insult exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthMaleCompliment), "male_compliment has an invalid width");
+        static_assert(kOffsetMaleCompliment + kWidthMaleCompliment <= kSize, "male_compliment exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthFemaleInsult), "female_insult has an invalid width");
+        static_assert(kOffsetFemaleInsult + kWidthFemaleInsult <= kSize, "female_insult exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthFemaleCompliment), "female_compliment has an invalid width");
+        static_assert(kOffsetFemaleCompliment + kWidthFemaleCompliment <= kSize, "female_compliment exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthMaleInsultAdj), "male_insult_adj has an invalid width");
+        static_assert(kOffsetMaleInsultAdj + kWidthMaleInsultAdj <= kSize, "male_insult_adj exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthMaleComplimentAdj), "male_compliment_adj has an invalid width");
+        static_assert(kOffsetMaleComplimentAdj + kWidthMaleComplimentAdj <= kSize, "male_compliment_adj exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthFemaleInsultAdj), "female_insult_adj has an invalid width");
+        static_assert(kOffsetFemaleInsultAdj + kWidthFemaleInsultAdj <= kSize, "female_insult_adj exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthChildComplimentAdj), "child_compliment_adj has an invalid width");
+        static_assert(IsValidFieldWidth(kWidthFemaleComplimentAdj), "female_compliment_adj has an invalid width");
+        static_assert(kOffsetFemaleComplimentAdj + kWidthFemaleComplimentAdj <= kSize, "female_compliment_adj exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthChildInsult), "child_insult has an invalid width");
+        static_assert(kOffsetChildInsult + kWidthChildInsult <= kSize, "child_insult exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthChildCompliment), "child_compliment has an invalid width");
+        static_assert(kOffsetChildCompliment + kWidthChildCompliment <= kSize, "child_compliment exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthChildInsultAdj), "child_insult_adj has an invalid width");
+        static_assert(kOffsetChildInsultAdj + kWidthChildInsultAdj <= kSize, "child_insult_adj exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthCombat), "combat has an invalid width");
+        static_assert(kOffsetCombat + kWidthCombat <= kSize, "combat exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthOpposites), "opposites has an invalid width");
+        static_assert(IsValidFieldWidth(kWidthReligiousBranch), "religious_branch has an invalid width");
+        static_assert(kOffsetReligiousBranch + kWidthReligiousBranch <= kSize, "religious_branch exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthHidden), "hidden has an invalid width");
+        static_assert(kOffsetHidden + kWidthHidden <= kSize, "hidden exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthHiddenFromOthers), "hidden_from_others has an invalid width");
+        static_assert(IsValidFieldWidth(kWidthSameTraitVisibility), "same_trait_visibility has an invalid width");
+        static_assert(IsValidFieldWidth(kWidthAiHonor), "ai_honor has an invalid width");
+        static_assert(kOffsetAiHonor + kWidthAiHonor <= kSize, "ai_honor exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthAiRationality), "ai_rationality has an invalid width");
+        static_assert(kOffsetAiRationality + kWidthAiRationality <= kSize, "ai_rationality exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthAiAmbition), "ai_ambition has an invalid width");
+        static_assert(kOffsetAiAmbition + kWidthAiAmbition <= kSize, "ai_ambition exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthAiGreed), "ai_greed has an invalid width");
+        static_assert(kOffsetAiGreed + kWidthAiGreed <= kSize, "ai_greed exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthAiZeal), "ai_zeal has an invalid width");
+        static_assert(kOffsetAiZeal + kWidthAiZeal <= kSize, "ai_zeal exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthChurchOpinion), "church_opinion has an invalid width");
+        static_assert(kOffsetChurchOpinion + kWidthChurchOpinion <= kSize, "church_opinion exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthSpouseOpinion), "spouse_opinion has an invalid width");
+        static_assert(kOffsetSpouseOpinion + kWidthSpouseOpinion <= kSize, "spouse_opinion exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthSexAppealOpinion), "sex_appeal_opinion has an invalid width");
+        static_assert(kOffsetSexAppealOpinion + kWidthSexAppealOpinion <= kSize, "sex_appeal_opinion exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthVassalOpinion), "vassal_opinion has an invalid width");
+        static_assert(kOffsetVassalOpinion + kWidthVassalOpinion <= kSize, "vassal_opinion exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthLiegeOpinion), "liege_opinion has an invalid width");
+        static_assert(kOffsetLiegeOpinion + kWidthLiegeOpinion <= kSize, "liege_opinion exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthInfidelOpinion), "infidel_opinion has an invalid width");
+        static_assert(kOffsetInfidelOpinion + kWidthInfidelOpinion <= kSize, "infidel_opinion exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthOppositeOpinion), "opposite_opinion has an invalid width");
+        static_assert(kOffsetOppositeOpinion + kWidthOppositeOpinion <= kSize, "opposite_opinion exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthSameOpinion), "same_opinion has an invalid width");
+        static_assert(kOffsetSameOpinion + kWidthSameOpinion <= kSize, "same_opinion exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthSameOpinionIfSameReligion), "same_opinion_if_same_religion has an invalid width");
+        static_assert(kOffsetSameOpinionIfSameReligion + kWidthSameOpinionIfSameReligion <= kSize, "same_opinion_if_same_religion exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthSameReligionOpinion), "same_religion_opinion has an invalid width");
+        static_assert(kOffsetSameReligionOpinion + kWidthSameReligionOpinion <= kSize, "same_religion_opinion exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthTwinOpinion), "twin_opinion has an invalid width");
+        static_assert(kOffsetTwinOpinion + kWidthTwinOpinion <= kSize, "twin_opinion exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthAmbitionOpinion), "ambition_opinion has an invalid width");
+        static_assert(kOffsetAmbitionOpinion + kWidthAmbitionOpinion <= kSize, "ambition_opinion exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthTribalOpinion), "tribal_opinion has an invalid width");
+        static_assert(kOffsetTribalOpinion + kWidthTribalOpinion <= kSize, "tribal_opinion exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthUnreformedTribalOpinion), "unreformed_tribal_opinion has an invalid width");
+        static_assert(kOffsetUnreformedTribalOpinion + kWidthUnreformedTribalOpinion <= kSize, "unreformed_tribal_opinion exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthInheritChance), "inherit_chance has an invalid width");
+        static_assert(kOffsetInheritChance + kWidthInheritChance <= kSize, "inherit_chance exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthBothParentHasTraitInheritChance), "both_parent_has_trait_inherit_chance has an invalid width");
+        static_assert(kOffsetBothParentHasTraitInheritChance + kWidthBothParentHasTraitInheritChance <= kSize, "both_parent_has_trait_inherit_chance exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthRulerDesignerCost), "ruler_designer_cost has an invalid width");
+        static_assert(kOffsetRulerDesignerCost + kWidthRulerDesignerCost <= kSize, "ruler_designer_cost exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthCustomizer), "customizer has an invalid width");
+        static_assert(kOffsetCustomizer + kWidthCustomizer <= kSize, "customizer exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthLeadershipTraits), "leadership_traits has an invalid width");
+        static_assert(kOffsetLeadershipTraits + kWidthLeadershipTraits <= kSize, "leadership_traits exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthBirth), "birth has an invalid width");
+        static_assert(kOffsetBirth + kWidthBirth <= kSize, "birth exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthCasteTier), "caste_tier has an invalid width");
+        static_assert(kOffsetCasteTier + kWidthCasteTier <= kSize, "caste_tier exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthLifestyle), "lifestyle has an invalid width");
+        static_assert(kOffsetLifestyle + kWidthLifestyle <= kSize, "lifestyle exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthIsHealth), "is_health has an invalid width");
+        static_assert(kOffsetIsHealth + kWidthIsHealth <= kSize, "is_health exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthIsEpidemic), "is_epidemic has an invalid width");
+        static_assert(kOffsetIsEpidemic + kWidthIsEpidemic <= kSize, "is_epidemic exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthIsIllness), "is_illness has an invalid width");
+        static_assert(kOffsetIsIllness + kWidthIsIllness <= kSize, "is_illness exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthAgnatic), "agnatic has an invalid width");
+        static_assert(kOffsetAgnatic + kWidthAgnatic <= kSize, "agnatic exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthEnatic), "enatic has an invalid width");
+        static_assert(kOffsetEnatic + kWidthEnatic <= kSize, "enatic exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthIncapacitating), "incapacitating has an invalid width");
+        static_assert(kOffsetIncapacitating + kWidthIncapacitating <= kSize, "incapacitating exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthPilgrimage), "pilgrimage has an invalid width");
+        static_assert(kOffsetPilgrimage + kWidthPilgrimage <= kSize, "pilgrimage exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthInHiding), "in_hiding has an invalid width");
+        static_assert(kOffsetInHiding + kWidthInHiding <= kSize, "in_hiding exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthInbred), "inbred has an invalid width");
+        static_assert(kOffsetInbred + kWidthInbred <= kSize, "inbred exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthAttribute), "attribute has an invalid width");
+        static_assert(kOffsetAttribute + kWidthAttribute <= kSize, "attribute exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthEducation), "education has an invalid width");
+        static_assert(kOffsetEducation + kWidthEducation <= kSize, "education exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthPersonality), "personality has an invalid width");
+        static_assert(kOffsetPersonality + kWidthPersonality <= kSize, "personality exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthLeader), "leader has an invalid width");
+        static_assert(kOffsetLeader + kWidthLeader <= kSize, "leader exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthRandom), "random has an invalid width");
+        static_assert(kOffsetRandom + kWidthRandom <= kSize, "random exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthImmortal), "immortal has an invalid width");
+        static_assert(kOffsetImmortal + kWidthImmortal <= kSize, "immortal exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthCached), "cached has an invalid width");
+        static_assert(kOffsetCached + kWidthCached <= kSize, "cached exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthCannotMarry), "cannot_marry has an invalid width");
+        static_assert(kOffsetCannotMarry + kWidthCannotMarry <= kSize, "cannot_marry exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthBlinding), "blinding has an invalid width");
+        static_assert(kOffsetBlinding + kWidthBlinding <= kSize, "blinding exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthCannotInherit), "cannot_inherit has an invalid width");
+        static_assert(kOffsetCannotInherit + kWidthCannotInherit <= kSize, "cannot_inherit exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthRebelInherited), "rebel_inherited has an invalid width");
+        static_assert(kOffsetRebelInherited + kWidthRebelInherited <= kSize, "rebel_inherited exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthReligious), "religious has an invalid width");
+        static_assert(kOffsetReligious + kWidthReligious <= kSize, "religious exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthPreventDecadence), "prevent_decadence has an invalid width");
+        static_assert(kOffsetPreventDecadence + kWidthPreventDecadence <= kSize, "prevent_decadence exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthChildhood), "childhood has an invalid width");
+        static_assert(kOffsetChildhood + kWidthChildhood <= kSize, "childhood exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthCanHoldTitles), "can_hold_titles has an invalid width");
+        static_assert(kOffsetCanHoldTitles + kWidthCanHoldTitles <= kSize, "can_hold_titles exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthIsSymptom), "is_symptom has an invalid width");
+        static_assert(kOffsetIsSymptom + kWidthIsSymptom <= kSize, "is_symptom exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthVice), "vice has an invalid width");
+        static_assert(kOffsetVice + kWidthVice <= kSize, "vice exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthVirtue), "virtue has an invalid width");
+        static_assert(kOffsetVirtue + kWidthVirtue <= kSize, "virtue exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthSuccessionGfx), "succession_gfx has an invalid width");
+        static_assert(kOffsetSuccessionGfx + kWidthSuccessionGfx <= kSize, "succession_gfx exceeds kSize");
+        static_assert(IsValidFieldWidth(kWidthPotential), "potential has an invalid width");
+
+        inline constexpr Ck2NetKindDesc kKind = {
+            "trait",
+            kLoaderId,
+            kWrapper,
+            kDirIndex,
+            Ck2NetShape::C,
+            Ck2NetNest::None,
+            kSize,
+            kCtorId,
+            kPrepareId,
+            kFinaliseId,
+            Ck2NetScope::Object,
+            { kRegistryRva, 0x1u, 0x0u, 0x0u, 0x4u, 0x8u, 0x10u, 0x18u, 0x20u },
+            { Ck2NetInsert::HashVector, kInsertId, kPushId },
+            Ck2NetIdRule::NextOrdinal,
+            kIdField,
+            kIdWidth,
+            kIdVector,
+            Ck2NetIdScan::Vector,
+            kNameOffset,
+            Ck2NetSave::Ordinal,
+            Ck2NetAfterInsert::ParseVtable3,
+            kFields,
+            kFieldCount,
+            "",
+            Ck2NetStatus::Proved,
+            "$name,$ordinal",
+            { "", kParentCreateId, "", kParentField },
+        };
+    }
+
         inline constexpr const Ck2NetKindDesc* kKinds[] = {
             &building::kKind,
             &defined_text::kKind,
@@ -1323,8 +1747,9 @@ namespace ck2net
             &nickname::kKind,
             &opinion_modifier::kKind,
             &succession_voting::kKind,
+            &trait::kKind,
         };
-        inline constexpr std::uint32_t kKindCount = 11u;
+        inline constexpr std::uint32_t kKindCount = 12u;
     }
 }
 

@@ -21,6 +21,7 @@ internal static class ContentSelfTest
         CheckSharedListWrapperContract();
         CheckDefinedTextSurface();
         CheckJobTitleSurface();
+        CheckTraitSurface();
         CheckLawSurface();
         CheckSuccessionVotingSurface();
 
@@ -175,6 +176,66 @@ internal static class ContentSelfTest
             BindingFlags.NonPublic | BindingFlags.Static);
         Check(expected is not null && (int)expected.GetRawConstantValue()! == 6,
             "JobTitle carries six hand clause members");
+    }
+
+    /// <summary>The trait surface: the content ctor shares the handle type, the enum types and
+    /// defaults match the parser, the visibility aliases record their codes, and the two hand
+    /// members (Potential and Opposites) plus the generated Order and Modifiers are present.</summary>
+    private static void CheckTraitSurface()
+    {
+        var trait = new Trait("probe_trait");
+        Check(trait.ContentKind == "trait", "Trait.ContentKind is the manifest id 'trait'");
+        Check(!trait.IsValid && trait.Id == -1 && trait.Ordinal == 0,
+            "a content Trait is not a valid handle: IsValid false, Id -1, Ordinal 0 placeholder");
+        Check(trait.Attribute == TraitAttribute.Diplomacy && trait.Combat == TraitCombat.None &&
+              trait.CanHoldTitles && trait.Customizer && trait.Hidden == TraitVisibility.Visible,
+            "Trait defaults read attribute 0, combat 5 (none), can_hold_titles 1, customizer 1 and visible");
+
+        trait.Order = 100;
+        trait.Personality = true;
+        trait.Attribute = TraitAttribute.Intrigue;
+        trait.Combat = TraitCombat.Wedge;
+        trait.Hidden = TraitVisibility.SameTrait;
+        trait.HiddenFromOthers = TraitVisibility.HiddenFromOthers;
+        trait.SameTraitVisibility = TraitVisibility.SameTrait;
+        trait.ReligiousBranch = "catholic";
+        trait.MaleInsult = "PROBE_INSULT";
+        trait.ChildComplimentAdj = "PROBE_CHILD";
+        trait.Potential = me => me.IsLanded;
+        trait.PotentialInstall = ClauseInstall.Replace;
+        trait.Opposites = new[] { "craven" };
+
+        Check(Recorded(trait, "$order") is int and 100, "Trait.Order records $order for the ordinal append");
+        Check(Recorded(trait, "personality") is bool and true,
+            "Trait.Personality records the bool");
+        Check(Recorded(trait, "attribute") is int and 3 && trait.Attribute == TraitAttribute.Intrigue,
+            "Trait.Attribute records the enum's integer");
+        Check(Recorded(trait, "combat") is int and 2 && trait.Combat == TraitCombat.Wedge,
+            "Trait.Combat records the tactic enum's integer");
+        Check(Recorded(trait, "hidden") is int and 1 && trait.Hidden == TraitVisibility.SameTrait,
+            "Trait.Hidden records the visibility code directly");
+        Check(Recorded(trait, "hidden_from_others") is int and 2 &&
+              Recorded(trait, "same_trait_visibility") is int and 1,
+            "the two visibility alias keys record the enum codes 2 and 1");
+        Check(Recorded(trait, "religious_branch") is string branch && branch == "catholic",
+            "Trait.ReligiousBranch records its string");
+        Check(Recorded(trait, "male_insult") is string insult && insult == "PROBE_INSULT" &&
+              Recorded(trait, "child_compliment_adj") is string child && child == "PROBE_CHILD",
+            "the opinion text members (including the child alias) record their loc keys");
+        Check(Recorded(trait, "opposites") is string[] { Length: 1 } opposites &&
+              opposites[0] == "craven",
+            "Trait.Opposites records one snapshot of the opposite names");
+        Check(trait.Potential != null && trait.PotentialInstall == ClauseInstall.Replace,
+            "Trait.Potential and PotentialInstall are hand members with Attach the default mode");
+        Check(typeof(Trait).GetProperty("Potential")?.PropertyType == typeof(Func<Character, bool>) &&
+              typeof(Trait).GetProperty("Opposites")?.PropertyType == typeof(IList<string>) &&
+              typeof(Trait).GetProperty("Modifiers")?.PropertyType == typeof(ModifierBlock) &&
+              typeof(Trait).GetProperty("Order")?.PropertyType == typeof(int),
+            "Trait exposes Potential, Opposites, Modifiers and Order");
+        FieldInfo? expected = typeof(Trait).GetField("kExpectedHandMembers",
+            BindingFlags.NonPublic | BindingFlags.Static);
+        Check(expected is not null && (int)expected.GetRawConstantValue()! == 2,
+            "Trait carries two hand members (Potential and Opposites)");
     }
 
     /// <summary>The law_group and law surfaces: the law_type enum token ids, the section selector,

@@ -438,20 +438,20 @@ namespace Ck2Net.Api
             _ => 1,
         };
 
-        /// <summary>Hands one content definition to the native host.</summary>
-        internal static unsafe void DeclareContent(string name, ContentDefinition definition)
+        /// <summary>Hands one content definition to the native host; 0 when the host refused it.</summary>
+        internal static unsafe int DeclareContent(string name, ContentDefinition definition)
         {
             ArgumentNullException.ThrowIfNull(name);
             ArgumentNullException.ThrowIfNull(definition);
             if (!_bound)
-                return;
+                return 0;
 
             string modId = CurrentModId;
             if (modId.Length == 0)
             {
                 LogLine(LogLevelError,
                     $"ck2net: {definition.ContentKind} '{name}' declared outside a mod's Configure - refused");
-                return;
+                return 0;
             }
 
             var values = new Dictionary<string, ContentValue>(StringComparer.Ordinal);
@@ -550,11 +550,11 @@ namespace Ck2Net.Api
                         {
                             ReleaseState(potentialState);
                             ReleaseState(triggerState);
-                            return;
+                            return 0;
                         }
                         RecordSlot(potentialState, "building", name, "potential");
                         RecordSlot(triggerState, "building", name, "trigger");
-                        return;
+                        return 1;
                     }
                     if (definition is MinorTitle minorTitle)
                     {
@@ -584,13 +584,13 @@ namespace Ck2Net.Api
                             ReleaseState(grantState);
                             ReleaseState(gainState);
                             ReleaseState(loseState);
-                            return;
+                            return 0;
                         }
                         RecordSlot(holdState, "minor_title", name, "allowed_to_hold");
                         RecordSlot(grantState, "minor_title", name, "allowed_to_grant");
                         RecordSlot(gainState, "minor_title", name, "gain_effect");
                         RecordSlot(loseState, "minor_title", name, "lose_effect");
-                        return;
+                        return 1;
                     }
                     if (definition is JobTitle jobTitle)
                     {
@@ -631,7 +631,7 @@ namespace Ck2Net.Api
                             ReleaseState(loseState);
                             ReleaseState(retireState);
                             ReleaseState(deathState);
-                            return;
+                            return 0;
                         }
                         RecordSlot(allowState, "job_title", name, "allow");
                         RecordSlot(dismissState, "job_title", name, "dismiss_trigger");
@@ -639,7 +639,7 @@ namespace Ck2Net.Api
                         RecordSlot(loseState, "job_title", name, "lose_effect");
                         RecordSlot(retireState, "job_title", name, "retire_effect");
                         RecordSlot(deathState, "job_title", name, "death_effect");
-                        return;
+                        return 1;
                     }
                     if (definition is DefinedText definedText)
                     {
@@ -671,13 +671,13 @@ namespace Ck2Net.Api
                             {
                                 foreach ((int _, nint state) in entryStates)
                                     ReleaseState(state);
-                                return;
+                                return 0;
                             }
                         }
                         foreach ((int entryIndex, nint state) in entryStates)
                             RecordSlot(state, "defined_text", name,
                                 $"entry {entryIndex + 1} trigger");
-                        return;
+                        return 1;
                     }
                     int declared = Host.DeclareContent((nint)kindUtf8, (nint)modUtf8,
                         (nint)nameUtf8, order, hasOrder ? 1 : 0, (nint)fieldSpecs, specs.Length);
@@ -685,6 +685,7 @@ namespace Ck2Net.Api
                         DeclareLawClauses(name, law);
                     if (declared != 0 && definition is SuccessionVoting voting)
                         DeclareSuccessionVotingBlocks(name, voting);
+                    return declared != 0 ? 1 : 0;
                 }
             }
             finally

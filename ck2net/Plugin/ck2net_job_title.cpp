@@ -184,6 +184,10 @@ void ContentAfterInsert(const ck2net::Ck2NetKindDesc& kind, void* registry, void
         ContentAfterInsertLawAndGroup(kind, registry, object);
         return;
     }
+    if (std::strcmp(kind.kind, "trait") == 0) {
+        ContentAfterInsertTrait(kind, registry, object);
+        return;
+    }
     if (std::strcmp(kind.kind, "job_title") != 0)
         return;
     auto* database = static_cast<unsigned char*>(registry) - kind.registry.add;
@@ -415,7 +419,8 @@ void ApplyPendingDefinitionClauses() {
                          pending.field.c_str(), "is not an embedded trigger or effect clause slot");
             continue;
         }
-        if ((pending.kind == "law" || pending.kind == "succession_voting") &&
+        if ((pending.kind == "law" || pending.kind == "succession_voting" ||
+             pending.kind == "trait") &&
             !ContentDeclarationAccepted(pending.kind.c_str(), pending.modId.c_str(),
                                         pending.name.c_str())) {
             Log(1, "%s '%s' (mod '%s'): clause '%s' not applied because its declaration "

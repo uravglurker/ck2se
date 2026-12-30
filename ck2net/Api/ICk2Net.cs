@@ -102,6 +102,9 @@ namespace Ck2Net.Api
         /// <summary>Records one job title definition for the native loader, with its six clause bodies. A name the registry already answers writes the fields into that definition; identity, ordinal, action-list and loader-cached flag changes are refused.</summary>
         string JobTitle(string name, Action<JobTitle> body);
 
+        /// <summary>Records one trait definition for the native loader. A name the registry already answers writes the modifiable fields into that shipped trait; identity, ordinal, category-driving flags, opposites and loader-derived values are refused on an existing trait. Order is required on every declaration (a trait is saved by ordinal).</summary>
+        string Trait(string name, Action<Trait> body);
+
         /// <summary>Records one succession_voting definition keyed by the elective law name (the script token). A name the registry already answers writes into that shipped definition; supplied weighted blocks and stances replace the parsed ones wholesale.</summary>
         string SuccessionVoting(string name, Action<SuccessionVoting> body);
 
@@ -385,6 +388,20 @@ namespace Ck2Net.Api
             var definition = new SuccessionVoting(name);
             body(definition);
             Ck2NetRuntime.DeclareContent(name, definition);
+            return name;
+        }
+
+        public string Trait(string name, Action<Trait> body)
+        {
+            ArgumentNullException.ThrowIfNull(name);
+            ArgumentNullException.ThrowIfNull(body);
+
+            var definition = new Trait(name);
+            body(definition);
+            int declared = Ck2NetRuntime.DeclareContent(name, definition);
+            if (declared != 0 && definition.Potential != null)
+                DefinitionClause("trait", name, "potential", definition.PotentialInstall,
+                    definition.Potential);
             return name;
         }
 

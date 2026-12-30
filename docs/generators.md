@@ -21,7 +21,12 @@ and a CK2 3.3.3 `CK2game.exe` (`--exe` or `CK2_GAME_EXE`). It writes
   `parent-name` with the `parent-name` writer (shape D parent references),
   `const-int32` with the `constant-int32` writer (keys the engine parser maps
   to a fixed word) and the `create-only` access token for fields that cannot
-  change on an existing definition. `insert` also accepts `token-hash+vector` for an A1 registry
+  change on an existing definition. Width-0 alias rows may use the
+  `trait-visibility` writer (the two visibility spellings sharing `+0xe88`) or
+  the `trait-string-alias` writer (the `child_compliment_adj` alias of
+  `female_compliment_adj` at `+0x520`); a trait row's shape C carries no
+  `category_*` columns because its loader fan-out is hand-written
+  (`ContentAfterInsertTrait`) rather than a single category byte. `insert` also accepts `token-hash+vector` for an A1 registry
   keyed by the u32 token id at the object (no name string, no shared hash helper): the host
   prepends a 0x10-byte bucket node and pushes the vector itself. `kinds.csv` shape D rows form a
   parent and

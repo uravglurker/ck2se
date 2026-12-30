@@ -1496,6 +1496,7 @@ const ck2net::Ck2NetKindDesc* ContentKindDesc(const char* kind);
 void ContentAfterInsert(const ck2net::Ck2NetKindDesc& kind, void* registry, void* object);
 bool ContentLinkParent(const ck2net::Ck2NetKindDesc& kind, void* registry, void* object, const char* parentName);
 void ContentAfterInsertLawAndGroup(const ck2net::Ck2NetKindDesc& kind, void* registry, void* object);
+void ContentAfterInsertTrait(const ck2net::Ck2NetKindDesc& kind, void* registry, void* object);
 unsigned char __cdecl TableRegisterDefinedText(const char* kind, const char* modId, const char* name, const DefinedTextEntrySpec* entries, int entryCount, const char* fallbackKey, unsigned char random);
 void BuildDefinedTexts();
 bool InstallContentWindow();

@@ -1237,10 +1237,10 @@ void SetMinorTitleStandInBlockClass(void* object) {
 alignas(16) char g_standInTitleNameText[32][64];
 std::size_t g_standInTitleNameCursor = 0;
 
-// The name std::string at +0x298 with the MSVC layout ReadReligionName and the finder read:
+// The name std::string at an offset with the MSVC layout ReadReligionName and the finders read:
 // names under 16 bytes are inline with capacity 15; longer ones point at the stable pool.
-void WriteStandInTitleName(void* object, const char* name) {
-    auto* bytes = static_cast<unsigned char*>(object) + kMinorTitleNameOffset;
+void WriteStandInStringAt(void* object, std::size_t offset, const char* name) {
+    auto* bytes = static_cast<unsigned char*>(object) + offset;
     std::memset(bytes, 0, 0x20);
     const std::size_t nameSize = std::strlen(name);
     if (nameSize < 16) {
@@ -1258,6 +1258,10 @@ void WriteStandInTitleName(void* object, const char* name) {
     std::memcpy(bytes, &pointer, sizeof(pointer));
     std::memcpy(bytes + 0x10, &nameSize, sizeof(nameSize));
     std::memcpy(bytes + 0x18, &capacity, sizeof(capacity));
+}
+
+void WriteStandInTitleName(void* object, const char* name) {
+    WriteStandInStringAt(object, kMinorTitleNameOffset, name);
 }
 
 void* SeedTitleObject(const char* name, unsigned int ordinal, unsigned char voter,
@@ -1569,6 +1573,219 @@ int LawManagerVectorCount(std::size_t offset) {
 }
 
 void* JobTitleStandInDatabase() { return g_minorTitleDatabase; }
+
+// --- trait content-kind stand-ins ---------------------------------------------------------
+// The trait registry is the 0x258-byte object (0x140AA9690#L12-L94): name hash count at +0,
+// 0x1ff bucket count at +4, bucket table at +8, the 18 category vectors at +0x10..+0x1a8 and 19
+// cached trait pointers at +0x1c0..+0x250. The object is 0xfb0 bytes (0x140AA4300); its script
+// name is the std::string at +0x368 and the ordinal the u32 at +0xe8c. The harness models the
+// slots the content applier, finder, fan-out, finaliser and tests read.
+constexpr std::size_t kTraitStandInSize = 0xfb0;
+constexpr std::size_t kTraitStandInObjectCount = 24;
+constexpr std::size_t kTraitStandInDbSize = 0x258;
+constexpr std::size_t kTraitStandInNameOffset = 0x368;
+constexpr std::size_t kTraitStandInOrdinalOffset = 0xe8c;
+alignas(16) unsigned char g_traitDatabase[kTraitStandInDbSize];
+alignas(16) unsigned char g_traitObjectPool[kTraitStandInObjectCount][kTraitStandInSize];
+void* g_traitDatabaseSlot = nullptr;
+std::size_t g_traitObjectPoolUsed = 0;
+void* g_traitBuckets[0x1ff];
+alignas(16) unsigned char g_traitClauseBlockClass[0x60];
+int g_traitHashInsertCalls = 0;
+void* g_traitHashInsertLastHash = nullptr;
+void* g_traitHashInsertLastObject = nullptr;
+int g_traitFinaliseCalls = 0;
+std::vector<std::string> g_traitFinaliseNames;
+std::vector<std::string> g_traitFinaliseOpposites;
+
+std::uint32_t TraitStandInHashOf(const char* name) {
+    std::uint32_t sum = 0;
+    if (name != nullptr) {
+        for (const unsigned char* cursor = reinterpret_cast<const unsigned char*>(name);
+             *cursor != 0; ++cursor) {
+            sum = static_cast<std::uint32_t>((sum + *cursor) * 0x3d);
+        }
+    }
+    return sum;
+}
+
+void InsertTraitHashNode(void* database, void* object) {
+    if (database == nullptr || object == nullptr) return;
+    auto* bytes = static_cast<unsigned char*>(database);
+    std::uint32_t bucketCount = 0;
+    std::memcpy(&bucketCount, bytes + 4, sizeof(bucketCount));
+    void** buckets = nullptr;
+    std::memcpy(&buckets, bytes + 8, sizeof(buckets));
+    if (bucketCount == 0 || buckets == nullptr) return;
+    const char* name = MsStringText(static_cast<unsigned char*>(object) + kTraitStandInNameOffset);
+    auto* node = static_cast<void**>(::operator new(2 * sizeof(void*)));
+    node[0] = object;
+    node[1] = buckets[TraitStandInHashOf(name) % bucketCount];
+    buckets[TraitStandInHashOf(name) % bucketCount] = node;
+    std::uint32_t count = 0;
+    std::memcpy(&count, bytes, sizeof(count));
+    ++count;
+    std::memcpy(bytes, &count, sizeof(count));
+}
+
+void InitTraitStandInObject(void* object, const char* name, unsigned int ordinal) {
+    std::memset(object, 0, kTraitStandInSize);
+    auto* bytes = static_cast<unsigned char*>(object);
+    const std::size_t stringOffsets[] = {0x348, 0x368, 0x398, 0x420, 0x440, 0x460, 0x480,
+                                         0x4a0, 0x4c0, 0x4e0, 0x500, 0x520, 0x540, 0x560,
+                                         0x580, 0x5a0, 0xe68};
+    for (std::size_t offset : stringOffsets) {
+        const std::size_t capacity = 15;
+        std::memcpy(bytes + offset + 0x18, &capacity, sizeof(capacity));
+    }
+    WriteStandInStringAt(object, kTraitStandInNameOffset, name != nullptr ? name : "");
+    std::memcpy(bytes + kTraitStandInOrdinalOffset, &ordinal, sizeof(ordinal));
+    bytes[0x391] = 1;  // the stat modifier block has no value (0x14086D300#L6-L10)
+    const std::int32_t combat = 5;
+    std::memcpy(bytes + 0xe00, &combat, sizeof(combat));
+    bytes[0xeec] = 1;  // customizer
+    bytes[0xf2e] = 1;  // can_hold_titles
+    if (std::strcmp(name, "lunatic") == 0) bytes[0xf0e] = 1;
+    if (std::strcmp(name, "decadent") == 0) bytes[0xf19] = 1;
+    if (std::strcmp(name, "reincarnation") == 0) bytes[0xf2c] = 1;
+    void* clauseWord = g_traitClauseBlockClass;
+    std::memcpy(bytes + 0xf38, &clauseWord, sizeof(clauseWord));
+    const std::uint32_t stamp = 0x18e;
+    std::memcpy(bytes + 0xf38 + 0x08, &stamp, sizeof(stamp));
+}
+
+void* CreateTraitStandInObject(const char* name, unsigned int ordinal) {
+    if (g_traitObjectPoolUsed >= kTraitStandInObjectCount) return nullptr;
+    void* object = g_traitObjectPool[g_traitObjectPoolUsed++];
+    InitTraitStandInObject(object, name, ordinal);
+    return object;
+}
+
+void* TraitStandInSlot() {
+    if (g_traitDatabaseSlot == nullptr) g_traitDatabaseSlot = g_traitDatabase;
+    return &g_traitDatabaseSlot;
+}
+
+void* TraitStandInDatabase() { return g_traitDatabase; }
+
+void ResetTraitStandIn() {
+    std::memset(g_traitDatabase, 0, sizeof(g_traitDatabase));
+    std::memset(g_traitObjectPool, 0, sizeof(g_traitObjectPool));
+    std::memset(g_traitBuckets, 0, sizeof(g_traitBuckets));
+    std::memset(g_traitClauseBlockClass, 0, sizeof(g_traitClauseBlockClass));
+    g_traitObjectPoolUsed = 0;
+    g_traitHashInsertCalls = 0;
+    g_traitHashInsertLastHash = nullptr;
+    g_traitHashInsertLastObject = nullptr;
+    g_traitFinaliseCalls = 0;
+    g_traitFinaliseNames.clear();
+    g_traitFinaliseOpposites.clear();
+    std::uint32_t bucketCount = 0x1ff;
+    std::memcpy(g_traitDatabase + 4, &bucketCount, sizeof(bucketCount));
+    void** buckets = g_traitBuckets;
+    std::memcpy(g_traitDatabase + 8, &buckets, sizeof(buckets));
+    g_traitDatabaseSlot = g_traitDatabase;
+    // The loader seeds the `none` sentinel at vector index 0 with ordinal 0 (0x140AAA0C0#L84-L107).
+    void* sentinel = CreateTraitStandInObject("", 0);
+    if (sentinel != nullptr) TestPushBack(g_traitDatabase + 0x10, &sentinel);
+}
+
+void* SeedTraitStandIn(const char* name, unsigned int ordinal) {
+    void* object = CreateTraitStandInObject(name, ordinal);
+    if (object == nullptr) return nullptr;
+    TestPushBack(g_traitDatabase + 0x10, &object);
+    InsertTraitHashNode(g_traitDatabase, object);
+    return object;
+}
+
+void* __cdecl StandInTraitCtor(void* self, void* text, unsigned int ordinal) {
+    if (self == nullptr) return nullptr;
+    const char* name = text != nullptr ? MsStringText(text) : "";
+    InitTraitStandInObject(self, name, ordinal);
+    return self;
+}
+
+void* __cdecl StandInTraitHashInsert(void* hashHeader, void* object) {
+    ++g_traitHashInsertCalls;
+    g_traitHashInsertLastHash = hashHeader;
+    g_traitHashInsertLastObject = object;
+    InsertTraitHashNode(hashHeader, object);
+    return object;
+}
+
+void* __cdecl StandInTraitFind(void* database, void* nameString) {
+    if (database == nullptr || nameString == nullptr) return nullptr;
+    auto* bytes = static_cast<unsigned char*>(database);
+    std::uint32_t bucketCount = 0;
+    std::memcpy(&bucketCount, bytes + 4, sizeof(bucketCount));
+    void** buckets = nullptr;
+    std::memcpy(&buckets, bytes + 8, sizeof(buckets));
+    if (bucketCount == 0 || buckets == nullptr) return nullptr;
+    const char* name = MsStringText(nameString);
+    auto* node = static_cast<void**>(buckets[TraitStandInHashOf(name) % bucketCount]);
+    while (node != nullptr) {
+        void* object = node[0];
+        if (object != nullptr &&
+            std::strcmp(MsStringText(static_cast<unsigned char*>(object) +
+                                     kTraitStandInNameOffset),
+                        name) == 0)
+            return object;
+        node = static_cast<void**>(node[1]);
+    }
+    return nullptr;
+}
+
+void* FindTraitStandIn(const char* name) {
+    if (name == nullptr) return nullptr;
+    std::string key(name);
+    return StandInTraitFind(g_traitDatabase, &key);
+}
+
+// The loader's object finaliser (0x140AA7550): records the trait, walks and frees the 0x38-byte
+// opposites list, and adds the computed cost to +0xee8 when +0xee4 is clear (the non-idempotent
+// side effect the caller must never run twice).
+void __cdecl StandInTraitFinaliser(void* object) {
+    ++g_traitFinaliseCalls;
+    if (object == nullptr) return;
+    auto* bytes = static_cast<unsigned char*>(object);
+    const std::string traitName = MsStringText(bytes + kTraitStandInNameOffset);
+    g_traitFinaliseNames.push_back(traitName);
+    void* node = nullptr;
+    std::memcpy(&node, bytes + 0xe08, sizeof(node));
+    while (node != nullptr) {
+        auto* nodeBytes = static_cast<unsigned char*>(node);
+        g_traitFinaliseOpposites.push_back(traitName + ":" + MsStringText(nodeBytes));
+        void* next = nullptr;
+        std::memcpy(&next, nodeBytes + 0x28, sizeof(next));
+        ::operator delete(node);
+        node = next;
+    }
+    void* empty = nullptr;
+    std::int32_t zero = 0;
+    std::memcpy(bytes + 0xe08, &empty, sizeof(empty));
+    std::memcpy(bytes + 0xe10, &empty, sizeof(empty));
+    std::memcpy(bytes + 0xe18, &zero, sizeof(zero));
+    if (bytes[0xee4] == 0) {
+        std::int32_t cost = 0;
+        std::memcpy(&cost, bytes + 0xee8, sizeof(cost));
+        cost += 100;
+        std::memcpy(bytes + 0xee8, &cost, sizeof(cost));
+    }
+}
+
+void* TraitStandInVectorAt(std::size_t vectorOffset, int index) {
+    auto** begin = *reinterpret_cast<void***>(g_traitDatabase + vectorOffset);
+    auto** end = *reinterpret_cast<void***>(g_traitDatabase + vectorOffset + 8);
+    if (begin == nullptr || end == nullptr || index < 0 || begin + index >= end) return nullptr;
+    return begin[index];
+}
+
+int TraitStandInVectorCount(std::size_t vectorOffset) {
+    auto** begin = *reinterpret_cast<void***>(g_traitDatabase + vectorOffset);
+    auto** end = *reinterpret_cast<void***>(g_traitDatabase + vectorOffset + 8);
+    if (begin == nullptr || end == nullptr || end < begin) return 0;
+    return static_cast<int>(end - begin);
+}
 
 // The two stores the give path's Execute makes (0x1401E9FF0#L148-L149 and #L182): the ordinal
 // indexes the record's byte array and the byte becomes 1. The held-titles vector push is not

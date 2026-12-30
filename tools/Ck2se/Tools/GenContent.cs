@@ -31,6 +31,15 @@ public static class GenContent
     {
         "raw", "engine-string", "engine-string-list", "engine-option-list", "clause-into-compound", "loc-key",
         "job-title-action-list", "parent-name", "constant-int32",
+        "trait-visibility", "trait-string-alias",
+    };
+
+    // Alias writers share an engine slot with a canonical width>0 row, so they are accepted on
+    // the type whose canonical row they alias (never as a second width>0 row).
+    private static readonly Dictionary<string, string[]> AliasWriters = new(StringComparer.Ordinal)
+    {
+        ["int32"] = new[] { "trait-visibility" },
+        ["loc-key"] = new[] { "trait-string-alias" },
     };
 
     private static readonly Dictionary<string, string> ExpectedWriter = new(StringComparer.Ordinal)
@@ -668,10 +677,17 @@ public static class GenContent
                 }
 
                 string expectedWriter = typeText.StartsWith("enum:", StringComparison.Ordinal) ? "raw" : ExpectedWriter[typeText];
-                if (write != expectedWriter)
+                bool aliasWriter = AliasWriters.TryGetValue(typeText, out string[]? allowedAlias) &&
+                                   allowedAlias.Contains(write, StringComparer.Ordinal);
+                if (write != expectedWriter && !aliasWriter)
                 {
                     Fail(field["#source"] + " row " + field["#line"] + ": type " + typeText + " requires writer '" +
                          expectedWriter + "', not '" + write + "'");
+                }
+                if (aliasWriter && width != 0)
+                {
+                    Fail(field["#source"] + " row " + field["#line"] + ": alias writer '" + write +
+                         "' requires width 0 (one width>0 row per engine slot)");
                 }
 
                 fields.Add(new Field

@@ -399,7 +399,7 @@ This is bucket A of the engine's factory (the one the engine's own bodies read),
 
 ## The registry
 
-`Trigger`, `Effect`, `OnAction`, `AddActionEvent`, `Decision`, `Namespace`, `Building`, `MinorTitle`, `JobTitle`, `LawGroup`, `Law`, `OpinionModifier`, `EventModifier`, `Nickname`, `Artifact`, `GameRule`, `DefinedText`, the four override methods, `Log` and `HttpApi` live on the `ICk2Net` object `Configure` receives:
+`Trigger`, `Effect`, `OnAction`, `AddActionEvent`, `Decision`, `Namespace`, `Building`, `MinorTitle`, `JobTitle`, `Trait`, `LawGroup`, `Law`, `OpinionModifier`, `EventModifier`, `Nickname`, `Artifact`, `GameRule`, `DefinedText`, the four override methods, `Log` and `HttpApi` live on the `ICk2Net` object `Configure` receives:
 
 | Call | What script writes or does |
 | --- | --- |
@@ -425,7 +425,7 @@ The key must be written `key = <value>` in one statement: a block body, a missin
 
 ## Defining content
 
-A registration answers the identifier the engine files the definition under, and that is what a reference elsewhere uses. A trigger is a function script calls. A decision and an event are objects the engine lists and opens, so they are defined rather than hooked: `net.Decision` and `net.Namespace(...).Event` build and register the object, which the engine reads like one parsed from `.txt`. Each call goes in `Configure`. Content definitions are a third shape: `net.Building`, `net.MinorTitle`, `net.JobTitle`, `net.LawGroup`, `net.Law`, `net.OpinionModifier`, `net.EventModifier`, `net.Nickname`, `net.GameRule` and `net.DefinedText` record one definition and its fields; the host applies them after `Configure` at the content append window, in deterministic mod order.
+A registration answers the identifier the engine files the definition under, and that is what a reference elsewhere uses. A trigger is a function script calls. A decision and an event are objects the engine lists and opens, so they are defined rather than hooked: `net.Decision` and `net.Namespace(...).Event` build and register the object, which the engine reads like one parsed from `.txt`. Each call goes in `Configure`. Content definitions are a third shape: `net.Building`, `net.MinorTitle`, `net.JobTitle`, `net.Trait`, `net.LawGroup`, `net.Law`, `net.OpinionModifier`, `net.EventModifier`, `net.Nickname`, `net.GameRule` and `net.DefinedText` record one definition and its fields; the host applies them after `Configure` at the content append window, in deterministic mod order.
 
 ### Decision
 
@@ -613,18 +613,19 @@ Scope discipline: `from_potential` runs in the **deciding character's** scope be
 
 ### Generated content types (content kinds)
 
-One type per content kind: `Ck2Net.Api.Building` (and `MinorTitle`, `OpinionModifier`, `EventModifier`, `Nickname`, `GameRule`, `DefinedText`, `Artifact`, `SuccessionVoting`) is a field bag: base properties record `(script name, value)` pairs; a clause slot holds a delegate with one parameter, so a definition declared from C# carries no script text. `ContentDefinition.Values` is what a loader receives; `ContentDefinition.List` is the shared list helper (one `string[]` snapshot per assignment).
+One type per content kind: `Ck2Net.Api.Building` (and `MinorTitle`, `JobTitle`, `Trait`, `LawGroup`, `Law`, `OpinionModifier`, `EventModifier`, `Nickname`, `GameRule`, `DefinedText`, `Artifact`, `SuccessionVoting`) is a field bag: base properties record `(script name, value)` pairs; a clause slot holds a delegate with one parameter, so a definition declared from C# carries no script text. `ContentDefinition.Values` is what a loader receives; `ContentDefinition.List` is the shared list helper (one `string[]` snapshot per assignment).
 
-The kinds this build applies are **building, minor_title, job_title, law_group, law, succession_voting, opinion_modifier, event_modifier, game_rule, nickname and defined_text**. `net.Artifact` is declared on the Api but this build has no artifact kind descriptor, so a declaration is skipped with one line at the append. A kind whose save form includes the ordinal carries one set-only `Order` that records the deterministic append index the save depends on: `Building` has it; `MinorTitle`, `JobTitle`, `OpinionModifier`, `EventModifier`, `Nickname` and `GameRule` do not. `Order` is required for a kind saved by ordinal, and each mod's orders must be unique (a duplicate refuses the kind). `law_group` is never saved (save=none) and `law` is saved by name (save=name), so neither carries `Order`.
+The kinds this build applies are **building, minor_title, job_title, trait, law_group, law, succession_voting, opinion_modifier, event_modifier, game_rule, nickname and defined_text**. `net.Artifact` is declared on the Api but this build has no artifact kind descriptor, so a declaration is skipped with one line at the append. A kind whose save form includes the ordinal carries one set-only `Order` that records the deterministic append index the save depends on: `Building` and `Trait` have it; `MinorTitle`, `JobTitle`, `OpinionModifier`, `EventModifier`, `Nickname` and `GameRule` do not. `Order` is required for a kind saved by ordinal - on a modify-existing declaration too - and each mod's orders must be unique (a duplicate refuses the kind). `law_group` is never saved (save=none) and `law` is saved by name (save=name), so neither carries `Order`.
 
 **Fields each kind carries, and what an unknown one does:**
 
 - `net.Building` checks each field at registration: a modifier-block key is recorded for the embedded block; a field not in the building descriptor is logged once per field at info level and left out, and the rest of the building still registers. A generated property whose `TrySet` refuses (`ConvertToCastle`, `ConvertToCity`, `ConvertToTemple`, `ConvertToTribal`) logs its refusal at assignment and records nothing.
 - `net.MinorTitle` refuses the whole registration at `Configure` with one error line (`field '<x>' has no row in the minor_title content table, so nothing can place it`) when a recorded field is not in the minor-title descriptor; nothing of that title is queued.
 - The generic kinds (`net.OpinionModifier`, `net.EventModifier`, `net.GameRule`, `net.Nickname`) record their fields at `Configure`; the shared applier validates them at the append and refuses the whole kind at the first field not in its descriptor (`field '<x>' is not in the descriptor`), or marked loader-owned. A modifier-block key on `event_modifier` goes to the block; an unplaced modifier key is logged and left out; every other key is a descriptor field. A nickname's generated `Chance` property records `chance`, which no descriptor row carries, so setting it refuses the nickname at the append.
+- `net.Trait` records a modifier-block key for the embedded block (and writes it on a new and on an existing trait), a descriptor field for any of its 74 rows, and refuses the engine-only keys it does not carry (`opinions`, `country`, `province`, `congenital`, `tolerates_<religion>`) with one line at `Configure`. Create-only fields are refused at the append on a shipped trait with one line; the remaining descriptor fields are written into it.
 - A host that is not the game refuses content by name: each descriptor's registry address is checked against the main module image, so in a non-game host the registry resolves to nothing and the kind answers 0 with one line naming it.
 
-The native loader is wired for five kinds with clause slots (`net.Building`, `net.MinorTitle`, `net.JobTitle`, `net.Law` and `net.SuccessionVoting`) plus the bespoke `net.DefinedText` and the descriptor-driven `net.LawGroup`; for the other kinds `DeclareContent` records the declaration and setting a member records the field. Regenerate with `gen-content` in `tools/Ck2se/Tools`; `--check` runs before the ck2net build and fails on drift (see [generators.md](generators.md) and [build.md](build.md)).
+The native loader is wired for five kinds with clause slots (`net.Building`, `net.MinorTitle`, `net.JobTitle`, `net.Law` and `net.SuccessionVoting`) plus `Trait`'s potential slot, the bespoke `net.DefinedText` and the descriptor-driven `net.LawGroup`; for the other kinds `DeclareContent` records the declaration and setting a member records the field. Regenerate with `gen-content` in `tools/Ck2se/Tools`; `--check` runs before the ck2net build and fails on drift (see [generators.md](generators.md) and [build.md](build.md)).
 
 ### A building definition and its clauses
 
@@ -695,6 +696,36 @@ The four clauses are the engine's own: `AllowedToHold` (`allowed_to_hold`) and `
 | `GainEffect`, `LoseEffect`, `RetireEffect`, `DeathEffect` | `gain_effect`, `lose_effect`, `retire_effect`, `death_effect` | `Action<Character>` effect clauses (embedded blocks at `+0x118`, `+0x178`, `+0x1d8`, `+0x238`) |
 
 There is **no modifier block** in a job title: the base ctor never builds one and the parser rejects unknown keys, so only these rows are carried. Clause slots set on the body attach after the append (`Attach` order); an explicit `net.JobTitleClause` call can replace a slot. A field the loader caches or owns - the identity/ordinal, the `Actions` list and the flags mirrored into `DB+0x130..0x158` / `DB+0xb0` / `DB+0xc0` - is create-only: a declaration naming a shipped job title writes its other scalar/string fields into that object instead of inserting a second one, and refuses a create-only field with one line naming mod, kind, declaration and field.
+
+### A trait definition and a shipped-trait modification
+
+`net.Trait("hearthlight_probe_trait", t => { ... })` declares one trait, or writes into a shipped trait the registry already answers. `Trait` is one dual-role type: `Trait.Get("genius")` stays the resolved definition handle (`IsValid`, `Id`, `Pointer`), and the content constructor `new Trait(name)` (or `net.Trait(name, body)`) declares content - a declaration is not a resolved handle (`IsValid` false, `Id` -1, `Ordinal` 0 placeholder). Every declaration sets `Order`; a trait is saved by its ordinal, so the engine assigns the next index in the trait vector.
+
+```csharp
+net.Trait("hearthlight_probe_trait", t =>
+{
+    t.Order = 100;                       // required on every declaration, new or existing
+    t.Personality = true;                // category flag -> loader fan-out
+    t.Attribute = TraitAttribute.Martial; // 0..4; default Diplomacy (0)
+    t.Combat = TraitCombat.Wedge;        // tactic enum; default None (5)
+    t.Hidden = TraitVisibility.Hidden;   // 3; HiddenFromOthers = 2, SameTraitVisibility = 1
+    t.Modifiers.Martial = 1f;            // embedded 0x420 block, value x1000
+    t.Potential = me => me.IsLanded;     // embedded trigger at +0xf38 (Attach default)
+    t.Opposites = new[] { "craven" };    // 0x38-byte node list; create-only
+});
+
+net.Trait("brave", t =>
+{
+    t.Order = 101;
+    t.Modifiers.Martial = 3f;            // written onto the existing object; live at next recalc
+});
+```
+
+The 0xfb0-byte trait object lives in the trait registry (`DAT_141667540`, a lazy singleton): name hash at `+0x00`, all-traits vector `+0x10`, 18 category vectors at `+0x10..+0x1a8` and 19 cached pointers at `+0x1c0..+0x250`. A new trait is constructed at the next ordinal above the shipped max (its `+0xe8c` id), inserted into the name hash and the all-traits vector, then the hand fan-out (`ContentAfterInsertTrait`) repeats the loader's vector/cached-pointer/special-name work and the object finaliser resolves the opposites list and the computed ruler-designer cost once. The engine stores character trait ids in a `vector<uint16>` (and the save writes `undefined2`), so the trait ordinal space is capped at **0xffff** - a declaration whose next ordinal exceeds it is refused with one line.
+
+The generated bag carries the parser's safe fields and flags: the 12 opinion text keys (`MaleInsult`, ..., `ChildComplimentAdj`; the last shares `+0x520` with `FemaleComplimentAdj`), `Ai*`, all `*_Opinion` fields, `Birth`, `LeadershipTraits`, `BothParentHasTraitInheritChance`, `RulerDesignerCost`, `Combat`, `Attribute`, `CanHoldTitles`/`Customizer` (default true), `Random` (inverse byte: `yes` -> 0, `no` -> 1), the visibility enum members, `ReligiousBranch`, and the category flags. `Modifiers` is the generated modifier block (`Trait` is one of the ten modifier-block kinds); script-defined modifier names use its string indexer. The hand members are `Potential` (`Func<Character, bool>?`), `PotentialInstall` (`ClauseInstall`, `Attach` by default, `Replace` destroys the shipped children first; installed through `SetDefinitionClause("trait", name, "potential", ...)` after the append), and `Opposites` (`IList<string>?`, written as the 0x38-byte node list at `+0xe08` and consumed by the finaliser into the derived `+0xe38` id vector).
+
+**Modifying a shipped trait.** A declaration naming a trait the registry already answers writes into that object with no construct, no insert and no finaliser run. Safe fields are all modifier-block keys, AI/opinion/birth/leadership/inherit-chance/combat/ruler-designer-cost scalars, plain flags (`Blinding`, `CannotMarry`, `RebelInherited`, `Religious`, `PreventDecadence`, `SuccessionGfx`, `Vice`, `Virtue`, `IsIllness`, `Customizer`), the visibility aliases (`HiddenFromOthers` stores code 2, `SameTraitVisibility` stores code 1) and the loc-key text fields; a modifier-block change reaches holders at their next character recalculation (the block is read live, not snapshotted), not instantly. Create-only fields are refused with one line naming mod, kind, declaration and field: `Personality`, `Lifestyle`, `Education`, `IsHealth`, `IsEpidemic`, `IsSymptom`, `Childhood`, `Leader`, `Random`, `InheritChance`, `CasteTier`, `ReligiousBranch`, `Incapacitating`, `InHiding`, `Pilgrimage`, `Immortal`, `CannotInherit`, `Inbred`, `Cached`, `Attribute` (on an education trait the loader already chose its category vector from it) and `Opposites`. The derived values (`+0xe38` opposite ids, category vectors, cached pointers, `+0xf98` cached holders, the computed ruler-designer cost) are never written directly; an explicit `RulerDesignerCost` sets the suppress flag `+0xee4 = 1` so the finaliser leaves it alone. Because the finaliser is not idempotent it is only run on newly constructed traits; a shipped trait's computed ruler-designer cost therefore stays at its load-time value unless a declaration supplies an explicit `RulerDesignerCost`. The omitted engine keys (`opinions`, `country`, `province`, `congenital`, `tolerates_<religion>`) are refused with one line.
 
 ### A law group and a law definition
 
@@ -832,7 +863,7 @@ kind carries no `ModifierBlock`; `council_voting` is a separate kind and registr
 
 ### Installing a clause on an existing definition
 
-`net.JobTitleClause("job_chancellor", JobTitleClauseField.Allow, ClauseInstall.Attach, me => ...)` installs a managed clause onto an existing job title. The cross-cutting form `net.DefinitionClause(kind, name, field, mode, body)` uses the same native seam (`SetDefinitionClause`) for any kind whose manifest carries an embedded compound clause field (building, minor title, job title, law's inline trigger and effect slots, and succession voting's candidate_trigger). Each call records a clause install at `Configure` and applies it after the content append window.
+`net.JobTitleClause("job_chancellor", JobTitleClauseField.Allow, ClauseInstall.Attach, me => ...)` installs a managed clause onto an existing job title. The cross-cutting form `net.DefinitionClause(kind, name, field, mode, body)` uses the same native seam (`SetDefinitionClause`) for any kind whose manifest carries an embedded compound clause field (building, minor title, job title, trait's `potential`, law's inline trigger and effect slots, and succession voting's candidate_trigger). Each call records a clause install at `Configure` and applies it after the content append window. A `net.Trait` body's `Potential` member goes through the same seam after its content declaration, with `PotentialInstall` choosing `Attach` or `Replace`.
 
 | Mode | Trigger slot | Effect slot |
 | --- | --- | --- |
@@ -849,7 +880,7 @@ The target block is validated before it is touched: its class word at `+0x08` is
 
 `net.EventModifier("hearthlight_hearth_glow", m => { m.Icon = 1; m.Modifiers.MonthlyCharacterPrestige = 0.05f; })` appends to the event-modifier manager. The icon is a field of the entry (`int`, default -1); every stat key is a slot in the embedded `ModifierBlock`. `Ck2Net.Api.ModifierBlock` exposes the 191 built-in slots as typed properties (`ck2net/Api/Entities/ModifierBlock.g.cs`), the script-defined names on the string accessor, and every value in script units: `-0.1` is stored as `-100` (half away from zero). `b.Modifiers.MonthlyCharacterPiety = -0.1` records `(-0.1, monthly_character_piety)` in the bag and the applier writes the slot in the same window as every other field.
 
-The ten kinds with a modifier block are `artifact`, `bloodline`, `building`, `event_modifier`, `law`, `offmap_policy`, `offmap_status`, `society`, `trait` and `triggered_modifier`; only `building`, `event_modifier` and `law` are declarable through `ICk2Net` in this build (`artifact`, `bloodline`, `trait`, the two `offmap_*` kinds, `society` and `triggered_modifier` have no content kind descriptor yet). Their blocks sit at the same offset, so one writer handles all of them. A declaration naming a definition the registry already answers writes its `Modifiers` block values onto that existing object too, leaving the slots it does not name as loaded. The vocabulary keys the Hearthlight definitions use (member and script key):
+The ten kinds with a modifier block are `artifact`, `bloodline`, `building`, `event_modifier`, `law`, `offmap_policy`, `offmap_status`, `society`, `trait` and `triggered_modifier`; only `building`, `event_modifier`, `law` and `trait` are declarable through `ICk2Net` in this build (`artifact`, `bloodline`, the two `offmap_*` kinds, `society` and `triggered_modifier` have no content kind descriptor yet). Their blocks sit at the same offset, so one writer handles all of them. A declaration naming a definition the registry already answers writes its `Modifiers` block values onto that existing object too, leaving the slots it does not name as loaded. The vocabulary keys the Hearthlight definitions use (member and script key):
 
 | Member | Key |
 | --- | --- |

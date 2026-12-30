@@ -850,6 +850,30 @@ void* FindMinorTitleStandIn(const char* name);
 void* FindJobTitleStandIn(const char* name);
 void* JobTitleStandInDatabase();
 
+// The trait content kind's registry stand-in: the 0x258-byte DB with the 18 category vectors,
+// 19 cached pointers and name hash; the 0xfb0 objects with the script name at +0x368 and id at
+// +0xe8c; the ctor, hash insert, name finder and object finaliser the applier resolves.
+void ResetTraitStandIn();
+void* TraitStandInSlot();
+void* TraitStandInDatabase();
+void* SeedTraitStandIn(const char* name, unsigned int ordinal);
+void* FindTraitStandIn(const char* name);
+void* __cdecl StandInTraitCtor(void* self, void* text, unsigned int ordinal);
+void* __cdecl StandInTraitHashInsert(void* hashHeader, void* object);
+void* __cdecl StandInTraitFind(void* database, void* nameString);
+void __cdecl StandInTraitFinaliser(void* object);
+void InitTraitStandInObject(void* object, const char* name, unsigned int ordinal);
+void* TraitStandInVectorAt(std::size_t vectorOffset, int index);
+int TraitStandInVectorCount(std::size_t vectorOffset);
+extern int g_traitHashInsertCalls;
+extern void* g_traitHashInsertLastHash;
+extern void* g_traitHashInsertLastObject;
+extern int g_traitFinaliseCalls;
+extern std::vector<std::string> g_traitFinaliseNames;
+extern std::vector<std::string> g_traitFinaliseOpposites;
+
+void RunTraitTests(HMODULE module);
+
 // The succession_voting token-keyed registry stand-in: vector at +0x00/+0x08/+0x10, count +0x18,
 // bucket count 0x1ff at +0x1c and bucket pointers at +0x20; the object ctor lays out the 0x248
 // definition and finder FUN_140a2e3a0 walks buckets comparing the u32 token id at +0x10.

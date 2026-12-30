@@ -1,6 +1,6 @@
 // GENERATED FILE - do not edit. Regenerate with: dotnet tools/Ck2se/Tools/bin/Release/net10.0/Ck2se.Tools.dll gen-content
-// Source: ck2net/gen/kinds.csv 808ebd6cc161e885d436fb36756c27815250653b643edaa69bd57879ac25dcac, fields.csv e3151dd9de9f063783152b3a7a8281baa897e113b73656cde55bcd4359b2dbf3, enums.csv 9ef1758bffb0639e054ac2a1e6b790701dd2670e7bfcf932ed7fb5c4df58f1fe.
-// manifest sha256 c94360e82fb4dce52e7b5f03cd04ad2243344f58aa4531439511e11d57b16dc2; kinds 11, fields 109, enums 3.
+// Source: ck2net/gen/kinds.csv cc007eedc9c86d81e5cf55aabc3dc6f40e8a410e873976b90228302cc1baa3ea, fields.csv 1f601bada0d8839bf172b0dcc8dadab97308498a093e81cf162ad3b3377a7d24, enums.csv a5ad404f5a103275e94cb62c304bb42ecd2bfee86f55f192bcc77330e51fc488.
+// manifest sha256 7ed2bcbf78423b2c26e1ccd09c28011512838ae135d4a71a3012f256804c77b7; kinds 12, fields 183, enums 6.
 
 #nullable enable
 
@@ -41,6 +41,36 @@ namespace Ck2Net.Api.Content
         Realm = 11170,
         Council = 13138,
         Obligations = 13139,
+    }
+
+    /// <summary>TraitAttribute values; one locator covers all of them: 0x14017FB40#L6-L18; 0x140AA4C00#L409-L412. Proved or inferred status and each locator live in ck2net/gen/enums.csv.</summary>
+    public enum TraitAttribute
+    {
+        Diplomacy = 0,
+        Martial = 1,
+        Stewardship = 2,
+        Intrigue = 3,
+        Learning = 4,
+    }
+
+    /// <summary>TraitCombat values; one locator covers all of them: 0x140AA4C00#L347-L369. Proved or inferred status and each locator live in ck2net/gen/enums.csv.</summary>
+    public enum TraitCombat
+    {
+        Rally = 0,
+        Envelope = 1,
+        Wedge = 2,
+        HoldGround = 3,
+        ForceAttack = 4,
+        None = 5,
+    }
+
+    /// <summary>TraitVisibility values. Proved or inferred status and each locator live in ck2net/gen/enums.csv.</summary>
+    public enum TraitVisibility
+    {
+        Visible = 0,
+        SameTrait = 1,
+        HiddenFromOthers = 2,
+        Hidden = 3,
     }
 
     public readonly struct ContentValue

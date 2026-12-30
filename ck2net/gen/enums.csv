@@ -17,3 +17,18 @@ job_attribute,none,5,0x140A780B0#L25,proved
 law_type,realm,11170,0x1404640A0#L12-L14; tokens 0x14007E3F0#L1753,proved
 law_type,council,13138,0x1404640A0#L12-L14; tokens 0x14007E3F0#L3693,proved
 law_type,obligations,13139,0x1404640A0#L12-L14; tokens 0x14007E3F0#L3694,proved
+trait_attribute,diplomacy,0,0x14017FB40#L6-L18; 0x140AA4C00#L409-L412,proved
+trait_attribute,martial,1,0x14017FB40#L6-L18; 0x140AA4C00#L409-L412,proved
+trait_attribute,stewardship,2,0x14017FB40#L6-L18; 0x140AA4C00#L409-L412,proved
+trait_attribute,intrigue,3,0x14017FB40#L6-L18; 0x140AA4C00#L409-L412,proved
+trait_attribute,learning,4,0x14017FB40#L6-L18; 0x140AA4C00#L409-L412,proved
+trait_combat,rally,0,0x140AA4C00#L347-L369,proved
+trait_combat,envelope,1,0x140AA4C00#L347-L369,proved
+trait_combat,wedge,2,0x140AA4C00#L347-L369,proved
+trait_combat,hold_ground,3,0x140AA4C00#L347-L369,proved
+trait_combat,force_attack,4,0x140AA4C00#L347-L369,proved
+trait_combat,none,5,0x140AA4C00#L347-L369,proved
+trait_visibility,visible,0,0x140AA4C00#L541-L554; 0x140AA91B0#L21-L65,proved
+trait_visibility,same_trait,1,0x140AA4C00#L728-L742,proved
+trait_visibility,hidden_from_others,2,0x140AA4C00#L670-L684,proved
+trait_visibility,hidden,3,0x140AA4C00#L541-L554,proved
