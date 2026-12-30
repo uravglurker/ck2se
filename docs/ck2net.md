@@ -640,7 +640,7 @@ Scope discipline: `from_potential` runs in the **deciding character's** scope be
 
 One type per content kind: `Ck2Net.Api.Building` (and `MinorTitle`, `JobTitle`, `JobAction`, `CouncilPosition`, `CbType`, `Mercenary`, `Government`, `RetinueSubunit`, `Trait`, `CultureGroup`, `Culture`, `ReligionGroup`, `Religion`, `ReligionModifier`, `LawGroup`, `Law`, `OpinionModifier`, `EventModifier`, `Nickname`, `GameRule`, `DefinedText`, `Artifact`, `SuccessionVoting`) is a field bag: base properties record `(script name, value)` pairs; a clause slot holds a delegate with one parameter, so a definition declared from C# carries no script text. `ContentDefinition.Values` is what a loader receives; `ContentDefinition.List` is the shared list helper: one live mutable wrapper per field that records a whole-array snapshot on every mutation, so generated list properties such as `b.Prerequisites.Add("ca_wall_1")` work on an unset definition and the setter still records an array snapshot.
 
-The kinds this build applies are **building, minor_title, job_title, job_action, council_position, cb_type, mercenary, government, retinue_subunit, trait, culture_group, culture, religion_group, religion, religion_modifier, law_group, law, succession_voting, opinion_modifier, event_modifier, game_rule, nickname and defined_text**. `net.Artifact` is declared on the Api but this build has no artifact kind descriptor, so a declaration is skipped with one line at the append; `net.ReligionFeature` is the same shape - the kind has no descriptor in this build (see below) - so its declaration is skipped with one line naming the kind. A kind whose save form includes the ordinal carries one set-only `Order` that records the deterministic append index the save depends on: `Building` and `Trait` have it; `MinorTitle`, `JobTitle`, `JobAction`, `OpinionModifier`, `EventModifier`, `Nickname` and `GameRule` do not. `Order` is required for a kind saved by ordinal - on a modify-existing declaration too - and each mod's orders must be unique (a duplicate refuses the kind). `law_group` is never saved (save=none), `law` and `job_action` are saved by name (save=name), so none of those carries `Order`.
+The kinds this build applies are **building, minor_title, job_title, job_action, council_position, cb_type, mercenary, government, retinue_subunit, holding_type (modify-only: no append), trait, culture_group, culture, religion_group, religion, religion_modifier, law_group, law, succession_voting, opinion_modifier, event_modifier, game_rule, nickname and defined_text**. `net.Artifact` is declared on the Api but this build has no artifact kind descriptor, so a declaration is skipped with one line at the append; `net.ReligionFeature` is the same shape - the kind has no descriptor in this build (see below) - so its declaration is skipped with one line naming the kind. A kind whose save form includes the ordinal carries one set-only `Order` that records the deterministic append index the save depends on: `Building` and `Trait` have it; `MinorTitle`, `JobTitle`, `JobAction`, `OpinionModifier`, `EventModifier`, `Nickname` and `GameRule` do not. `Order` is required for a kind saved by ordinal - on a modify-existing declaration too - and each mod's orders must be unique (a duplicate refuses the kind). `law_group` is never saved (save=none), `law` and `job_action` are saved by name (save=name), so none of those carries `Order`.
 
 **Fields each kind carries, and what an unknown one does:**
 
@@ -1220,9 +1220,50 @@ after the shipped definitions and is visible to the same linear scan immediately
 to run: the fixed-point unit of the int64 costs (Q5; script-unit `double` assumes Q15, the shared
 helper's decimal and integer path) and unit creation/upkeep through `create_retinue`.
 
+### Holding type definitions (modify-only)
+
+`net.HoldingType("tribal", h => { h.Trigger = me => ...; })` rewrites the trigger clause of one
+of the **nine fixed** holding types (`castle`, `city`, `temple`, `trade_post`, `family_palace`,
+`tribal`, `nomad`, `fort`, `hospital`; `game:common/holding_types/00_holding_types.txt#L1-L100`).
+**A holding type cannot be added.** `DAT_1416674A0` is a pointer cell holding a fixed 9-pointer
+array (`0x48` bytes) allocated once before parsing by `FUN_1409FFD70`; `FUN_1409FFDC0` builds the
+nine `0x78` objects first (vtable `0x141020028`, class word `0x18E`, embedded `0x60` trigger
+clause at `+0x10` with vtable `0x140FF2D40` built by `FUN_140AB6390`, slot index `+0x70`), then
+maps nine interned block-name tokens (`0x29be` castle ... `0x33d5` hospital) to slots 0..8
+through `FUN_140C37D50` + `FUN_1409FA640`; any other block name is parsed into a temporary `0x78`
+object, freed and ignored (`0x1409FFDC0#L283-L321`). The trigger is evaluated live at
+`0x1403F9BD0#L1256-L1268` and `0x1403FC880#L179-L191`; index 9 is the special none type
+`DAT_14185A7C8`, not in the array.
+
+| Member | Key | Meaning |
+| --- | --- | --- |
+| `Trigger` | `trigger` | the embedded trigger clause at `+0x10` (vtable `0x140FF2D40`, class word `0x18E`), installed through `DefinitionClause` |
+| `TriggerInstall` | - | `ClauseInstall` mode: `Replace` by default (rewrites the slot's trigger); `Attach` keeps the parsed children and ANDs the managed body after them |
+
+The descriptor row (`kinds.csv` `holding_type`) exists for the clause seam only: shape B,
+`insert=slot`, `id_rule=slot_index`, `id_field=0x70`, registry `rva:0x16674a0;indirect=1` (the
+cell holds the array; `0x1409FFD70#L10-L20`), `find=none`, one field row `trigger` at `+0x10`.
+There is no finder and no append path: the applier refuses `insert=slot` (`slot insert is not
+implemented in this build`) before any allocation, so a `DeclareContent` of `holding_type` builds
+nothing. `net.HoldingType` sends no content declaration; it resolves the name with the token ->
+slot lookup and records the clause install. A name that maps to slot 9 (or a null slot) is
+refused one line (`... names no shipped holding type - a holding type cannot be added (the
+fixed 9-slot array holds only the nine shipped types)`); nothing is installed and the nine
+objects stay as parsed. A body with no `Trigger` sends nothing (it is not a declaration).
+
+**Only `trigger` is carried.** The key handler `0x1409FFCE0` (vtable slot 4) has no decompiled
+body (`vtable-classes.csv#L12386`); the shipped file sets only `trigger` and the object has no
+other carried slot, so any other key is refused until the handler is decompiled.
+`net.DefinitionClause("holding_type", name, "trigger", ClauseInstall.Attach/Replace, ...)` works
+too (same seam and same name refusal). `holding_types` is not in the `/game/content` manifest:
+the manifest lists append-window kinds and this one cannot be declared, so
+`/game/content/holding_types` answers `400` unknown and a holding-type edit shows only as a
+native log line. Live checks still to run: a modified `trigger` on one of the nine types (e.g.
+`tribal`) observed through the build/barony UI (Q8/Q9).
+
 ### Installing a clause on an existing definition
 
-`net.JobTitleClause("job_chancellor", JobTitleClauseField.Allow, ClauseInstall.Attach, me => ...)` installs a managed clause onto an existing job title. The cross-cutting form `net.DefinitionClause(kind, name, field, mode, body)` uses the same native seam (`SetDefinitionClause`) for any kind whose manifest carries an embedded compound clause field: building (`potential`, `trigger`), minor title (`allowed_to_hold`, `allowed_to_grant`, `gain_effect`, `lose_effect`), job title (`allow`, `dismiss_trigger`, `gain_effect`, `lose_effect`, `retire_effect`, `death_effect`), trait (`potential`), law (`allow`, `revoke_allowed`, `third_party_allow`, `effect`, `revoke_effect`, `pass_effect`), government (`potential`, `from_potential`, `third_party_potential` pointer-stored and `allow`, `revoke_allowed`, `third_party_allow`, `effect`, `pass_effect`, `revoke_effect` embedded), retinue_subunit (`potential`), succession voting (`candidate_trigger`), council position (`potential`, `war_target` - pointer-stored fields, where the seam creates or reuses the 0x60 trigger block at the field offset instead of writing an embedded compound) and cb_type (`is_valid`, `is_valid_title`, `can_use`, `can_use_gui`, `can_use_title` and the eighteen `on_*` effect blocks). Any other kind or field is refused one line. Each call records a clause install at `Configure` and applies it after the content append window. A `net.Trait` body's `Potential` member goes through the same seam after its content declaration, with `PotentialInstall` choosing `Attach` or `Replace`.
+`net.JobTitleClause("job_chancellor", JobTitleClauseField.Allow, ClauseInstall.Attach, me => ...)` installs a managed clause onto an existing job title. The cross-cutting form `net.DefinitionClause(kind, name, field, mode, body)` uses the same native seam (`SetDefinitionClause`) for any kind whose manifest carries an embedded compound clause field: building (`potential`, `trigger`), minor title (`allowed_to_hold`, `allowed_to_grant`, `gain_effect`, `lose_effect`), job title (`allow`, `dismiss_trigger`, `gain_effect`, `lose_effect`, `retire_effect`, `death_effect`), trait (`potential`), law (`allow`, `revoke_allowed`, `third_party_allow`, `effect`, `revoke_effect`, `pass_effect`), government (`potential`, `from_potential`, `third_party_potential` pointer-stored and `allow`, `revoke_allowed`, `third_party_allow`, `effect`, `pass_effect`, `revoke_effect` embedded), retinue_subunit (`potential`), holding_type (`trigger` - modify-only on one of the nine fixed slots), succession voting (`candidate_trigger`), council position (`potential`, `war_target` - pointer-stored fields, where the seam creates or reuses the 0x60 trigger block at the field offset instead of writing an embedded compound) and cb_type (`is_valid`, `is_valid_title`, `can_use`, `can_use_gui`, `can_use_title` and the eighteen `on_*` effect blocks). Any other kind or field is refused one line. Each call records a clause install at `Configure` and applies it after the content append window. A `net.Trait` body's `Potential` member goes through the same seam after its content declaration, with `PotentialInstall` choosing `Attach` or `Replace`.
 
 | Mode | Trigger slot | Effect slot |
 | --- | --- | --- |

@@ -379,6 +379,13 @@ bool Applier::Bind(const Ck2NetKindDesc& kind, const char* modId, void*& registr
         RefuseKind(kind, modId, "status is inferred; no declaration is applied");
         return false;
     }
+    if (kind.insert.kind == Ck2NetInsert::Slot)
+    {
+        // A fixed-slot registry (holding_type: 9 slots allocated before parsing) can never take
+        // an appended object; this is the first refusal so it does not read as a missing ctor.
+        RefuseKind(kind, modId, "slot insert is not implemented in this build");
+        return false;
+    }
     if (engine.resolveId == nullptr || engine.allocate == nullptr ||
         engine.deallocate == nullptr || engine.construct == nullptr ||
         engine.writeField == nullptr)

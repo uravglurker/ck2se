@@ -2150,6 +2150,34 @@ CK2SE_PLUGIN_EXPORT int Ck2NetTest_DestroyRetinueSubunitClauses(void* object) {
     return destroyed;
 }
 
+// The holding_type object one of the nine fixed slots holds (the name interns to a token then
+// FUN_1409FA640 maps it to slot 0..8; 9/null is no shipped slot).
+CK2SE_PLUGIN_EXPORT void* Ck2NetTest_HoldingTypeObject(const char* name) {
+    if (name == nullptr) return nullptr;
+    void* registry = ContentResolveRegistry(ck2net::content::holding_type::kKind);
+    if (registry == nullptr) return nullptr;
+    return ContentFindName(ck2net::content::holding_type::kKind, registry, name);
+}
+
+// Tears down the managed child the holding_type trigger clause (object+0x10) carries so the
+// clause live count closes.
+CK2SE_PLUGIN_EXPORT int Ck2NetTest_DestroyHoldingTypeClauses(void* object) {
+    if (object == nullptr) return 0;
+    auto* container = static_cast<unsigned char*>(object) + 0x10;
+    auto** begin = *reinterpret_cast<void***>(container + kBlockChildrenOffset);
+    auto** end = *reinterpret_cast<void***>(container + kBlockChildrenOffset + 8);
+    int destroyed = 0;
+    if (begin != nullptr && end != nullptr && end >= begin) {
+        for (auto** child = begin; child < end; ++child) {
+            if (*child == nullptr) continue;
+            DestroyDecisionClause(*child);
+            ++destroyed;
+        }
+    }
+    VectorTruncate(container + kBlockChildrenOffset, 0);
+    return destroyed;
+}
+
 // The government the manager's name finder answers.
 CK2SE_PLUGIN_EXPORT void* Ck2NetTest_GovernmentObject(const char* name) {
     if (name == nullptr) return nullptr;

@@ -123,6 +123,9 @@ namespace Ck2Net.Api
         /// <summary>Records one retinue_subunit definition for the native loader: the two unit types and amounts, the Q15 hire_cost and maintenance_multiplier, the shared cost enum flags (costs_prestige/costs_piety), the special-troop name, the embedded modifier block at +0x48 and the potential clause. A name the registry already answers starts prefilled from that subunit's readable fields and writes only what the builder sets; special_troops stays create-only, and both cost flags at once are refused.</summary>
         string RetinueSubunit(string name, Action<RetinueSubunit> body);
 
+        /// <summary>Rewrites the trigger clause (+0x10) on one of the nine fixed holding_type slots (castle, city, temple, trade_post, family_palace, tribal, nomad, fort, hospital). Modify-only: a holding type cannot be added - a new name is refused with one line (the fixed 9-slot array); Trigger goes to the clause seam in TriggerInstall mode (Replace by default). A body that sets no Trigger sends nothing.</summary>
+        string HoldingType(string name, Action<HoldingType> body);
+
         /// <summary>Records one trait definition for the native loader. A name the registry already answers starts prefilled from that shipped trait's readable fields and writes only what the builder sets; identity, ordinal, category-driving flags, opposites and loader-derived values are refused on an existing trait. Order is required on every declaration (a trait is saved by ordinal).</summary>
         string Trait(string name, Action<Trait> body);
 
@@ -510,6 +513,19 @@ namespace Ck2Net.Api
             Ck2NetRuntime.PrefillContent("retinue_subunit", name, definition);
             body(definition);
             Ck2NetRuntime.DeclareContent(name, definition);
+            return name;
+        }
+
+        public string HoldingType(string name, Action<HoldingType> body)
+        {
+            ArgumentNullException.ThrowIfNull(name);
+            ArgumentNullException.ThrowIfNull(body);
+
+            var definition = new HoldingType(name);
+            body(definition);
+            if (definition.Trigger != null)
+                Ck2NetRuntime.SetDefinitionClause("holding_type", name, "trigger",
+                    definition.TriggerInstall, definition.Trigger);
             return name;
         }
 

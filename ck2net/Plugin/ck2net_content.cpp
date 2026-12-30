@@ -1687,6 +1687,26 @@ bool ContentWriteField(const ck2net::Ck2NetKindDesc& kind, void* object,
 
 void* ContentFindName(const ck2net::Ck2NetKindDesc& kind, void* registry, const char* name) {
     if (registry == nullptr || name == nullptr) return nullptr;
+    // holding_type has no name hash or scan: the block name interns to a token and
+    // FUN_1409FA640 maps the nine shipped tokens to slots 0..8 (9 = none, 0x1409FA640#L6-L32).
+    // The registry is the fixed 9-pointer array behind DAT_1416674A0.
+    if (std::strcmp(kind.kind, "holding_type") == 0) {
+        auto intern = reinterpret_cast<std::uint32_t(__cdecl*)(void*)>(
+            ContentResolveId(kIdTokenId));
+        auto mapSlot = reinterpret_cast<int(__cdecl*)(int)>(
+            ContentResolveId(kIdHoldingIndexMap));
+        if (intern == nullptr || mapSlot == nullptr) return nullptr;
+        alignas(16) unsigned char text[0x20] = {};
+        FillContentString(text, name, std::strlen(name));
+        const int slot = mapSlot(static_cast<int>(intern(text)));
+        if (slot < 0 || slot > 8) return nullptr;
+        void* object = nullptr;
+        std::memcpy(&object,
+                    static_cast<unsigned char*>(registry) +
+                        static_cast<std::size_t>(slot) * sizeof(void*),
+                    sizeof(object));
+        return object;
+    }
     if (kind.find == ck2net::Ck2NetFind::None || kind.findId == 0) return nullptr;
     auto assign = reinterpret_cast<void(__cdecl*)(void*, const char*, std::size_t)>(
         ContentResolveId(kIdContentStringAssign));

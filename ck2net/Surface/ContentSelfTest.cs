@@ -28,6 +28,7 @@ internal static class ContentSelfTest
         CheckMercenarySurface();
         CheckGovernmentSurface();
         CheckRetinueSubunitSurface();
+        CheckHoldingTypeSurface();
         CheckTraitSurface();
         CheckLawSurface();
         CheckSuccessionVotingSurface();
@@ -645,6 +646,30 @@ internal static class ContentSelfTest
             BindingFlags.NonPublic | BindingFlags.Static);
         Check(expected is not null && (int)expected.GetRawConstantValue()! == 3,
             "RetinueSubunit carries three hand members (CostsPiety, CostsPrestige, Potential)");
+    }
+
+    /// <summary>The modify-only holding_type surface: the fixed-slot name loc keys, the trigger
+    /// clause hand member and the Replace mode default.</summary>
+    private static void CheckHoldingTypeSurface()
+    {
+        var holding = new HoldingType("tribal");
+        Check(holding.ContentKind == "holding_type" && holding.Name == "tribal" &&
+              holding.Title == "tribal" && holding.Description == "tribal_desc",
+            "HoldingType.ContentKind is the manifest id 'holding_type' and the loc keys derive from the slot name");
+        Check(holding.Trigger == null && holding.TriggerInstall == ClauseInstall.Replace,
+            "HoldingType.Trigger defaults to null and TriggerInstall defaults to Replace");
+        holding.Trigger = me => me.IsLanded;
+        holding.TriggerInstall = ClauseInstall.Attach;
+        Check(holding.Trigger != null && holding.TriggerInstall == ClauseInstall.Attach &&
+              holding.Values.Count == 0,
+            "HoldingType.Trigger and TriggerInstall are hand members and record nothing in the field bag");
+        Check(typeof(HoldingType).GetProperty("Trigger")?.PropertyType == typeof(Func<Character, bool>) &&
+              typeof(HoldingType).GetProperty("TriggerInstall")?.PropertyType == typeof(ClauseInstall),
+            "HoldingType exposes Trigger and TriggerInstall");
+        FieldInfo? expected = typeof(HoldingType).GetField("kExpectedHandMembers",
+            BindingFlags.NonPublic | BindingFlags.Static);
+        Check(expected is not null && (int)expected.GetRawConstantValue()! == 1,
+            "HoldingType carries one hand member row (Trigger)");
     }
 
     /// <summary>Records a field the way the loader does: into the definition's own values, in the unit the engine holds.</summary>

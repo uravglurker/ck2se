@@ -1102,6 +1102,7 @@ internal static unsafe class RegistrationSelfTest
             CheckMercenaryRegistration(net);
             CheckGovernmentRegistration(net);
             CheckRetinueSubunitRegistration(net);
+            CheckHoldingTypeRegistration(net);
             CheckLawRegistration(net);
             CheckSuccessionVotingRegistration(net);
             CheckBuildingRegistration(net);
@@ -1582,6 +1583,51 @@ internal static unsafe class RegistrationSelfTest
             "a refused RetinueSubunit declaration emits no clause call");
         _accept = true;
         _logLines.Clear();
+    }
+
+    /// <summary>The modify-only holding_type path: Trigger goes to the definition clause seam
+    /// (Replace by default, Attach on request), no content declaration is filed, and a body with
+    /// no Trigger sends nothing.</summary>
+    private static void CheckHoldingTypeRegistration(ICk2Net net)
+    {
+        _accept = true;
+        _declaredFields.Clear();
+        _declaredCalls = 0;
+        _definitionClauseCalls = 0;
+        _definitionClauseKind = "";
+        _definitionClauseMod = "";
+        _definitionClauseName = "";
+        _definitionClauseField = "";
+        _definitionClauseMode = -1;
+        string name = net.HoldingType("tribal", h => { h.Trigger = me => true; });
+        Check(name == "tribal" && _declaredCalls == 0,
+            "net.HoldingType answers the name and files no content declaration (modify-only)");
+        Check(_definitionClauseCalls == 1 && _definitionClauseKind == "holding_type" &&
+              _definitionClauseName == "tribal" &&
+              _definitionClauseField == "trigger" &&
+              _definitionClauseMode == (int)ClauseInstall.Replace,
+            "HoldingType.Trigger goes to SetDefinitionClause for holding_type/trigger in Replace mode");
+
+        _definitionClauseCalls = 0;
+        _definitionClauseKind = "";
+        _definitionClauseName = "";
+        _definitionClauseField = "";
+        _definitionClauseMode = -1;
+        net.HoldingType("fort", h =>
+        {
+            h.TriggerInstall = ClauseInstall.Attach;
+            h.Trigger = me => true;
+        });
+        Check(_definitionClauseCalls == 1 && _definitionClauseName == "fort" &&
+              _definitionClauseField == "trigger" &&
+              _definitionClauseMode == (int)ClauseInstall.Attach,
+            "HoldingType.TriggerInstall.Attach reaches SetDefinitionClause in Attach mode");
+
+        _definitionClauseCalls = 0;
+        _declaredCalls = 0;
+        net.HoldingType("hospital", h => { });
+        Check(_definitionClauseCalls == 0 && _declaredCalls == 0,
+            "a HoldingType body with no Trigger sends nothing");
     }
 
     /// <summary>The content registration path.</summary>

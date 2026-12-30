@@ -123,7 +123,8 @@ and a CK2 3.3.3 `CK2game.exe` (`--exe` or `CK2_GAME_EXE`). It writes
   from the same field row: a plain scalar/enum/bool/float/`std::string`/string-list type stored at
   a declared offset (including the width-0 trait visibility and string aliases); clause delegates,
   weighted blocks, option/action lists, parent links and `constant-int32` mode words are
-  write-only. `insert` also accepts `token-hash+vector` for an A1 registry
+  write-only. `insert` also accepts `slot` for a fixed-slot descriptor (`holding_type`: the applier
+refuses it, so the kind is modify-only and only its clause row is used) and `token-hash+vector` for an A1 registry
   keyed by the u32 token id at the object (no name string, no shared hash helper): the host
   prepends a 0x10-byte bucket node and pushes the vector itself. `kinds.csv` shape D rows form a
   parent and

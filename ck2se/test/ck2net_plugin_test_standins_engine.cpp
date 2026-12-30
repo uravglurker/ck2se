@@ -2381,6 +2381,44 @@ void* __cdecl StandInRetinueFind(void* vector, void* nameString) {
     return g_retinueSentinel;
 }
 
+// --- holding_type modify-only stand-in -----------------------------------------------------
+// The fixed 9-slot pointer array behind DAT_1416674A0 (allocated once by FUN_1409FFD70; the
+// cell holds the array pointer, so the registry root is indirect=1). The nine 0x78 objects are
+// built before parsing: vtable +0, class word 0x18E at +8, embedded 0x60 trigger clause at
+// +0x10 (class word 0x18E at +0x18, vtable at +0x10), slot index at +0x70.
+constexpr std::size_t kStandInHoldingSize = 0x78;
+constexpr int kStandInHoldingCount = 9;
+alignas(16) unsigned char g_holdingObjects[kStandInHoldingCount][kStandInHoldingSize];
+void* g_holdingArray[kStandInHoldingCount] = {};
+void* g_holdingArrayCell = nullptr;
+alignas(16) unsigned char g_holdingObjectVtable[0x10];
+alignas(16) unsigned char g_holdingClauseVtable[0x10];
+
+void ResetHoldingTypeStandIn() {
+    std::memset(g_holdingObjects, 0, sizeof(g_holdingObjects));
+    std::memset(g_holdingObjectVtable, 0, sizeof(g_holdingObjectVtable));
+    std::memset(g_holdingClauseVtable, 0, sizeof(g_holdingClauseVtable));
+    for (int slot = 0; slot < kStandInHoldingCount; ++slot) {
+        auto* object = g_holdingObjects[slot];
+        void* objectVtable = g_holdingObjectVtable;
+        std::memcpy(object, &objectVtable, sizeof(objectVtable));
+        const std::uint32_t stamp = 0x18e;
+        std::memcpy(object + 0x08, &stamp, sizeof(stamp));
+        void* clauseVtable = g_holdingClauseVtable;
+        std::memcpy(object + 0x10, &clauseVtable, sizeof(clauseVtable));
+        std::memcpy(object + 0x10 + 0x08, &stamp, sizeof(stamp));
+        std::memcpy(object + 0x70, &slot, sizeof(slot));
+        g_holdingArray[slot] = object;
+    }
+    g_holdingArrayCell = g_holdingArray;
+}
+
+void* HoldingTypeStandInSlot() { return &g_holdingArrayCell; }
+
+void* HoldingTypeStandInObject(int slot) {
+    return slot >= 0 && slot < kStandInHoldingCount ? g_holdingArray[slot] : nullptr;
+}
+
 // --- trait content-kind stand-ins ---------------------------------------------------------
 // The trait registry is the 0x258-byte object (0x140AA9690#L12-L94): name hash count at +0,
 // 0x1ff bucket count at +4, bucket table at +8, the 18 category vectors at +0x10..+0x1a8 and 19

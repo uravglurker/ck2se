@@ -460,8 +460,15 @@ void ApplyPendingDefinitionClauses() {
         }
         void* object = ContentFindName(*kind, registry, pending.name.c_str());
         if (object == nullptr) {
-            ClauseRefuse(pending.modId.c_str(), pending.kind.c_str(), pending.name.c_str(),
-                         pending.field.c_str(), "target definition is not in the registry");
+            if (pending.kind == "holding_type") {
+                ClauseRefuse(pending.modId.c_str(), pending.kind.c_str(), pending.name.c_str(),
+                             pending.field.c_str(),
+                             "names no shipped holding type - a holding type cannot be added "
+                             "(the fixed 9-slot array holds only the nine shipped types)");
+            } else {
+                ClauseRefuse(pending.modId.c_str(), pending.kind.c_str(), pending.name.c_str(),
+                             pending.field.c_str(), "target definition is not in the registry");
+            }
             continue;
         }
         const bool installed =

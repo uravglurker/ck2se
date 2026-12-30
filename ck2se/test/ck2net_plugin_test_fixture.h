@@ -936,6 +936,13 @@ int RetinueStandInVectorCount();
 extern int g_retinueCtorCalls;
 void RunRetinueSubunitTests(HMODULE module);
 
+// The holding_type modify-only stand-in: the fixed 9-slot pointer array behind DAT_1416674A0
+// and the nine 0x78 objects (class 0x18E, trigger clause at +0x10, slot index at +0x70).
+void ResetHoldingTypeStandIn();
+void* HoldingTypeStandInSlot();
+void* HoldingTypeStandInObject(int slot);
+void RunHoldingTypeTests(HMODULE module);
+
 // The government content kind: 0x1978 object on the shared decision manager +0x240/+0x250; the
 // ctor FUN_1407AE330 with five section flags; 0x196c..0x1971 bit-packed flags; three embedded
 // modifier blocks at +0xc88/+0x10a8/+0x14c8; holding/tier/string lists at +0x940..+0xc70.
