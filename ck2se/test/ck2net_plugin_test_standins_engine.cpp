@@ -96,7 +96,12 @@ void __cdecl TestDecisionFree(void* block) { ::operator delete(block); }
 
 extern alignas(16) unsigned char g_lawManagerStandIn[0x328];
 
+bool IsOffmapHashRegistry(void* map);
 void* __cdecl TestDecisionMapInsert(void* map, void* decision) {
+    if (IsOffmapHashRegistry(map)) {
+        if (map != nullptr) ++*static_cast<std::uint32_t*>(map);
+        return decision;
+    }
     const std::uintptr_t address = reinterpret_cast<std::uintptr_t>(map);
     const std::uintptr_t lawBegin = reinterpret_cast<std::uintptr_t>(g_lawManagerStandIn);
     const bool lawRegistry = map != nullptr && address >= lawBegin && address < lawBegin + 0x328;
@@ -186,6 +191,11 @@ extern char g_plotDefinitionName[64];
 // pair at +0x268, the council list at +0x290, the is_mercenary vector at +0x2a8, the 12 cached
 // law slots +0x2c0..+0x318 and the default-group pointer at +0x320.
 alignas(16) unsigned char g_lawManagerStandIn[0x328];
+alignas(16) unsigned char g_offmapPolicyRegistry[0x28];
+alignas(16) unsigned char g_offmapStatusRegistry[0x28];
+bool IsOffmapHashRegistry(void* map) {
+    return map == g_offmapPolicyRegistry + 0x18 || map == g_offmapStatusRegistry + 0x18;
+}
 void* g_lawManagerSlot = nullptr;
 alignas(16) unsigned char g_lawDefaultGroupStandIn[0xd8];
 void* g_lawDefaultGroupPointer = g_lawDefaultGroupStandIn;
@@ -201,6 +211,17 @@ void* LawDefaultGroupObject() { return g_lawDefaultGroupStandIn; }
 void* __cdecl StandInLawFind(void* registry, const void* name) {
     if (name == nullptr) return nullptr;
     const char* text = MsStringText(name);
+    if (registry == g_offmapPolicyRegistry + 0x18 || registry == g_offmapStatusRegistry + 0x18) {
+        auto* reg = static_cast<unsigned char*>(registry) - 0x18;
+        auto** begin = *reinterpret_cast<void***>(reg);
+        auto** end = *reinterpret_cast<void***>(reg + 8);
+        for (auto** entry = begin; begin != nullptr && entry < end; ++entry) {
+            if (*entry == nullptr) continue;
+            if (std::strcmp(MsStringText(static_cast<unsigned char*>(*entry) + 0x368), text) == 0)
+                return *entry;
+        }
+        return nullptr;
+    }
     if (registry == g_lawManagerStandIn + 0x218) {
         auto** begin = *reinterpret_cast<void***>(g_lawManagerStandIn + 0x228);
         auto** end = *reinterpret_cast<void***>(g_lawManagerStandIn + 0x230);
@@ -3600,6 +3621,239 @@ int SuccessionVotingClauseChildCount(void* clause) {
     auto** end = *reinterpret_cast<void***>(static_cast<unsigned char*>(clause) + 0x18);
     if (begin == nullptr || end == nullptr || end < begin) return 0;
     return static_cast<int>(end - begin);
+}
+
+// --- trade_route / offmap_power / offmap_policy / offmap_status content-kind stand-ins ------
+constexpr std::size_t kStandInTradeRouteSize = 0x880;
+constexpr std::size_t kStandInOffmapPowerSize = 0x508;
+constexpr std::size_t kStandInOffmapKindSize = 0x440;
+constexpr std::size_t kStandInOffmapCount = 16;
+alignas(16) unsigned char g_tradeRouteRegistry[0x38];
+alignas(16) unsigned char g_offmapPowerRegistry[0x18];
+alignas(16) unsigned char g_tradeRouteObjects[kStandInOffmapCount][kStandInTradeRouteSize];
+alignas(16) unsigned char g_offmapPowerObjects[kStandInOffmapCount][kStandInOffmapPowerSize];
+alignas(16) unsigned char g_offmapPolicyObjects[kStandInOffmapCount][kStandInOffmapKindSize];
+alignas(16) unsigned char g_offmapStatusObjects[kStandInOffmapCount][kStandInOffmapKindSize];
+void* g_tradeRouteRegistrySlot = nullptr;
+void* g_offmapPowerRegistrySlot = nullptr;
+void* g_offmapPolicyRegistrySlot = nullptr;
+void* g_offmapStatusRegistrySlot = nullptr;
+std::size_t g_tradeRouteObjectCount = 0;
+std::size_t g_offmapPowerObjectCount = 0;
+std::size_t g_offmapPolicyObjectCount = 0;
+std::size_t g_offmapStatusObjectCount = 0;
+int g_tradeRouteCtorCalls = 0;
+int g_offmapPowerCtorCalls = 0;
+
+void ResetTradeOffmapStandIn() {
+    std::memset(g_tradeRouteRegistry, 0, sizeof(g_tradeRouteRegistry));
+    std::memset(g_offmapPolicyRegistry, 0, sizeof(g_offmapPolicyRegistry));
+    std::memset(g_offmapStatusRegistry, 0, sizeof(g_offmapStatusRegistry));
+    std::memset(g_offmapPowerRegistry, 0, sizeof(g_offmapPowerRegistry));
+    std::memset(g_tradeRouteObjects, 0, sizeof(g_tradeRouteObjects));
+    std::memset(g_offmapPowerObjects, 0, sizeof(g_offmapPowerObjects));
+    std::memset(g_offmapPolicyObjects, 0, sizeof(g_offmapPolicyObjects));
+    std::memset(g_offmapStatusObjects, 0, sizeof(g_offmapStatusObjects));
+    g_tradeRouteObjectCount = 0;
+    g_offmapPowerObjectCount = 0;
+    g_offmapPolicyObjectCount = 0;
+    g_offmapStatusObjectCount = 0;
+    g_tradeRouteCtorCalls = 0;
+    g_offmapPowerCtorCalls = 0;
+    g_tradeRouteRegistrySlot = g_tradeRouteRegistry;
+    g_offmapPowerRegistrySlot = g_offmapPowerRegistry;
+    g_offmapPolicyRegistrySlot = g_offmapPolicyRegistry;
+    g_offmapStatusRegistrySlot = g_offmapStatusRegistry;
+}
+
+void* TradeRouteStandInSlot() { return &g_tradeRouteRegistrySlot; }
+void* OffmapPowerStandInSlot() { return &g_offmapPowerRegistrySlot; }
+void* OffmapPolicyStandInSlot() { return &g_offmapPolicyRegistrySlot; }
+void* OffmapStatusStandInSlot() { return &g_offmapStatusRegistrySlot; }
+
+void* __cdecl StandInTradeRouteCtor(void* self, void* text, unsigned int ordinal) {
+    if (self == nullptr) return nullptr;
+    ++g_tradeRouteCtorCalls;
+    std::memset(self, 0, kStandInTradeRouteSize);
+    auto* bytes = static_cast<unsigned char*>(self);
+    const char* name = text != nullptr ? MsStringText(text) : "";
+    WriteStandInStringAt(self, 0x18, name);
+    const std::uint16_t word = static_cast<std::uint16_t>(ordinal);
+    std::memcpy(bytes + 0x3c, &word, sizeof(word));
+    const std::int32_t multiplier = 1000;
+    std::memcpy(bytes + 0x4c, &multiplier, sizeof(multiplier));
+    bytes[0x878] = 1;
+    return self;
+}
+
+void* __cdecl StandInTradeRouteHashInsert(void* hashHeader, void* object) {
+    (void)hashHeader;
+    return object;
+}
+
+void* __cdecl StandInTradeRouteFind(void* hashHeader, const void* name) {
+    if (hashHeader == nullptr || name == nullptr) return nullptr;
+    auto* reg = static_cast<unsigned char*>(hashHeader) - 0x10;
+    const char* text = MsStringText(name);
+    auto** begin = *reinterpret_cast<void***>(reg + 0x20);
+    auto** end = *reinterpret_cast<void***>(reg + 0x28);
+    for (auto** entry = begin; begin != nullptr && entry < end; ++entry) {
+        if (*entry == nullptr) continue;
+        if (std::strcmp(MsStringText(static_cast<unsigned char*>(*entry) + 0x18), text) == 0)
+            return *entry;
+    }
+    return nullptr;
+}
+
+void* SeedTradeRouteStandIn(const char* name) {
+    if (name == nullptr || g_tradeRouteObjectCount >= kStandInOffmapCount) return nullptr;
+    auto* object = g_tradeRouteObjects[g_tradeRouteObjectCount++];
+    std::string storage(name);
+    StandInTradeRouteCtor(object, &storage, static_cast<unsigned int>(g_tradeRouteObjectCount - 1));
+    void* element = object;
+    TestPushBack(g_tradeRouteRegistry + 0x20, &element);
+    return object;
+}
+
+int TradeRouteStandInVectorCount() {
+    auto** begin = *reinterpret_cast<void***>(g_tradeRouteRegistry + 0x20);
+    auto** end = *reinterpret_cast<void***>(g_tradeRouteRegistry + 0x28);
+    if (begin == nullptr || end == nullptr || end < begin) return 0;
+    return static_cast<int>(end - begin);
+}
+
+void* TradeRouteStandInVectorAt(int index) {
+    auto** begin = *reinterpret_cast<void***>(g_tradeRouteRegistry + 0x20);
+    auto** end = *reinterpret_cast<void***>(g_tradeRouteRegistry + 0x28);
+    if (begin == nullptr || end == nullptr || index < 0 || begin + index >= end) return nullptr;
+    return begin[index];
+}
+
+void* __cdecl StandInOffmapPowerCtor(void* self, unsigned int token) {
+    if (self == nullptr) return nullptr;
+    ++g_offmapPowerCtorCalls;
+    std::memset(self, 0, kStandInOffmapPowerSize);
+    auto* bytes = static_cast<unsigned char*>(self);
+    std::memcpy(bytes + 0x20, &token, sizeof(token));
+    for (std::size_t offset : {std::size_t{0x28}, std::size_t{0x48}, std::size_t{0x68},
+                               std::size_t{0x88}, std::size_t{0xa8}, std::size_t{0xc8},
+                               std::size_t{0xe8}, std::size_t{0x108}})
+        WriteStandInStringAt(self, offset, "");
+    const std::uint32_t day = 0x29c77f8u;
+    std::memcpy(bytes + 0x4a8, &day, sizeof(day));
+    const std::int32_t tier = 5;
+    std::memcpy(bytes + 0x500, &tier, sizeof(tier));
+    const std::uint32_t defaultToken = 0x18eu;
+    std::memcpy(bytes + 0x4f8, &defaultToken, sizeof(defaultToken));
+    std::memcpy(bytes + 0x4fc, &defaultToken, sizeof(defaultToken));
+    return self;
+}
+
+void* __cdecl StandInOffmapPowerFind(void* vector, unsigned int token) {
+    if (vector == nullptr) return nullptr;
+    auto** begin = *reinterpret_cast<void***>(vector);
+    auto** end = *reinterpret_cast<void***>(static_cast<unsigned char*>(vector) + 8);
+    for (auto** entry = begin; begin != nullptr && entry < end; ++entry) {
+        if (*entry == nullptr) continue;
+        std::uint32_t stored = 0;
+        std::memcpy(&stored, static_cast<unsigned char*>(*entry) + 0x20, sizeof(stored));
+        if (stored == token) return *entry;
+    }
+    return nullptr;
+}
+
+void* SeedOffmapPowerStandIn(const char* name) {
+    if (name == nullptr || g_offmapPowerObjectCount >= kStandInOffmapCount) return nullptr;
+    auto* object = g_offmapPowerObjects[g_offmapPowerObjectCount++];
+    std::string storage(name);
+    auto token = static_cast<unsigned int>(StandInTokenId(&storage));
+    StandInOffmapPowerCtor(object, token);
+    void* element = object;
+    TestPushBack(g_offmapPowerRegistry, &element);
+    return object;
+}
+
+int OffmapPowerStandInVectorCount() {
+    auto** begin = *reinterpret_cast<void***>(g_offmapPowerRegistry);
+    auto** end = *reinterpret_cast<void***>(g_offmapPowerRegistry + 8);
+    if (begin == nullptr || end == nullptr || end < begin) return 0;
+    return static_cast<int>(end - begin);
+}
+
+void* OffmapPowerStandInVectorAt(int index) {
+    auto** begin = *reinterpret_cast<void***>(g_offmapPowerRegistry);
+    auto** end = *reinterpret_cast<void***>(g_offmapPowerRegistry + 8);
+    if (begin == nullptr || end == nullptr || index < 0 || begin + index >= end) return nullptr;
+    return begin[index];
+}
+
+// A policy/status stand-in object through the shared event-modifier ctor (id 15264): the name
+// string at +0x368 comes from the ctor's raw 0x20-byte copy; the loader tail (flags zero, frame 1)
+// is written by ContentConstruct.
+void* SeedOffmapPolicyKindStandIn(unsigned char (*objects)[kStandInOffmapKindSize],
+                                  std::size_t& count, unsigned char* registry, const char* name) {
+    if (name == nullptr || count >= kStandInOffmapCount) return nullptr;
+    auto* object = objects[count++];
+    std::string storage(name);
+    StandInEventModifierDefinitionCtor(object, &storage, 0);
+    void* element = object;
+    TestPushBack(registry, &element);
+    return object;
+}
+
+void* SeedOffmapPolicyStandIn(const char* name) {
+    return SeedOffmapPolicyKindStandIn(g_offmapPolicyObjects, g_offmapPolicyObjectCount,
+                                       g_offmapPolicyRegistry, name);
+}
+void* SeedOffmapStatusStandIn(const char* name) {
+    return SeedOffmapPolicyKindStandIn(g_offmapStatusObjects, g_offmapStatusObjectCount,
+                                       g_offmapStatusRegistry, name);
+}
+
+int OffmapKindStandInVectorCount(unsigned char* registry) {
+    auto** begin = *reinterpret_cast<void***>(registry);
+    auto** end = *reinterpret_cast<void***>(registry + 8);
+    if (begin == nullptr || end == nullptr || end < begin) return 0;
+    return static_cast<int>(end - begin);
+}
+void* OffmapKindStandInVectorAt(unsigned char* registry, int index) {
+    auto** begin = *reinterpret_cast<void***>(registry);
+    auto** end = *reinterpret_cast<void***>(registry + 8);
+    if (begin == nullptr || end == nullptr || index < 0 || begin + index >= end) return nullptr;
+    return begin[index];
+}
+int OffmapPolicyStandInVectorCount() { return OffmapKindStandInVectorCount(g_offmapPolicyRegistry); }
+void* OffmapPolicyStandInVectorAt(int index) { return OffmapKindStandInVectorAt(g_offmapPolicyRegistry, index); }
+int OffmapStatusStandInVectorCount() { return OffmapKindStandInVectorCount(g_offmapStatusRegistry); }
+void* OffmapStatusStandInVectorAt(int index) { return OffmapKindStandInVectorAt(g_offmapStatusRegistry, index); }
+
+// The plain std::vector<int> grow (FUN_1400EB7B0, id 3100): reserve size+count elements (4 bytes
+// each), keep existing content, update begin/end/cap.
+void __cdecl StandInIntTokenGrow(void* header, std::size_t count) {
+    if (header == nullptr) return;
+    auto* h = static_cast<unsigned char*>(header);
+    unsigned char* begin = nullptr;
+    unsigned char* end = nullptr;
+    unsigned char* cap = nullptr;
+    std::memcpy(&begin, h + 0, sizeof(begin));
+    std::memcpy(&end, h + 8, sizeof(end));
+    std::memcpy(&cap, h + 16, sizeof(cap));
+    const std::size_t size = begin != nullptr && end >= begin ? (end - begin) / 4 : 0;
+    const std::size_t capacity = begin != nullptr && cap >= begin ? (cap - begin) / 4 : 0;
+    const std::size_t needed = size + count;
+    if (needed <= capacity) return;
+    std::size_t next = capacity == 0 ? 1 : capacity * 2;
+    if (next < needed) next = needed;
+    auto* grown = static_cast<unsigned char*>(std::malloc(next * 4));
+    if (grown == nullptr) return;
+    if (begin != nullptr && size > 0) std::memcpy(grown, begin, size * 4);
+    std::free(begin);
+    begin = grown;
+    end = grown + size * 4;
+    cap = grown + next * 4;
+    std::memcpy(h + 0, &begin, sizeof(begin));
+    std::memcpy(h + 8, &end, sizeof(end));
+    std::memcpy(h + 16, &cap, sizeof(cap));
 }
 
 }  // namespace ck2net_test

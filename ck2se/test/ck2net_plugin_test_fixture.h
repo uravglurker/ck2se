@@ -957,6 +957,34 @@ extern int g_wonderCtorCalls;
 extern int g_wonderUpgradeCtorCalls;
 void RunWonderTests(HMODULE module);
 
+// trade_route / offmap_power / offmap_policy / offmap_status content-kind stand-ins.
+void ResetTradeOffmapStandIn();
+void* TradeRouteStandInSlot();
+void* OffmapPowerStandInSlot();
+void* OffmapPolicyStandInSlot();
+void* OffmapStatusStandInSlot();
+void* SeedTradeRouteStandIn(const char* name);
+void* __cdecl StandInTradeRouteCtor(void* self, void* text, unsigned int ordinal);
+void* __cdecl StandInTradeRouteHashInsert(void* hashHeader, void* object);
+void* __cdecl StandInTradeRouteFind(void* hashHeader, const void* name);
+int TradeRouteStandInVectorCount();
+void* TradeRouteStandInVectorAt(int index);
+void* SeedOffmapPowerStandIn(const char* name);
+void* __cdecl StandInOffmapPowerCtor(void* self, unsigned int token);
+void* __cdecl StandInOffmapPowerFind(void* vector, unsigned int token);
+int OffmapPowerStandInVectorCount();
+void* OffmapPowerStandInVectorAt(int index);
+void* SeedOffmapPolicyStandIn(const char* name);
+void* SeedOffmapStatusStandIn(const char* name);
+int OffmapPolicyStandInVectorCount();
+void* OffmapPolicyStandInVectorAt(int index);
+int OffmapStatusStandInVectorCount();
+void* OffmapStatusStandInVectorAt(int index);
+void __cdecl StandInIntTokenGrow(void* header, std::size_t count);
+extern int g_tradeRouteCtorCalls;
+extern int g_offmapPowerCtorCalls;
+void RunTradeRouteOffmapTests(HMODULE module);
+
 // The holding_type modify-only stand-in: the fixed 9-slot pointer array behind DAT_1416674A0
 // and the nine 0x78 objects (class 0x18E, trigger clause at +0x10, slot index at +0x70).
 void ResetHoldingTypeStandIn();

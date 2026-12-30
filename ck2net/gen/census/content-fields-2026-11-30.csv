@@ -513,7 +513,7 @@ offmap_powers,0x40,0x1408a0d20,currency_name,0x48,0x20,string,,FUN_1400b1240,0x1
 offmap_powers,0x40,0x1408a0d20,currency_reset_on_dynasty_change,0x505,1,bool,,FUN_1401708a0,0x1408A0D20#L357; 0x1408A0D20#L358; 0x1408A0D20#L1; 0x1401708A0#L1,proved,
 offmap_powers,0x40,0x1408a0d20,diplomatic_range,0x2e8,,embedded-clause,,vtable-slot3,0x1408A0D20#L293; 0x1408A0D20#L294; 0x1408A0D20#L1,partial,
 offmap_powers,0x40,0x1408a0d20,display_trigger,0x408,,embedded-clause,,vtable-slot3,0x1408A0D20#L373; 0x1408A0D20#L374; 0x1408A0D20#L1,partial,
-offmap_powers,0x40,0x1408a0d20,file,0x28,0x20,string,,FUN_1400b1240,0x1408A0D20#L48; 0x1408A0D20#L59; 0x1408A0D20#L1; 0x1400B1240#L1,proved,
+offmap_powers,0x40,0x1408a0d20,name,0x28,0x20,string,,FUN_1400b1240,0x1408A0D20#L48; 0x1408A0D20#L59; 0x1408A0D20#L1; 0x1400B1240#L1,proved,
 offmap_powers,0x40,0x1408a0d20,government,0xe8,0x20,string,,FUN_1400b1240,0x1408A0D20#L62; 0x1408A0D20#L73; 0x1408A0D20#L1; 0x1400B1240#L1,proved,
 offmap_powers,0x40,0x1408a0d20,governor_title,,,,,,0x1408A0D20#L174; 0x1408A0D20#L1,unresolved,
 offmap_powers,0x40,0x1408a0d20,holder_succession,0x128,,embedded-clause,,vtable-slot3,0x1408A0D20#L187; 0x1408A0D20#L188; 0x1408A0D20#L1,partial,
@@ -527,7 +527,7 @@ offmap_powers,0x40,0x1408a0d20,temple_names,0x468,,unknown,,FUN_1408a2900,0x1408
 offmap_powers,0x40,0x1408a0d20,tier,0x500,4,undefined4,,raw-store,0x1408A0D20#L90; 0x1408A0D20#L92; 0x1408A0D20#L1,proved,
 offmap_powers,0x40,0x1408a0d20,tribute_decisions_trigger,0x348,,embedded-clause,,vtable-slot3,0x1408A0D20#L318; 0x1408A0D20#L319; 0x1408A0D20#L1,partial,
 offmap_powers,0x40,0x1408a0d20,window_name,,,,,,0x1408A0D20#L344; 0x1408A0D20#L1,unresolved,
-offmap_policies,0x41,0x140897ec0,,,,,,,0x140897EC0#L1,kind-summary,"keys_found=2; keys_with_offset=1; shipped=9; census_status=proved; shared_handler_with=offmap_statuses; handler 0x140897ec0 comes from loader FUN_14038de10 vtable 0x14101fa98 slot 4, not the census ctor FUN_1408700e0 base"
+offmap_policies,0x41,0x140897ec0,,,,,,,0x140897EC0#L1,kind-summary,"keys_found=2; keys_with_offset=1; shipped=3; census_status=proved; shared_handler_with=offmap_statuses; handler 0x140897ec0 comes from loader FUN_14038de10 vtable 0x14101fa98 slot 4, not the census ctor FUN_1408700e0 base"
 offmap_policies,0x41,0x140897ec0,flags,,,,,,0x140897EC0#L49; 0x140897EC0#L214; 0x140897EC0#L1,unresolved,
 offmap_policies,0x41,0x140897ec0,frame,0x438,4,int,,FUN_1409097a0,0x140897EC0#L42; 0x140897EC0#L43; 0x140897EC0#L1; 0x1409097A0#L1,proved,
 offmap_statuses,0x42,0x140897ec0,,,,,,,0x140897EC0#L1,kind-summary,"keys_found=2; keys_with_offset=1; shipped=unknown; census_status=proved; shared_handler_with=offmap_policies; handler 0x140897ec0 comes from loader FUN_14038e480 vtable 0x14101fa98 slot 4, not the census ctor FUN_1408700e0 base"

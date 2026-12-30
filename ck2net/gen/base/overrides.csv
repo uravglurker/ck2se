@@ -491,3 +491,30 @@ content,wonder_upgrade,ai_will_do,AiWillDo,ScoreBlock?,hand,,compound,,"0x90-byt
 content,wonder_upgrade,flags,Flags,IList<string>,hand,,compound,,"int-token list at +0x200 (token 0x28c2, vtable 0x141006fe0); interned token ids, dedup; create-only",hand,0x140C0ADE0#L45-L158,
 content,wonder_upgrade,local_modifier,LocalModifier,ModifierBlock,hand,,compound,,"embedded 0x398 modifier block at wonder_upgrade+0x218; declaration keys use the local_modifier. prefix",hand,0x140C0ADE0#L174-L176,
 content,wonder_upgrade,owner_modifier,OwnerModifier,ModifierBlock,hand,,compound,,"embedded 0x398 modifier block at wonder_upgrade+0x5b0; declaration keys use the owner_modifier. prefix",hand,0x140C0ADE0#L196-L198,
+content,trade_route,wealth,Wealth,int,bag,,,,token 0x2739; stored x1000 (milli script units),proved,0x140A9F130#L17-L19,@0x40:i32
+content,trade_route,wealth_change,WealthChange,int,bag,,,,token 0x2735; stored x1000 (milli script units),proved,0x140A9F130#L47-L49,@0x44:i32
+content,trade_route,multiplier,Multiplier,int,bag,,,,token 0x2953; stored x1000 (milli script units); ctor default 1000,proved,0x140A9F130#L59-L61,@0x4c:i32
+content,trade_route,start,Start,IList<int>,hand,,compound,,int-list create-only at +0x798 (province ids); the writer appends ints into the std::vector<int>; modify-existing refused,hand,0x140A9F130#L21-L23,
+content,trade_route,trade_post_display_trigger,TradePostDisplayTrigger,"Func<Character, bool>?",hand,,compound,,"embedded trigger clause at trade_route+0x818 (token 0x35df, vtable 0x140FF2D40); installed through the DefinitionClause seam",hand,0x140A9F130#L63-L66,
+content,offmap_power,name,DisplayName,string,bag,,,,token 0x1b (key-token-map name; the census file row is corrected); display/localisation key; Title reads this field,proved,0x1408A0D20#L48-L60,
+content,offmap_power,window_name,WindowName,string,bag,,,,token 0x3602; display key,proved,0x1408A0D20#L344-L355,
+content,offmap_power,button_name,ButtonName,string,bag,,,,token 0x360b; display key,proved,0x1408A0D20#L360-L372,
+content,offmap_power,holder_title,HolderTitle,string,bag,,,,token 0x357c; the resolved pointer at +0x10 is re-run by the after-insert title pass FUN_1408A18B0,proved,0x1408A0D20#L161-L172,
+content,offmap_power,governor_title,GovernorTitle,string,bag,,,,token 0x357d; the resolved pointer at +0x18 is re-run by the after-insert title pass FUN_1408A18B0,proved,0x1408A0D20#L174-L185,
+content,offmap_power,government,Government,string,bag,,,,token 0x27b7; the resolved pointer at +0x488 is re-run by the after-insert government pass FUN_1408A2410,proved,0x1408A0D20#L62-L74,
+content,offmap_power,sound,Sound,string,bag,,,,token 0x29fc; sound name,proved,0x1408A0D20#L76-L88,
+content,offmap_power,currency_gain,CurrencyGain,string,bag,,,,token 0x35ac; interned modifier token id (FUN_140C37D50); shipped monthly_grace,proved,0x1408A0D20#L299-L317,
+content,offmap_power,non_aggression_modifier,NonAggressionModifier,string,bag,,,,token 0x35e0; interned modifier token id (FUN_140C37D50); shipped peace_deal_with_china,proved,0x1408A0D20#L327-L343,
+content,offmap_power,beginning_of_history,BeginningOfHistory,string,bag,,,,token 0x3626; date string parsed by FUN_140622EE0 into the 8-byte date at +0x4a8,proved,0x1408A0D20#L472-L476,
+content,offmap_power,policies,Policies,IList<string>,hand,,compound,,"int-token vector at +0x2b8 (token 0x3581); names intern to policy tokens, deduplicated; create-only",hand,0x1408A0D20#L194-L240,
+content,offmap_power,statuses,Statuses,IList<string>,hand,,compound,,"int-token vector at +0x2d0 (token 0x3582); names intern to status tokens, deduplicated; create-only",hand,0x1408A0D20#L241-L292,
+content,offmap_power,diplomatic_range,DiplomaticRange,"Func<Character, bool>?",hand,,compound,,"embedded trigger clause at offmap_power+0x2e8 (token 0x358b, vtable 0x140FF2D40); installed through the DefinitionClause seam",hand,0x1408A0D20#L293-L295,
+content,offmap_power,tribute_decisions_trigger,TributeDecisionsTrigger,"Func<Character, bool>?",hand,,compound,,"embedded trigger clause at offmap_power+0x348 (token 0x35af, vtable 0x140FF2D40)",hand,0x1408A0D20#L318-L320,
+content,offmap_power,boon_decisions_trigger,BoonDecisionsTrigger,"Func<Character, bool>?",hand,,compound,,"embedded trigger clause at offmap_power+0x3a8 (token 0x35b0, vtable 0x140FF2D40)",hand,0x1408A0D20#L321-L323,
+content,offmap_power,display_trigger,DisplayTrigger,"Func<Character, bool>?",hand,,compound,,"embedded trigger clause at offmap_power+0x408 (token 0x360c, vtable 0x140FF2D40)",hand,0x1408A0D20#L373-L375,
+content,offmap_policy,flags,Flags,IList<string>,hand,,compound,,"int-token vector at +0x420 (token 0x28c2); names intern to flag tokens, deduplicated; safe on existing (appends missing tokens)",hand,0x140897EC0#L49-L252,
+content,offmap_policy,is_visible,IsVisible,"Func<Character, bool>?",hand,,compound,,"embedded trigger clause at +0x3b8 (token 0x34af, vtable 0x140FF2D40); installed through the DefinitionClause seam",hand,0x140870C40#L14-L18,
+content,offmap_policy,static_modifier_cap,StaticModifierCap,int,bag,,,,token 0x34f7; int default -1,proved,0x140870C40#L20-L23,@0x418:i32
+content,offmap_status,flags,Flags,IList<string>,hand,,compound,,"int-token vector at +0x420 (token 0x28c2); names intern to flag tokens, deduplicated; safe on existing (appends missing tokens)",hand,0x140897EC0#L49-L252,
+content,offmap_status,is_visible,IsVisible,"Func<Character, bool>?",hand,,compound,,"embedded trigger clause at +0x3b8 (token 0x34af, vtable 0x140FF2D40); installed through the DefinitionClause seam",hand,0x140870C40#L14-L18,
+content,offmap_status,static_modifier_cap,StaticModifierCap,int,bag,,,,token 0x34f7; int default -1,proved,0x140870C40#L20-L23,@0x418:i32

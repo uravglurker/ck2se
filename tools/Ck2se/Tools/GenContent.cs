@@ -37,6 +37,8 @@ public static class GenContent
         "council-voting-list", "special-troop-name",
         "bit-flag", "holding-index-list", "tier-list", "cost-flag",
         "token-list", "upgrade-ref-list", "stage-list", "string-map",
+        "int-token-list", "int-list", "int-list-list", "token-id-string", "date-string",
+        "object-list", "sub-object", "pointer-ref",
     };
 
     // Alias writers share an engine slot with a canonical width>0 row, so they are accepted on
@@ -46,6 +48,7 @@ public static class GenContent
         ["int32"] = new[] { "trait-visibility", "int32-alias", "years-alias" },
         ["loc-key"] = new[] { "trait-string-alias" },
         ["graphical-culture-ref"] = new[] { "graphical-culture-append" },
+        ["token-list"] = new[] { "int-token-list" },
     };
 
     private static readonly Dictionary<string, string> ExpectedWriter = new(StringComparer.Ordinal)
@@ -82,6 +85,14 @@ public static class GenContent
         ["upgrade-ref-list"] = "upgrade-ref-list",
         ["stage-list"] = "stage-list",
         ["string-map"] = "string-map",
+        ["int-token-list"] = "int-token-list",
+        ["int-list"] = "int-list",
+        ["int-list-list"] = "int-list-list",
+        ["token-id"] = "token-id-string",
+        ["date"] = "date-string",
+        ["object-list"] = "object-list",
+        ["sub-object"] = "sub-object",
+        ["pointer-ref"] = "pointer-ref",
     };
 
     private static readonly string[] EnumColumns = { "enum", "name", "value", "locator", "status" };
@@ -134,6 +145,7 @@ public static class GenContent
         ["none"] = "None", ["name-hash"] = "NameHash", ["name-scan"] = "NameScan",
         ["token-hash"] = "TokenHash", ["token-search"] = "TokenSearch",
         ["linear-scan"] = "LinearScan",
+        ["token-scan"] = "TokenScan",
     };
 
     private static readonly Dictionary<string, string> Statuses = new(StringComparer.Ordinal)
@@ -186,6 +198,14 @@ public static class GenContent
         ["upgrade-ref-list"] = new("UpgradeRefList", "IList<string>"),
         ["stage-list"] = new("StageList", "object"),
         ["string-map"] = new("StringMap", "object"),
+        ["int-token-list"] = new("TokenList", "IList<string>"),
+        ["int-list"] = new("IntList", "IList<int>"),
+        ["int-list-list"] = new("IntListList", "IList<IList<int>>"),
+        ["token-id"] = new("TokenId", "string"),
+        ["date"] = new("Date", "string"),
+        ["object-list"] = new("ObjectList", "object"),
+        ["sub-object"] = new("SubObject", "object"),
+        ["pointer-ref"] = new("PointerRef", "string"),
     };
 
     private sealed record FieldType(string Cpp, string? Cs, string? EnumName = null, int Bit = -1);
@@ -1266,6 +1286,13 @@ public static class GenContent
             "        UpgradeRefList = 28,",
             "        StageList = 29,",
             "        StringMap = 30,",
+            "        IntList = 31,",
+            "        IntListList = 32,",
+            "        TokenId = 33,",
+            "        Date = 34,",
+            "        ObjectList = 35,",
+            "        SubObject = 36,",
+            "        PointerRef = 37,",
             "    };",
             "",
             "    inline constexpr std::uint8_t kCtorArg = 1u << 0;",
@@ -1283,7 +1310,7 @@ public static class GenContent
             "    enum class Ck2NetIdScan : std::uint8_t { None = 0, Vector = 1, Family = 2 };",
             "    enum class Ck2NetSave : std::uint8_t { None = 0, Name = 1, Ordinal = 2, NameAndOrdinal = 3 };",
             "    enum class Ck2NetAfterInsert : std::uint8_t { None = 0, ParseVtable3 = 1, CultureAliasMaps = 2 };",
-            "    enum class Ck2NetFind : std::uint8_t { None = 0, NameHash = 1, TokenHash = 2, TokenSearch = 3, NameScan = 4, LinearScan = 5 };",
+            "    enum class Ck2NetFind : std::uint8_t { None = 0, NameHash = 1, TokenHash = 2, TokenSearch = 3, NameScan = 4, LinearScan = 5, TokenScan = 6 };",
             "    enum class Ck2NetWrapper : std::uint8_t { W0 = 0, W1 = 1, W2 = 2, W3 = 3, W4 = 4, W5 = 5 };",
             "    enum class Ck2NetStatus : std::uint8_t { Proved = 0, Inferred = 1 };",
             "",

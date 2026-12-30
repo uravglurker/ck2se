@@ -29,6 +29,7 @@ internal static class ContentSelfTest
         CheckGovernmentSurface();
         CheckRetinueSubunitSurface();
         CheckWonderSurface();
+        CheckTradeRouteOffmapSurface();
         CheckHoldingTypeSurface();
         CheckTraitSurface();
         CheckLawSurface();
@@ -721,6 +722,74 @@ internal static class ContentSelfTest
             BindingFlags.NonPublic | BindingFlags.Static);
         Check(upgradeHand is not null && (int)upgradeHand.GetRawConstantValue()! == 7,
             "WonderUpgrade carries seven hand members (Active, AiWillDo, Allow, Flags, LocalModifier, OwnerModifier, Potential)");
+    }
+
+    /// <summary>The trade_route and offmap power/policy/status surfaces: the milli scalars,
+    /// the IList<int> start list, the token-key display name, the flag/policy lists and clauses.</summary>
+    private static void CheckTradeRouteOffmapSurface()
+    {
+        var route = new TradeRoute("probe_route");
+        route.Wealth = 7.5;
+        route.WealthChange = 3;
+        route.Multiplier = 1.25;
+        route.Start.Add(811);
+        route.TradePostDisplayTrigger = me => true;
+        Check(route.ContentKind == "trade_route" &&
+              Recorded(route, "wealth") is int wealth && wealth == 7500 &&
+              Recorded(route, "wealth_change") is int change && change == 3000 &&
+              Recorded(route, "multiplier") is int multiplier && multiplier == 1250 &&
+              Recorded(route, "start") is int[] start && start.Length == 1 && start[0] == 811 &&
+              route.TradePostDisplayTrigger != null,
+            "TradeRoute records milli scalars, the int start list and the display-trigger clause");
+        Check(typeof(TradeRoute).GetProperty("Start")?.PropertyType == typeof(IList<int>) &&
+              typeof(TradeRoute).GetProperty("Modifiers")?.PropertyType == typeof(ModifierBlock),
+            "TradeRoute exposes Start as IList<int> and the +0x50 Modifiers block");
+
+        var power = new OffmapPower("probe_power");
+        power.DisplayName = "probe_china";
+        power.WindowName = "probe_window";
+        power.CurrencyGain = "monthly_grace";
+        power.BeginningOfHistory = "618.6.18";
+        power.Tier = 4;
+        power.Policies.Add("china_open");
+        power.DisplayTrigger = me => true;
+        Check(power.ContentKind == "offmap_power" && power.Title == "probe_china" &&
+              Recorded(power, "name") is string name && name == "probe_china" &&
+              Recorded(power, "policies") is string[] policies && policies.Length == 1 &&
+              policies[0] == "china_open" &&
+              typeof(OffmapPower).GetProperty("File") is null &&
+              typeof(OffmapPower).GetProperty("Policies")?.PropertyType == typeof(IList<string>) &&
+              typeof(OffmapPower).GetProperty("DisplayTrigger")?.PropertyType == typeof(Func<Character, bool>),
+            "OffmapPower reads the display name, has no bogus File member, and exposes the policies list and clauses");
+
+        var policy = new OffmapPolicy("probe_policy");
+        policy.Frame = 2;
+        policy.StaticModifierCap = 5;
+        policy.Flags.Add("disallow_interactions");
+        policy.IsVisible = me => true;
+        Check(policy.ContentKind == "offmap_policy" &&
+              Recorded(policy, "frame") is int frame && frame == 2 &&
+              Recorded(policy, "static_modifier_cap") is int cap && cap == 5 &&
+              Recorded(policy, "flags") is string[] flags && flags.Length == 1 &&
+              typeof(OffmapPolicy).GetProperty("Flags")?.PropertyType == typeof(IList<string>) &&
+              typeof(OffmapPolicy).GetProperty("IsVisible")?.PropertyType == typeof(Func<Character, bool>) &&
+              typeof(OffmapPolicy).GetProperty("Modifiers")?.PropertyType == typeof(ModifierBlock),
+            "OffmapPolicy records frame, static_modifier_cap, flags and the is_visible clause with Modifiers");
+        var status = new OffmapStatus("probe_status");
+        status.Frame = 3;
+        status.Flags.Add("disallow_troops");
+        Check(status.ContentKind == "offmap_status" && status.Title == "probe_status" &&
+              status.Description == "probe_status_desc" &&
+              Recorded(status, "frame") is int statusFrame && statusFrame == 3 &&
+              typeof(OffmapStatus).GetProperty("Flags")?.PropertyType == typeof(IList<string>),
+            "OffmapStatus records frame and flags with the name-derived loc keys");
+        Check(typeof(TradeRoute).GetConstructor(Type.EmptyTypes) is not null &&
+              typeof(ICk2Net).GetMethod("Wonder") is not null &&
+              typeof(ICk2Net).GetMethod("TradeRoute") is not null &&
+              typeof(ICk2Net).GetMethod("OffmapPower") is not null &&
+              typeof(ICk2Net).GetMethod("OffmapPolicy") is not null &&
+              typeof(ICk2Net).GetMethod("OffmapStatus") is not null,
+            "ICk2Net carries the Wonder/TradeRoute/OffmapPower/OffmapPolicy/OffmapStatus declaration methods");
     }
 
     /// <summary>The modify-only holding_type surface: the fixed-slot name loc keys, the trigger

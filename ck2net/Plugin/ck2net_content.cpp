@@ -110,6 +110,11 @@ constexpr ModifierBlockKindRow kModifierBlockKinds[] = {
      "-> local_modifier +0x10 and owner_modifier +0x3a8; the stage key handler 0x140BF75A0 has no "
      "decompiled body, so the key-to-offset map is inferred and stage fields are refused first cut",
      0x10u},
+    {"trade_route",
+     "0x140A9ECE0#L45 (the ctor calls FUN_14086CD20 on object+0x50) -> the 0x398 modifier block at "
+     "+0x50; 0x140A9F130#L55-L57 (token 0x287a) hands the block to its handler; the second block "
+     "at +0x3e8 has no key or reader",
+     0x50u},
 };
 constexpr std::size_t kModifierBlockKindRows =
     sizeof(kModifierBlockKinds) / sizeof(kModifierBlockKinds[0]);
@@ -223,6 +228,10 @@ constexpr ContentKindDef kContentKindDefs[] = {
     {"retinue_subunits", "retinue_subunit", "retinue_subunit"},
     {"wonders", "wonder", "wonder"},
     {"wonder_upgrades", "wonder_upgrade", "wonder_upgrade"},
+    {"trade_routes", "trade_route", "trade_route"},
+    {"offmap_powers", "offmap_power", "offmap_power"},
+    {"offmap_policies", "offmap_policy", "offmap_policy"},
+    {"offmap_statuses", "offmap_status", "offmap_status"},
     {"succession_voting", "succession_voting", "succession_voting"},
     {"game_rules", "game_rule", "game_rule"},
     {"nicknames", "nickname", "nickname"},
@@ -731,6 +740,22 @@ int __cdecl TableDeclareContent(const char* kind, const char* modId, const char*
                 return 0;
             }
         }
+        if (std::strcmp(kind, "offmap_power") == 0) {
+            for (const char* refused : {"holder_succession", "buttons", "icon_triggers",
+                                        "monthly_currency_gain", "temple_names", "coa_religion"}) {
+                if (std::strcmp(wire.field, refused) != 0) continue;
+                Log(2, "ck2se: content: mod '%s' kind 'offmap_power' declaration '%s' refused: "
+                       "field '%s' is a nested sub-object/pointer not carried first cut",
+                    modId, name, refused);
+                return 0;
+            }
+        }
+        if (std::strcmp(kind, "trade_route") == 0 && std::strcmp(wire.field, "path") == 0) {
+            Log(2, "ck2se: content: mod '%s' kind 'trade_route' declaration '%s' refused: field "
+                   "'path' is a vector of 0x30-byte int-vector blocks - not carried first cut",
+                modId, name);
+            return 0;
+        }
         if (std::strcmp(kind, "law") == 0 &&
             (std::strcmp(wire.field, "default_selection") == 0 ||
              std::strcmp(wire.field, "ai_will_revoke") == 0 ||
@@ -963,6 +988,22 @@ void ContentConstruct(const ck2net::Ck2NetKindDesc& kind, void* object, const ch
     if (kind.ctorArgs != nullptr && std::strcmp(kind.ctorArgs, "$ordinal,$name") == 0) {
         auto ordinalCtor = reinterpret_cast<void(__cdecl*)(void*, std::uint32_t, void*)>(ctor);
         ordinalCtor(object, ordinal, text);
+        WriteDefinitionModifierBlock(kind, object, name);
+        return;
+    }
+
+    // offmap_policy/offmap_status: the generic (name, ordinal) ctor call matches, but the loader
+    // tail zeroes the flags vector at +0x420, sets frame +0x438 = 1 and patches the object vtable
+    // to 0x14101FA98 (0x14038DE10#L213-L219, 0x14038E480#L213-L219).
+    if (std::strcmp(kind.kind, "offmap_policy") == 0 ||
+        std::strcmp(kind.kind, "offmap_status") == 0) {
+        reinterpret_cast<void(__cdecl*)(void*, void*, std::uint32_t)>(ctor)(object, text, ordinal);
+        auto* bytes = static_cast<unsigned char*>(object);
+        std::memset(bytes + 0x420, 0, 0x18);
+        const std::uint32_t frame = 1;
+        std::memcpy(bytes + 0x438, &frame, sizeof(frame));
+        if (void* vtable = ContentResolveRva(0x101fa98u))
+            std::memcpy(bytes, &vtable, sizeof(vtable));
         WriteDefinitionModifierBlock(kind, object, name);
         return;
     }
@@ -1740,6 +1781,140 @@ bool ContentWriteField(const ck2net::Ck2NetKindDesc& kind, void* object,
                       "is a custom 0x40 string map; not carried first cut");
         return false;
     }
+    if (writer == "int-token-list") {
+        // offmap_power policies/statuses (+0x2b8/+0x2d0) and offmap_policy/status flags (+0x420):
+        // plain std::vector<int> {begin, end, cap}; each name interns to a token id, is
+        // deduplicated against the stored ids and appended; grow through FUN_1400EB7B0 (id 3100).
+        if (field.offset + 0x18u > kind.size) {
+            std::snprintf(error, capacity, "the int-token vector header exceeds the object");
+            return false;
+        }
+        auto intern = reinterpret_cast<std::uint32_t(__cdecl*)(void*)>(
+            ContentResolveId(kIdTokenId));
+        auto grow = reinterpret_cast<void(__cdecl*)(void*, std::size_t)>(ContentResolveId(3100));
+        if (intern == nullptr || grow == nullptr) {
+            std::snprintf(error, capacity, "the int-token-list adapter is not resolved in this host");
+            return false;
+        }
+        auto* base = static_cast<unsigned char*>(object) + field.offset;
+        for (std::uint32_t index = 0; index < value.itemCount; ++index) {
+            const char* name = value.items != nullptr && value.items[index] != nullptr
+                                   ? value.items[index]
+                                   : "";
+            if (name[0] == '\0') continue;
+            alignas(16) unsigned char text[0x20] = {};
+            FillContentString(text, name, std::strlen(name));
+            const std::uint32_t token = intern(text);
+            unsigned char* begin = nullptr;
+            unsigned char* end = nullptr;
+            unsigned char* cap = nullptr;
+            std::memcpy(&begin, base + 0x0, sizeof(begin));
+            std::memcpy(&end, base + 0x8, sizeof(end));
+            std::memcpy(&cap, base + 0x10, sizeof(cap));
+            bool duplicate = false;
+            for (unsigned char* cursor = begin; cursor != nullptr && cursor + 4 <= end; cursor += 4) {
+                std::uint32_t existing = 0;
+                std::memcpy(&existing, cursor, sizeof(existing));
+                if (existing == token) {
+                    duplicate = true;
+                    break;
+                }
+            }
+            if (duplicate) continue;
+            if (end == cap) {
+                grow(base, 1);
+                std::memcpy(&end, base + 0x8, sizeof(end));
+                std::memcpy(&cap, base + 0x10, sizeof(cap));
+                if (end == cap) {
+                    std::snprintf(error, capacity, "the int-token vector did not grow");
+                    return false;
+                }
+            }
+            std::memcpy(end, &token, sizeof(token));
+            end += sizeof(token);
+            std::memcpy(base + 0x8, &end, sizeof(end));
+        }
+        return true;
+    }
+    if (writer == "int-list") {
+        // trade_route start (+0x798): std::vector<int> of province ids, create-only.
+        if (field.offset + 0x18u > kind.size) {
+            std::snprintf(error, capacity, "the int-list vector header exceeds the object");
+            return false;
+        }
+        auto grow = reinterpret_cast<void(__cdecl*)(void*, std::size_t)>(ContentResolveId(3100));
+        if (grow == nullptr) {
+            std::snprintf(error, capacity, "the int-list adapter is not resolved in this host");
+            return false;
+        }
+        auto* base = static_cast<unsigned char*>(object) + field.offset;
+        for (std::uint32_t index = 0; index < value.itemCount; ++index) {
+            const char* item = value.items != nullptr && value.items[index] != nullptr
+                                   ? value.items[index]
+                                   : "";
+            if (item[0] == '\0') continue;
+            const std::int32_t number = static_cast<std::int32_t>(std::strtoll(item, nullptr, 10));
+            unsigned char* end = nullptr;
+            unsigned char* cap = nullptr;
+            std::memcpy(&end, base + 0x8, sizeof(end));
+            std::memcpy(&cap, base + 0x10, sizeof(cap));
+            if (end == cap) {
+                grow(base, 1);
+                std::memcpy(&end, base + 0x8, sizeof(end));
+                std::memcpy(&cap, base + 0x10, sizeof(cap));
+                if (end == cap) {
+                    std::snprintf(error, capacity, "the int-list vector did not grow");
+                    return false;
+                }
+            }
+            std::memcpy(end, &number, sizeof(number));
+            end += sizeof(number);
+            std::memcpy(base + 0x8, &end, sizeof(end));
+        }
+        return true;
+    }
+    if (writer == "int-list-list") {
+        std::snprintf(error, capacity,
+                      "is a vector of 0x30-byte int-vector path blocks; not carried first cut");
+        return false;
+    }
+    if (writer == "token-id-string") {
+        if (field.width != 4 || field.offset + 4u > kind.size) {
+            std::snprintf(error, capacity, "the token-id field has an invalid offset or width");
+            return false;
+        }
+        auto intern = reinterpret_cast<std::uint32_t(__cdecl*)(void*)>(
+            ContentResolveId(kIdTokenId));
+        if (intern == nullptr || value.text == nullptr) {
+            std::snprintf(error, capacity, "the token-id string adapter is not resolved");
+            return false;
+        }
+        alignas(16) unsigned char text[0x20] = {};
+        FillContentString(text, value.text, std::strlen(value.text));
+        const std::uint32_t token = intern(text);
+        std::memcpy(static_cast<unsigned char*>(object) + field.offset, &token, sizeof(token));
+        return true;
+    }
+    if (writer == "date-string") {
+        if (field.offset + 8u > kind.size) {
+            std::snprintf(error, capacity, "the date field exceeds the object");
+            return false;
+        }
+        auto parse = reinterpret_cast<void(__cdecl*)(void*, void*)>(ContentResolveId(11765));
+        if (parse == nullptr || value.text == nullptr) {
+            std::snprintf(error, capacity, "the date parser is not resolved in this host");
+            return false;
+        }
+        alignas(16) unsigned char text[0x20] = {};
+        FillContentString(text, value.text, std::strlen(value.text));
+        parse(static_cast<unsigned char*>(object) + field.offset, text);
+        return true;
+    }
+    if (writer == "object-list" || writer == "sub-object" || writer == "pointer-ref") {
+        std::snprintf(error, capacity,
+                      "is a nested sub-object/pointer list; not carried first cut");
+        return false;
+    }
     if (writer == "cost-flag") {
         // costs_prestige (0x32a6) and costs_piety (0x371a) share the int32 enum at +0x4d8
         // (0 gold, 1 prestige, 2 piety). The parser stores the enum only for yes and leaves the
@@ -1895,6 +2070,13 @@ void* ContentFindName(const ck2net::Ck2NetKindDesc& kind, void* registry, const 
         ContentResolveId(kIdTokenId));
     if (intern == nullptr) return nullptr;
     const std::uint32_t id = intern(text);
+    if (kind.find == ck2net::Ck2NetFind::TokenScan) {
+        // offmap_power: FUN_1408A2500 (id 15563) is a 2-arg linear token scan (registry, id);
+        // the product TokenSearch passes a third validity flag that function does not take.
+        auto byId = reinterpret_cast<void*(__cdecl*)(void*, std::uint32_t)>(
+            ContentResolveId(kind.findId));
+        return byId != nullptr ? byId(registry, id) : nullptr;
+    }
     if (kind.find == ck2net::Ck2NetFind::TokenHash) {
         auto byId = reinterpret_cast<void*(__cdecl*)(void*, std::uint32_t)>(
             ContentResolveId(kind.findId));
@@ -2125,6 +2307,32 @@ std::uint32_t ContentMaxOrdinal(const ck2net::Ck2NetKindDesc& kind, void* regist
             maximum = value;
     }
     return maximum;
+}
+
+void ContentAfterInsertOffmapPower(const ck2net::Ck2NetKindDesc& kind, void* registry,
+                                   void* object, bool existing) {
+    (void)kind;
+    (void)existing;
+    if (object == nullptr) return;
+    // The two after-load passes the engine ran before the append window: FUN_1408A18B0 resolves
+    // holder_title/governor_title pointers at +0x10/+0x18 (id 15558, per object) and FUN_1408A2410
+    // resolves the government pointer at +0x488 over the whole vector (id 15562). Re-run them
+    // when the ids resolve; otherwise the pointers stay at the engine sentinels.
+    if (auto* titlePass = reinterpret_cast<void(__cdecl*)(void*)>(ContentResolveId(15558))) {
+        __try {
+            titlePass(object);
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+        }
+    }
+    if (registry != nullptr) {
+        if (auto* governmentPass =
+                reinterpret_cast<void(__cdecl*)(void*)>(ContentResolveId(15562))) {
+            __try {
+                governmentPass(registry);
+            } __except (EXCEPTION_EXECUTE_HANDLER) {
+            }
+        }
+    }
 }
 
 void ContentLog(int level, const char* line) { Log(level, "%s", line); }

@@ -2194,6 +2194,34 @@ CK2SE_PLUGIN_EXPORT void* Ck2NetTest_WonderUpgradeObject(const char* name) {
     return ContentFindName(ck2net::content::wonder_upgrade::kKind, registry, name);
 }
 
+CK2SE_PLUGIN_EXPORT void* Ck2NetTest_TradeRouteObject(const char* name) {
+    if (name == nullptr) return nullptr;
+    void* registry = ContentResolveRegistry(ck2net::content::trade_route::kKind);
+    if (registry == nullptr) return nullptr;
+    return ContentFindName(ck2net::content::trade_route::kKind, registry, name);
+}
+
+CK2SE_PLUGIN_EXPORT void* Ck2NetTest_OffmapPowerObject(const char* name) {
+    if (name == nullptr) return nullptr;
+    void* registry = ContentResolveRegistry(ck2net::content::offmap_power::kKind);
+    if (registry == nullptr) return nullptr;
+    return ContentFindName(ck2net::content::offmap_power::kKind, registry, name);
+}
+
+CK2SE_PLUGIN_EXPORT void* Ck2NetTest_OffmapPolicyObject(const char* name) {
+    if (name == nullptr) return nullptr;
+    void* registry = ContentResolveRegistry(ck2net::content::offmap_policy::kKind);
+    if (registry == nullptr) return nullptr;
+    return ContentFindName(ck2net::content::offmap_policy::kKind, registry, name);
+}
+
+CK2SE_PLUGIN_EXPORT void* Ck2NetTest_OffmapStatusObject(const char* name) {
+    if (name == nullptr) return nullptr;
+    void* registry = ContentResolveRegistry(ck2net::content::offmap_status::kKind);
+    if (registry == nullptr) return nullptr;
+    return ContentFindName(ck2net::content::offmap_status::kKind, registry, name);
+}
+
 // Tears down the managed children of the wonder's two embedded clauses (+0x58, +0x128).
 CK2SE_PLUGIN_EXPORT int Ck2NetTest_DestroyWonderClauses(void* object) {
     if (object == nullptr) return 0;

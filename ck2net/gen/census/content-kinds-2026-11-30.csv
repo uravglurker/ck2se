@@ -23,7 +23,7 @@ artifact_spawns,0x3d,database object DAT_14185a728 (0x3d) via FUN_14017df50; par
 bloodlines,0x46,FUN_1401843b0,DAT_141665d80,A1 hash+vector,FUN_1408700e0 base,1216,"ordinal (inferred, not observed)",247,22,"247, shared base ctor",inferred
 trade_routes,0x25,FUN_140aa0e80,DAT_141667538,A2 (vector at +0x20),FUN_140a9ece0,2176,not observed,2,23,2 definitions,inferred
 offmap_powers,0x40,FUN_1408a1e70,DAT_141667380,A1 hash+vector,FUN_1408a06c0,1288,offmap_currencies block exists,1,24,one DLC surface,proved
-offmap_policies,0x41,FUN_14038de10,DAT_14185a8c0,A1 hash+vector,FUN_1408700e0 base,1088,not observed,9,25,pairs with offmap powers,proved
+offmap_policies,0x41,FUN_14038de10,DAT_14185a8c0,A1 hash+vector,FUN_1408700e0 base,1088,not observed,3,25,pairs with offmap powers,proved
 offmap_statuses,0x42,FUN_14038e480,DAT_14185a8c8,A1 hash+vector,FUN_1408700e0 base,1088,not observed,unknown,26,pairs with offmap powers,proved
 execution_methods,0x37,FUN_140355db0,&PTR_PTR_1413d6bf8 (static vector),A2 (vector at +0x10),unknown,360,c_d=death_execution (reference),35,27,execution UI only,inferred
 event_modifiers,0x17,"FUN_140872bf0 (ck2/source/modifier.cpp; reads the path table itself, #L78-L79)",modifier manager (FUN_140870cb0),unknown,unknown,unknown,"modifier=""<name>""",1517,28,"largest count in the tree but a modifier vocabulary, not an instantiated object",inferred

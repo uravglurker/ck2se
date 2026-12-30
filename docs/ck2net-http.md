@@ -753,7 +753,7 @@ the declared/recorded/applied counts and item names/ids, whether content append 
 mod's namespace ranges. Read-only; no body context and no game phase (launcher, mainMenu, inGame answer alike). Kind
 filter: path segment (`/game/content/events`) or query (`/game/content?kind=events`); path wins; case-insensitive on
 the canonical name or singular alias; the reply reports the canonical name; anything else is `400` on the HTTP thread.
-Without a filter every mod's `kinds` array holds all thirty kinds in this order, zero-filled; a filter narrows
+Without a filter every mod's `kinds` array holds all thirty-four kinds in this order, zero-filled; a filter narrows
 only `kinds`, while `namespaces` stays. `holding_type` is modify-only (a fixed 9-slot array; only its `trigger` clause
 can be rewritten) and is deliberately not a manifest kind: it never appears in `kinds`, `/game/content/holding_types`
 is an unknown filter (`400`), and its clause install/refusal is a native log line only.
@@ -783,6 +783,10 @@ is an unknown filter (`400`), and its clause install/refusal is a native log lin
 | `retinue_subunits` | `retinue_subunit` | append window (`retinue_subunit`) |
 | `wonders` | `wonder` | append window (`wonder`) |
 | `wonder_upgrades` | `wonder_upgrade` | append window (`wonder_upgrade`) |
+| `trade_routes` | `trade_route` | append window (`trade_route`) |
+| `offmap_powers` | `offmap_power` | append window (`offmap_power`) |
+| `offmap_policies` | `offmap_policy` | append window (`offmap_policy`) |
+| `offmap_statuses` | `offmap_status` | append window (`offmap_status`) |
 | `succession_voting` | `succession_voting` | append window (`succession_voting`) |
 | `game_rules` | `game_rule` | append window (`game_rule`) |
 | `nicknames` | `nickname` | append window (`nickname`) |

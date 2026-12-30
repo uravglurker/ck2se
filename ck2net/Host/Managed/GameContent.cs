@@ -29,7 +29,8 @@ namespace Ck2Net.Host
             "opinion_modifiers", "minor_titles", "job_titles", "job_actions",
             "council_positions", "cb_types", "mercenaries", "culture_groups", "cultures",
             "religion_groups", "religions", "religion_modifiers", "law_groups", "laws",
-            "governments", "retinue_subunits", "wonders", "wonder_upgrades", "succession_voting",
+            "governments", "retinue_subunits", "wonders", "wonder_upgrades", "trade_routes",
+            "offmap_powers", "offmap_policies", "offmap_statuses", "succession_voting",
             "game_rules", "nicknames",
             "defined_text",
             "traits", "on_actions", "namespaces",
@@ -200,6 +201,10 @@ namespace Ck2Net.Host
             Add("retinue_subunits", "retinue_subunit");
             Add("wonders", "wonder");
             Add("wonder_upgrades", "wonder_upgrade");
+            Add("trade_routes", "trade_route");
+            Add("offmap_powers", "offmap_power");
+            Add("offmap_policies", "offmap_policy");
+            Add("offmap_statuses", "offmap_status");
             Add("succession_voting", "succession_voting");
             Add("game_rules", "game_rule");
             Add("nicknames", "nickname");

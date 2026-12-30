@@ -845,6 +845,31 @@ bool Applier::Validate(const Ck2NetKindDesc& kind,
             }
         }
 
+        if (std::strcmp(kind.kind, "offmap_power") == 0)
+        {
+            for (const char* refused : {"holder_succession", "buttons", "icon_triggers",
+                                        "monthly_currency_gain", "temple_names", "coa_religion"})
+            {
+                if (byName.find(refused) == byName.end())
+                    continue;
+                Logf(kLogError,
+                     "ck2se: content: mod '%s' kind 'offmap_power' declaration '%s' refused: field "
+                     "'%s' is a nested sub-object/pointer not carried first cut",
+                     declaration->modId.c_str(), declaration->name.c_str(), refused);
+                return false;
+            }
+        }
+
+        if (std::strcmp(kind.kind, "trade_route") == 0 &&
+            byName.find("path") != byName.end())
+        {
+            Logf(kLogError,
+                 "ck2se: content: mod '%s' kind 'trade_route' declaration '%s' refused: field "
+                 "'path' is a vector of 0x30-byte int-vector blocks - not carried first cut",
+                 declaration->modId.c_str(), declaration->name.c_str());
+            return false;
+        }
+
         for (const auto& entry : byName)
         {
             const Ck2NetFieldDesc* desc = FindField(kind, entry.first.c_str());
@@ -887,7 +912,8 @@ bool Applier::Validate(const Ck2NetKindDesc& kind,
                        std::strcmp(desc->script, "intermarry") == 0) &&
                      !(std::strcmp(kind.kind, "government") == 0 && IsStringLike(desc->type)) &&
                      !(std::strcmp(kind.kind, "wonder") == 0) &&
-                     !(std::strcmp(kind.kind, "wonder_upgrade") == 0))
+                     !(std::strcmp(kind.kind, "wonder_upgrade") == 0) &&
+                     !(std::strcmp(kind.kind, "offmap_power") == 0))
             {
                 // The job_action events list names events resolved by the object finaliser against
                 // the event manager, not definitions in the kind's own registry.

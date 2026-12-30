@@ -68,6 +68,20 @@ and a CK2 3.3.3 `CK2game.exe` (`--exe` or `CK2_GAME_EXE`). It writes
   `token-list` / `upgrade-ref-list` / `stage-list` / `string-map` types and writers, the
   create-only `flags`/`available_upgrades`/`stage`/`background_overrides` rows (stage and
   background_overrides refused first cut), wonder's `default_picture_stage` +1 writer store,
+  plus `trade_route`, `offmap_power`, `offmap_policy` and `offmap_status` (`trade_routes` /
+  `offmap_powers` / `offmap_policies` / `offmap_statuses` families; 6 + 26 + 4 + 4 field rows):
+  `trade_route` is A1 `rva:0x1667538` with `count=0x10`/`begin=0x20`, size `0x880`, ctor 18351,
+  insert 18381, find 18382, name `0x18`, save none, and the new `int-list` / `int-list-list`
+  writers (`start` create-only; `path` refused first cut) plus the `+0x50` modifier-kind row;
+  `offmap_power` is A2 `rva:0x1667380`, size `0x508`, ctor 15554 with `$id`, find `token-scan`
+  15563 (the plugin calls the 2-arg `FUN_1408A2500` directly instead of TokenSearch's 3-arg call),
+  save name, the `token-id-string` / `date-string` / `int-token-list` writers, `object-list` /
+  `sub-object` / `pointer-ref` refused rows and the title/government after-insert hook;
+  `offmap_policy`/`offmap_status` are A1 on `rva:0x185a8c0`/`0x185a8c8` (`count=0x18`,
+  `begin=0`), size `0x440`, ctor 15264 with a `ContentConstruct` loader tail, insert 4121,
+  find 4122, name `0x368`, save name. The census corrections: `offmap_powers` `file` ->
+  `name` (token `0x1b`, key-token-map names it `name`), and `offmap_policies` shipped count 9 -> 3
+  (3 definitions ship in `00_offmap_policies.txt`).
   wonder_upgrade's milli gold costs and its `ai_will_do` int-factor weighted block at `+0x170`;
   wonder_upgrade's `local_modifier`/`owner_modifier` blocks at `+0x218`/`+0x5b0` are hand
   `ModifierBlock` members with prefixed keys and named-block rows, and `wonder_stage` has a base
@@ -131,10 +145,11 @@ and a CK2 3.3.3 `CK2game.exe` (`--exe` or `CK2_GAME_EXE`). It writes
   the culture and religion ctors take and `ContentLinkParentCulture` fills after the construct.
   `kinds.csv` names each
   registry's finder shape in `find` (`none`, `name-hash`, `name-scan`, `token-hash`, `token-search`,
-  `linear-scan`) and its CK2AL id in `find_id`, so one data-driven `ContentFindName` serves every
-  kind instead of per-kind branches; `name-scan` is the linear-scan finder whose result is checked
+  `linear-scan`, `token-scan`) and its CK2AL id in `find_id`, so one data-driven `ContentFindName`
+  serves every kind instead of per-kind branches; `name-scan` is the linear-scan finder whose result is checked
   against the name because a miss returns the default sentinel; `linear-scan` is the plugin-side
-  A3 vector walk that needs no engine finder id (`find_id` is empty). A kind whose base type carries
+  A3 vector walk that needs no engine finder id (`find_id` is empty); `token-scan` is the 2-arg
+  `FUN_1408A2500` token scan (`offmap_power`, `find_id` 15563). A kind whose base type carries
   hand `ModifierBlock` members for named embedded blocks records its keys in the bag as
   `<block>.<slot>`; the plugin routes those prefixes to the block base offset before descriptor
   validation, so the bare block key stays an unlisted field and refuses. `engine_after_insert`
@@ -213,8 +228,8 @@ refuses it, so the kind is modify-only and only its clause row is used) and `tok
 
 | Census file | Bytes | SHA-256 |
 | --- | ---: | --- |
-| `content-fields-2026-11-30.csv` | 91605 | `c10b85089270af49918d2a199676a4f86c228ad56fa56bd5ee9aaf5d14296e47` |
-| `content-kinds-2026-11-30.csv` | 12066 | `e57b316fc4ae44fd7146fad1bded5728350a4f361fd5e5441964108cb620c599` |
+| `content-fields-2026-11-30.csv` | 91747 | `688ca5af8afbce8c671fe91ee5afcac38586d9b720f9d3888ce6e68fd0f23848` |
+| `content-kinds-2026-11-30.csv` | 12066 | `75f7313286693c6c966ad33f81c9d7233d53aa00a246b5a359972814f410dc18` |
 | `events-decisions-2026-12-01.csv` | 25917 | `21daf85c5d4cb89a73eec70f55b246b297fc62415f1cdd855906c2cfce6d8592` |
 | `factory-arms.csv` | 20998 | `2b06ad3201c607393c6fd353b707377bcc09d6ed50a8e3775872574a20969d40` |
 | `key-dispatch.csv` | 808861 | `b9cb232c9ff35b31435840f19f8614868461fcfdec1cf6bc4882287d6edafc4b` |
@@ -225,7 +240,7 @@ refuses it, so the kind is modify-only and only its clause row is used) and `tok
 | `vtable-classes.csv` | 7792429 | `f30c8faabd4702a2d2bc67fd347083afa1a1099e6d521c25c9e3592c0f814064` |
 | `writer-bodies.csv` | 240 | `6e5dff223daee21ffe29a7f19dcbfd0a381d3d447505cf9f8f3e011e4faf2a7b` |
 
-Total tracked size of `ck2net/gen/census/`: 11,603,996 bytes.
+Total tracked size of `ck2net/gen/census/`: 11,604,237 bytes.
 
 ## Commands
 

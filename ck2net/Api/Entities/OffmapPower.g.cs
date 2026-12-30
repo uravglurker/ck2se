@@ -11,8 +11,8 @@ namespace Ck2Net.Api
     public sealed partial class OffmapPower : ContentDefinition
     {
         internal const int kEntityOffmapPower = 21;
-        internal const int kExpectedHandMembers = 0;
-        internal static readonly string[] kHandMemberNames = {  };
+        internal const int kExpectedHandMembers = 6;
+        internal static readonly string[] kHandMemberNames = { "BoonDecisionsTrigger", "DiplomaticRange", "DisplayTrigger", "Policies", "Statuses", "TributeDecisionsTrigger" };
 
         private readonly string _name = "";
 
@@ -26,6 +26,8 @@ namespace Ck2Net.Api
         public string Name => _name;
 
         public string Title => GetBag<string>("name", ""); // localisation key, not text
+
+        // 6 hand members live in OffmapPower.cs; ck2net/gen/base/members.csv names them.
 
         private T GetBag<T>(string field, T fallback)
         {
@@ -46,10 +48,28 @@ namespace Ck2Net.Api
         }
 
 
+        public string BeginningOfHistory
+        {
+            get => GetBag<string>("beginning_of_history", default!);
+            set => Set("beginning_of_history", value);
+        }
+
+        public string ButtonName
+        {
+            get => GetBag<string>("button_name", default!);
+            set => Set("button_name", value);
+        }
+
         public bool CurrencyBelowZero
         {
             get => GetBag<bool>("currency_below_zero", false);
             set => Set("currency_below_zero", value);
+        }
+
+        public string CurrencyGain
+        {
+            get => GetBag<string>("currency_gain", default!);
+            set => Set("currency_gain", value);
         }
 
         public string CurrencyName
@@ -64,16 +84,34 @@ namespace Ck2Net.Api
             set => Set("currency_reset_on_dynasty_change", value);
         }
 
-        public string File
+        public string DisplayName
         {
-            get => GetBag<string>("file", default!);
-            set => Set("file", value);
+            get => GetBag<string>("name", default!);
+            set => Set("name", value);
         }
 
         public string Government
         {
             get => GetBag<string>("government", default!);
             set => Set("government", value);
+        }
+
+        public string GovernorTitle
+        {
+            get => GetBag<string>("governor_title", default!);
+            set => Set("governor_title", value);
+        }
+
+        public string HolderTitle
+        {
+            get => GetBag<string>("holder_title", default!);
+            set => Set("holder_title", value);
+        }
+
+        public string NonAggressionModifier
+        {
+            get => GetBag<string>("non_aggression_modifier", default!);
+            set => Set("non_aggression_modifier", value);
         }
 
         public string Sound
@@ -86,6 +124,12 @@ namespace Ck2Net.Api
         {
             get => GetBag<uint>("tier", default(uint));
             set => Set("tier", value);
+        }
+
+        public string WindowName
+        {
+            get => GetBag<string>("window_name", default!);
+            set => Set("window_name", value);
         }
     }
 }

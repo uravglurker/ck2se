@@ -186,6 +186,10 @@ void ContentAfterInsert(const ck2net::Ck2NetKindDesc& kind, void* registry, void
         ContentAfterInsertLawAndGroup(kind, registry, object);
         return;
     }
+    if (std::strcmp(kind.kind, "offmap_power") == 0) {
+        ContentAfterInsertOffmapPower(kind, registry, object, existing);
+        return;
+    }
     // The trait fan-out and job_title's cached-pointer/voter list are loader-after-insert work
     // that is not idempotent, so a modify-existing write does not re-run them.
     if (existing)

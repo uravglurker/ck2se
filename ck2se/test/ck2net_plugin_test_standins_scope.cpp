@@ -684,6 +684,25 @@ std::uintptr_t __cdecl StubLookup(std::uint64_t id) {
     if (address == 0x14026F4F0) {
         return reinterpret_cast<std::uintptr_t>(&StandInUpgradeRefAppend);
     }
+    // trade_route / offmap_power / offmap_policy / offmap_status content kinds.
+    if (address == 0x140A9ECE0) {
+        return reinterpret_cast<std::uintptr_t>(&StandInTradeRouteCtor);
+    }
+    if (address == 0x140AA1A60) {
+        return reinterpret_cast<std::uintptr_t>(&StandInTradeRouteHashInsert);
+    }
+    if (address == 0x140AA1B20) {
+        return reinterpret_cast<std::uintptr_t>(&StandInTradeRouteFind);
+    }
+    if (address == 0x1408A06C0) {
+        return reinterpret_cast<std::uintptr_t>(&StandInOffmapPowerCtor);
+    }
+    if (address == 0x1408A2500) {
+        return reinterpret_cast<std::uintptr_t>(&StandInOffmapPowerFind);
+    }
+    if (address == 0x1400EB7B0) {
+        return reinterpret_cast<std::uintptr_t>(&StandInIntTokenGrow);
+    }
     // The government object ctor (id 14070), its holding/tier index maps (ids 17322/17933).
     if (address == 0x1407AE330) {
         return reinterpret_cast<std::uintptr_t>(&StandInGovernmentCtor);

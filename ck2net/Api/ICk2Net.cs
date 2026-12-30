@@ -129,6 +129,18 @@ namespace Ck2Net.Api
         /// <summary>Records one wonder_upgrade definition for the native loader: picture, build_time, the milli gold costs, show_in_history, the three clauses, the int-factor ai_will_do block, the two named modifier blocks and the create-only flag token list. A name the registry already answers starts prefilled from that upgrade's readable fields and writes only what the builder sets; flags stays create-only.</summary>
         string WonderUpgrade(string name, Action<WonderUpgrade> body);
 
+        /// <summary>Records one trade_route definition for the native loader: the milli wealth/wealth_change/multiplier, the modifier block at +0x50, the trade_post_display_trigger clause and the create-only province-id start list. A name the registry already answers starts prefilled from that route's readable fields and writes only what the builder sets; start and path stay create-only (path is refused first cut).</summary>
+        string TradeRoute(string name, Action<TradeRoute> body);
+
+        /// <summary>Records one offmap_power definition for the native loader: the display/window/button/currency names, holder/governor title and government names, sound, currency_gain/non_aggression_modifier token keys, the date, tier and currency bools, the four clauses and the create-only policy/status token lists. A name the registry already answers starts prefilled from that power's readable fields and writes only what the builder sets; the nested holder_succession/temple_names/icon_triggers/buttons/monthly_currency_gain lists, coa_religion and the resolved title/government pointers stay refused first cut; title/government pointers are re-resolved by the after-insert hand hook.</summary>
+        string OffmapPower(string name, Action<OffmapPower> body);
+
+        /// <summary>Records one offmap_policy definition for the native loader: frame, static_modifier_cap, the flags token list, is_visible clause and the shared modifier block at +0. A name the registry already answers starts prefilled from that policy's readable fields and writes only what the builder sets; the identity name/description are never rewritten.</summary>
+        string OffmapPolicy(string name, Action<OffmapPolicy> body);
+
+        /// <summary>Records one offmap_status definition for the native loader: frame, static_modifier_cap, the flags token list, is_visible clause and the shared modifier block at +0. A name the registry already answers starts prefilled from that status's readable fields and writes only what the builder sets; the identity name/description are never rewritten.</summary>
+        string OffmapStatus(string name, Action<OffmapStatus> body);
+
         /// <summary>Rewrites the trigger clause (+0x10) on one of the nine fixed holding_type slots (castle, city, temple, trade_post, family_palace, tribal, nomad, fort, hospital). Modify-only: a holding type cannot be added - a new name is refused with one line (the fixed 9-slot array); Trigger goes to the clause seam in TriggerInstall mode (Replace by default). A body that sets no Trigger sends nothing.</summary>
         string HoldingType(string name, Action<HoldingType> body);
 
@@ -541,6 +553,54 @@ namespace Ck2Net.Api
 
             var definition = new WonderUpgrade(name);
             Ck2NetRuntime.PrefillContent("wonder_upgrade", name, definition);
+            body(definition);
+            Ck2NetRuntime.DeclareContent(name, definition);
+            return name;
+        }
+
+        public string TradeRoute(string name, Action<TradeRoute> body)
+        {
+            ArgumentNullException.ThrowIfNull(name);
+            ArgumentNullException.ThrowIfNull(body);
+
+            var definition = new TradeRoute(name);
+            Ck2NetRuntime.PrefillContent("trade_route", name, definition);
+            body(definition);
+            Ck2NetRuntime.DeclareContent(name, definition);
+            return name;
+        }
+
+        public string OffmapPower(string name, Action<OffmapPower> body)
+        {
+            ArgumentNullException.ThrowIfNull(name);
+            ArgumentNullException.ThrowIfNull(body);
+
+            var definition = new OffmapPower(name);
+            Ck2NetRuntime.PrefillContent("offmap_power", name, definition);
+            body(definition);
+            Ck2NetRuntime.DeclareContent(name, definition);
+            return name;
+        }
+
+        public string OffmapPolicy(string name, Action<OffmapPolicy> body)
+        {
+            ArgumentNullException.ThrowIfNull(name);
+            ArgumentNullException.ThrowIfNull(body);
+
+            var definition = new OffmapPolicy(name);
+            Ck2NetRuntime.PrefillContent("offmap_policy", name, definition);
+            body(definition);
+            Ck2NetRuntime.DeclareContent(name, definition);
+            return name;
+        }
+
+        public string OffmapStatus(string name, Action<OffmapStatus> body)
+        {
+            ArgumentNullException.ThrowIfNull(name);
+            ArgumentNullException.ThrowIfNull(body);
+
+            var definition = new OffmapStatus(name);
+            Ck2NetRuntime.PrefillContent("offmap_status", name, definition);
             body(definition);
             Ck2NetRuntime.DeclareContent(name, definition);
             return name;

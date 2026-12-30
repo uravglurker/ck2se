@@ -182,8 +182,12 @@ namespace content
                              " exceeds size " + Hex(kind.size);
                 return audit;
             }
+            // offmap_power's nameOffset 0x20 is the 4-byte block-name token id (the display
+            // string at +0x28 is a regular field); every other kind's identity is a 0x20 string.
+            const std::uint32_t nameSpan =
+                std::strcmp(kind.kind, "offmap_power") == 0 ? 4u : 0x20u;
             if (kind.nameOffset != 0 &&
-                RangesOverlap(field.offset, field.width, kind.nameOffset, 0x20u))
+                RangesOverlap(field.offset, field.width, kind.nameOffset, nameSpan))
             {
                 audit.failed = true;
                 audit.line = std::string("field '") + field.script + "' at " +

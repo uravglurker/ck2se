@@ -435,6 +435,7 @@ namespace Ck2Net.Api
             float => 4,
             string => 5,
             string[] => 6,
+            int[] => 6,
             _ => 1,
         };
 
@@ -630,6 +631,16 @@ namespace Ck2Net.Api
                         spec.Items = block;
                         spec.ItemCount = items.Length;
                         break;
+                    case int[] numbers:
+                        var numberPointers = new nint[numbers.Length];
+                        for (int item = 0; item < numbers.Length; ++item)
+                            numberPointers[item] = Utf8(numbers[item].ToString(System.Globalization.CultureInfo.InvariantCulture));
+                        nint numberBlock = Marshal.AllocCoTaskMem(IntPtr.Size * numbers.Length);
+                        allocations.Add(numberBlock);
+                        Marshal.Copy(numberPointers, 0, numberBlock, numbers.Length);
+                        spec.Items = numberBlock;
+                        spec.ItemCount = numbers.Length;
+                        break;
                     case bool boolean:
                         spec.Integer = boolean ? 1 : 0;
                         break;
@@ -821,6 +832,14 @@ namespace Ck2Net.Api
                         DeclareWonderMembers(name, wonder);
                     if (declared != 0 && definition is WonderUpgrade upgrade)
                         DeclareWonderUpgradeMembers(modId, name, upgrade);
+                    if (declared != 0 && definition is TradeRoute tradeRoute)
+                        DeclareTradeRouteMembers(name, tradeRoute);
+                    if (declared != 0 && definition is OffmapPower offmapPower)
+                        DeclareOffmapPowerMembers(name, offmapPower);
+                    if (declared != 0 && definition is OffmapPolicy offmapPolicy)
+                        DeclareOffmapPolicyMembers(name, offmapPolicy);
+                    if (declared != 0 && definition is OffmapStatus offmapStatus)
+                        DeclareOffmapStatusMembers(name, offmapStatus);
                     return declared != 0 ? 1 : 0;
                 }
             }
@@ -954,6 +973,43 @@ namespace Ck2Net.Api
                 SetDefinitionClause("wonder_upgrade", name, "active", ClauseInstall.Replace, upgrade.Active);
             if (upgrade.AiWillDo != null)
                 SetContentWeightedBlock(modId, "wonder_upgrade", name, "ai_will_do", upgrade.AiWillDo);
+        }
+
+        private static void DeclareTradeRouteMembers(string name, TradeRoute route)
+        {
+            if (route.TradePostDisplayTrigger != null)
+                SetDefinitionClause("trade_route", name, "trade_post_display_trigger",
+                    ClauseInstall.Replace, route.TradePostDisplayTrigger);
+        }
+
+        private static void DeclareOffmapPowerMembers(string name, OffmapPower power)
+        {
+            if (power.DiplomaticRange != null)
+                SetDefinitionClause("offmap_power", name, "diplomatic_range", ClauseInstall.Replace,
+                    power.DiplomaticRange);
+            if (power.TributeDecisionsTrigger != null)
+                SetDefinitionClause("offmap_power", name, "tribute_decisions_trigger",
+                    ClauseInstall.Replace, power.TributeDecisionsTrigger);
+            if (power.BoonDecisionsTrigger != null)
+                SetDefinitionClause("offmap_power", name, "boon_decisions_trigger",
+                    ClauseInstall.Replace, power.BoonDecisionsTrigger);
+            if (power.DisplayTrigger != null)
+                SetDefinitionClause("offmap_power", name, "display_trigger", ClauseInstall.Replace,
+                    power.DisplayTrigger);
+        }
+
+        private static void DeclareOffmapPolicyMembers(string name, OffmapPolicy policy)
+        {
+            if (policy.IsVisible != null)
+                SetDefinitionClause("offmap_policy", name, "is_visible", ClauseInstall.Replace,
+                    policy.IsVisible);
+        }
+
+        private static void DeclareOffmapStatusMembers(string name, OffmapStatus status)
+        {
+            if (status.IsVisible != null)
+                SetDefinitionClause("offmap_status", name, "is_visible", ClauseInstall.Replace,
+                    status.IsVisible);
         }
 
         /// <summary>Records the hand clause members of a Government declaration after its field bag: the base 0x940 clauses go through the clause seam in Replace mode (the pointer-stored triggers create or reuse their 0x60 block; the embedded triggers/effects join their compound). Omitted members send nothing, so an existing government keeps its parsed clauses.</summary>

@@ -1551,6 +1551,8 @@ const ck2net::Ck2NetKindDesc* ContentKindDesc(const char* kind);
 unsigned char __cdecl TableReadContentFields(const char* kindUtf8, const char* nameUtf8,
                                              void* outBuffer, int outCapacity,
                                              int* outWrittenBytes);
+void ContentAfterInsertOffmapPower(const ck2net::Ck2NetKindDesc& kind, void* registry, void* object,
+                                   bool existing);
 void ContentAfterInsert(const ck2net::Ck2NetKindDesc& kind, void* registry, void* object,
                         bool existing);
 bool ContentLinkParent(const ck2net::Ck2NetKindDesc& kind, void* registry, void* object, const char* parentName);

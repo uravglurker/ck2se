@@ -53,26 +53,11 @@ content,objectives,player_allow,0x1403690e0,no handler read,"the census names th
 content,objectives,potential_traits,0x1403690e0,no handler read,"the census names the field but not its type (unknown), so there is no typed read"
 content,objectives,society_plot,0x1403690e0,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
 content,objectives,success,0x1403690e0,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
-content,offmap_policies,flags,0x140897ec0,no handler read,the census did not resolve a handler field for this key
-content,offmap_powers,beginning_of_history,0x1408a0d20,no handler read,"the census names the field but not its type (unknown), so there is no typed read"
-content,offmap_powers,boon_decisions_trigger,0x1408a0d20,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
-content,offmap_powers,button_name,0x1408a0d20,no handler read,the census did not resolve a handler field for this key
 content,offmap_powers,buttons,0x1408a0d20,no handler read,the census did not resolve a handler field for this key
 content,offmap_powers,coa_religion,0x1408a0d20,no handler read,the census did not resolve a handler field for this key
-content,offmap_powers,currency_gain,0x1408a0d20,no handler read,the census did not resolve a handler field for this key
-content,offmap_powers,diplomatic_range,0x1408a0d20,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
-content,offmap_powers,display_trigger,0x1408a0d20,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
-content,offmap_powers,governor_title,0x1408a0d20,no handler read,the census did not resolve a handler field for this key
 content,offmap_powers,holder_succession,0x1408a0d20,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
-content,offmap_powers,holder_title,0x1408a0d20,no handler read,the census did not resolve a handler field for this key
 content,offmap_powers,icon_triggers,0x1408a0d20,no handler read,the census did not resolve a handler field for this key
-content,offmap_powers,non_aggression_modifier,0x1408a0d20,no handler read,the census did not resolve a handler field for this key
-content,offmap_powers,policies,0x1408a0d20,no handler read,the census did not resolve a handler field for this key
-content,offmap_powers,statuses,0x1408a0d20,no handler read,the census did not resolve a handler field for this key
 content,offmap_powers,temple_names,0x1408a0d20,no handler read,"the census names the field but not its type (unknown), so there is no typed read"
-content,offmap_powers,tribute_decisions_trigger,0x1408a0d20,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
-content,offmap_powers,window_name,0x1408a0d20,no handler read,the census did not resolve a handler field for this key
-content,offmap_statuses,flags,0x140897ec0,no handler read,the census did not resolve a handler field for this key
 content,religions,alternate_start,0x140993a20,no handler read,the census did not resolve a handler field for this key
 content,religions,corneredTileSpriteType,0x140993a20,no handler read,"the census names the field but not its type (embedded-clause), so there is no typed read"
 content,religions,name,0x140993a20,no handler read,token 0x1b is proved to be the script key name (0x140993a20#L104 -> FUN_1409933f0 string at +0x48); the member is deferred

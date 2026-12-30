@@ -11,8 +11,8 @@ namespace Ck2Net.Api
     public sealed partial class OffmapStatus : ContentDefinition
     {
         internal const int kEntityOffmapStatus = 23;
-        internal const int kExpectedHandMembers = 0;
-        internal static readonly string[] kHandMemberNames = {  };
+        internal const int kExpectedHandMembers = 2;
+        internal static readonly string[] kHandMemberNames = { "Flags", "IsVisible" };
 
         private readonly string _name = "";
 
@@ -43,6 +43,8 @@ namespace Ck2Net.Api
             }
         }
 
+        // 2 hand members live in OffmapStatus.cs; ck2net/gen/base/members.csv names them.
+
         private T GetBag<T>(string field, T fallback)
         {
             IReadOnlyList<ContentValue> values = Values;
@@ -66,6 +68,12 @@ namespace Ck2Net.Api
         {
             get => GetBag<int>("frame", default(int));
             set => Set("frame", value);
+        }
+
+        public int StaticModifierCap
+        {
+            get => GetBag<int>("static_modifier_cap", default(int));
+            set => Set("static_modifier_cap", value);
         }
     }
 }
