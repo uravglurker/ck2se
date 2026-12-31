@@ -3769,6 +3769,42 @@ namespace
             }
             pump.Start();
             {
+                // Co-save over HTTP: a bare Kestrel handler thread has no ambient mod and is not the
+                // game thread, so global and entity calls fail closed without reading the handle;
+                // route data access goes through OnGameThread, which carries the route's ModId onto
+                // the pump thread, and a second route ModId has its own store section.
+                const int offThreadBaseReadsBefore = g_baseReadCalls;
+                const int noModLinesBefore = CountLogLinesContaining("no calling mod");
+                const int gameThreadLinesBefore = CountLogLinesContaining("not on the game thread");
+                problem = CheckHttp(port, "cosave http offthread", "GET", "/httptest/cosave/offthread",
+                                    "", 200,
+                                    {"\"global\":0", "\"globalHas\":false", "\"value\":0",
+                                     "\"has\":false"});
+                if (!problem.empty()) return Fail("%s", problem.c_str());
+                if (CountLogLinesContaining("no calling mod") < noModLinesBefore + 3)
+                    return Fail("bare HTTP cosave global calls did not log the no-calling-mod refusals "
+                                "(%d new line(s))",
+                                CountLogLinesContaining("no calling mod") - noModLinesBefore);
+                if (CountLogLinesContaining("not on the game thread") < gameThreadLinesBefore + 3)
+                    return Fail("bare HTTP cosave entity calls did not log the game-thread refusals "
+                                "(%d new line(s))",
+                                CountLogLinesContaining("not on the game thread") - gameThreadLinesBefore);
+                if (g_baseReadCalls != offThreadBaseReadsBefore)
+                    return Fail("a bare HTTP cosave entity call read the handle (%d BaseRead call(s))",
+                                g_baseReadCalls - offThreadBaseReadsBefore);
+                problem = CheckHttp(port, "cosave http ongamethread 1", "GET",
+                                    "/httptest/cosave/ongamethread", "", 200,
+                                    {"\"value\":1", "\"visits\":10", "\"has\":true"});
+                if (!problem.empty()) return Fail("%s", problem.c_str());
+                problem = CheckHttp(port, "cosave http ongamethread 2", "GET",
+                                    "/httptest/cosave/ongamethread", "", 200,
+                                    {"\"value\":2", "\"visits\":11", "\"has\":true"});
+                if (!problem.empty()) return Fail("%s", problem.c_str());
+                problem = CheckHttp(port, "cosave http other mod isolated", "GET",
+                                    "/httptest/cosave/other", "", 200, {"\"value\":0"});
+                if (!problem.empty()) return Fail("%s", problem.c_str());
+            }
+            {
                 auto expectStatus = [&](const char* label, int phase, int pausedKnown, int paused,
                                         int speedKnown, int speed, int dateKnown, int date,
                                         int playerKnown, int playerId, const char* playerName,

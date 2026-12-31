@@ -12,7 +12,7 @@ Related documents: [ck2net-templates.md](ck2net-templates.md) (scaffold, project
 - **Scopes and handles.** Script bodies run on a `Character` scope handle; `Title` and `Province` handles are reached by navigation and event targets. A handle is valid only for the duration of the call and must not be stored. Definition handles (`Trait`, `Culture`, `Religion`) and `EventTarget` live for the whole load and may be kept. See [The scope handle](#the-scope-handle).
 - **Tiers.** Tier 1 is the typed API (`me.Piety`, `me.HasTrait`, `me.FireEvent`). Tier 2 is `me.Check(text)` / `me.Do(text)`: a named scripted trigger or effect, else a script expression parsed per call. Tier 3 is `me.Pointer`, the raw game object with no guarantees. See [Three escape hatches](#three-escape-hatches).
 - **Adding behaviour.** A trigger is a function script calls. A decision and an event are objects the engine lists and opens, built through `net`. Content definitions (`net.Building` and the rest) are recorded at `Configure` and applied after it. On_actions have their own context. Existing keys can be overridden or wrapped. See [The registry](#the-registry), [Defining content](#defining-content) and [Overriding a key](#overriding-a-key).
-- **No state in a save.** Nothing on the mod class is saved. State that must survive a save lives in the game's own variables and flags - which is why the example counts prayers in a character variable.
+- **No state in a save on the mod class.** Nothing on the mod class is saved. State that must survive a save lives in the game's own variables and flags, or in the co-save bag (`net.Set`/`me.Set`, see [The co-save](#the-co-save)) - which is why the example counts prayers in a character variable.
 - **Logs.** A refusal or a caught exception writes one line to the dated core log (`<CK2 user dir>\ck2se\logs`) naming the mod and key, deduped where the same mistake repeats.
 
 ## Quick start
@@ -396,6 +396,64 @@ foreach (ProvinceId id in Provinces.Ids)     // the map's provinces, keyed by id
 This is bucket A of the engine's factory (the one the engine's own bodies read), not every character the factory ever built. Reading `Count` is not a scan, so `Count` plus one `foreach` is one scan; two loops are two. **The array holds ids, not handles**: a character's id is a u32 assigned once at creation, so a stored list stays valid and is re-resolved with `Characters.ById(id)`; a dead character keeps its id, so `ById` answers an empty handle. A `ProvinceId` is the map id. `ById` needs no body context: it resolves on the game thread wherever a character is needed, inside a hook body or in `request.OnGameThread` work (see [Running outside a body](#running-outside-a-body)).
 
 **One array per day, and the day is the engine's.** A save or load bumps a load epoch, so a freed world reallocated at the same address still rematerialises; a birth inside the day appears on the next day. **A second scan by the same caller in a day is attributed, not blocked:** it writes one line and still serves the array (one line per source, mod and day). The caller is the mod whose `Configure` or body is running. One walk per day, then the array read costs about 0.05 ms for 15k ids.
+
+## The co-save
+
+Each mod can keep its own typed state beside a save file without touching the save itself. The store is an in-memory bag partitioned by the calling mod: global keys on `net`, and per-entity keys on `Character`, `Province` and `Title`. At a game save the bag is written to `<save file>.cosave` beside the save, and the next load of that same save (matching checksum) restores it. Keys are private to the mod: there is no way to name or read another mod's section.
+
+| Call | Meaning |
+| --- | --- |
+| `net.Get<T>(key)` | `default(T)` when the key is missing or unreadable |
+| `net.Set<T>(key, value)` | stores `value` under `key`, replacing any earlier value; nothing is serialized until a game save |
+| `net.TryGet<T>(key, out T value)` | true only when the key exists and yields a value (a stored `0`, `false` or `null` is a value); false for missing or unreadable |
+| `net.Has(key)` | true when the key exists, including `0`, `false`, `null` and an unreadable blob |
+| `me.Get<T>(key)`, `me.Set<T>(key, value)`, `me.TryGet<T>(key, out T value)`, `me.Has(key)` | the same four calls as extension methods on a `Character`, `Province` or `Title`, scoped by the handle's persistent id (`Character.Id`, `Province.Id`, `Title.Id`) |
+| `entities.GetAll<T>(key)` | a materialised snapshot of the values the entities in the collection have for `key`, in collection order; entities without the key are skipped |
+| `entities.GetAllWithEntities<T>(key)` | the same snapshot paired with each entity that holds the value |
+
+```csharp
+// Counter and state that survive a save/load of this campaign.
+net.Set("counter", net.Get<int>("counter") + 1);
+me.Set("visits", me.Get<int>("visits") + 1);
+me.Set("state", new SaveState { Name = me.Name, Count = 3 });
+
+// Every vassal that has a value for the key, as a materialised snapshot.
+int total = 0;
+foreach (int visits in me.Vassals.GetAll<int>("visits"))
+    total += visits;
+foreach ((Character vassal, int visits) in me.Vassals.GetAllWithEntities<int>("visits"))
+    net.Log("visits " + vassal.Id + " = " + visits);
+```
+
+**Ownership is ambient.** A call belongs to the mod resolved from the runtime's ambient identity: the mod whose `Configure` is running, the body's mod inside a trigger, effect, event, decision, action or override, or the route's `ModId` inside `request.OnGameThread(...)`. A call outside all of those (a timer or a mod's own thread) has no calling mod and is refused with one log line: `Get` answers `default(T)` and `Set` writes nothing. A repeated refusal is deduped per process.
+
+**Keys.** An opaque non-empty string, matched exactly and case-sensitively, at most 512 UTF-8 bytes. A null, empty or over-long key is refused with one line and writes nothing.
+
+**Types.** Values are held live in memory and serialized with `System.Text.Json` using one shared option set: public properties with a public getter and setter, public fields, `[JsonIgnore]`, records and structs round-trip, and arrays, `List<T>`, `Dictionary<string, T>` and nested objects work as usual. `null` is a valid stored value. The declared `T` is both the stored type and the deserialization type: polymorphism is off unless the mod's own types opt in with `[JsonDerivedType]`, and a file's `type` field is diagnostic only and is never resolved with reflection. A delegate, stream, cycle or other unserializable value fails at save time, not at `Set`: that one value is omitted from the file with one log line naming mod, key and type, the rest of the file is written, and the in-memory entry is untouched. After a load an entry is a lazy JSON blob: the first `Get<T>` deserializes it and caches the value; a blob that no longer deserializes as `T` logs one line, answers `default(T)` from then on, and is written back unchanged at the next save. A live value read as a different `T` gets one conversion attempt through the serializer; failure logs one line and returns `default(T)` with the entry unchanged.
+
+**Entity ids.** An entity handle contributes its persistent engine id (`Character.Id`, `Province.Id`, `Title.Id`); no handle or game pointer is stored. A character's data stays in the store and in the file after the character dies (no liveness check at load); `GetAll` skips an id that no longer resolves to a live entity. An empty or invalid handle is refused with one log line naming kind and key, `Get` answers `default(T)` and `Set` writes nothing: Character and Province id `<= 0`, Title id `< 0`, or a handle whose `IsValid` is false.
+
+**Snapshots.** `GetAll<T>` and `GetAllWithEntities<T>` return a materialised `IEnumerable<T>` / `IEnumerable<(Entity, T)>` built completely during the call, not a lazy iterator. The snapshot holds plain values (and call-scoped handles for the pair form) and never touches the store again when enumerated later, so a snapshot can be returned from `request.OnGameThread(...)` and serialised on the HTTP thread through `HttpResult.Ok(values)`.
+
+**Threading.** The store has one lock. Global `Get`/`Set`/`TryGet`/`Has` are safe from any thread that has an ambient mod. Entity `Get`/`Set`/`TryGet`/`Has` and the collective `GetAll`/`GetAllWithEntities` calls are **game-thread only**: a handle is call-scoped and its id and validity are engine reads. Called off the game thread they fail closed before touching a handle, with one log line naming the call and key: `Get` answers `default(T)`, `Set` writes nothing, `TryGet`/`Has` answer false and `GetAll` returns an empty snapshot. An HTTP route handler runs on a server thread with no ambient mod and is not the game thread; **all HTTP route data access goes through `request.OnGameThread(...)`**, which carries the route's `ModId` and runs on the game thread (see [HTTP routes](#http-routes)). A bare handler's co-save call is refused with one log line and reads or writes nothing.
+
+**The `.cosave` file.** At game save the bag is written to the absolute save path with `.cosave` appended: `save games/<name>.ck2.cosave`, `save games/autosave.ck2.cosave`, `save games/Autosaves/Autosave<N>.ck2.cosave`, `save games/alternate_start/<name>.ck2.cosave`. The file is one UTF-8 JSON document (no BOM) with `format` 1, an `identity` block, and `mods.<mod id>` sections holding `global` keys and `entities.<kind>.<id>.<key>` value records of `{ "type", "value" }`. Unknown mod sections loaded from a file stay in the store and are written back unchanged, so a temporarily disabled mod does not lose its data. The save file itself is only ever opened read-only; CK2SE never modifies it.
+
+**Identity and comparison.** A co-save belongs to a save by the save's own `checksum="<32 hex>"` tag read from the file on disk (for a compressed ZIP save, the payload entry's tail; when that tag cannot be read the ZIP central directory's CRC32 and uncompressed size are the fallback). `saveName` and `saveSize` are recorded too. On load the pair `(scheme, checksum)` decides:
+
+| Stored co-save | Current save | Result |
+| --- | --- | --- |
+| present and valid, same scheme and checksum, same save name | same file | every mod section is attached |
+| present and valid, same scheme and checksum, different save name | renamed or copied save | attached, with one warning line naming both names |
+| present and valid, checksum or scheme differs | any | refused with one line (`co-save refused: checksum <stored> != <current>`); the store stays empty and the file is untouched |
+| missing | any | store empty, one warning line naming the save |
+| unreadable, invalid JSON or wrong shape | any | store empty, one line; a partial file is never attached |
+| `format` newer than this build | any | refused whole, one line, store empty |
+| save unreadable or no identity | - | refused, one line, store empty |
+
+**Lifecycle, ironman and cloud saves.** The store is cleared when a load begins, when a `LoadEnd` arrives with no path (cloud or multiplayer), and when the game session leaves the loaded game (return to menu); a new campaign starts from the emptied store. An ironman save writes no `.cosave` (one log line) and an ironman load clears the store without reading one (one log line). A load with no path clears the store with no warning.
+
+**Writes and autosave rotation.** A write goes to `<cosave>.tmp` in the same folder, is flushed to disk, and replaces the co-save atomically; a failed write logs one line and leaves the previous co-save intact. On load a leftover `.tmp` is deleted before the real file is read. When the game's fixed autosave writes `save games/autosave.ck2`, the co-save chain mirrors the game's own rotation before the new co-save is written: `olderautosave.ck2.cosave` is deleted if present, `oldautosave.ck2.cosave` moves to `olderautosave.ck2.cosave`, `autosave.ck2.cosave` moves to `oldautosave.ck2.cosave`, then the new `autosave.ck2.cosave` is written. Numbered `Autosaves/Autosave<N>.ck2` saves have no rotation.
 
 ## The registry
 
@@ -1680,7 +1738,7 @@ Yes. `Character.FireEvent` builds the same pre-arm context a script `character_e
 
 ## Threading
 
-A hook body runs on the game thread, synchronously to completion. The HTTP server runs handlers on its own threads; a handler must not touch game objects or handles from there. Use `request.OnGameThread(() => ...)` to marshal work to the pump tick and wait for a copied plain value; the job carries the route's mod id as its caller attribution, resolves characters with `Characters.ById(id)` without a body context, and runs context-dependent calls inside `Character.InScope` (see [Running outside a body](#running-outside-a-body)). `me.Random` is game-thread only: the state advances in call order on the game thread, and a call from another thread is refused with one log line answering `min` without touching the stream. The full HTTP thread-safety contract is in [ck2net-http.md](ck2net-http.md).
+A hook body runs on the game thread, synchronously to completion. The HTTP server runs handlers on its own threads; a handler must not touch game objects or handles from there. Use `request.OnGameThread(() => ...)` to marshal work to the pump tick and wait for a copied plain value; the job carries the route's mod id as its caller attribution, resolves characters with `Characters.ById(id)` without a body context, and runs context-dependent calls inside `Character.InScope` (see [Running outside a body](#running-outside-a-body)). `me.Random` is game-thread only: the state advances in call order on the game thread, and a call from another thread is refused with one log line answering `min` without touching the stream. Co-save entity calls and collective lookups are game-thread only; global `net.Get`/`Set`/`TryGet`/`Has` run under the store lock but still need an ambient mod, so an HTTP route reaches them through `request.OnGameThread(...)` as well (see [The co-save](#the-co-save)). The full HTTP thread-safety contract is in [ck2net-http.md](ck2net-http.md).
 
 ## HTTP routes
 

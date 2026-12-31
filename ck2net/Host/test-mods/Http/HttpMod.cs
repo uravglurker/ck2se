@@ -245,6 +245,45 @@ namespace TestMods.Http
                     c.InScope(() => { ran = true; });
                 return HttpResult.Ok(new ScopeReply { Id = c.Id, Valid = c.IsValid, Ran = ran });
             });
+
+            // The co-save store over HTTP. A bare Kestrel handler has no ambient mod and is not the
+            // game thread, so global and entity calls fail closed; route data access goes through
+            // OnGameThread, which carries the route's ModId and runs on the pump thread.
+            net.HttpApi.MapGet("/httptest/cosave/offthread", request =>
+            {
+                int globalValue = net.Get<int>("http_counter");
+                net.Set("http_counter", 5);
+                bool globalHas = net.Has("http_counter");
+                Character character = Characters.ById(4242);
+                int entityValue = character.Get<int>("entity_key");
+                character.Set("entity_key", 5);
+                bool entityHas = character.Has("entity_key");
+                return HttpResult.Ok(new
+                {
+                    global = globalValue,
+                    globalHas,
+                    value = entityValue,
+                    has = entityHas,
+                });
+            });
+
+            net.HttpApi.MapGetAsync("/httptest/cosave/ongamethread", async request =>
+            {
+                var reply = await request.OnGameThread(() =>
+                {
+                    int before = net.Get<int>("game_counter");
+                    net.Set("game_counter", before + 1);
+                    Character character = Characters.ById(4242);
+                    character.Set("visits", before + 10);
+                    return new
+                    {
+                        value = net.Get<int>("game_counter"),
+                        visits = character.Get<int>("visits"),
+                        has = character.Has("visits"),
+                    };
+                });
+                return HttpResult.Ok(reply);
+            });
         }
     }
 }

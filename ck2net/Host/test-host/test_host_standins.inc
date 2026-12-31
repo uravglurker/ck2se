@@ -75,6 +75,7 @@
 
     int g_loudLogs = 0;
     int g_errorLogs = 0;
+    int g_baseReadCalls = 0;
     std::mutex g_logMutex;
     std::vector<std::string> g_logLines;
 
@@ -4595,6 +4596,7 @@
     int __cdecl StubBaseRead(void* object, int entity, int member, int witness,
                              std::int64_t* outValue)
     {
+        ++g_baseReadCalls;
         if (outValue != nullptr)
             *outValue = 0;
         if (object == nullptr)

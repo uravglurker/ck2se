@@ -11,6 +11,18 @@ namespace Ck2Net.Api
         /// <summary>The mod root folder: the absolute directory that holds descriptor.mod (the folder above ck2se\net), or the assembly's directory when the mod was loaded from a bare assembly path.</summary>
         string ModPath { get; }
 
+        /// <summary>Reads this mod's global co-save value for key, or default(T) when the key is missing or unreadable. Safe from any thread that has an ambient mod (Configure, a body, an HTTP route).</summary>
+        T Get<T>(string key);
+
+        /// <summary>Stores this mod's global co-save value for key, replacing an earlier value. Nothing is serialized until a game save.</summary>
+        void Set<T>(string key, T value);
+
+        /// <summary>Reads this mod's global co-save value for key; true only when the key exists and yields a value (a stored null, 0 or false is a value).</summary>
+        bool TryGet<T>(string key, out T value);
+
+        /// <summary>True when this mod has a global entry for key, including 0, false, null and an unreadable blob.</summary>
+        bool Has(string key);
+
         /// <summary>The HTTP route surface: handlers run on server threads and must not touch game objects.</summary>
         HttpApi HttpApi { get; }
 
@@ -212,6 +224,14 @@ namespace Ck2Net.Api
         public void Log(string line) => Ck2NetRuntime.WriteLog(line);
 
         public string ModPath => Ck2NetRuntime.CurrentModPath;
+
+        public T Get<T>(string key) => CoSave.GetGlobal<T>(key);
+
+        public void Set<T>(string key, T value) => CoSave.SetGlobal(key, value);
+
+        public bool TryGet<T>(string key, out T value) => CoSave.TryGetGlobal(key, out value);
+
+        public bool Has(string key) => CoSave.HasGlobal(key);
 
         public HttpApi HttpApi => _httpApi;
 
