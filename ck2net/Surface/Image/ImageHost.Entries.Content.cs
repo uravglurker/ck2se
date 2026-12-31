@@ -44,6 +44,27 @@ internal sealed unsafe partial class ImageHost
         RefuseInt("ModifierExtendDays", "a write to a frozen image would corrupt the evidence");
 
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte FlagDaysLeftEntry(nint character, nint name, int* outDays)
+    {
+        if (outDays != null) *outDays = -2;
+        return RefuseByte("FlagDaysLeft", "the flag store is live engine state");
+    }
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static void SetTimedFlagEntry(nint character, nint name, int days) =>
+        RefuseVoid("SetTimedFlag", "a write to a frozen image would corrupt the evidence");
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static int ReduceFlagDaysEntry(nint character, nint name, int days,
+        int* outDays) =>
+        RefuseInt("ReduceFlagDays", "a write to a frozen image would corrupt the evidence");
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static int ExtendFlagDaysEntry(nint character, nint name, int days,
+        int* outDays) =>
+        RefuseInt("ExtendFlagDays", "a write to a frozen image would corrupt the evidence");
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
     private static int DeclareContentEntry(nint kind, nint modId, nint name, int order,
         int hasOrder, nint fields, int fieldCount) =>
         RefuseInt("DeclareContent", "an image has no engine registry to append to");

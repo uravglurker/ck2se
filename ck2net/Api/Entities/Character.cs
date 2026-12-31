@@ -337,6 +337,51 @@ namespace Ck2Net.Api
                 host.ClearFlag(RawPointer, (nint)utf8);
         }
 
+        /// <summary>Remaining whole days on a held timed character flag (ABI 220): `null` when not
+        /// held, unknown or refused; -1 when held with no deadline (a plain flag, or a deadline at
+        /// or before now); otherwise (deadline - now) / 0x18 whole days.</summary>
+        public int? FlagDaysLeft(string? name)
+        {
+            if (string.IsNullOrEmpty(name))
+                return null;
+            int days = -2;
+            return Ck2NetRuntime.FlagDaysLeft(RawPointer, name!, &days) != 0 ? days : null;
+        }
+
+        /// <summary>Sets the flag with a deadline now + days * 0x18 (ABI 221): an already held
+        /// plain or timed flag becomes timed with this deadline (re-arm, overwrite). `days` below
+        /// 1 is refused with one log line and writes nothing. The plain set is SetFlag(name).</summary>
+        public void SetFlag(string name, int days)
+        {
+            if (string.IsNullOrEmpty(name))
+                return;
+            Ck2NetRuntime.SetTimedFlag(RawPointer, name, days);
+        }
+
+        /// <summary>Subtracts days (ABI 222) from a timed flag's deadline: the new deadline is
+        /// written (Changed), or the flag is cleared through the engine flag clear body when the
+        /// new deadline is at or before now (Removed). A held flag with no deadline answers
+        /// NoDeadline, untouched; days below 1 is refused.</summary>
+        public DurationChangeResult ReduceFlag(string? name, int days)
+        {
+            if (string.IsNullOrEmpty(name))
+                return DurationChangeResult.Refused;
+            int left = 0;
+            return (DurationChangeResult)Ck2NetRuntime.ReduceFlagDays(RawPointer, name!, days, &left);
+        }
+
+        /// <summary>Adds days (ABI 223) to a timed flag's deadline by writing the new date word
+        /// (Changed); a held flag with no deadline answers NoDeadline, untouched. Refused when days
+        /// is below 1, the daily update hook is not installed or the new deadline passes
+        /// 446453376. Never answers Removed.</summary>
+        public DurationChangeResult ExtendFlag(string? name, int days)
+        {
+            if (string.IsNullOrEmpty(name))
+                return DurationChangeResult.Refused;
+            int left = 0;
+            return (DurationChangeResult)Ck2NetRuntime.ExtendFlagDays(RawPointer, name!, days, &left);
+        }
+
         /// <summary>`opinion` (manifest Opinion): the opinion this character holds of other, the number the script's opinion = { who = X value = N } compares. 0x1404124C0#L2657</summary>
         public int OpinionOf(Character other) =>
             Ck2NetRuntime.Host.OpinionOf(RawPointer, other.RawPointer);

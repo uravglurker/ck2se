@@ -839,6 +839,8 @@ bool __cdecl StubInstallById(PluginHandle, std::uint64_t id, void* detour,
     const bool pump = id == 24172;
     const bool worldCtor = id == 13699;
     const bool definedTextEvaluate = id == 8825;
+    const bool dailyUpdate = id == 13736;
+    if (dailyUpdate && g_refuseDailyUpdate) return false;
     if (creator) {
         g_creatorInstalledId = static_cast<int>(id);
         g_creatorDetour = detour;
@@ -854,16 +856,21 @@ bool __cdecl StubInstallById(PluginHandle, std::uint64_t id, void* detour,
     } else if (definedTextEvaluate) {
         g_definedTextEvaluateInstalledId = static_cast<int>(id);
         g_definedTextEvaluateDetour = detour;
+    } else if (dailyUpdate) {
+        g_dailyUpdateInstalledId = static_cast<int>(id);
+        g_dailyUpdateDetour = detour;
     }
     if (out != nullptr) {
         *out = ck2se::HookHandle{};
         out->target = worldCtor ? reinterpret_cast<void*>(&StandInWorldCtor)
                       : definedTextEvaluate ? reinterpret_cast<void*>(static_cast<std::uintptr_t>(0x140462F60))
+                      : dailyUpdate ? reinterpret_cast<void*>(static_cast<std::uintptr_t>(0x140788A10))
                       : creator ? reinterpret_cast<void*>(static_cast<std::uintptr_t>(0x140ACB4A0))
                                 : reinterpret_cast<void*>(static_cast<std::uintptr_t>(0x140544C50));
         out->detour = detour;
         out->trampoline = worldCtor ? reinterpret_cast<void*>(&StandInTrampolineWorldCtor)
                            : definedTextEvaluate ? reinterpret_cast<void*>(&StandInTrampolineDefinedText)
+                           : dailyUpdate ? reinterpret_cast<void*>(&StandInTrampolineDailyUpdate)
                            : pump ? reinterpret_cast<void*>(&StandInTrampolinePump)
                                   : creator ? reinterpret_cast<void*>(&StandInTrampolineCreator)
                                             : reinterpret_cast<void*>(&StandInTrampolineEffect);

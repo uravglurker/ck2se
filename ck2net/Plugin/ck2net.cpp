@@ -355,6 +355,19 @@ void FillTable(Table* table, int version) {
     table->ClearGlobalFlag = g_characterWired[kSlotClearGlobalFlag]
                                  ? &ck2net::CharacterClearGlobalFlag
                                  : &StubClearGlobalFlag;
+    // Timed character flags (ABI 113).
+    table->FlagDaysLeft = g_characterWired[kSlotFlagDaysLeft]
+                              ? &TableFlagDaysLeft
+                              : &StubFlagDaysLeft;
+    table->SetTimedFlag = g_characterWired[kSlotSetTimedFlag]
+                              ? &TableSetTimedFlag
+                              : &StubSetTimedFlag;
+    table->ReduceFlagDays = g_characterWired[kSlotReduceFlagDays]
+                                ? &TableReduceFlagDays
+                                : &StubReduceFlagDays;
+    table->ExtendFlagDays = g_characterWired[kSlotExtendFlagDays]
+                                ? &TableExtendFlagDays
+                                : &StubExtendFlagDays;
 }
 }  // namespace ck2net_internal
 
@@ -458,6 +471,8 @@ CK2SE_PLUGIN_EXPORT bool Ck2sePlugin_Load(const Ck2seInterface* ck2se) {
     BuildActiveEventEngine();
 
     BuildActionEngine();
+
+    InstallDailyUpdateHook();
 
     std::uintptr_t creator = 0;
     if (!ResolveId(kIdClauseCreator, "the clause creator", creator)) return false;

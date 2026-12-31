@@ -5,6 +5,7 @@
 #include "ck2se_plugin_api.h"
 
 #include "ck2net_character.h"
+#include "ck2net_timed_flags.h"
 #include "ck2net_world.h"
 #include "ck2net_rules.h"
 #include "ck2net_screenshot.h"
@@ -255,6 +256,11 @@ inline ActionLookupFn g_actionLookupFn = nullptr;
 inline ck2se::HookHandle g_actionHook{};
 inline Ck2NetActionEngine g_actionEngine{};
 inline bool g_actionWired = false;
+
+// The daily update detour the timed flag sweep rides on.
+inline ck2se::HookHandle g_dailyUpdateHook{};
+bool InstallDailyUpdateHook();
+void __cdecl DailyUpdateDetour(void* world);
 
 // Defined with the ScopeLink entry below. The clause engine holds it so a
 // scope-typed value goes through the same resolution core a navigation key does.
@@ -702,6 +708,10 @@ using ck2net::kSlotBanish;
 using ck2net::kSlotHasGlobalFlag;
 using ck2net::kSlotSetGlobalFlag;
 using ck2net::kSlotClearGlobalFlag;
+using ck2net::kSlotFlagDaysLeft;
+using ck2net::kSlotSetTimedFlag;
+using ck2net::kSlotReduceFlagDays;
+using ck2net::kSlotExtendFlagDays;
 using ck2net::kSlotIsValid;
 using ck2net::kSlotLocationProvince;
 using ck2net::kSlotLanded;
@@ -1415,6 +1425,10 @@ void __cdecl StubClearFlag(void*, const char*);
 unsigned char __cdecl StubHasGlobalFlag(const char*);
 void __cdecl StubSetGlobalFlag(const char*);
 void __cdecl StubClearGlobalFlag(const char*);
+unsigned char __cdecl StubFlagDaysLeft(void*, const char*, int* outDays);
+void __cdecl StubSetTimedFlag(void*, const char*, int days);
+int __cdecl StubReduceFlagDays(void*, const char*, int days, int* outDays);
+int __cdecl StubExtendFlagDays(void*, const char*, int days, int* outDays);
 void __cdecl StubSetWealth(void*, double);
 int __cdecl StubOpinionOf(void*, void*);
 unsigned char __cdecl StubCheck(void*, const char*);
@@ -1596,6 +1610,10 @@ unsigned char __cdecl TableRemoveModifiers(void* character);
 unsigned char __cdecl TableModifierDaysLeft(void* character, const char* name, int* outDays);
 int __cdecl TableModifierReduceDays(void* character, const char* name, int days, int* outDays);
 int __cdecl TableModifierExtendDays(void* character, const char* name, int days, int* outDays);
+unsigned char __cdecl TableFlagDaysLeft(void* character, const char* name, int* outDays);
+void __cdecl TableSetTimedFlag(void* character, const char* name, int days);
+int __cdecl TableReduceFlagDays(void* character, const char* name, int days, int* outDays);
+int __cdecl TableExtendFlagDays(void* character, const char* name, int days, int* outDays);
 const ModifierSlotRow* FindKindBlockField(const char* kind, const char* script);
 bool AppendBlockValue(PendingContentDeclaration& declaration, const char* kind, const char* modId, const char* name, const ModifierSlotRow& row, const ck2net::content::DeclaredField& wire, std::uint32_t blockOffset = 0, bool hasBlockOffset = false);
 int __cdecl TableDeclareContent(const char* kind, const char* modId, const char* name, int order, int hasOrder, const ck2net::content::DeclaredField* fields, int fieldCount);

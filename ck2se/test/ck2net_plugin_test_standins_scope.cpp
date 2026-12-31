@@ -373,7 +373,8 @@ void BuildScopeStandIn() {
 bool g_missingCharacterIds = false;         // withhold the proving bodies
 bool g_missingCharacterEntryPoints = false; // withhold the engine calls they make
 bool g_missingConsoleExecute = false;       // withhold the console executor (POST /game/console)
-bool g_missingWorldCtor = false;            // withhold the world ctor (the load epoch)
+bool g_missingWorldCtor = false;
+bool g_missingDailyUpdate = false;            // withhold the world ctor (the load epoch)
 bool g_missingByIdContext = false;          // withhold ById's context clone/set/vtable
 bool g_missingVariableResolver = false;     // withhold only the variable store resolver
 bool g_missingDecisionCtor = false;          // withhold one address the decision rests on
@@ -1166,6 +1167,8 @@ std::uintptr_t __cdecl StubLookup(std::uint64_t id) {
             return g_missingCharacterEntryPoints
                        ? 0
                        : reinterpret_cast<std::uintptr_t>(&StandInCurrentDate);
+        case 0x140788A10:
+            return g_missingDailyUpdate ? 0 : address;
         case 0x140421BD0:
             return g_missingCharacterEntryPoints
                        ? 0

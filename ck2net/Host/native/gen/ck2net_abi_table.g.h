@@ -1,15 +1,15 @@
 // GENERATED FILE - do not edit. Regenerate with: dotnet tools/Ck2se/Tools/bin/Release/net10.0/Ck2se.Tools.dll gen-abi
 //
 // Source: ck2net/gen/abi.csv
-//   sha256 4a91a9704ba25809f2b22aae375f234ba190da5a094c4d339a30e47e27f9327b; 219 table words, ABI version 112, 1752 bytes on x64.
+//   sha256 2600fd9b63fec3fabda8b58526ab1d7fd36cebfc857ca4d4ead0b963484edaa3; 223 table words, ABI version 113, 1784 bytes on x64.
 //
 // Include inside the owning namespace. The table is append-only: a new entry goes at the
 // end of abi.csv and never between two existing rows.
 
-constexpr int kAbiTableVersion = 112;
-constexpr int kAbiTableWords = 219;
-constexpr int kAbiTableBytes = 1752;
-constexpr int kAbiEntryCount = 218;
+constexpr int kAbiTableVersion = 113;
+constexpr int kAbiTableWords = 223;
+constexpr int kAbiTableBytes = 1784;
+constexpr int kAbiEntryCount = 222;
 
 // One typedef per distinct native signature. A new ABI row names its typedef in abi.csv.
 using RegisterFn = unsigned char(__cdecl*)(const char* name, int valueKind, void* body, void* state);
@@ -386,6 +386,10 @@ struct Table {
     DaysLeftFn ModifierDaysLeft;
     DurationChangeFn ModifierReduceDays;
     DurationChangeFn ModifierExtendDays;
+    DaysLeftFn FlagDaysLeft;
+    VoidNameIntFn SetTimedFlag;
+    DurationChangeFn ReduceFlagDays;
+    DurationChangeFn ExtendFlagDays;
 };
 
 // 1 when every function word is set: a missing mirror assignment is refused rather than called.
@@ -607,5 +611,9 @@ inline bool AbiTableComplete(const Table& table) {
            table.ClearGlobalFlag != nullptr &&
            table.ModifierDaysLeft != nullptr &&
            table.ModifierReduceDays != nullptr &&
-           table.ModifierExtendDays != nullptr;
+           table.ModifierExtendDays != nullptr &&
+           table.FlagDaysLeft != nullptr &&
+           table.SetTimedFlag != nullptr &&
+           table.ReduceFlagDays != nullptr &&
+           table.ExtendFlagDays != nullptr;
 }

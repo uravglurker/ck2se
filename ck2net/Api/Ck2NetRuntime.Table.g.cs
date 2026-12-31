@@ -1,7 +1,7 @@
 // GENERATED FILE - do not edit. Regenerate with: dotnet tools/Ck2se/Tools/bin/Release/net10.0/Ck2se.Tools.dll gen-abi
 //
 // Source: ck2net/gen/abi.csv
-//   sha256 4a91a9704ba25809f2b22aae375f234ba190da5a094c4d339a30e47e27f9327b; 219 table words, ABI version 112, 1752 bytes on x64.
+//   sha256 2600fd9b63fec3fabda8b58526ab1d7fd36cebfc857ca4d4ead0b963484edaa3; 223 table words, ABI version 113, 1784 bytes on x64.
 
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -10,13 +10,13 @@ namespace Ck2Net.Api
 {
     internal static unsafe partial class Ck2NetRuntime
     {
-        internal const int Version = 112;
+        internal const int Version = 113;
 
-        internal const int TableWords = 219;
+        internal const int TableWords = 223;
 
-        internal const int TableBytes = 1752;
+        internal const int TableBytes = 1784;
 
-        internal const int EntryCount = 218;
+        internal const int EntryCount = 222;
 
         /// <summary>The host's function table. Append, never insert or reorder.</summary>
         [StructLayout(LayoutKind.Sequential)]
@@ -460,6 +460,14 @@ namespace Ck2Net.Api
             public delegate* unmanaged[Cdecl]<nint, nint, int, int*, int> ModifierReduceDays;
             // ModifierExtendDays: Adds days (>= 1) to the remaining duration of a held character modifier by writing the new expiry int at entry+0x18 while it stays at or below the last date word whose float year product is exact (446453376); a permanent modifier answers 3 untouched; answers 1 changed (*outDays days left), 3 no deadline, 0 refused (days < 1, over the ceiling, empty/dead character, no record, unknown name, not held, missing date accessor or fault; nothing written); 2 removed is never answered.
             public delegate* unmanaged[Cdecl]<nint, nint, int, int*, int> ModifierExtendDays;
+            // FlagDaysLeft: Reads the remaining days of a held timed character flag from the date vector parallel to the character flag store ids: probes the bare name without inserting, clears *outDays to -2 and writes -1 for a held flag with no future deadline (date word at or before now) or the whole days (deadline - now)/0x18 for a deadline after now; answers 1 held and 0 for not held, unknown name, an empty or dead character, no record, an unwired date accessor or a fault.
+            public delegate* unmanaged[Cdecl]<nint, nint, int*, byte> FlagDaysLeft;
+            // SetTimedFlag: Sets the bare flag name on the character with a deadline now + days*0x18 by interning the name, setting it through the engine flag set body and overwriting its date word; an already held flag (plain or timed) becomes timed with the new deadline, overwriting the old one; refuses with one line and writes nothing when days < 1, the deadline exceeds 446453376 or the int32 range, the daily sweep hook is not installed, the date accessor is missing, or the engine faults.
+            public delegate* unmanaged[Cdecl]<nint, nint, int, void> SetTimedFlag;
+            // ReduceFlagDays: Subtracts days (>= 1) from the deadline of a held timed character flag (date word after now) and clears the flag outright through the engine flag clear body when the new deadline is at or before now; a held flag with no future deadline answers 3 untouched; answers 1 changed (*outDays days left), 2 removed (*outDays 0), 0 refused (days < 1, not held, unknown name, empty/dead character, no record, unwired date accessor or fault; nothing written).
+            public delegate* unmanaged[Cdecl]<nint, nint, int, int*, int> ReduceFlagDays;
+            // ExtendFlagDays: Adds days (>= 1) to the deadline of a held timed character flag (date word after now) by writing the new deadline date word; a held flag with no future deadline answers 3 untouched; answers 1 changed (*outDays days left), 3 no deadline, 0 refused (days < 1, new deadline over 446453376 or the int32 range, not held, unknown name, empty/dead character, no record, the daily sweep hook is not installed, unwired date accessor or fault; nothing written); 2 removed is never answered.
+            public delegate* unmanaged[Cdecl]<nint, nint, int, int*, int> ExtendFlagDays;
         }
 
         /// <summary>Fills every null table word with a fail-closed stub so no bound table has a null word.</summary>
@@ -901,6 +909,14 @@ namespace Ck2Net.Api
                 table.ModifierReduceDays = &RefuseAbiWord_84;
             if (table.ModifierExtendDays == null)
                 table.ModifierExtendDays = &RefuseAbiWord_84;
+            if (table.FlagDaysLeft == null)
+                table.FlagDaysLeft = &RefuseAbiWord_83;
+            if (table.SetTimedFlag == null)
+                table.SetTimedFlag = &RefuseAbiWord_6;
+            if (table.ReduceFlagDays == null)
+                table.ReduceFlagDays = &RefuseAbiWord_84;
+            if (table.ExtendFlagDays == null)
+                table.ExtendFlagDays = &RefuseAbiWord_84;
         }
 
         /// <summary>True when every function word of the table is non-null.</summary>
@@ -1123,7 +1139,11 @@ namespace Ck2Net.Api
                    table.ClearGlobalFlag != null &&
                    table.ModifierDaysLeft != null &&
                    table.ModifierReduceDays != null &&
-                   table.ModifierExtendDays != null;
+                   table.ModifierExtendDays != null &&
+                   table.FlagDaysLeft != null &&
+                   table.SetTimedFlag != null &&
+                   table.ReduceFlagDays != null &&
+                   table.ExtendFlagDays != null;
         }
 
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]

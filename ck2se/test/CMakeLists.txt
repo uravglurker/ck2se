@@ -325,6 +325,7 @@ if(CK2SE_NETHOST_DIR)
     ck2net_plugin_test_standins_scope.cpp
     ck2net_plugin_test_title.cpp
     ck2net_plugin_test_character_wiring.cpp
+    ck2net_plugin_test_timed_flags.cpp
     ck2net_plugin_test_base_wiring.cpp
     ck2net_plugin_test_plugin_load.cpp
     ck2net_plugin_test_scope_link.cpp
@@ -372,6 +373,7 @@ if(CK2SE_NETHOST_DIR)
     "${CK2NET_PLUGIN_DIR}/ck2net_decision_tooltips.cpp"
     "${CK2NET_PLUGIN_DIR}/ck2net_rules.cpp"
     "${CK2NET_PLUGIN_DIR}/ck2net_character.cpp"
+    "${CK2NET_PLUGIN_DIR}/ck2net_timed_flags.cpp"
     "${CK2NET_PLUGIN_DIR}/ck2net_title.cpp"
     "${CK2NET_PLUGIN_DIR}/ck2net_world.cpp"
     "${CK2NET_PLUGIN_DIR}/ck2net_screenshot.cpp"

@@ -408,6 +408,40 @@ internal static unsafe partial class ScopeSelfTest
         return _modifierChangeAnswer;
     }
 
+    private static readonly List<string> TimedFlagCalls = new();
+    private static int _flagDaysLeftAnswer = 1;
+    private static int _flagDaysLeftDays = 3;
+    private static int _flagChangeAnswer = 1;
+    private static int _flagChangeOutDays = 4;
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte StandInFlagDaysLeft(nint pointer, nint name, int* outDays)
+    {
+        TimedFlagCalls.Add("days:" + Text(name));
+        if (outDays != null) *outDays = _flagDaysLeftDays;
+        return (byte)_flagDaysLeftAnswer;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static void StandInSetTimedFlag(nint pointer, nint name, int days) =>
+        TimedFlagCalls.Add("set:" + Text(name) + ":" + days);
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static int StandInReduceFlagDays(nint pointer, nint name, int days, int* outDays)
+    {
+        TimedFlagCalls.Add("reduce:" + Text(name) + ":" + days);
+        if (outDays != null) *outDays = _flagChangeOutDays;
+        return _flagChangeAnswer;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static int StandInExtendFlagDays(nint pointer, nint name, int days, int* outDays)
+    {
+        TimedFlagCalls.Add("extend:" + Text(name) + ":" + days);
+        if (outDays != null) *outDays = _flagChangeOutDays;
+        return _flagChangeAnswer;
+    }
+
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
     private static int StandInOpinionOf(nint pointer, nint other) =>
         pointer == MePointer && other == LiegePointer ? 40 : 0;

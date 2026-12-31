@@ -66,6 +66,7 @@ int wmain(int argc, wchar_t** argv) {
     int dbgResolves = g_scopeResolves;
     RunPluginLoadTests(argv[1], module);
     if (module != nullptr) {
+        RunTimedFlagTests(module);
         RunGameThreadDispatchTests(module);
         RunSaveBridgeTests(module);
         // Before the managed host test: that test closes the clause module, and this one builds

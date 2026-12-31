@@ -230,6 +230,7 @@ unsigned int g_relationKindAnswer = 0;
 void* g_locationProvinceCharacter = nullptr;
 void* g_locationProvinceAnswer = nullptr;
 std::int32_t g_currentDateWord = 0;
+bool g_currentDateFault = false;
 
 unsigned char __cdecl TraitIsValid(void*) { return g_traitValid; }
 unsigned char __cdecl UnknownTraitIsValid(void*) { return 0; }
@@ -525,6 +526,7 @@ void* __cdecl StandInLocationProvince(void* character) {
 std::int32_t* __cdecl StandInCurrentDate(void* world) {
     ++g_currentDateCalls;
     (void)world;
+    if (g_currentDateFault) return reinterpret_cast<std::int32_t*>(16);
     return &g_currentDateWord;
 }
 
@@ -1017,6 +1019,7 @@ void BuildStandInCharacters() {
     g_relationKindAnswer = 0;
     g_locationProvinceAnswer = nullptr;
     g_currentDateWord = 0;
+    g_currentDateFault = false;
 }
 
 void FillLiveCharacter() {

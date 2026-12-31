@@ -84,6 +84,10 @@ const char* SlotName(int slot) {
         case kSlotHasGlobalFlag: return "HasGlobalFlag";
         case kSlotSetGlobalFlag: return "SetGlobalFlag";
         case kSlotClearGlobalFlag: return "ClearGlobalFlag";
+        case kSlotFlagDaysLeft: return "FlagDaysLeft";
+        case kSlotSetTimedFlag: return "SetTimedFlag";
+        case kSlotReduceFlagDays: return "ReduceFlagDays";
+        case kSlotExtendFlagDays: return "ExtendFlagDays";
         default: return "?";
     }
 }
@@ -297,6 +301,22 @@ unsigned char __cdecl StubHasGlobalFlag(const char*) {
 }
 void __cdecl StubSetGlobalFlag(const char*) { NotWired(kSlotSetGlobalFlag, "a no-op"); }
 void __cdecl StubClearGlobalFlag(const char*) { NotWired(kSlotClearGlobalFlag, "a no-op"); }
+unsigned char __cdecl StubFlagDaysLeft(void*, const char*, int* outDays) {
+    if (outDays != nullptr) *outDays = -2;
+    NotWired(kSlotFlagDaysLeft, "no days");
+    return 0;
+}
+void __cdecl StubSetTimedFlag(void*, const char*, int) {
+    NotWired(kSlotSetTimedFlag, "a no-op");
+}
+int __cdecl StubReduceFlagDays(void*, const char*, int, int*) {
+    NotWired(kSlotReduceFlagDays, "0");
+    return 0;
+}
+int __cdecl StubExtendFlagDays(void*, const char*, int, int*) {
+    NotWired(kSlotExtendFlagDays, "0");
+    return 0;
+}
 void __cdecl StubSetWealth(void*, double) { NotWired(kSlotSetWealth, "a no-op"); }
 int __cdecl StubOpinionOf(void*, void*) { NotWired(kSlotOpinion, "INT_MIN"); return kNotWiredInt; }
 unsigned char __cdecl StubCheck(void*, const char*) { NotWired(kSlotCheck, "false"); return 0; }

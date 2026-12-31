@@ -10736,6 +10736,19 @@ int wmain(int argc, wchar_t** argv)
         Say("[test-host] modifier duration: the three table words reach their stand-ins\n");
     }
 
+    // The four timed-flag rows reach the stand-ins: the read writes outDays and answers held.
+    {
+        int days = -2;
+        if (table->FlagDaysLeft(FakeCharacter, "table_probe", &days) != 1 || days != 3)
+            return Fail("the FlagDaysLeft table stand-in did not answer 3 days");
+        table->SetTimedFlag(FakeCharacter, "table_probe", 4);
+        if (table->ReduceFlagDays(FakeCharacter, "table_probe", 1, &days) != 1 || days != 1)
+            return Fail("the ReduceFlagDays table stand-in did not answer changed");
+        if (table->ExtendFlagDays(FakeCharacter, "table_probe", 2, &days) != 1 || days != 2)
+            return Fail("the ExtendFlagDays table stand-in did not answer changed");
+        Say("[test-host] timed flags: the four table words reach their stand-ins\n");
+    }
+
     int hostResultAgain = reinterpret_cast<int(__cdecl*)(void*)>(initializeHostPointer)(table);
     Say("[test-host] host: Ck2NetHost_Initialize (again) -> %d\n", hostResultAgain);
     if (hostResultAgain != 0)

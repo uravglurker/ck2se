@@ -224,6 +224,32 @@ namespace Ck2Net.Api
                 return Host.ModifierExtendDays(character, (nint)utf8, days, outDays);
         }
 
+        internal static unsafe byte FlagDaysLeft(nint character, string name, int* outDays)
+        {
+            fixed (byte* utf8 = Utf8Z(name))
+                return Host.FlagDaysLeft(character, (nint)utf8, outDays);
+        }
+
+        internal static unsafe void SetTimedFlag(nint character, string name, int days)
+        {
+            fixed (byte* utf8 = Utf8Z(name))
+                Host.SetTimedFlag(character, (nint)utf8, days);
+        }
+
+        internal static unsafe int ReduceFlagDays(nint character, string name, int days,
+                                                   int* outDays)
+        {
+            fixed (byte* utf8 = Utf8Z(name))
+                return Host.ReduceFlagDays(character, (nint)utf8, days, outDays);
+        }
+
+        internal static unsafe int ExtendFlagDays(nint character, string name, int days,
+                                                   int* outDays)
+        {
+            fixed (byte* utf8 = Utf8Z(name))
+                return Host.ExtendFlagDays(character, (nint)utf8, days, outDays);
+        }
+
         /// <summary>`create_character = { ... }`: one native creator call, the handle it returns is
         /// the world-owned character. A null pointer is one of the pre-flight refusals; it says
         /// nothing about a fault inside the creator after the character is registered.</summary>

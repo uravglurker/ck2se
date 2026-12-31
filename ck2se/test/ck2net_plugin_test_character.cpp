@@ -2710,6 +2710,237 @@ void RunCharacterAccessorTests() {
     ResetStandInFlags();
     g_worldCell = g_world;
 
+    // Timed character flags: the deadline date word, the index and the entry answers.
+    {
+        FillLiveCharacter();
+        FillWorldFixtures();
+        ResetStandInFlags();
+        ck2net::ResetTimedFlagsState();
+        g_currentDateWord = 5000;
+        g_logLines.clear();
+
+        ck2net::TimedFlagsSetHookInstalled(false);
+        ck2net::CharacterSetTimedFlag(character, "timed", 3);
+        Check(g_flagNameCount == 0 && g_flagInternCalls == 0 && g_flagSetCalls == 0 &&
+                  ck2net::TimedFlagIndexCount() == 0,
+              "without the daily update hook SetTimedFlag writes nothing");
+        Check(g_logLines.size() == 1 && Logged("daily update hook"),
+              "the missing daily update hook is one line");
+
+        ck2net::TimedFlagsSetHookInstalled(true);
+        ck2net::CharacterSetTimedFlag(character, "timed", 3);
+        Check(g_flagNameCount == 1 && g_flagNames[0].key == "timed" &&
+                  g_flagInternCalls == 1 && g_flagSetCalls == 1,
+              "SetTimedFlag interns the bare name and sets it through the engine flag set body");
+        Check(g_flagIds[0] == g_flagNames[0].id && g_flagDates[0] == 5072,
+              "SetTimedFlag overwrites the date word with now + days * 0x18");
+        {
+            ck2net::TimedFlagIndexEntry entry{};
+            Check(ck2net::TimedFlagIndexCount() == 1 && ck2net::TimedFlagIndexAt(0, entry) &&
+                      entry.characterId == 4242 && entry.flagId == g_flagNames[0].id &&
+                      entry.deadline == 5072,
+                  "SetTimedFlag registers the index entry with the character id, flag id and "
+                  "deadline");
+        }
+
+        int days = -99;
+        Check(ck2net::CharacterFlagDaysLeft(character, "timed", &days) == 1 && days == 3,
+              "FlagDaysLeft answers the whole days left on day D");
+        const int probeCallsBeforeUnknown = g_flagProbeCalls;
+        const int internCallsBeforeUnknown = g_flagInternCalls;
+        Check(ck2net::CharacterFlagDaysLeft(character, "never_held", &days) == 0 && days == -2,
+              "FlagDaysLeft answers 0 and -2 for an unknown name");
+        Check(g_flagProbeCalls == probeCallsBeforeUnknown + 1 &&
+                  g_flagInternCalls == internCallsBeforeUnknown,
+              "FlagDaysLeft probes and never interns");
+        g_currentDateWord = 5024;
+        Check(ck2net::CharacterFlagDaysLeft(character, "timed", &days) == 1 && days == 2,
+              "one tick later FlagDaysLeft reads two days");
+        g_currentDateWord = 5048;
+        Check(ck2net::CharacterFlagDaysLeft(character, "timed", &days) == 1 && days == 1,
+              "on the last held day FlagDaysLeft reads one day");
+        g_currentDateWord = 5072;
+        Check(ck2net::CharacterFlagDaysLeft(character, "timed", &days) == 1 && days == -1,
+              "a held flag whose date is at or before now is -1 (no deadline)");
+        g_currentDateWord = 5000;
+
+        int left = -99;
+        Check(ck2net::CharacterExtendFlagDays(character, "timed", 2, &left) == 1 && left == 5,
+              "ExtendFlag adds days to the deadline and answers Changed");
+        Check(g_flagDates[0] == 5120, "ExtendFlag writes the new deadline date word");
+        {
+            ck2net::TimedFlagIndexEntry entry{};
+            Check(ck2net::TimedFlagIndexAt(0, entry) && entry.deadline == 5120,
+                  "ExtendFlag updates the index deadline");
+        }
+        Check(ck2net::CharacterReduceFlagDays(character, "timed", 2, &left) == 1 && left == 3,
+              "ReduceFlag subtracts days from the deadline and answers Changed");
+        Check(g_flagDates[0] == 5072, "ReduceFlag writes the new deadline date word");
+        {
+            ck2net::TimedFlagIndexEntry entry{};
+            Check(ck2net::TimedFlagIndexAt(0, entry) && entry.deadline == 5072,
+                  "ReduceFlag updates the index deadline");
+        }
+        const int clearCallsBeforeReduce = g_flagClearCalls;
+        Check(ck2net::CharacterReduceFlagDays(character, "timed", 3, &left) == 2 && left == 0,
+              "ReduceFlag at or below now clears the flag and answers Removed");
+        Check(g_flagClearCalls == clearCallsBeforeReduce + 1 &&
+                  ck2net::CharacterHasFlag(character, "timed") == 0 &&
+                  ck2net::TimedFlagIndexCount() == 0,
+              "ReduceFlag clears through the flag clear body and drops the index entry");
+
+        ck2net::CharacterSetFlag(character, "plain");
+        Check(ck2net::CharacterFlagDaysLeft(character, "plain", &days) == 1 && days == -1,
+              "FlagDaysLeft answers -1 for a plain held flag");
+        const int clearCallsBeforePlain = g_flagClearCalls;
+        Check(ck2net::CharacterReduceFlagDays(character, "plain", 3, &left) == 3 &&
+                  ck2net::CharacterExtendFlagDays(character, "plain", 3, &left) == 3,
+              "ReduceFlag and ExtendFlag answer NoDeadline for a plain flag");
+        Check(g_flagClearCalls == clearCallsBeforePlain &&
+                  ck2net::CharacterHasFlag(character, "plain") == 1,
+              "a plain flag is untouched by ReduceFlag and ExtendFlag");
+
+        ck2net::CharacterSetTimedFlag(character, "cancel", 5);
+        Check(ck2net::TimedFlagIndexCount() == 1,
+              "a timed flag registers its index entry before the plain set");
+        ck2net::CharacterSetFlag(character, "cancel");
+        Check(ck2net::TimedFlagIndexCount() == 0 &&
+                  ck2net::CharacterFlagDaysLeft(character, "cancel", &days) == 1 && days == -1,
+              "a plain SetFlag cancels the timer and drops the index entry");
+        Check(ck2net::CharacterReduceFlagDays(character, "cancel", 1, &left) == 3,
+              "the cancelled flag answers NoDeadline");
+
+        const int namesBeforeRearm = g_flagNameCount;
+        ck2net::CharacterSetTimedFlag(character, "rearm", 2);
+        const int namesAfterRearm = g_flagNameCount;
+        g_currentDateWord = 5024;
+        ck2net::CharacterSetTimedFlag(character, "rearm", 4);
+        {
+            ck2net::TimedFlagIndexEntry entry{};
+            Check(ck2net::CharacterFlagDaysLeft(character, "rearm", &days) == 1 && days == 4 &&
+                      ck2net::TimedFlagIndexAt(0, entry) && entry.deadline == 5120 &&
+                      namesAfterRearm == namesBeforeRearm + 1 &&
+                      g_flagNameCount == namesAfterRearm,
+                  "a timed set on a held flag re-arms it to the new deadline without a second id");
+        }
+        g_currentDateWord = 5000;
+
+        ck2net::CharacterSetTimedFlag(character, "nearcap", 1);
+        int nearCapIndex = -1;
+        int nearCapId = -1;
+        for (int nameIndex = 0; nameIndex < g_flagNameCount; ++nameIndex) {
+            if (g_flagNames[nameIndex].key == "nearcap") nearCapId = g_flagNames[nameIndex].id;
+        }
+        Check(nearCapId >= 0, "the near-cap flag is interned");
+        for (int flagIndex = 0; flagIndex < 16 && nearCapId >= 0; ++flagIndex) {
+            if (g_flagIds[flagIndex] == nearCapId) nearCapIndex = flagIndex;
+        }
+        Check(nearCapIndex >= 0, "the near-cap flag is present in the store");
+        if (nearCapIndex >= 0 && nearCapId >= 0) {
+            g_flagDates[nearCapIndex] = 446453376;
+            ck2net::TimedFlagIndexUpsert(4242, nearCapId, 446453376);
+            g_logLines.clear();
+            Check(ck2net::CharacterExtendFlagDays(character, "nearcap", 1, &left) == 0 &&
+                      g_flagDates[nearCapIndex] == 446453376,
+                  "ExtendFlag refuses a deadline past 446453376 and keeps the old date");
+            Check(g_logLines.size() == 1 && Logged("446453376"),
+                  "the over-cap refusal is one line naming the ceiling");
+            const int bigDays = (446453376 - 5000) / 24 + 1;
+            const int internCallsBeforeCap = g_flagInternCalls;
+            ck2net::CharacterSetTimedFlag(character, "overcap", bigDays);
+            Check(ck2net::CharacterHasFlag(character, "overcap") == 0 &&
+                      g_flagInternCalls == internCallsBeforeCap && g_logLines.size() == 1,
+                  "SetTimedFlag refuses a deadline past 446453376 without interning");
+        }
+
+        g_logLines.clear();
+        ck2net::CharacterSetTimedFlag(character, "zero", 0);
+        Check(ck2net::CharacterHasFlag(character, "zero") == 0,
+              "SetTimedFlag with days below 1 writes nothing");
+        Check(ck2net::CharacterReduceFlagDays(character, "plain", 0, &left) == 0 &&
+                  ck2net::CharacterExtendFlagDays(character, "plain", 0, &left) == 0,
+              "ReduceFlag and ExtendFlag refuse days below 1");
+        Check(g_logLines.size() == 1 && Logged("at least 1"),
+              "days below 1 is one log line, once per process");
+
+        g_logLines.clear();
+        Check(ck2net::CharacterFlagDaysLeft(character, "absent", &days) == 0 &&
+                  ck2net::CharacterReduceFlagDays(character, "absent", 1, &left) == 0 &&
+                  ck2net::CharacterExtendFlagDays(character, "absent", 1, &left) == 0,
+              "an unheld flag is not held for reads and refused for changes");
+        Check(g_logLines.empty(), "an unheld flag writes no line");
+
+        FillLiveCharacter();
+        g_currentDateWord = 5000;
+        ck2net::TimedFlagIndexClear();
+        g_logLines.clear();
+        const int probeCallsBeforeNull = g_flagProbeCalls;
+        int nullDays = 0;
+        Check(ck2net::CharacterFlagDaysLeft(character, nullptr, &nullDays) == 0 &&
+                  nullDays == -2 && ck2net::CharacterFlagDaysLeft(character, "", &nullDays) == 0,
+              "a null or empty name is no timed flag");
+        ck2net::CharacterSetTimedFlag(character, nullptr, 3);
+        Check(ck2net::CharacterReduceFlagDays(character, nullptr, 1, &left) == 0 &&
+                  ck2net::CharacterExtendFlagDays(character, "", 1, &left) == 0 &&
+                  g_flagProbeCalls == probeCallsBeforeNull && g_logLines.empty(),
+              "no null or empty name reaches the flag engine");
+
+        Place(g_character, ck2net::kCharacterRecordOffset, static_cast<void*>(nullptr));
+        Check(ck2net::CharacterFlagDaysLeft(character, "timed", &days) == 0 &&
+                  ck2net::CharacterReduceFlagDays(character, "timed", 1, &left) == 0 &&
+                  ck2net::CharacterExtendFlagDays(character, "timed", 1, &left) == 0,
+              "with no record the timed flag entries answer no data");
+        ck2net::CharacterSetTimedFlag(character, "timed", 1);
+        Check(g_logLines.empty(), "a missing record writes no line");
+        Place(g_character, ck2net::kCharacterRecordOffset, static_cast<void*>(g_record));
+        Place(g_character, ck2net::kCharacterValidityFlagsOffset, static_cast<unsigned char>(0));
+        Check(ck2net::CharacterFlagDaysLeft(character, "timed", &days) == 0 &&
+                  ck2net::CharacterReduceFlagDays(character, "timed", 1, &left) == 0 &&
+                  ck2net::CharacterExtendFlagDays(character, "timed", 1, &left) == 0,
+              "a dead handle answers no data for the timed flag entries");
+        ck2net::CharacterSetTimedFlag(character, "timed", 1);
+        Check(g_logLines.empty(), "a dead handle writes no line");
+
+        FillLiveCharacter();
+        FillWorldFixtures();
+        ResetStandInFlags();
+        g_currentDateWord = 5000;
+        ck2net::TimedFlagsSetHookInstalled(true);
+        ck2net::TimedFlagIndexClear();
+        ck2net::ResetTimedFlagRefusals();
+        g_logLines.clear();
+        ck2net::CharacterEngine withoutDate = engine;
+        withoutDate.currentDate = nullptr;
+        ck2net::Character_Initialize(withoutDate);
+        Check(ck2net::CharacterFlagDaysLeft(character, "timed", &days) == 0 &&
+                  ck2net::CharacterReduceFlagDays(character, "timed", 1, &left) == 0 &&
+                  ck2net::CharacterExtendFlagDays(character, "timed", 1, &left) == 0,
+              "without the date accessor the timed flag entries answer no data");
+        ck2net::CharacterSetTimedFlag(character, "timed", 1);
+        Check(g_flagSetCalls == 0 && g_logLines.size() == 1 && Logged("not wired"),
+              "the missing date accessor is one not-wired line");
+        ck2net::Character_Initialize(engine);
+
+        ck2net::CharacterSetFlag(character, "fault_flag");
+        g_currentDateFault = true;
+        g_logLines.clear();
+        ck2net::ResetTimedFlagRefusals();
+        Check(ck2net::CharacterFlagDaysLeft(character, "fault_flag", &days) == 0 &&
+                  ck2net::CharacterExtendFlagDays(character, "fault_flag", 1, &left) == 0,
+              "a faulting date accessor answers no data");
+        Check(g_logLines.size() == 1 && Logged("current date could not be read"),
+              "the date fault is one log line, once per process");
+        g_currentDateFault = false;
+
+        ck2net::TimedFlagsSetHookInstalled(false);
+        ck2net::TimedFlagIndexClear();
+        ck2net::ResetTimedFlagRefusals();
+        FillLiveCharacter();
+        FillWorldFixtures();
+        ResetStandInFlags();
+        g_currentDateWord = 5000;
+    }
+
     FillLiveCharacter();
     Place(g_character, ck2net::kCharacterRecordOffset, static_cast<void*>(nullptr));
     Check(ck2net::CharacterGetWealth(character) == 0 && ck2net::CharacterGetPiety(character) == 0 &&

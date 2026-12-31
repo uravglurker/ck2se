@@ -36,6 +36,8 @@ void RunCharacterWiringTests(HMODULE module, bool (*load)(const Ck2seInterface*)
                                ck2net::kSlotHasFlag, ck2net::kSlotSetFlag,
                                ck2net::kSlotClearFlag, ck2net::kSlotHasGlobalFlag,
                                ck2net::kSlotSetGlobalFlag, ck2net::kSlotClearGlobalFlag,
+                               ck2net::kSlotFlagDaysLeft, ck2net::kSlotSetTimedFlag,
+                               ck2net::kSlotReduceFlagDays, ck2net::kSlotExtendFlagDays,
                                ck2net::kSlotTier, ck2net::kSlotHasLaw,
                                ck2net::kSlotTraitSet, ck2net::kSlotRemoveTrait,
                                ck2net::kSlotTraitNamed, ck2net::kSlotHasTraitId,
@@ -78,7 +80,7 @@ void RunCharacterWiringTests(HMODULE module, bool (*load)(const Ck2seInterface*)
         std::snprintf(what, sizeof(what), "table entry %d is wired to a proven offset", slot);
         Check(wired(slot) == 1, what);
     }
-    Check(PluginLogged("character accessors: 73 of 84 wired to a proven offset"),
+    Check(PluginLogged("character accessors: 77 of 88 wired to a proven offset"),
           "the load logs how many Character accessors it wired");
 
     FillLiveCharacter();
@@ -453,7 +455,7 @@ void RunCharacterWiringTests(HMODULE module, bool (*load)(const Ck2seInterface*)
         setTraitRegistry(g_traitRegistryCells);
         g_pluginLog.clear();
         Check(load(&g_interface), "with the fixture registry the plugin loads again");
-        Check(PluginLogged("character accessors: 78 of 84 wired to a proven offset"),
+        Check(PluginLogged("character accessors: 82 of 88 wired to a proven offset"),
               "the attribute entries wire against the fixture registry");
 
         void* attribute = g_attributeCharacter;
@@ -1004,6 +1006,15 @@ void RunCharacterWiringTests(HMODULE module, bool (*load)(const Ck2seInterface*)
               PluginLogged("Character accessor SetGlobalFlag is not wired") &&
               PluginLogged("Character accessor ClearGlobalFlag is not wired"),
           "the refusals name the three global flag accessors");
+    Check(wired(ck2net::kSlotFlagDaysLeft) == 0 && wired(ck2net::kSlotSetTimedFlag) == 0 &&
+              wired(ck2net::kSlotReduceFlagDays) == 0 &&
+              wired(ck2net::kSlotExtendFlagDays) == 0,
+          "without the flag intern bodies the four timed flag slots are refused");
+    Check(PluginLogged("Character accessor FlagDaysLeft is not wired") &&
+              PluginLogged("Character accessor SetTimedFlag is not wired") &&
+              PluginLogged("Character accessor ReduceFlagDays is not wired") &&
+              PluginLogged("Character accessor ExtendFlagDays is not wired"),
+          "the refusals name the four timed flag accessors");
     Check(invoke(ck2net::kSlotLanded, character, nullptr, 0) == 0,
           "a refused accessor answers no data");
     Check(invoke(ck2net::kSlotInCommand, character, nullptr, 0) == 0,

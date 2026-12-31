@@ -1008,6 +1008,49 @@ int __cdecl TableModifierExtendDays(void* character, const char* name, int days,
     return result;
 }
 
+unsigned char __cdecl TableFlagDaysLeft(void* character, const char* name, int* outDays) {
+    unsigned char result = 0;
+    __try {
+        result = ck2net::CharacterFlagDaysLeft(character, name, outDays);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        Log(2, "FlagDaysLeft faulted (exception 0x%08lx) - answering no days", GetExceptionCode());
+        result = 0;
+    }
+    return result;
+}
+
+void __cdecl TableSetTimedFlag(void* character, const char* name, int days) {
+    __try {
+        ck2net::CharacterSetTimedFlag(character, name, days);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        Log(2, "SetTimedFlag faulted (exception 0x%08lx) - nothing was written", GetExceptionCode());
+    }
+}
+
+int __cdecl TableReduceFlagDays(void* character, const char* name, int days, int* outDays) {
+    int result = 0;
+    __try {
+        result = ck2net::CharacterReduceFlagDays(character, name, days, outDays);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        Log(2, "ReduceFlagDays faulted (exception 0x%08lx) - nothing was changed",
+            GetExceptionCode());
+        result = 0;
+    }
+    return result;
+}
+
+int __cdecl TableExtendFlagDays(void* character, const char* name, int days, int* outDays) {
+    int result = 0;
+    __try {
+        result = ck2net::CharacterExtendFlagDays(character, name, days, outDays);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        Log(2, "ExtendFlagDays faulted (exception 0x%08lx) - nothing was changed",
+            GetExceptionCode());
+        result = 0;
+    }
+    return result;
+}
+
 namespace {
 
 // One explicit clean evaluation context for game-thread work outside a body, held until the

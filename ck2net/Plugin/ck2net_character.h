@@ -106,6 +106,11 @@ enum CharacterSlot : int {
     kSlotHasGlobalFlag,
     kSlotSetGlobalFlag,
     kSlotClearGlobalFlag,
+    // Timed character flags: the flag date word deadline and the daily sweep.
+    kSlotFlagDaysLeft,
+    kSlotSetTimedFlag,
+    kSlotReduceFlagDays,
+    kSlotExtendFlagDays,
     kSlotCount
 };
 
@@ -183,6 +188,14 @@ inline constexpr std::size_t kRecordFlagStoreOffset = 0x70;
 inline constexpr std::size_t kWorldFlagStoreOffset = 0x68;
 inline constexpr std::size_t kFlagStoreIdBeginOffset = 0x10;
 inline constexpr std::size_t kFlagStoreIdEndOffset = 0x18;
+inline constexpr std::size_t kFlagStoreDateBeginOffset = 0x28;
+inline constexpr std::size_t kFlagStoreDateEndOffset = 0x30;
+
+// Timed flag deadlines: a deadline is now + days * 0x18, a parallel date word in the same flag
+// store. The last exact deadline is the last day word whose float year product is exact
+// (year index 45,964); above it the flag age arithmetic and the save date text lose a day.
+inline constexpr std::int64_t kFlagDeadlineDayTicks = 0x18;
+inline constexpr std::int64_t kFlagDeadlineMaxDateWord = 446453376;
 
 // The flag intern table's id -> name vector: begin at DAT_141770048, end +8, cap +0x10, one
 // 0x20-byte std::string per id (0x1405697E0#L104-L154 appends; 0x1407016E0#L18 inserts the key).
@@ -1257,6 +1270,13 @@ void __cdecl CharacterClearFlag(void* character, const char* name) noexcept;
 unsigned char __cdecl CharacterHasGlobalFlag(const char* name) noexcept;
 void __cdecl CharacterSetGlobalFlag(const char* name) noexcept;
 void __cdecl CharacterClearGlobalFlag(const char* name) noexcept;
+
+// Timed character flags: the deadline is the flag's own date word (now + days * 0x18) and a
+// plugin index rebuilt after a load; the daily update sweep clears members at date <= now.
+unsigned char __cdecl CharacterFlagDaysLeft(void* character, const char* name, int* outDays) noexcept;
+void __cdecl CharacterSetTimedFlag(void* character, const char* name, int days) noexcept;
+int __cdecl CharacterReduceFlagDays(void* character, const char* name, int days, int* outDays) noexcept;
+int __cdecl CharacterExtendFlagDays(void* character, const char* name, int days, int* outDays) noexcept;
 
 // The same intern table by a bare key: an event target's name alone, no character id. The read path only probes.
 int __cdecl InternBareName(const char* name) noexcept;  // inserts on a miss

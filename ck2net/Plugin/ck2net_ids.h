@@ -116,6 +116,8 @@ constexpr std::uint64_t kIdGameRuleSelected = 13357;             // 0x140730F40 
 constexpr std::uint64_t kIdCharacterLocation = 4773;           // 0x1402026F0 FUN_1402026f0
 // `is_alive`: the clock the window test reads - world+0x34c, or the debug clock's +0xcc.
 constexpr std::uint64_t kIdCurrentDate = 13722;                 // 0x140780A60 FUN_140780a60
+// The world day update the daily tick calls after bumping the date word: the timed flag sweep hook.
+constexpr std::uint64_t kIdDailyUpdate = 13736;                 // 0x140788A10 FUN_140788a10
 // `is_powerful_vassal`: the whole test, (character) -> bool.
 constexpr std::uint64_t kIdPowerfulVassal = 8336;               // 0x140421BD0 FUN_140421bd0
 // `is_patrician`: the family_palace nav body, (character) -> the family-palace title.

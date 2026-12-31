@@ -10,6 +10,7 @@
 #include "ck2net_tier2.h"
 
 #include "ck2net_character.h"
+#include "ck2net_timed_flags.h"
 #include "ck2net_world.h"
 #include "ck2net_rules.h"
 #include "ck2net_modifier_fixture.h"
@@ -402,6 +403,7 @@ extern unsigned char g_powerfulVassalAnswer;
 extern void* g_locationProvinceCharacter;
 extern void* g_locationProvinceAnswer;
 extern std::int32_t g_currentDateWord;
+extern bool g_currentDateFault;
 unsigned char __cdecl StandInPairFriend(void* character, void* other);
 unsigned char __cdecl StandInPairRival(void* character, void* other);
 void* __cdecl StandInLocationProvince(void* character);
@@ -773,6 +775,14 @@ extern int g_installedId;
 extern int g_creatorInstalledId;
 extern int g_effectInstalledId;
 extern int g_pumpInstalledId;
+extern int g_dailyUpdateInstalledId;
+extern void* g_dailyUpdateDetour;
+extern int g_dailyUpdateTrampolineCalls;
+extern void* g_dailyUpdateTrampolineWorld;
+extern int g_dailyTrampolineFlagCount;
+extern void* g_sweepMonitorStore;
+extern bool g_refuseDailyUpdate;
+void __cdecl StandInTrampolineDailyUpdate(void* world);
 extern void* g_creatorDetour;
 extern void* g_effectDetour;
 extern void* g_pumpDetour;
@@ -1509,6 +1519,7 @@ extern bool g_missingCharacterEntryPoints;
 extern bool g_missingWorldCtor;
 extern bool g_missingByIdContext;
 extern bool g_missingVariableResolver;
+extern bool g_missingDailyUpdate;
 extern bool g_missingDecisionCtor;
 extern bool g_missingEventCtor;
 extern bool g_missingTier2Parse;
@@ -1539,6 +1550,7 @@ PluginHandle StubGetPluginHandle();
 bool PluginLogged(const char* needle);
 void RunTitleTests(HMODULE module, bool (*load)(const Ck2seInterface*));
 void RunCharacterWiringTests(HMODULE module, bool (*load)(const Ck2seInterface*));
+void RunTimedFlagTests(HMODULE module);
 void ReportBaseCheck(const char* what, int ok);
 void RunBaseWiringTests(HMODULE module, bool (*load)(const Ck2seInterface*));
 void RunManifestTests(HMODULE module);

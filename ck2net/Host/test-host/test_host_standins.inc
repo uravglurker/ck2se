@@ -2308,6 +2308,32 @@
         return Ck2NetModifier_ExtendDays(character, name, days, outDays);
     }
 
+    unsigned char __cdecl StubFlagDaysLeft(void*, const char* name, int* outDays)
+    {
+        Say("[table] FlagDaysLeft(%s)\n", name != nullptr ? name : "");
+        if (outDays != nullptr) *outDays = 3;
+        return 1;
+    }
+
+    void __cdecl StubSetTimedFlag(void*, const char* name, int days)
+    {
+        Say("[table] SetTimedFlag(%s, %d)\n", name != nullptr ? name : "", days);
+    }
+
+    int __cdecl StubReduceFlagDays(void*, const char* name, int days, int* outDays)
+    {
+        Say("[table] ReduceFlagDays(%s, %d)\n", name != nullptr ? name : "", days);
+        if (outDays != nullptr) *outDays = 1;
+        return 1;
+    }
+
+    int __cdecl StubExtendFlagDays(void*, const char* name, int days, int* outDays)
+    {
+        Say("[table] ExtendFlagDays(%s, %d)\n", name != nullptr ? name : "", days);
+        if (outDays != nullptr) *outDays = 2;
+        return 1;
+    }
+
     // The test host stands in for the native game-thread queue: a bare token queue the pump
     // thread drains by calling the managed executor thunk the host registered.
     using TestHostGameWorkFn = void(__cdecl*)(void* item);

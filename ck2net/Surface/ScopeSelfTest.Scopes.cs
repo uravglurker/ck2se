@@ -75,6 +75,10 @@ internal static unsafe partial class ScopeSelfTest
             ModifierDaysLeft = (delegate* unmanaged[Cdecl]<nint, nint, int*, byte>)&StandInModifierDaysLeft,
             ModifierReduceDays = (delegate* unmanaged[Cdecl]<nint, nint, int, int*, int>)&StandInModifierReduceDays,
             ModifierExtendDays = (delegate* unmanaged[Cdecl]<nint, nint, int, int*, int>)&StandInModifierExtendDays,
+            FlagDaysLeft = (delegate* unmanaged[Cdecl]<nint, nint, int*, byte>)&StandInFlagDaysLeft,
+            SetTimedFlag = (delegate* unmanaged[Cdecl]<nint, nint, int, void>)&StandInSetTimedFlag,
+            ReduceFlagDays = (delegate* unmanaged[Cdecl]<nint, nint, int, int*, int>)&StandInReduceFlagDays,
+            ExtendFlagDays = (delegate* unmanaged[Cdecl]<nint, nint, int, int*, int>)&StandInExtendFlagDays,
             OpinionOf = (delegate* unmanaged[Cdecl]<nint, nint, int>)&StandInOpinionOf,
             Root = (delegate* unmanaged[Cdecl]<nint, nint>)&StandInRoot,
             From = (delegate* unmanaged[Cdecl]<nint, nint>)&StandInFrom,
@@ -550,6 +554,52 @@ internal static unsafe partial class ScopeSelfTest
               ModifierDurationCalls[3] == "reduce:probe:5" &&
               ModifierDurationCalls[4] == "extend:probe:6",
             "ReduceModifier and ExtendModifier marshal the exact name and day count");
+        TimedFlagCalls.Clear();
+        Check(me.FlagDaysLeft((string?)null) is null && me.FlagDaysLeft(string.Empty) is null,
+            "FlagDaysLeft answers null for a null or empty name");
+        Check(me.ReduceFlag((string?)null, 5) == DurationChangeResult.Refused &&
+              me.ReduceFlag(string.Empty, 5) == DurationChangeResult.Refused &&
+              me.ExtendFlag((string?)null, 5) == DurationChangeResult.Refused &&
+              me.ExtendFlag(string.Empty, 5) == DurationChangeResult.Refused,
+            "ReduceFlag and ExtendFlag refuse a null or empty name");
+        me.SetFlag(string.Empty, 5);
+        me.SetFlag(null!, 5);
+        Check(TimedFlagCalls.Count == 0,
+            "a null or empty timed flag name never reaches the host");
+        _flagDaysLeftAnswer = 0;
+        Check(me.FlagDaysLeft("probe") is null,
+            "FlagDaysLeft maps 0 to null (not held or refused)");
+        _flagDaysLeftAnswer = 1;
+        _flagDaysLeftDays = -1;
+        Check(me.FlagDaysLeft("probe") == -1,
+            "FlagDaysLeft reads -1 for a held flag with no deadline");
+        _flagDaysLeftDays = 7;
+        Check(me.FlagDaysLeft("probe") == 7,
+            "FlagDaysLeft reads N whole days left");
+        Check(TimedFlagCalls.Count == 3 && TimedFlagCalls[0] == "days:probe" &&
+              TimedFlagCalls[2] == "days:probe",
+            "FlagDaysLeft marshals the exact UTF-8 name");
+        TimedFlagCalls.Clear();
+        me.SetFlag("probe", 30);
+        Check(TimedFlagCalls.Count == 1 && TimedFlagCalls[0] == "set:probe:30",
+            "SetFlag(name, days) reaches SetTimedFlag with the exact name and day count");
+        TimedFlagCalls.Clear();
+        Check(me.ReduceFlag("probe", 5) == DurationChangeResult.Changed,
+            "ReduceFlag maps 1 to Changed");
+        _flagChangeAnswer = 2;
+        Check(me.ReduceFlag("probe", 6) == DurationChangeResult.Removed,
+            "ReduceFlag maps 2 to Removed");
+        _flagChangeAnswer = 3;
+        Check(me.ExtendFlag("probe", 7) == DurationChangeResult.NoDeadline,
+            "ExtendFlag maps 3 to NoDeadline");
+        _flagChangeAnswer = 0;
+        Check(me.ExtendFlag("probe", 8) == DurationChangeResult.Refused,
+            "ExtendFlag maps 0 to Refused");
+        Check(TimedFlagCalls.Count == 4 && TimedFlagCalls[0] == "reduce:probe:5" &&
+              TimedFlagCalls[1] == "reduce:probe:6" &&
+              TimedFlagCalls[2] == "extend:probe:7" &&
+              TimedFlagCalls[3] == "extend:probe:8",
+            "ReduceFlag and ExtendFlag marshal the exact name and day count");
         Check(me.OpinionOf(me.Liege) == 40,
             "OpinionOf (opinion) asks the opinion entry with both pointers");
 
