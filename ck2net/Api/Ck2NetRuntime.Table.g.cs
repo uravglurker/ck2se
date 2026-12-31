@@ -1,7 +1,7 @@
 // GENERATED FILE - do not edit. Regenerate with: dotnet tools/Ck2se/Tools/bin/Release/net10.0/Ck2se.Tools.dll gen-abi
 //
 // Source: ck2net/gen/abi.csv
-//   sha256 01a075b08a8ef0b34ab03bad5a8819f6e6a1f0f8e0f29e15bacebc1712101b02; 210 table words, ABI version 108, 1680 bytes on x64.
+//   sha256 4a037afb8dda1e0368b8610ca870031fb48e6ed6de8b4bb56ed98e2f7ec89c3a; 212 table words, ABI version 109, 1696 bytes on x64.
 
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -10,13 +10,13 @@ namespace Ck2Net.Api
 {
     internal static unsafe partial class Ck2NetRuntime
     {
-        internal const int Version = 108;
+        internal const int Version = 109;
 
-        internal const int TableWords = 210;
+        internal const int TableWords = 212;
 
-        internal const int TableBytes = 1680;
+        internal const int TableBytes = 1696;
 
-        internal const int EntryCount = 209;
+        internal const int EntryCount = 211;
 
         /// <summary>The host's function table. Append, never insert or reorder.</summary>
         [StructLayout(LayoutKind.Sequential)]
@@ -442,6 +442,10 @@ namespace Ck2Net.Api
             public delegate* unmanaged[Cdecl]<nint, nint, int*, byte> ContentLookup;
             // SetSaveEventObserver: Installs the managed save-event observer thunk, called on the game thread from SaveEventObserver for Written, AutoWritten, LoadBegin, LoadEnd and the pump's SessionReset; null clears it, and without an observer the plugin behaves as before.
             public delegate* unmanaged[Cdecl]<nint, void> SetSaveEventObserver;
+            // DeclareSprite: Records one sprite declaration for the content window: refuses outside a mod's Configure, a missing mod/name/source, a name failing the sprite-name rule (1..511 printable ASCII bytes, no path separators), an invalid or rooted/traversal source path, a null or short options block, an unknown options version, and an unknown transformKind, each with one line; nothing is queued on 0.
+            public delegate* unmanaged[Cdecl]<nint, nint, nint, nint, byte> DeclareSprite;
+            // HasSprite: Answers whether a CK2NET sprite of this exact name is pending or registered (1); 0 for a name never declared or refused (a refused declaration registers nothing, so tests read 0 once it has been refused).
+            public delegate* unmanaged[Cdecl]<nint, byte> HasSprite;
         }
 
         /// <summary>Fills every null table word with a fail-closed stub so no bound table has a null word.</summary>
@@ -865,6 +869,10 @@ namespace Ck2Net.Api
                 table.ContentLookup = &RefuseAbiWord_83;
             if (table.SetSaveEventObserver == null)
                 table.SetSaveEventObserver = &RefuseAbiWord_55;
+            if (table.DeclareSprite == null)
+                table.DeclareSprite = &RefuseAbiWord_51;
+            if (table.HasSprite == null)
+                table.HasSprite = &RefuseAbiWord_2;
         }
 
         /// <summary>True when every function word of the table is non-null.</summary>
@@ -1078,7 +1086,9 @@ namespace Ck2Net.Api
                    table.CharacterName != null &&
                    table.CharacterPrimaryTitle != null &&
                    table.ContentLookup != null &&
-                   table.SetSaveEventObserver != null;
+                   table.SetSaveEventObserver != null &&
+                   table.DeclareSprite != null &&
+                   table.HasSprite != null;
         }
 
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]

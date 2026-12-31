@@ -127,6 +127,8 @@ void FillTable(Table* table, int version) {
     table->RemoveModifier = g_modifierWired ? &TableRemoveModifier : &StubRemoveModifier;
     table->RemoveModifiers = g_modifierWired ? &TableRemoveModifiers : &StubRemoveModifiers;
     table->DeclareContent = &TableDeclareContent;
+    table->DeclareSprite = &TableDeclareSprite;
+    table->HasSprite = &TableHasSprite;
     table->TraitNamed =
         g_characterWired[kSlotTraitNamed] ? &ck2net::CharacterTraitNamed : &StubTraitNamed;
     table->HasTraitId =

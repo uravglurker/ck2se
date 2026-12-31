@@ -1,7 +1,7 @@
 // GENERATED FILE - do not edit. Regenerate with: dotnet tools/Ck2se/Tools/bin/Release/net10.0/Ck2se.Tools.dll gen-abi
 //
 // Source: ck2net/gen/abi.csv
-//   sha256 01a075b08a8ef0b34ab03bad5a8819f6e6a1f0f8e0f29e15bacebc1712101b02; every function word points at its Stub<Name> stand-in.
+//   sha256 4a037afb8dda1e0368b8610ca870031fb48e6ed6de8b4bb56ed98e2f7ec89c3a; every function word points at its Stub<Name> stand-in.
 
         table->RegisterTrigger = &StubRegisterTrigger;
         table->RegisterEffect = &StubRegisterEffect;
@@ -212,3 +212,5 @@
         table->CharacterPrimaryTitle = &StubCharacterPrimaryTitle;
         table->ContentLookup = &StubContentLookup;
         table->SetSaveEventObserver = &StubSetSaveEventObserver;
+        table->DeclareSprite = &StubDeclareSprite;
+        table->HasSprite = &StubHasSprite;

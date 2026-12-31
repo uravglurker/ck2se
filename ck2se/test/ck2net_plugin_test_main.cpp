@@ -102,6 +102,8 @@ int wmain(int argc, wchar_t** argv) {
         dbgClones = g_scopeClones; dbgResolves = g_scopeResolves;
         RunNicknameTests(module);
         dbgClones = g_scopeClones; dbgResolves = g_scopeResolves;
+        RunSpriteTests(module);
+        dbgClones = g_scopeClones; dbgResolves = g_scopeResolves;
         RunDefinedTextTests(module);
         dbgClones = g_scopeClones; dbgResolves = g_scopeResolves;
         RunContentRegistryGuardTests(module);

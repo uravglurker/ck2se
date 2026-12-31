@@ -196,6 +196,12 @@ namespace Ck2Net.Api
         /// <summary>Records one nickname definition for the native loader: the name is the whole definition and its localisation key.</summary>
         string Nickname(string name, Action<Nickname> body);
 
+        /// <summary>Declares one image sprite (png, jpeg, gif, webp) as a sprite type the engine resolves by name like a .gfx spriteType. source is relative to ModPath.</summary>
+        string Sprite(string name, string source);
+
+        /// <summary>Declares one image sprite with builder options (animation behaviour now, image manipulation later).</summary>
+        string Sprite(string name, string source, Action<Sprite> body);
+
         /// <summary>Records one artifact definition for the native loader: picture, quality, the slot key, history/indestructible/stacking, static_modifier_cap, the shared modifier block at +0, the flags token list and the is_visible/active/allowed_gift clauses. A name the registry already answers starts prefilled from that artifact's readable fields and writes only what the builder sets; flags stays create-only and the identity name/description are never rewritten.</summary>
         string Artifact(string name, Action<Artifact> body);
 
@@ -830,6 +836,31 @@ namespace Ck2Net.Api
             Ck2NetRuntime.PrefillContent("nickname", name, definition);
             body(definition);
             Ck2NetRuntime.DeclareContent(name, definition);
+            return name;
+        }
+
+        public string Sprite(string name, string source) => Sprite(name, source, static _ => { });
+
+        public string Sprite(string name, string source, Action<Sprite> body)
+        {
+            ArgumentNullException.ThrowIfNull(name);
+            ArgumentNullException.ThrowIfNull(source);
+            ArgumentNullException.ThrowIfNull(body);
+
+            string? problem = Ck2NetRuntime.SpriteNameProblem(name);
+            if (problem != null)
+                throw new ArgumentException($"'{name}' is not a usable sprite name: {problem}", nameof(name));
+            problem = Ck2NetRuntime.SpriteSourceProblem(source);
+            if (problem != null)
+                throw new ArgumentException($"'{source}' is not a usable sprite source path: {problem}", nameof(source));
+
+            var sprite = new Sprite(name, source);
+            body(sprite);
+            if (sprite.LoopCount < -1)
+                throw new ArgumentException(
+                    $"sprite '{name}': LoopCount {sprite.LoopCount} is below -1", nameof(body));
+
+            Ck2NetRuntime.DeclareSprite(name, source, sprite);
             return name;
         }
 

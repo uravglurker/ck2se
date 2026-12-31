@@ -218,10 +218,37 @@ bool ModIdFromNetFolder(const char* netFolder, char* out, std::size_t capacity) 
     return true;
 }
 
+bool ModRootFromNetFolder(const char* netFolder, char* out, std::size_t capacity) {
+    if (netFolder == nullptr || out == nullptr || capacity == 0) return false;
+    std::string path(netFolder);
+    while (path.size() > 1 && (path.back() == '\\' || path.back() == '/')) path.pop_back();
+    for (const char* suffix : {"\\net", "/net"}) {
+        const std::size_t length = std::strlen(suffix);
+        if (path.size() >= length &&
+            _stricmp(path.c_str() + path.size() - length, suffix) == 0) {
+            path.erase(path.size() - length);
+            break;
+        }
+    }
+    for (const char* suffix : {"\\ck2se", "/ck2se"}) {
+        const std::size_t length = std::strlen(suffix);
+        if (path.size() >= length &&
+            _stricmp(path.c_str() + path.size() - length, suffix) == 0) {
+            path.erase(path.size() - length);
+            break;
+        }
+    }
+    if (path.empty() || path.size() >= capacity) return false;
+    std::memcpy(out, path.c_str(), path.size() + 1);
+    return true;
+}
+
 int ConfigureFolder(const char* netFolder, const char* modId) {
     if (g_loadMod == nullptr || netFolder == nullptr || modId == nullptr) return -1;
 
     std::snprintf(g_currentMod, sizeof(g_currentMod), "%s", modId);
+    if (!ModRootFromNetFolder(netFolder, g_currentModRoot, sizeof(g_currentModRoot)))
+        g_currentModRoot[0] = '\0';
     const std::size_t mark = g_keys.Mark();
     const std::size_t overrideMark = OverrideMark();
     const std::size_t scoreValueMark = ScoreValueMark();
@@ -229,6 +256,7 @@ int ConfigureFolder(const char* netFolder, const char* modId) {
     Log(0, "configuring mod folder '%s' (%s)", g_currentMod, netFolder);
     const int result = g_loadMod(netFolder);
     g_currentMod[0] = '\0';
+    g_currentModRoot[0] = '\0';
 
     if (result == 0) {
         Log(0, "mod folder configured: %zu key(s) registered so far", g_keys.Size());

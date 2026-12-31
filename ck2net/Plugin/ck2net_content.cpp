@@ -386,6 +386,7 @@ ContentPendingMark ContentPendingMarkNow() {
     mark.weightedBlocks = g_pendingContentWeightedBlocks.size();
     mark.definedTexts = g_pendingDefinedTexts.size();
     mark.ledger = g_contentLedger.size();
+    mark.sprites = SpritePendingMark();
     return mark;
 }
 
@@ -408,6 +409,7 @@ std::size_t ContentPendingRollback(const ContentPendingMark& mark) {
     trim(g_pendingDefinedTexts, mark.definedTexts);
     // The manifest mirrors what a mod recorded; drop its declared/recorded rows with the queues.
     if (g_contentLedger.size() > mark.ledger) g_contentLedger.resize(mark.ledger);
+    dropped += SpritePendingRollback(mark.sprites);
     return dropped;
 }
 
@@ -3588,9 +3590,11 @@ void ApplyContent() {
         !g_pendingDefinitionClauses.empty() || !g_pendingLawClauses.empty() ||
         !g_pendingSuccessionVotingBlocks.empty() || !g_pendingSuccessionVotingStances.empty() ||
         !g_pendingContentWeightedBlocks.empty();
-    if (!hasFields && !hasTexts && !hasClauses)
+    const bool hasSprites = SpriteHasPending();
+    if (!hasFields && !hasTexts && !hasClauses && !hasSprites)
         return;
-    if (!hasFields && hasTexts && !hasClauses && DefinedTextRegistry() == nullptr) {
+    if (!hasFields && hasTexts && !hasClauses && !hasSprites &&
+        DefinedTextRegistry() == nullptr) {
         // A host without the game's provider vector cannot build this kind. One refusal line, and
         // the window stays open so a host that later supplies the vector (a harness) can apply.
         BuildDefinedTexts();
@@ -3694,6 +3698,7 @@ void ApplyContent() {
     ApplyPendingContentWeightedBlocks();
     ApplyPendingDefinitionClauses();
     BuildDefinedTexts();
+    ApplyPendingSprites();
 }
 
 

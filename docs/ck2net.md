@@ -485,7 +485,7 @@ foreach ((Character vassal, int visits) in me.Vassals.GetAllWithEntities<int>("v
 
 ## The registry
 
-`Trigger`, `Effect`, `OnAction`, `AddActionEvent`, `Decision`, `Namespace`, `Building`, `MinorTitle`, `JobTitle`, `JobAction`, `Trait`, `LawGroup`, `Law`, `OpinionModifier`, `EventModifier`, `Nickname`, `Artifact`, `Bloodline`, `GameRule`, `DefinedText`, the four override methods, `Log`, `ModPath`, `HttpApi`, `Characters`, `Provinces` and `Titles` live on the `ICk2Net` object `Configure` receives:
+`Trigger`, `Effect`, `OnAction`, `AddActionEvent`, `Decision`, `Namespace`, `Building`, `MinorTitle`, `JobTitle`, `JobAction`, `Trait`, `LawGroup`, `Law`, `OpinionModifier`, `EventModifier`, `Nickname`, `Sprite`, `Artifact`, `Bloodline`, `GameRule`, `DefinedText`, the four override methods, `Log`, `ModPath`, `HttpApi`, `Characters`, `Provinces` and `Titles` live on the `ICk2Net` object `Configure` receives:
 
 **Deferred or immediate.** The engine-facing members are two-phase: the call is validated and recorded during `Configure`, and applied after `Configure` returns, in `Configure` call order (one FIFO queue per mod; mods apply in load order, so an earlier mod's applied state is visible to the next mod's `Configure`). The argument, name, duplicate and body checks - including the "declares both Effect and EffectBody" line and the `EffectBody` compile that invokes the mod's lambda - run during `Configure`, so a throw still rejects the mod; apply only marshals and calls the host, and a per-operation failure at apply is logged without rejecting a `Configure` that returned normally. Native registration and refusal lines for these kinds therefore appear after `Configure` returns, still in the same tick. Content declarations (`Building`, `MinorTitle`, `JobTitle`, ..., `DefinedText`, `DefinitionClause`) keep their existing native pending queues and apply at the content window after every mod has configured. `Log`, `ModPath`, `HttpApi`, `Ui` and `Keybinds` are host-side surfaces with no engine state or callback and stay immediate; they are not rolled back for a rejected mod.
 
@@ -1608,6 +1608,34 @@ The engine builds these (GetBestName `0x1401E58E0`, GetTitledName `0x1401E34D0`)
 ### Nicknames
 
 A nickname is its name: `net.Nickname("nick_hearthlight_hospitable", _ => { })`. The empty block `nick_the_cuckoo = {}` is a complete definition, and the text comes from the localisation key of the same name. This kind carries **no fields**: the generated `Chance` property and any other key are unknown to the descriptor and refuse the kind. The three optional keys the `.txt` accepts (`allow`, `chance`, `is_prefix`) are not carried; a mod that writes one is refused rather than silently ignored. A name the registry already holds is refused. Grant the nickname with `Character.GiveNickname`.
+
+## Sprites and the sprite-type registry
+
+`net.Sprite(name, source)` declares one image sprite as a sprite type the engine resolves by name like a `.gfx` `spriteType`; `net.Sprite(name, source, body)` adds builder options. Both return `name`.
+
+```csharp
+net.Sprite("GFX_evt_feast", "gfx/event/feast.png");
+
+net.Sprite("GFX_evt_banner", "gfx/event/banner.webp", s =>
+{
+    s.PlayOnShow = true;   // default true: play while the sprite is visible
+    s.LoopCount = 2;       // default -1: use the container loop count; 2 repeats twice (3 plays)
+});
+```
+
+The builder is `Ck2Net.Api.Sprite`: `Name` and `Source` (the declaration identity), `PlayOnShow` (default `true`) and `LoopCount` (default `-1`). It is not a `.txt` content kind and has no generated bag.
+
+**Name rule.** The sprite name is 1 to 511 bytes of printable ASCII `0x21..0x7E` with no `/` or `\`. Mixed case is allowed and expected: `.gui` layouts and event `picture` fields reference names such as `GFX_evt_feast`, and the engine compares the sprite-type map key case-sensitively. This is deliberately not the lowercase script-key rule that triggers, effects, decisions and events use; a name such as `GFX_evt_Test` is accepted, while `bad name`, `a/b`, `a\b` and a 512-byte name are refused. A null `name`, `source` or `body` throws `ArgumentNullException`; another name or path violation throws `ArgumentException` during `Configure`, which rejects the mod. The plugin re-checks the same predicates and refuses an invalid declaration with one log line.
+
+**Path rule.** `source` is relative to the configuring mod's root (`net.ModPath`), with `/` or `\` accepted; the plugin normalises `\` to `/` for the log. A rooted path (drive letter or leading separator), a `..` segment, a control character or an empty path is refused with `ArgumentException`; the plugin mirrors the same check. The image format is detected from the file's content: the extension is advisory, so a `.png` holding a GIF decodes as GIF. A missing or unreadable file is not a `Configure` error; the worker fails it later with one warning line. The file must stay inside the mod root and clear of reparse points and the game install.
+
+**Duplicates and shadowing.** The first CK2NET declaration of a name wins. A name the engine's sprite-type map already holds, whether a shipped `.gfx` type or an earlier CK2NET sprite, refuses the declaration with one warning line and never shadows or rewrites the existing type. A duplicate declared inside one `Configure` is not thrown; it is refused at apply, like a duplicate content declaration. Each mod's declaration is dropped with its pending queue if that mod's `Configure` is rejected.
+
+**Lifecycle.** `net.Sprite` runs during `Configure`: the managed side marshals the name, the source and the options struct and calls the native `DeclareSprite` entry, which records the declaration in a native pending queue. After every mod has configured, the content window hands the declarations to the sprite worker in mod load order and declaration order. The worker decodes and prepares the image off the game thread and the game thread uploads and registers the sprite type on a later pump tick, so a sprite is visible once its registration completes. The declarations are append-only for the process lifetime: there is no update, unregister or reload of a name, and a game reload does not re-run `Configure` or the content window. `HasSprite` answers whether a CK2NET sprite of that exact name is pending or registered; a refused declaration answers 0. Once registered, the sprite resolves wherever the engine looks up a sprite type, including event `picture` fields and `.gui` layouts.
+
+**Limits.** Decoder limits: each image side up to 8192 pixels, up to 64,000,000 pixels, up to 4096 frames and a file up to 256 MiB. The uploaded texture strip must fit the device's maximum texture width and height (`frameWidth * frames` by `frameHeight`); when the game's forcing-power-of-two texture option is enabled the strip is padded to the next power of two on each axis. A sprite over a limit is refused with one warning line naming the dimensions and the cap; nothing is registered.
+
+**Animation mapping.** `PlayOnShow = false` holds an animated sprite on frame 0 until something else starts it; the default `true` plays while it is visible. `LoopCount = -1` uses the image container's loop count, `0` loops forever and `n > 0` repeats n times, meaning n + 1 plays, and a finished animation holds its last frame. Per-frame delays come from the image file: a non-positive delay becomes 100 ms and delays below 10 ms are clamped to 10 ms. Still images ignore both options. Per-frame timing overrides, explicit frame counts, ping-pong playback and interactive frame control are not carried.
 
 ## What the host writes today
 

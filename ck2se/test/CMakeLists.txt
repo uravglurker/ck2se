@@ -363,6 +363,7 @@ if(CK2SE_NETHOST_DIR)
     ck2net_plugin_test_modifier_block.cpp
     ck2net_plugin_test_game_rule.cpp
     ck2net_plugin_test_nickname.cpp
+    ck2net_plugin_test_sprite.cpp
     ck2net_plugin_test_screenshot.cpp
     ck2net_plugin_test_image.cpp
     ck2net_plugin_test_active_events.cpp

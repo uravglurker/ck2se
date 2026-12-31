@@ -1790,6 +1790,7 @@ CK2SE_PLUGIN_EXPORT void Ck2NetTest_ClearPendingContent() {
     g_pendingBuildings.clear();
     g_contentLedger.clear();
     g_contentAppendStates.clear();
+    SpriteClearPending();
 }
 
 // Job-title registration and the two clause seams: the six embedded blocks at their field offsets
@@ -2044,6 +2045,54 @@ CK2SE_PLUGIN_EXPORT int Ck2NetTest_DeclareContent(
     Table table{};
     FillTable(&table, 2);
     return table.DeclareContent(kind, modId, name, order, hasOrder, fields, fieldCount);
+}
+
+// size < 0 hands a null options pointer; inConfigure 0 simulates a call outside Configure.
+CK2SE_PLUGIN_EXPORT int Ck2NetTest_DeclareSprite(
+    const char* modId, const char* name, const char* source, int size, int version, int flags,
+    int loopCount, int transformKind, int transformA, int transformB, int reserved,
+    int inConfigure) {
+    if (inConfigure != 0)
+        std::snprintf(g_currentMod, sizeof(g_currentMod), "%s", modId != nullptr ? modId : "");
+    else
+        g_currentMod[0] = '\0';
+    ck2net::SpriteOptions options{};
+    options.size = size;
+    options.version = version;
+    options.flags = flags;
+    options.loopCount = loopCount;
+    options.transformKind = transformKind;
+    options.transformA = transformA;
+    options.transformB = transformB;
+    options.reserved = reserved;
+    const ck2net::SpriteOptions* pointer = size < 0 ? nullptr : &options;
+    const int result = TableDeclareSprite(modId, name, source, pointer);
+    g_currentMod[0] = '\0';
+    return result;
+}
+
+CK2SE_PLUGIN_EXPORT int Ck2NetTest_HasSprite(const char* name) {
+    return TableHasSprite(name) != 0 ? 1 : 0;
+}
+
+CK2SE_PLUGIN_EXPORT int Ck2NetTest_SpritePendingCount() {
+    return static_cast<int>(SpritePendingMark());
+}
+
+CK2SE_PLUGIN_EXPORT int Ck2NetTest_SpriteWorkerCount() {
+    return static_cast<int>(SpriteWorkerCount());
+}
+
+CK2SE_PLUGIN_EXPORT int Ck2NetTest_ContentMarkSprites() {
+    return static_cast<int>(ContentPendingMarkNow().sprites);
+}
+
+// Rolls every pending queue back to the current mark with only the sprite count trimmed, so
+// the sprite hook in ContentPendingRollback is exercised without touching the other queues.
+CK2SE_PLUGIN_EXPORT int Ck2NetTest_SpriteRollbackTo(int keep) {
+    ContentPendingMark mark = ContentPendingMarkNow();
+    mark.sprites = keep < 0 ? 0 : static_cast<std::size_t>(keep);
+    return static_cast<int>(ContentPendingRollback(mark));
 }
 
 CK2SE_PLUGIN_EXPORT int Ck2NetTest_ReadContentFields(const char* kind, const char* name,

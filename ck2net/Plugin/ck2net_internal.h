@@ -9,6 +9,7 @@
 #include "ck2net_rules.h"
 #include "ck2net_screenshot.h"
 #include "ck2net_active_events.h"
+#include "ck2net_sprite.h"
 
 #include "ck2net_base.h"
 #include "ck2net_base_table.g.h"
@@ -596,6 +597,9 @@ inline std::atomic<CoSaveEventObserverFn> g_saveEventObserver{nullptr};
 
 // The mod folder name whose Configure is running: the script key prefix.
 inline char g_currentMod[ck2net::kModIdMax + 1] = {};
+// The configuring mod's root (the net folder above ck2se\net removed), set with g_currentMod
+// while ConfigureFolder runs; a sprite declaration captures it at record time.
+inline char g_currentModRoot[1024] = {};
 
 #if defined(CK2NET_TEST_SEAMS)
 inline const char* g_testFolderList = nullptr;
@@ -1271,6 +1275,7 @@ struct ContentPendingMark {
     std::size_t weightedBlocks = 0;
     std::size_t definedTexts = 0;
     std::size_t ledger = 0;
+    std::size_t sprites = 0;
 };
 
 ContentPendingMark ContentPendingMarkNow();
