@@ -217,10 +217,15 @@ namespace Ck2Net.Api
                 if (File.Exists(old))
                 {
                     if (File.Exists(older))
+                    {
                         File.Delete(older);
+                        Say("co-save: dropped 'olderautosave.ck2.cosave'");
+                    }
                     File.Move(old, older, overwrite: true);
+                    Say("co-save: rotated 'oldautosave.ck2.cosave' -> 'olderautosave.ck2.cosave'");
                 }
                 File.Move(auto, old, overwrite: true);
+                Say("co-save: rotated 'autosave.ck2.cosave' -> 'oldautosave.ck2.cosave'");
             }
             catch (Exception exception)
             {

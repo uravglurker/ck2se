@@ -1145,6 +1145,75 @@ internal static unsafe class CoSaveSelfTest
               File.ReadAllText(Path.Combine(rotFolder2, "autosave.ck2.cosave")) == "PARENT" &&
               File.ReadAllBytes(Path.Combine(rotFolder2, "oldautosave.ck2.cosave")).AsSpan().SequenceEqual(parentOld),
             "a numbered autosave writes its own cosave without rotating anything");
+
+        // Four autosaves in a row, with the game's own .ck2 rotation mirrored alongside.
+        string chainFolder = NewFolder(tempRoot, "rotate-chain");
+        string chainAuto = Path.Combine(chainFolder, "autosave.ck2");
+        string chainOld = Path.Combine(chainFolder, "oldautosave.ck2");
+        string chainOlder = Path.Combine(chainFolder, "olderautosave.ck2");
+        string[] checksums =
+        {
+            "11111111111111111111111111111111",
+            "22222222222222222222222222222222",
+            "33333333333333333333333333333333",
+            "44444444444444444444444444444444",
+        };
+        void RotateGameSaves()
+        {
+            if (!File.Exists(chainAuto))
+                return;
+            if (File.Exists(chainOld))
+            {
+                if (File.Exists(chainOlder))
+                    File.Delete(chainOlder);
+                File.Move(chainOld, chainOlder, overwrite: true);
+            }
+            File.Move(chainAuto, chainOld, overwrite: true);
+        }
+        bool CosaveMatches(string savePath, string checksum, int value)
+        {
+            string text = File.ReadAllText(CoSave.CosavePath(savePath));
+            return text.Contains("\"checksum\":\"" + checksum + "\"", StringComparison.Ordinal) &&
+                   text.Contains("\"saveName\":\"autosave.ck2\"", StringComparison.Ordinal) &&
+                   text.Contains("\"value\":" + value.ToString(CultureInfo.InvariantCulture) + "}",
+                       StringComparison.Ordinal);
+        }
+        int chainMark = Mark();
+        for (int generation = 1; generation <= 4; ++generation)
+        {
+            if (generation > 1)
+                RotateGameSaves();
+            WritePlainSave(chainAuto, checksums[generation - 1]);
+            Net.Set("value", generation);
+            CoSave.Save(chainAuto, 0, false, autosave: true);
+            if (generation < 3)
+                continue;
+            Check(CosaveMatches(chainAuto, checksums[generation - 1], generation) &&
+                  CosaveMatches(chainOld, checksums[generation - 2], generation - 1) &&
+                  CosaveMatches(chainOlder, checksums[generation - 3], generation - 2) &&
+                  CoSave.ComputeIdentity(chainAuto, out _)?.Checksum == checksums[generation - 1] &&
+                  CoSave.ComputeIdentity(chainOld, out _)?.Checksum == checksums[generation - 2] &&
+                  CoSave.ComputeIdentity(chainOlder, out _)?.Checksum == checksums[generation - 3],
+                $"autosave {generation} leaves three cosaves whose identities and values match the rotated saves");
+        }
+        Check(CountSince(chainMark, "co-save: rotated 'autosave.ck2.cosave' -> 'oldautosave.ck2.cosave'") == 3 &&
+              CountSince(chainMark, "co-save: rotated 'oldautosave.ck2.cosave' -> 'olderautosave.ck2.cosave'") == 2 &&
+              CountSince(chainMark, "co-save: dropped 'olderautosave.ck2.cosave'") == 1,
+            "each autosave rename and the oldest drop logs one line");
+        Check(!File.ReadAllText(CoSave.CosavePath(chainAuto)).Contains(checksums[0], StringComparison.Ordinal) &&
+              !File.ReadAllText(CoSave.CosavePath(chainOld)).Contains(checksums[0], StringComparison.Ordinal) &&
+              !File.ReadAllText(CoSave.CosavePath(chainOlder)).Contains(checksums[0], StringComparison.Ordinal),
+            "the fourth autosave drops the oldest cosave");
+        CoSave.LoadBegin(chainOld);
+        int chainLoadMark = Mark();
+        CoSave.LoadEnd(chainOld, false);
+        Check(Net.Get<int>("value") == 3 &&
+              Saw(chainLoadMark, "co-save: was written for autosave.ck2, loading oldautosave.ck2"),
+            "loading oldautosave attaches the rotated cosave by its checksum with the rename warning");
+        CoSave.LoadBegin(chainOlder);
+        CoSave.LoadEnd(chainOlder, false);
+        Check(Net.Get<int>("value") == 2,
+            "loading olderautosave attaches the twice-rotated cosave by its checksum");
         Ck2NetRuntime.EndMod();
     }
 

@@ -3923,21 +3923,82 @@ namespace
                 if (fileExists(playsetSaveW + L"\\res6.ck2.cosave"))
                     return Fail("a Written event with result 6 wrote a co-save");
 
-                // AutoWritten mirrors the game's autosave.ck2 -> oldautosave -> olderautosave chain.
-                if (!WriteTestText(playsetSaveW + L"\\autosave.ck2", saveText.c_str()) ||
-                    !WriteTestText(playsetSaveW + L"\\autosave.ck2.cosave", "auto-old") ||
-                    !WriteTestText(playsetSaveW + L"\\oldautosave.ck2.cosave", "old-old") ||
-                    !WriteTestText(playsetSaveW + L"\\olderautosave.ck2.cosave", "older-old"))
-                    return Fail("could not write the autosave co-save rotation fixtures");
-                problem = emit("cosave autosave written event", 2, "save games/autosave.ck2", 0, 0, 0);
-                if (!problem.empty()) return Fail("%s", problem.c_str());
-                if (readText(playsetSaveW + L"\\olderautosave.ck2.cosave") != "old-old" ||
-                    readText(playsetSaveW + L"\\oldautosave.ck2.cosave") != "auto-old" ||
-                    readText(playsetSaveW + L"\\autosave.ck2.cosave").find("\"format\":1") ==
-                        std::string::npos ||
-                    readText(playsetSaveW + L"\\autosave.ck2.cosave").find(checksum) ==
-                        std::string::npos)
-                    return Fail("AutoWritten did not mirror the autosave rotation chain");
+                // AutoWritten mirrors the game's autosave.ck2 -> oldautosave -> olderautosave chain:
+                // four autosaves in a row keep three co-saves aligned with their saves and drop the oldest.
+                const wchar_t* chainNames[] = {L"autosave", L"oldautosave", L"olderautosave"};
+                for (const wchar_t* name : chainNames)
+                {
+                    DeleteFileW((playsetSaveW + L"\\" + name + L".ck2").c_str());
+                    DeleteFileW((playsetSaveW + L"\\" + name + L".ck2.cosave").c_str());
+                }
+                const char* chainChecksums[4] = {
+                    "11111111111111111111111111111111",
+                    "22222222222222222222222222222222",
+                    "33333333333333333333333333333333",
+                    "44444444444444444444444444444444",
+                };
+                auto chainSaveText = [](const char* sum) {
+                    std::string text = "CK2txt\n\tchecksum=\"";
+                    text += sum;
+                    text += "\"\n";
+                    return text;
+                };
+                auto rotateChainSaves = [&]() {
+                    const std::wstring autoSavePath = playsetSaveW + L"\\autosave.ck2";
+                    const std::wstring oldSavePath = playsetSaveW + L"\\oldautosave.ck2";
+                    const std::wstring olderSavePath = playsetSaveW + L"\\olderautosave.ck2";
+                    if (!fileExists(autoSavePath))
+                        return;
+                    if (fileExists(oldSavePath))
+                    {
+                        if (fileExists(olderSavePath))
+                            DeleteFileW(olderSavePath.c_str());
+                        MoveFileExW(oldSavePath.c_str(), olderSavePath.c_str(),
+                                    MOVEFILE_REPLACE_EXISTING);
+                    }
+                    MoveFileExW(autoSavePath.c_str(), oldSavePath.c_str(), MOVEFILE_REPLACE_EXISTING);
+                };
+                auto cosaveShows = [&](const wchar_t* name, const char* sum) {
+                    std::string text = readText(playsetSaveW + L"\\" + name + L".ck2.cosave");
+                    return text.find("\"format\":1") != std::string::npos &&
+                           text.find(sum) != std::string::npos &&
+                           text.find("\"saveName\":\"autosave.ck2\"") != std::string::npos;
+                };
+                const int autoRotateLines = CountLogLinesContaining(
+                    "co-save: rotated 'autosave.ck2.cosave' -> 'oldautosave.ck2.cosave'");
+                const int oldRotateLines = CountLogLinesContaining(
+                    "co-save: rotated 'oldautosave.ck2.cosave' -> 'olderautosave.ck2.cosave'");
+                const int dropLines = CountLogLinesContaining(
+                    "co-save: dropped 'olderautosave.ck2.cosave'");
+                for (int generation = 0; generation < 4; ++generation)
+                {
+                    if (generation > 0)
+                        rotateChainSaves();
+                    std::string chainText = chainSaveText(chainChecksums[generation]);
+                    if (!WriteTestText(playsetSaveW + L"\\autosave.ck2", chainText.c_str()))
+                        return Fail("could not write the autosave co-save rotation fixture");
+                    problem = emit("cosave autosave written event", 2, "save games/autosave.ck2",
+                                   0, 0, 0);
+                    if (!problem.empty()) return Fail("%s", problem.c_str());
+                    if (generation >= 2 &&
+                        (!cosaveShows(L"autosave", chainChecksums[generation]) ||
+                         !cosaveShows(L"oldautosave", chainChecksums[generation - 1]) ||
+                         !cosaveShows(L"olderautosave", chainChecksums[generation - 2])))
+                        return Fail("AutoWritten left the autosave co-save chain with the wrong identities");
+                }
+                for (const wchar_t* name : chainNames)
+                    if (readText(playsetSaveW + L"\\" + name + L".ck2.cosave")
+                            .find(chainChecksums[0]) != std::string::npos)
+                        return Fail("the fourth AutoWritten did not drop the oldest co-save");
+                if (CountLogLinesContaining(
+                        "co-save: rotated 'autosave.ck2.cosave' -> 'oldautosave.ck2.cosave'") !=
+                        autoRotateLines + 3 ||
+                    CountLogLinesContaining(
+                        "co-save: rotated 'oldautosave.ck2.cosave' -> 'olderautosave.ck2.cosave'") !=
+                        oldRotateLines + 2 ||
+                    CountLogLinesContaining("co-save: dropped 'olderautosave.ck2.cosave'") !=
+                        dropLines + 1)
+                    return Fail("AutoWritten rotation did not log one line per rename and drop");
 
                 // Ironman save skips with one line and writes no file.
                 if (!WriteTestText(playsetSaveW + L"\\ironman.ck2", saveText.c_str()))
