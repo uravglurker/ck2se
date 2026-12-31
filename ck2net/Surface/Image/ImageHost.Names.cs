@@ -10,6 +10,34 @@ namespace Ck2Net.Surface;
 
 internal sealed unsafe partial class ImageHost
 {
+    /// <summary>ABI entry 206: the character's name std::string at character+0x38, Windows-1252 decoded to UTF-8, cut at a character boundary.</summary>
+    private int CharacterName(nint character, byte* buffer, int capacity)
+    {
+        if (buffer != null && capacity > 0) buffer[0] = 0;
+        if (buffer == null || capacity <= 0) return -1;
+        if (character == 0) return 0;
+        int code = ReadEngineString("Character.Name", (long)character + CharacterNameOffset,
+            out string? name, out _, out _);
+        if (code != 1 || name is null) return -1;
+        int room = capacity - 1;
+        int used = 0;
+        foreach (Rune rune in name.EnumerateRunes())
+        {
+            int length = rune.Utf8SequenceLength;
+            if (used + length > room) break;
+            used += rune.EncodeToUtf8(new Span<byte>(buffer + used, length));
+        }
+        buffer[used] = 0;
+        return used;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static int CharacterNameEntry(nint character, byte* buffer, int capacity)
+    {
+        try { return Current?.CharacterName(character, buffer, capacity) ?? -1; }
+        catch (Exception error) { Current?.Write(2, "CharacterName threw: " + error.Message); return -1; }
+    }
+
     /// <summary>ABI entry 35: the culture's name at culture+0xc0.</summary>
     private HandAnswer CultureName(MembersTable.Row row, nint culture)
     {

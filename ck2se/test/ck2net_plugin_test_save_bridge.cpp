@@ -109,7 +109,7 @@ void RunSaveBridgeTests(HMODULE module) {
     void* const savedActiveSource = activeUserDirectorySource();
     void* const savedObserver = saveObserver();
     Check(observerInstalled() == 1,
-          "the managed host installed its save-event observer through ABI 107");
+          "the managed host installed its save-event observer through ABI 108");
     setSaveObserver(nullptr);
     Check(observerInstalled() == 0, "a null observer clears the observer slot");
     setSaveObserver(reinterpret_cast<void*>(&RecordCoSaveEvent));

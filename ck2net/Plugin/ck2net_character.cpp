@@ -2289,6 +2289,19 @@ unsigned char __cdecl CharacterIsLanded(void* character) noexcept {
     return AskObject(title, kTitleIsValidSlot) != 0 ? 1 : 0;
 }
 
+void* __cdecl CharacterPrimaryTitle(void* character) noexcept {
+    if (!Alive(character) || g_engine.primaryTitle == nullptr) return nullptr;
+    auto primaryTitle = reinterpret_cast<void* (__cdecl*)(void*)>(g_engine.primaryTitle);
+    void* title = nullptr;
+    __try {
+        title = primaryTitle(character);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return nullptr;
+    }
+    if (title == nullptr) return nullptr;
+    return AskObject(title, kTitleIsValidSlot) != 0 ? title : nullptr;
+}
+
 // `in_command`: the engine's own test, one call (0x1401AE040#L9-L18). The object at +0xcf0 answers
 // through vtable slot 9 first, then the record's +0xcf8 pointer; the trigger body inlines the same
 // read behind the +0x1e9 validity gate (0x140B1C8D0#L11-L25), which Alive() supplies here.

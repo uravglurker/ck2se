@@ -6,6 +6,7 @@ static_assert(sizeof(Table) == kAbiTableBytes, "the table layout is the ABI (kAb
 
 void FillTable(Table* table, int version) {
     table->Version = version;
+    table->CharacterName = &ck2net::CharacterName;
     table->RegisterTrigger = &TableRegisterTrigger;
     table->RegisterEffect = &TableRegisterEffect;
     table->RegisterTriggerOverride = &TableRegisterTriggerOverride;
@@ -239,6 +240,8 @@ void FillTable(Table* table, int version) {
                                : &StubSocietyRankIs;
     // The defined_text provider builder (ABI 62).
     table->RegisterDefinedText = &TableRegisterDefinedText;
+    // The defined_text provider builder with literal, callback and localisation-key text (ABI 107).
+    table->RegisterDefinedTextV2 = &TableRegisterDefinedTextV2;
     // The province culture/religion reads and the two writers (ABI 63).
     table->ProvinceCulture = g_characterWired[kSlotProvinceCulture]
                                  ? &TableProvinceCulture
@@ -327,7 +330,11 @@ void FillTable(Table* table, int version) {
     // The explicit character scope for work outside a body (ABI 99).
     table->PushCharacterScope = &TablePushCharacterScope;
     table->PopCharacterScope = &TablePopCharacterScope;
-    // The co-save save/load event observer (ABI 107).
+    // Character.PrimaryTitle: the primary landed title through the resolved engine body (ABI 107).
+    table->CharacterPrimaryTitle = &ck2net::CharacterPrimaryTitle;
+    // ContentLookup: resolves a content declaration reference by kind and name (ABI 107, word 209).
+    table->ContentLookup = &ContentLookup;
+    // The co-save save/load event observer (ABI 108).
     table->SetSaveEventObserver = &TableSetSaveEventObserver;
 }
 }  // namespace ck2net_internal
@@ -407,6 +414,8 @@ CK2SE_PLUGIN_EXPORT bool Ck2sePlugin_Load(const Ck2seInterface* ck2se) {
     }
 
     if (!BuildClauseEngine()) return false;
+
+    BuildDefinedTextEngine();
 
     BuildTextClauseEngine();
 

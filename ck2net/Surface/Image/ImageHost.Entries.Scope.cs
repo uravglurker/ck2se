@@ -141,4 +141,8 @@ internal sealed unsafe partial class ImageHost
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
     private static nint ScopeFromfromTitleEntry(nint character) =>
         RefuseHandle("ScopeFromfromTitle", "the evaluation context is engine state");
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static nint CharacterPrimaryTitleEntry(nint character) =>
+        RefuseHandle("CharacterPrimaryTitle", "the primary-title body is engine code");
 }

@@ -38,6 +38,12 @@ internal sealed unsafe partial class ImageHost
             "a defined_text provider is appended to the engine's live localisation vector, which a frozen image does not own");
 
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte RegisterDefinedTextV2Entry(nint kind, nint modId, nint name, nint entries,
+        int entryCount, nint fallbackText, nint fallbackBody, nint fallbackState, byte random) =>
+        RefuseByte("RegisterDefinedTextV2",
+            "a defined_text provider is appended to the engine's live localisation vector, which a frozen image does not own");
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
     private static byte ReadContentFieldsEntry(nint kindUtf8, nint nameUtf8, nint outBuffer,
         int outCapacity, int* outWrittenBytes)
     {
@@ -55,6 +61,15 @@ internal sealed unsafe partial class ImageHost
         RefuseInt("ReadContent",
             "a frozen image has no plugin registration ledger or live game thread");
         return 5;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte ContentLookupEntry(nint kindUtf8, nint nameUtf8, int* outId)
+    {
+        if (outId != null) *outId = -1;
+        RefuseByte("ContentLookup",
+            "a frozen image has no plugin content ledger or content window");
+        return 2;
     }
 
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]

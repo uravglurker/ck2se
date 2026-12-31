@@ -103,6 +103,12 @@ namespace content
         // Drops any plugin state keyed by this declaration (the execution_method declaration
         // key -> object map) after a constructed object is discarded on a failed build.
         void (*discardContent)(const Ck2NetKindDesc& kind, const char* name);
+
+        // Called once per resolved declaration after the build pass: `id` is the engine id the
+        // built or written object carries at the kind's id field (or the assigned ordinal, or -1
+        // when the kind has no engine id).
+        void (*applied)(const Ck2NetKindDesc& kind, const char* modId, const char* name,
+                        std::int32_t id);
     };
 
     struct Host
@@ -240,7 +246,8 @@ namespace content
                       const std::vector<const StoredDeclaration*>& declarations, void* registry,
                       std::vector<ResolvedDeclaration>& resolved, std::uint32_t maxOrdinal) const;
         bool Build(const Ck2NetKindDesc& kind, const std::vector<ResolvedDeclaration>& resolved,
-                   void* registry, std::vector<void*>& objects);
+                   void* registry, std::vector<void*>& objects,
+                   std::vector<void*>& appliedObjects);
         // Writes one declaration's fields onto an object that already exists. No construct, no
         // insert: the object is the one the registry answers by name.
         bool WriteFields(const Ck2NetKindDesc& kind, const ResolvedDeclaration& item, void* object,

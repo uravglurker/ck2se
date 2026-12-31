@@ -807,30 +807,27 @@ void ManagedHost::EffectPath() {
     g_eventTextDestroys = 0;
     g_eventPickerDestroys = 0;
 
-    // The decision suite leaves four records: its titled event, the title-less event that proves an
-    // absent title is legal, the windowless desc-less event that proves an absent desc is legal
-    // when the window does not open, and the windowless no-option event that proves an absent
-    // option is legal there. The title-less one has one option and a description, no title picker
-    // and no clauses; the windowless ones have one option and a text entry, or no option at all,
-    // and no pickers.
+    // The decision suite leaves five records: good.1 and the same-Configure good.20, then the
+    // titled event, the title-less event and the windowless no-option event that prove the
+    // builder's optional fields.
     const int liveBeforeEventShutdown = clauseLive();
     const int freesBeforeEventShutdown = clauseFrees();
-    Check(eventShutdown() == 4, "the shutdown seam destroyed the four events");
-    Check(g_eventDestroys == 4, "each event's deleting destructor ran exactly once");
-    Check(g_eventFrees == 4, "each event's storage was freed exactly once");
-    Check(g_eventOptionDestroys == 4,
+    Check(eventShutdown() == 5, "the shutdown seam destroyed the five events");
+    Check(g_eventDestroys == 5, "each event's deleting destructor ran exactly once");
+    Check(g_eventFrees == 5, "each event's storage was freed exactly once");
+    Check(g_eventOptionDestroys == 5,
           "the option and immediate containers were destroyed exactly once each - the no-option "
           "record had none to free, so the count did not move");
-    Check(g_eventTextDestroys == 3, "each option text entry was destroyed exactly once");
-    Check(g_eventPickerDestroys == 3,
-          "the one title and two description pickers were destroyed exactly once each");
-    Check(clauseLive() == liveBeforeEventShutdown - 6,
-          "the event trigger, the option effect, the option trigger, the two ai_chance clauses and the immediate are gone");
-    Check(clauseFrees() == freesBeforeEventShutdown + 6,
-          "and those six clauses were freed exactly once");
+    Check(g_eventTextDestroys == 4, "each option text entry was destroyed exactly once");
+    Check(g_eventPickerDestroys == 5,
+          "the titles and descriptions were destroyed exactly once each");
+    Check(clauseLive() == liveBeforeEventShutdown - 8,
+          "the two event triggers, the option effects, the option trigger, the two ai_chance clauses and the immediate are gone");
+    Check(clauseFrees() == freesBeforeEventShutdown + 8,
+          "and those eight clauses were freed exactly once");
     Check(eventCount() == 0, "the event record list is empty");
     Check(eventShutdown() == 0, "a second shutdown destroys nothing");
-    Check(g_eventDestroys == 4 && g_eventFrees == 4,
+    Check(g_eventDestroys == 5 && g_eventFrees == 5,
           "the second call did not free an event again");
 
     std::printf("\n[event: the immediate at +0xE0, through SetEventImmediate]\n");

@@ -166,6 +166,11 @@ internal static unsafe partial class ImageSelfTest
         Check(fromfromTitle == 0 && SaidSince(host, before, "ScopeFromfromTitle is not served from an image"),
             "Character.FromfromTitle refuses by name and answers the empty handle: the evaluation context is engine state");
 
+        before = host.Lines.Count;
+        nint primaryTitle = Ck2NetRuntime.CharacterPrimaryTitle(pointer);
+        Check(primaryTitle == 0 && SaidSince(host, before, "CharacterPrimaryTitle is not served from an image"),
+            "Character.PrimaryTitle refuses by name and answers the empty handle: the primary-title body is engine code");
+
         // A 4-byte read that starts inside a dumped range and ends past it.
         ImageFile.Range last = image.Ranges[image.Ranges.Count - 1];
         bool crossed = image.TryRead(last.End - 2, 4, out _, out string crossing);
@@ -394,8 +399,13 @@ internal static unsafe partial class ImageSelfTest
             Check(sizeof(Ck2NetRuntime.DecisionScopeSpecNative) == 168 &&
                   (int)Marshal.OffsetOf<Ck2NetRuntime.DecisionScopeSpecNative>("Filter") == 40,
                 "the decision scope spec is 168 bytes with the pointer block at +40");
-            Check(sizeof(Ck2NetRuntime.DefinedTextEntrySpecNative) == 32,
+            Check(sizeof(Ck2NetRuntime.DefinedTextEntrySpecNative) == 32 &&
+                  (int)Marshal.OffsetOf<Ck2NetRuntime.DefinedTextEntrySpecNative>("Weight") == 24,
                 "the defined_text entry spec is the 32-byte record the native builder reads");
+            Check(sizeof(Ck2NetRuntime.DefinedTextEntrySpecV2Native) == 48 &&
+                  (int)Marshal.OffsetOf<Ck2NetRuntime.DefinedTextEntrySpecV2Native>("TextBody") == 32 &&
+                  (int)Marshal.OffsetOf<Ck2NetRuntime.DefinedTextEntrySpecV2Native>("TextState") == 40,
+                "the defined_text V2 entry spec is 48 bytes with the text callback at +32/+40");
             Check(table != 0 && Ck2NetRuntime.Host.BaseRead is not null,
                 "Ck2NetRuntime bound the image's table at " + Hex((long)table) + ": it refuses any other version");
             Check(Filled(table), "all " + ((Ck2NetRuntime.SizeOfTable - 8) / 8) + " function pointers in the table are set");

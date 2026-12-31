@@ -9,8 +9,9 @@ namespace Ck2Net.Api
 {
     internal static unsafe partial class Ck2NetRuntime
     {
-        /// <summary>Takes or finds the engine's numeric id range for script namespace name.</summary>
-        internal static unsafe EventNamespace RegisterEventNamespace(string name)
+        /// <summary>Claims a script namespace during Configure; the engine range is taken at
+        /// apply, ahead of its events in FIFO order.</summary>
+        internal static EventNamespace QueueNamespace(string name)
         {
             ArgumentNullException.ThrowIfNull(name);
 
@@ -24,23 +25,62 @@ namespace Ck2Net.Api
             if (modId.Length == 0)
             {
                 LogLine(LogLevelError, $"ck2net: event namespace '{name}' registered outside a mod's Configure - refused");
-                return new EventNamespace(name, -1);
+                return new EventNamespace(name, -1, string.Empty, false);
             }
 
-            nint text = Marshal.StringToCoTaskMemUTF8(name);
+            if (Namespaces.TryGetValue(name, out NamespaceClaim? existing))
+            {
+                if (!string.Equals(existing.OwnerModId, modId, StringComparison.Ordinal))
+                {
+                    LogLine(LogLevelError,
+                        $"ck2net: mod '{modId}': event namespace '{name}' is already declared by mod '{existing.OwnerModId}' - refused");
+                    return new EventNamespace(name, -1, existing.OwnerModId, false);
+                }
+                return existing.Handle;
+            }
+
+            var handle = new EventNamespace(name, -1, modId, true);
+            Namespaces[name] = new NamespaceClaim(modId, handle);
+            Pending.Add(new PendingNamespace(modId, name, handle));
+            return handle;
+        }
+
+        private static void ApplyNamespace(PendingNamespace pending)
+        {
+            nint text = Marshal.StringToCoTaskMemUTF8(pending.Name);
+            int baseId;
             try
             {
-                int baseId = Host.RegisterEventNamespace(text);
-                return new EventNamespace(name, baseId);
+                baseId = Host.RegisterEventNamespace(text);
             }
             finally
             {
                 Marshal.FreeCoTaskMem(text);
             }
+
+            EventNamespace handle = pending.Handle;
+            NamespaceClaim? claim =
+                Namespaces.TryGetValue(pending.Name, out NamespaceClaim? existing) &&
+                ReferenceEquals(existing.Handle, handle)
+                    ? existing
+                    : null;
+            if (baseId < 0)
+            {
+                handle.Base = -1;
+                handle.Accepted = false;
+                if (claim != null && claim.Pending)
+                    Namespaces.Remove(pending.Name);
+                return;
+            }
+            handle.Base = baseId;
+            handle.Accepted = true;
+            if (claim != null)
+                claim.Pending = false;
         }
 
-        /// <summary>Registers one event at the namespace's ordinal: name is the derived Name.ordinal id.</summary>
-        internal static unsafe void RegisterEvent(string name, EventNamespace range, int ordinal,
+        /// <summary>Records one event at the namespace's ordinal during Configure: the name,
+        /// owner, ordinal, time and option-body checks run here; registration replays at apply.</summary>
+        internal static unsafe void QueueEvent(string name, EventNamespace range, int ordinal,
                                                   Event definition)
         {
             ArgumentNullException.ThrowIfNull(definition);
@@ -62,6 +102,12 @@ namespace Ck2Net.Api
                 LogLine(1, $"ck2net: mod '{modId}': event '{name}' at {range.Name}.{ordinal} refused - namespace '{range.Name}' has no id range in this load");
                 return;
             }
+            if (!string.Equals(range.OwnerModId, modId, StringComparison.Ordinal))
+            {
+                LogLine(LogLevelError,
+                    $"ck2net: event '{name}' (mod '{modId}') refused: namespace '{range.Name}' was not declared by this mod - call Namespace first");
+                return;
+            }
             if (ordinal < 0 || ordinal >= 100000)
             {
                 LogLine(1, $"ck2net: mod '{modId}': event '{name}' refused - ordinal {ordinal} is outside the 0..99999 ids a namespace block numbers");
@@ -72,6 +118,51 @@ namespace Ck2Net.Api
             if (timeProblem != null)
             {
                 LogLine(1, $"ck2net: mod '{modId}': event '{name}' declares {timeProblem} - refused");
+                return;
+            }
+
+            int count = definition.Options.Count;
+            var statementPlans = new EffectStatementPlan?[count];
+            try
+            {
+                for (int index = 0; index < count; ++index)
+                {
+                    EventOption option = definition.Options[index];
+                    bool composed = option.EffectBody != null;
+                    if (composed && option.Effect != null)
+                        LogLine(1, $"ck2net: mod '{modId}': event '{name}' option {index + 1} declares both Effect and EffectBody - EffectBody is used and Effect is ignored");
+                    if (composed)
+                    {
+                        statementPlans[index] = EffectStatementPlan.Compile(option.EffectBody!,
+                            $"option {index + 1} effect");
+                    }
+                }
+            }
+            catch
+            {
+                ReleasePendingPlans(statementPlans);
+                throw;
+            }
+
+            Pending.Add(new PendingEvent(modId, name, range, ordinal, definition, statementPlans,
+                timeKind, timeDays));
+        }
+
+        private static void ApplyEvent(PendingEvent pending)
+        {
+            string name = pending.Name;
+            EventNamespace range = pending.Range;
+            int ordinal = pending.Ordinal;
+            Event definition = pending.Definition;
+            EffectStatementPlan?[] statementPlans = pending.StatementPlans;
+            int timeKind = pending.TimeKind;
+            int timeDays = pending.TimeDays;
+            string modId = pending.ModId;
+
+            if (!range.IsValid)
+            {
+                LogLine(1, $"ck2net: mod '{modId}': event '{name}' at {range.Name}.{ordinal} refused - namespace '{range.Name}' has no id range in this load");
+                ReleasePendingPlans(statementPlans);
                 return;
             }
 
@@ -89,7 +180,6 @@ namespace Ck2Net.Api
             int count = definition.Options.Count;
             var states = new List<nint>(count * 2 + 1);
             var slots = new List<(nint State, string Slot)>(count * 2 + 1);
-            var statementPlans = new EffectStatementPlan?[count];
             var statementSent = new bool[count];
             try
             {
@@ -123,15 +213,7 @@ namespace Ck2Net.Api
                     EventOption option = definition.Options[index];
                     specs[index] = default;
                     specs[index].Text = Utf8(option.Text);
-                    bool composed = option.EffectBody != null;
-                    if (composed && option.Effect != null)
-                        LogLine(1, $"ck2net: mod '{modId}': event '{name}' option {index + 1} declares both Effect and EffectBody - EffectBody is used and Effect is ignored");
-                    if (composed)
-                    {
-                        statementPlans[index] = EffectStatementPlan.Compile(option.EffectBody!,
-                            $"option {index + 1} effect");
-                    }
-                    else if (option.Effect != null)
+                    if (statementPlans[index] == null && option.Effect != null)
                     {
                         nint state = Store(option.Effect);
                         states.Add(state);
@@ -322,6 +404,17 @@ namespace Ck2Net.Api
                 }
                 foreach (nint pointer in allocated)
                     Marshal.FreeCoTaskMem(pointer);
+            }
+        }
+
+        private static void ReleasePendingPlans(EffectStatementPlan?[] statementPlans)
+        {
+            foreach (EffectStatementPlan? plan in statementPlans)
+            {
+                if (plan == null)
+                    continue;
+                plan.ReleaseStates();
+                plan.FreeKeys();
             }
         }
 

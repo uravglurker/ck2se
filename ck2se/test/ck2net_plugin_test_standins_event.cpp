@@ -776,12 +776,69 @@ int VectorCountAt(void* base, std::size_t offset) {
     return begin != nullptr ? static_cast<int>(end - begin) : 0;
 }
 
+int g_definedTextEvaluateInstalledId = -1;
+void* g_definedTextEvaluateDetour = nullptr;
+int g_definedTextEvaluateCalls = 0;
+int g_definedTextTrampolineIndex = 0;
+void* g_definedTextTrampolineProvider = nullptr;
+void* g_definedTextTrampolineContext = nullptr;
+std::string g_definedTextTrampolineKey;
+
+namespace {
+std::string StandInMsString(const void* text) {
+    if (text == nullptr) return {};
+    const auto* bytes = static_cast<const unsigned char*>(text);
+    std::size_t size = 0;
+    std::size_t capacity = 0;
+    std::memcpy(&size, bytes + 0x10, sizeof(size));
+    std::memcpy(&capacity, bytes + 0x18, sizeof(capacity));
+    if (size > 4096) return {};
+    if (capacity >= 16) {
+        const char* data = nullptr;
+        std::memcpy(&data, bytes, sizeof(data));
+        return data != nullptr ? std::string(data, size) : std::string();
+    }
+    return size <= 15 ? std::string(reinterpret_cast<const char*>(bytes), size)
+                      : std::string();
+}
+}  // namespace
+
+// The engine's 0x140462F60 transcription for the detour tests: chooses the configured entry
+// (g_definedTextTrampolineIndex -1 = fallback) and writes its key into out.
+void* __cdecl StandInTrampolineDefinedText(void* provider, void* out, void* context) {
+    ++g_definedTextEvaluateCalls;
+    g_definedTextTrampolineProvider = provider;
+    g_definedTextTrampolineContext = context;
+    g_definedTextTrampolineKey.clear();
+    if (provider != nullptr) {
+        auto* bytes = static_cast<unsigned char*>(provider);
+        void* entry = nullptr;
+        if (g_definedTextTrampolineIndex < 0) {
+            entry = *reinterpret_cast<void**>(bytes + 0x48);
+        } else {
+            auto** begin = *reinterpret_cast<void***>(bytes + 0x30);
+            auto** end = *reinterpret_cast<void***>(bytes + 0x38);
+            if (begin != nullptr && end != nullptr &&
+                g_definedTextTrampolineIndex < end - begin) {
+                entry = begin[g_definedTextTrampolineIndex];
+            }
+        }
+        if (entry != nullptr) {
+            g_definedTextTrampolineKey =
+                StandInMsString(static_cast<unsigned char*>(entry) + 0x10);
+        }
+    }
+    if (out != nullptr) *static_cast<std::string*>(out) = g_definedTextTrampolineKey;
+    return out;
+}
+
 bool __cdecl StubInstallById(PluginHandle, std::uint64_t id, void* detour,
                              ck2se::HookHandle* out) {
     g_installedId = static_cast<int>(id);
     const bool creator = id == 19144;
     const bool pump = id == 24172;
     const bool worldCtor = id == 13699;
+    const bool definedTextEvaluate = id == 8825;
     if (creator) {
         g_creatorInstalledId = static_cast<int>(id);
         g_creatorDetour = detour;
@@ -794,14 +851,19 @@ bool __cdecl StubInstallById(PluginHandle, std::uint64_t id, void* detour,
     } else if (worldCtor) {
         g_worldCtorInstalledId = static_cast<int>(id);
         g_worldCtorDetour = detour;
+    } else if (definedTextEvaluate) {
+        g_definedTextEvaluateInstalledId = static_cast<int>(id);
+        g_definedTextEvaluateDetour = detour;
     }
     if (out != nullptr) {
         *out = ck2se::HookHandle{};
         out->target = worldCtor ? reinterpret_cast<void*>(&StandInWorldCtor)
+                      : definedTextEvaluate ? reinterpret_cast<void*>(static_cast<std::uintptr_t>(0x140462F60))
                       : creator ? reinterpret_cast<void*>(static_cast<std::uintptr_t>(0x140ACB4A0))
                                 : reinterpret_cast<void*>(static_cast<std::uintptr_t>(0x140544C50));
         out->detour = detour;
         out->trampoline = worldCtor ? reinterpret_cast<void*>(&StandInTrampolineWorldCtor)
+                           : definedTextEvaluate ? reinterpret_cast<void*>(&StandInTrampolineDefinedText)
                            : pump ? reinterpret_cast<void*>(&StandInTrampolinePump)
                                   : creator ? reinterpret_cast<void*>(&StandInTrampolineCreator)
                                             : reinterpret_cast<void*>(&StandInTrampolineEffect);
