@@ -524,6 +524,14 @@ internal static unsafe class CoSaveSelfTest
             "GetAllWithEntities pairs each value with its entity in collection order");
         Check(ordered.GetAll<int>("no_such_key").Count() == 0,
             "GetAll skips every entity without a value for the key");
+        int nullCollectionMark = Mark();
+        List<int> nullValues = ((IEnumerable<Character>)null!).GetAll<int>("visits").ToList();
+        List<(Character Entity, int Value)> nullPairs =
+            ((IEnumerable<Character>)null!).GetAllWithEntities<int>("visits").ToList();
+        Check(nullValues.Count == 0 && nullPairs.Count == 0 &&
+              Saw(nullCollectionMark, "Character.GetAll('visits') refused: the collection is null") &&
+              Saw(nullCollectionMark, "Character.GetAllWithEntities('visits') refused: the collection is null"),
+            "a null collection fails closed with one line and an empty snapshot");
 
         Province p1 = Ck2NetRuntime.ProvinceFromId(1);
         Province p2 = Ck2NetRuntime.ProvinceFromId(2);

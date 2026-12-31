@@ -11,7 +11,7 @@ namespace Ck2Net.Api
         /// <summary>The mod root folder: the absolute directory that holds descriptor.mod (the folder above ck2se\net), or the assembly's directory when the mod was loaded from a bare assembly path.</summary>
         string ModPath { get; }
 
-        /// <summary>Reads this mod's global co-save value for key, or default(T) when the key is missing or unreadable. Safe from any thread that has an ambient mod (Configure, a body, an HTTP route).</summary>
+        /// <summary>Reads this mod's global co-save value for key, or default(T) when the key is missing or unreadable. Safe from any thread that has an ambient mod (Configure, a body, an HTTP OnGameThread job).</summary>
         T Get<T>(string key);
 
         /// <summary>Stores this mod's global co-save value for key, replacing an earlier value. Nothing is serialized until a game save.</summary>

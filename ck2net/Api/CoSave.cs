@@ -609,11 +609,22 @@ namespace Ck2Net.Api
             return values;
         }
 
+        private static bool RequireCollection<TEntity>(IEnumerable<TEntity>? entities, string call, string? key)
+        {
+            if (entities is not null)
+                return true;
+            string shown = OneLine(key);
+            SayOnce("collection|" + call + "|" + shown,
+                $"co-save: {call}('{shown}') refused: the collection is null");
+            return false;
+        }
+
         internal static List<T> CollectValues<T, TEntity>(IEnumerable<TEntity> entities, string key,
             CoSaveEntityKind kind, string call, Func<TEntity, int> entityId, CoSaveEntityResolver<TEntity> resolve)
             where TEntity : struct
         {
-            ArgumentNullException.ThrowIfNull(entities);
+            if (!RequireCollection<TEntity>(entities, call, key))
+                return new List<T>();
             if (!GameThreadDispatcher.IsGameThread)
             {
                 RefuseOffThread(call, key);
@@ -656,7 +667,8 @@ namespace Ck2Net.Api
             CoSaveEntityResolver<TEntity> resolve)
             where TEntity : struct
         {
-            ArgumentNullException.ThrowIfNull(entities);
+            if (!RequireCollection<TEntity>(entities, call, key))
+                return new List<(TEntity, T)>();
             if (!GameThreadDispatcher.IsGameThread)
             {
                 RefuseOffThread(call, key);
