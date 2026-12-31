@@ -496,6 +496,18 @@ void CheckSessionReset() {
 
 void OnGameTick() {
     NoteGameThread();
+    // A save/load is synchronous on the game thread, so a tick cannot run while the guard is
+    // legitimately held. A guard still set here means the serialiser ran without a completion
+    // event (an unhooked save path); clear it so the drain resumes.
+    if (g_saveSerialising.load(std::memory_order_acquire)) {
+        g_saveSerialising.store(false, std::memory_order_release);
+        g_saveGuardClearedCount.fetch_add(1, std::memory_order_relaxed);
+        static std::atomic<bool> logged{false};
+        if (!logged.exchange(true, std::memory_order_acq_rel)) {
+            Log(1, "save guard: cleared at pump tick - a serialiser ran without a completion "
+                   "event (unhooked save path?)");
+        }
+    }
     const std::uint64_t tick = g_pumpTicks.fetch_add(1, std::memory_order_relaxed) + 1;
     EnsureManagedHost(tick);
     if (g_registration.load(std::memory_order_acquire) ==

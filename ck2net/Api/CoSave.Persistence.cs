@@ -244,6 +244,7 @@ namespace Ck2Net.Api
                     stream.Flush(flushToDisk: true);
                 }
                 File.Move(tmpPath, cosavePath, overwrite: true);
+                Say($"co-save: wrote '{OneLine(cosavePath)}' ({document.Length.ToString(CultureInfo.InvariantCulture)} bytes)");
             }
             catch (Exception exception)
             {

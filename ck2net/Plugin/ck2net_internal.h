@@ -571,6 +571,7 @@ inline std::atomic<GameThreadExecutorFn> g_gameThreadExecutor{nullptr};
 // The first thread that runs the pump tick is the game thread; bodies and me.Random may only run there.
 inline std::atomic<unsigned long> g_gameThreadId{0};
 inline std::atomic<bool> g_saveSerialising{false};
+inline std::atomic<unsigned long long> g_saveGuardClearedCount{0};
 inline std::atomic<unsigned long long> g_gameThreadWorkDrained{0};
 inline std::atomic<unsigned long long> g_gameThreadWorkRefused{0};
 inline std::atomic<unsigned long long> g_gameThreadWorkDeferredSave{0};

@@ -640,9 +640,13 @@ internal static unsafe class CoSaveSelfTest
         Title t0 = Title.Get(0);
         t0.Set("holder", "alpha");
 
+        int saveMark = Mark();
         CoSave.Save(savePath, 0, false, false);
         Check(File.Exists(cosavePath) && !File.Exists(cosavePath + ".tmp"),
             "save writes the .cosave beside the save and leaves no .tmp");
+        Check(CountSince(saveMark, "co-save: wrote '") == 1 &&
+              Saw(saveMark, $"co-save: wrote '{cosavePath}' ({new FileInfo(cosavePath).Length.ToString(CultureInfo.InvariantCulture)} bytes)"),
+            "a successful save logs one write line with the absolute path and byte count");
         using (JsonDocument document = JsonDocument.Parse(File.ReadAllText(cosavePath)))
         {
             JsonElement root = document.RootElement;
@@ -1099,14 +1103,17 @@ internal static unsafe class CoSaveSelfTest
         Net.Set("value", 2);
         int failMark = Mark();
         CoSave.Save(savePath, 0, false, false);
-        Check(Saw(failMark, "co-save: could not write '") && Saw(failMark, "could not write"),
-            "a failed write logs one line");
+        Check(Saw(failMark, "co-save: could not write '") && Saw(failMark, "could not write") &&
+              !Saw(failMark, "co-save: wrote '"),
+            "a failed write logs one line and no write line");
         Check(File.ReadAllBytes(cosavePath).AsSpan().SequenceEqual(before),
             "a failed write leaves the previous co-save intact");
         Directory.Delete(tmpPath);
+        int retryMark = Mark();
         CoSave.Save(savePath, 0, false, false);
-        Check(!File.Exists(tmpPath) && !File.ReadAllBytes(cosavePath).AsSpan().SequenceEqual(before),
-            "a later write replaces the co-save and leaves no .tmp");
+        Check(!File.Exists(tmpPath) && !File.ReadAllBytes(cosavePath).AsSpan().SequenceEqual(before) &&
+              CountSince(retryMark, "co-save: wrote '") == 1,
+            "a later write replaces the co-save, leaves no .tmp and logs one write line");
 
         // Autosave rotation: autosave -> oldautosave -> olderautosave, older deleted, then the new file.
         string rotFolder = NewFolder(tempRoot, "rotate");
@@ -1198,8 +1205,9 @@ internal static unsafe class CoSaveSelfTest
         }
         Check(CountSince(chainMark, "co-save: rotated 'autosave.ck2.cosave' -> 'oldautosave.ck2.cosave'") == 3 &&
               CountSince(chainMark, "co-save: rotated 'oldautosave.ck2.cosave' -> 'olderautosave.ck2.cosave'") == 2 &&
-              CountSince(chainMark, "co-save: dropped 'olderautosave.ck2.cosave'") == 1,
-            "each autosave rename and the oldest drop logs one line");
+              CountSince(chainMark, "co-save: dropped 'olderautosave.ck2.cosave'") == 1 &&
+              CountSince(chainMark, "co-save: wrote '") == 4,
+            "each autosave rename, the oldest drop and each write logs one line");
         Check(!File.ReadAllText(CoSave.CosavePath(chainAuto)).Contains(checksums[0], StringComparison.Ordinal) &&
               !File.ReadAllText(CoSave.CosavePath(chainOld)).Contains(checksums[0], StringComparison.Ordinal) &&
               !File.ReadAllText(CoSave.CosavePath(chainOlder)).Contains(checksums[0], StringComparison.Ordinal),
@@ -1230,14 +1238,19 @@ internal static unsafe class CoSaveSelfTest
         CoSave.Save(savePath, 0, true, false);
         Check(!File.Exists(CoSave.CosavePath(savePath)) && !File.Exists(CoSave.CosavePath(savePath) + ".tmp"),
             "an ironman save writes no cosave and no temp");
-        Check(Saw(ironMark, "ironman") && Saw(ironMark, "not written"),
-            "an ironman save logs one line");
+        Check(Saw(ironMark, "ironman") && Saw(ironMark, "not written") &&
+              !Saw(ironMark, "co-save: wrote '"),
+            "an ironman save logs one line and no write line");
 
+        int skippedMark = Mark();
         CoSave.Save(savePath, 2, false, false);
-        Check(!File.Exists(CoSave.CosavePath(savePath)),
+        Check(!File.Exists(CoSave.CosavePath(savePath)) && !Saw(skippedMark, "co-save: wrote '"),
             "a Written event with a non-zero result writes nothing");
+        int writeMark = Mark();
         CoSave.Save(savePath, 0, false, false);
-        Check(File.Exists(CoSave.CosavePath(savePath)), "a successful save writes the cosave");
+        Check(File.Exists(CoSave.CosavePath(savePath)) &&
+              CountSince(writeMark, "co-save: wrote '") == 1,
+            "a successful save writes the cosave and logs one write line");
 
         CoSave.LoadBegin(savePath);
         CoSave.LoadEnd(savePath, true);

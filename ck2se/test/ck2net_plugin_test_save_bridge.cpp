@@ -66,6 +66,7 @@ void RunSaveBridgeTests(HMODULE module) {
     using SaveObserverFn = void* (*)();
     using SaveSerialisingFn = int (*)();
     using SetSaveSerialisingFn = void (*)(int);
+    using SaveGuardClearedCountFn = unsigned long long (*)();
     using TickFn = int (*)();
     using ActiveUserDirectorySourceFn = void* (*)();
     using RestoreActiveUserDirectorySourceFn = void (*)(void*);
@@ -84,6 +85,8 @@ void RunSaveBridgeTests(HMODULE module) {
         reinterpret_cast<SaveSerialisingFn>(GetProcAddress(module, "Ck2NetTest_SaveSerialising"));
     auto setSaveSerialising = reinterpret_cast<SetSaveSerialisingFn>(
         GetProcAddress(module, "Ck2NetTest_SetSaveSerialising"));
+    auto saveGuardClearedCount = reinterpret_cast<SaveGuardClearedCountFn>(
+        GetProcAddress(module, "Ck2NetTest_SaveGuardClearedCount"));
     auto tick = reinterpret_cast<TickFn>(GetProcAddress(module, "Ck2NetTest_Tick"));
     auto activeUserDirectorySource = reinterpret_cast<ActiveUserDirectorySourceFn>(
         GetProcAddress(module, "Ck2NetTest_ActiveUserDirectorySource"));
@@ -92,13 +95,14 @@ void RunSaveBridgeTests(HMODULE module) {
     Check(setActiveUserDirectory != nullptr && saveEventFull != nullptr &&
               setSaveObserver != nullptr && observerInstalled != nullptr &&
               saveObserver != nullptr && saveSerialising != nullptr &&
-              setSaveSerialising != nullptr && tick != nullptr &&
-              activeUserDirectorySource != nullptr &&
+              setSaveSerialising != nullptr && saveGuardClearedCount != nullptr &&
+              tick != nullptr && activeUserDirectorySource != nullptr &&
               restoreActiveUserDirectorySource != nullptr,
           "the save-event bridge seams are exported");
     if (setActiveUserDirectory == nullptr || saveEventFull == nullptr ||
         setSaveObserver == nullptr || observerInstalled == nullptr || saveObserver == nullptr ||
-        saveSerialising == nullptr || setSaveSerialising == nullptr || tick == nullptr ||
+        saveSerialising == nullptr || setSaveSerialising == nullptr ||
+        saveGuardClearedCount == nullptr || tick == nullptr ||
         activeUserDirectorySource == nullptr || restoreActiveUserDirectorySource == nullptr)
         return;
 
@@ -228,15 +232,24 @@ void RunSaveBridgeTests(HMODULE module) {
     Check(g_recorded.calls == 1, "re-entering inGame does not forward SessionReset");
     g_idlerCell = nullptr;
     const int callsBeforeGuard = g_recorded.calls;
+    const int guardLinesBefore = CountPluginLines("save guard: cleared at pump tick");
+    const unsigned long long guardClearsBefore = saveGuardClearedCount();
+    setSaveSerialising(1);
+    Check(saveSerialising() == 1, "the guard is set before the tick");
+    tick();
+    Check(saveSerialising() == 0 && saveGuardClearedCount() == guardClearsBefore + 1,
+          "a tick clears a stale save guard and counts the clear");
+    Check(g_recorded.calls == callsBeforeGuard + 1 && g_recorded.event == 0,
+          "the SessionReset transition forwards on the tick that clears the stale guard");
+    const int guardLinesAfterFirst = CountPluginLines("save guard: cleared at pump tick");
+    Check(guardLinesAfterFirst <= guardLinesBefore + 1,
+          "a stale guard clear logs at most one line");
     setSaveSerialising(1);
     tick();
-    tick();
-    Check(g_recorded.calls == callsBeforeGuard,
-          "the SessionReset transition waits while the save guard is held");
-    setSaveSerialising(0);
-    tick();
-    Check(g_recorded.calls == callsBeforeGuard + 1 && g_recorded.event == 0,
-          "the deferred SessionReset forwards once the save guard clears");
+    Check(saveSerialising() == 0 && saveGuardClearedCount() == guardClearsBefore + 2,
+          "a repeated stale guard is cleared and counted");
+    Check(CountPluginLines("save guard: cleared at pump tick") == guardLinesAfterFirst,
+          "a repeated stale guard clear does not log another line");
 
     g_worldCell = savedWorld;
     g_idlerCell = savedIdler;

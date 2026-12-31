@@ -3036,6 +3036,9 @@ CK2SE_PLUGIN_EXPORT void Ck2NetTest_SetSaveSerialising(int serialising) {
 CK2SE_PLUGIN_EXPORT int Ck2NetTest_SaveSerialising() {
     return g_saveSerialising.load(std::memory_order_acquire) ? 1 : 0;
 }
+CK2SE_PLUGIN_EXPORT unsigned long long Ck2NetTest_SaveGuardClearedCount() {
+    return g_saveGuardClearedCount.load(std::memory_order_relaxed);
+}
 CK2SE_PLUGIN_EXPORT void Ck2NetTest_SaveEvent(int event) {
     Ck2seSaveEvent record{};
     record.event = static_cast<std::uint32_t>(event);

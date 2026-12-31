@@ -70,12 +70,22 @@ void FaultingListener(const Ck2seSaveEvent*) {
     *reinterpret_cast<volatile int*>(static_cast<std::uintptr_t>(1)) = 1;
 }
 
+std::uint32_t g_sequence[16] = {};
+volatile int g_sequence_count = 0;
+
+void SequenceListener(const Ck2seSaveEvent* event) {
+    if (event == nullptr) return;
+    if (g_sequence_count < 16) g_sequence[g_sequence_count] = event->event;
+    ++g_sequence_count;
+}
+
 struct FakeObject {
     std::uint8_t bytes[0x600];
 };
 
 FakeObject g_stream;
 FakeObject g_save_object;
+FakeObject g_console_path_object;
 FakeObject g_path_object;
 FakeObject g_world;
 
@@ -104,6 +114,8 @@ void SetWorld(std::int32_t serial, std::uint8_t ironman) {
 volatile int g_serialiser_calls = 0;
 volatile int g_magic_calls = 0;
 volatile int g_save_calls = 0;
+volatile int g_console_save_calls = 0;
+volatile char g_console_save_result = 1;
 volatile int g_load_begin_calls = 0;
 volatile int g_load_payload_calls = 0;
 
@@ -149,6 +161,7 @@ __declspec(noinline) void StandInLoadPayload(void* world, void* stream) {
 using SerialiserFn = std::uint64_t (*)(void*, void*, void*, void*, void*, void*);
 using MagicFn = std::uint64_t (*)(void*, void*, void*, void*);
 using SaveFn = std::uint32_t (*)(void*, void*, char, char);
+using ConsoleSaveFn = char (*)(void*, void*, char, char);
 using AutoSaveFn = void (*)(void*);
 using LoadBeginFn = void (*)(void*, void*);
 using LoadPayloadFn = void (*)(void*, void*);
@@ -171,6 +184,23 @@ std::uint64_t CallMagic(void* stream, std::uintptr_t a2) {
 std::uint32_t CallSave(void* save_object, char a3, char a4) {
     volatile SaveFn fn = &StandInSaveCall;
     return fn(reinterpret_cast<void*>(0x1000), save_object, a3, a4);
+}
+
+__declspec(noinline) char StandInConsoleSave(void* context, void* path_object, char a3,
+                                             char a4) {
+    ++g_console_save_calls;
+    (void)context;
+    (void)path_object;
+    (void)a3;
+    (void)a4;
+    static int argument = 0;
+    (void)CallSerialiser(&g_stream, reinterpret_cast<std::uintptr_t>(&argument));
+    return g_console_save_result;
+}
+
+char CallConsoleSave(void* path_object, char a3, char a4) {
+    volatile ConsoleSaveFn fn = &StandInConsoleSave;
+    return fn(reinterpret_cast<void*>(0x2000), path_object, a3, a4);
 }
 
 volatile int g_auto_save_calls = 0;
@@ -213,23 +243,26 @@ void RunHookedPathTest() {
     void* world_pointer = &g_world;
     PutString(&g_stream, 0x18, "save games/Probe/stand_in.ck2", true);
     PutString(&g_save_object, 0x28, "save games/Probe/named_save.ck2", true);
+    PutString(&g_console_path_object, 0x00, "save games/Probe/console_save.ck2", true);
     PutString(&g_path_object, 0x00, "save games/Probe/loaded.ck2", true);
 
     const std::uint64_t before_serialiser = CallSerialiser(&g_stream, 10);
     const std::uint64_t before_magic = CallMagic(&g_stream, 20);
     const std::uint32_t before_save = CallSave(&g_save_object, 0, 0);
+    const char before_console = CallConsoleSave(&g_console_path_object, 0, 1);
 
     ck2se::SaveHookAddresses addresses{};
     addresses.serialiser = reinterpret_cast<void*>(&StandInSerialiser);
     addresses.magic_serialiser = reinterpret_cast<void*>(&StandInMagic);
     addresses.save_call = reinterpret_cast<void*>(&StandInSaveCall);
+    addresses.console_save = reinterpret_cast<void*>(&StandInConsoleSave);
     addresses.auto_save = reinterpret_cast<void*>(&StandInAutoSave);
     addresses.load_begin = reinterpret_cast<void*>(&StandInLoadBegin);
     addresses.load_payload = reinterpret_cast<void*>(&StandInLoadPayload);
     addresses.world_global = &world_pointer;
 
     check(ck2se::SaveHookStartForTests(addresses, "C:\\stand-in"),
-          "install the six detours on the stand-ins");
+          "install the seven detours on the stand-ins");
 
     check(CallSerialiser(&g_stream, 10) == before_serialiser,
           "installed with no listener: the target is unchanged");
@@ -277,6 +310,42 @@ void RunHookedPathTest() {
           "the post-write event carries the call's return value");
     check(std::strcmp(g_captured.stream_path, "save games/Probe/named_save.ck2") == 0,
           "the post-write event carries the save object's path");
+
+    check(ck2se::SaveHookAddListener(5, "sequence", &SequenceListener),
+          "register the event-order listener");
+    ResetCapture();
+    g_sequence_count = 0;
+    g_console_save_calls = 0;
+    g_console_save_result = 1;
+    const char after_console = CallConsoleSave(&g_console_path_object, 0, 1);
+    check(after_console == before_console,
+          "the console save returns the unhooked value");
+    check(g_console_save_calls == 1, "the console save body ran once");
+    check(g_sequence_count == 2 && g_sequence[0] == kSaveEvent_Serialiser &&
+              g_sequence[1] == kSaveEvent_Written,
+          "the console save emits the serialiser event before its Written event");
+    check(g_captured.event == kSaveEvent_Written,
+          "the console save emits the post-write event on return");
+    check(g_captured.result == 0,
+          "a non-zero console save return maps to success result 0");
+    check(std::strcmp(g_captured.stream_path, "save games/Probe/console_save.ck2") == 0,
+          "the post-write event carries the console path from param_2 offset 0");
+    check(std::strcmp(g_captured.save_name, "console_save.ck2") == 0,
+          "the post-write event carries the console save name");
+
+    ResetCapture();
+    g_sequence_count = 0;
+    g_console_save_result = 0;
+    const char failed_console = CallConsoleSave(&g_console_path_object, 0, 1);
+    check(failed_console == 0, "the console save returns the stand-in failure value");
+    check(g_sequence_count == 2 && g_sequence[0] == kSaveEvent_Serialiser &&
+              g_sequence[1] == kSaveEvent_Written,
+          "a failed console save still emits the serialiser event before Written");
+    check(g_captured.event == kSaveEvent_Written && g_captured.result == 6,
+          "a zero console save return maps to write-failure result 6");
+    check(std::strcmp(g_captured.stream_path, "save games/Probe/console_save.ck2") == 0,
+          "a failed console save event still carries the path");
+    g_console_save_result = 1;
 
     ResetCapture();
     CallLoadBegin(&g_world, &g_path_object);

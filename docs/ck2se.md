@@ -238,20 +238,21 @@ After the load phases, when at least one plugin loaded, the core sends `PostLoad
 
 ### Save events
 
-The SaveEvents interface (id 10) exposes the six hooks the core installs on the game's save and load path, by CK2AL id and hook point:
+The SaveEvents interface (id 10) exposes the seven hooks the core installs on the game's save and load path, by CK2AL id and hook point:
 
 | Event | Id | Hook point | CK2AL id |
 | --- | ---: | --- | ---: |
 | `kSaveEvent_Serialiser` | 1 | save serialiser entry `0x140C369D0` | 22048 |
 | `kSaveEvent_MagicSerialiser` | 2 | magic serialiser entry `0x140C36F10` | 22049 |
 | `kSaveEvent_Written` | 3 | named-save call return `0x140680E40` | 12269 |
+| `kSaveEvent_Written` | 3 | console save body return `0x140681100` (idler table byte `0x238`; console command `save_without_ironman`) | 12270 |
 | `kSaveEvent_LoadBegin` | 4 | load entry `0x14077E900` | 13709 |
 | `kSaveEvent_LoadEnd` | 5 | payload loader return `0x14077ED90` | 13711 |
 | `kSaveEvent_AutoWritten` | 6 | autosave body return `0x14065B490` | 12069 |
 
 The hooks read the world pointer from the global at relative address (RVA) `0x1666CA0`, the serial counter at `world+0x434` and the ironman byte at `world+0x500`. Each event is a `Ck2seSaveEvent` (0x40 bytes) carrying `event`, `flags`, `result` (the hooked call's return for return events), `serial`, `ironman`, `reserved`, `world`, `stream_path` (the relative path the game passed), `save_name` (its basename), `write_dir` (`PHYSFS_getWriteDir()` from `PHYSFS.dll` when present) and `resolved_path` (`write_dir` joined with `stream_path`). Flag bits: `kSaveFlag_PathTruncated` (1), `kSaveFlag_NoWriteDir` (2), `kSaveFlag_WorldUnreadable` (4), `kSaveFlag_SerialUnreadable` (8), `kSaveFlag_PathUnreadable` (16).
 
-`Register(plugin, callback)` is accepted only for the calling plugin handle and only when all six hooks installed; one observer per plugin and callback, 16 listener slots in total. The callback runs inside the hooked game call on the game's thread: never store the event or its string pointers, and do not block, allocate or throw. A faulting listener is caught and logged; the game call continues. When no listener is registered, the detours do not read paths or allocate. If any of the six hook installs is refused, the core uninstalls the ones it installed, logs one decline line, and save-event registration is refused; the game runs normally without save events. The core starts the save hooks before loading plugins so `Register` works during `Load`.
+`Register(plugin, callback)` is accepted only for the calling plugin handle and only when all seven hooks installed; one observer per plugin and callback, 16 listener slots in total. The callback runs inside the hooked game call on the game's thread: never store the event or its string pointers, and do not block, allocate or throw. A faulting listener is caught and logged; the game call continues. When no listener is registered, the detours do not read paths or allocate. If any of the seven hook installs is refused, the core uninstalls the ones it installed, logs one decline line, and save-event registration is refused; the game runs normally without save events. The core starts the save hooks before loading plugins so `Register` works during `Load`.
 
 ### Plugin discovery
 

@@ -3886,11 +3886,20 @@ namespace
                                     "/httptest/cosave/writevalue", "", 200,
                                     {"\"value\":12", "\"visit\":34"});
                 if (!problem.empty()) return Fail("%s", problem.c_str());
+                const int cosaveWriteLines = CountLogLinesContaining("co-save: wrote '");
                 problem = emit("cosave written event", 1, "save games/cosavetest.ck2", 0, 0, 0);
                 if (!problem.empty()) return Fail("%s", problem.c_str());
                 const std::wstring cosavetestSave = playsetSaveW + L"\\cosavetest.ck2";
                 const std::wstring cosavetestCosave = cosavetestSave + L".cosave";
                 std::string cosaveText = readText(cosavetestCosave);
+                const std::string cosaveWriteLine = FirstLogLineContaining("co-save: wrote '");
+                const std::string expectedWriteTail =
+                    "save games\\cosavetest.ck2.cosave' (" +
+                    std::to_string(cosaveText.size()) + " bytes)";
+                if (CountLogLinesContaining("co-save: wrote '") != cosaveWriteLines + 1 ||
+                    cosaveWriteLine.find(expectedWriteTail) == std::string::npos)
+                    return Fail("Written did not log one co-save write line with the absolute "
+                                "path and byte count: %s", cosaveWriteLine.c_str());
                 if (cosaveText.find("\"format\":1") == std::string::npos ||
                     cosaveText.find(checksum) == std::string::npos ||
                     cosaveText.find("\"save_value\"") == std::string::npos ||
@@ -3918,10 +3927,12 @@ namespace
                 // A Written event with result 6 (the game's write failure codes) writes nothing.
                 if (!WriteTestText(playsetSaveW + L"\\res6.ck2", saveText.c_str()))
                     return Fail("could not write the failed-save fixture");
+                const int res6WriteLines = CountLogLinesContaining("co-save: wrote '");
                 problem = emit("cosave failed written event", 1, "save games/res6.ck2", 0, 6, 0);
                 if (!problem.empty()) return Fail("%s", problem.c_str());
-                if (fileExists(playsetSaveW + L"\\res6.ck2.cosave"))
-                    return Fail("a Written event with result 6 wrote a co-save");
+                if (fileExists(playsetSaveW + L"\\res6.ck2.cosave") ||
+                    CountLogLinesContaining("co-save: wrote '") != res6WriteLines)
+                    return Fail("a Written event with result 6 wrote a co-save or a write line");
 
                 // AutoWritten mirrors the game's autosave.ck2 -> oldautosave -> olderautosave chain:
                 // four autosaves in a row keep three co-saves aligned with their saves and drop the oldest.
@@ -3970,6 +3981,7 @@ namespace
                     "co-save: rotated 'oldautosave.ck2.cosave' -> 'olderautosave.ck2.cosave'");
                 const int dropLines = CountLogLinesContaining(
                     "co-save: dropped 'olderautosave.ck2.cosave'");
+                const int autoWriteLines = CountLogLinesContaining("co-save: wrote '");
                 for (int generation = 0; generation < 4; ++generation)
                 {
                     if (generation > 0)
@@ -3997,18 +4009,21 @@ namespace
                         "co-save: rotated 'oldautosave.ck2.cosave' -> 'olderautosave.ck2.cosave'") !=
                         oldRotateLines + 2 ||
                     CountLogLinesContaining("co-save: dropped 'olderautosave.ck2.cosave'") !=
-                        dropLines + 1)
-                    return Fail("AutoWritten rotation did not log one line per rename and drop");
+                        dropLines + 1 ||
+                    CountLogLinesContaining("co-save: wrote '") != autoWriteLines + 4)
+                    return Fail("AutoWritten rotation did not log one line per rename, drop and write");
 
                 // Ironman save skips with one line and writes no file.
                 if (!WriteTestText(playsetSaveW + L"\\ironman.ck2", saveText.c_str()))
                     return Fail("could not write the ironman save fixture");
                 const int ironmanSaveLines = CountLogLinesContaining("ironman save");
+                const int ironmanWriteLines = CountLogLinesContaining("co-save: wrote '");
                 problem = emit("cosave ironman save event", 1, "save games/ironman.ck2", 0, 0, 1);
                 if (!problem.empty()) return Fail("%s", problem.c_str());
                 if (fileExists(playsetSaveW + L"\\ironman.ck2.cosave") ||
-                    CountLogLinesContaining("ironman save") != ironmanSaveLines + 1)
-                    return Fail("an ironman save did not skip with one log line");
+                    CountLogLinesContaining("ironman save") != ironmanSaveLines + 1 ||
+                    CountLogLinesContaining("co-save: wrote '") != ironmanWriteLines)
+                    return Fail("an ironman save did not skip with one log line and no write line");
 
                 // Ironman load clears the store with one line and attaches nothing.
                 problem = CheckHttp(port, "cosave bridge write value again", "GET",
