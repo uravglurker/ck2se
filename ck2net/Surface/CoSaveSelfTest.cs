@@ -30,6 +30,7 @@ internal static unsafe class CoSaveSelfTest
     private static readonly nint[] TitlePointers = { 0x300, 0x308, 0x310 };
 
     private static readonly List<string> Lines = new();
+    private static readonly List<int> Levels = new();
     private static int _failures;
     private static int _characterByIdCalls;
     private static int _worldSourceCalls;
@@ -105,12 +106,14 @@ internal static unsafe class CoSaveSelfTest
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
     private static void StandInLog(int level, byte* text, int length)
     {
-        _ = level;
         string line = text != null && length > 0
             ? Encoding.UTF8.GetString(text, length)
             : string.Empty;
         lock (Lines)
+        {
             Lines.Add(line);
+            Levels.Add(level);
+        }
     }
 
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
@@ -275,6 +278,22 @@ internal static unsafe class CoSaveSelfTest
 
     private static bool Saw(int mark, string needle) => CountSince(mark, needle) > 0;
 
+    private static int CountAtLevelSince(int mark, string needle, int level)
+    {
+        lock (Lines)
+        {
+            int count = 0;
+            int end = Math.Min(Lines.Count, Levels.Count);
+            for (int index = mark; index < end; ++index)
+                if (Levels[index] == level && Lines[index].Contains(needle, StringComparison.Ordinal))
+                    ++count;
+            return count;
+        }
+    }
+
+    private static bool SawAtLevel(int mark, string needle, int level) =>
+        CountAtLevelSince(mark, needle, level) > 0;
+
     private static string NewFolder(string root, string name)
     {
         ++_tempCounter;
@@ -288,7 +307,10 @@ internal static unsafe class CoSaveSelfTest
         Console.WriteLine("\n[co-save: store, entity API and .cosave helpers]");
         _failures = 0;
         lock (Lines)
+        {
             Lines.Clear();
+            Levels.Clear();
+        }
         _characterByIdCalls = 0;
         _worldSourceCalls = 0;
         _baseReadCalls = 0;
@@ -645,8 +667,10 @@ internal static unsafe class CoSaveSelfTest
         Check(File.Exists(cosavePath) && !File.Exists(cosavePath + ".tmp"),
             "save writes the .cosave beside the save and leaves no .tmp");
         Check(CountSince(saveMark, "co-save: wrote '") == 1 &&
+              SawAtLevel(saveMark, "co-save: wrote '", Ck2NetRuntime.LogLevelInfo) &&
+              !SawAtLevel(saveMark, "co-save: wrote '", Ck2NetRuntime.LogLevelWarning) &&
               Saw(saveMark, $"co-save: wrote '{cosavePath}' ({new FileInfo(cosavePath).Length.ToString(CultureInfo.InvariantCulture)} bytes)"),
-            "a successful save logs one write line with the absolute path and byte count");
+            "a successful save logs one write line at info level with the absolute path and byte count");
         using (JsonDocument document = JsonDocument.Parse(File.ReadAllText(cosavePath)))
         {
             JsonElement root = document.RootElement;
@@ -999,7 +1023,8 @@ internal static unsafe class CoSaveSelfTest
         CoSave.LoadEnd(missing, false);
         Ck2NetRuntime.BeginMod("mm");
         Check(Net.Get<int>("value") == 0, "a missing co-save leaves the store empty");
-        Check(Saw(missingMark, "co-save: no co-save beside Missing.ck2"),
+        Check(SawAtLevel(missingMark, "co-save: no co-save beside Missing.ck2",
+                  Ck2NetRuntime.LogLevelWarning),
             "a missing co-save logs one warning line");
         Ck2NetRuntime.EndMod();
 
@@ -1103,9 +1128,9 @@ internal static unsafe class CoSaveSelfTest
         Net.Set("value", 2);
         int failMark = Mark();
         CoSave.Save(savePath, 0, false, false);
-        Check(Saw(failMark, "co-save: could not write '") && Saw(failMark, "could not write") &&
-              !Saw(failMark, "co-save: wrote '"),
-            "a failed write logs one line and no write line");
+        Check(SawAtLevel(failMark, "co-save: could not write '", Ck2NetRuntime.LogLevelWarning) &&
+              Saw(failMark, "could not write") && !Saw(failMark, "co-save: wrote '"),
+            "a failed write logs one warning line and no write line");
         Check(File.ReadAllBytes(cosavePath).AsSpan().SequenceEqual(before),
             "a failed write leaves the previous co-save intact");
         Directory.Delete(tmpPath);
@@ -1206,8 +1231,14 @@ internal static unsafe class CoSaveSelfTest
         Check(CountSince(chainMark, "co-save: rotated 'autosave.ck2.cosave' -> 'oldautosave.ck2.cosave'") == 3 &&
               CountSince(chainMark, "co-save: rotated 'oldautosave.ck2.cosave' -> 'olderautosave.ck2.cosave'") == 2 &&
               CountSince(chainMark, "co-save: dropped 'olderautosave.ck2.cosave'") == 1 &&
-              CountSince(chainMark, "co-save: wrote '") == 4,
-            "each autosave rename, the oldest drop and each write logs one line");
+              CountSince(chainMark, "co-save: wrote '") == 4 &&
+              CountAtLevelSince(chainMark, "co-save: rotated '", Ck2NetRuntime.LogLevelInfo) == 5 &&
+              CountAtLevelSince(chainMark, "co-save: dropped '", Ck2NetRuntime.LogLevelInfo) == 1 &&
+              CountAtLevelSince(chainMark, "co-save: wrote '", Ck2NetRuntime.LogLevelInfo) == 4 &&
+              CountAtLevelSince(chainMark, "co-save: rotated '", Ck2NetRuntime.LogLevelWarning) == 0 &&
+              CountAtLevelSince(chainMark, "co-save: dropped '", Ck2NetRuntime.LogLevelWarning) == 0 &&
+              CountAtLevelSince(chainMark, "co-save: wrote '", Ck2NetRuntime.LogLevelWarning) == 0,
+            "each autosave rename, the oldest drop and each write logs one info line");
         Check(!File.ReadAllText(CoSave.CosavePath(chainAuto)).Contains(checksums[0], StringComparison.Ordinal) &&
               !File.ReadAllText(CoSave.CosavePath(chainOld)).Contains(checksums[0], StringComparison.Ordinal) &&
               !File.ReadAllText(CoSave.CosavePath(chainOlder)).Contains(checksums[0], StringComparison.Ordinal),
@@ -1238,9 +1269,9 @@ internal static unsafe class CoSaveSelfTest
         CoSave.Save(savePath, 0, true, false);
         Check(!File.Exists(CoSave.CosavePath(savePath)) && !File.Exists(CoSave.CosavePath(savePath) + ".tmp"),
             "an ironman save writes no cosave and no temp");
-        Check(Saw(ironMark, "ironman") && Saw(ironMark, "not written") &&
-              !Saw(ironMark, "co-save: wrote '"),
-            "an ironman save logs one line and no write line");
+        Check(SawAtLevel(ironMark, "ironman save", Ck2NetRuntime.LogLevelWarning) &&
+              Saw(ironMark, "not written") && !Saw(ironMark, "co-save: wrote '"),
+            "an ironman save logs one warning line and no write line");
 
         int skippedMark = Mark();
         CoSave.Save(savePath, 2, false, false);

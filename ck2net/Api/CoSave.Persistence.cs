@@ -219,13 +219,13 @@ namespace Ck2Net.Api
                     if (File.Exists(older))
                     {
                         File.Delete(older);
-                        Say("co-save: dropped 'olderautosave.ck2.cosave'");
+                        SayInfo("co-save: dropped 'olderautosave.ck2.cosave'");
                     }
                     File.Move(old, older, overwrite: true);
-                    Say("co-save: rotated 'oldautosave.ck2.cosave' -> 'olderautosave.ck2.cosave'");
+                    SayInfo("co-save: rotated 'oldautosave.ck2.cosave' -> 'olderautosave.ck2.cosave'");
                 }
                 File.Move(auto, old, overwrite: true);
-                Say("co-save: rotated 'autosave.ck2.cosave' -> 'oldautosave.ck2.cosave'");
+                SayInfo("co-save: rotated 'autosave.ck2.cosave' -> 'oldautosave.ck2.cosave'");
             }
             catch (Exception exception)
             {
@@ -244,7 +244,7 @@ namespace Ck2Net.Api
                     stream.Flush(flushToDisk: true);
                 }
                 File.Move(tmpPath, cosavePath, overwrite: true);
-                Say($"co-save: wrote '{OneLine(cosavePath)}' ({document.Length.ToString(CultureInfo.InvariantCulture)} bytes)");
+                SayInfo($"co-save: wrote '{OneLine(cosavePath)}' ({document.Length.ToString(CultureInfo.InvariantCulture)} bytes)");
             }
             catch (Exception exception)
             {

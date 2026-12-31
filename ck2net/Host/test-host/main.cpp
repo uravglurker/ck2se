@@ -3887,6 +3887,8 @@ namespace
                                     {"\"value\":12", "\"visit\":34"});
                 if (!problem.empty()) return Fail("%s", problem.c_str());
                 const int cosaveWriteLines = CountLogLinesContaining("co-save: wrote '");
+                const int cosaveWriteInfoLines = CountLogLinesContainingAtLevel("co-save: wrote '", 0);
+                const int cosaveWriteWarnLines = CountLogLinesContainingAtLevel("co-save: wrote '", 1);
                 problem = emit("cosave written event", 1, "save games/cosavetest.ck2", 0, 0, 0);
                 if (!problem.empty()) return Fail("%s", problem.c_str());
                 const std::wstring cosavetestSave = playsetSaveW + L"\\cosavetest.ck2";
@@ -3897,9 +3899,12 @@ namespace
                     "save games\\cosavetest.ck2.cosave' (" +
                     std::to_string(cosaveText.size()) + " bytes)";
                 if (CountLogLinesContaining("co-save: wrote '") != cosaveWriteLines + 1 ||
+                    CountLogLinesContainingAtLevel("co-save: wrote '", 0) !=
+                        cosaveWriteInfoLines + 1 ||
+                    CountLogLinesContainingAtLevel("co-save: wrote '", 1) != cosaveWriteWarnLines ||
                     cosaveWriteLine.find(expectedWriteTail) == std::string::npos)
-                    return Fail("Written did not log one co-save write line with the absolute "
-                                "path and byte count: %s", cosaveWriteLine.c_str());
+                    return Fail("Written did not log one co-save write line at info level with "
+                                "the absolute path and byte count: %s", cosaveWriteLine.c_str());
                 if (cosaveText.find("\"format\":1") == std::string::npos ||
                     cosaveText.find(checksum) == std::string::npos ||
                     cosaveText.find("\"save_value\"") == std::string::npos ||
@@ -3982,6 +3987,12 @@ namespace
                 const int dropLines = CountLogLinesContaining(
                     "co-save: dropped 'olderautosave.ck2.cosave'");
                 const int autoWriteLines = CountLogLinesContaining("co-save: wrote '");
+                const int rotateInfoLines = CountLogLinesContainingAtLevel("co-save: rotated '", 0);
+                const int rotateWarnLines = CountLogLinesContainingAtLevel("co-save: rotated '", 1);
+                const int dropInfoLines = CountLogLinesContainingAtLevel("co-save: dropped '", 0);
+                const int dropWarnLines = CountLogLinesContainingAtLevel("co-save: dropped '", 1);
+                const int autoWriteInfoLines = CountLogLinesContainingAtLevel("co-save: wrote '", 0);
+                const int autoWriteWarnLines = CountLogLinesContainingAtLevel("co-save: wrote '", 1);
                 for (int generation = 0; generation < 4; ++generation)
                 {
                     if (generation > 0)
@@ -4010,20 +4021,31 @@ namespace
                         oldRotateLines + 2 ||
                     CountLogLinesContaining("co-save: dropped 'olderautosave.ck2.cosave'") !=
                         dropLines + 1 ||
-                    CountLogLinesContaining("co-save: wrote '") != autoWriteLines + 4)
-                    return Fail("AutoWritten rotation did not log one line per rename, drop and write");
+                    CountLogLinesContaining("co-save: wrote '") != autoWriteLines + 4 ||
+                    CountLogLinesContainingAtLevel("co-save: rotated '", 0) !=
+                        rotateInfoLines + 5 ||
+                    CountLogLinesContainingAtLevel("co-save: rotated '", 1) != rotateWarnLines ||
+                    CountLogLinesContainingAtLevel("co-save: dropped '", 0) != dropInfoLines + 1 ||
+                    CountLogLinesContainingAtLevel("co-save: dropped '", 1) != dropWarnLines ||
+                    CountLogLinesContainingAtLevel("co-save: wrote '", 0) !=
+                        autoWriteInfoLines + 4 ||
+                    CountLogLinesContainingAtLevel("co-save: wrote '", 1) != autoWriteWarnLines)
+                    return Fail("AutoWritten rotation did not log one info line per rename, drop and write");
 
                 // Ironman save skips with one line and writes no file.
                 if (!WriteTestText(playsetSaveW + L"\\ironman.ck2", saveText.c_str()))
                     return Fail("could not write the ironman save fixture");
                 const int ironmanSaveLines = CountLogLinesContaining("ironman save");
+                const int ironmanSaveWarnLines = CountLogLinesContainingAtLevel("ironman save", 1);
                 const int ironmanWriteLines = CountLogLinesContaining("co-save: wrote '");
                 problem = emit("cosave ironman save event", 1, "save games/ironman.ck2", 0, 0, 1);
                 if (!problem.empty()) return Fail("%s", problem.c_str());
                 if (fileExists(playsetSaveW + L"\\ironman.ck2.cosave") ||
                     CountLogLinesContaining("ironman save") != ironmanSaveLines + 1 ||
+                    CountLogLinesContainingAtLevel("ironman save", 1) !=
+                        ironmanSaveWarnLines + 1 ||
                     CountLogLinesContaining("co-save: wrote '") != ironmanWriteLines)
-                    return Fail("an ironman save did not skip with one log line and no write line");
+                    return Fail("an ironman save did not skip with one warning line and no write line");
 
                 // Ironman load clears the store with one line and attaches nothing.
                 problem = CheckHttp(port, "cosave bridge write value again", "GET",
@@ -4059,11 +4081,13 @@ namespace
                                     "/httptest/cosave/writevalue", "", 200, {"\"value\":12"});
                 if (!problem.empty()) return Fail("%s", problem.c_str());
                 const int missingLines = CountLogLinesContaining("no co-save beside");
+                const int missingWarnLines = CountLogLinesContainingAtLevel("no co-save beside", 1);
                 problem = emit("cosave missing load begin", 3, "save games/missing.ck2", 0, 0, 0);
                 if (!problem.empty()) return Fail("%s", problem.c_str());
                 problem = emit("cosave missing load end", 4, "save games/missing.ck2", 0, 0, 0);
                 if (!problem.empty()) return Fail("%s", problem.c_str());
-                if (CountLogLinesContaining("no co-save beside") != missingLines + 1)
+                if (CountLogLinesContaining("no co-save beside") != missingLines + 1 ||
+                    CountLogLinesContainingAtLevel("no co-save beside", 1) != missingWarnLines + 1)
                     return Fail("a missing co-save did not log one warning line");
                 problem = CheckHttp(port, "cosave missing left store empty", "GET",
                                     "/httptest/cosave/readvalue", "", 200,
@@ -4086,13 +4110,17 @@ namespace
                                     "/httptest/cosave/writevalue", "", 200, {"\"value\":12"});
                 if (!problem.empty()) return Fail("%s", problem.c_str());
                 const int refusalLines = CountLogLinesContaining("co-save refused: checksum");
+                const int refusalWarnLines =
+                    CountLogLinesContainingAtLevel("co-save refused: checksum", 1);
                 problem = emit("cosave mismatch load begin", 3, "save games/mismatch.ck2", 0, 0, 0);
                 if (!problem.empty()) return Fail("%s", problem.c_str());
                 problem = emit("cosave mismatch load end", 4, "save games/mismatch.ck2", 0, 0, 0);
                 if (!problem.empty()) return Fail("%s", problem.c_str());
                 if (CountLogLinesContaining("co-save refused: checksum") != refusalLines + 1 ||
+                    CountLogLinesContainingAtLevel("co-save refused: checksum", 1) !=
+                        refusalWarnLines + 1 ||
                     readText(playsetSaveW + L"\\mismatch.ck2.cosave") != mismatchCosave)
-                    return Fail("a mismatched co-save was not refused with one line and left untouched");
+                    return Fail("a mismatched co-save was not refused with one warning line and left untouched");
                 problem = CheckHttp(port, "cosave mismatch left store empty", "GET",
                                     "/httptest/cosave/readvalue", "", 200,
                                     {"\"value\":0", "\"has\":false"});

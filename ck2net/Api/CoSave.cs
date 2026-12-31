@@ -75,6 +75,8 @@ namespace Ck2Net.Api
 
         private static void Say(string line) => Ck2NetRuntime.WriteWarning(line);
 
+        private static void SayInfo(string line) => Ck2NetRuntime.WriteLog(line);
+
         private static void SayOnce(string onceKey, string line)
         {
             lock (Gate)

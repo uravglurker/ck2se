@@ -78,6 +78,7 @@
     int g_baseReadCalls = 0;
     std::mutex g_logMutex;
     std::vector<std::string> g_logLines;
+    std::vector<int> g_logLevels;
 
     // The character every registered body is called with when the harness exercises it; a real
     // one is installed after the modifier fixture runs and before any mod loads.
@@ -140,6 +141,7 @@
             {
                 std::lock_guard<std::mutex> lock(g_logMutex);
                 g_logLines.push_back(line);
+                g_logLevels.push_back(level);
             }
             std::printf("[log %d] %s\n", level, line.c_str());
             if (end == std::string::npos)
@@ -164,6 +166,16 @@
         int count = 0;
         for (const std::string& line : g_logLines)
             if (line.find(needle) != std::string::npos)
+                ++count;
+        return count;
+    }
+
+    int CountLogLinesContainingAtLevel(const std::string& needle, int level)
+    {
+        std::lock_guard<std::mutex> lock(g_logMutex);
+        int count = 0;
+        for (size_t index = 0; index < g_logLines.size() && index < g_logLevels.size(); ++index)
+            if (g_logLevels[index] == level && g_logLines[index].find(needle) != std::string::npos)
                 ++count;
         return count;
     }
