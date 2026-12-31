@@ -142,6 +142,7 @@ struct FinishedSprite {
     std::string source;
     ck2net::SpriteStrip strip;
     bool playOnShow = true;
+    int loopCount = -1;  // the declared builder LoopCount (-1 container, 0 forever, n repeat)
 };
 
 struct SpriteTextureSlotRecord {
@@ -152,6 +153,9 @@ struct SpriteTextureSlotRecord {
     int width = 0;
     int height = 0;
     int frames = 0;
+    bool playOnShow = true;
+    int loopCount = -1;
+    void* definition = nullptr;
     void* handler = nullptr;
 };
 
@@ -1337,7 +1341,9 @@ void* LookupSpriteTypeSafe(const SpriteRegistryBackend* registry, void* map, con
 }
 
 bool BuildSpriteType(const FinishedSprite& job, const std::string& key, void* graphics,
-                     const SpriteRegistryBackend* registry, std::string* failure) {
+                     const SpriteRegistryBackend* registry, std::string* failure,
+                     void** outDefinition = nullptr) {
+    if (outDefinition != nullptr) *outDefinition = nullptr;
     auto fail = [failure](const char* text) {
         if (failure != nullptr) *failure = text;
         return false;
@@ -1391,6 +1397,7 @@ bool BuildSpriteType(const FinishedSprite& job, const std::string& key, void* gr
     // The tick's origin test: the type is live in the map from here on, and a faulting slot
     // 0x30 does not unregister it, so the definition is ours from this point.
     AddSpriteDefinition(object);
+    if (outDefinition != nullptr) *outDefinition = object;
     // The engine post-.gfx pass order (FUN_140c4bfd0): the loaded flag first, then slot 0x30.
     *reinterpret_cast<unsigned char*>(bytes + kSpriteTypeLoadedFlagOffset) = 1;
     if (CallSpriteTypeFinaliseSafe(object, graphics) == 0) {
@@ -1897,11 +1904,93 @@ void RemoveWorkerSprite(const std::string& name) {
     }
 }
 
-bool IsNameRegistered(const std::string& name) {
-    for (const std::string& registered : g_registeredSprites) {
-        if (registered == name) return true;
+// The newest registration record for a name: overrides append a record, so the latest one is
+// the definition the map currently resolves.
+const SpriteTextureSlotRecord* LatestRegisteredRecord(const std::string& name) {
+    for (auto it = g_spriteSlots.rbegin(); it != g_spriteSlots.rend(); ++it) {
+        if (it->name == name) return &*it;
+    }
+    return nullptr;
+}
+
+bool RegisteredByMod(const std::string& name, const std::string& modId) {
+    for (const SpriteTextureSlotRecord& record : g_spriteSlots) {
+        if (record.name == name && record.modId == modId) return true;
     }
     return false;
+}
+
+// The previous definition's builder options for a Configure-time prefill: an earlier CK2NET
+// declaration (pending, queued or registered) answers its declared options; otherwise the live
+// engine map is consulted by ReadLiveSpriteOptions. Returns false when the name is unknown.
+bool DeclaredSpriteOptions(const std::string& name, bool* playOnShow, int* loopCount) {
+    auto fromOptions = [&](const ck2net::SpriteOptions& options) {
+        *playOnShow = (options.flags & ck2net::kSpriteFlagPlayOnShow) != 0;
+        *loopCount = (options.flags & ck2net::kSpriteFlagLoopCount) != 0 ? options.loopCount : -1;
+    };
+    for (auto it = g_pendingSprites.rbegin(); it != g_pendingSprites.rend(); ++it) {
+        if (it->name == name) {
+            fromOptions(it->options);
+            return true;
+        }
+    }
+    for (auto it = g_workerSprites.rbegin(); it != g_workerSprites.rend(); ++it) {
+        if (it->name == name) {
+            fromOptions(it->options);
+            return true;
+        }
+    }
+    const SpriteTextureSlotRecord* record = LatestRegisteredRecord(name);
+    if (record != nullptr) {
+        *playOnShow = record->playOnShow;
+        *loopCount = record->loopCount;
+        return true;
+    }
+    return false;
+}
+
+void ReadLiveSpriteOptions(void* definition, const SpriteRegistryBackend* registry,
+                           bool* playOnShow, int* loopCount) {
+    *playOnShow = true;
+    *loopCount = -1;
+    if (definition == nullptr) return;
+    if (IsSpriteDefinition(definition)) {
+        // A registered CK2NET definition normally answers from its declaration record; this
+        // fallback derives the options from the stored animation fields (plain keeps defaults).
+        __try {
+            const auto* bytes = static_cast<const unsigned char*>(definition);
+            const auto kind = *reinterpret_cast<const std::uint32_t*>(bytes + kSpriteTypeKindOffset);
+            if (kind == kSpriteTypeKindAnimated) {
+                *playOnShow = bytes[kSpriteTypePlayOnShowOffset] != 0;
+                *loopCount = bytes[kSpriteTypeLoopingOffset] != 0 ? 0 : -1;
+            }
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+            *playOnShow = true;
+            *loopCount = -1;
+        }
+        return;
+    }
+    // Only a frameAnimatedSpriteType has the +0x188..+0x18d run: a plain spriteType object is
+    // 0x188 bytes, so the vtable identity gates the read.
+    __try {
+        void* vtable = *reinterpret_cast<void* const*>(definition);
+        const void* engineAnimated = registry != nullptr && registry->animatedVtable != nullptr
+                                         ? registry->animatedVtable()
+                                         : nullptr;
+        const void* patchedAnimated =
+            g_spriteAnimDefinitionVtableReady ? &g_spriteAnimDefinitionVtable[0] : nullptr;
+        const bool animated =
+            (engineAnimated != nullptr && vtable == const_cast<void*>(engineAnimated)) ||
+            (patchedAnimated != nullptr && vtable == patchedAnimated);
+        if (animated) {
+            const auto* bytes = static_cast<const unsigned char*>(definition);
+            *playOnShow = bytes[kSpriteTypePlayOnShowOffset] != 0;
+            *loopCount = bytes[kSpriteTypeLoopingOffset] != 0 ? 0 : -1;
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        *playOnShow = true;
+        *loopCount = -1;
+    }
 }
 
 struct SpriteUploadContext {
@@ -1920,19 +2009,20 @@ void ConsumeFinishedSprite(FinishedSprite& job, const SpriteUploadContext& conte
     const std::string& name = job.name;
     const std::string& mod = job.modId;
 
-    if (IsNameRegistered(name)) {
-        Log(1, "sprite '%s' (mod '%s'): the name is already registered - refused, nothing "
-               "registered", name.c_str(), mod.c_str());
+    // Same-mod duplicate: a duplicate inside one Configure still reaches the worker and is
+    // refused here; a later mod overriding an earlier mod's or a .gfx definition is an override.
+    if (RegisteredByMod(name, mod)) {
+        Log(1, "sprite '%s' (mod '%s'): this mod already registered that name - refused, "
+               "nothing registered", name.c_str(), mod.c_str());
         return;
     }
+    void* previousType = nullptr;
     if (backend->findSpriteType != nullptr) {
         std::string lookupName(name);
-        if (backend->findSpriteType(context.graphics, &lookupName) != nullptr) {
-            Log(1, "sprite '%s' (mod '%s'): the sprite-type map already holds that name - "
-                   "refused, nothing registered", name.c_str(), mod.c_str());
-            return;
-        }
+        previousType = backend->findSpriteType(context.graphics, &lookupName);
     }
+    const SpriteTextureSlotRecord* previousRecord = LatestRegisteredRecord(name);
+    const bool overriding = previousType != nullptr || previousRecord != nullptr;
 
     const ck2net::SpriteStrip& strip = job.strip;
     int width = strip.width;
@@ -2067,12 +2157,28 @@ void ConsumeFinishedSprite(FinishedSprite& job, const SpriteUploadContext& conte
 
     const SpriteRegistryBackend* registry = CurrentSpriteRegistryBackend();
     std::string typeFailure;
-    if (!BuildSpriteType(job, key, context.graphics, registry, &typeFailure)) {
+    void* definition = nullptr;
+    if (!BuildSpriteType(job, key, context.graphics, registry, &typeFailure, &definition)) {
         Log(1, "sprite '%s' (mod '%s'): registering the sprite type failed (%s) - the texture "
                "slot was released, nothing registered", name.c_str(), mod.c_str(),
             typeFailure.c_str());
         SpriteReleaseTextureSlot(context.handler, index);
         return;
+    }
+    if (overriding) {
+        // The earlier type object is never freed here: the prepending map insert leaves its
+        // node in the bucket chain (so map teardown destroys it like any other element) and
+        // live instances keep pointing at it and at its texture.
+        if (previousRecord != nullptr &&
+            (previousType == nullptr || IsSpriteDefinition(previousType))) {
+            Log(0, "sprite '%s' (mod '%s'): overrides the existing sprite definition "
+                   "(previous: CK2NET sprite from mod '%s', texture slot %d retained)",
+                name.c_str(), mod.c_str(), previousRecord->modId.c_str(), previousRecord->index);
+        } else {
+            Log(0, "sprite '%s' (mod '%s'): overrides the existing sprite definition "
+                   "(previous: .gfx engine type, the old type object stays mapped for its live "
+                   "instances)", name.c_str(), mod.c_str());
+        }
     }
     Log(0, "sprite '%s' (mod '%s'): registered (%s, %dx%d x %d frames, strip %dx%d, texture "
            "slot %d, source '%s')", name.c_str(), mod.c_str(),
@@ -2088,6 +2194,9 @@ void ConsumeFinishedSprite(FinishedSprite& job, const SpriteUploadContext& conte
     record.width = storedWidth;
     record.height = storedHeight;
     record.frames = strip.frameCount;
+    record.playOnShow = job.playOnShow;
+    record.loopCount = job.loopCount;
+    record.definition = definition;
     record.handler = context.handler;
     g_spriteSlots.push_back(std::move(record));
 }
@@ -2150,6 +2259,9 @@ void ProcessSpriteWorkItem(const SpriteWorkItem& item) {
     finished.name = item.name;
     finished.source = item.source;
     finished.playOnShow = (item.options.flags & ck2net::kSpriteFlagPlayOnShow) != 0;
+    finished.loopCount = (item.options.flags & ck2net::kSpriteFlagLoopCount) != 0
+                             ? item.options.loopCount
+                             : -1;
     finished.strip = std::move(strip);
     PublishSpriteOutcome(item, &finished, nullptr);
 }
@@ -2346,6 +2458,37 @@ unsigned char __cdecl TableDeclareSprite(const char* modId, const char* name,
     g_pendingSprites.push_back(std::move(pending));
     Log(0, "sprite '%s' (mod '%s'): recorded for the content window (source '%s')", name, modId,
         g_pendingSprites.back().source.c_str());
+    return 1;
+}
+
+unsigned char __cdecl TableReadSpriteOptions(const char* name, int* outPlayOnShow,
+                                             int* outLoopCount) {
+    if (name == nullptr || name[0] == '\0' || outPlayOnShow == nullptr ||
+        outLoopCount == nullptr)
+        return 6;
+    bool playOnShow = true;
+    int loopCount = -1;
+    if (DeclaredSpriteOptions(std::string(name), &playOnShow, &loopCount)) {
+        *outPlayOnShow = playOnShow ? 1 : 0;
+        *outLoopCount = loopCount;
+        return 0;
+    }
+    const SpriteRegistryBackend* registry = CurrentSpriteRegistryBackend();
+    if (registry != nullptr && registry->findType != nullptr) {
+        void* graphics =
+            registry->resolveGraphics != nullptr ? registry->resolveGraphics() : nullptr;
+        if (graphics != nullptr) {
+            std::string lookup(name);
+            void* definition = LookupSpriteTypeSafe(
+                registry, static_cast<unsigned char*>(graphics) + kSpriteTypeMapOffset, &lookup);
+            if (definition != nullptr) {
+                ReadLiveSpriteOptions(definition, registry, &playOnShow, &loopCount);
+                *outPlayOnShow = playOnShow ? 1 : 0;
+                *outLoopCount = loopCount;
+                return 0;
+            }
+        }
+    }
     return 1;
 }
 
@@ -2549,15 +2692,27 @@ void SpriteReleaseTextureSlot(void* handler, int index) noexcept {
     backend->releaseSlot(handler, index);
     for (std::size_t at = 0; at < g_spriteSlots.size(); ++at) {
         if (g_spriteSlots[at].handler != handler || g_spriteSlots[at].index != index) continue;
-        for (std::size_t name = 0; name < g_registeredSprites.size();) {
-            if (g_registeredSprites[name] == g_spriteSlots[at].name) {
-                g_registeredSprites.erase(g_registeredSprites.begin() +
-                                          static_cast<std::ptrdiff_t>(name));
-            } else {
-                ++name;
+        const std::string releasedName = g_spriteSlots[at].name;
+        g_spriteSlots.erase(g_spriteSlots.begin() + static_cast<std::ptrdiff_t>(at));
+        // An override keeps the old slot record, so the name stays registered while any
+        // record for it remains.
+        bool stillRegistered = false;
+        for (const SpriteTextureSlotRecord& record : g_spriteSlots) {
+            if (record.name == releasedName) {
+                stillRegistered = true;
+                break;
             }
         }
-        g_spriteSlots.erase(g_spriteSlots.begin() + static_cast<std::ptrdiff_t>(at));
+        if (!stillRegistered) {
+            for (std::size_t name = 0; name < g_registeredSprites.size();) {
+                if (g_registeredSprites[name] == releasedName) {
+                    g_registeredSprites.erase(g_registeredSprites.begin() +
+                                              static_cast<std::ptrdiff_t>(name));
+                } else {
+                    ++name;
+                }
+            }
+        }
         break;
     }
 }
@@ -2661,7 +2816,8 @@ bool SpriteTestUploadPixel(int x, int y, unsigned char* bgra) noexcept {
 
 bool SpriteTestTextureSlot(const char* name, int* out) noexcept {
     if (name == nullptr || out == nullptr) return false;
-    for (const SpriteTextureSlotRecord& record : g_spriteSlots) {
+    for (std::size_t at = g_spriteSlots.size(); at > 0; --at) {
+        const SpriteTextureSlotRecord& record = g_spriteSlots[at - 1];
         if (record.name != name) continue;
         std::string key = record.key;
         int index = -1;
@@ -2681,7 +2837,8 @@ bool SpriteTestTextureSlot(const char* name, int* out) noexcept {
 bool SpriteTestTextureSlotKey(const char* name, char* out, std::size_t capacity) noexcept {
     if (name == nullptr || out == nullptr || capacity == 0) return false;
     out[0] = '\0';
-    for (const SpriteTextureSlotRecord& record : g_spriteSlots) {
+    for (std::size_t at = g_spriteSlots.size(); at > 0; --at) {
+        const SpriteTextureSlotRecord& record = g_spriteSlots[at - 1];
         if (record.name != name) continue;
         std::snprintf(out, capacity, "%s", record.key.c_str());
         return true;
@@ -2691,10 +2848,10 @@ bool SpriteTestTextureSlotKey(const char* name, char* out, std::size_t capacity)
 
 bool SpriteTestReleaseTextureSlot(const char* name) noexcept {
     if (name == nullptr) return false;
-    for (std::size_t at = 0; at < g_spriteSlots.size(); ++at) {
-        if (g_spriteSlots[at].name != name) continue;
-        void* handler = g_spriteSlots[at].handler;
-        const int index = g_spriteSlots[at].index;
+    for (std::size_t at = g_spriteSlots.size(); at > 0; --at) {
+        if (g_spriteSlots[at - 1].name != name) continue;
+        void* handler = g_spriteSlots[at - 1].handler;
+        const int index = g_spriteSlots[at - 1].index;
         SpriteReleaseTextureSlot(handler, index);
         return true;
     }
@@ -2826,10 +2983,34 @@ bool SpriteTestTypeDelayBits(const char* name, int index, int* out) noexcept {
 
 void* SpriteTestTypePointer(const char* name) noexcept { return FakeTypeObjectFor(name); }
 
+int SpriteTestTypeMappedCount(const char* name) noexcept {
+    if (name == nullptr) return 0;
+    int count = 0;
+    for (const SpriteFakeMapEntry& entry : FakeUpload().typeMap) {
+        if (entry.name == name) ++count;
+    }
+    return count;
+}
+
 void* SpriteTestRegistrySeedType(const char* name) noexcept {
     if (name == nullptr || name[0] == '\0') return nullptr;
     void* object = std::calloc(1, kSpriteTypeBytes);
     if (object == nullptr) return nullptr;
+    FakeUpload().typeMap.push_back(SpriteFakeMapEntry{name, object});
+    return object;
+}
+
+void* SpriteTestRegistrySeedAnimatedType(const char* name, int playOnShow,
+                                         int looping) noexcept {
+    if (name == nullptr || name[0] == '\0') return nullptr;
+    void* object = std::calloc(1, kSpriteTypeBytes);
+    if (object == nullptr) return nullptr;
+    FakeRegistryEnsureVtables();
+    auto* bytes = static_cast<unsigned char*>(object);
+    *reinterpret_cast<void**>(object) = &g_fakeAnimatedSpriteVtable[0];
+    *reinterpret_cast<std::int32_t*>(bytes + kSpriteTypeNoOfFramesOffset) = 4;
+    bytes[kSpriteTypeLoopingOffset] = looping != 0 ? 1 : 0;
+    bytes[kSpriteTypePlayOnShowOffset] = playOnShow != 0 ? 1 : 0;
     FakeUpload().typeMap.push_back(SpriteFakeMapEntry{name, object});
     return object;
 }

@@ -2243,8 +2243,23 @@ CK2SE_PLUGIN_EXPORT void* Ck2NetTest_SpriteTypePointer(const char* name) {
     return SpriteTestTypePointer(name);
 }
 
+CK2SE_PLUGIN_EXPORT int Ck2NetTest_SpriteTypeMappedCount(const char* name) {
+    return SpriteTestTypeMappedCount(name);
+}
+
 CK2SE_PLUGIN_EXPORT void* Ck2NetTest_SpriteRegistrySeedType(const char* name) {
     return SpriteTestRegistrySeedType(name);
+}
+
+CK2SE_PLUGIN_EXPORT void* Ck2NetTest_SpriteRegistrySeedAnimatedType(const char* name,
+                                                                     int playOnShow,
+                                                                     int looping) {
+    return SpriteTestRegistrySeedAnimatedType(name, playOnShow, looping);
+}
+
+CK2SE_PLUGIN_EXPORT int Ck2NetTest_ReadSpriteOptions(const char* name, int* outPlayOnShow,
+                                                     int* outLoopCount) {
+    return static_cast<int>(TableReadSpriteOptions(name, outPlayOnShow, outLoopCount));
 }
 
 CK2SE_PLUGIN_EXPORT int Ck2NetTest_SpriteRegistrySimulateModeSwitch(const char* name) {

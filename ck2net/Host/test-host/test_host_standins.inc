@@ -3875,6 +3875,17 @@
         return 0;
     }
 
+    // The test host has no sprite-type registry, so a read finds no previous definition and the
+    // builder starts from its defaults (status 1 = no previous definition).
+    unsigned char __cdecl StubReadSpriteOptions(const char* nameUtf8, int* outPlayOnShow,
+                                                int* outLoopCount)
+    {
+        (void)nameUtf8;
+        if (outPlayOnShow != nullptr) *outPlayOnShow = 1;
+        if (outLoopCount != nullptr) *outLoopCount = -1;
+        return 1;
+    }
+
     unsigned char __cdecl StubReadContent(const char* kindUtf8, void* outBuffer, int outCapacity,
                                           int* outWrittenBytes)
     {

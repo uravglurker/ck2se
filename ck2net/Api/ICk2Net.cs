@@ -196,10 +196,10 @@ namespace Ck2Net.Api
         /// <summary>Records one nickname definition for the native loader: the name is the whole definition and its localisation key.</summary>
         string Nickname(string name, Action<Nickname> body);
 
-        /// <summary>Declares one image sprite (png, jpeg, gif, webp) as a sprite type the engine resolves by name like a .gfx spriteType. source is relative to ModPath.</summary>
+        /// <summary>Declares one image sprite (png, jpeg, gif, webp) as a sprite type the engine resolves by name like a .gfx spriteType. source is relative to ModPath. A name the sprite-type map already holds is overridden and the builder starts from the previous definition's PlayOnShow and LoopCount.</summary>
         string Sprite(string name, string source);
 
-        /// <summary>Declares one image sprite with builder options (animation behaviour now, image manipulation later).</summary>
+        /// <summary>Declares one image sprite with builder options (animation behaviour now, image manipulation later). A name the sprite-type map already holds is overridden: the builder starts prefilled from the previous definition's PlayOnShow and LoopCount, and the source replaces the image.</summary>
         string Sprite(string name, string source, Action<Sprite> body);
 
         /// <summary>Records one artifact definition for the native loader: picture, quality, the slot key, history/indestructible/stacking, static_modifier_cap, the shared modifier block at +0, the flags token list and the is_visible/active/allowed_gift clauses. A name the registry already answers starts prefilled from that artifact's readable fields and writes only what the builder sets; flags stays create-only and the identity name/description are never rewritten.</summary>
@@ -855,6 +855,7 @@ namespace Ck2Net.Api
                 throw new ArgumentException($"'{source}' is not a usable sprite source path: {problem}", nameof(source));
 
             var sprite = new Sprite(name, source);
+            Ck2NetRuntime.PrefillSprite(name, sprite);
             body(sprite);
             if (sprite.LoopCount < -1)
                 throw new ArgumentException(

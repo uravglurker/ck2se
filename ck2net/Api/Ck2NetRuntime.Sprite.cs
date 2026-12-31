@@ -95,6 +95,28 @@ namespace Ck2Net.Api
             return count;
         }
 
+        /// <summary>Fills the builder with the previous definition's builder options (ABI
+        /// ReadSpriteOptions) before the body runs, so an override starts from the existing
+        /// definition's state. Status 1 (no previous definition) or any other non-zero answer
+        /// leaves the builder defaults.</summary>
+        internal static unsafe void PrefillSprite(string name, Sprite sprite)
+        {
+            if (!_bound || string.IsNullOrEmpty(name))
+                return;
+            int playOnShow = 1;
+            int loopCount = -1;
+            byte status;
+            fixed (byte* nameUtf8 = Utf8Z(name))
+            {
+                status = Host.ReadSpriteOptions((nint)nameUtf8, &playOnShow, &loopCount);
+            }
+            if (status != 0)
+                return;
+            sprite.PlayOnShow = playOnShow != 0;
+            if (loopCount >= -1)
+                sprite.LoopCount = loopCount;
+        }
+
         /// <summary>Hands one sprite declaration to the native pending queue (ABI DeclareSprite);
         /// 0 when the host refused it.</summary>
         internal static int DeclareSprite(string name, string source, Sprite sprite)

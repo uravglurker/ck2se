@@ -92,6 +92,12 @@ unsigned char __cdecl TableDeclareSprite(const char* modId, const char* name,
 // ABI HasSprite (word 212): 1 while pending, queued for the worker or registered; else 0.
 unsigned char __cdecl TableHasSprite(const char* name);
 
+// ABI ReadSpriteOptions (word 213): reads the previous definition's builder options at
+// Configure time so an override's builder starts from the previous definition's state.
+// Status 0 found, 1 no previous definition, 6 invalid request.
+unsigned char __cdecl TableReadSpriteOptions(const char* name, int* outPlayOnShow,
+                                             int* outLoopCount);
+
 bool SpriteHasPending() noexcept;
 std::size_t SpritePendingMark() noexcept;
 std::size_t SpritePendingRollback(std::size_t keep) noexcept;
@@ -164,7 +170,9 @@ bool SpriteTestTypeName(const char* name, char* out, std::size_t capacity) noexc
 bool SpriteTestTypeKey(const char* name, char* out, std::size_t capacity) noexcept;
 bool SpriteTestTypeDelayBits(const char* name, int index, int* out) noexcept;
 void* SpriteTestTypePointer(const char* name) noexcept;
+int SpriteTestTypeMappedCount(const char* name) noexcept;
 void* SpriteTestRegistrySeedType(const char* name) noexcept;
+void* SpriteTestRegistrySeedAnimatedType(const char* name, int playOnShow, int looping) noexcept;
 bool SpriteTestRegistrySimulateModeSwitch(const char* name) noexcept;
 void* SpriteTestRegistryCreateInstance(const char* name, int flags) noexcept;
 bool SpriteTestRegistryDestroyType(const char* name) noexcept;

@@ -21,6 +21,11 @@ internal static unsafe class SpriteSelfTest
     private static Ck2NetRuntime.SpriteOptionsNative _declaredOptions;
     private static readonly HashSet<string> Pending = new(StringComparer.Ordinal);
     private static readonly List<string> LogLines = new();
+    private static int _readCalls;
+    private static string _readName = "";
+    private static byte _readStatus = 1;
+    private static int _readPlayOnShow = 1;
+    private static int _readLoopCount = -1;
 
     internal static int Run()
     {
@@ -44,6 +49,8 @@ internal static unsafe class SpriteSelfTest
                 DeclareSprite =
                     (delegate* unmanaged[Cdecl]<nint, nint, nint, nint, byte>)&StandInDeclareSprite,
                 HasSprite = (delegate* unmanaged[Cdecl]<nint, byte>)&StandInHasSprite,
+                ReadSpriteOptions =
+                    (delegate* unmanaged[Cdecl]<nint, int*, int*, byte>)&StandInReadSpriteOptions,
             };
             Ck2NetRuntime.FillUnsetTableWords(ref table);
             Check(Ck2NetRuntime.AllWordsFilled(table), "every word of the bound stand-in table is non-null");
@@ -124,6 +131,38 @@ internal static unsafe class SpriteSelfTest
             Check(_declareCalls == 1 && (_declaredOptions.Flags & 1) == 0 &&
                   (_declaredOptions.Flags & 2) == 2 && _declaredOptions.LoopCount == 2,
                 "PlayOnShow false and LoopCount 2 map onto the options flags and word");
+
+            // Prefill from the previous definition (ABI ReadSpriteOptions) runs before the body.
+            _declareCalls = 0;
+            _readCalls = 0;
+            _readStatus = 0;
+            _readName = "evt_prefill";
+            _readPlayOnShow = 0;
+            _readLoopCount = 2;
+            Sprite? prefilled = null;
+            net.Sprite("evt_prefill", "gfx/event/anim.gif", s =>
+            {
+                prefilled = s;
+            });
+            Check(_readCalls == 1 && prefilled != null && !prefilled.PlayOnShow &&
+                  prefilled.LoopCount == 2,
+                "the builder starts with the previous definition's PlayOnShow and LoopCount");
+            Check((_declaredOptions.Flags & 1) == 0 && (_declaredOptions.Flags & 2) == 2 &&
+                  _declaredOptions.LoopCount == 2,
+                "unset options keep the prefilled values into DeclareSprite");
+            _declareCalls = 0;
+            net.Sprite("evt_prefill", "gfx/event/anim.gif", s => { s.PlayOnShow = true; });
+            Check((_declaredOptions.Flags & 1) == 1 && (_declaredOptions.Flags & 2) == 2 &&
+                  _declaredOptions.LoopCount == 2,
+                "a prefill is a starting state the body can change while untouched options stay");
+            _readStatus = 1;
+            _readName = "";
+            _declareCalls = 0;
+            Sprite? fresh = null;
+            net.Sprite("evt_no_previous", "gfx/event/anim.gif", s => { fresh = s; });
+            Check(fresh != null && fresh.PlayOnShow && fresh.LoopCount == -1 &&
+                  (_declaredOptions.Flags & 3) == 1 && _declaredOptions.LoopCount == -1,
+                "no previous definition keeps the builder defaults");
 
             // Refusals: each throws before any native call and queues nothing.
             int before = _declareCalls;
@@ -236,6 +275,21 @@ internal static unsafe class SpriteSelfTest
     {
         string text = Marshal.PtrToStringUTF8(name) ?? "";
         return Pending.Contains(text) ? (byte)1 : (byte)0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte StandInReadSpriteOptions(nint nameUtf8, int* outPlayOnShow,
+        int* outLoopCount)
+    {
+        _readCalls++;
+        string text = Marshal.PtrToStringUTF8(nameUtf8) ?? "";
+        if (_readStatus != 0 || text != _readName)
+            return 1;
+        if (outPlayOnShow != null)
+            *outPlayOnShow = _readPlayOnShow;
+        if (outLoopCount != null)
+            *outLoopCount = _readLoopCount;
+        return 0;
     }
 
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]

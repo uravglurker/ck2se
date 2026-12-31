@@ -484,8 +484,14 @@ void RunSpriteTests(HMODULE module) {
         GetProcAddress(module, "Ck2NetTest_SpriteTypeDelayBits"));
     auto typePointer = reinterpret_cast<void* (*)(const char*)>(
         GetProcAddress(module, "Ck2NetTest_SpriteTypePointer"));
+    auto typeMappedCount = reinterpret_cast<int (*)(const char*)>(
+        GetProcAddress(module, "Ck2NetTest_SpriteTypeMappedCount"));
     auto seedType = reinterpret_cast<void* (*)(const char*)>(
         GetProcAddress(module, "Ck2NetTest_SpriteRegistrySeedType"));
+    auto seedAnimatedType = reinterpret_cast<void* (*)(const char*, int, int)>(
+        GetProcAddress(module, "Ck2NetTest_SpriteRegistrySeedAnimatedType"));
+    auto readSpriteOptions = reinterpret_cast<int (*)(const char*, int*, int*)>(
+        GetProcAddress(module, "Ck2NetTest_ReadSpriteOptions"));
     auto simulateModeSwitch = reinterpret_cast<int (*)(const char*)>(
         GetProcAddress(module, "Ck2NetTest_SpriteRegistrySimulateModeSwitch"));
     auto createInstance = reinterpret_cast<void* (*)(const char*, int)>(
@@ -520,7 +526,9 @@ void RunSpriteTests(HMODULE module) {
               textureSlotKey != nullptr && releaseTextureSlot != nullptr &&
               registryFault != nullptr && registryMetrics != nullptr && typeInfo != nullptr &&
               typeName != nullptr && typeKey != nullptr && typeDelayBits != nullptr &&
-              typePointer != nullptr && seedType != nullptr && simulateModeSwitch != nullptr &&
+              typePointer != nullptr && typeMappedCount != nullptr && seedType != nullptr &&
+              seedAnimatedType != nullptr && readSpriteOptions != nullptr &&
+              simulateModeSwitch != nullptr &&
               createInstance != nullptr && destroyType != nullptr && instanceInfo != nullptr &&
               gfxHelper != nullptr,
           "the sprite seams are exported");
@@ -537,8 +545,10 @@ void RunSpriteTests(HMODULE module) {
         textureSlotKey == nullptr || releaseTextureSlot == nullptr || registryFault == nullptr ||
         registryMetrics == nullptr || typeInfo == nullptr || typeName == nullptr ||
         typeKey == nullptr || typeDelayBits == nullptr || typePointer == nullptr ||
-        seedType == nullptr || simulateModeSwitch == nullptr || createInstance == nullptr ||
-        destroyType == nullptr || instanceInfo == nullptr || gfxHelper == nullptr)
+        typeMappedCount == nullptr || seedType == nullptr || seedAnimatedType == nullptr ||
+        readSpriteOptions == nullptr || simulateModeSwitch == nullptr ||
+        createInstance == nullptr || destroyType == nullptr || instanceInfo == nullptr ||
+        gfxHelper == nullptr)
         return;
 
     Check(animStep != nullptr && animTick != nullptr && spriteFrame != nullptr &&
@@ -1225,7 +1235,7 @@ void RunSpriteTests(HMODULE module) {
               "upload: an unregistered name has no texture slot");
     }
 
-    // ---- duplicate name: earlier registration or the engine sprite-type map wins ----
+    // ---- same-mod duplicate refused; later mod overrides an earlier CK2NET sprite ----
     {
         clearPending();
         resetApplied();
@@ -1236,45 +1246,71 @@ void RunSpriteTests(HMODULE module) {
         Check(readyCount() == 0 && hasSprite("GFX_dup") == 1, "duplicate: the first upload wins");
         int metrics[17] = {};
         getMetrics(metrics);
-        Check(metrics[0] == 1 && metrics[4] == 1 && metrics[6] == 1,
+        Check(metrics[0] == 1 && metrics[4] == 1 && metrics[6] == 1 &&
+                  metrics[13] == 1 && metrics[14] == 1,
               "duplicate: the first registration created one texture, wrapper and slot");
-        Check(declareIn("othermod", "GFX_dup", "gfx/pixel.png", modRootUtf8.c_str(), size, version,
-                        1, -1, 0, 0, 1) == 1,
-              "duplicate: a second mod declares the same name");
+        Check(declareIn("spritemod", "GFX_dup", "gfx/pixel.png", modRootUtf8.c_str(), size,
+                        version, 1, -1, 0, 0, 1) == 1,
+              "duplicate: the same mod declares the name twice");
         resetApplied();
         applyContent();
-        Check(waitWorkerIdle() && readyCount() == 1, "duplicate: the second job reaches the tick");
-        const std::size_t beforeLog = g_pluginLog.size();
+        Check(waitWorkerIdle() && readyCount() == 1,
+              "duplicate: the same-mod duplicate reaches the tick");
+        const std::size_t sameLog = g_pluginLog.size();
         tick();
-        Check(CountLoggedSince(beforeLog, "sprite 'GFX_dup' (mod 'othermod'): the name is already "
-                                          "registered - refused, nothing registered") == 1,
-              "duplicate: the second declaration is refused with one line before any allocation");
+        Check(CountLoggedSince(sameLog, "sprite 'GFX_dup' (mod 'spritemod'): this mod already "
+                                        "registered that name - refused, nothing registered") == 1,
+              "duplicate: a same-mod duplicate is refused with one line before any allocation");
         getMetrics(metrics);
         Check(metrics[0] == 1 && metrics[4] == 1 && metrics[6] == 1 && hasSprite("GFX_dup") == 1,
-              "duplicate: the refused job creates no texture, wrapper or slot");
+              "duplicate: the refused same-mod job creates no texture, wrapper or slot");
         Check(textureSlot("GFX_dup", nullptr) == 0, "duplicate: the seam refuses a null output");
+
+        Check(declareIn("othermod", "GFX_dup", "gfx/pixel.png", modRootUtf8.c_str(), size,
+                        version, 1, -1, 0, 0, 1) == 1,
+              "override: a second mod declares the same name");
+        resetApplied();
+        applyContent();
+        Check(waitWorkerIdle() && readyCount() == 1, "override: the second job reaches the tick");
+        const std::size_t beforeLog = g_pluginLog.size();
+        tick();
+        Check(CountLoggedSince(beforeLog, "sprite 'GFX_dup' (mod 'othermod'): overrides the "
+                                          "existing sprite definition (previous: CK2NET sprite "
+                                          "from mod 'spritemod', texture slot 0 retained)") == 1,
+              "override: the later mod overrides the earlier CK2NET sprite with one line");
+        Check(CountLoggedSince(beforeLog, "refused") == 0,
+              "override: no refusal line is logged");
+        getMetrics(metrics);
+        Check(metrics[0] == 2 && metrics[4] == 2 && metrics[6] == 2 && metrics[3] == 0 &&
+                  metrics[7] == 0 && metrics[13] == 2 && metrics[14] == 2 &&
+                  hasSprite("GFX_dup") == 1,
+              "override: a second texture, wrapper and slot are created and the old slot is "
+              "retained (no release)");
         int slot[4] = {};
         char key[128] = {};
-        Check(textureSlot("GFX_dup", slot) == 1 && slot[0] == 2 &&
+        Check(textureSlot("GFX_dup", slot) == 1 && slot[0] == 2 && slot[2] == 1 &&
                   textureSlotKey("GFX_dup", key, 128) == 1 &&
-                  std::string(key) == "ck2net/sprite/spritemod/GFX_dup",
-              "duplicate: the first mod's slot stays mapped");
+                  std::string(key) == "ck2net/sprite/othermod/GFX_dup",
+              "override: the name query answers the newest registration's slot and key");
 
+        // Overriding an engine map hit (uploadMapHit simulates the map lookup) is an override too.
         clearPending();
         resetApplied();
         uploadReset(0, 4096, 4096);
         uploadMapHit(1);
         Check(queueSprite("GFX_mapdup", "gfx/pixel.png") && readyCount() == 1,
-              "duplicate: the engine-map case reaches the tick");
+              "override: the engine-map case reaches the tick");
         const std::size_t mapLog = g_pluginLog.size();
         tick();
         uploadMapHit(0);
-        Check(CountLoggedSince(mapLog, "sprite 'GFX_mapdup' (mod 'spritemod'): the sprite-type map "
-                                       "already holds that name - refused, nothing registered") == 1,
-              "duplicate: an existing sprite-type map entry refuses with one line");
+        Check(CountLoggedSince(mapLog, "sprite 'GFX_mapdup' (mod 'spritemod'): overrides the "
+                                       "existing sprite definition (previous: .gfx engine type") ==
+                  1 &&
+                  CountLoggedSince(mapLog, "refused") == 0,
+              "override: an existing sprite-type map entry is overridden with one line");
         getMetrics(metrics);
-        Check(metrics[0] == 0 && metrics[4] == 0 && metrics[6] == 0 && hasSprite("GFX_mapdup") == 0,
-              "duplicate: the engine-map refusal allocates nothing and registers nothing");
+        Check(metrics[0] == 1 && metrics[4] == 1 && metrics[6] == 1 && hasSprite("GFX_mapdup") == 1,
+              "override: the engine-map override uploads and registers");
     }
 
     // ---- over-limit: GetDeviceCaps dimensions refuse before any allocation ----
@@ -1724,64 +1760,194 @@ void RunSpriteTests(HMODULE module) {
               "FUN_140c9c540 (delay table and type freed; the live instance block remains)");
     }
 
-    // ---- duplicate name: an engine (.gfx) type wins and is left untouched ----
+    // ---- override: an engine (.gfx) sprite type is replaced by the new type ----
     {
         clearPending();
         resetApplied();
         uploadReset(0, 4096, 4096);
         registryFault(0);
         void* seeded = seedType("GFX_gfx_collide");
-        Check(seeded != nullptr, "map collision: seeded an engine sprite-type object");
+        Check(seeded != nullptr, "map override: seeded an engine sprite-type object");
         Check(queueSprite("GFX_gfx_collide", "gfx/pixel.png") && readyCount() == 1,
-              "map collision: the job reaches the tick");
+              "map override: the job reaches the tick");
         const std::size_t beforeLog = g_pluginLog.size();
         tick();
-        Check(CountLoggedSince(beforeLog, "sprite 'GFX_gfx_collide' (mod 'spritemod'): the "
-                                          "sprite-type map already holds that name - refused, "
-                                          "nothing registered") == 1,
-              "map collision: one warning line and nothing registered");
+        Check(CountLoggedSince(beforeLog, "sprite 'GFX_gfx_collide' (mod 'spritemod'): overrides "
+                                          "the existing sprite definition (previous: .gfx engine "
+                                          "type, the old type object stays mapped for its live "
+                                          "instances)") == 1 &&
+                  CountLoggedSince(beforeLog, "refused") == 0,
+              "map override: one override line, no refusal line");
         int metrics[17] = {};
         getMetrics(metrics);
         int registry[18] = {};
         getRegistryMetrics(registry);
-        Check(hasSprite("GFX_gfx_collide") == 0 && metrics[0] == 0 && metrics[4] == 0 &&
-                  metrics[6] == 0 && registry[0] == 0 && registry[4] == 0 &&
-                  registry[6] == 0,
-              "map collision: no texture, wrapper, slot or sprite type is allocated");
+        void* replacement = typePointer("GFX_gfx_collide");
+        Check(hasSprite("GFX_gfx_collide") == 1 && replacement != nullptr &&
+                  replacement != seeded && typeMappedCount("GFX_gfx_collide") == 2 &&
+                  metrics[0] == 1 && metrics[4] == 1 && metrics[6] == 1 &&
+                  registry[0] == 1 && registry[6] == 1 && registry[10] == 0 &&
+                  registry[11] == 0,
+              "map override: the new type is inserted under the same key, the old object stays "
+              "in the map chain and is never freed");
         int info[18] = {};
-        Check(typePointer("GFX_gfx_collide") == seeded &&
-                  typeInfo("GFX_gfx_collide", info) == 1 && info[3] == 0 && info[2] == 0,
-              "map collision: the engine object stays in the map untouched");
+        Check(typeInfo("GFX_gfx_collide", info) == 1 && info[3] == 0x434B3253 && info[2] == 1,
+              "map override: the map now answers the CK2NET type");
+        int helperOut[6] = {};
+        Check(gfxHelper("gfx_collide", helperOut) == 1 && helperOut[0] == 1 &&
+                  helperOut[1] == 0 && helperOut[2] == 0,
+              "map override: the GFX_ helper resolves the new CK2NET type without the file probe");
     }
 
-    // ---- duplicate name: an earlier CK2NET sprite wins ----
+    // ---- override: an earlier CK2NET sprite is replaced; its type, instances and slot stay ----
     {
         clearPending();
         resetApplied();
         uploadReset(0, 4096, 4096);
         registryFault(0);
-        Check(queueSprite("GFX_dup_typed", "gfx/pixel.png") && readyCount() == 1,
-              "net duplicate: the first declaration reaches the tick");
+        Check(queueSprite("GFX_dup_typed", "gfx/anim.gif") && readyCount() == 1,
+              "net override: the first declaration reaches the tick");
         tick();
         void* first = typePointer("GFX_dup_typed");
-        Check(first != nullptr && hasSprite("GFX_dup_typed") == 1,
-              "net duplicate: the first declaration registers its type");
+        void* oldInstance = createInstance("GFX_dup_typed", 0);
+        Check(first != nullptr && hasSprite("GFX_dup_typed") == 1 && oldInstance != nullptr &&
+                  isDefinition(first) == 1 && spriteFrame("GFX_dup_typed") == 1,
+              "net override: the first declaration registers its animated type and an instance");
+        Check(animTick(oldInstance, 0.06f) == 0 && spriteFrame("GFX_dup_typed") == 2,
+              "net override: the first instance advances on the CK2NET schedule");
+        int registryBefore[18] = {};
+        getRegistryMetrics(registryBefore);
+        int metricsBefore[17] = {};
+        getMetrics(metricsBefore);
         Check(declareIn("othermod", "GFX_dup_typed", "gfx/pixel.png", modRootUtf8.c_str(), size,
                         version, 1, -1, 0, 0, 1) == 1,
-              "net duplicate: a second mod declares the same name");
+              "net override: a second mod declares the same name");
         resetApplied();
         applyContent();
-        Check(waitWorkerIdle() && readyCount() == 1, "net duplicate: the second job reaches the "
+        Check(waitWorkerIdle() && readyCount() == 1, "net override: the second job reaches the "
                                                      "tick");
         const std::size_t beforeLog = g_pluginLog.size();
         tick();
-        Check(CountLoggedSince(beforeLog, "sprite 'GFX_dup_typed' (mod 'othermod'): the name is "
-                                          "already registered - refused, nothing registered") == 1,
-              "net duplicate: the later declaration is refused with one line");
-        int registry[18] = {};
-        getRegistryMetrics(registry);
-        Check(registry[0] == 1 && registry[6] == 1 && typePointer("GFX_dup_typed") == first,
-              "net duplicate: no second type is built and the first stays mapped");
+        Check(CountLoggedSince(beforeLog, "sprite 'GFX_dup_typed' (mod 'othermod'): overrides the "
+                                          "existing sprite definition (previous: CK2NET sprite "
+                                          "from mod 'spritemod', texture slot 0 retained)") == 1 &&
+                  CountLoggedSince(beforeLog, "refused") == 0,
+              "net override: the later mod wins with one override line and no refusal");
+        void* second = typePointer("GFX_dup_typed");
+        int registryAfter[18] = {};
+        getRegistryMetrics(registryAfter);
+        int metricsAfter[17] = {};
+        getMetrics(metricsAfter);
+        Check(second != nullptr && second != first && typeMappedCount("GFX_dup_typed") == 2 &&
+                  definitionCount() == 2 && isDefinition(first) == 1 && isDefinition(second) == 1,
+              "net override: the new type heads the map, the old type stays mapped and in the "
+              "origin set");
+        Check(registryAfter[10] == registryBefore[10] &&
+                  registryAfter[11] == registryBefore[11] &&
+                  registryAfter[2] == registryBefore[2] + 1 &&
+                  metricsAfter[3] == 0 && metricsAfter[13] == 2 && metricsAfter[14] == 2 &&
+                  metricsAfter[6] == 2 && metricsBefore[3] == 0,
+              "net override: no old object is destroyed, its texture slot is retained and the "
+              "new texture is uploaded");
+        Check(animTick(oldInstance, 0.11f) == 0 && spriteFrame("GFX_dup_typed") == 3,
+              "net override: the old instance still runs its CK2NET schedule on the old "
+              "definition");
+        Check(declareIn("othermod", "GFX_dup_typed", "gfx/pixel.png", modRootUtf8.c_str(), size,
+                        version, 1, -1, 0, 0, 1) == 1,
+              "net override: the same mod declares the overridden name again");
+        resetApplied();
+        applyContent();
+        Check(waitWorkerIdle() && readyCount() == 1, "net override: the duplicate reaches the tick");
+        const std::size_t dupLog = g_pluginLog.size();
+        tick();
+        Check(CountLoggedSince(dupLog, "sprite 'GFX_dup_typed' (mod 'othermod'): this mod already "
+                                       "registered that name - refused, nothing registered") == 1 &&
+                  typePointer("GFX_dup_typed") == second,
+              "net override: a same-mod duplicate after an override is refused and leaves the "
+              "map untouched");
+    }
+
+    // ---- prefill read (ABI ReadSpriteOptions): previous CK2NET declaration or live .gfx type ----
+    {
+        clearPending();
+        resetApplied();
+        uploadReset(0, 4096, 4096);
+        registryFault(0);
+        int play = -1;
+        int loop = -1;
+        Check(readSpriteOptions(nullptr, &play, &loop) == 6 &&
+                  readSpriteOptions("GFX_x", nullptr, &loop) == 6 &&
+                  readSpriteOptions("GFX_x", &play, nullptr) == 6 &&
+                  readSpriteOptions("", &play, &loop) == 6,
+              "prefill: a null or empty request answers 6 (invalid request)");
+        Check(readSpriteOptions("GFX_prefill_absent", &play, &loop) == 1,
+              "prefill: a name with no previous definition answers 1");
+
+        // An earlier pending CK2NET declaration answers its declared options.
+        Check(declareIn("moda", "GFX_prefill", "gfx/pixel.png", modRootUtf8.c_str(), size,
+                        version, 2, 3, 0, 0, 1) == 1,
+              "prefill: an earlier pending declaration with PlayOnShow off and LoopCount 3");
+        play = -1;
+        loop = -1;
+        Check(readSpriteOptions("GFX_prefill", &play, &loop) == 0 && play == 0 && loop == 3,
+              "prefill: a pending CK2NET declaration answers its declared PlayOnShow and "
+              "LoopCount");
+        resetApplied();
+        applyContent();
+        Check(waitWorkerIdle(), "prefill: the declaration reaches the completion list");
+        play = -1;
+        loop = -1;
+        Check(readSpriteOptions("GFX_prefill", &play, &loop) == 0 && play == 0 && loop == 3,
+              "prefill: a queued declaration answers the same options");
+        tick();
+        play = -1;
+        loop = -1;
+        Check(readSpriteOptions("GFX_prefill", &play, &loop) == 0 && play == 0 && loop == 3,
+              "prefill: a registered CK2NET declaration answers the options it was built with");
+
+        // A registered animated CK2NET declaration keeps its raw LoopCount even when the strip's
+        // loop mapping would turn it into totalPlays.
+        clearPending();
+        resetApplied();
+        uploadReset(0, 4096, 4096);
+        Check(declareIn("moda", "GFX_prefill_anim2", "gfx/anim.gif", modRootUtf8.c_str(), size,
+                        version, 2, 2, 0, 0, 1) == 1,
+              "prefill: an animated declaration with PlayOnShow off and LoopCount 2");
+        resetApplied();
+        applyContent();
+        Check(waitWorkerIdle() && readyCount() == 1,
+              "prefill: the animated declaration reaches the completion list");
+        tick();
+        play = -1;
+        loop = -1;
+        Check(readSpriteOptions("GFX_prefill_anim2", &play, &loop) == 0 && play == 0 && loop == 2,
+              "prefill: a registered animated CK2NET sprite answers its declared LoopCount 2, "
+              "not the strip's totalPlays mapping");
+        int prefillInfo[18] = {};
+        Check(typeInfo("GFX_prefill_anim2", prefillInfo) == 1 && prefillInfo[6] == 3 &&
+                  prefillInfo[11] == 0,
+              "prefill: `LoopCount 2` built totalPlays 3 (n + 1) with PlayOnShow 0 on the type");
+
+        // Engine .gfx sprite types: a plain type has no animation fields (builder defaults); an
+        // animated type answers play_on_show (+0x18d) and looping (+0x18c -> LoopCount 0).
+        void* plain = seedType("GFX_engine_plain");
+        void* animatedForever = seedAnimatedType("GFX_engine_anim_a", 0, 1);
+        void* animatedOnce = seedAnimatedType("GFX_engine_anim_b", 1, 0);
+        Check(plain != nullptr && animatedForever != nullptr && animatedOnce != nullptr,
+              "prefill: seeded the engine sprite-type objects");
+        play = -1;
+        loop = -1;
+        Check(readSpriteOptions("GFX_engine_plain", &play, &loop) == 0 && play == 1 && loop == -1,
+              "prefill: a plain .gfx sprite type answers the builder defaults");
+        play = -1;
+        loop = -1;
+        Check(readSpriteOptions("GFX_engine_anim_a", &play, &loop) == 0 && play == 0 && loop == 0,
+              "prefill: an animated .gfx sprite type answers play_on_show 0 and looping 1 -> "
+              "LoopCount 0");
+        play = -1;
+        loop = -1;
+        Check(readSpriteOptions("GFX_engine_anim_b", &play, &loop) == 0 && play == 1 && loop == -1,
+              "prefill: looping 0 has no builder value and answers LoopCount -1");
     }
 
     // ---- type build failure after the slot was registered releases the slot and the name ----

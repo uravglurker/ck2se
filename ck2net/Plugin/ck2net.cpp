@@ -129,6 +129,7 @@ void FillTable(Table* table, int version) {
     table->DeclareContent = &TableDeclareContent;
     table->DeclareSprite = &TableDeclareSprite;
     table->HasSprite = &TableHasSprite;
+    table->ReadSpriteOptions = &TableReadSpriteOptions;
     table->TraitNamed =
         g_characterWired[kSlotTraitNamed] ? &ck2net::CharacterTraitNamed : &StubTraitNamed;
     table->HasTraitId =
