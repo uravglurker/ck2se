@@ -47,6 +47,57 @@ const unsigned char kGifSideLimit[] = {
 const unsigned char kGifPixelLimit[] = {
     0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 0x00, 0x20, 0x00, 0x20, 0x00, 0x00, 0x00,
 };  // 8192 x 8192
+const unsigned char kGifZeroScreen[] = {
+    0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x00, 0x3B,
+};  // 0 x 2 logical screen
+const unsigned char kGifOffCanvas[] = {
+    0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 0x02, 0x00, 0x02, 0x00, 0xF1, 0x00, 0x00,
+    0xFF, 0x00, 0x00, 0x00, 0xFF, 0x00, 0x00, 0x00, 0xFF, 0xFF, 0xFF, 0xFF,
+    0x2C, 0x01, 0x00, 0x01, 0x00, 0x02, 0x00, 0x02, 0x00, 0x00,
+    0x02, 0x02, 0x84, 0x01, 0x00, 0x3B,
+};  // 2x2 canvas, 2x2 red frame at (1,1)
+const unsigned char kGifBadPaletteIndex[] = {
+    0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 0x02, 0x00, 0x02, 0x00, 0xF0, 0x00, 0x00,
+    0xFF, 0x00, 0x00, 0x00, 0xFF, 0x00,
+    0x2C, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00,
+    0x02, 0x01, 0x1C, 0x00, 0x3B,
+};  // 2x2 canvas, 2-entry palette, 1x1 frame using index 3
+const unsigned char kGifDisposal2Clip[] = {
+    0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 0x02, 0x00, 0x02, 0x00, 0xF1, 0x00, 0x00,
+    0xFF, 0x00, 0x00, 0x00, 0xFF, 0x00, 0x00, 0x00, 0xFF, 0xFF, 0xFF, 0xFF,
+    0x2C, 0x00, 0x00, 0x00, 0x00, 0x02, 0x00, 0x02, 0x00, 0x00,
+    0x02, 0x02, 0x84, 0x01, 0x00,
+    0x21, 0xF9, 0x04, 0x08, 0x00, 0x00, 0x00, 0x00,
+    0x2C, 0x01, 0x00, 0x01, 0x00, 0x02, 0x00, 0x02, 0x00, 0x00,
+    0x02, 0x02, 0x8C, 0x03, 0x00,
+    0x2C, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00,
+    0x02, 0x01, 0x14, 0x00,
+    0x3B,
+};  // 2x2 canvas; red; green 2x2 frame at (1,1) with disposal 2; blue pixel at (0,0)
+const unsigned char kGifDisposal2OffCanvas[] = {
+    0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 0x02, 0x00, 0x02, 0x00, 0xF1, 0x00, 0x00,
+    0xFF, 0x00, 0x00, 0x00, 0xFF, 0x00, 0x00, 0x00, 0xFF, 0xFF, 0xFF, 0xFF,
+    0x2C, 0x00, 0x00, 0x00, 0x00, 0x02, 0x00, 0x02, 0x00, 0x00,
+    0x02, 0x02, 0x84, 0x01, 0x00,
+    0x21, 0xF9, 0x04, 0x08, 0x00, 0x00, 0x00, 0x00,
+    0x2C, 0x04, 0x00, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00,
+    0x02, 0x01, 0x0C, 0x00,
+    0x2C, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00,
+    0x02, 0x01, 0x14, 0x00,
+    0x3B,
+};  // 2x2 canvas; red; disposal-2 1x1 frame at left 4 (off canvas); blue pixel at (0,0)
+const unsigned char kGifZeroFrame[] = {
+    0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 0x02, 0x00, 0x02, 0x00, 0xF1, 0x00, 0x00,
+    0xFF, 0x00, 0x00, 0x00, 0xFF, 0x00, 0x00, 0x00, 0xFF, 0xFF, 0xFF, 0xFF,
+    0x2C, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00,
+    0x3B,
+};  // 2x2 canvas, 0x1 frame descriptor
+const unsigned char kGifGiantFrame[] = {
+    0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 0x02, 0x00, 0x02, 0x00, 0xF1, 0x00, 0x00,
+    0xFF, 0x00, 0x00, 0x00, 0xFF, 0x00, 0x00, 0x00, 0xFF, 0xFF, 0xFF, 0xFF,
+    0x2C, 0x00, 0x00, 0x00, 0x00, 0x01, 0x20, 0x01, 0x00, 0x00,
+    0x3B,
+};  // 2x2 canvas, 8193x1 frame descriptor
 const unsigned char kGarbage[] = {0x4E, 0x4F, 0x50, 0x45, 0x21, 0x00, 0x7F, 0x13};
 
 const std::uint8_t* PixelAt(const ck2net::ImageFrame& frame, int width, int x, int y) {
@@ -237,6 +288,57 @@ void RunImageDecoderTests() {
           "truncated animated GIF fails cleanly");
     Check(ck2net::DecodeImage(kWebpAnim, 40, &image, &error) == ImageDecodeStatus::Malformed,
           "truncated animated WebP fails cleanly");
+    Check(ck2net::DecodeImage(kGifZeroScreen, sizeof(kGifZeroScreen), &image, &error) ==
+              ImageDecodeStatus::Malformed,
+          "GIF with a zero logical screen is malformed");
+    Check(ck2net::DecodeImage(kGifStatic, kGifStaticSize - 1, &image, &error) ==
+              ImageDecodeStatus::Ok,
+          "GIF with a missing trailer still decodes its complete frames");
+    Check(ck2net::DecodeImage(kGifOffCanvas, sizeof(kGifOffCanvas), &image, &error) ==
+              ImageDecodeStatus::Ok,
+          "GIF frame reaching past the canvas is clipped");
+    if (image.frames.size() == 1 && image.frames[0].rgba.size() == 16) {
+        Check(IsPixel(PixelAt(image.frames[0], 2, 1, 1), 255, 0, 0, 255) &&
+                  IsPixel(PixelAt(image.frames[0], 2, 0, 0), 0, 0, 0, 0) &&
+                  IsPixel(PixelAt(image.frames[0], 2, 1, 0), 0, 0, 0, 0) &&
+                  IsPixel(PixelAt(image.frames[0], 2, 0, 1), 0, 0, 0, 0),
+              "clipped GIF frame paints only the in-canvas corner");
+    }
+    Check(ck2net::DecodeImage(kGifBadPaletteIndex, sizeof(kGifBadPaletteIndex), &image,
+                              &error) == ImageDecodeStatus::Ok,
+          "GIF frame with an out-of-range palette index still decodes");
+    if (image.frames.size() == 1) {
+        Check(AllSolid(image.frames[0], 2, 2, 0, 0, 0, 0),
+              "out-of-range GIF palette index renders as transparent");
+    }
+    Check(ck2net::DecodeImage(kGifDisposal2Clip, sizeof(kGifDisposal2Clip), &image, &error) ==
+              ImageDecodeStatus::Ok,
+          "GIF with a clipped disposal-2 frame decodes");
+    if (image.frames.size() == 3) {
+        Check(AllSolid(image.frames[0], 2, 2, 255, 0, 0, 255) &&
+                  IsPixel(PixelAt(image.frames[1], 2, 0, 0), 255, 0, 0, 255) &&
+                  IsPixel(PixelAt(image.frames[1], 2, 1, 1), 0, 255, 0, 255) &&
+                  IsPixel(PixelAt(image.frames[2], 2, 0, 0), 0, 0, 255, 255) &&
+                  IsPixel(PixelAt(image.frames[2], 2, 1, 1), 0, 0, 0, 0) &&
+                  IsPixel(PixelAt(image.frames[2], 2, 0, 1), 255, 0, 0, 255) &&
+                  IsPixel(PixelAt(image.frames[2], 2, 1, 0), 255, 0, 0, 255),
+              "clipped disposal-2 frame clears only its in-canvas rectangle");
+    }
+    Check(ck2net::DecodeImage(kGifDisposal2OffCanvas, sizeof(kGifDisposal2OffCanvas),
+                              &image, &error) == ImageDecodeStatus::Ok,
+          "GIF with a disposal-2 frame fully off canvas decodes");
+    if (image.frames.size() == 3) {
+        Check(AllSolid(image.frames[1], 2, 2, 255, 0, 0, 255) &&
+                  IsPixel(PixelAt(image.frames[2], 2, 0, 0), 0, 0, 255, 255) &&
+                  IsPixel(PixelAt(image.frames[2], 2, 1, 1), 255, 0, 0, 255),
+              "fully off-canvas frame is emitted unchanged and clears nothing");
+    }
+    Check(ck2net::DecodeImage(kGifZeroFrame, sizeof(kGifZeroFrame), &image, &error) ==
+              ImageDecodeStatus::Malformed,
+          "GIF with a zero-width frame rectangle is malformed");
+    Check(ck2net::DecodeImage(kGifGiantFrame, sizeof(kGifGiantFrame), &image, &error) ==
+              ImageDecodeStatus::LimitExceeded,
+          "GIF with a frame rectangle beyond the side limit is refused");
     Check(ck2net::DecodeImage(kGifNoFrames, sizeof(kGifNoFrames), &image, &error) ==
               ImageDecodeStatus::Malformed,
           "GIF without image blocks fails cleanly");
@@ -298,10 +400,13 @@ void RunImageDecoderTests() {
     // ---- file helper ----
     {
         wchar_t tempDir[MAX_PATH] = {};
-        if (GetTempPathW(MAX_PATH, tempDir) > 0) {
+        const DWORD tempLength = GetTempPathW(MAX_PATH, tempDir);
+        Check(tempLength > 0 && tempLength < MAX_PATH,
+              "a temporary directory exists for the file helper tests");
+        if (tempLength > 0 && tempLength < MAX_PATH) {
+            const unsigned long pid = static_cast<unsigned long>(GetCurrentProcessId());
             wchar_t path[MAX_PATH * 2] = {};
-            swprintf_s(path, L"%lsck2net-image-test-%lu.png", tempDir,
-                       static_cast<unsigned long>(GetCurrentProcessId()));
+            swprintf_s(path, L"%lsck2net-image-test-%lu.png", tempDir, pid);
             HANDLE file = CreateFileW(path, GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS,
                                       FILE_ATTRIBUTE_NORMAL, nullptr);
             DWORD written = 0;
@@ -316,6 +421,19 @@ void RunImageDecoderTests() {
                           image.width == 2 && image.height == 2 && image.frames.size() == 1,
                       "DecodeImageFile decodes the PNG file");
                 DeleteFileW(path);
+            }
+            wchar_t emptyPath[MAX_PATH * 2] = {};
+            swprintf_s(emptyPath, L"%lsck2net-image-test-%lu-empty.png", tempDir, pid);
+            HANDLE empty = CreateFileW(emptyPath, GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS,
+                                       FILE_ATTRIBUTE_NORMAL, nullptr);
+            const bool emptyCreated = empty != INVALID_HANDLE_VALUE;
+            if (empty != INVALID_HANDLE_VALUE) CloseHandle(empty);
+            Check(emptyCreated, "wrote the empty temporary image file");
+            if (emptyCreated) {
+                Check(ck2net::DecodeImageFile(emptyPath, &image, &error) ==
+                          ImageDecodeStatus::Malformed,
+                      "DecodeImageFile on an empty file fails as malformed");
+                DeleteFileW(emptyPath);
             }
         }
         Check(ck2net::DecodeImageFile(L"Z:\\ck2net-missing\\image.png", &image, &error) ==

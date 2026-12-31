@@ -3,6 +3,7 @@
 // full canvas ready to upload.
 #include "ck2net_image_internal.h"
 
+#include <algorithm>
 #include <cstring>
 #include <new>
 #include <string>
@@ -205,6 +206,10 @@ ImageDecodeStatus DecodeGif(const std::uint8_t* data, std::size_t size,
 
     const int screenWidth = ReadU16(data + 6);
     const int screenHeight = ReadU16(data + 8);
+    if (screenWidth <= 0 || screenHeight <= 0) {
+        SetImageError(error, "GIF dimensions are invalid");
+        return ImageDecodeStatus::Malformed;
+    }
     if (!ValidateImageDimensions(screenWidth, screenHeight, limits, error))
         return ImageDecodeStatus::LimitExceeded;
 
@@ -230,15 +235,11 @@ ImageDecodeStatus DecodeGif(const std::uint8_t* data, std::size_t size,
     int delayCs = 0;
     bool transparent = false;
     int transparentIndex = 0;
-    bool sawTrailer = false;
     int loopCount = kImageLoopNone;
 
     while (position < size) {
         const std::uint8_t block = data[position++];
-        if (block == 0x3B) {
-            sawTrailer = true;
-            break;
-        }
+        if (block == 0x3B) break;
         if (block == 0x21) {
             if (position >= size) {
                 SetImageError(error, "truncated GIF extension");
@@ -296,7 +297,6 @@ ImageDecodeStatus DecodeGif(const std::uint8_t* data, std::size_t size,
                             }
                             cursor += tail;
                         }
-                        if (cursor > size) cursor = size;
                         position = cursor;
                     }
                 }
@@ -324,11 +324,18 @@ ImageDecodeStatus DecodeGif(const std::uint8_t* data, std::size_t size,
             const int frameHeight = ReadU16(data + position + 6);
             const std::uint8_t imagePacked = data[position + 8];
             position += 9;
-            if (frameWidth <= 0 || frameHeight <= 0 || left + frameWidth > screenWidth ||
-                top + frameHeight > screenHeight) {
-                SetImageError(error, "GIF frame rectangle is outside the canvas");
+            if (frameWidth <= 0 || frameHeight <= 0) {
+                SetImageError(error, "GIF frame dimensions are invalid");
                 return ImageDecodeStatus::Malformed;
             }
+            if (!ValidateImageDimensions(frameWidth, frameHeight, limits, error))
+                return ImageDecodeStatus::LimitExceeded;
+            // Frames that reach past the logical screen are clipped like a browser's
+            // compositor; the origin is never negative, so only the right and bottom trim.
+            const int drawWidth =
+                left >= screenWidth ? 0 : std::min(frameWidth, screenWidth - left);
+            const int drawHeight =
+                top >= screenHeight ? 0 : std::min(frameHeight, screenHeight - top);
 
             const std::uint8_t (*palette)[3] = globalPalette;
             std::size_t paletteEntries = globalEntries;
@@ -373,20 +380,18 @@ ImageDecodeStatus DecodeGif(const std::uint8_t* data, std::size_t size,
             const bool restorePrevious = hasControl ? disposal == 3 : false;
             if (restorePrevious) previousCanvas = canvas;
 
-            for (int y = 0; y < frameHeight; ++y) {
+            for (int y = 0; y < drawHeight; ++y) {
                 const std::size_t sourceRow =
                     static_cast<std::size_t>(y) * static_cast<std::size_t>(frameWidth);
                 const std::size_t destRow =
                     (static_cast<std::size_t>(top + y) * static_cast<std::size_t>(screenWidth) +
                      static_cast<std::size_t>(left)) *
                     4u;
-                for (int x = 0; x < frameWidth; ++x) {
+                for (int x = 0; x < drawWidth; ++x) {
                     const std::uint8_t index = indices[sourceRow + static_cast<std::size_t>(x)];
                     if (transparent && index == transparentIndex) continue;
-                    if (index >= paletteEntries) {
-                        SetImageError(error, "GIF palette index out of range");
-                        return ImageDecodeStatus::Malformed;
-                    }
+                    // Out-of-range palette indexes render as transparent, matching browsers.
+                    if (index >= paletteEntries) continue;
                     std::uint8_t* pixel = &canvas[destRow + static_cast<std::size_t>(x) * 4u];
                     pixel[0] = palette[index][0];
                     pixel[1] = palette[index][1];
@@ -401,14 +406,14 @@ ImageDecodeStatus DecodeGif(const std::uint8_t* data, std::size_t size,
             out->frames.push_back(std::move(decoded));
 
             const int frameDisposal = hasControl ? disposal : 0;
-            if (frameDisposal == 2) {
-                for (int y = 0; y < frameHeight; ++y) {
+            if (frameDisposal == 2 && drawWidth > 0 && drawHeight > 0) {
+                for (int y = 0; y < drawHeight; ++y) {
                     const std::size_t row =
                         (static_cast<std::size_t>(top + y) *
                              static_cast<std::size_t>(screenWidth) +
                          static_cast<std::size_t>(left)) *
                         4u;
-                    std::memset(&canvas[row], 0, static_cast<std::size_t>(frameWidth) * 4u);
+                    std::memset(&canvas[row], 0, static_cast<std::size_t>(drawWidth) * 4u);
                 }
             } else if (frameDisposal == 3) {
                 canvas = std::move(previousCanvas);
@@ -426,10 +431,6 @@ ImageDecodeStatus DecodeGif(const std::uint8_t* data, std::size_t size,
         return ImageDecodeStatus::Malformed;
     }
 
-    if (!sawTrailer) {
-        SetImageError(error, "truncated GIF stream");
-        return ImageDecodeStatus::Malformed;
-    }
     if (out->frames.empty()) {
         SetImageError(error, "GIF has no frames");
         return ImageDecodeStatus::Malformed;

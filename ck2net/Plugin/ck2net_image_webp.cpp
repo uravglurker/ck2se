@@ -95,9 +95,10 @@ ImageDecodeStatus DecodeWebP(const std::uint8_t* data, std::size_t size,
         SetImageError(error, "animation exceeds the frame count limit");
         return ImageDecodeStatus::LimitExceeded;
     }
-    if (static_cast<std::int64_t>(canvasWidth) * static_cast<std::int64_t>(canvasHeight) *
-            static_cast<std::int64_t>(info.frame_count) >
-        limits.maxTotalPixels) {
+    const std::int64_t canvasPixels =
+        static_cast<std::int64_t>(canvasWidth) * static_cast<std::int64_t>(canvasHeight);
+    const std::int64_t frameCount = static_cast<std::int64_t>(info.frame_count);
+    if (canvasPixels > limits.maxTotalPixels / frameCount) {
         SetImageError(error, "animation exceeds the total raw-pixel budget");
         return ImageDecodeStatus::LimitExceeded;
     }

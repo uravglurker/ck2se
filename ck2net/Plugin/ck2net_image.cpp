@@ -143,7 +143,7 @@ bool ValidateNextImageFrame(int width, int height, const ImageLimits& limits,
     const std::int64_t framePixels =
         static_cast<std::int64_t>(width) * static_cast<std::int64_t>(height);
     const std::int64_t frameNumber = static_cast<std::int64_t>(existingFrames) + 1;
-    if (framePixels * frameNumber > limits.maxTotalPixels) {
+    if (framePixels > limits.maxTotalPixels / frameNumber) {
         SetImageError(error, "animation exceeds the total raw-pixel budget");
         return false;
     }
@@ -349,6 +349,10 @@ ImageDecodeStatus DecodeImageFile(const wchar_t* path, DecodedImage* out, std::s
         std::vector<std::uint8_t> bytes;
         ImageDecodeStatus status = ImageDecodeStatus::Ok;
         if (!ReadWholeFile(path, &bytes, &status, error)) return status;
+        if (bytes.empty()) {
+            image_internal::SetImageError(error, "image data is empty");
+            return ImageDecodeStatus::Malformed;
+        }
         return DecodeImage(bytes.data(), bytes.size(), out, error, limits);
     } catch (const std::bad_alloc&) {
         if (out != nullptr) {
