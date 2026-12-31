@@ -1430,6 +1430,34 @@ void RunSpriteTests(HMODULE module) {
               "retry: the retried tick logs one registration line per sprite");
     }
 
+    // ---- deferral warning resets with the pending queue ----
+    {
+        clearPending();
+        resetApplied();
+        uploadReset(0, 4096, 4096);
+        uploadScene(1, 1, 1, 0);
+        Check(queueSprite("GFX_defer_a", "gfx/pixel.png") && readyCount() == 1,
+              "defer reset: a job finishes while the device is lost");
+        const std::size_t beforeLog = g_pluginLog.size();
+        tick();
+        Check(CountLoggedSince(beforeLog, "device is not cooperative") == 1 && readyCount() == 1,
+              "defer reset: the first lost tick logs one line");
+        tick();
+        Check(CountLoggedSince(beforeLog, "device is not cooperative") == 1 && readyCount() == 1,
+              "defer reset: the next lost tick stays silent");
+        clearPending();
+        resetApplied();
+        Check(queueSprite("GFX_defer_b", "gfx/pixel.png") && readyCount() == 1,
+              "defer reset: clearPending drops the waiting job and a new one finishes");
+        tick();
+        Check(CountLoggedSince(beforeLog, "device is not cooperative") == 2 && readyCount() == 1,
+              "defer reset: clearPending clears the one-shot deferral flag");
+        uploadScene(1, 1, 1, 1);
+        tick();
+        Check(readyCount() == 0 && hasSprite("GFX_defer_b") == 1,
+              "defer reset: a later cooperative tick drains the waiting job");
+    }
+
     // ---- renderer/handler unavailable: one warning line and drop ----
     {
         clearPending();
@@ -1540,6 +1568,25 @@ void RunSpriteTests(HMODULE module) {
         getMetrics(metrics);
         Check(metrics[0] == 0 && metrics[4] == 0 && metrics[6] == 0,
               "POT on: the refused multi-frame job allocates nothing");
+
+        // The caps check covers the padded texture size and runs before the padded vector is
+        // allocated; the refusal line stays in source dimensions.
+        clearPending();
+        resetApplied();
+        uploadReset(1, 3, 3);
+        Check(queueSprite("GFX_pot_overcaps", "gfx/wide.png") && readyCount() == 1,
+              "POT caps: the 3x3 single frame reaches the tick with a 3x3 device limit");
+        const std::size_t capsLog = g_pluginLog.size();
+        tick();
+        Check(CountLoggedSince(capsLog, "sprite 'GFX_pot_overcaps' (mod 'spritemod'): strip 3x3 "
+                                        "exceeds the device texture limit 3x3 - refused, nothing "
+                                        "registered") == 1 &&
+                  CountLoggedSince(capsLog, "padded to") == 0 &&
+                  hasSprite("GFX_pot_overcaps") == 0,
+              "POT caps: the padded 4x4 exceeds the 3x3 cap; one line in source dims, no pad line");
+        getMetrics(metrics);
+        Check(metrics[0] == 0 && metrics[1] == 0 && metrics[4] == 0 && metrics[6] == 0,
+              "POT caps: refused before CreateTexture, wrapper allocation or slot registration");
     }
 
     // ---- slot release helper: FUN_140c97570 cleanup releases the texture and wrapper ----

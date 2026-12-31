@@ -199,6 +199,7 @@ bool g_spriteWorkerBusy = false;
 // the worker thread and the pointer is simply dropped.
 std::thread* g_spriteWorkerThread = nullptr;
 std::atomic<bool> g_spriteShutdown{false};
+bool g_spriteDeferLogged = false;  // game thread: the non-cooperative warning is one-shot
 #if defined(CK2NET_TEST_SEAMS)
 char g_testSpriteGameDir[1024] = {};
 #endif
@@ -438,7 +439,6 @@ struct SpriteUploadBackend {
     void (*releaseSlot)(void* handler, int index);
     int (*slotCount)(void* handler);
     int (*readSlot)(void* handler, int index, void** wrapper, int* width, int* height);
-    int (*lookupSlot)(void* handler, const void* name, int* index, int* width, int* height);
     void* (*findSpriteType)(void* graphics, const void* name);
     int (*deviceState)(void* graphics, void** device, void** handler, int* cooperative);
     int (*deviceCaps)(void* device, int* maxWidth, int* maxHeight);
@@ -452,8 +452,6 @@ using SpriteAllocFn = void* (__cdecl*)(std::size_t);
 using SpriteFreeFn = void (__cdecl*)(void*);
 using SpriteRegisterSlotFn = int (__cdecl*)(void*, const void*, void*, const int*);
 using SpriteReleaseSlotFn = void (__cdecl*)(void*, int);
-using SpriteLookupSlotFn = int (__cdecl*)(void*, const void*, unsigned char, unsigned char,
-                                          unsigned int, unsigned char);
 using SpriteMapFindFn = void* (__cdecl*)(void*, const void*);
 
 struct SpriteUploadEngine {
@@ -462,7 +460,6 @@ struct SpriteUploadEngine {
     SpriteFreeFn freeBlock = nullptr;
     SpriteRegisterSlotFn registerSlot = nullptr;
     SpriteReleaseSlotFn releaseSlot = nullptr;
-    SpriteLookupSlotFn lookupSlot = nullptr;
     SpriteMapFindFn mapFind = nullptr;
 };
 
@@ -476,14 +473,12 @@ bool EnsureSpriteUploadEngine() {
     std::uintptr_t freeBlock = 0;
     std::uintptr_t registerSlot = 0;
     std::uintptr_t releaseSlot = 0;
-    std::uintptr_t lookupSlot = 0;
     std::uintptr_t mapFind = 0;
     if (!ResolveId(kIdSpriteOperatorNew, "the sprite wrapper allocation (operator_new)",
                    allocate) ||
         !ResolveId(kIdSpriteFreeBase, "the sprite wrapper free (_free_base)", freeBlock) ||
         !ResolveId(kIdSpriteTextureRegister, "the texture handler slot registration", registerSlot) ||
         !ResolveId(kIdSpriteTextureRelease, "the texture handler slot release", releaseSlot) ||
-        !ResolveId(kIdSpriteTextureLookup, "the texture handler map lookup", lookupSlot) ||
         !ResolveId(kIdSpriteMapFind, "the sprite-type map finder", mapFind)) {
         Log(2, "sprite upload: the engine texture seam did not resolve - sprites cannot be "
                "uploaded");
@@ -493,7 +488,6 @@ bool EnsureSpriteUploadEngine() {
     g_spriteUploadEngine.freeBlock = reinterpret_cast<SpriteFreeFn>(freeBlock);
     g_spriteUploadEngine.registerSlot = reinterpret_cast<SpriteRegisterSlotFn>(registerSlot);
     g_spriteUploadEngine.releaseSlot = reinterpret_cast<SpriteReleaseSlotFn>(releaseSlot);
-    g_spriteUploadEngine.lookupSlot = reinterpret_cast<SpriteLookupSlotFn>(lookupSlot);
     g_spriteUploadEngine.mapFind = reinterpret_cast<SpriteMapFindFn>(mapFind);
     g_spriteUploadEngine.state = 1;
     return true;
@@ -556,21 +550,10 @@ int DefaultSpriteReadSlot(void* handler, int index, void** wrapper, int* width, 
     }
 }
 
-int DefaultSpriteLookupSlot(void* handler, const void* name, int* index, int* width,
-                            int* height) {
-    if (handler == nullptr || name == nullptr) return 0;
-    // FUN_140c97250 is the engine's map-first get-or-load: a hit returns the slot and takes a
-    // reference, which is released below once the dimensions are read; a miss never loads.
-    const int found = g_spriteUploadEngine.lookupSlot(handler, name, 0, 0, 0, 0);
-    if (found < 0 || found >= kSpriteTextureHandlerSlots) return 0;
-    if (!DefaultSpriteReadSlot(handler, found, nullptr, width, height)) return 0;
-    if (index != nullptr) *index = found;
-    g_spriteUploadEngine.releaseSlot(handler, found);
-    return 1;
-}
-
 void* DefaultSpriteFindSpriteType(void* graphics, const void* name) {
     if (graphics == nullptr || name == nullptr) return nullptr;
+    // mapFind divides by the bucket count at graphics+0x104: an early or bogus graphics
+    // pointer must fault into this guard, not take down the tick.
     __try {
         return g_spriteUploadEngine.mapFind(
             static_cast<unsigned char*>(graphics) + kSpriteTypeMapOffset, name);
@@ -675,7 +658,7 @@ void DefaultSpriteReleaseTexture(void* texture) {
 const SpriteUploadBackend g_defaultSpriteUploadBackend{
     &DefaultSpriteResolveGraphics, &DefaultSpritePotOptionEnabled, &DefaultSpriteAllocate,
     &DefaultSpriteFreeBlock, &DefaultSpriteRegisterSlot, &DefaultSpriteReleaseSlot,
-    &DefaultSpriteSlotCount, &DefaultSpriteReadSlot, &DefaultSpriteLookupSlot,
+    &DefaultSpriteSlotCount, &DefaultSpriteReadSlot,
     &DefaultSpriteFindSpriteType, &DefaultSpriteDeviceState, &DefaultSpriteDeviceCaps,
     &DefaultSpriteCreateTexture, &DefaultSpriteLockTexture, &DefaultSpriteUnlockTexture,
     &DefaultSpriteReleaseTexture};
@@ -991,7 +974,7 @@ void FakeSpriteReleaseTexture(void* texture) {
 const SpriteUploadBackend g_fakeSpriteUploadBackend{
     &FakeSpriteResolveGraphics, &FakeSpritePotOptionEnabled, &FakeSpriteAllocate,
     &FakeSpriteFreeBlock, &FakeSpriteRegisterSlot, &FakeSpriteReleaseSlot,
-    &FakeSpriteSlotCount, &FakeSpriteReadSlot, &FakeSpriteLookupSlot,
+    &FakeSpriteSlotCount, &FakeSpriteReadSlot,
     &FakeSpriteFindSpriteType, &FakeSpriteDeviceState, &FakeSpriteDeviceCaps,
     &FakeSpriteCreateTexture, &FakeSpriteLockTexture, &FakeSpriteUnlockTexture,
     &FakeSpriteReleaseTexture};
@@ -1963,7 +1946,8 @@ void ConsumeFinishedSprite(FinishedSprite& job, const SpriteUploadContext& conte
         return;
     }
 
-    std::vector<std::uint8_t> padded;
+    int textureWidth = width;
+    int textureHeight = height;
     if (context.potOption) {
         // FUN_140c9c110 divides the registered texture width into frameCount equal columns, so a
         // padded width moves every frame boundary off its column; only a single frame (one
@@ -1974,36 +1958,40 @@ void ConsumeFinishedSprite(FinishedSprite& job, const SpriteUploadContext& conte
                 name.c_str(), mod.c_str(), width, height, strip.frameCount);
             return;
         }
-        const int paddedWidth = NextPowerOfTwoSize(width);
-        const int paddedHeight = NextPowerOfTwoSize(height);
-        if (paddedWidth <= 0 || paddedHeight <= 0) {
+        textureWidth = NextPowerOfTwoSize(width);
+        textureHeight = NextPowerOfTwoSize(height);
+        if (textureWidth <= 0 || textureHeight <= 0) {
             Log(1, "sprite '%s' (mod '%s'): the %dx%d strip cannot be padded to a power of two - "
                    "refused, nothing registered", name.c_str(), mod.c_str(), width, height);
             return;
         }
-        if (paddedWidth != width || paddedHeight != height) {
-            const std::size_t paddedBytes = static_cast<std::size_t>(paddedWidth) *
-                                            static_cast<std::size_t>(paddedHeight) * 4u;
-            padded.assign(paddedBytes, 0);
-            const std::size_t rowBytes = static_cast<std::size_t>(width) * 4u;
-            for (int y = 0; y < height; ++y) {
-                std::memcpy(padded.data() + static_cast<std::size_t>(y) *
-                                                static_cast<std::size_t>(paddedWidth) * 4u,
-                            strip.rgba.data() + static_cast<std::size_t>(y) * rowBytes, rowBytes);
-            }
-            Log(0, "sprite '%s' (mod '%s'): strip %dx%d padded to %dx%d for the forced "
-                   "power-of-two texture option", name.c_str(), mod.c_str(), width, height,
-                paddedWidth, paddedHeight);
-            width = paddedWidth;
-            height = paddedHeight;
-        }
     }
 
-    if (width > context.maxWidth || height > context.maxHeight) {
+    // The caps check covers the padded texture size, before the padded vector is allocated;
+    // the refusal line stays in source-strip dimensions.
+    if (textureWidth > context.maxWidth || textureHeight > context.maxHeight) {
         Log(1, "sprite '%s' (mod '%s'): strip %dx%d exceeds the device texture limit %dx%d - "
                "refused, nothing registered", name.c_str(), mod.c_str(), width, height,
             context.maxWidth, context.maxHeight);
         return;
+    }
+
+    std::vector<std::uint8_t> padded;
+    if (textureWidth != width || textureHeight != height) {
+        const std::size_t paddedBytes = static_cast<std::size_t>(textureWidth) *
+                                        static_cast<std::size_t>(textureHeight) * 4u;
+        padded.assign(paddedBytes, 0);
+        const std::size_t rowBytes = static_cast<std::size_t>(width) * 4u;
+        for (int y = 0; y < height; ++y) {
+            std::memcpy(padded.data() + static_cast<std::size_t>(y) *
+                                            static_cast<std::size_t>(textureWidth) * 4u,
+                        strip.rgba.data() + static_cast<std::size_t>(y) * rowBytes, rowBytes);
+        }
+        Log(0, "sprite '%s' (mod '%s'): strip %dx%d padded to %dx%d for the forced "
+               "power-of-two texture option", name.c_str(), mod.c_str(), width, height,
+            textureWidth, textureHeight);
+        width = textureWidth;
+        height = textureHeight;
     }
     // FUN_140c973c0 writes the slot before checking the allocator's -1, so a full table is
     // refused here rather than letting the engine write one slot before the table start.
@@ -2434,7 +2422,6 @@ void SpriteTick() {
     for (const std::string& name : failed) RemoveWorkerSprite(name);
     if (ready.empty()) return;
 
-    static bool deferSaid = false;
     const SpriteUploadBackend* backend = CurrentSpriteUploadBackend();
     if (backend == nullptr) {
         Log(2, "sprite upload: the engine texture seam is unavailable - %zu finished sprite(s) "
@@ -2458,8 +2445,8 @@ void SpriteTick() {
                               ? backend->deviceState(graphics, &device, &handler, &cooperative)
                               : 0;
     if (sceneRead == 0 || device == nullptr || cooperative == 0) {
-        if (!deferSaid) {
-            deferSaid = true;
+        if (!g_spriteDeferLogged) {
+            g_spriteDeferLogged = true;
             Log(1, "sprite upload: the device is not cooperative (renderer not ready) - %zu "
                    "sprite(s) wait for the next tick", ready.size());
         }
@@ -2486,7 +2473,7 @@ void SpriteTick() {
         }
         return;
     }
-    deferSaid = false;
+    g_spriteDeferLogged = false;
 
     SpriteUploadContext context;
     context.backend = backend;
@@ -2515,6 +2502,7 @@ void SpriteTick() {
 // and it holds no game pointer, so there is no detach hook.
 void SpriteShutdown() {
     g_spriteShutdown.store(true, std::memory_order_release);
+    g_spriteDeferLogged = false;
     StopSpriteWorker();
     g_pendingSprites.clear();
     g_workerSprites.clear();
@@ -2532,6 +2520,7 @@ void SpriteShutdown() {
 void SpriteClearPending() noexcept {
     StopSpriteWorker();
     g_spriteShutdown.store(false, std::memory_order_release);
+    g_spriteDeferLogged = false;
     g_pendingSprites.clear();
     g_workerSprites.clear();
     g_registeredSprites.clear();
@@ -2672,15 +2661,13 @@ bool SpriteTestUploadPixel(int x, int y, unsigned char* bgra) noexcept {
 
 bool SpriteTestTextureSlot(const char* name, int* out) noexcept {
     if (name == nullptr || out == nullptr) return false;
-    const SpriteUploadBackend* backend = CurrentSpriteUploadBackend();
-    if (backend == nullptr || backend->lookupSlot == nullptr) return false;
     for (const SpriteTextureSlotRecord& record : g_spriteSlots) {
         if (record.name != name) continue;
         std::string key = record.key;
         int index = -1;
         int width = 0;
         int height = 0;
-        if (!backend->lookupSlot(record.handler, &key, &index, &width, &height)) return false;
+        if (!FakeSpriteLookupSlot(record.handler, &key, &index, &width, &height)) return false;
         if (index != record.index || width != record.width || height != record.height) return false;
         out[0] = width;
         out[1] = height;

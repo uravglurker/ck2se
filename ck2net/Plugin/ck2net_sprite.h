@@ -102,7 +102,8 @@ void SpriteShutdown();
 void SpriteClearPending() noexcept;
 void SpriteMarkRegistered(const char* name);
 // Releases a texture handler slot through FUN_140c97570 (the successful upload keeps its slot
-// for the process lifetime; a later registration failure calls this to undo it).
+// for the process lifetime; a later registration failure calls this to undo it). Game thread
+// only.
 void SpriteReleaseTextureSlot(void* handler, int index) noexcept;
 
 // Resolves a mod-relative source against the captured mod root. Refuses an empty, relative or
