@@ -368,6 +368,19 @@ void FillTable(Table* table, int version) {
     table->ExtendFlagDays = g_characterWired[kSlotExtendFlagDays]
                                 ? &TableExtendFlagDays
                                 : &StubExtendFlagDays;
+    // Character artifacts (ABI 114).
+    table->HasArtifact = g_characterWired[kSlotHasArtifact]
+                             ? &TableHasArtifact
+                             : &StubHasArtifact;
+    table->AddArtifact = g_characterWired[kSlotAddArtifact]
+                             ? &TableAddArtifact
+                             : &StubAddArtifact;
+    table->DestroyArtifact = g_characterWired[kSlotDestroyArtifact]
+                                 ? &TableDestroyArtifact
+                                 : &StubDestroyArtifact;
+    table->ArtifactSet = g_characterWired[kSlotArtifactSet]
+                             ? &TableArtifactSet
+                             : &StubArtifactSet;
 }
 }  // namespace ck2net_internal
 

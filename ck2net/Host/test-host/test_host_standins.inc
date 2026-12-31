@@ -2334,6 +2334,37 @@
         return 1;
     }
 
+    unsigned char __cdecl StubHasArtifact(void*, const char* name)
+    {
+        Say("[table] HasArtifact(%s)\n", name != nullptr ? name : "");
+        return name != nullptr && std::strcmp(name, "crown") == 0 ? 1 : 0;
+    }
+
+    unsigned char __cdecl StubAddArtifact(void*, const char* name)
+    {
+        Say("[table] AddArtifact(%s)\n", name != nullptr ? name : "");
+        return 1;
+    }
+
+    unsigned char __cdecl StubDestroyArtifact(void*, const char* name)
+    {
+        Say("[table] DestroyArtifact(%s)\n", name != nullptr ? name : "");
+        return 1;
+    }
+
+    int __cdecl StubArtifactSet(void*, int index, int* outId, char* outName, int nameCapacity,
+                                unsigned char* outActive, unsigned char* outEquipped)
+    {
+        Say("[table] ArtifactSet(%d)\n", index);
+        if (outId != nullptr) *outId = index == 0 ? 101 : -1;
+        if (outName != nullptr && nameCapacity > 0)
+            std::snprintf(outName, static_cast<std::size_t>(nameCapacity), "%s",
+                          index == 0 ? "iron_crown" : "");
+        if (outActive != nullptr) *outActive = index == 0 ? 1 : 0;
+        if (outEquipped != nullptr) *outEquipped = index == 0 ? 1 : 0;
+        return 1;
+    }
+
     // The test host stands in for the native game-thread queue: a bare token queue the pump
     // thread drains by calling the managed executor thunk the host registered.
     using TestHostGameWorkFn = void(__cdecl*)(void* item);

@@ -131,6 +131,8 @@ int wmain(int argc, wchar_t** argv) {
         RunManagedHostTests(module, argv[2], argv[3], argv[4]);
     }
 
+    RunArtifactRuntimeTests();
+
     ck2net::Character_Shutdown();
     int carriedClones = 0;
     int sessionFireContexts = 0;

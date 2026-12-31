@@ -79,6 +79,10 @@ internal static unsafe partial class ScopeSelfTest
             SetTimedFlag = (delegate* unmanaged[Cdecl]<nint, nint, int, void>)&StandInSetTimedFlag,
             ReduceFlagDays = (delegate* unmanaged[Cdecl]<nint, nint, int, int*, int>)&StandInReduceFlagDays,
             ExtendFlagDays = (delegate* unmanaged[Cdecl]<nint, nint, int, int*, int>)&StandInExtendFlagDays,
+            HasArtifact = (delegate* unmanaged[Cdecl]<nint, nint, byte>)&StandInHasArtifact,
+            AddArtifact = (delegate* unmanaged[Cdecl]<nint, nint, byte>)&StandInAddArtifact,
+            DestroyArtifact = (delegate* unmanaged[Cdecl]<nint, nint, byte>)&StandInDestroyArtifact,
+            ArtifactSet = (delegate* unmanaged[Cdecl]<nint, int, int*, nint, int, nint, nint, int>)&StandInArtifactSet,
             OpinionOf = (delegate* unmanaged[Cdecl]<nint, nint, int>)&StandInOpinionOf,
             Root = (delegate* unmanaged[Cdecl]<nint, nint>)&StandInRoot,
             From = (delegate* unmanaged[Cdecl]<nint, nint>)&StandInFrom,
@@ -346,6 +350,38 @@ internal static unsafe partial class ScopeSelfTest
         Check(RemovedTraits.Count == 1 && RemovedTraits[0] == "brave",
             "RemoveTrait reaches the engine's remove entry with the name");
         Check(default(Character).Traits.Count == 0, "an empty handle has no traits");
+
+        ArtifactCalls.Clear();
+        Check(me.HasArtifact("iron_crown") && !me.HasArtifact("not_an_artifact"),
+            "HasArtifact asks the artifact row for the name and answers false for an unknown name");
+        Check(!me.HasArtifact((string?)null) && !me.HasArtifact(string.Empty) &&
+                  ArtifactCalls.Count == 2,
+            "a null or empty artifact name never calls the host");
+        me.AddArtifact("iron_crown");
+        me.DestroyArtifact("iron_crown");
+        me.AddArtifact("");
+        me.DestroyArtifact(null);
+        Check(ArtifactCalls.Count == 4 && ArtifactCalls[2] == "add:iron_crown" &&
+              ArtifactCalls[3] == "destroy:iron_crown",
+            "AddArtifact and DestroyArtifact forward the exact UTF-8 name and skip empty names");
+        ArtifactCalls.Clear();
+        Check(me.Artifacts.Count == 3 && ArtifactCalls.Count == 1 && ArtifactCalls[0] == "set:-1",
+            "Artifacts.Count is the count-only form (index -1)");
+        var artifacts = new List<OwnedArtifact>();
+        foreach (OwnedArtifact artifact in me.Artifacts)
+            artifacts.Add(artifact);
+        Check(artifacts.Count == 2 && artifacts[0].Id == 101u &&
+              artifacts[0].Type == "iron_crown" && artifacts[0].IsActive &&
+              artifacts[0].IsEquipped && artifacts[1].Id == 0x80000065u &&
+              artifacts[1].Type == "finger_of_st_john" && !artifacts[1].IsActive &&
+              artifacts[1].IsEquipped,
+            "enumeration yields OwnedArtifact id, type, active and equipped and skips a dead id");
+        OwnedArtifact[] snapshot = me.Artifacts.ToArray();
+        Check(snapshot.Length == 2 && snapshot[0].Id == 101u &&
+              snapshot[1].Type == "finger_of_st_john",
+            "Artifacts.ToArray stops at the live count and keeps the live elements");
+        Check(default(Character).Artifacts.Count == 0 && default(Character).Artifacts.ToArray().Length == 0,
+            "an empty handle has no artifacts");
 
         Check(me.Religion.IsValid && me.Religion.Id == 4 && me.Religion.Name == "catholic",
             "Religion answers the public faith, its registry ordinal and its name");

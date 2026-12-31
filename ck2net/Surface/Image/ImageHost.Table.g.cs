@@ -1,7 +1,7 @@
 // GENERATED FILE - do not edit. Regenerate with: dotnet tools/Ck2se/Tools/bin/Release/net10.0/Ck2se.Tools.dll gen-abi
 //
 // Source: ck2net/gen/abi.csv
-//   sha256 2600fd9b63fec3fabda8b58526ab1d7fd36cebfc857ca4d4ead0b963484edaa3; one assignment per table word to the image host's <Name>Entry handler.
+//   sha256 03188278192fb06b4c606f40719544066f0346e1f89fef394148c6e91ac2ed55; one assignment per table word to the image host's <Name>Entry handler.
 //   Every word is set before Bind checks that none is zero and throws otherwise.
 
 using Ck2Net.Api;
@@ -235,5 +235,9 @@ internal sealed unsafe partial class ImageHost
         table.SetTimedFlag = &SetTimedFlagEntry;
         table.ReduceFlagDays = &ReduceFlagDaysEntry;
         table.ExtendFlagDays = &ExtendFlagDaysEntry;
+        table.HasArtifact = &HasArtifactEntry;
+        table.AddArtifact = &AddArtifactEntry;
+        table.DestroyArtifact = &DestroyArtifactEntry;
+        table.ArtifactSet = &ArtifactSetEntry;
     }
 }

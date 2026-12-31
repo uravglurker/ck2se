@@ -250,6 +250,30 @@ namespace Ck2Net.Api
                 return Host.ExtendFlagDays(character, (nint)utf8, days, outDays);
         }
 
+        internal static unsafe byte HasArtifact(nint character, string name)
+        {
+            fixed (byte* utf8 = Utf8Z(name))
+                return Host.HasArtifact(character, (nint)utf8);
+        }
+
+        internal static unsafe void AddArtifact(nint character, string name)
+        {
+            fixed (byte* utf8 = Utf8Z(name))
+                Host.AddArtifact(character, (nint)utf8);
+        }
+
+        internal static unsafe void DestroyArtifact(nint character, string name)
+        {
+            fixed (byte* utf8 = Utf8Z(name))
+                Host.DestroyArtifact(character, (nint)utf8);
+        }
+
+        internal static unsafe int ArtifactSet(nint character, int index, int* outId,
+                                                byte* outName, int nameCapacity,
+                                                byte* outActive, byte* outEquipped) =>
+            Host.ArtifactSet(character, index, outId, (nint)outName, nameCapacity, (nint)outActive,
+                             (nint)outEquipped);
+
         /// <summary>`create_character = { ... }`: one native creator call, the handle it returns is
         /// the world-owned character. A null pointer is one of the pre-flight refusals; it says
         /// nothing about a fault inside the creator after the character is registered.</summary>

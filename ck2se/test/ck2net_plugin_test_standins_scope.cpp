@@ -372,6 +372,7 @@ void BuildScopeStandIn() {
 
 bool g_missingCharacterIds = false;         // withhold the proving bodies
 bool g_missingCharacterEntryPoints = false; // withhold the engine calls they make
+bool g_missingArtifactIds = false;          // withhold the artifact bodies and the finder
 bool g_missingConsoleExecute = false;       // withhold the console executor (POST /game/console)
 bool g_missingWorldCtor = false;
 bool g_missingDailyUpdate = false;            // withhold the world ctor (the load epoch)
@@ -1118,7 +1119,17 @@ std::uintptr_t __cdecl StubLookup(std::uint64_t id) {
             ++g_witnessResolutions;
             return address;
         case 0x14017C760:
+            if (g_missingArtifactIds) return 0;
             return reinterpret_cast<std::uintptr_t>(&StandInLawFind);
+        // The artifact runtime entries: resolved so the wiring check passes; the artifact runtime
+        // test drives its own CharacterEngine, so none of these is called through this stand-in.
+        case 0x14017C380:
+        case 0x140269670:
+        case 0x14037C110:
+        case 0x14037C8D0:
+        case 0x14037CDA0:
+        case 0x14079D710:
+            return g_missingArtifactIds ? 0 : address;
         case 0x14104CFD0:
             return reinterpret_cast<std::uintptr_t>(g_customTooltipVtable);
         case 0x141040880:

@@ -420,6 +420,14 @@ inline void** g_traitRegistryOverride = nullptr;
 // BuildCharacterEngine computes main+RVA - and set by a harness with no game image.
 inline void** g_titleDatabaseOverride = nullptr;
 
+// The four artifact pointer cells (registry, no-definition sentinel, pool, no-object sentinel).
+// Null in game - BuildCharacterEngine computes main+RVA behind the pinned-image proof - and set
+// by a harness with no game image.
+inline void** g_artifactRegistryCellOverride = nullptr;
+inline void** g_artifactNoDefinitionCellOverride = nullptr;
+inline void** g_artifactPoolCellOverride = nullptr;
+inline void** g_artifactNoObjectCellOverride = nullptr;
+
 // Tracks one fire call so a refusal inside the engine cannot leave the depth raised.
 struct FireDepthGuard {
     explicit FireDepthGuard(int& depth) : m_depth(depth) { ++m_depth; }
@@ -712,6 +720,10 @@ using ck2net::kSlotFlagDaysLeft;
 using ck2net::kSlotSetTimedFlag;
 using ck2net::kSlotReduceFlagDays;
 using ck2net::kSlotExtendFlagDays;
+using ck2net::kSlotHasArtifact;
+using ck2net::kSlotAddArtifact;
+using ck2net::kSlotDestroyArtifact;
+using ck2net::kSlotArtifactSet;
 using ck2net::kSlotIsValid;
 using ck2net::kSlotLocationProvince;
 using ck2net::kSlotLanded;
@@ -1429,6 +1441,10 @@ unsigned char __cdecl StubFlagDaysLeft(void*, const char*, int* outDays);
 void __cdecl StubSetTimedFlag(void*, const char*, int days);
 int __cdecl StubReduceFlagDays(void*, const char*, int days, int* outDays);
 int __cdecl StubExtendFlagDays(void*, const char*, int days, int* outDays);
+unsigned char __cdecl StubHasArtifact(void*, const char*);
+unsigned char __cdecl StubAddArtifact(void*, const char*);
+unsigned char __cdecl StubDestroyArtifact(void*, const char*);
+int __cdecl StubArtifactSet(void*, int, int*, char*, int, unsigned char*, unsigned char*);
 void __cdecl StubSetWealth(void*, double);
 int __cdecl StubOpinionOf(void*, void*);
 unsigned char __cdecl StubCheck(void*, const char*);
@@ -1614,6 +1630,12 @@ unsigned char __cdecl TableFlagDaysLeft(void* character, const char* name, int* 
 void __cdecl TableSetTimedFlag(void* character, const char* name, int days);
 int __cdecl TableReduceFlagDays(void* character, const char* name, int days, int* outDays);
 int __cdecl TableExtendFlagDays(void* character, const char* name, int days, int* outDays);
+unsigned char __cdecl TableHasArtifact(void* character, const char* name);
+unsigned char __cdecl TableAddArtifact(void* character, const char* name);
+unsigned char __cdecl TableDestroyArtifact(void* character, const char* name);
+int __cdecl TableArtifactSet(void* character, int index, int* outId, char* outName,
+                             int nameCapacity, unsigned char* outActive,
+                             unsigned char* outEquipped);
 const ModifierSlotRow* FindKindBlockField(const char* kind, const char* script);
 bool AppendBlockValue(PendingContentDeclaration& declaration, const char* kind, const char* modId, const char* name, const ModifierSlotRow& row, const ck2net::content::DeclaredField& wire, std::uint32_t blockOffset = 0, bool hasBlockOffset = false);
 int __cdecl TableDeclareContent(const char* kind, const char* modId, const char* name, int order, int hasOrder, const ck2net::content::DeclaredField* fields, int fieldCount);

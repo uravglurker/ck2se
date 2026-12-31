@@ -13,6 +13,7 @@ unsigned char __cdecl InCommandArm(void*) {
 }
 alignas(16) unsigned char g_inCommandArmObject[0x10];
 void* g_inCommandArmVtable[16];
+alignas(8) void* g_artifactCellStorage = nullptr;
 
 }  // namespace
 
@@ -38,6 +39,8 @@ void RunCharacterWiringTests(HMODULE module, bool (*load)(const Ck2seInterface*)
                                ck2net::kSlotSetGlobalFlag, ck2net::kSlotClearGlobalFlag,
                                ck2net::kSlotFlagDaysLeft, ck2net::kSlotSetTimedFlag,
                                ck2net::kSlotReduceFlagDays, ck2net::kSlotExtendFlagDays,
+                               ck2net::kSlotHasArtifact, ck2net::kSlotAddArtifact,
+                               ck2net::kSlotDestroyArtifact, ck2net::kSlotArtifactSet,
                                ck2net::kSlotTier, ck2net::kSlotHasLaw,
                                ck2net::kSlotTraitSet, ck2net::kSlotRemoveTrait,
                                ck2net::kSlotTraitNamed, ck2net::kSlotHasTraitId,
@@ -71,8 +74,15 @@ void RunCharacterWiringTests(HMODULE module, bool (*load)(const Ck2seInterface*)
     auto setMinorTitleDatabase = reinterpret_cast<void (*)(void*)>(
         GetProcAddress(module, "Ck2NetTest_SetMinorTitleDatabase"));
     Check(setMinorTitleDatabase != nullptr, "the title-database seam is exported");
+    auto setArtifactCells = reinterpret_cast<void (*)(void*, void*, void*, void*)>(
+        GetProcAddress(module, "Ck2NetTest_SetArtifactCells"));
+    Check(setArtifactCells != nullptr, "the artifact cell seam is exported");
     if (setMinorTitleDatabase != nullptr) {
         setMinorTitleDatabase(MinorTitleStandInSlot());
+        if (setArtifactCells != nullptr) {
+            setArtifactCells(&g_artifactCellStorage, &g_artifactCellStorage,
+                             &g_artifactCellStorage, &g_artifactCellStorage);
+        }
         Check(load(&g_interface), "with the stand-in title database the plugin loads again");
     }
     for (int slot : implemented) {
@@ -80,7 +90,7 @@ void RunCharacterWiringTests(HMODULE module, bool (*load)(const Ck2seInterface*)
         std::snprintf(what, sizeof(what), "table entry %d is wired to a proven offset", slot);
         Check(wired(slot) == 1, what);
     }
-    Check(PluginLogged("character accessors: 77 of 88 wired to a proven offset"),
+    Check(PluginLogged("character accessors: 81 of 92 wired to a proven offset"),
           "the load logs how many Character accessors it wired");
 
     FillLiveCharacter();
@@ -455,7 +465,7 @@ void RunCharacterWiringTests(HMODULE module, bool (*load)(const Ck2seInterface*)
         setTraitRegistry(g_traitRegistryCells);
         g_pluginLog.clear();
         Check(load(&g_interface), "with the fixture registry the plugin loads again");
-        Check(PluginLogged("character accessors: 82 of 88 wired to a proven offset"),
+        Check(PluginLogged("character accessors: 86 of 92 wired to a proven offset"),
               "the attribute entries wire against the fixture registry");
 
         void* attribute = g_attributeCharacter;
@@ -1115,6 +1125,41 @@ void RunCharacterWiringTests(HMODULE module, bool (*load)(const Ck2seInterface*)
     Check(wired(ck2net::kSlotAge) == 1, "and GetAge is wired again");
     Check(wired(ck2net::kSlotAi) == 1, "and `ai` is wired again");
     Check(containerWired != nullptr && containerWired() == 1, "and the containers are wired again");
+
+    // Artifacts: without the pinned-image cells the four slots stay on their stubs; a missing
+    // artifact id does the same and each refusal names the accessor.
+    if (setArtifactCells != nullptr) {
+        setArtifactCells(nullptr, nullptr, nullptr, nullptr);
+        g_pluginLog.clear();
+        Check(load(&g_interface), "without the artifact cells the plugin loads again");
+        Check(wired(ck2net::kSlotHasArtifact) == 0 && wired(ck2net::kSlotAddArtifact) == 0 &&
+                  wired(ck2net::kSlotDestroyArtifact) == 0 &&
+                  wired(ck2net::kSlotArtifactSet) == 0,
+              "an unpinned image leaves the four artifact slots on their stubs");
+        Check(PluginLogged("the artifact entries are not wired") &&
+                  PluginLogged("Character accessor HasArtifact is not wired") &&
+                  PluginLogged("Character accessor AddArtifact is not wired") &&
+                  PluginLogged("Character accessor DestroyArtifact is not wired") &&
+                  PluginLogged("Character accessor ArtifactSet is not wired"),
+              "the artifact refusals name the four accessors");
+        setArtifactCells(&g_artifactCellStorage, &g_artifactCellStorage, &g_artifactCellStorage,
+                         &g_artifactCellStorage);
+    }
+    g_missingArtifactIds = true;
+    g_pluginLog.clear();
+    Check(load(&g_interface), "without the artifact ids the plugin loads again");
+    Check(wired(ck2net::kSlotHasArtifact) == 0 && wired(ck2net::kSlotAddArtifact) == 0 &&
+              wired(ck2net::kSlotDestroyArtifact) == 0 && wired(ck2net::kSlotArtifactSet) == 0,
+          "without the artifact ids the four slots are refused");
+    Check(PluginLogged("Character accessor HasArtifact is not wired") &&
+              PluginLogged("the artifact entries are not wired"),
+          "the missing-id refusal names the artifact entries");
+    g_missingArtifactIds = false;
+    g_pluginLog.clear();
+    Check(load(&g_interface), "the plugin loads again with the artifact ids");
+    Check(wired(ck2net::kSlotHasArtifact) == 1 && wired(ck2net::kSlotAddArtifact) == 1 &&
+              wired(ck2net::kSlotDestroyArtifact) == 1 && wired(ck2net::kSlotArtifactSet) == 1,
+          "and the four artifact slots are wired again");
 
     RunTitleTests(module, load);
 }

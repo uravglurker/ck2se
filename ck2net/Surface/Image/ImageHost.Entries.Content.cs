@@ -65,6 +65,29 @@ internal sealed unsafe partial class ImageHost
         RefuseInt("ExtendFlagDays", "a write to a frozen image would corrupt the evidence");
 
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte HasArtifactEntry(nint character, nint name) =>
+        RefuseByte("HasArtifact", "the artifact registry and owned list are live engine state");
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte AddArtifactEntry(nint character, nint name) =>
+        RefuseByte("AddArtifact", "a write to a frozen image would corrupt the evidence");
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte DestroyArtifactEntry(nint character, nint name) =>
+        RefuseByte("DestroyArtifact", "a write to a frozen image would corrupt the evidence");
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static int ArtifactSetEntry(nint character, int index, int* outId, nint outName,
+        int nameCapacity, nint outActive, nint outEquipped)
+    {
+        if (outId != null) *outId = -1;
+        if (outName != 0 && nameCapacity > 0) ((byte*)outName)[0] = 0;
+        if (outActive != 0) ((byte*)outActive)[0] = 0;
+        if (outEquipped != 0) ((byte*)outEquipped)[0] = 0;
+        return RefuseInt("ArtifactSet", "the artifact registry and owned list are live engine state");
+    }
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
     private static int DeclareContentEntry(nint kind, nint modId, nint name, int order,
         int hasOrder, nint fields, int fieldCount) =>
         RefuseInt("DeclareContent", "an image has no engine registry to append to");

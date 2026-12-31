@@ -88,6 +88,10 @@ const char* SlotName(int slot) {
         case kSlotSetTimedFlag: return "SetTimedFlag";
         case kSlotReduceFlagDays: return "ReduceFlagDays";
         case kSlotExtendFlagDays: return "ExtendFlagDays";
+        case kSlotHasArtifact: return "HasArtifact";
+        case kSlotAddArtifact: return "AddArtifact";
+        case kSlotDestroyArtifact: return "DestroyArtifact";
+        case kSlotArtifactSet: return "ArtifactSet";
         default: return "?";
     }
 }
@@ -316,6 +320,27 @@ int __cdecl StubReduceFlagDays(void*, const char*, int, int*) {
 int __cdecl StubExtendFlagDays(void*, const char*, int, int*) {
     NotWired(kSlotExtendFlagDays, "0");
     return 0;
+}
+unsigned char __cdecl StubHasArtifact(void*, const char*) {
+    NotWired(kSlotHasArtifact, "false");
+    return 0;
+}
+unsigned char __cdecl StubAddArtifact(void*, const char*) {
+    NotWired(kSlotAddArtifact, "a no-op");
+    return 0;
+}
+unsigned char __cdecl StubDestroyArtifact(void*, const char*) {
+    NotWired(kSlotDestroyArtifact, "a no-op");
+    return 0;
+}
+int __cdecl StubArtifactSet(void*, int, int* outId, char* outName, int nameCapacity,
+                            unsigned char* outActive, unsigned char* outEquipped) {
+    if (outId != nullptr) *outId = -1;
+    if (outName != nullptr && nameCapacity > 0) outName[0] = '\0';
+    if (outActive != nullptr) *outActive = 0;
+    if (outEquipped != nullptr) *outEquipped = 0;
+    NotWired(kSlotArtifactSet, "no set");
+    return -1;
 }
 void __cdecl StubSetWealth(void*, double) { NotWired(kSlotSetWealth, "a no-op"); }
 int __cdecl StubOpinionOf(void*, void*) { NotWired(kSlotOpinion, "INT_MIN"); return kNotWiredInt; }
@@ -720,6 +745,66 @@ unsigned char __cdecl TableRegisterEffectOverride(const char* name, int wrap, vo
     }
     return RegisterOverride("effect", CK2NET_CLAUSE_EFFECT, name, wrap, body, state);
 }
+
+unsigned char __cdecl TableHasArtifact(void* character, const char* name) {
+    unsigned char result = 0;
+    __try {
+        result = ck2net::CharacterHasArtifact(character, name);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        Log(2, "HasArtifact faulted (exception 0x%08lx) - answering false", GetExceptionCode());
+        result = 0;
+    }
+    return result;
+}
+
+unsigned char __cdecl TableAddArtifact(void* character, const char* name) {
+    unsigned char result = 0;
+    __try {
+        result = ck2net::CharacterAddArtifact(character, name);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        Log(2, "AddArtifact faulted (exception 0x%08lx) - nothing was added", GetExceptionCode());
+        result = 0;
+    }
+    return result;
+}
+
+unsigned char __cdecl TableDestroyArtifact(void* character, const char* name) {
+    unsigned char result = 0;
+    __try {
+        result = ck2net::CharacterDestroyArtifact(character, name);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        Log(2, "DestroyArtifact faulted (exception 0x%08lx) - nothing was destroyed",
+            GetExceptionCode());
+        result = 0;
+    }
+    return result;
+}
+
+int __cdecl TableArtifactSet(void* character, int index, int* outId, char* outName,
+                             int nameCapacity, unsigned char* outActive,
+                             unsigned char* outEquipped) {
+    int result = -1;
+    __try {
+        result = ck2net::CharacterArtifactSet(character, index, outId, outName, nameCapacity,
+                                              outActive, outEquipped);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        Log(2, "ArtifactSet faulted (exception 0x%08lx) - answering no set", GetExceptionCode());
+        result = -1;
+    }
+    return result;
+}
+
+#if defined(CK2NET_TEST_SEAMS)
+// The four artifact pointer cells for a harness with no game image: null clears the override and
+// leaves the pinned-image proof in charge.
+CK2SE_PLUGIN_EXPORT void Ck2NetTest_SetArtifactCells(void* registryCell, void* noDefinitionCell,
+                                                      void* poolCell, void* noObjectCell) {
+    g_artifactRegistryCellOverride = static_cast<void**>(registryCell);
+    g_artifactNoDefinitionCellOverride = static_cast<void**>(noDefinitionCell);
+    g_artifactPoolCellOverride = static_cast<void**>(poolCell);
+    g_artifactNoObjectCellOverride = static_cast<void**>(noObjectCell);
+}
+#endif
 
 unsigned char __cdecl TableRegisterAction(const char* name, void* body, void* state) {
     if (!g_actionWired) {

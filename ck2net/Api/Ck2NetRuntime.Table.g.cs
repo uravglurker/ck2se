@@ -1,7 +1,7 @@
 // GENERATED FILE - do not edit. Regenerate with: dotnet tools/Ck2se/Tools/bin/Release/net10.0/Ck2se.Tools.dll gen-abi
 //
 // Source: ck2net/gen/abi.csv
-//   sha256 2600fd9b63fec3fabda8b58526ab1d7fd36cebfc857ca4d4ead0b963484edaa3; 223 table words, ABI version 113, 1784 bytes on x64.
+//   sha256 03188278192fb06b4c606f40719544066f0346e1f89fef394148c6e91ac2ed55; 227 table words, ABI version 114, 1816 bytes on x64.
 
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -10,13 +10,13 @@ namespace Ck2Net.Api
 {
     internal static unsafe partial class Ck2NetRuntime
     {
-        internal const int Version = 113;
+        internal const int Version = 114;
 
-        internal const int TableWords = 223;
+        internal const int TableWords = 227;
 
-        internal const int TableBytes = 1784;
+        internal const int TableBytes = 1816;
 
-        internal const int EntryCount = 222;
+        internal const int EntryCount = 226;
 
         /// <summary>The host's function table. Append, never insert or reorder.</summary>
         [StructLayout(LayoutKind.Sequential)]
@@ -468,6 +468,14 @@ namespace Ck2Net.Api
             public delegate* unmanaged[Cdecl]<nint, nint, int, int*, int> ReduceFlagDays;
             // ExtendFlagDays: Adds days (>= 1) to the deadline of a held timed character flag (date word after now) by writing the new deadline date word; a held flag with no future deadline answers 3 untouched; answers 1 changed (*outDays days left), 3 no deadline, 0 refused (days < 1, new deadline over 446453376 or the int32 range, not held, unknown name, empty/dead character, no record, the daily sweep hook is not installed, unwired date accessor or fault; nothing written); 2 removed is never answered.
             public delegate* unmanaged[Cdecl]<nint, nint, int, int*, int> ExtendFlagDays;
+            // HasArtifact: Answers whether the character owns any artifact of the named definition: resolves the name through the artifact registry hash and requires the definition's validity check, then scans the owned world id list at record+0xd3c comparing each live instance's definition pointer at +0xd0; type level, so two copies of one type answer 1; 0 for a null or empty name, empty or dead character, missing record, unknown name (one line) or a stale list id.
+            public delegate* unmanaged[Cdecl]<nint, nint, byte> HasArtifact;
+            // AddArtifact: Creates a new artifact instance for the named definition through the engine's artifact create and add bodies, sets its created date to today, and answers 1 only when the new world id survives the add (a non-stacking definition already owned destroys the new instance and answers 0 with one line); 0 for a null or empty name, empty or dead character, missing record or unknown name (one line).
+            public delegate* unmanaged[Cdecl]<nint, nint, byte> AddArtifact;
+            // DestroyArtifact: Destroys the first owned instance of the named artifact definition: resolves the name, requires the definition to be valid and not indestructible, removes the world id from the owner's list and frees the pool object; answers 1 when the id left the list and the object was freed, 0 for a null or empty name, empty or dead character, missing record, unknown name (one line), not owned or an indestructible definition (one line).
+            public delegate* unmanaged[Cdecl]<nint, nint, byte> DestroyArtifact;
+            // ArtifactSet: Returns the character's live owned artifact count and, when 0 <= index < count and the instance at that index is live, writes its 32-bit world id, its definition's script name into the caller buffer (nul-terminated) and the active and equipped bytes when those outputs are given; a dead or stale id leaves id -1 with an empty name so the walk skips it; clears the outputs to -1, an empty string and 0 on a miss, answers -1 for an unreadable character or record or a short name buffer, and a negative index is the count-only form.
+            public delegate* unmanaged[Cdecl]<nint, int, int*, nint, int, nint, nint, int> ArtifactSet;
         }
 
         /// <summary>Fills every null table word with a fail-closed stub so no bound table has a null word.</summary>
@@ -917,6 +925,14 @@ namespace Ck2Net.Api
                 table.ReduceFlagDays = &RefuseAbiWord_84;
             if (table.ExtendFlagDays == null)
                 table.ExtendFlagDays = &RefuseAbiWord_84;
+            if (table.HasArtifact == null)
+                table.HasArtifact = &RefuseAbiWord_4;
+            if (table.AddArtifact == null)
+                table.AddArtifact = &RefuseAbiWord_4;
+            if (table.DestroyArtifact == null)
+                table.DestroyArtifact = &RefuseAbiWord_4;
+            if (table.ArtifactSet == null)
+                table.ArtifactSet = &RefuseAbiWord_85;
         }
 
         /// <summary>True when every function word of the table is non-null.</summary>
@@ -1143,7 +1159,11 @@ namespace Ck2Net.Api
                    table.FlagDaysLeft != null &&
                    table.SetTimedFlag != null &&
                    table.ReduceFlagDays != null &&
-                   table.ExtendFlagDays != null;
+                   table.ExtendFlagDays != null &&
+                   table.HasArtifact != null &&
+                   table.AddArtifact != null &&
+                   table.DestroyArtifact != null &&
+                   table.ArtifactSet != null;
         }
 
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
@@ -1484,6 +1504,10 @@ namespace Ck2Net.Api
 
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
     private static int RefuseAbiWord_84(nint p0, nint p1, int p2, int* p3)
+    { return 0; }
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static int RefuseAbiWord_85(nint p0, int p1, int* p2, nint p3, int p4, nint p5, nint p6)
     { return 0; }
 
     }

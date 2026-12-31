@@ -349,6 +349,7 @@ if(CK2SE_NETHOST_DIR)
     ck2net_plugin_test_wonder.cpp
     ck2net_plugin_test_trade_offmap.cpp
     ck2net_plugin_test_artifact_bloodline.cpp
+    ck2net_plugin_test_artifact_runtime.cpp
     ck2net_plugin_test_objective_execution.cpp
     ck2net_plugin_test_council_voting.cpp
     ck2net_plugin_test_religion_feature.cpp
@@ -373,6 +374,7 @@ if(CK2SE_NETHOST_DIR)
     "${CK2NET_PLUGIN_DIR}/ck2net_decision_tooltips.cpp"
     "${CK2NET_PLUGIN_DIR}/ck2net_rules.cpp"
     "${CK2NET_PLUGIN_DIR}/ck2net_character.cpp"
+    "${CK2NET_PLUGIN_DIR}/ck2net_artifact.cpp"
     "${CK2NET_PLUGIN_DIR}/ck2net_timed_flags.cpp"
     "${CK2NET_PLUGIN_DIR}/ck2net_title.cpp"
     "${CK2NET_PLUGIN_DIR}/ck2net_world.cpp"

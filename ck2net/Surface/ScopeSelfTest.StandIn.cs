@@ -442,6 +442,74 @@ internal static unsafe partial class ScopeSelfTest
         return _flagChangeAnswer;
     }
 
+    private static readonly List<string> ArtifactCalls = new();
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte StandInHasArtifact(nint pointer, nint name)
+    {
+        ArtifactCalls.Add("has:" + Text(name));
+        return pointer == MePointer && KeyEquals(name, "iron_crown") ? (byte)1 : (byte)0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte StandInAddArtifact(nint pointer, nint name)
+    {
+        ArtifactCalls.Add("add:" + Text(name));
+        return pointer == MePointer ? (byte)1 : (byte)0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte StandInDestroyArtifact(nint pointer, nint name)
+    {
+        ArtifactCalls.Add("destroy:" + Text(name));
+        return pointer == MePointer ? (byte)1 : (byte)0;
+    }
+
+    private static int StandInArtifactSetWrite(nint pointer, int index, int* outId, nint outName,
+        int nameCapacity, nint outActive, nint outEquipped)
+    {
+        if (outId != null) *outId = -1;
+        if (outName != 0 && nameCapacity > 0) ((byte*)outName)[0] = 0;
+        if (outActive != 0) ((byte*)outActive)[0] = 0;
+        if (outEquipped != 0) ((byte*)outEquipped)[0] = 0;
+        if (pointer != MePointer)
+            return -1;
+        const int count = 3;
+        if (index < 0)
+            return count;
+        if (index >= count)
+            return count;
+        if (outName == 0 || nameCapacity <= 0)
+            return -1;
+        (uint id, string type, bool active, bool equipped) = index switch
+        {
+            0 => (101u, "iron_crown", true, true),
+            1 => (unchecked((uint)-1), "", false, false),
+            _ => (0x80000065u, "finger_of_st_john", false, true),
+        };
+        if (id == unchecked((uint)-1))
+            return count;
+        byte[] bytes = Encoding.UTF8.GetBytes(type);
+        if (bytes.Length + 1 > nameCapacity)
+            return -1;
+        for (int offset = 0; offset < bytes.Length; ++offset)
+            ((byte*)outName)[offset] = bytes[offset];
+        ((byte*)outName)[bytes.Length] = 0;
+        if (outId != null) *outId = unchecked((int)id);
+        if (outActive != 0) ((byte*)outActive)[0] = (byte)(active ? 1 : 0);
+        if (outEquipped != 0) ((byte*)outEquipped)[0] = (byte)(equipped ? 1 : 0);
+        return count;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static int StandInArtifactSet(nint pointer, int index, int* outId, nint outName,
+        int nameCapacity, nint outActive, nint outEquipped)
+    {
+        ArtifactCalls.Add("set:" + index);
+        return StandInArtifactSetWrite(pointer, index, outId, outName, nameCapacity, outActive,
+            outEquipped);
+    }
+
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
     private static int StandInOpinionOf(nint pointer, nint other) =>
         pointer == MePointer && other == LiegePointer ? 40 : 0;

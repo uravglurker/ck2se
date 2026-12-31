@@ -10749,6 +10749,26 @@ int wmain(int argc, wchar_t** argv)
         Say("[test-host] timed flags: the four table words reach their stand-ins\n");
     }
 
+    // The four artifact rows reach the stand-ins: the name rows record the name, ArtifactSet
+    // writes the id, name and the two bytes and answers the live count.
+    {
+        if (table->HasArtifact(FakeCharacter, "crown") != 1 ||
+            table->HasArtifact(FakeCharacter, "none") != 0)
+            return Fail("the HasArtifact table stand-in did not answer present/absent");
+        if (table->AddArtifact(FakeCharacter, "crown") != 1 ||
+            table->DestroyArtifact(FakeCharacter, "crown") != 1)
+            return Fail("the AddArtifact or DestroyArtifact table stand-in did not answer 1");
+        int id = -1;
+        char name[32] = {};
+        unsigned char active = 0;
+        unsigned char equipped = 0;
+        if (table->ArtifactSet(FakeCharacter, 0, &id, name, static_cast<int>(sizeof(name)),
+                               &active, &equipped) != 1 ||
+            id != 101 || std::strcmp(name, "iron_crown") != 0 || active != 1 || equipped != 1)
+            return Fail("the ArtifactSet table stand-in did not answer the entry");
+        Say("[test-host] artifacts: the four table words reach their stand-ins\n");
+    }
+
     int hostResultAgain = reinterpret_cast<int(__cdecl*)(void*)>(initializeHostPointer)(table);
     Say("[test-host] host: Ck2NetHost_Initialize (again) -> %d\n", hostResultAgain);
     if (hostResultAgain != 0)

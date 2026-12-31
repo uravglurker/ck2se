@@ -1516,6 +1516,7 @@ void __cdecl StandInScopeResolve(void* value, const void* in, void* out, char al
 void BuildScopeStandIn();
 extern bool g_missingCharacterIds;
 extern bool g_missingCharacterEntryPoints;
+extern bool g_missingArtifactIds;
 extern bool g_missingWorldCtor;
 extern bool g_missingByIdContext;
 extern bool g_missingVariableResolver;
@@ -1551,6 +1552,7 @@ bool PluginLogged(const char* needle);
 void RunTitleTests(HMODULE module, bool (*load)(const Ck2seInterface*));
 void RunCharacterWiringTests(HMODULE module, bool (*load)(const Ck2seInterface*));
 void RunTimedFlagTests(HMODULE module);
+void RunArtifactRuntimeTests();
 void ReportBaseCheck(const char* what, int ok);
 void RunBaseWiringTests(HMODULE module, bool (*load)(const Ck2seInterface*));
 void RunManifestTests(HMODULE module);

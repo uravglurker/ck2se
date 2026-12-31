@@ -337,6 +337,47 @@ namespace Ck2Net.Api
                 host.ClearFlag(RawPointer, (nint)utf8);
         }
 
+        /// <summary>`has_artifact`: the character owns an artifact of the named definition (ABI 224).
+        /// Type level: two copies of one type answer true; the count is NumOfArtifacts or
+        /// Artifacts.Count. The name resolves live at the call, so a net.Artifact appended at the
+        /// content window is visible. False for a null or unknown name, an empty or dead handle or
+        /// a missing record (one log line for the handle, record and name refusals).</summary>
+        public bool HasArtifact(string? name)
+        {
+            if (string.IsNullOrEmpty(name))
+                return false;
+            return Ck2NetRuntime.HasArtifact(RawPointer, name!) != 0;
+        }
+
+        /// <summary>`add_artifact = <name>` (ABI 225): creates a new instance of the named artifact
+        /// definition through the engine's create and add bodies, with its created date set to
+        /// today. A non-stacking definition already owned is refused (the engine destroys the new
+        /// instance) with one log line; an unknown name, an empty or dead handle or a missing
+        /// record are refused with one line. Like AddTrait this is void: nothing is thrown.</summary>
+        public void AddArtifact(string name)
+        {
+            if (string.IsNullOrEmpty(name))
+                return;
+            Ck2NetRuntime.AddArtifact(RawPointer, name);
+        }
+
+        /// <summary>`destroy_artifact = <name>` (ABI 226): destroys the first owned instance of the
+        /// named artifact definition through the engine's remove and free bodies. An indestructible
+        /// definition, a type the character does not own, an unknown name, an empty or dead handle
+        /// or a missing record are refused with one log line and change nothing. The force form
+        /// (`unsafe_destroy_artifact`) is not exposed.</summary>
+        public void DestroyArtifact(string? name)
+        {
+            if (string.IsNullOrEmpty(name))
+                return;
+            Ck2NetRuntime.DestroyArtifact(RawPointer, name!);
+        }
+
+        /// <summary>The character's owned artifacts, walked live (ABI 227 `ArtifactSet`). Each
+        /// element is an OwnedArtifact: the 32-bit world id, the definition script name, and the
+        /// active and equipped bytes. A dead id is skipped; Count is the list word.</summary>
+        public ArtifactSpan Artifacts => new(RawPointer);
+
         /// <summary>Remaining whole days on a held timed character flag (ABI 220): `null` when not
         /// held, unknown or refused; -1 when held with no deadline (a plain flag, or a deadline at
         /// or before now); otherwise (deadline - now) / 0x18 whole days.</summary>

@@ -1,15 +1,15 @@
 // GENERATED FILE - do not edit. Regenerate with: dotnet tools/Ck2se/Tools/bin/Release/net10.0/Ck2se.Tools.dll gen-abi
 //
 // Source: ck2net/gen/abi.csv
-//   sha256 2600fd9b63fec3fabda8b58526ab1d7fd36cebfc857ca4d4ead0b963484edaa3; 223 table words, ABI version 113, 1784 bytes on x64.
+//   sha256 03188278192fb06b4c606f40719544066f0346e1f89fef394148c6e91ac2ed55; 227 table words, ABI version 114, 1816 bytes on x64.
 //
 // Include inside the owning namespace. The table is append-only: a new entry goes at the
 // end of abi.csv and never between two existing rows.
 
-constexpr int kAbiTableVersion = 113;
-constexpr int kAbiTableWords = 223;
-constexpr int kAbiTableBytes = 1784;
-constexpr int kAbiEntryCount = 222;
+constexpr int kAbiTableVersion = 114;
+constexpr int kAbiTableWords = 227;
+constexpr int kAbiTableBytes = 1816;
+constexpr int kAbiEntryCount = 226;
 
 // One typedef per distinct native signature. A new ABI row names its typedef in abi.csv.
 using RegisterFn = unsigned char(__cdecl*)(const char* name, int valueKind, void* body, void* state);
@@ -165,6 +165,7 @@ using SetGlobalFlagFn = void(__cdecl*)(const char* name);
 using ClearGlobalFlagFn = void(__cdecl*)(const char* name);
 using DaysLeftFn = unsigned char(__cdecl*)(void* character, const char* name, int* outDays);
 using DurationChangeFn = int(__cdecl*)(void* character, const char* name, int days, int* outDays);
+using ArtifactSetFn = int(__cdecl*)(void* character, int index, int* outId, char* outName, int nameCapacity, unsigned char* outActive, unsigned char* outEquipped);
 
 struct Table {
     int Version;
@@ -390,6 +391,10 @@ struct Table {
     VoidNameIntFn SetTimedFlag;
     DurationChangeFn ReduceFlagDays;
     DurationChangeFn ExtendFlagDays;
+    ByteNameFn HasArtifact;
+    ByteNameFn AddArtifact;
+    ByteNameFn DestroyArtifact;
+    ArtifactSetFn ArtifactSet;
 };
 
 // 1 when every function word is set: a missing mirror assignment is refused rather than called.
@@ -615,5 +620,9 @@ inline bool AbiTableComplete(const Table& table) {
            table.FlagDaysLeft != nullptr &&
            table.SetTimedFlag != nullptr &&
            table.ReduceFlagDays != nullptr &&
-           table.ExtendFlagDays != nullptr;
+           table.ExtendFlagDays != nullptr &&
+           table.HasArtifact != nullptr &&
+           table.AddArtifact != nullptr &&
+           table.DestroyArtifact != nullptr &&
+           table.ArtifactSet != nullptr;
 }
