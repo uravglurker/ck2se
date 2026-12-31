@@ -33,6 +33,7 @@ namespace Ck2Net.Host
                     return result;
                 }
 
+                CoSaveBridge.Install();
                 _attached = true;
                 Volatile.Write(ref _registrationThreadId, Environment.CurrentManagedThreadId);
                 if (result == Ck2NetRuntime.BindAlreadyBound)
@@ -74,6 +75,8 @@ namespace Ck2Net.Host
         {
             try
             {
+                if (Ck2NetRuntime.IsBound)
+                    CoSaveBridge.Clear();
                 GameThreadDispatcher.Shutdown();
                 HttpServer.Stop();
                 return 0;

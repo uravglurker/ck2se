@@ -334,6 +334,8 @@ void FillTable(Table* table, int version) {
     table->CharacterPrimaryTitle = &ck2net::CharacterPrimaryTitle;
     // ContentLookup: resolves a content declaration reference by kind and name (ABI 107, word 209).
     table->ContentLookup = &ContentLookup;
+    // The co-save save/load event observer (ABI 108).
+    table->SetSaveEventObserver = &TableSetSaveEventObserver;
 }
 }  // namespace ck2net_internal
 

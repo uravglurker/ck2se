@@ -92,16 +92,17 @@ get there:
   The drain is also held while a save/load is serialising: the plugin observes CK2SE's `SaveEvents` interface
   (serialiser/magic-serialiser/load begin sets the guard; written/auto-written/load end clears it) and leaves queued
   tokens for the next tick while set. The guard is checked once per tick before the drain loop: a flag set mid-drain
-  (a drained job triggering a save) does not stop tokens already being drained that tick; the next tick sees it. An
-  unpaired begin holds the drain until a clearing event arrives, so queued requests time out to 503 rather than run
-  during a possible serialisation. `SaveEvents` is registered at plugin load; if the core lacks the interface the
-  plugin logs one line and relies on the synchronous save path (the pump does not tick inside the hooked serialiser).
+  (a drained job triggering a save) does not stop tokens already being drained that tick; the next tick sees it. A
+  save/load is synchronous on the game thread, so a pump tick cannot run while the guard is legitimately held: a guard
+  still set at tick start (an unhooked or faulted save path) is cleared there with one log line, so an unpaired begin
+  cannot wedge the drain. `SaveEvents` is registered at plugin load; if the core lacks the interface the plugin logs
+  one line and relies on the synchronous save path (the pump does not tick inside the hooked serialiser).
   A save drops character variables stored at 0 (see [ck2net.md](ck2net.md), "The scope handle"), so mod state
   accumulated outside the save must not assume a zero variable survives a reload.
 
 ### ABI
 
-Append-only table words 159-192 cover the HTTP/control surface; full signatures and contracts are in [ABI.md](ABI.md) (ABI version 107, from `ck2net/gen/abi.csv`).
+Append-only table words 159-192 cover the HTTP/control surface; full signatures and contracts are in [ABI.md](ABI.md) (ABI version 108, from `ck2net/gen/abi.csv`).
 Dispatch 159-160; status/time/session 161, 163, 164, 166, 167, 168, 171, 172, 190, 191; events/choices 169, 186, 170,
 192; decisions 173, 189, 174; characters/titles/data 175, 176, 177, 178, 179, 181, 182, 183, 184, 185, 187. Words 188
 (SetDecisionHighPriority), 193 (SetDecisionConditionTooltip), 194 (PushCharacterScope) and 195 (PopCharacterScope) are
@@ -652,7 +653,8 @@ apply unchanged (Ironman: `Commands disabled during Ironman mode`; multiplayer c
 `has_character_flag = <flag>` use, and the suffixed key only for a script's `flag@target` form. `clr_char_flag`
 uses the same key.
 `gold`/`add_gold`/`give_minor_title` are not console commands here (`200 ok:false` "Unknown command"); use `POST
-/game/character/{id}/minor-title`. Only run commands you mean on that save.
+/game/character/{id}/minor-title`. This build's console save command is `save_without_ironman <name>`; `save` is
+`Unknown command`. Only run commands you mean on that save.
 
 Status codes: `200` above; `400` malformed command/body (HTTP thread, no job); `409` not `inGame`; `503` JSON `the
 console command could not be run: the console engine is unavailable` (no console window/table, human record or

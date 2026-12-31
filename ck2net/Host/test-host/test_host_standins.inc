@@ -75,12 +75,20 @@
 
     int g_loudLogs = 0;
     int g_errorLogs = 0;
+    int g_baseReadCalls = 0;
     std::mutex g_logMutex;
     std::vector<std::string> g_logLines;
+    std::vector<int> g_logLevels;
 
     // The character every registered body is called with when the harness exercises it; a real
     // one is installed after the modifier fixture runs and before any mod loads.
     void* FakeCharacter = reinterpret_cast<void*>(static_cast<uintptr_t>(0x1000));
+
+    // The stand-in world's two live characters and the dead one the character vector still lists:
+    // ById refuses the dead id, as the engine's by-id registry does.
+    void* const FakeWorldCharacterA = reinterpret_cast<void*>(static_cast<uintptr_t>(0x600D));
+    void* const FakeWorldCharacterB = reinterpret_cast<void*>(static_cast<uintptr_t>(0x6011));
+    constexpr int kWorldDeadCharacterId = 4244;
 
     void Say(const char* format, ...)
     {
@@ -133,6 +141,7 @@
             {
                 std::lock_guard<std::mutex> lock(g_logMutex);
                 g_logLines.push_back(line);
+                g_logLevels.push_back(level);
             }
             std::printf("[log %d] %s\n", level, line.c_str());
             if (end == std::string::npos)
@@ -157,6 +166,16 @@
         int count = 0;
         for (const std::string& line : g_logLines)
             if (line.find(needle) != std::string::npos)
+                ++count;
+        return count;
+    }
+
+    int CountLogLinesContainingAtLevel(const std::string& needle, int level)
+    {
+        std::lock_guard<std::mutex> lock(g_logMutex);
+        int count = 0;
+        for (size_t index = 0; index < g_logLines.size() && index < g_logLevels.size(); ++index)
+            if (g_logLevels[index] == level && g_logLines[index].find(needle) != std::string::npos)
                 ++count;
         return count;
     }
@@ -542,6 +561,7 @@
         if (character != nullptr && character == g_rulerCharacter) return 7001;
         if (character != nullptr && character == g_fromfromCharacter) return 7002;
         if (character != nullptr && character == g_kingdomHolder) return 7003;
+        if (character != nullptr && character == FakeWorldCharacterB) return 4243;
         return 4242;
     }
     unsigned char __cdecl StubIsValid(void*) { return 1; }
@@ -1382,6 +1402,8 @@
         return 1;
     }
 
+    int g_titleGetCalls = 0;
+
     void* __cdecl StubCharacterPrimaryTitle(void* character)
     {
         if (character != nullptr && character == FakeCharacter) return g_primaryTitleAnswer;
@@ -1390,6 +1412,7 @@
 
     int __cdecl StubTitleGet(int id, void** outTitle)
     {
+        ++g_titleGetCalls;
         if (outTitle == nullptr) return 0;
         *outTitle = nullptr;
         if (id == 0) *outTitle = FakeTitleCounty;
@@ -1439,21 +1462,50 @@
 
     int __cdecl StubReligionId(void*) { return -1; }
 
-    int __cdecl StubWorldSourceCount(int, const char*) { return 0; }
-
-    int __cdecl StubWorldSourceStep(int, int, int* outId)
+    int __cdecl StubWorldSourceStep(int source, int index, int* outId)
     {
-        if (outId != nullptr) *outId = -1;
-        return 0;
+        static const int kCharacters[3] = {4242, 4243, kWorldDeadCharacterId};
+        static const int kProvinces[1] = {7};  // FakeProvinceId
+        static const int kTitles[3] = {0, 1, 2};  // the ids StubTitleGet resolves
+        const int* ids = nullptr;
+        int count = 0;
+        if (source == 0)
+        {
+            ids = kCharacters;
+            count = 3;
+        }
+        else if (source == 1)
+        {
+            ids = kProvinces;
+            count = 1;
+        }
+        else if (source == 2)
+        {
+            ids = kTitles;
+            count = 3;
+        }
+        if (outId != nullptr)
+            *outId = ids != nullptr && index >= 0 && index < count ? ids[index] : -1;
+        return count;
+    }
+
+    int __cdecl StubWorldSourceCount(int source, const char*)
+    {
+        return StubWorldSourceStep(source, -1, nullptr);
     }
 
     int __cdecl StubCharacterById(int id, void** outCharacter)
     {
+        void* resolved = nullptr;
+        if (id == 4242)
+            resolved = FakeWorldCharacterA;
+        else if (id == 4243)
+            resolved = FakeWorldCharacterB;
+        else if (id > 0 && id != kWorldDeadCharacterId)
+            resolved = FakeWorldCharacterA;
         if (outCharacter != nullptr)
-            *outCharacter = id > 0
-                                ? reinterpret_cast<void*>(static_cast<uintptr_t>(0x600D))
-                                : nullptr;
-        return id > 0 ? 1 : 0;
+            *outCharacter = resolved;
+        return resolved != nullptr ? 1 : 0;
     }
 
     // Explicit character scope stand-ins: the harness records the character, the route's mod
@@ -2470,6 +2522,69 @@
     // records the path, phase and thread and simulates the loaded game's session fields on success.
     std::string g_testHostSaveDirectory;
     std::string g_testHostActiveSaveDirectory;
+    // The active user directory the co-save save-event stand-in joins with the relative path
+    // (the parent of save games, with a mod user_dir folder when the harness simulates one).
+    std::string g_testHostActiveUserDirectory;
+
+    // Stand-in for ABI word 210 SetSaveEventObserver: stores the managed observer thunk and
+    // fires hand-built 40-byte CoSaveEvent records at it like the native bridge does.
+    struct TestHostCoSaveEvent
+    {
+        int event;
+        int flags;
+        int result;
+        int ironman;
+        const char* streamPath;
+        const char* saveName;
+        const char* absolutePath;
+    };
+    static_assert(sizeof(TestHostCoSaveEvent) == 40, "the CoSaveEvent mirror is 40 bytes on x64");
+    using TestHostCoSaveObserverFn = void(__cdecl*)(const TestHostCoSaveEvent* event);
+    TestHostCoSaveObserverFn g_testHostSaveObserver = nullptr;
+    int g_testHostSaveEventCalls = 0;
+
+    void __cdecl StubSetSaveEventObserver(void* observer)
+    {
+        g_testHostSaveObserver = reinterpret_cast<TestHostCoSaveObserverFn>(observer);
+    }
+
+    bool EmitTestSaveEvent(int event, const char* streamPath, int flags, int result, int ironman)
+    {
+        if (g_testHostSaveObserver == nullptr) return false;
+        ++g_testHostSaveEventCalls;
+        TestHostCoSaveEvent record{};
+        record.event = event;
+        record.flags = flags;
+        record.result = result;
+        record.ironman = ironman;
+        std::string saveName;
+        std::string absolutePath;
+        if (streamPath != nullptr && streamPath[0] != '\0')
+        {
+            record.streamPath = streamPath;
+            const char* leaf = streamPath;
+            for (const char* at = streamPath; *at != '\0'; ++at)
+            {
+                if (*at == '/' || *at == '\\') leaf = at + 1;
+            }
+            saveName = leaf;
+            record.saveName = saveName.c_str();
+            if (!g_testHostActiveUserDirectory.empty())
+            {
+                absolutePath = g_testHostActiveUserDirectory;
+                while (!absolutePath.empty() &&
+                       (absolutePath.back() == '\\' || absolutePath.back() == '/'))
+                    absolutePath.pop_back();
+                absolutePath += '\\';
+                for (const char* at = streamPath; *at != '\0'; ++at)
+                    absolutePath += *at == '/' ? '\\' : *at;
+                record.absolutePath = absolutePath.c_str();
+            }
+        }
+        g_testHostSaveObserver(&record);
+        return true;
+    }
+
     int g_testHostReadSaveDirectoryCalls = 0;
     DWORD g_testHostReadSaveDirectoryLastThreadId = 0;
     int g_testHostLoadStatus = -1;  // -1 derives from the phase; otherwise the status byte returned
@@ -4737,6 +4852,7 @@
     int __cdecl StubBaseRead(void* object, int entity, int member, int witness,
                              std::int64_t* outValue)
     {
+        ++g_baseReadCalls;
         if (outValue != nullptr)
             *outValue = 0;
         if (object == nullptr)

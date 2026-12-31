@@ -76,6 +76,10 @@ void RunGameThreadDispatchTests(HMODULE module) {
         GetProcAddress(module, "Ck2NetTest_GameWorkDeferredBySave"));
     auto depth = reinterpret_cast<int (*)()>(GetProcAddress(module, "Ck2NetTest_GameWorkQueueDepth"));
     auto saveEvent = reinterpret_cast<void (*)(int)>(GetProcAddress(module, "Ck2NetTest_SaveEvent"));
+    auto saveSerialising =
+        reinterpret_cast<int (*)()>(GetProcAddress(module, "Ck2NetTest_SaveSerialising"));
+    auto saveGuardClearedCount = reinterpret_cast<unsigned long long (*)()>(
+        GetProcAddress(module, "Ck2NetTest_SaveGuardClearedCount"));
     auto setRegistryProbe =
         reinterpret_cast<void (*)(int)>(GetProcAddress(module, "Ck2NetTest_SetRegistryProbe"));
     auto resetRegistration = reinterpret_cast<void (*)()>(
@@ -85,11 +89,13 @@ void RunGameThreadDispatchTests(HMODULE module) {
     Check(queueWork != nullptr && setExecutor != nullptr && executorInstalled != nullptr &&
               installedExecutor != nullptr && drained != nullptr && refused != nullptr &&
               deferred != nullptr && depth != nullptr && saveEvent != nullptr &&
+              saveSerialising != nullptr && saveGuardClearedCount != nullptr &&
               setRegistryProbe != nullptr && resetRegistration != nullptr && tickOnce != nullptr,
           "the game-thread dispatch seams are exported by the harness build");
     if (queueWork == nullptr || setExecutor == nullptr || executorInstalled == nullptr ||
         installedExecutor == nullptr || drained == nullptr || refused == nullptr ||
         deferred == nullptr || depth == nullptr || saveEvent == nullptr ||
+        saveSerialising == nullptr || saveGuardClearedCount == nullptr ||
         setRegistryProbe == nullptr || resetRegistration == nullptr || tickOnce == nullptr)
         return;
 
@@ -156,18 +162,28 @@ void RunGameThreadDispatchTests(HMODULE module) {
     Check(drained() - drainedFull == 256 && depth() == 0,
           "one tick drains the full queue");
 
-    saveEvent(1);  // kSaveEvent_Serialiser: serialisation begins
-    Check(queueWork(firstToken) == 1, "a token queues while a save is serialising");
+    auto guardLogLines = [&]() {
+        int count = 0;
+        for (const std::string& line : g_pluginLog)
+            if (line.find("save guard: cleared at pump tick") != std::string::npos) ++count;
+        return count;
+    };
+    const unsigned long long clearedBefore = saveGuardClearedCount();
+    const int guardLinesBefore = guardLogLines();
+    saveEvent(1);  // kSaveEvent_Serialiser: a serialiser with no completion event
+    Check(saveSerialising() == 1, "a serialiser event sets the save guard");
+    Check(queueWork(firstToken) == 1, "a token queues while a stale save guard is set");
     const int drainedBeforeSave = drained();
-    const int deferredBefore = deferred();
     tickOnce();
-    Check(drained() == drainedBeforeSave && depth() == 1,
-          "no token drains while a save is serialising");
-    Check(deferred() > deferredBefore, "the save-deferred drain is counted");
-    saveEvent(3);  // kSaveEvent_Written: serialisation ends
-    tickOnce();
+    Check(saveSerialising() == 0, "a pump tick clears a stale save guard");
+    Check(saveGuardClearedCount() == clearedBefore + 1, "the stale guard clear is counted");
     Check(drained() == drainedBeforeSave + 1 && depth() == 0,
-          "the drain resumes when the save completes");
+          "the token drains on the tick that clears the stale guard");
+    Check(guardLogLines() == guardLinesBefore + 1,
+          "a stale save guard logs one line at the pump tick");
+    tickOnce();
+    Check(guardLogLines() == guardLinesBefore + 1,
+          "later ticks with no stale guard log no more lines");
 
     struct SavePair {
         int begin;
@@ -175,20 +191,22 @@ void RunGameThreadDispatchTests(HMODULE module) {
         const char* label;
     };
     const SavePair savePairs[] = {
-        {2, 3, "MagicSerialiser + Written"},
-        {4, 5, "LoadBegin + LoadEnd"},
-        {1, 6, "Serialiser + AutoWritten"},
+        {2, 3, "MagicSerialiser -> Written completes without a failsafe"},
+        {4, 5, "LoadBegin -> LoadEnd completes without a failsafe"},
+        {1, 6, "Serialiser -> AutoWritten completes without a failsafe"},
     };
     for (const SavePair& pair : savePairs) {
+        const unsigned long long pairClearedBefore = saveGuardClearedCount();
         saveEvent(pair.begin);
-        Check(queueWork(firstToken) == 1, "a token queues while a save/load event is open");
+        Check(saveSerialising() == 1, "a save/load event sets the guard");
+        saveEvent(pair.end);
+        Check(saveSerialising() == 0, "the completion event clears the guard");
+        Check(queueWork(firstToken) == 1, "a token queues after a completed save/load");
         const int beforeEvent = drained();
         tickOnce();
-        Check(drained() == beforeEvent && depth() == 1,
-              "no token drains while the save/load guard is set");
-        saveEvent(pair.end);
-        tickOnce();
-        Check(drained() == beforeEvent + 1 && depth() == 0, pair.label);
+        Check(drained() == beforeEvent + 1 && depth() == 0 &&
+                  saveGuardClearedCount() == pairClearedBefore,
+              pair.label);
     }
 
     // The guard is checked once per tick before the drain loop: a flag set by a drained job
@@ -198,16 +216,23 @@ void RunGameThreadDispatchTests(HMODULE module) {
     g_midDrainCalls = 0;
     setExecutor(reinterpret_cast<void*>(&MidDrainSaveExecutor));
     const int drainedMidBefore = drained();
+    const unsigned long long midClearedBefore = saveGuardClearedCount();
+    const int midGuardLinesBefore = guardLogLines();
     Check(queueWork(tokens[0]) == 1 && queueWork(tokens[1]) == 1,
           "two tokens queue before the mid-drain save test");
     tickOnce();
     Check(g_midDrainCalls == 2 && drained() == drainedMidBefore + 2 && depth() == 0,
           "a save guard set mid-drain does not stop the rest of that tick's tokens");
-    saveEvent(3);  // close the guard the drained job opened
-    Check(queueWork(firstToken) == 1, "a token queues after the mid-drain guard clears");
+    Check(saveSerialising() == 1 && saveGuardClearedCount() == midClearedBefore,
+          "the mid-drain guard stays set after the tick");
+    Check(queueWork(firstToken) == 1, "a token queues while the mid-drain guard is stale");
     const int drainedAfterMid = drained();
     tickOnce();
-    Check(drained() == drainedAfterMid + 1, "the next tick drains after the mid-drain guard clears");
+    Check(drained() == drainedAfterMid + 1 && depth() == 0 && saveSerialising() == 0 &&
+              saveGuardClearedCount() == midClearedBefore + 1,
+          "the next tick clears the mid-drain guard and drains");
+    Check(guardLogLines() == midGuardLinesBefore,
+          "a repeated stale guard clear does not log another line");
 
     setExecutor(nullptr);
     Check(executorInstalled() == 0, "the executor slot clears back to empty");

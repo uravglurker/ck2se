@@ -3556,6 +3556,10 @@ namespace
             return Fail("out of memory for the table");
         table->Version = runtime.abiVersion;
         FillTable(table);
+        if (g_testHostSaveObserver != nullptr)
+            return Fail("the save-event observer stand-in was set before Ck2NetHost_Initialize");
+        if (EmitTestSaveEvent(1, "save games/probe.ck2", 0, 0, 0))
+            return Fail("a save event reached an observer before Ck2NetHost_Initialize");
 
         auto initializeHost = reinterpret_cast<int(__cdecl*)(void*)>(runtime.initializeHost);
         auto loadMod = reinterpret_cast<int(__cdecl*)(const char*)>(runtime.loadMod);
@@ -3566,6 +3570,8 @@ namespace
         Say("[test-host] host: Ck2NetHost_Initialize -> %d\n", hostResult);
         if (hostResult != 0)
             return Fail("Ck2NetHost_Initialize answered %d", hostResult);
+        if (g_testHostSaveObserver == nullptr)
+            return Fail("Ck2NetHost_Initialize did not install the save-event observer through ABI 108");
 
         if (busyMode)
         {
@@ -3780,6 +3786,374 @@ namespace
                     return Fail("status without a pump blocked for %lld ms", statusMs);
             }
             pump.Start();
+            {
+                // Co-save over HTTP: a bare Kestrel handler thread has no ambient mod and is not the
+                // game thread, so global and entity calls fail closed without reading the handle;
+                // route data access goes through OnGameThread, which carries the route's ModId onto
+                // the pump thread, and a second route ModId has its own store section.
+                const int offThreadBaseReadsBefore = g_baseReadCalls;
+                const int noModLinesBefore = CountLogLinesContaining("no calling mod");
+                const int gameThreadLinesBefore = CountLogLinesContaining("not on the game thread");
+                problem = CheckHttp(port, "cosave http offthread", "GET", "/httptest/cosave/offthread",
+                                    "", 200,
+                                    {"\"global\":0", "\"globalHas\":false", "\"value\":0",
+                                     "\"has\":false"});
+                if (!problem.empty()) return Fail("%s", problem.c_str());
+                if (CountLogLinesContaining("no calling mod") < noModLinesBefore + 3)
+                    return Fail("bare HTTP cosave global calls did not log the no-calling-mod refusals "
+                                "(%d new line(s))",
+                                CountLogLinesContaining("no calling mod") - noModLinesBefore);
+                if (CountLogLinesContaining("not on the game thread") < gameThreadLinesBefore + 3)
+                    return Fail("bare HTTP cosave entity calls did not log the game-thread refusals "
+                                "(%d new line(s))",
+                                CountLogLinesContaining("not on the game thread") - gameThreadLinesBefore);
+                if (g_baseReadCalls != offThreadBaseReadsBefore)
+                    return Fail("a bare HTTP cosave entity call read the handle (%d BaseRead call(s))",
+                                g_baseReadCalls - offThreadBaseReadsBefore);
+                problem = CheckHttp(port, "cosave http ongamethread 1", "GET",
+                                    "/httptest/cosave/ongamethread", "", 200,
+                                    {"\"value\":1", "\"visits\":10", "\"has\":true"});
+                if (!problem.empty()) return Fail("%s", problem.c_str());
+                problem = CheckHttp(port, "cosave http ongamethread 2", "GET",
+                                    "/httptest/cosave/ongamethread", "", 200,
+                                    {"\"value\":2", "\"visits\":11", "\"has\":true"});
+                if (!problem.empty()) return Fail("%s", problem.c_str());
+                problem = CheckHttp(port, "cosave http other mod isolated", "GET",
+                                    "/httptest/cosave/other", "", 200, {"\"value\":0"});
+                if (!problem.empty()) return Fail("%s", problem.c_str());
+            }
+            {
+                // World collections over HTTP: off the pump thread every member fails closed and
+                // touches neither the world source nor a title handle; the OnGameThread job walks
+                // the stand-in world and takes the store fast path.
+                const int titleGetsBefore = g_titleGetCalls;
+                problem = CheckHttp(port, "world http offthread", "GET",
+                                    "/httptest/world/offthread", "", 200,
+                                    {"\"characterCount\":0", "\"enumerated\":0",
+                                     "\"byIdValid\":false", "\"provinceCount\":0",
+                                     "\"titleCount\":0", "\"stored\":0"});
+                if (!problem.empty()) return Fail("%s", problem.c_str());
+                if (CountLogLinesContaining("Characters.Count refused: not on the game thread") < 1 ||
+                    CountLogLinesContaining("Characters.GetEnumerator refused: not on the game thread") < 1 ||
+                    CountLogLinesContaining("Characters.ById refused: not on the game thread") < 1 ||
+                    CountLogLinesContaining("Characters.GetAll('world_key') refused: not on the game thread") < 1 ||
+                    CountLogLinesContaining("Provinces.Count refused: not on the game thread") < 1 ||
+                    CountLogLinesContaining("Titles.Count refused: not on the game thread") < 1)
+                    return Fail("a bare HTTP world call did not log the game-thread refusals");
+                if (g_titleGetCalls != titleGetsBefore)
+                    return Fail("a bare HTTP world call touched the title pool (%d new TitleGet call(s))",
+                                g_titleGetCalls - titleGetsBefore);
+                problem = CheckHttp(port, "world http ongamethread", "GET",
+                                    "/httptest/world/ongamethread", "", 200,
+                                    {"\"characterCount\":3",
+                                     "\"characterIds\":\"4242,4243,-2147483648\"",
+                                     "\"validCharacters\":2", "\"provinceCount\":1",
+                                     "\"provinceIds\":\"7\"", "\"titleCount\":3",
+                                     "\"titleIds\":\"0,1,2\"", "\"firstValid\":true",
+                                     "\"firstId\":4242", "\"deadValid\":false",
+                                     "\"stored\":\"5\"", "\"storedCount\":1",
+                                     "\"storedPairs\":1"});
+                if (!problem.empty()) return Fail("%s", problem.c_str());
+                if (g_titleGetCalls < titleGetsBefore + 3)
+                    return Fail("the OnGameThread title walk did not reach the title pool");
+            }
+            {
+                // Co-save save/load bridge: the managed host installed its observer through ABI
+                // 107; synthetic CoSaveEvents drive the bag store, resolving the absolute path
+                // from a stand-in playset active user directory plus "save games/<name>.ck2".
+                const std::wstring playsetRootW = saveRootW + L"\\PlaysetDir";
+                const std::wstring playsetSaveW = playsetRootW + L"\\save games";
+                if (!EnsureTestDirectory(playsetSaveW))
+                    return Fail("could not create the co-save playset fixture folder");
+                fixtureCleanup.trees.push_back(playsetRootW);
+                char playsetUtf8[2048] = {};
+                if (WideCharToMultiByte(CP_UTF8, 0, playsetRootW.c_str(), -1, playsetUtf8,
+                                        static_cast<int>(sizeof(playsetUtf8)), nullptr,
+                                        nullptr) <= 0)
+                    return Fail("could not encode the co-save playset fixture folder");
+                g_testHostActiveUserDirectory = playsetUtf8;
+                const char* checksum = "0123456789abcdef0123456789abcdef";
+                std::string saveText = "CK2txt\n\tchecksum=\"";
+                saveText += checksum;
+                saveText += "\"\n";
+                auto fileExists = [](const std::wstring& path) {
+                    return GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES;
+                };
+                auto readText = [](const std::wstring& path) {
+                    std::vector<unsigned char> bytes;
+                    if (!ReadTestFileBytes(path, bytes)) return std::string();
+                    return std::string(bytes.begin(), bytes.end());
+                };
+                auto emit = [&](const char* label, int event, const char* streamPath, int flags,
+                                int result, int ironman) -> std::string {
+                    const int before = g_testHostSaveEventCalls;
+                    if (!EmitTestSaveEvent(event, streamPath, flags, result, ironman) ||
+                        g_testHostSaveEventCalls != before + 1)
+                        return std::string(label) + ": the managed observer did not run";
+                    return std::string();
+                };
+                if (!WriteTestText(playsetSaveW + L"\\cosavetest.ck2", saveText.c_str()))
+                    return Fail("could not write the co-save fixture save");
+                problem = CheckHttp(port, "cosave bridge write value", "GET",
+                                    "/httptest/cosave/writevalue", "", 200,
+                                    {"\"value\":12", "\"visit\":34"});
+                if (!problem.empty()) return Fail("%s", problem.c_str());
+                const int cosaveWriteLines = CountLogLinesContaining("co-save: wrote '");
+                const int cosaveWriteInfoLines = CountLogLinesContainingAtLevel("co-save: wrote '", 0);
+                const int cosaveWriteWarnLines = CountLogLinesContainingAtLevel("co-save: wrote '", 1);
+                problem = emit("cosave written event", 1, "save games/cosavetest.ck2", 0, 0, 0);
+                if (!problem.empty()) return Fail("%s", problem.c_str());
+                const std::wstring cosavetestSave = playsetSaveW + L"\\cosavetest.ck2";
+                const std::wstring cosavetestCosave = cosavetestSave + L".cosave";
+                std::string cosaveText = readText(cosavetestCosave);
+                const std::string cosaveWriteLine = FirstLogLineContaining("co-save: wrote '");
+                const std::string expectedWriteTail =
+                    "save games\\cosavetest.ck2.cosave' (" +
+                    std::to_string(cosaveText.size()) + " bytes)";
+                if (CountLogLinesContaining("co-save: wrote '") != cosaveWriteLines + 1 ||
+                    CountLogLinesContainingAtLevel("co-save: wrote '", 0) !=
+                        cosaveWriteInfoLines + 1 ||
+                    CountLogLinesContainingAtLevel("co-save: wrote '", 1) != cosaveWriteWarnLines ||
+                    cosaveWriteLine.find(expectedWriteTail) == std::string::npos)
+                    return Fail("Written did not log one co-save write line at info level with "
+                                "the absolute path and byte count: %s", cosaveWriteLine.c_str());
+                if (cosaveText.find("\"format\":1") == std::string::npos ||
+                    cosaveText.find(checksum) == std::string::npos ||
+                    cosaveText.find("\"save_value\"") == std::string::npos ||
+                    cosaveText.find("\"save_visit\"") == std::string::npos)
+                    return Fail("Written did not write the expected <save>.cosave: %s",
+                                cosaveText.c_str());
+                if (fileExists(saveGamesW + L"\\cosavetest.ck2.cosave"))
+                    return Fail("the co-save landed in the base save folder, not the active user directory");
+                if (readText(cosavetestSave) != saveText)
+                    return Fail("the save event modified the save file bytes");
+                problem = emit("cosave reset event", 0, nullptr, 0, 0, 0);
+                if (!problem.empty()) return Fail("%s", problem.c_str());
+                problem = CheckHttp(port, "cosave reset cleared", "GET", "/httptest/cosave/readvalue",
+                                    "", 200, {"\"value\":0", "\"has\":false", "\"visit\":0"});
+                if (!problem.empty()) return Fail("%s", problem.c_str());
+                problem = emit("cosave load begin", 3, "save games/cosavetest.ck2", 0, 0, 0);
+                if (!problem.empty()) return Fail("%s", problem.c_str());
+                problem = emit("cosave load end", 4, "save games/cosavetest.ck2", 0, 0, 0);
+                if (!problem.empty()) return Fail("%s", problem.c_str());
+                problem = CheckHttp(port, "cosave load restored", "GET",
+                                    "/httptest/cosave/readvalue", "", 200,
+                                    {"\"value\":12", "\"has\":true", "\"visit\":34"});
+                if (!problem.empty()) return Fail("%s", problem.c_str());
+
+                // A Written event with result 6 (the game's write failure codes) writes nothing.
+                if (!WriteTestText(playsetSaveW + L"\\res6.ck2", saveText.c_str()))
+                    return Fail("could not write the failed-save fixture");
+                const int res6WriteLines = CountLogLinesContaining("co-save: wrote '");
+                problem = emit("cosave failed written event", 1, "save games/res6.ck2", 0, 6, 0);
+                if (!problem.empty()) return Fail("%s", problem.c_str());
+                if (fileExists(playsetSaveW + L"\\res6.ck2.cosave") ||
+                    CountLogLinesContaining("co-save: wrote '") != res6WriteLines)
+                    return Fail("a Written event with result 6 wrote a co-save or a write line");
+
+                // AutoWritten mirrors the game's autosave.ck2 -> oldautosave -> olderautosave chain:
+                // four autosaves in a row keep three co-saves aligned with their saves and drop the oldest.
+                const wchar_t* chainNames[] = {L"autosave", L"oldautosave", L"olderautosave"};
+                for (const wchar_t* name : chainNames)
+                {
+                    DeleteFileW((playsetSaveW + L"\\" + name + L".ck2").c_str());
+                    DeleteFileW((playsetSaveW + L"\\" + name + L".ck2.cosave").c_str());
+                }
+                const char* chainChecksums[4] = {
+                    "11111111111111111111111111111111",
+                    "22222222222222222222222222222222",
+                    "33333333333333333333333333333333",
+                    "44444444444444444444444444444444",
+                };
+                auto chainSaveText = [](const char* sum) {
+                    std::string text = "CK2txt\n\tchecksum=\"";
+                    text += sum;
+                    text += "\"\n";
+                    return text;
+                };
+                auto rotateChainSaves = [&]() {
+                    const std::wstring autoSavePath = playsetSaveW + L"\\autosave.ck2";
+                    const std::wstring oldSavePath = playsetSaveW + L"\\oldautosave.ck2";
+                    const std::wstring olderSavePath = playsetSaveW + L"\\olderautosave.ck2";
+                    if (!fileExists(autoSavePath))
+                        return;
+                    if (fileExists(oldSavePath))
+                    {
+                        if (fileExists(olderSavePath))
+                            DeleteFileW(olderSavePath.c_str());
+                        MoveFileExW(oldSavePath.c_str(), olderSavePath.c_str(),
+                                    MOVEFILE_REPLACE_EXISTING);
+                    }
+                    MoveFileExW(autoSavePath.c_str(), oldSavePath.c_str(), MOVEFILE_REPLACE_EXISTING);
+                };
+                auto cosaveShows = [&](const wchar_t* name, const char* sum) {
+                    std::string text = readText(playsetSaveW + L"\\" + name + L".ck2.cosave");
+                    return text.find("\"format\":1") != std::string::npos &&
+                           text.find(sum) != std::string::npos &&
+                           text.find("\"saveName\":\"autosave.ck2\"") != std::string::npos;
+                };
+                const int autoRotateLines = CountLogLinesContaining(
+                    "co-save: rotated 'autosave.ck2.cosave' -> 'oldautosave.ck2.cosave'");
+                const int oldRotateLines = CountLogLinesContaining(
+                    "co-save: rotated 'oldautosave.ck2.cosave' -> 'olderautosave.ck2.cosave'");
+                const int dropLines = CountLogLinesContaining(
+                    "co-save: dropped 'olderautosave.ck2.cosave'");
+                const int autoWriteLines = CountLogLinesContaining("co-save: wrote '");
+                const int rotateInfoLines = CountLogLinesContainingAtLevel("co-save: rotated '", 0);
+                const int rotateWarnLines = CountLogLinesContainingAtLevel("co-save: rotated '", 1);
+                const int dropInfoLines = CountLogLinesContainingAtLevel("co-save: dropped '", 0);
+                const int dropWarnLines = CountLogLinesContainingAtLevel("co-save: dropped '", 1);
+                const int autoWriteInfoLines = CountLogLinesContainingAtLevel("co-save: wrote '", 0);
+                const int autoWriteWarnLines = CountLogLinesContainingAtLevel("co-save: wrote '", 1);
+                for (int generation = 0; generation < 4; ++generation)
+                {
+                    if (generation > 0)
+                        rotateChainSaves();
+                    std::string chainText = chainSaveText(chainChecksums[generation]);
+                    if (!WriteTestText(playsetSaveW + L"\\autosave.ck2", chainText.c_str()))
+                        return Fail("could not write the autosave co-save rotation fixture");
+                    problem = emit("cosave autosave written event", 2, "save games/autosave.ck2",
+                                   0, 0, 0);
+                    if (!problem.empty()) return Fail("%s", problem.c_str());
+                    if (generation >= 2 &&
+                        (!cosaveShows(L"autosave", chainChecksums[generation]) ||
+                         !cosaveShows(L"oldautosave", chainChecksums[generation - 1]) ||
+                         !cosaveShows(L"olderautosave", chainChecksums[generation - 2])))
+                        return Fail("AutoWritten left the autosave co-save chain with the wrong identities");
+                }
+                for (const wchar_t* name : chainNames)
+                    if (readText(playsetSaveW + L"\\" + name + L".ck2.cosave")
+                            .find(chainChecksums[0]) != std::string::npos)
+                        return Fail("the fourth AutoWritten did not drop the oldest co-save");
+                if (CountLogLinesContaining(
+                        "co-save: rotated 'autosave.ck2.cosave' -> 'oldautosave.ck2.cosave'") !=
+                        autoRotateLines + 3 ||
+                    CountLogLinesContaining(
+                        "co-save: rotated 'oldautosave.ck2.cosave' -> 'olderautosave.ck2.cosave'") !=
+                        oldRotateLines + 2 ||
+                    CountLogLinesContaining("co-save: dropped 'olderautosave.ck2.cosave'") !=
+                        dropLines + 1 ||
+                    CountLogLinesContaining("co-save: wrote '") != autoWriteLines + 4 ||
+                    CountLogLinesContainingAtLevel("co-save: rotated '", 0) !=
+                        rotateInfoLines + 5 ||
+                    CountLogLinesContainingAtLevel("co-save: rotated '", 1) != rotateWarnLines ||
+                    CountLogLinesContainingAtLevel("co-save: dropped '", 0) != dropInfoLines + 1 ||
+                    CountLogLinesContainingAtLevel("co-save: dropped '", 1) != dropWarnLines ||
+                    CountLogLinesContainingAtLevel("co-save: wrote '", 0) !=
+                        autoWriteInfoLines + 4 ||
+                    CountLogLinesContainingAtLevel("co-save: wrote '", 1) != autoWriteWarnLines)
+                    return Fail("AutoWritten rotation did not log one info line per rename, drop and write");
+
+                // Ironman save skips with one line and writes no file.
+                if (!WriteTestText(playsetSaveW + L"\\ironman.ck2", saveText.c_str()))
+                    return Fail("could not write the ironman save fixture");
+                const int ironmanSaveLines = CountLogLinesContaining("ironman save");
+                const int ironmanSaveWarnLines = CountLogLinesContainingAtLevel("ironman save", 1);
+                const int ironmanWriteLines = CountLogLinesContaining("co-save: wrote '");
+                problem = emit("cosave ironman save event", 1, "save games/ironman.ck2", 0, 0, 1);
+                if (!problem.empty()) return Fail("%s", problem.c_str());
+                if (fileExists(playsetSaveW + L"\\ironman.ck2.cosave") ||
+                    CountLogLinesContaining("ironman save") != ironmanSaveLines + 1 ||
+                    CountLogLinesContainingAtLevel("ironman save", 1) !=
+                        ironmanSaveWarnLines + 1 ||
+                    CountLogLinesContaining("co-save: wrote '") != ironmanWriteLines)
+                    return Fail("an ironman save did not skip with one warning line and no write line");
+
+                // Ironman load clears the store with one line and attaches nothing.
+                problem = CheckHttp(port, "cosave bridge write value again", "GET",
+                                    "/httptest/cosave/writevalue", "", 200, {"\"value\":12"});
+                if (!problem.empty()) return Fail("%s", problem.c_str());
+                const int ironmanLoadLines = CountLogLinesContaining("ironman load");
+                problem = emit("cosave ironman load begin", 3, "save games/cosavetest.ck2", 0, 0, 0);
+                if (!problem.empty()) return Fail("%s", problem.c_str());
+                problem = emit("cosave ironman load end", 4, "save games/cosavetest.ck2", 0, 0, 1);
+                if (!problem.empty()) return Fail("%s", problem.c_str());
+                if (CountLogLinesContaining("ironman load") != ironmanLoadLines + 1)
+                    return Fail("an ironman load did not log its skip line");
+                problem = CheckHttp(port, "cosave ironman load cleared", "GET",
+                                    "/httptest/cosave/readvalue", "", 200,
+                                    {"\"value\":0", "\"has\":false"});
+                if (!problem.empty()) return Fail("%s", problem.c_str());
+
+                // LoadEnd with no path (cloud or multiplayer) clears the store silently.
+                problem = CheckHttp(port, "cosave bridge write value for cloud", "GET",
+                                    "/httptest/cosave/writevalue", "", 200, {"\"value\":12"});
+                if (!problem.empty()) return Fail("%s", problem.c_str());
+                problem = emit("cosave cloud load end", 4, nullptr, 0, 0, 0);
+                if (!problem.empty()) return Fail("%s", problem.c_str());
+                problem = CheckHttp(port, "cosave cloud load cleared", "GET",
+                                    "/httptest/cosave/readvalue", "", 200,
+                                    {"\"value\":0", "\"has\":false"});
+                if (!problem.empty()) return Fail("%s", problem.c_str());
+
+                // A missing co-save leaves the store empty with one warning line.
+                if (!WriteTestText(playsetSaveW + L"\\missing.ck2", saveText.c_str()))
+                    return Fail("could not write the missing co-save fixture");
+                problem = CheckHttp(port, "cosave bridge write value for missing", "GET",
+                                    "/httptest/cosave/writevalue", "", 200, {"\"value\":12"});
+                if (!problem.empty()) return Fail("%s", problem.c_str());
+                const int missingLines = CountLogLinesContaining("no co-save beside");
+                const int missingWarnLines = CountLogLinesContainingAtLevel("no co-save beside", 1);
+                problem = emit("cosave missing load begin", 3, "save games/missing.ck2", 0, 0, 0);
+                if (!problem.empty()) return Fail("%s", problem.c_str());
+                problem = emit("cosave missing load end", 4, "save games/missing.ck2", 0, 0, 0);
+                if (!problem.empty()) return Fail("%s", problem.c_str());
+                if (CountLogLinesContaining("no co-save beside") != missingLines + 1 ||
+                    CountLogLinesContainingAtLevel("no co-save beside", 1) != missingWarnLines + 1)
+                    return Fail("a missing co-save did not log one warning line");
+                problem = CheckHttp(port, "cosave missing left store empty", "GET",
+                                    "/httptest/cosave/readvalue", "", 200,
+                                    {"\"value\":0", "\"has\":false"});
+                if (!problem.empty()) return Fail("%s", problem.c_str());
+
+                // A mismatched checksum refuses the co-save with one line and leaves the file intact.
+                if (!WriteTestText(playsetSaveW + L"\\mismatch.ck2", saveText.c_str()))
+                    return Fail("could not write the mismatch save fixture");
+                std::string mismatchCosave =
+                    "{\"format\":1,\"identity\":{\"scheme\":\"payload-checksum\",\"checksum\":"
+                    "\"ffffffffffffffffffffffffffffffff\",\"saveName\":\"mismatch.ck2\","
+                    "\"saveSize\":";
+                mismatchCosave += std::to_string(saveText.size());
+                mismatchCosave += "},\"mods\":{}}";
+                if (!WriteTestText(playsetSaveW + L"\\mismatch.ck2.cosave",
+                                   mismatchCosave.c_str()))
+                    return Fail("could not write the mismatch co-save fixture");
+                problem = CheckHttp(port, "cosave bridge write value for mismatch", "GET",
+                                    "/httptest/cosave/writevalue", "", 200, {"\"value\":12"});
+                if (!problem.empty()) return Fail("%s", problem.c_str());
+                const int refusalLines = CountLogLinesContaining("co-save refused: checksum");
+                const int refusalWarnLines =
+                    CountLogLinesContainingAtLevel("co-save refused: checksum", 1);
+                problem = emit("cosave mismatch load begin", 3, "save games/mismatch.ck2", 0, 0, 0);
+                if (!problem.empty()) return Fail("%s", problem.c_str());
+                problem = emit("cosave mismatch load end", 4, "save games/mismatch.ck2", 0, 0, 0);
+                if (!problem.empty()) return Fail("%s", problem.c_str());
+                if (CountLogLinesContaining("co-save refused: checksum") != refusalLines + 1 ||
+                    CountLogLinesContainingAtLevel("co-save refused: checksum", 1) !=
+                        refusalWarnLines + 1 ||
+                    readText(playsetSaveW + L"\\mismatch.ck2.cosave") != mismatchCosave)
+                    return Fail("a mismatched co-save was not refused with one warning line and left untouched");
+                problem = CheckHttp(port, "cosave mismatch left store empty", "GET",
+                                    "/httptest/cosave/readvalue", "", 200,
+                                    {"\"value\":0", "\"has\":false"});
+                if (!problem.empty()) return Fail("%s", problem.c_str());
+
+                // A fault inside the managed observer is logged once and never reaches the caller.
+                problem = CheckHttp(port, "cosave bridge write value for fault", "GET",
+                                    "/httptest/cosave/writevalue", "", 200, {"\"value\":12"});
+                if (!problem.empty()) return Fail("%s", problem.c_str());
+                const std::string cosaveBeforeFault = readText(cosavetestCosave);
+                const int faultLines = CountLogLinesContaining("co-save observer failed");
+                SetEnvironmentVariableW(L"CK2NET_TEST_COSAVE_FAULT", L"1");
+                problem = emit("cosave faulted event", 1, "save games/cosavetest.ck2", 0, 0, 0);
+                SetEnvironmentVariableW(L"CK2NET_TEST_COSAVE_FAULT", nullptr);
+                if (!problem.empty()) return Fail("%s", problem.c_str());
+                if (CountLogLinesContaining("co-save observer failed") != faultLines + 1 ||
+                    readText(cosavetestCosave) != cosaveBeforeFault)
+                    return Fail("a fault in the managed observer was not caught with one log line "
+                                "and the native event call did not return");
+                g_testHostActiveUserDirectory.clear();
+            }
             {
                 auto expectStatus = [&](const char* label, int phase, int pausedKnown, int paused,
                                         int speedKnown, int speed, int dateKnown, int date,

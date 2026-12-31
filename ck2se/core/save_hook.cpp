@@ -23,6 +23,7 @@ namespace {
 constexpr std::uint64_t kIdSerialiser = 22048ull;       // 0x140C369D0
 constexpr std::uint64_t kIdMagicSerialiser = 22049ull;  // 0x140C36F10
 constexpr std::uint64_t kIdSaveCall = 12269ull;         // 0x140680E40
+constexpr std::uint64_t kIdConsoleSave = 12270ull;      // 0x140681100
 constexpr std::uint64_t kIdAutoSave = 12069ull;         // 0x14065B490
 constexpr std::uint64_t kIdLoadBegin = 13709ull;        // 0x14077E900
 constexpr std::uint64_t kIdLoadPayload = 13711ull;      // 0x14077ED90
@@ -205,7 +206,7 @@ struct Installed {
 };
 
 Listener g_listeners[kMaxListeners] = {};
-Installed g_installed[6] = {};
+Installed g_installed[7] = {};
 SaveHookAddresses g_addresses{};
 bool g_started = false;
 bool g_use_stand_in_write_dir = false;
@@ -220,6 +221,7 @@ GetWriteDirFn g_get_write_dir = nullptr;
 using SerialiserFn = std::uint64_t (*)(void*, void*, void*, void*, void*, void*);
 using MagicSerialiserFn = std::uint64_t (*)(void*, void*, void*, void*);
 using SaveCallFn = std::uint32_t (*)(void*, void*, char, char);
+using ConsoleSaveFn = char (*)(void*, void*, char, char);
 using AutoSaveFn = void (*)(void*);
 using LoadBeginFn = void (*)(void*, void*);
 using LoadPayloadFn = void (*)(void*, void*);
@@ -227,6 +229,7 @@ using LoadPayloadFn = void (*)(void*, void*);
 SerialiserFn g_serialiser_original = nullptr;
 MagicSerialiserFn g_magic_serialiser_original = nullptr;
 SaveCallFn g_save_call_original = nullptr;
+ConsoleSaveFn g_console_save_original = nullptr;
 AutoSaveFn g_auto_save_original = nullptr;
 LoadBeginFn g_load_begin_original = nullptr;
 LoadPayloadFn g_load_payload_original = nullptr;
@@ -421,6 +424,28 @@ std::uint32_t SaveCallDetour(void* context, void* save_object, char a3, char a4)
     return result;
 }
 
+// The console save body returns the serialiser result as a char and takes the path as a
+// std::string at param_2 offset 0. The string stays valid through the call; read it first so a
+// faulted read can retry after the call without losing the completion event.
+char ConsoleSaveDetour(void* context, void* path_object, char a3, char a4) {
+    char path[kPathMax] = {};
+    bool truncated = false;
+    bool readable = false;
+    if (g_listener_count.load(std::memory_order_acquire) != 0) {
+        readable = ReadStreamPath(path_object, 0x0, path, sizeof(path), &truncated);
+    }
+    const char result = g_console_save_original(context, path_object, a3, a4);
+    if (g_listener_count.load(std::memory_order_acquire) != 0) {
+        if (!readable) {
+            readable = ReadStreamPath(path_object, 0x0, path, sizeof(path), &truncated);
+        }
+        void* world = RunFaultTolerant(&ReadWorldGlobalTolerant);
+        Emit(kSaveEvent_Written, readable ? path : nullptr, truncated, world,
+             result != '\0' ? 0 : 6);
+    }
+    return result;
+}
+
 // The path local is gone by the time the write returns: copy it before the call.
 void AutoSaveDetour(void* context) {
     ForgetSavePath();
@@ -478,11 +503,12 @@ struct TargetSpec {
     const char* name;
 };
 
-const TargetSpec kTargets[6] = {
+const TargetSpec kTargets[7] = {
     {kIdSerialiser, reinterpret_cast<void*>(&SerialiserDetour), "save serialiser"},
     {kIdMagicSerialiser, reinterpret_cast<void*>(&MagicSerialiserDetour),
      "magic serialiser"},
     {kIdSaveCall, reinterpret_cast<void*>(&SaveCallDetour), "named save"},
+    {kIdConsoleSave, reinterpret_cast<void*>(&ConsoleSaveDetour), "console save body"},
     {kIdLoadBegin, reinterpret_cast<void*>(&LoadBeginDetour), "load entry"},
     {kIdLoadPayload, reinterpret_cast<void*>(&LoadPayloadDetour), "payload loader"},
     {kIdAutoSave, reinterpret_cast<void*>(&AutoSaveDetour), "autosave body"},
@@ -493,15 +519,16 @@ void ClearOriginal(std::size_t index) {
         case 0: g_serialiser_original = nullptr; break;
         case 1: g_magic_serialiser_original = nullptr; break;
         case 2: g_save_call_original = nullptr; break;
-        case 3: g_load_begin_original = nullptr; break;
-        case 4: g_load_payload_original = nullptr; break;
-        case 5: g_auto_save_original = nullptr; break;
+        case 3: g_console_save_original = nullptr; break;
+        case 4: g_load_begin_original = nullptr; break;
+        case 5: g_load_payload_original = nullptr; break;
+        case 6: g_auto_save_original = nullptr; break;
         default: break;
     }
 }
 
 void UninstallAll() {
-    for (std::size_t index = 0; index < 6; ++index) {
+    for (std::size_t index = 0; index < 7; ++index) {
         if (!g_installed[index].active) continue;
         const HookResult result = hook_uninstall(&g_installed[index].handle);
         if (result == HookResult::Ok) {
@@ -524,9 +551,10 @@ void CaptureOriginal(std::size_t index) {
             g_magic_serialiser_original = hook_original<MagicSerialiserFn>(handle);
             break;
         case 2: g_save_call_original = hook_original<SaveCallFn>(handle); break;
-        case 3: g_load_begin_original = hook_original<LoadBeginFn>(handle); break;
-        case 4: g_load_payload_original = hook_original<LoadPayloadFn>(handle); break;
-        case 5: g_auto_save_original = hook_original<AutoSaveFn>(handle); break;
+        case 3: g_console_save_original = hook_original<ConsoleSaveFn>(handle); break;
+        case 4: g_load_begin_original = hook_original<LoadBeginFn>(handle); break;
+        case 5: g_load_payload_original = hook_original<LoadPayloadFn>(handle); break;
+        case 6: g_auto_save_original = hook_original<AutoSaveFn>(handle); break;
         default: break;
     }
 }
@@ -568,7 +596,7 @@ bool SaveHookStart() {
     g_addresses.world_global = reinterpret_cast<void*>(
         reinterpret_cast<std::uintptr_t>(host) + kWorldGlobalRva);
 
-    for (std::size_t index = 0; index < 6; ++index) {
+    for (std::size_t index = 0; index < 7; ++index) {
         HookHandle handle{};
         const HookResult result = hook_install_by_id_with_fault_context(
             kTargets[index].id, kTargets[index].detour, nullptr, &handle);
@@ -592,8 +620,8 @@ bool SaveHookStart() {
 
     g_started = true;
     LogWrite(LogLevel::Info,
-             "save hooks: installed on the two serialisers, the named save, the autosave body "
-             "and the loader pair; %zu listener(s)",
+             "save hooks: installed on the two serialisers, the named save, the console save "
+             "body, the autosave body and the loader pair; %zu listener(s)",
              SaveHookListenerCount());
     return true;
 }
@@ -686,18 +714,20 @@ bool SaveHookStartForTests(const SaveHookAddresses& addresses, const char* write
         void* detour;
         const char* name;
     };
-    const TestTarget targets[6] = {
+    const TestTarget targets[7] = {
         {addresses.serialiser, reinterpret_cast<void*>(&SerialiserDetour), "save serialiser"},
         {addresses.magic_serialiser, reinterpret_cast<void*>(&MagicSerialiserDetour),
          "magic serialiser"},
         {addresses.save_call, reinterpret_cast<void*>(&SaveCallDetour), "named save"},
+        {addresses.console_save, reinterpret_cast<void*>(&ConsoleSaveDetour),
+         "console save body"},
         {addresses.load_begin, reinterpret_cast<void*>(&LoadBeginDetour), "load entry"},
         {addresses.load_payload, reinterpret_cast<void*>(&LoadPayloadDetour),
          "payload loader"},
         {addresses.auto_save, reinterpret_cast<void*>(&AutoSaveDetour), "autosave body"},
     };
 
-    for (std::size_t index = 0; index < 6; ++index) {
+    for (std::size_t index = 0; index < 7; ++index) {
         if (targets[index].target == nullptr) continue;
         HookResult result = HookResult::Ok;
         if (!InstallOne(index, targets[index].target, targets[index].detour, &result)) {

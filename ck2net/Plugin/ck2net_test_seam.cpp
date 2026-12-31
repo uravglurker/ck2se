@@ -3068,10 +3068,70 @@ CK2SE_PLUGIN_EXPORT int Ck2NetTest_GameWorkQueueDepth() {
 CK2SE_PLUGIN_EXPORT void Ck2NetTest_SetSaveSerialising(int serialising) {
     g_saveSerialising.store(serialising != 0, std::memory_order_release);
 }
+CK2SE_PLUGIN_EXPORT int Ck2NetTest_SaveSerialising() {
+    return g_saveSerialising.load(std::memory_order_acquire) ? 1 : 0;
+}
+CK2SE_PLUGIN_EXPORT unsigned long long Ck2NetTest_SaveGuardClearedCount() {
+    return g_saveGuardClearedCount.load(std::memory_order_relaxed);
+}
 CK2SE_PLUGIN_EXPORT void Ck2NetTest_SaveEvent(int event) {
     Ck2seSaveEvent record{};
     record.event = static_cast<std::uint32_t>(event);
     SaveEventObserver(&record);
+}
+CK2SE_PLUGIN_EXPORT void Ck2NetTest_SaveEventFull(int event, const char* streamPath, int flags,
+                                                   int result, int ironman) {
+    Ck2seSaveEvent record{};
+    record.event = static_cast<std::uint32_t>(event);
+    record.flags = static_cast<std::uint32_t>(flags);
+    record.result = result;
+    record.ironman = static_cast<std::uint32_t>(ironman);
+    record.stream_path = streamPath;
+    char saveName[512] = {};
+    if (streamPath != nullptr && streamPath[0] != '\0') {
+        const char* leaf = streamPath;
+        for (const char* at = streamPath; *at != '\0'; ++at) {
+            if (*at == '/' || *at == '\\') leaf = at + 1;
+        }
+        std::snprintf(saveName, sizeof(saveName), "%s", leaf);
+        record.save_name = saveName;
+    }
+    SaveEventObserver(&record);
+}
+CK2SE_PLUGIN_EXPORT void Ck2NetTest_SetSaveObserver(void* observer) {
+    TableSetSaveEventObserver(observer);
+}
+CK2SE_PLUGIN_EXPORT int Ck2NetTest_SaveObserverInstalled() {
+    return g_saveEventObserver.load(std::memory_order_acquire) != nullptr ? 1 : 0;
+}
+CK2SE_PLUGIN_EXPORT void* Ck2NetTest_SaveObserver() {
+    return reinterpret_cast<void*>(g_saveEventObserver.load(std::memory_order_acquire));
+}
+namespace {
+char g_testActiveUserDirectory[1024] = {};
+std::uint32_t TestActiveUserDirectory(char* buffer, std::uint32_t capacity) {
+    const std::size_t length = std::strlen(g_testActiveUserDirectory);
+    if (buffer == nullptr || capacity <= length) return 0;
+    std::memcpy(buffer, g_testActiveUserDirectory, length);
+    buffer[length] = '\0';
+    return static_cast<std::uint32_t>(length);
+}
+}  // namespace
+CK2SE_PLUGIN_EXPORT void Ck2NetTest_SetActiveUserDirectory(const char* utf8) {
+    if (utf8 == nullptr || utf8[0] == '\0') {
+        g_testActiveUserDirectory[0] = '\0';
+        ck2net::SetActiveUserDirectorySource(nullptr);
+        return;
+    }
+    std::snprintf(g_testActiveUserDirectory, sizeof(g_testActiveUserDirectory), "%s", utf8);
+    ck2net::SetActiveUserDirectorySource(&TestActiveUserDirectory);
+}
+CK2SE_PLUGIN_EXPORT void* Ck2NetTest_ActiveUserDirectorySource() {
+    return reinterpret_cast<void*>(ck2net::ActiveUserDirectorySource());
+}
+CK2SE_PLUGIN_EXPORT void Ck2NetTest_RestoreActiveUserDirectorySource(void* source) {
+    ck2net::SetActiveUserDirectorySource(
+        reinterpret_cast<ck2net::ActiveUserDirectoryFn>(source));
 }
 CK2SE_PLUGIN_EXPORT unsigned char Ck2NetTest_WriteGameTime(const int* request, int* reply) {
     return ck2net::GameTimeWrite(request, reply);

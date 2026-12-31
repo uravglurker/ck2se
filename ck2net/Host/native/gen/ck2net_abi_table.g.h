@@ -1,15 +1,15 @@
 // GENERATED FILE - do not edit. Regenerate with: dotnet tools/Ck2se/Tools/bin/Release/net10.0/Ck2se.Tools.dll gen-abi
 //
 // Source: ck2net/gen/abi.csv
-//   sha256 4045dfbe23dee5c1f3a8a8c25754d4808c5b7eb923e1dd626b343acee3232608; 209 table words, ABI version 107, 1672 bytes on x64.
+//   sha256 01a075b08a8ef0b34ab03bad5a8819f6e6a1f0f8e0f29e15bacebc1712101b02; 210 table words, ABI version 108, 1680 bytes on x64.
 //
 // Include inside the owning namespace. The table is append-only: a new entry goes at the
 // end of abi.csv and never between two existing rows.
 
-constexpr int kAbiTableVersion = 107;
-constexpr int kAbiTableWords = 209;
-constexpr int kAbiTableBytes = 1672;
-constexpr int kAbiEntryCount = 208;
+constexpr int kAbiTableVersion = 108;
+constexpr int kAbiTableWords = 210;
+constexpr int kAbiTableBytes = 1680;
+constexpr int kAbiEntryCount = 209;
 
 // One typedef per distinct native signature. A new ABI row names its typedef in abi.csv.
 using RegisterFn = unsigned char(__cdecl*)(const char* name, int valueKind, void* body, void* state);
@@ -156,6 +156,7 @@ using SetContentWeightedBlockFloatFn = unsigned char(__cdecl*)(const char* kind,
 using RegisterDefinedTextV2Fn = unsigned char(__cdecl*)(const char* kind, const char* modId, const char* name, const DefinedTextEntrySpecV2* entries, int entryCount, const char* fallbackText, void* fallbackBody, void* fallbackState, unsigned char random);
 using CharacterNameFn = int(__cdecl*)(void* character, char* buffer, int capacity);
 using ContentLookupFn = unsigned char(__cdecl*)(const char* kind, const char* name, int* outId);
+using SetSaveEventObserverFn = void(__cdecl*)(void* observer);
 
 struct Table {
     int Version;
@@ -367,6 +368,7 @@ struct Table {
     CharacterNameFn CharacterName;
     ScopeFn CharacterPrimaryTitle;
     ContentLookupFn ContentLookup;
+    SetSaveEventObserverFn SetSaveEventObserver;
 };
 
 // 1 when every function word is set: a missing mirror assignment is refused rather than called.
@@ -578,5 +580,6 @@ inline bool AbiTableComplete(const Table& table) {
            table.RegisterDefinedTextV2 != nullptr &&
            table.CharacterName != nullptr &&
            table.CharacterPrimaryTitle != nullptr &&
-           table.ContentLookup != nullptr;
+           table.ContentLookup != nullptr &&
+           table.SetSaveEventObserver != nullptr;
 }

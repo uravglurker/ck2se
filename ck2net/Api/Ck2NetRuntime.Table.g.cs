@@ -1,7 +1,7 @@
 // GENERATED FILE - do not edit. Regenerate with: dotnet tools/Ck2se/Tools/bin/Release/net10.0/Ck2se.Tools.dll gen-abi
 //
 // Source: ck2net/gen/abi.csv
-//   sha256 4045dfbe23dee5c1f3a8a8c25754d4808c5b7eb923e1dd626b343acee3232608; 209 table words, ABI version 107, 1672 bytes on x64.
+//   sha256 01a075b08a8ef0b34ab03bad5a8819f6e6a1f0f8e0f29e15bacebc1712101b02; 210 table words, ABI version 108, 1680 bytes on x64.
 
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -10,13 +10,13 @@ namespace Ck2Net.Api
 {
     internal static unsafe partial class Ck2NetRuntime
     {
-        internal const int Version = 107;
+        internal const int Version = 108;
 
-        internal const int TableWords = 209;
+        internal const int TableWords = 210;
 
-        internal const int TableBytes = 1672;
+        internal const int TableBytes = 1680;
 
-        internal const int EntryCount = 208;
+        internal const int EntryCount = 209;
 
         /// <summary>The host's function table. Append, never insert or reorder.</summary>
         [StructLayout(LayoutKind.Sequential)]
@@ -440,6 +440,8 @@ namespace Ck2Net.Api
             public delegate* unmanaged[Cdecl]<nint, nint> CharacterPrimaryTitle;
             // ContentLookup: Resolves a content declaration reference by kind and name: kind is the descriptor kind (for example trait or building) or its manifest alias; a ledger row for the kind and name answers 1 when applied with its recorded engine id (an ordinal or the id field the kind carries, -1 when the kind has no engine id), 0 before the content window, and 2 when still declared or recorded after the window; with no ledger row it answers 0 before the content window and, after it, looks up an existing shipped definition through the kind registry and answers 1 with its id field, or 2 when no definition resolves; an unknown kind or a missing kind, name or outId answers 6; plain values only, no handle.
             public delegate* unmanaged[Cdecl]<nint, nint, int*, byte> ContentLookup;
+            // SetSaveEventObserver: Installs the managed save-event observer thunk, called on the game thread from SaveEventObserver for Written, AutoWritten, LoadBegin, LoadEnd and the pump's SessionReset; null clears it, and without an observer the plugin behaves as before.
+            public delegate* unmanaged[Cdecl]<nint, void> SetSaveEventObserver;
         }
 
         /// <summary>Fills every null table word with a fail-closed stub so no bound table has a null word.</summary>
@@ -861,6 +863,8 @@ namespace Ck2Net.Api
                 table.CharacterPrimaryTitle = &RefuseAbiWord_10;
             if (table.ContentLookup == null)
                 table.ContentLookup = &RefuseAbiWord_83;
+            if (table.SetSaveEventObserver == null)
+                table.SetSaveEventObserver = &RefuseAbiWord_55;
         }
 
         /// <summary>True when every function word of the table is non-null.</summary>
@@ -1073,7 +1077,8 @@ namespace Ck2Net.Api
                    table.RegisterDefinedTextV2 != null &&
                    table.CharacterName != null &&
                    table.CharacterPrimaryTitle != null &&
-                   table.ContentLookup != null;
+                   table.ContentLookup != null &&
+                   table.SetSaveEventObserver != null;
         }
 
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]

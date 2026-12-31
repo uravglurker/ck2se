@@ -1,5 +1,5 @@
 // The world as an id set. One id array per game day, every caller in that day reuses it, nothing is refused.
-// The world source is the vector at world+0x100 (bucket A only; +0x148 is not enumerated) and the province array at +0x278.
+// The world source is the vector at world+0x100 (bucket A only; +0x148 is not enumerated), the province array at +0x278 and the title pool behind the title_pool cell.
 // The array holds ids, not handles: a handle dies with the call that produced it, an id is re-resolvable through the by-id registry.
 // The day is (world+0x34c - 43800000) / 0x18; a load is detected by the world-ctor epoch, not by the date.
 // The scan counter is attribution: the second scan by a caller in a day writes one line, and the world is still served.
@@ -13,6 +13,7 @@ namespace ck2net {
 enum WorldSource : int {
     kWorldSourceCharacters = 0,
     kWorldSourceProvinces = 1,
+    kWorldSourceTitles = 2,   // allocated title pool entries, in pool id order
     kWorldSourceCount
 };
 

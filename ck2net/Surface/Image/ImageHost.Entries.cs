@@ -648,6 +648,10 @@ internal sealed unsafe partial class ImageHost
         RefuseInt("QueueGameThreadWork", "a frozen image has no pump tick to drain a work queue");
 
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static void SetSaveEventObserverEntry(nint observer) =>
+        RefuseVoid("SetSaveEventObserver", "a frozen image has no live game thread to deliver save events");
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
     private static byte ReadGameStatusEntry(int* values, byte* nameUtf8, int nameCapacity)
     {
         if (values != null)

@@ -310,6 +310,7 @@ if(CK2SE_NETHOST_DIR)
     ck2net_plugin_test_main.cpp
     ck2net_plugin_test_fixture.cpp
     ck2net_plugin_test_game_thread.cpp
+    ck2net_plugin_test_save_bridge.cpp
     ck2net_plugin_test_rules.cpp
     ck2net_plugin_test_detour.cpp
     ck2net_plugin_test_action.cpp

@@ -11,6 +11,7 @@ namespace Ck2Net.Api
     {
         internal const int WorldSourceCharacters = 0;
         internal const int WorldSourceProvinces = 1;
+        internal const int WorldSourceTitles = 2;
 
         /// <summary>The enumerated id count of one world source.</summary>
         internal static unsafe int WorldSourceCount(int source)
