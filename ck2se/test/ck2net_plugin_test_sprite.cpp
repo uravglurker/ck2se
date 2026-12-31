@@ -2,6 +2,7 @@
 // engine-free transform and strip stages, the mod-root path rules, the worker thread that
 // decodes and assembles and the pump-tick drain of the completion list.
 #include "ck2net_plugin_test_fixture.h"
+#include "ck2net_screenshot.h"
 #include "ck2net_sprite.h"
 
 #include <cmath>
@@ -98,6 +99,21 @@ const unsigned char kGifHeaderOnly[] = {0x47, 0x49, 0x46, 0x38, 0x39, 0x61};
 // GIF header claiming 8193 x 1: the decoder refuses it on the side limit.
 const unsigned char kGifSideLimit[] = {0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 0x01, 0x20, 0x01,
                                        0x00, 0x00, 0x00, 0x00};
+
+// Animated 4x4, five full-canvas frames: strip 20x4, non-power-of-two width.
+const unsigned char kGifAnim[] = {
+    0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 0x04, 0x00, 0x04, 0x00, 0xF1, 0x00, 0x00, 0xFF, 0x00,
+    0x00, 0x00, 0xFF, 0x00, 0x00, 0x00, 0xFF, 0x00, 0xFF, 0xFF, 0x21, 0xFF, 0x0B, 0x4E, 0x45,
+    0x54, 0x53, 0x43, 0x41, 0x50, 0x45, 0x32, 0x2E, 0x30, 0x03, 0x01, 0x02, 0x00, 0x00, 0x21,
+    0xF9, 0x04, 0x05, 0x05, 0x00, 0x03, 0x00, 0x2C, 0x00, 0x00, 0x00, 0x00, 0x04, 0x00, 0x04,
+    0x00, 0x00, 0x02, 0x0D, 0x04, 0x41, 0x10, 0x04, 0x41, 0x10, 0x04, 0x41, 0x10, 0x04, 0x41,
+    0x10, 0x05, 0x00, 0x21, 0xF9, 0x04, 0x09, 0x0C, 0x00, 0x03, 0x00, 0x2C, 0x01, 0x00, 0x01,
+    0x00, 0x02, 0x00, 0x02, 0x00, 0x00, 0x02, 0x04, 0x0C, 0xC7, 0x31, 0x05, 0x00, 0x21, 0xF9,
+    0x04, 0x05, 0x14, 0x00, 0x03, 0x00, 0x2C, 0x03, 0x00, 0x03, 0x00, 0x01, 0x00, 0x01, 0x00,
+    0x00, 0x02, 0x02, 0x54, 0x01, 0x00, 0x21, 0xF9, 0x04, 0x0D, 0x07, 0x00, 0x03, 0x00, 0x2C,
+    0x00, 0x00, 0x00, 0x00, 0x02, 0x00, 0x01, 0x00, 0x00, 0x02, 0x02, 0x0C, 0x53, 0x00, 0x21,
+    0xF9, 0x04, 0x05, 0x03, 0x00, 0x03, 0x00, 0x2C, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x01,
+    0x00, 0x00, 0x02, 0x02, 0x54, 0x01, 0x00, 0x3B};
 
 ck2net::ImageFrame MakeFrame(int width, int height, int index, int delayMs) {
     ck2net::ImageFrame frame;
@@ -352,13 +368,34 @@ void RunSpriteTests(HMODULE module) {
     auto setGameDir = reinterpret_cast<void (*)(const char*)>(
         GetProcAddress(module, "Ck2NetTest_SpriteSetGameDir"));
     auto tick = reinterpret_cast<CountFn>(GetProcAddress(module, "Ck2NetTest_Tick"));
+    auto uploadReset = reinterpret_cast<void (*)(int, int, int)>(
+        GetProcAddress(module, "Ck2NetTest_SpriteUploadReset"));
+    auto uploadScene = reinterpret_cast<void (*)(int, int, int, int)>(
+        GetProcAddress(module, "Ck2NetTest_SpriteUploadScene"));
+    auto uploadFault = reinterpret_cast<void (*)(int)>(
+        GetProcAddress(module, "Ck2NetTest_SpriteUploadFault"));
+    auto uploadMapHit = reinterpret_cast<void (*)(int)>(
+        GetProcAddress(module, "Ck2NetTest_SpriteUploadMapHit"));
+    auto uploadMetrics = reinterpret_cast<void (*)(int*)>(
+        GetProcAddress(module, "Ck2NetTest_SpriteUploadMetrics"));
+    auto uploadPixel = reinterpret_cast<int (*)(int, int, int*)>(
+        GetProcAddress(module, "Ck2NetTest_SpriteUploadPixel"));
+    auto textureSlot = reinterpret_cast<int (*)(const char*, int*)>(
+        GetProcAddress(module, "Ck2NetTest_SpriteTextureSlot"));
+    auto textureSlotKey = reinterpret_cast<int (*)(const char*, char*, int)>(
+        GetProcAddress(module, "Ck2NetTest_SpriteTextureSlotKey"));
+    auto releaseTextureSlot = reinterpret_cast<int (*)(const char*)>(
+        GetProcAddress(module, "Ck2NetTest_SpriteReleaseTextureSlot"));
     Check(declareSprite != nullptr && hasSprite != nullptr && pendingCount != nullptr &&
               workerCount != nullptr && markSprites != nullptr && rollbackTo != nullptr &&
               applyContent != nullptr && resetApplied != nullptr && clearPending != nullptr &&
               modRootFrom != nullptr && resolvePath != nullptr && readyCount != nullptr &&
               readyName != nullptr && readyInfo != nullptr && readyPixel != nullptr &&
               workerIdle != nullptr && workerRunning != nullptr && spriteShutdown != nullptr &&
-              setGameDir != nullptr && tick != nullptr,
+              setGameDir != nullptr && tick != nullptr && uploadReset != nullptr &&
+              uploadScene != nullptr && uploadFault != nullptr && uploadMapHit != nullptr &&
+              uploadMetrics != nullptr && uploadPixel != nullptr && textureSlot != nullptr &&
+              textureSlotKey != nullptr && releaseTextureSlot != nullptr,
           "the sprite seams are exported");
     if (declareSprite == nullptr || hasSprite == nullptr || pendingCount == nullptr ||
         workerCount == nullptr || markSprites == nullptr || rollbackTo == nullptr ||
@@ -366,8 +403,15 @@ void RunSpriteTests(HMODULE module) {
         modRootFrom == nullptr || resolvePath == nullptr || readyCount == nullptr ||
         readyName == nullptr || readyInfo == nullptr || readyPixel == nullptr ||
         workerIdle == nullptr || workerRunning == nullptr || spriteShutdown == nullptr ||
-        setGameDir == nullptr || tick == nullptr)
+        setGameDir == nullptr || tick == nullptr || uploadReset == nullptr ||
+        uploadScene == nullptr || uploadFault == nullptr || uploadMapHit == nullptr ||
+        uploadMetrics == nullptr || uploadPixel == nullptr || textureSlot == nullptr ||
+        textureSlotKey == nullptr || releaseTextureSlot == nullptr)
         return;
+
+    // The upload double: a fake device/handler scene so SpriteTick's game-thread half runs
+    // without D3D or the game image.
+    uploadReset(0, 4096, 4096);
 
     const int size = 32;
     const int version = 1;
@@ -613,12 +657,27 @@ void RunSpriteTests(HMODULE module) {
     CreateDirectoryW(gameDir.c_str(), nullptr);
     CreateDirectoryW(gameModRoot.c_str(), nullptr);
     CreateDirectoryW((gameModRoot + L"\\gfx").c_str(), nullptr);
+    // 3x3 opaque red BGRA: a non-power-of-two single-frame strip for the POT option check.
+    unsigned char wideBgra[3 * 3 * 4] = {};
+    for (std::size_t pixel = 0; pixel < 9; ++pixel) {
+        wideBgra[pixel * 4 + 0] = 0;
+        wideBgra[pixel * 4 + 1] = 0;
+        wideBgra[pixel * 4 + 2] = 255;
+        wideBgra[pixel * 4 + 3] = 255;
+    }
+    unsigned long long wideBytes = 0;
+    long wideHr = 0;
+    unsigned long wideError = 0;
+    const bool wideWritten =
+        ck2net::WriteScreenshotPngAtomic((gfxDir + L"\\wide.png").c_str(), 3, 3, wideBgra,
+                                         &wideBytes, &wideHr, &wideError) == 0;
     const bool fixtures =
         WriteFileBytes(gfxDir + L"\\pixel.png", kPng2x2, sizeof(kPng2x2)) &&
+        WriteFileBytes(gfxDir + L"\\anim.gif", kGifAnim, sizeof(kGifAnim)) &&
         WriteFileBytes(gfxDir + L"\\truncated.gif", kGifHeaderOnly, sizeof(kGifHeaderOnly)) &&
         WriteFileBytes(gfxDir + L"\\overlimit.gif", kGifSideLimit, sizeof(kGifSideLimit)) &&
         WriteFileBytes(outside + L"\\secret.png", kPng2x2, sizeof(kPng2x2)) &&
-        WriteFileBytes(gameModRoot + L"\\gfx\\a.png", kPng2x2, sizeof(kPng2x2));
+        WriteFileBytes(gameModRoot + L"\\gfx\\a.png", kPng2x2, sizeof(kPng2x2)) && wideWritten;
     Check(haveTemp && fixtures, "wrote the sprite fixture tree");
     const std::string modRootUtf8 = WideToUtf8(modRoot);
     const std::string gameModRootUtf8 = WideToUtf8(gameModRoot);
@@ -849,6 +908,405 @@ void RunSpriteTests(HMODULE module) {
         Check(readyCount() == 0, "the pump tick is a no-op after shutdown");
         clearPending();
         resetApplied();
+    }
+
+    // ---- game-thread upload: CreateTexture, swizzle, wrapper, slot registration ----
+    auto queueSprite = [&](const char* spriteName, const char* source) {
+        if (declareIn("spritemod", spriteName, source, modRootUtf8.c_str(), size, version, 1, -1,
+                      0, 0, 1) != 1)
+            return false;
+        resetApplied();
+        applyContent();
+        return waitWorkerIdle();
+    };
+    auto getMetrics = [&](int* metrics) { uploadMetrics(metrics); };
+
+    {
+        clearPending();
+        resetApplied();
+        uploadReset(0, 4096, 4096);
+        Check(queueSprite("GFX_upload_ok", "gfx/pixel.png"), "upload: worker finishes one job");
+        Check(readyCount() == 1, "upload: one finished job waits for the tick");
+        const std::size_t beforeLog = g_pluginLog.size();
+        tick();
+        Check(readyCount() == 0 && hasSprite("GFX_upload_ok") == 1 && workerCount() == 0,
+              "upload: the tick drains the job, registers the name and clears the worker entry");
+        int metrics[17] = {};
+        getMetrics(metrics);
+        Check(metrics[0] == 1 && metrics[1] == 1 && metrics[2] == 1 && metrics[3] == 0 &&
+                  metrics[4] == 1 && metrics[5] == 0 && metrics[6] == 1 && metrics[7] == 0 &&
+                  metrics[8] == 0 && metrics[9] == 2 && metrics[10] == 2 && metrics[11] == 16 &&
+                  metrics[12] == 0 && metrics[13] == 1 && metrics[14] == 1 && metrics[15] == 0 &&
+                  metrics[16] == 1,
+              "upload: CreateTexture/Lock/Unlock once, one 0x20 wrapper {texture, 0, 0, 0}, one "
+              "slot");
+        Check(LoggedLineSince(beforeLog, "sprite 'GFX_upload_ok' (mod 'spritemod'): texture slot 0 "
+                                         "registered (key 'ck2net/sprite/spritemod/GFX_upload_ok', "
+                                         "2x2, 1 frame(s), source 'gfx/pixel.png')"),
+              "upload: one registration line names the slot, key, dims and source");
+        int slot[4] = {};
+        Check(textureSlot("GFX_upload_ok", slot) == 1 && slot[0] == 2 && slot[1] == 2 &&
+                  slot[2] == 0 && slot[3] == 1,
+              "upload: the texture handler map answers the key with 2x2 at slot 0");
+        char key[128] = {};
+        Check(textureSlotKey("GFX_upload_ok", key, 128) == 1 &&
+                  std::string(key) == "ck2net/sprite/spritemod/GFX_upload_ok",
+              "upload: the registration key is ck2net/sprite/<mod>/<name>");
+        int pixel[4] = {};
+        Check(uploadPixel(0, 0, pixel) == 1 && pixel[0] == 0 && pixel[1] == 0 &&
+                  pixel[2] == 255 && pixel[3] == 255,
+              "upload: straight red RGBA is stored as BGRA (0,0,255,255)");
+        Check(uploadPixel(1, 1, pixel) == 1 && pixel[0] == 255 && pixel[1] == 255 &&
+                  pixel[2] == 255 && pixel[3] == 255,
+              "upload: the bottom-right pixel follows the locked row pitch");
+        Check(textureSlot("GFX_absent", slot) == 0 &&
+                  textureSlotKey("GFX_absent", key, 128) == 0,
+              "upload: an unregistered name has no texture slot");
+    }
+
+    // ---- duplicate name: earlier registration or the engine sprite-type map wins ----
+    {
+        clearPending();
+        resetApplied();
+        uploadReset(0, 4096, 4096);
+        Check(queueSprite("GFX_dup", "gfx/pixel.png") && readyCount() == 1,
+              "duplicate: the first declaration reaches the tick");
+        tick();
+        Check(readyCount() == 0 && hasSprite("GFX_dup") == 1, "duplicate: the first upload wins");
+        int metrics[17] = {};
+        getMetrics(metrics);
+        Check(metrics[0] == 1 && metrics[4] == 1 && metrics[6] == 1,
+              "duplicate: the first registration created one texture, wrapper and slot");
+        Check(declareIn("othermod", "GFX_dup", "gfx/pixel.png", modRootUtf8.c_str(), size, version,
+                        1, -1, 0, 0, 1) == 1,
+              "duplicate: a second mod declares the same name");
+        resetApplied();
+        applyContent();
+        Check(waitWorkerIdle() && readyCount() == 1, "duplicate: the second job reaches the tick");
+        const std::size_t beforeLog = g_pluginLog.size();
+        tick();
+        Check(CountLoggedSince(beforeLog, "sprite 'GFX_dup' (mod 'othermod'): the name is already "
+                                          "registered - refused, nothing registered") == 1,
+              "duplicate: the second declaration is refused with one line before any allocation");
+        getMetrics(metrics);
+        Check(metrics[0] == 1 && metrics[4] == 1 && metrics[6] == 1 && hasSprite("GFX_dup") == 1,
+              "duplicate: the refused job creates no texture, wrapper or slot");
+        Check(textureSlot("GFX_dup", nullptr) == 0, "duplicate: the seam refuses a null output");
+        int slot[4] = {};
+        char key[128] = {};
+        Check(textureSlot("GFX_dup", slot) == 1 && slot[0] == 2 &&
+                  textureSlotKey("GFX_dup", key, 128) == 1 &&
+                  std::string(key) == "ck2net/sprite/spritemod/GFX_dup",
+              "duplicate: the first mod's slot stays mapped");
+
+        clearPending();
+        resetApplied();
+        uploadReset(0, 4096, 4096);
+        uploadMapHit(1);
+        Check(queueSprite("GFX_mapdup", "gfx/pixel.png") && readyCount() == 1,
+              "duplicate: the engine-map case reaches the tick");
+        const std::size_t mapLog = g_pluginLog.size();
+        tick();
+        uploadMapHit(0);
+        Check(CountLoggedSince(mapLog, "sprite 'GFX_mapdup' (mod 'spritemod'): the sprite-type map "
+                                       "already holds that name - refused, nothing registered") == 1,
+              "duplicate: an existing sprite-type map entry refuses with one line");
+        getMetrics(metrics);
+        Check(metrics[0] == 0 && metrics[4] == 0 && metrics[6] == 0 && hasSprite("GFX_mapdup") == 0,
+              "duplicate: the engine-map refusal allocates nothing and registers nothing");
+    }
+
+    // ---- over-limit: GetDeviceCaps dimensions refuse before any allocation ----
+    {
+        clearPending();
+        resetApplied();
+        uploadReset(0, 1, 4096);
+        Check(queueSprite("GFX_overcaps", "gfx/pixel.png") && readyCount() == 1,
+              "over-limit: the job reaches the tick");
+        const std::size_t beforeLog = g_pluginLog.size();
+        tick();
+        Check(CountLoggedSince(beforeLog, "sprite 'GFX_overcaps' (mod 'spritemod'): strip 2x2 "
+                                          "exceeds the device texture limit 1x4096 - refused, "
+                                          "nothing registered") == 1,
+              "over-limit: one warning names the dimensions and the cap");
+        int metrics[17] = {};
+        getMetrics(metrics);
+        Check(metrics[0] == 0 && metrics[4] == 0 && metrics[6] == 0 && hasSprite("GFX_overcaps") == 0,
+              "over-limit: nothing is created, wrapped or registered");
+    }
+
+    // ---- device failures: one line and every created object is released ----
+    {
+        struct FaultCase {
+            const char* name;
+            int mask;
+            const char* expected;
+            int createCalls;
+            int lockCalls;
+            int unlockCalls;
+            int releaseTextureCalls;
+            int allocCalls;
+            int freeCalls;
+            int registerCalls;
+            int legacyOk;
+        };
+        const FaultCase cases[] = {
+            {"GFX_fail_create", 1,
+             "sprite 'GFX_fail_create' (mod 'spritemod'): CreateTexture 2x2 A8R8G8B8 MANAGED "
+             "failed - nothing registered", 1, 0, 0, 0, 0, 0, 0, 0},
+            {"GFX_fail_lock", 2,
+             "sprite 'GFX_fail_lock' (mod 'spritemod'): LockRect 2x2 failed - nothing registered",
+             1, 1, 0, 1, 0, 0, 0, 0},
+            {"GFX_fail_unlock", 4,
+             "sprite 'GFX_fail_unlock' (mod 'spritemod'): UnlockRect 2x2 failed - nothing "
+             "registered", 1, 1, 1, 1, 0, 0, 0, 0},
+            {"GFX_fail_alloc", 8,
+             "sprite 'GFX_fail_alloc' (mod 'spritemod'): the 0x20 texture wrapper allocation "
+             "failed - nothing registered", 1, 1, 1, 1, 1, 0, 0, 0},
+            {"GFX_fail_register", 16,
+             "sprite 'GFX_fail_register' (mod 'spritemod'): the texture handler refused the slot "
+             "(10000 slots) - nothing registered", 1, 1, 1, 1, 1, 1, 1, 1},
+        };
+        for (const FaultCase& fault : cases) {
+            clearPending();
+            resetApplied();
+            uploadReset(0, 4096, 4096);
+            uploadFault(fault.mask);
+            Check(queueSprite(fault.name, "gfx/pixel.png") && readyCount() == 1,
+                  (std::string(fault.name) + ": the job reaches the tick").c_str());
+            const std::size_t beforeLog = g_pluginLog.size();
+            tick();
+            Check(CountLoggedSince(beforeLog, fault.expected) == 1 &&
+                      hasSprite(fault.name) == 0,
+                  (std::string(fault.name) + ": one warning line and the name is dropped").c_str());
+            int metrics[17] = {};
+            getMetrics(metrics);
+            Check(metrics[0] == fault.createCalls && metrics[1] == fault.lockCalls &&
+                      metrics[2] == fault.unlockCalls &&
+                      metrics[3] == fault.releaseTextureCalls && metrics[4] == fault.allocCalls &&
+                      metrics[5] == fault.freeCalls && metrics[6] == fault.registerCalls &&
+                      metrics[13] == 0 && metrics[14] == 0 &&
+                      (fault.legacyOk == 0 || metrics[16] == 1),
+                  (std::string(fault.name) + ": every created texture and wrapper is released")
+                      .c_str());
+            uploadFault(0);
+        }
+
+        clearPending();
+        resetApplied();
+        uploadReset(0, 4096, 4096);
+        uploadFault(64);
+        Check(queueSprite("GFX_slots_full", "gfx/pixel.png") && readyCount() == 1,
+              "slot table full: the job reaches the tick");
+        const std::size_t fullLog = g_pluginLog.size();
+        tick();
+        Check(CountLoggedSince(fullLog, "sprite 'GFX_slots_full' (mod 'spritemod'): the texture "
+                                        "handler has no free slot (10000 slots) - refused, nothing "
+                                        "registered") == 1 &&
+                  hasSprite("GFX_slots_full") == 0,
+              "slot table full: the pre-check refuses with one line");
+        int fullMetrics[17] = {};
+        getMetrics(fullMetrics);
+        Check(fullMetrics[0] == 0 && fullMetrics[4] == 0 && fullMetrics[6] == 0,
+              "slot table full: the engine registration is not called");
+        uploadFault(0);
+
+        clearPending();
+        resetApplied();
+        uploadReset(0, 4096, 4096);
+        uploadFault(32);
+        Check(queueSprite("GFX_caps_fail", "gfx/pixel.png") && readyCount() == 1,
+              "caps failure: the job reaches the tick");
+        const std::size_t capsLog = g_pluginLog.size();
+        tick();
+        Check(CountLoggedSince(capsLog, "sprite 'GFX_caps_fail' (mod 'spritemod'): the device "
+                                        "texture limits did not resolve - dropped") == 1 &&
+                  hasSprite("GFX_caps_fail") == 0,
+              "caps failure: GetDeviceCaps failure drops with one line");
+        uploadFault(0);
+    }
+
+    // ---- device not cooperative: keep the jobs and retry on a later tick, one line ----
+    {
+        clearPending();
+        resetApplied();
+        uploadReset(0, 4096, 4096);
+        uploadScene(1, 1, 1, 0);
+        Check(queueSprite("GFX_retry_a", "gfx/pixel.png") &&
+                  queueSprite("GFX_retry_b", "gfx/pixel.png"),
+              "retry: two jobs finish while the device is lost");
+        Check(readyCount() == 2 && hasSprite("GFX_retry_a") == 1 &&
+                  hasSprite("GFX_retry_b") == 1,
+              "retry: both finished jobs wait in the completion list");
+        const std::size_t beforeLog = g_pluginLog.size();
+        tick();
+        Check(readyCount() == 2 && hasSprite("GFX_retry_a") == 1 &&
+                  hasSprite("GFX_retry_b") == 1,
+              "retry: the lost device keeps both jobs for the next tick");
+        int metrics[17] = {};
+        getMetrics(metrics);
+        Check(metrics[0] == 0 && CountLoggedSince(beforeLog, "device is not cooperative") == 1,
+              "retry: one line says the device is not cooperative and nothing is created");
+        tick();
+        Check(readyCount() == 2 && CountLoggedSince(beforeLog, "device is not cooperative") == 1,
+              "retry: the second lost tick stays silent");
+        uploadScene(1, 1, 1, 1);
+        const std::size_t retryLog = g_pluginLog.size();
+        tick();
+        Check(readyCount() == 0 && hasSprite("GFX_retry_a") == 1 &&
+                  hasSprite("GFX_retry_b") == 1,
+              "retry: the cooperative tick drains both jobs");
+        getMetrics(metrics);
+        Check(metrics[0] == 2 && metrics[6] == 2 && metrics[13] == 2 && metrics[14] == 2,
+              "retry: both textures, wrappers and slots are created once");
+        int slotA[4] = {};
+        int slotB[4] = {};
+        Check(textureSlot("GFX_retry_a", slotA) == 1 && textureSlot("GFX_retry_b", slotB) == 1 &&
+                  slotA[2] != slotB[2] && slotA[0] == 2 && slotB[1] == 2,
+              "retry: both retried sprites are registered in the handler map");
+        Check(LoggedLineSince(retryLog, "texture slot 0 registered") &&
+                  LoggedLineSince(retryLog, "texture slot 1 registered"),
+              "retry: the retried tick logs one registration line per sprite");
+    }
+
+    // ---- renderer/handler unavailable: one warning line and drop ----
+    {
+        clearPending();
+        resetApplied();
+        uploadReset(0, 4096, 4096);
+        uploadScene(0, 1, 1, 1);
+        Check(queueSprite("GFX_norender", "gfx/pixel.png") && readyCount() == 1,
+              "renderer null: the job reaches the tick");
+        const std::size_t beforeLog = g_pluginLog.size();
+        tick();
+        Check(CountLoggedSince(beforeLog, "sprite 'GFX_norender' (mod 'spritemod'): the renderer is "
+                                          "not ready - dropped") == 1 &&
+                  hasSprite("GFX_norender") == 0 && readyCount() == 0,
+              "renderer null: one warning line drops the job");
+        int metrics[17] = {};
+        getMetrics(metrics);
+        Check(metrics[0] == 0, "renderer null: no texture is created");
+
+        clearPending();
+        resetApplied();
+        uploadReset(0, 4096, 4096);
+        uploadScene(1, 1, 0, 1);
+        Check(queueSprite("GFX_nohandler", "gfx/pixel.png") && readyCount() == 1,
+              "handler null: the job reaches the tick");
+        const std::size_t handlerLog = g_pluginLog.size();
+        tick();
+        Check(CountLoggedSince(handlerLog, "sprite 'GFX_nohandler' (mod 'spritemod'): the texture "
+                                           "handler is unavailable - dropped") == 1 &&
+                  hasSprite("GFX_nohandler") == 0,
+              "handler null: one warning line drops the job");
+        getMetrics(metrics);
+        Check(metrics[0] == 0, "handler null: no texture is created");
+    }
+
+    // ---- forced power-of-two option: pad single frames, refuse non-POT multi-frame widths ----
+    {
+        clearPending();
+        resetApplied();
+        uploadReset(1, 4096, 4096);
+        Check(queueSprite("GFX_pot_pad", "gfx/wide.png") && readyCount() == 1,
+              "POT: a 3x3 single frame reaches the tick with the option set");
+        const std::size_t beforeLog = g_pluginLog.size();
+        tick();
+        Check(hasSprite("GFX_pot_pad") == 1, "POT: the padded single frame registers");
+        Check(CountLoggedSince(beforeLog, "sprite 'GFX_pot_pad' (mod 'spritemod'): strip 3x3 padded "
+                                          "to 4x4 for the forced power-of-two texture option") == 1,
+              "POT: one info line says the strip was padded");
+        Check(LoggedLineSince(beforeLog, "texture slot 0 registered (key "
+                                         "'ck2net/sprite/spritemod/GFX_pot_pad', 4x4, 1 frame(s)"),
+              "POT: the registration line carries the padded 4x4 dimensions");
+        int metrics[17] = {};
+        getMetrics(metrics);
+        Check(metrics[0] == 1 && metrics[9] == 4 && metrics[10] == 4 && metrics[11] == 24,
+              "POT: CreateTexture receives the padded 4x4 size");
+        int slot[4] = {};
+        Check(textureSlot("GFX_pot_pad", slot) == 1 && slot[0] == 4 && slot[1] == 4 &&
+                  slot[3] == 1,
+              "POT: the handler map answers 4x4 for the padded texture");
+        int pixel[4] = {};
+        Check(uploadPixel(0, 0, pixel) == 1 && pixel[0] == 0 && pixel[1] == 0 &&
+                  pixel[2] == 255 && pixel[3] == 255 &&
+                  uploadPixel(2, 2, pixel) == 1 && pixel[0] == 0 && pixel[1] == 0 &&
+                  pixel[2] == 255 && pixel[3] == 255 &&
+                  uploadPixel(3, 0, pixel) == 1 && pixel[0] == 0 && pixel[1] == 0 &&
+                  pixel[2] == 0 && pixel[3] == 0 &&
+                  uploadPixel(3, 3, pixel) == 1 && pixel[0] == 0 && pixel[1] == 0 &&
+                  pixel[2] == 0 && pixel[3] == 0,
+              "POT: the content stays top-left and the padding is transparent black");
+
+        clearPending();
+        resetApplied();
+        uploadReset(0, 4096, 4096);
+        Check(queueSprite("GFX_wide_ok", "gfx/wide.png") && readyCount() == 1,
+              "POT off: the 3x3 single frame reaches the tick");
+        const std::size_t wideLog = g_pluginLog.size();
+        tick();
+        Check(hasSprite("GFX_wide_ok") == 1 &&
+                  CountLoggedSince(wideLog, "padded to") == 0,
+              "POT off: no padding line is logged");
+        getMetrics(metrics);
+        Check(metrics[9] == 3 && metrics[10] == 3 &&
+                  textureSlot("GFX_wide_ok", slot) == 1 && slot[0] == 3 && slot[1] == 3,
+              "POT off: the texture keeps its 3x3 strip dimensions");
+
+        clearPending();
+        resetApplied();
+        uploadReset(0, 4096, 4096);
+        Check(queueSprite("GFX_anim_ok", "gfx/anim.gif") && readyCount() == 1,
+              "POT off: the animated 20x4 strip reaches the tick");
+        tick();
+        Check(hasSprite("GFX_anim_ok") == 1 && textureSlot("GFX_anim_ok", slot) == 1 &&
+                  slot[0] == 20 && slot[1] == 4 && slot[3] == 5,
+              "POT off: a five-frame 20x4 strip registers at 20x4");
+
+        clearPending();
+        resetApplied();
+        uploadReset(1, 4096, 4096);
+        Check(queueSprite("GFX_pot_anim", "gfx/anim.gif") && readyCount() == 1,
+              "POT on: the five-frame non-POT strip reaches the tick");
+        const std::size_t animLog = g_pluginLog.size();
+        tick();
+        Check(CountLoggedSince(animLog, "sprite 'GFX_pot_anim' (mod 'spritemod'): forced "
+                                        "power-of-two textures is on and the 20x4 strip of 5 "
+                                        "frames has a non-power-of-two width - refused, nothing "
+                                        "registered") == 1 &&
+                  hasSprite("GFX_pot_anim") == 0,
+              "POT on: a multi-frame non-POT width is refused with one line (O4)");
+        getMetrics(metrics);
+        Check(metrics[0] == 0 && metrics[4] == 0 && metrics[6] == 0,
+              "POT on: the refused multi-frame job allocates nothing");
+    }
+
+    // ---- slot release helper: FUN_140c97570 cleanup releases the texture and wrapper ----
+    {
+        clearPending();
+        resetApplied();
+        uploadReset(0, 4096, 4096);
+        Check(queueSprite("GFX_release", "gfx/pixel.png") && readyCount() == 1,
+              "slot release: the job reaches the tick");
+        tick();
+        int metrics[17] = {};
+        getMetrics(metrics);
+        Check(hasSprite("GFX_release") == 1 && metrics[13] == 1 && metrics[14] == 1,
+              "slot release: the upload holds one texture, wrapper and slot");
+        int slot[4] = {};
+        Check(textureSlot("GFX_release", slot) == 1, "slot release: the slot is mapped before");
+        Check(releaseTextureSlot("GFX_release") == 1 && releaseTextureSlot("GFX_release") == 0,
+              "slot release: the slot is released once");
+        Check(hasSprite("GFX_release") == 0,
+              "slot release: the released sprite name is no longer known");
+        getMetrics(metrics);
+        Check(metrics[7] == 1 && metrics[3] == 1 && metrics[5] == 1 && metrics[13] == 0 &&
+                  metrics[14] == 0,
+              "slot release: FUN_140c97570 releases the texture and frees the wrapper");
+        char releaseKey[128] = {};
+        Check(textureSlot("GFX_release", slot) == 0 &&
+                  textureSlotKey("GFX_release", releaseKey, 128) == 0,
+              "slot release: the seam query no longer answers the released slot");
     }
 
     setGameDir("");

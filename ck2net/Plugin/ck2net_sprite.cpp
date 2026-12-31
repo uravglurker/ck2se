@@ -4,6 +4,8 @@
 // SpriteTick and HasSprite.
 #include "ck2net_internal.h"
 
+#include <d3d9.h>
+
 #include <atomic>
 #include <condition_variable>
 #include <cstring>
@@ -11,6 +13,7 @@
 #include <cwctype>
 #include <deque>
 #include <exception>
+#include <iterator>
 #include <limits>
 #include <mutex>
 #include <string>
@@ -106,9 +109,21 @@ struct FinishedSprite {
     bool playOnShow = true;
 };
 
+struct SpriteTextureSlotRecord {
+    std::string modId;
+    std::string name;
+    std::string key;
+    int index = -1;
+    int width = 0;
+    int height = 0;
+    int frames = 0;
+    void* handler = nullptr;
+};
+
 std::vector<PendingSprite> g_pendingSprites;  // game thread, rolled back with a Configure
 std::vector<PendingSprite> g_workerSprites;   // handed to the worker (game thread view, HasSprite)
 std::vector<std::string> g_registeredSprites;
+std::vector<SpriteTextureSlotRecord> g_spriteSlots;  // game thread, process lifetime
 
 std::mutex g_spriteMutex;
 std::condition_variable g_spriteCv;
@@ -337,6 +352,792 @@ const char* ImageStatusText(ck2net::ImageDecodeStatus status) noexcept {
     return "decode failed";
 }
 
+// ---- game-thread texture upload and handler slot registration ----
+
+constexpr std::uint32_t kSpriteGraphicsCellRva = 0x17675C8;  // DAT_1417675c8
+constexpr std::uint32_t kSpritePotOptionCellRva = 0x1768D61; // DAT_141768d61
+constexpr std::size_t kSpriteWrapperBytes = 0x20;
+constexpr int kSpriteTextureHandlerSlots = 10000;
+constexpr std::size_t kSpriteTextureSlotStride = 0x38;
+constexpr std::size_t kSpriteDeviceHolderOffset = 0x88;
+constexpr std::size_t kSpriteDeviceCooperativeOffset = 0x638;
+constexpr std::size_t kSpriteTextureHandlerOffset = 0x1D0;
+constexpr std::size_t kSpriteTextureSlotCountOffset = 0x88BA0;
+constexpr std::size_t kSpriteTypeMapOffset = 0x100;
+
+struct SpriteUploadBackend {
+    void* (*resolveGraphics)();
+    int (*potOptionEnabled)();
+    void* (*allocate)(std::size_t);
+    void (*freeBlock)(void*);
+    int (*registerSlot)(void* handler, const void* name, void* wrapper, const int dims[2]);
+    void (*releaseSlot)(void* handler, int index);
+    int (*slotCount)(void* handler);
+    int (*readSlot)(void* handler, int index, void** wrapper, int* width, int* height);
+    int (*lookupSlot)(void* handler, const void* name, int* index, int* width, int* height);
+    void* (*findSpriteType)(void* graphics, const void* name);
+    int (*deviceState)(void* graphics, void** device, void** handler, int* cooperative);
+    int (*deviceCaps)(void* device, int* maxWidth, int* maxHeight);
+    int (*createTexture)(void* device, int width, int height, void** texture);
+    int (*lockTexture)(void* texture, int* pitch, void** bits);
+    int (*unlockTexture)(void* texture);
+    void (*releaseTexture)(void* texture);
+};
+
+using SpriteAllocFn = void* (__cdecl*)(std::size_t);
+using SpriteFreeFn = void (__cdecl*)(void*);
+using SpriteRegisterSlotFn = int (__cdecl*)(void*, const void*, void*, const int*);
+using SpriteReleaseSlotFn = void (__cdecl*)(void*, int);
+using SpriteLookupSlotFn = int (__cdecl*)(void*, const void*, unsigned char, unsigned char,
+                                          unsigned int, unsigned char);
+using SpriteMapFindFn = void* (__cdecl*)(void*, const void*);
+
+struct SpriteUploadEngine {
+    int state = 0;  // 0 untried, 1 resolved, 2 refused
+    SpriteAllocFn allocate = nullptr;
+    SpriteFreeFn freeBlock = nullptr;
+    SpriteRegisterSlotFn registerSlot = nullptr;
+    SpriteReleaseSlotFn releaseSlot = nullptr;
+    SpriteLookupSlotFn lookupSlot = nullptr;
+    SpriteMapFindFn mapFind = nullptr;
+};
+
+SpriteUploadEngine g_spriteUploadEngine;
+
+bool EnsureSpriteUploadEngine() {
+    if (g_spriteUploadEngine.state == 1) return true;
+    if (g_spriteUploadEngine.state == 2) return false;
+    g_spriteUploadEngine.state = 2;
+    std::uintptr_t allocate = 0;
+    std::uintptr_t freeBlock = 0;
+    std::uintptr_t registerSlot = 0;
+    std::uintptr_t releaseSlot = 0;
+    std::uintptr_t lookupSlot = 0;
+    std::uintptr_t mapFind = 0;
+    if (!ResolveId(kIdSpriteOperatorNew, "the sprite wrapper allocation (operator_new)",
+                   allocate) ||
+        !ResolveId(kIdSpriteFreeBase, "the sprite wrapper free (_free_base)", freeBlock) ||
+        !ResolveId(kIdSpriteTextureRegister, "the texture handler slot registration", registerSlot) ||
+        !ResolveId(kIdSpriteTextureRelease, "the texture handler slot release", releaseSlot) ||
+        !ResolveId(kIdSpriteTextureLookup, "the texture handler map lookup", lookupSlot) ||
+        !ResolveId(kIdSpriteMapFind, "the sprite-type map finder", mapFind)) {
+        Log(2, "sprite upload: the engine texture seam did not resolve - sprites cannot be "
+               "uploaded");
+        return false;
+    }
+    g_spriteUploadEngine.allocate = reinterpret_cast<SpriteAllocFn>(allocate);
+    g_spriteUploadEngine.freeBlock = reinterpret_cast<SpriteFreeFn>(freeBlock);
+    g_spriteUploadEngine.registerSlot = reinterpret_cast<SpriteRegisterSlotFn>(registerSlot);
+    g_spriteUploadEngine.releaseSlot = reinterpret_cast<SpriteReleaseSlotFn>(releaseSlot);
+    g_spriteUploadEngine.lookupSlot = reinterpret_cast<SpriteLookupSlotFn>(lookupSlot);
+    g_spriteUploadEngine.mapFind = reinterpret_cast<SpriteMapFindFn>(mapFind);
+    g_spriteUploadEngine.state = 1;
+    return true;
+}
+
+void* DefaultSpriteResolveGraphics() {
+    void** cell = static_cast<void**>(ContentResolveRva(kSpriteGraphicsCellRva));
+    if (cell == nullptr) return nullptr;
+    __try {
+        return *cell;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return nullptr;
+    }
+}
+
+int DefaultSpritePotOptionEnabled() {
+    auto* flag = static_cast<unsigned char*>(ContentResolveRva(kSpritePotOptionCellRva));
+    if (flag == nullptr) return 0;
+    __try {
+        return *flag != 0 ? 1 : 0;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return 0;
+    }
+}
+
+void* DefaultSpriteAllocate(std::size_t size) { return g_spriteUploadEngine.allocate(size); }
+
+void DefaultSpriteFreeBlock(void* block) { g_spriteUploadEngine.freeBlock(block); }
+
+int DefaultSpriteRegisterSlot(void* handler, const void* name, void* wrapper,
+                              const int dims[2]) {
+    return g_spriteUploadEngine.registerSlot(handler, name, wrapper, dims);
+}
+
+void DefaultSpriteReleaseSlot(void* handler, int index) {
+    g_spriteUploadEngine.releaseSlot(handler, index);
+}
+
+int DefaultSpriteSlotCount(void* handler) {
+    if (handler == nullptr) return kSpriteTextureHandlerSlots;
+    __try {
+        return *reinterpret_cast<const int*>(static_cast<const unsigned char*>(handler) +
+                                             kSpriteTextureSlotCountOffset);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return kSpriteTextureHandlerSlots;
+    }
+}
+
+int DefaultSpriteReadSlot(void* handler, int index, void** wrapper, int* width, int* height) {
+    if (handler == nullptr || index < 0 || index >= kSpriteTextureHandlerSlots) return 0;
+    __try {
+        const unsigned char* slot = static_cast<const unsigned char*>(handler) +
+                                    static_cast<std::size_t>(index) * kSpriteTextureSlotStride;
+        if (wrapper != nullptr) *wrapper = *reinterpret_cast<void* const*>(slot + 8);
+        if (width != nullptr) *width = *reinterpret_cast<const int*>(slot + 0x30);
+        if (height != nullptr) *height = *reinterpret_cast<const int*>(slot + 0x34);
+        return 1;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return 0;
+    }
+}
+
+int DefaultSpriteLookupSlot(void* handler, const void* name, int* index, int* width,
+                            int* height) {
+    if (handler == nullptr || name == nullptr) return 0;
+    // FUN_140c97250 is the engine's map-first get-or-load: a hit returns the slot and takes a
+    // reference, which is released below once the dimensions are read; a miss never loads.
+    const int found = g_spriteUploadEngine.lookupSlot(handler, name, 0, 0, 0, 0);
+    if (found < 0 || found >= kSpriteTextureHandlerSlots) return 0;
+    if (!DefaultSpriteReadSlot(handler, found, nullptr, width, height)) return 0;
+    if (index != nullptr) *index = found;
+    g_spriteUploadEngine.releaseSlot(handler, found);
+    return 1;
+}
+
+void* DefaultSpriteFindSpriteType(void* graphics, const void* name) {
+    if (graphics == nullptr) return nullptr;
+    return g_spriteUploadEngine.mapFind(
+        static_cast<unsigned char*>(graphics) + kSpriteTypeMapOffset, name);
+}
+
+int DefaultSpriteDeviceState(void* graphics, void** device, void** handler, int* cooperative) {
+    if (device != nullptr) *device = nullptr;
+    if (handler != nullptr) *handler = nullptr;
+    if (cooperative != nullptr) *cooperative = 0;
+    if (graphics == nullptr) return 0;
+    __try {
+        void* holder = *reinterpret_cast<void* const*>(static_cast<unsigned char*>(graphics) +
+                                                        kSpriteDeviceHolderOffset);
+        if (device != nullptr && holder != nullptr)
+            *device = *reinterpret_cast<void* const*>(static_cast<unsigned char*>(holder) + 8);
+        if (handler != nullptr)
+            *handler = *reinterpret_cast<void* const*>(static_cast<unsigned char*>(graphics) +
+                                                       kSpriteTextureHandlerOffset);
+        if (cooperative != nullptr)
+            *cooperative = *reinterpret_cast<const unsigned char*>(
+                               static_cast<const unsigned char*>(graphics) +
+                               kSpriteDeviceCooperativeOffset) != 0
+                               ? 1
+                               : 0;
+        return 1;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        if (device != nullptr) *device = nullptr;
+        if (handler != nullptr) *handler = nullptr;
+        if (cooperative != nullptr) *cooperative = 0;
+        return 0;
+    }
+}
+
+int DefaultSpriteDeviceCaps(void* device, int* maxWidth, int* maxHeight) {
+    if (device == nullptr) return 0;
+    __try {
+        D3DCAPS9 caps{};
+        auto* d3dDevice = static_cast<IDirect3DDevice9*>(device);
+        if (FAILED(d3dDevice->GetDeviceCaps(&caps))) return 0;
+        if (maxWidth != nullptr) *maxWidth = static_cast<int>(caps.MaxTextureWidth);
+        if (maxHeight != nullptr) *maxHeight = static_cast<int>(caps.MaxTextureHeight);
+        return 1;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return 0;
+    }
+}
+
+int DefaultSpriteCreateTexture(void* device, int width, int height, void** texture) {
+    if (device == nullptr || texture == nullptr) return 0;
+    __try {
+        IDirect3DTexture9* created = nullptr;
+        auto* d3dDevice = static_cast<IDirect3DDevice9*>(device);
+        const HRESULT hr = d3dDevice->CreateTexture(
+            static_cast<UINT>(width), static_cast<UINT>(height), 1, 0, D3DFMT_A8R8G8B8,
+            D3DPOOL_MANAGED, &created, nullptr);
+        if (FAILED(hr) || created == nullptr) {
+            if (created != nullptr) created->Release();
+            return 0;
+        }
+        *texture = created;
+        return 1;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return 0;
+    }
+}
+
+int DefaultSpriteLockTexture(void* texture, int* pitch, void** bits) {
+    if (texture == nullptr || pitch == nullptr || bits == nullptr) return 0;
+    __try {
+        D3DLOCKED_RECT rect{};
+        auto* d3dTexture = static_cast<IDirect3DTexture9*>(texture);
+        if (FAILED(d3dTexture->LockRect(0, &rect, nullptr, 0))) return 0;
+        *pitch = static_cast<int>(rect.Pitch);
+        *bits = rect.pBits;
+        return 1;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return 0;
+    }
+}
+
+int DefaultSpriteUnlockTexture(void* texture) {
+    if (texture == nullptr) return 0;
+    __try {
+        auto* d3dTexture = static_cast<IDirect3DTexture9*>(texture);
+        return SUCCEEDED(d3dTexture->UnlockRect(0)) ? 1 : 0;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return 0;
+    }
+}
+
+void DefaultSpriteReleaseTexture(void* texture) {
+    if (texture == nullptr) return;
+    __try {
+        static_cast<IDirect3DTexture9*>(texture)->Release();
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    }
+}
+
+const SpriteUploadBackend g_defaultSpriteUploadBackend{
+    &DefaultSpriteResolveGraphics, &DefaultSpritePotOptionEnabled, &DefaultSpriteAllocate,
+    &DefaultSpriteFreeBlock, &DefaultSpriteRegisterSlot, &DefaultSpriteReleaseSlot,
+    &DefaultSpriteSlotCount, &DefaultSpriteReadSlot, &DefaultSpriteLookupSlot,
+    &DefaultSpriteFindSpriteType, &DefaultSpriteDeviceState, &DefaultSpriteDeviceCaps,
+    &DefaultSpriteCreateTexture, &DefaultSpriteLockTexture, &DefaultSpriteUnlockTexture,
+    &DefaultSpriteReleaseTexture};
+
+#if defined(CK2NET_TEST_SEAMS)
+struct SpriteUploadFakeSlot {
+    std::string key;
+    void* wrapper = nullptr;
+    int width = 0;
+    int height = 0;
+    int index = -1;
+};
+
+struct SpriteUploadFakeState {
+    char graphicsToken[8] = {};
+    char deviceToken[8] = {};
+    char handlerToken[8] = {};
+    char mapToken[8] = {};
+    char textureToken[8] = {};
+    void* graphics = graphicsToken;
+    void* device = deviceToken;
+    void* handler = handlerToken;
+    bool fakeGraphics = true;
+    bool fakeDevice = true;
+    bool fakeHandler = true;
+    int cooperative = 1;
+    int potOption = 0;
+    int maxWidth = 4096;
+    int maxHeight = 4096;
+    int faultMask = 0;
+    int mapHasName = 0;
+    int nextIndex = 0;
+    int createCalls = 0;
+    int lockCalls = 0;
+    int unlockCalls = 0;
+    int releaseTextureCalls = 0;
+    int allocCalls = 0;
+    int freeCalls = 0;
+    int registerCalls = 0;
+    int releaseSlotCalls = 0;
+    int mapLookupCalls = 0;
+    int liveTextures = 0;
+    int liveWrappers = 0;
+    int pixelProbes = 0;
+    int width = 0;
+    int height = 0;
+    int pitch = 0;
+    int slotIndex = -1;
+    int lastWrapperOk = 0;
+    std::vector<SpriteUploadFakeSlot> slots;
+    std::vector<unsigned char> locked;
+    std::vector<unsigned char> captured;
+    int capturedWidth = 0;
+    int capturedHeight = 0;
+    int capturedPitch = 0;
+};
+
+SpriteUploadFakeState& FakeUpload() {
+    static SpriteUploadFakeState state;
+    return state;
+}
+
+void FakeUploadResetState(SpriteUploadFakeState& state, int potOption, int maxWidth,
+                          int maxHeight) {
+    state = SpriteUploadFakeState{};
+    state.graphics = state.graphicsToken;
+    state.device = state.deviceToken;
+    state.handler = state.handlerToken;
+    state.potOption = potOption;
+    state.maxWidth = maxWidth;
+    state.maxHeight = maxHeight;
+}
+
+void FakeUploadSetScene(SpriteUploadFakeState& state, int graphics, int device, int handler,
+                        int cooperative) {
+    state.fakeGraphics = graphics != 0;
+    state.fakeDevice = device != 0;
+    state.fakeHandler = handler != 0;
+    state.graphics = state.fakeGraphics ? state.graphicsToken : nullptr;
+    state.device = state.fakeDevice ? state.deviceToken : nullptr;
+    state.handler = state.fakeHandler ? state.handlerToken : nullptr;
+    state.cooperative = cooperative != 0 ? 1 : 0;
+}
+
+void* FakeSpriteResolveGraphics() {
+    SpriteUploadFakeState& state = FakeUpload();
+    return state.graphics;
+}
+
+int FakeSpritePotOptionEnabled() { return FakeUpload().potOption; }
+
+void* FakeSpriteAllocate(std::size_t size) {
+    SpriteUploadFakeState& state = FakeUpload();
+    ++state.allocCalls;
+    if ((state.faultMask & 8) != 0) return nullptr;
+    void* block = std::malloc(size);
+    if (block == nullptr) return nullptr;
+    std::memset(block, 0, size);
+    ++state.liveWrappers;
+    return block;
+}
+
+void FakeSpriteFreeBlock(void* block) {
+    SpriteUploadFakeState& state = FakeUpload();
+    ++state.freeCalls;
+    if (block != nullptr) {
+        --state.liveWrappers;
+        std::free(block);
+    }
+}
+
+int FakeSpriteRegisterSlot(void* handler, const void* name, void* wrapper,
+                           const int dims[2]) {
+    SpriteUploadFakeState& state = FakeUpload();
+    ++state.registerCalls;
+    (void)handler;
+    bool layoutOk = wrapper != nullptr && name != nullptr && dims != nullptr;
+    if (layoutOk) {
+        auto* bytes = static_cast<unsigned char*>(wrapper);
+        if (*static_cast<void**>(wrapper) != static_cast<void*>(state.textureToken))
+            layoutOk = false;
+        for (std::size_t index = 8; index < kSpriteWrapperBytes; ++index) {
+            if (bytes[index] != 0) layoutOk = false;
+        }
+    }
+    state.lastWrapperOk = layoutOk ? 1 : 0;
+    if ((state.faultMask & 16) != 0) return -1;
+    if (name == nullptr || dims == nullptr) return -1;
+    const std::string& key = *static_cast<const std::string*>(name);
+    SpriteUploadFakeSlot slot;
+    slot.key = key;
+    slot.wrapper = wrapper;
+    slot.width = dims[0];
+    slot.height = dims[1];
+    slot.index = state.nextIndex++;
+    state.slots.push_back(slot);
+    state.slotIndex = slot.index;
+    return slot.index;
+}
+
+void FakeSpriteReleaseSlot(void* handler, int index) {
+    (void)handler;
+    SpriteUploadFakeState& state = FakeUpload();
+    ++state.releaseSlotCalls;
+    for (std::size_t at = 0; at < state.slots.size(); ++at) {
+        if (state.slots[at].index != index) continue;
+        SpriteUploadFakeSlot slot = state.slots[at];
+        state.slots.erase(state.slots.begin() + static_cast<std::ptrdiff_t>(at));
+        if (slot.wrapper != nullptr) {
+            void* texture = *static_cast<void**>(slot.wrapper);
+            if (texture != nullptr) {
+                ++state.releaseTextureCalls;
+                if (state.liveTextures > 0) --state.liveTextures;
+            }
+            ++state.freeCalls;
+            if (state.liveWrappers > 0) --state.liveWrappers;
+            std::free(slot.wrapper);
+        }
+        return;
+    }
+}
+
+int FakeSpriteSlotCount(void* handler) {
+    (void)handler;
+    SpriteUploadFakeState& state = FakeUpload();
+    if ((state.faultMask & 64) != 0) return kSpriteTextureHandlerSlots;
+    return static_cast<int>(state.slots.size());
+}
+
+int FakeSpriteReadSlot(void* handler, int index, void** wrapper, int* width, int* height) {
+    (void)handler;
+    SpriteUploadFakeState& state = FakeUpload();
+    for (const SpriteUploadFakeSlot& slot : state.slots) {
+        if (slot.index != index) continue;
+        if (wrapper != nullptr) *wrapper = slot.wrapper;
+        if (width != nullptr) *width = slot.width;
+        if (height != nullptr) *height = slot.height;
+        return 1;
+    }
+    return 0;
+}
+
+int FakeSpriteLookupSlot(void* handler, const void* name, int* index, int* width,
+                         int* height) {
+    (void)handler;
+    SpriteUploadFakeState& state = FakeUpload();
+    ++state.mapLookupCalls;
+    if (name == nullptr) return 0;
+    const std::string& key = *static_cast<const std::string*>(name);
+    for (const SpriteUploadFakeSlot& slot : state.slots) {
+        if (slot.key != key) continue;
+        if (index != nullptr) *index = slot.index;
+        if (width != nullptr) *width = slot.width;
+        if (height != nullptr) *height = slot.height;
+        return 1;
+    }
+    return 0;
+}
+
+void* FakeSpriteFindSpriteType(void* graphics, const void* name) {
+    (void)graphics;
+    (void)name;
+    SpriteUploadFakeState& state = FakeUpload();
+    return state.mapHasName != 0 ? static_cast<void*>(state.mapToken) : nullptr;
+}
+
+int FakeSpriteDeviceState(void* graphics, void** device, void** handler, int* cooperative) {
+    (void)graphics;
+    SpriteUploadFakeState& state = FakeUpload();
+    if (device != nullptr) *device = state.device;
+    if (handler != nullptr) *handler = state.handler;
+    if (cooperative != nullptr) *cooperative = state.cooperative;
+    return 1;
+}
+
+int FakeSpriteDeviceCaps(void* device, int* maxWidth, int* maxHeight) {
+    (void)device;
+    SpriteUploadFakeState& state = FakeUpload();
+    if ((state.faultMask & 32) != 0) return 0;
+    if (maxWidth != nullptr) *maxWidth = state.maxWidth;
+    if (maxHeight != nullptr) *maxHeight = state.maxHeight;
+    return 1;
+}
+
+int FakeSpriteCreateTexture(void* device, int width, int height, void** texture) {
+    (void)device;
+    SpriteUploadFakeState& state = FakeUpload();
+    ++state.createCalls;
+    state.width = width;
+    state.height = height;
+    state.capturedWidth = width;
+    state.capturedHeight = height;
+    if ((state.faultMask & 1) != 0) return 0;
+    ++state.liveTextures;
+    if (texture != nullptr) *texture = state.textureToken;
+    return 1;
+}
+
+int FakeSpriteLockTexture(void* texture, int* pitch, void** bits) {
+    (void)texture;
+    SpriteUploadFakeState& state = FakeUpload();
+    ++state.lockCalls;
+    if ((state.faultMask & 2) != 0) return 0;
+    const int rowPitch = state.width * 4 + 8;
+    state.locked.assign(static_cast<std::size_t>(rowPitch) *
+                            static_cast<std::size_t>(state.height),
+                        0);
+    state.pitch = rowPitch;
+    if (pitch != nullptr) *pitch = rowPitch;
+    if (bits != nullptr) *bits = state.locked.data();
+    return 1;
+}
+
+int FakeSpriteUnlockTexture(void* texture) {
+    (void)texture;
+    SpriteUploadFakeState& state = FakeUpload();
+    ++state.unlockCalls;
+    if ((state.faultMask & 4) != 0) return 0;
+    state.captured = state.locked;
+    state.capturedPitch = state.pitch;
+    return 1;
+}
+
+void FakeSpriteReleaseTexture(void* texture) {
+    (void)texture;
+    SpriteUploadFakeState& state = FakeUpload();
+    ++state.releaseTextureCalls;
+    if (state.liveTextures > 0) --state.liveTextures;
+}
+
+const SpriteUploadBackend g_fakeSpriteUploadBackend{
+    &FakeSpriteResolveGraphics, &FakeSpritePotOptionEnabled, &FakeSpriteAllocate,
+    &FakeSpriteFreeBlock, &FakeSpriteRegisterSlot, &FakeSpriteReleaseSlot,
+    &FakeSpriteSlotCount, &FakeSpriteReadSlot, &FakeSpriteLookupSlot,
+    &FakeSpriteFindSpriteType, &FakeSpriteDeviceState, &FakeSpriteDeviceCaps,
+    &FakeSpriteCreateTexture, &FakeSpriteLockTexture, &FakeSpriteUnlockTexture,
+    &FakeSpriteReleaseTexture};
+#endif
+
+const SpriteUploadBackend* CurrentSpriteUploadBackend() {
+#if defined(CK2NET_TEST_SEAMS)
+    return &g_fakeSpriteUploadBackend;
+#else
+    return EnsureSpriteUploadEngine() ? &g_defaultSpriteUploadBackend : nullptr;
+#endif
+}
+
+#if defined(CK2NET_TEST_SEAMS)
+const SpriteUploadBackend* CurrentSeamSpriteUploadBackend() {
+    return &g_fakeSpriteUploadBackend;
+}
+
+bool FakeSpritePixel(int x, int y, unsigned char* bgra) {
+    if (bgra == nullptr) return false;
+    SpriteUploadFakeState& state = FakeUpload();
+    ++state.pixelProbes;
+    if (x < 0 || y < 0 || x >= state.capturedWidth || y >= state.capturedHeight) return false;
+    const std::size_t offset = static_cast<std::size_t>(y) *
+                                   static_cast<std::size_t>(state.capturedPitch) +
+                               static_cast<std::size_t>(x) * 4u;
+    if (offset + 4u > state.captured.size()) return false;
+    std::memcpy(bgra, state.captured.data() + offset, 4u);
+    return true;
+}
+#endif
+
+bool IsPowerOfTwoSize(int value) noexcept {
+    return value > 0 && (value & (value - 1)) == 0;
+}
+
+int NextPowerOfTwoSize(int value) noexcept {
+    if (value <= 0) return 0;
+    if (value > 0x40000000) return 0;
+    int result = 1;
+    while (result < value) result <<= 1;
+    return result;
+}
+
+void CopyStripToLocked(const std::uint8_t* rgba, int width, int height, void* bits, int pitch) {
+    auto* destination = static_cast<unsigned char*>(bits);
+    for (int y = 0; y < height; ++y) {
+        const std::uint8_t* sourceRow = rgba + static_cast<std::size_t>(y) *
+                                                  static_cast<std::size_t>(width) * 4u;
+        unsigned char* destinationRow =
+            destination + static_cast<long long>(y) * static_cast<long long>(pitch);
+        for (int x = 0; x < width; ++x) {
+            const std::uint8_t* source = sourceRow + static_cast<std::size_t>(x) * 4u;
+            unsigned char* target = destinationRow + static_cast<std::size_t>(x) * 4u;
+            target[0] = source[2];  // D3DFMT_A8R8G8B8 in little-endian memory: B, G, R, A
+            target[1] = source[1];
+            target[2] = source[0];
+            target[3] = source[3];
+        }
+    }
+}
+
+void RemoveWorkerSprite(const std::string& name) {
+    for (std::size_t index = 0; index < g_workerSprites.size();) {
+        if (g_workerSprites[index].name == name) {
+            g_workerSprites.erase(g_workerSprites.begin() + static_cast<std::ptrdiff_t>(index));
+        } else {
+            ++index;
+        }
+    }
+}
+
+bool IsNameRegistered(const std::string& name) {
+    for (const std::string& registered : g_registeredSprites) {
+        if (registered == name) return true;
+    }
+    return false;
+}
+
+struct SpriteUploadContext {
+    const SpriteUploadBackend* backend = nullptr;
+    void* graphics = nullptr;
+    void* device = nullptr;
+    void* handler = nullptr;
+    bool potOption = false;
+    int maxWidth = 0;
+    int maxHeight = 0;
+};
+
+void ConsumeFinishedSprite(FinishedSprite& job, const SpriteUploadContext& context) {
+    const SpriteUploadBackend* backend = context.backend;
+    if (backend == nullptr) return;
+    const std::string& name = job.name;
+    const std::string& mod = job.modId;
+
+    if (IsNameRegistered(name)) {
+        Log(1, "sprite '%s' (mod '%s'): the name is already registered - refused, nothing "
+               "registered", name.c_str(), mod.c_str());
+        return;
+    }
+    if (backend->findSpriteType != nullptr) {
+        std::string lookupName(name);
+        if (backend->findSpriteType(context.graphics, &lookupName) != nullptr) {
+            Log(1, "sprite '%s' (mod '%s'): the sprite-type map already holds that name - "
+                   "refused, nothing registered", name.c_str(), mod.c_str());
+            return;
+        }
+    }
+
+    const ck2net::SpriteStrip& strip = job.strip;
+    int width = strip.width;
+    int height = strip.height;
+    const std::size_t expectedBytes = static_cast<std::size_t>(strip.width) *
+                                      static_cast<std::size_t>(strip.height) * 4u;
+    if (strip.width <= 0 || strip.height <= 0 || strip.frameCount <= 0 ||
+        strip.rgba.size() < expectedBytes) {
+        Log(1, "sprite '%s' (mod '%s'): the finished strip is empty or malformed - refused, "
+               "nothing registered", name.c_str(), mod.c_str());
+        return;
+    }
+
+    std::vector<std::uint8_t> padded;
+    if (context.potOption) {
+        // FUN_140c9c110 divides the registered texture width into frameCount equal columns, so a
+        // padded width moves every frame boundary off its column; only a single frame (one
+        // column) or a width that is already a power of two keeps the frame columns.
+        if (strip.frameCount > 1 && !IsPowerOfTwoSize(width)) {
+            Log(1, "sprite '%s' (mod '%s'): forced power-of-two textures is on and the %dx%d "
+                   "strip of %d frames has a non-power-of-two width - refused, nothing registered",
+                name.c_str(), mod.c_str(), width, height, strip.frameCount);
+            return;
+        }
+        const int paddedWidth = NextPowerOfTwoSize(width);
+        const int paddedHeight = NextPowerOfTwoSize(height);
+        if (paddedWidth <= 0 || paddedHeight <= 0) {
+            Log(1, "sprite '%s' (mod '%s'): the %dx%d strip cannot be padded to a power of two - "
+                   "refused, nothing registered", name.c_str(), mod.c_str(), width, height);
+            return;
+        }
+        if (paddedWidth != width || paddedHeight != height) {
+            const std::size_t paddedBytes = static_cast<std::size_t>(paddedWidth) *
+                                            static_cast<std::size_t>(paddedHeight) * 4u;
+            padded.assign(paddedBytes, 0);
+            const std::size_t rowBytes = static_cast<std::size_t>(width) * 4u;
+            for (int y = 0; y < height; ++y) {
+                std::memcpy(padded.data() + static_cast<std::size_t>(y) *
+                                                static_cast<std::size_t>(paddedWidth) * 4u,
+                            strip.rgba.data() + static_cast<std::size_t>(y) * rowBytes, rowBytes);
+            }
+            Log(0, "sprite '%s' (mod '%s'): strip %dx%d padded to %dx%d for the forced "
+                   "power-of-two texture option", name.c_str(), mod.c_str(), width, height,
+                paddedWidth, paddedHeight);
+            width = paddedWidth;
+            height = paddedHeight;
+        }
+    }
+
+    if (width > context.maxWidth || height > context.maxHeight) {
+        Log(1, "sprite '%s' (mod '%s'): strip %dx%d exceeds the device texture limit %dx%d - "
+               "refused, nothing registered", name.c_str(), mod.c_str(), width, height,
+            context.maxWidth, context.maxHeight);
+        return;
+    }
+    // FUN_140c973c0 writes the slot before checking the allocator's -1, so a full table is
+    // refused here rather than letting the engine write one slot before the table start.
+    if (backend->slotCount != nullptr &&
+        backend->slotCount(context.handler) >= kSpriteTextureHandlerSlots) {
+        Log(1, "sprite '%s' (mod '%s'): the texture handler has no free slot (%d slots) - "
+               "refused, nothing registered", name.c_str(), mod.c_str(),
+            kSpriteTextureHandlerSlots);
+        return;
+    }
+
+    void* texture = nullptr;
+    if (backend->createTexture == nullptr ||
+        !backend->createTexture(context.device, width, height, &texture) || texture == nullptr) {
+        Log(1, "sprite '%s' (mod '%s'): CreateTexture %dx%d A8R8G8B8 MANAGED failed - nothing "
+               "registered", name.c_str(), mod.c_str(), width, height);
+        return;
+    }
+    int pitch = 0;
+    void* bits = nullptr;
+    const int locked = backend->lockTexture(texture, &pitch, &bits);
+    if (!locked || bits == nullptr ||
+        static_cast<long long>(pitch) < static_cast<long long>(width) * 4) {
+        if (locked) backend->unlockTexture(texture);
+        backend->releaseTexture(texture);
+        Log(1, "sprite '%s' (mod '%s'): LockRect %dx%d failed - nothing registered",
+            name.c_str(), mod.c_str(), width, height);
+        return;
+    }
+    const std::uint8_t* pixels = padded.empty() ? strip.rgba.data() : padded.data();
+    CopyStripToLocked(pixels, width, height, bits, pitch);
+    if (!backend->unlockTexture(texture)) {
+        backend->releaseTexture(texture);
+        Log(1, "sprite '%s' (mod '%s'): UnlockRect %dx%d failed - nothing registered",
+            name.c_str(), mod.c_str(), width, height);
+        return;
+    }
+
+    void* wrapper = backend->allocate(kSpriteWrapperBytes);
+    if (wrapper == nullptr) {
+        backend->releaseTexture(texture);
+        Log(1, "sprite '%s' (mod '%s'): the 0x20 texture wrapper allocation failed - nothing "
+               "registered", name.c_str(), mod.c_str());
+        return;
+    }
+    std::memset(wrapper, 0, kSpriteWrapperBytes);
+    *static_cast<void**>(wrapper) = texture;
+
+    const std::string key = "ck2net/sprite/" + mod + "/" + name;
+    int dims[2] = {width, height};
+    const int index = backend->registerSlot(context.handler, &key, wrapper, dims);
+    if (index < 0 || index >= kSpriteTextureHandlerSlots) {
+        backend->releaseTexture(texture);
+        backend->freeBlock(wrapper);
+        Log(1, "sprite '%s' (mod '%s'): the texture handler refused the slot (%d slots) - "
+               "nothing registered", name.c_str(), mod.c_str(), kSpriteTextureHandlerSlots);
+        return;
+    }
+
+    void* storedWrapper = nullptr;
+    int storedWidth = width;
+    int storedHeight = height;
+    const bool readBack = backend->readSlot != nullptr &&
+                          backend->readSlot(context.handler, index, &storedWrapper, &storedWidth,
+                                            &storedHeight);
+    if (!readBack) {
+        storedWidth = width;
+        storedHeight = height;
+    }
+    Log(0, "sprite '%s' (mod '%s'): texture slot %d registered (key '%s', %dx%d, %d frame(s), "
+           "source '%s')", name.c_str(), mod.c_str(), index, key.c_str(), storedWidth,
+        storedHeight, strip.frameCount, job.source.c_str());
+
+    SpriteMarkRegistered(name.c_str());
+    SpriteTextureSlotRecord record;
+    record.modId = mod;
+    record.name = name;
+    record.key = key;
+    record.index = index;
+    record.width = storedWidth;
+    record.height = storedHeight;
+    record.frames = strip.frameCount;
+    record.handler = context.handler;
+    g_spriteSlots.push_back(std::move(record));
+}
+
+void RetainFinishedSprites(std::vector<FinishedSprite>& ready, std::size_t from) {
+    if (from >= ready.size()) return;
+    std::lock_guard<std::mutex> lock(g_spriteMutex);
+    g_spriteReady.insert(g_spriteReady.begin(),
+                         std::make_move_iterator(ready.begin() + static_cast<std::ptrdiff_t>(from)),
+                         std::make_move_iterator(ready.end()));
+}
+
 void PublishSpriteOutcome(const SpriteWorkItem& item, FinishedSprite* finished,
                           const char* failure) {
     if (finished != nullptr) {
@@ -441,13 +1242,6 @@ void StopSpriteWorker() {
     g_spriteQueue.clear();
     g_spriteReady.clear();
     g_spriteFailed.clear();
-}
-
-// The game-thread consumer of one finished job: the texture upload, the texture-slot
-// registration and the sprite-type registration land here in the game-thread stage; this build
-// holds the seam and drops the job.
-void ConsumeFinishedSprite(FinishedSprite& job) noexcept {
-    (void)job;
 }
 
 #if defined(CK2NET_TEST_SEAMS)
@@ -608,16 +1402,83 @@ void SpriteTick() {
         ready.swap(g_spriteReady);
         failed.swap(g_spriteFailed);
     }
-    for (const std::string& name : failed) {
-        for (std::size_t index = 0; index < g_workerSprites.size();) {
-            if (g_workerSprites[index].name == name) {
-                g_workerSprites.erase(g_workerSprites.begin() + static_cast<std::ptrdiff_t>(index));
-            } else {
-                ++index;
-            }
-        }
+    for (const std::string& name : failed) RemoveWorkerSprite(name);
+    if (ready.empty()) return;
+
+    static bool deferSaid = false;
+    const SpriteUploadBackend* backend = CurrentSpriteUploadBackend();
+    if (backend == nullptr) {
+        Log(2, "sprite upload: the engine texture seam is unavailable - %zu finished sprite(s) "
+               "dropped", ready.size());
+        for (const FinishedSprite& job : ready) RemoveWorkerSprite(job.name);
+        return;
     }
-    for (FinishedSprite& job : ready) ConsumeFinishedSprite(job);
+    void* graphics = backend->resolveGraphics != nullptr ? backend->resolveGraphics() : nullptr;
+    if (graphics == nullptr) {
+        for (const FinishedSprite& job : ready) {
+            Log(1, "sprite '%s' (mod '%s'): the renderer is not ready - dropped",
+                job.name.c_str(), job.modId.c_str());
+            RemoveWorkerSprite(job.name);
+        }
+        return;
+    }
+    void* device = nullptr;
+    void* handler = nullptr;
+    int cooperative = 0;
+    const int sceneRead = backend->deviceState != nullptr
+                              ? backend->deviceState(graphics, &device, &handler, &cooperative)
+                              : 0;
+    if (sceneRead == 0 || device == nullptr || cooperative == 0) {
+        if (!deferSaid) {
+            deferSaid = true;
+            Log(1, "sprite upload: the device is not cooperative (renderer not ready) - %zu "
+                   "sprite(s) wait for the next tick", ready.size());
+        }
+        RetainFinishedSprites(ready, 0);
+        return;
+    }
+    if (handler == nullptr) {
+        for (const FinishedSprite& job : ready) {
+            Log(1, "sprite '%s' (mod '%s'): the texture handler is unavailable - dropped",
+                job.name.c_str(), job.modId.c_str());
+            RemoveWorkerSprite(job.name);
+        }
+        return;
+    }
+    int maxWidth = 0;
+    int maxHeight = 0;
+    if (backend->deviceCaps == nullptr ||
+        !backend->deviceCaps(device, &maxWidth, &maxHeight) || maxWidth <= 0 ||
+        maxHeight <= 0) {
+        for (const FinishedSprite& job : ready) {
+            Log(1, "sprite '%s' (mod '%s'): the device texture limits did not resolve - dropped",
+                job.name.c_str(), job.modId.c_str());
+            RemoveWorkerSprite(job.name);
+        }
+        return;
+    }
+    deferSaid = false;
+
+    SpriteUploadContext context;
+    context.backend = backend;
+    context.graphics = graphics;
+    context.device = device;
+    context.handler = handler;
+    context.potOption = backend->potOptionEnabled != nullptr && backend->potOptionEnabled() != 0;
+    context.maxWidth = maxWidth;
+    context.maxHeight = maxHeight;
+    for (FinishedSprite& job : ready) {
+        try {
+            ConsumeFinishedSprite(job, context);
+        } catch (const std::exception& exception) {
+            Log(2, "sprite '%s' (mod '%s'): the game-thread upload failed: %s", job.name.c_str(),
+                job.modId.c_str(), exception.what());
+        } catch (...) {
+            Log(2, "sprite '%s' (mod '%s'): the game-thread upload failed", job.name.c_str(),
+                job.modId.c_str());
+        }
+        RemoveWorkerSprite(job.name);
+    }
 }
 
 // Game-thread only: joins the worker, so it must never be called from DllMain or with a loader
@@ -629,6 +1490,10 @@ void SpriteShutdown() {
     g_pendingSprites.clear();
     g_workerSprites.clear();
     g_registeredSprites.clear();
+    g_spriteSlots.clear();
+#if defined(CK2NET_TEST_SEAMS)
+    FakeUpload().slots.clear();
+#endif
 }
 
 void SpriteClearPending() noexcept {
@@ -637,6 +1502,10 @@ void SpriteClearPending() noexcept {
     g_pendingSprites.clear();
     g_workerSprites.clear();
     g_registeredSprites.clear();
+    g_spriteSlots.clear();
+#if defined(CK2NET_TEST_SEAMS)
+    FakeUpload().slots.clear();
+#endif
 }
 
 void SpriteMarkRegistered(const char* name) {
@@ -647,10 +1516,113 @@ void SpriteMarkRegistered(const char* name) {
     g_registeredSprites.emplace_back(name);
 }
 
+void SpriteReleaseTextureSlot(void* handler, int index) noexcept {
+    if (handler == nullptr || index < 0) return;
+    const SpriteUploadBackend* backend = CurrentSpriteUploadBackend();
+    if (backend == nullptr || backend->releaseSlot == nullptr) return;
+    backend->releaseSlot(handler, index);
+    for (std::size_t at = 0; at < g_spriteSlots.size(); ++at) {
+        if (g_spriteSlots[at].handler != handler || g_spriteSlots[at].index != index) continue;
+        for (std::size_t name = 0; name < g_registeredSprites.size();) {
+            if (g_registeredSprites[name] == g_spriteSlots[at].name) {
+                g_registeredSprites.erase(g_registeredSprites.begin() +
+                                          static_cast<std::ptrdiff_t>(name));
+            } else {
+                ++name;
+            }
+        }
+        g_spriteSlots.erase(g_spriteSlots.begin() + static_cast<std::ptrdiff_t>(at));
+        break;
+    }
+}
+
 #if defined(CK2NET_TEST_SEAMS)
 void SpriteTestSetGameDir(const char* utf8) noexcept {
     std::snprintf(g_testSpriteGameDir, sizeof(g_testSpriteGameDir), "%s",
                   utf8 != nullptr ? utf8 : "");
+}
+
+void SpriteTestUploadReset(int potOption, int maxWidth, int maxHeight) noexcept {
+    FakeUploadResetState(FakeUpload(), potOption, maxWidth, maxHeight);
+}
+
+void SpriteTestUploadScene(int graphics, int device, int handler, int cooperative) noexcept {
+    FakeUploadSetScene(FakeUpload(), graphics, device, handler, cooperative);
+}
+
+void SpriteTestUploadFault(int mask) noexcept { FakeUpload().faultMask = mask; }
+
+void SpriteTestUploadMapHit(int hit) noexcept { FakeUpload().mapHasName = hit != 0 ? 1 : 0; }
+
+void SpriteTestUploadMetrics(int* out) noexcept {
+    if (out == nullptr) return;
+    for (int index = 0; index < 17; ++index) out[index] = 0;
+    SpriteUploadFakeState& state = FakeUpload();
+    out[0] = state.createCalls;
+    out[1] = state.lockCalls;
+    out[2] = state.unlockCalls;
+    out[3] = state.releaseTextureCalls;
+    out[4] = state.allocCalls;
+    out[5] = state.freeCalls;
+    out[6] = state.registerCalls;
+    out[7] = state.releaseSlotCalls;
+    out[8] = state.mapLookupCalls;
+    out[9] = state.width;
+    out[10] = state.height;
+    out[11] = state.pitch;
+    out[12] = state.slotIndex;
+    out[13] = state.liveTextures;
+    out[14] = state.liveWrappers;
+    out[15] = state.pixelProbes;
+    out[16] = state.lastWrapperOk;
+}
+
+bool SpriteTestUploadPixel(int x, int y, unsigned char* bgra) noexcept {
+    return FakeSpritePixel(x, y, bgra);
+}
+
+bool SpriteTestTextureSlot(const char* name, int* out) noexcept {
+    if (name == nullptr || out == nullptr) return false;
+    const SpriteUploadBackend* backend = CurrentSpriteUploadBackend();
+    if (backend == nullptr || backend->lookupSlot == nullptr) return false;
+    for (const SpriteTextureSlotRecord& record : g_spriteSlots) {
+        if (record.name != name) continue;
+        std::string key = record.key;
+        int index = -1;
+        int width = 0;
+        int height = 0;
+        if (!backend->lookupSlot(record.handler, &key, &index, &width, &height)) return false;
+        if (index != record.index || width != record.width || height != record.height) return false;
+        out[0] = width;
+        out[1] = height;
+        out[2] = index;
+        out[3] = record.frames;
+        return true;
+    }
+    return false;
+}
+
+bool SpriteTestTextureSlotKey(const char* name, char* out, std::size_t capacity) noexcept {
+    if (name == nullptr || out == nullptr || capacity == 0) return false;
+    out[0] = '\0';
+    for (const SpriteTextureSlotRecord& record : g_spriteSlots) {
+        if (record.name != name) continue;
+        std::snprintf(out, capacity, "%s", record.key.c_str());
+        return true;
+    }
+    return false;
+}
+
+bool SpriteTestReleaseTextureSlot(const char* name) noexcept {
+    if (name == nullptr) return false;
+    for (std::size_t at = 0; at < g_spriteSlots.size(); ++at) {
+        if (g_spriteSlots[at].name != name) continue;
+        void* handler = g_spriteSlots[at].handler;
+        const int index = g_spriteSlots[at].index;
+        SpriteReleaseTextureSlot(handler, index);
+        return true;
+    }
+    return false;
 }
 #endif
 

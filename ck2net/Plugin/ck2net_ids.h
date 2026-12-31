@@ -349,3 +349,13 @@ constexpr std::uint64_t kIdScoreValueInsert = 17195;      // 0x1409E2320 FUN_140
 constexpr std::uint64_t kIdScoreValueFind = 17211;        // 0x1409E3B50 FUN_1409e3b50
 constexpr std::uint64_t kIdScoreValueVtable = 201193;     // 0x141089900 PTR_FUN_141089900
 constexpr std::uint64_t kIdScoreValueMultVtable = 201101; // 0x141072330 PTR_FUN_141072330
+
+// The sprite texture seam: the texture handler's in-memory registration, lookup and release
+// (texturehandler.cpp), the sprite-type name map finder for the duplicate check, and the game
+// allocator pair the wrapper must use because FUN_140d54250 frees it with _free_base.
+constexpr std::uint64_t kIdSpriteTextureRegister = 23164; // 0x140C973C0 FUN_140c973c0
+constexpr std::uint64_t kIdSpriteTextureRelease = 23166;  // 0x140C97570 FUN_140c97570
+constexpr std::uint64_t kIdSpriteTextureLookup = 23163;   // 0x140C97250 FUN_140c97250
+constexpr std::uint64_t kIdSpriteMapFind = 4374;          // 0x1401AC900 FUN_1401ac900
+constexpr std::uint64_t kIdSpriteOperatorNew = 26477;     // 0x140DC423C operator_new
+constexpr std::uint64_t kIdSpriteFreeBase = 26486;        // 0x140DC4520 _free_base

@@ -86,6 +86,9 @@ void SpriteTick();
 void SpriteShutdown();
 void SpriteClearPending() noexcept;
 void SpriteMarkRegistered(const char* name);
+// Releases a texture handler slot through FUN_140c97570 (the successful upload keeps its slot
+// for the process lifetime; a later registration failure calls this to undo it).
+void SpriteReleaseTextureSlot(void* handler, int index) noexcept;
 
 // Resolves a mod-relative source against the captured mod root. Refuses an empty, relative or
 // reparse-point root, a rooted or traversing source, a path outside the root and the game
@@ -101,6 +104,26 @@ bool SpriteReadyInfo(const char* name, int* out);
 bool SpriteReadyName(int index, char* out, std::size_t capacity);
 bool SpriteReadyPixel(const char* name, int x, int y, unsigned char* rgba);
 void SpriteTestSetGameDir(const char* utf8) noexcept;
+
+// Game-thread upload test double. The harness installs a fake device/handler scene so the
+// upload path (caps limit, POT padding, swizzle, wrapper layout, registration, failure cleanup
+// and retry) runs without D3D or the game image.
+// Fault mask bits: 1 CreateTexture, 2 LockRect, 4 UnlockRect, 8 wrapper allocation,
+// 16 slot registration returns -1, 32 device caps failure, 64 slot table reported full.
+void SpriteTestUploadReset(int potOption, int maxWidth, int maxHeight) noexcept;
+void SpriteTestUploadScene(int graphics, int device, int handler, int cooperative) noexcept;
+void SpriteTestUploadFault(int mask) noexcept;
+void SpriteTestUploadMapHit(int hit) noexcept;
+// out[17]: createCalls, lockCalls, unlockCalls, releaseTextureCalls, allocCalls, freeCalls,
+// registerCalls, releaseSlotCalls, mapLookupCalls, width, height, pitch, slotIndex,
+// liveTextures, liveWrappers, pixelProbes, wrapperLayoutOk.
+void SpriteTestUploadMetrics(int* out) noexcept;
+bool SpriteTestUploadPixel(int x, int y, unsigned char* bgra) noexcept;
+// The seam query: looks the registered record up, asks the handler map for its key and fills
+// out[0] = width, out[1] = height, out[2] = slot index, out[3] = frame count.
+bool SpriteTestTextureSlot(const char* name, int* out) noexcept;
+bool SpriteTestTextureSlotKey(const char* name, char* out, std::size_t capacity) noexcept;
+bool SpriteTestReleaseTextureSlot(const char* name) noexcept;
 #endif
 
 }  // namespace ck2net_internal

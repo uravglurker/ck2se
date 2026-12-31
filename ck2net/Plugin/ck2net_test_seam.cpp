@@ -2171,6 +2171,48 @@ CK2SE_PLUGIN_EXPORT void Ck2NetTest_SpriteSetGameDir(const char* utf8) {
     SpriteTestSetGameDir(utf8);
 }
 
+CK2SE_PLUGIN_EXPORT void Ck2NetTest_SpriteUploadReset(int potOption, int maxWidth, int maxHeight) {
+    SpriteTestUploadReset(potOption, maxWidth, maxHeight);
+}
+
+CK2SE_PLUGIN_EXPORT void Ck2NetTest_SpriteUploadScene(int graphics, int device, int handler,
+                                                      int cooperative) {
+    SpriteTestUploadScene(graphics, device, handler, cooperative);
+}
+
+CK2SE_PLUGIN_EXPORT void Ck2NetTest_SpriteUploadFault(int mask) {
+    SpriteTestUploadFault(mask);
+}
+
+CK2SE_PLUGIN_EXPORT void Ck2NetTest_SpriteUploadMapHit(int hit) {
+    SpriteTestUploadMapHit(hit);
+}
+
+CK2SE_PLUGIN_EXPORT void Ck2NetTest_SpriteUploadMetrics(int* out) {
+    SpriteTestUploadMetrics(out);
+}
+
+CK2SE_PLUGIN_EXPORT int Ck2NetTest_SpriteUploadPixel(int x, int y, int* bgra) {
+    if (bgra == nullptr) return 0;
+    unsigned char pixel[4] = {};
+    if (!SpriteTestUploadPixel(x, y, pixel)) return 0;
+    for (int index = 0; index < 4; ++index) bgra[index] = pixel[index];
+    return 1;
+}
+
+CK2SE_PLUGIN_EXPORT int Ck2NetTest_SpriteTextureSlot(const char* name, int* out) {
+    return SpriteTestTextureSlot(name, out) ? 1 : 0;
+}
+
+CK2SE_PLUGIN_EXPORT int Ck2NetTest_SpriteTextureSlotKey(const char* name, char* out, int capacity) {
+    if (capacity <= 0) return 0;
+    return SpriteTestTextureSlotKey(name, out, static_cast<std::size_t>(capacity)) ? 1 : 0;
+}
+
+CK2SE_PLUGIN_EXPORT int Ck2NetTest_SpriteReleaseTextureSlot(const char* name) {
+    return SpriteTestReleaseTextureSlot(name) ? 1 : 0;
+}
+
 CK2SE_PLUGIN_EXPORT int Ck2NetTest_ReadContentFields(const char* kind, const char* name,
                                                      void* outBuffer, int outCapacity,
                                                      int* outWrittenBytes) {
