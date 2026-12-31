@@ -662,6 +662,34 @@ namespace Ck2Net.Api
             return values;
         }
 
+        internal static List<T> CollectWorldValues<T, TEntity>(string key, CoSaveEntityKind kind, string call,
+            CoSaveEntityResolver<TEntity> resolve)
+            where TEntity : struct
+        {
+            if (!GameThreadDispatcher.IsGameThread)
+            {
+                RefuseOffThread(call, key);
+                return new List<T>();
+            }
+            if (!RequireMod(call, key, out string mod) || !KeyValid(key, call, out string k))
+                return new List<T>();
+            return ScanIndexValues<T, TEntity>(mod, k, kind, resolve);
+        }
+
+        internal static List<(TEntity Entity, T Value)> CollectWorldPairs<T, TEntity>(string key,
+            CoSaveEntityKind kind, string call, CoSaveEntityResolver<TEntity> resolve)
+            where TEntity : struct
+        {
+            if (!GameThreadDispatcher.IsGameThread)
+            {
+                RefuseOffThread(call, key);
+                return new List<(TEntity, T)>();
+            }
+            if (!RequireMod(call, key, out string mod) || !KeyValid(key, call, out string k))
+                return new List<(TEntity, T)>();
+            return ScanIndexPairs<T, TEntity>(mod, k, kind, resolve);
+        }
+
         internal static List<(TEntity Entity, T Value)> CollectPairs<T, TEntity>(IEnumerable<TEntity> entities,
             string key, CoSaveEntityKind kind, string call, Func<TEntity, int> entityId,
             CoSaveEntityResolver<TEntity> resolve)

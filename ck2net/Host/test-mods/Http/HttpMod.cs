@@ -1,4 +1,6 @@
 using System;
+using System.Globalization;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Ck2Net.Api;
@@ -280,6 +282,99 @@ namespace TestMods.Http
                         value = net.Get<int>("game_counter"),
                         visits = character.Get<int>("visits"),
                         has = character.Has("visits"),
+                    };
+                });
+                return HttpResult.Ok(reply);
+            });
+
+            // The world collections over HTTP: a bare Kestrel handler is not the game thread, so
+            // every member fails closed without reading the world; the OnGameThread job runs on
+            // the pump thread and walks the stand-in world and the store fast path.
+            net.HttpApi.MapGet("/httptest/world/offthread", request =>
+            {
+                int characterCount = net.Characters.Count;
+                int enumerated = 0;
+                foreach (Character character in net.Characters)
+                    ++enumerated;
+                Character byId = net.Characters.ById(4242);
+                int provinceCount = net.Provinces.Count;
+                int titleCount = net.Titles.Count;
+                int stored = net.Characters.GetAll<int>("world_key").Count();
+                return HttpResult.Ok(new
+                {
+                    characterCount,
+                    enumerated,
+                    byIdValid = byId.IsValid,
+                    provinceCount,
+                    titleCount,
+                    stored,
+                });
+            });
+
+            net.HttpApi.MapGetAsync("/httptest/world/ongamethread", async request =>
+            {
+                var reply = await request.OnGameThread(() =>
+                {
+                    int characterCount = 0;
+                    int validCharacters = 0;
+                    string characterIds = string.Empty;
+                    foreach (Character character in net.Characters)
+                    {
+                        string text = character.Id.ToString(CultureInfo.InvariantCulture);
+                        characterIds = characterIds.Length == 0 ? text : characterIds + "," + text;
+                        ++characterCount;
+                        if (character.IsValid)
+                            ++validCharacters;
+                    }
+                    int provinceCount = 0;
+                    string provinceIds = string.Empty;
+                    foreach (Province province in net.Provinces)
+                    {
+                        string text = province.Id.ToString(CultureInfo.InvariantCulture);
+                        provinceIds = provinceIds.Length == 0 ? text : provinceIds + "," + text;
+                        ++provinceCount;
+                    }
+                    int titleCount = 0;
+                    string titleIds = string.Empty;
+                    foreach (Title title in net.Titles)
+                    {
+                        string text = title.Id.ToString(CultureInfo.InvariantCulture);
+                        titleIds = titleIds.Length == 0 ? text : titleIds + "," + text;
+                        ++titleCount;
+                    }
+                    Character first = net.Characters.ById(4242);
+                    Character dead = net.Characters.ById(4244);
+                    first.Set("world_key", 5);
+                    string stored = string.Empty;
+                    int storedCount = 0;
+                    foreach (int value in net.Characters.GetAll<int>("world_key"))
+                    {
+                        string text = value.ToString(CultureInfo.InvariantCulture);
+                        stored = stored.Length == 0 ? text : stored + "," + text;
+                        ++storedCount;
+                    }
+                    int storedPairs = 0;
+                    foreach ((Character Entity, int Value) pair in net.Characters.GetAllWithEntities<int>("world_key"))
+                    {
+                        _ = pair.Entity;
+                        _ = pair.Value;
+                        ++storedPairs;
+                    }
+                    return new
+                    {
+                        characterCount,
+                        characterIds,
+                        validCharacters,
+                        provinceCount,
+                        provinceIds,
+                        titleCount,
+                        titleIds,
+                        firstValid = first.IsValid,
+                        firstId = first.Id,
+                        deadValid = dead.IsValid,
+                        stored,
+                        storedCount,
+                        storedPairs,
                     };
                 });
                 return HttpResult.Ok(reply);

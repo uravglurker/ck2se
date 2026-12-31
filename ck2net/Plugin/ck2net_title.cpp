@@ -605,6 +605,51 @@ int __cdecl CharacterTitleGetQuiet(int id, void** outTitle) noexcept {
     return TitleGetPooled(id, outTitle, false);
 }
 
+int __cdecl CharacterTitlePoolStamp(TitlePoolStamp* outStamp) noexcept {
+    if (outStamp == nullptr) return 0;
+    *outStamp = TitlePoolStamp{};
+    TitlePoolView view{};
+    if (!ReadTitlePool(view)) return 0;
+    void* pool = nullptr;
+    if (!SafeRead(g_engine.titlePoolCell, 0, pool) || pool == nullptr) return 0;
+    std::uint32_t highestId = 0;
+    std::uint32_t used = 0;
+    if (!SafeRead(pool, kTitlePoolHighestId, highestId)) return 0;
+    if (!SafeRead(pool, kTitlePoolUsed, used)) return 0;
+    outStamp->pool = pool;
+    outStamp->entries = view.entries;
+    outStamp->capacity = view.entryCount;
+    outStamp->highestId = highestId;
+    outStamp->used = used;
+    return 1;
+}
+
+int __cdecl CharacterTitlePoolIds(std::uint32_t* ids, int idsCapacity, int* outCount,
+                                  TitlePoolStamp* outStamp) noexcept {
+    if (outCount != nullptr) *outCount = 0;
+    TitlePoolStamp stamp{};
+    if (!CharacterTitlePoolStamp(&stamp)) return 0;
+    if (outStamp != nullptr) *outStamp = stamp;
+    if (stamp.capacity > static_cast<std::uint32_t>(INT_MAX)) return 0;
+    if (static_cast<int>(stamp.capacity) > idsCapacity) return 0;
+    if (stamp.capacity > 0 && ids == nullptr) return 0;
+    TitlePoolView pool{};
+    if (!ReadTitlePool(pool)) return 0;
+    if (pool.entryCount != stamp.capacity) return 0;
+    int count = 0;
+    for (std::uint32_t id = 0; id < pool.entryCount; ++id) {
+        const void* slot = nullptr;
+        if (!TitleSlot(pool, id, slot)) continue;
+        if (!TitleEntryOwns(pool, id, slot)) continue;
+        std::uint32_t marker = 0;
+        if (!SafeRead(slot, kTitleRecordIdOffset, marker)) continue;
+        if (marker == kTitleMarkerFree) continue;
+        ids[count++] = id;
+    }
+    if (outCount != nullptr) *outCount = count;
+    return 1;
+}
+
 int __cdecl CharacterTitleRank(void* title) noexcept {
     if (title == nullptr) return 0;
     TitlePoolView pool{};

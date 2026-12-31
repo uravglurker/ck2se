@@ -1,7 +1,7 @@
 // GENERATED FILE - do not edit. Regenerate with: dotnet tools/Ck2se/Tools/bin/Release/net10.0/Ck2se.Tools.dll gen-abi
 //
 // Source: ck2net/gen/abi.csv
-//   sha256 3fb249facccf97697ebf5bfd75e20e618f0ba70670132e89cdffc6d28ba66f73; 205 table words, ABI version 106, 1640 bytes on x64.
+//   sha256 376d6d9fb80913f1b33c20b539250ffdc03b6c5fca28da6177b8e0e81c24b947; 205 table words, ABI version 106, 1640 bytes on x64.
 
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -148,9 +148,9 @@ namespace Ck2Net.Api
             public delegate* unmanaged[Cdecl]<nint, int, byte> HasTraitId;
             // ReligionId: Returns the ordinal at religion+0x100 only when the registry list holds this pointer there (0x1406E8990#L18-L27); -1 otherwise, and a culture has no ordinal.
             public delegate* unmanaged[Cdecl]<nint, int> ReligionId;
-            // WorldSourceCount: Returns the id count of a world source (0 characters at world+0x100, 1 provinces at world+0x278) with one array per game day cached across a load epoch; a second scan by the same caller in a day logs one line.
+            // WorldSourceCount: Returns the id count of a world source (0 characters at world+0x100, 1 provinces at world+0x278, 2 allocated title pool entries) with one array per game day cached across a load epoch; a second scan by the same caller in a day logs one line.
             public delegate* unmanaged[Cdecl]<int, nint, int> WorldSourceCount;
-            // WorldSourceStep: Returns the world source count and writes the id at index when in range, clearing *outId to -1 first; a negative index with a null outId is the count-only form.
+            // WorldSourceStep: Returns the world source count and writes the id at index when in range, clearing *outId to -1 first; a negative index with a null outId is the count-only form; source 2 answers the allocated title pool ids in pool order.
             public delegate* unmanaged[Cdecl]<int, int, int*, int> WorldSourceStep;
             // CharacterById: Resolves a character id through the engine's by-id registry on the game thread with no body context (0x1406e8480 returns the registry object directly for a positive id), answering 1 only when the character's +0x1e9 bit is set; 0 for a dead one, id 0 or an unresolved resolver.
             public delegate* unmanaged[Cdecl]<int, nint*, int> CharacterById;

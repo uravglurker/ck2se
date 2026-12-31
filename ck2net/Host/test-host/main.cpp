@@ -3805,6 +3805,41 @@ namespace
                 if (!problem.empty()) return Fail("%s", problem.c_str());
             }
             {
+                // World collections over HTTP: off the pump thread every member fails closed and
+                // touches neither the world source nor a title handle; the OnGameThread job walks
+                // the stand-in world and takes the store fast path.
+                const int titleGetsBefore = g_titleGetCalls;
+                problem = CheckHttp(port, "world http offthread", "GET",
+                                    "/httptest/world/offthread", "", 200,
+                                    {"\"characterCount\":0", "\"enumerated\":0",
+                                     "\"byIdValid\":false", "\"provinceCount\":0",
+                                     "\"titleCount\":0", "\"stored\":0"});
+                if (!problem.empty()) return Fail("%s", problem.c_str());
+                if (CountLogLinesContaining("Characters.Count refused: not on the game thread") < 1 ||
+                    CountLogLinesContaining("Characters.GetEnumerator refused: not on the game thread") < 1 ||
+                    CountLogLinesContaining("Characters.ById refused: not on the game thread") < 1 ||
+                    CountLogLinesContaining("Characters.GetAll('world_key') refused: not on the game thread") < 1 ||
+                    CountLogLinesContaining("Provinces.Count refused: not on the game thread") < 1 ||
+                    CountLogLinesContaining("Titles.Count refused: not on the game thread") < 1)
+                    return Fail("a bare HTTP world call did not log the game-thread refusals");
+                if (g_titleGetCalls != titleGetsBefore)
+                    return Fail("a bare HTTP world call touched the title pool (%d new TitleGet call(s))",
+                                g_titleGetCalls - titleGetsBefore);
+                problem = CheckHttp(port, "world http ongamethread", "GET",
+                                    "/httptest/world/ongamethread", "", 200,
+                                    {"\"characterCount\":3",
+                                     "\"characterIds\":\"4242,4243,-2147483648\"",
+                                     "\"validCharacters\":2", "\"provinceCount\":1",
+                                     "\"provinceIds\":\"7\"", "\"titleCount\":3",
+                                     "\"titleIds\":\"0,1,2\"", "\"firstValid\":true",
+                                     "\"firstId\":4242", "\"deadValid\":false",
+                                     "\"stored\":\"5\"", "\"storedCount\":1",
+                                     "\"storedPairs\":1"});
+                if (!problem.empty()) return Fail("%s", problem.c_str());
+                if (g_titleGetCalls < titleGetsBefore + 3)
+                    return Fail("the OnGameThread title walk did not reach the title pool");
+            }
+            {
                 auto expectStatus = [&](const char* label, int phase, int pausedKnown, int paused,
                                         int speedKnown, int speed, int dateKnown, int date,
                                         int playerKnown, int playerId, const char* playerName,

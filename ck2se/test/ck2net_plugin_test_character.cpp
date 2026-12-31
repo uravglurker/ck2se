@@ -2161,6 +2161,125 @@ void RunCharacterAccessorTests() {
           "the province source materialises its own array");
     g_logLines.clear();
 
+    // Title world source (source 2): the allocated pool ids in pool order, one array per day,
+    // exact-tuple reuse, the load epoch and an unreadable pool.
+    Check(FillTitleFixtures(), "the stand-in title pool is allocated for the title source");
+    FillWorldFixtures();
+    SetWorldDate(400, 0);
+    g_logLines.clear();
+    const int titleBefore = ck2net::WorldSourceMaterialisations(ck2net::kWorldSourceTitles);
+    const int titleCount = static_cast<int>(kStandInTitleCount);
+    Check(ck2net::WorldSourceCount(ck2net::kWorldSourceTitles, "mod_title") == titleCount,
+          "the title source answers every allocated pool entry");
+    Check(ck2net::WorldSourceMaterialisations(ck2net::kWorldSourceTitles) == titleBefore + 1,
+          "the title source materialises once per day");
+    Check(ck2net::WorldSourceDay(ck2net::kWorldSourceTitles) == 400,
+          "the title array carries the day it was taken on");
+    int titleId = -1;
+    Check(ck2net::WorldSourceStep(ck2net::kWorldSourceTitles, 0, &titleId) == titleCount &&
+              titleId == 0,
+          "title step 0 is pool id 0, a real slot and not the empty singleton");
+    Check(ck2net::WorldSourceStep(ck2net::kWorldSourceTitles, 1, &titleId) == titleCount &&
+              titleId == 1,
+          "title step 1 is pool id 1");
+    Check(ck2net::WorldSourceStep(ck2net::kWorldSourceTitles, titleCount - 1, &titleId) ==
+                  titleCount &&
+              titleId == titleCount - 1,
+          "the last title step is the last pool id");
+    titleId = 999;
+    Check(ck2net::WorldSourceStep(ck2net::kWorldSourceTitles, titleCount, &titleId) ==
+                  titleCount &&
+              titleId == -1,
+          "a title step past the end answers the count and clears the id");
+    Check(ck2net::WorldSourceCount(ck2net::kWorldSourceTitles, "mod_title") == titleCount &&
+              ck2net::WorldSourceMaterialisations(ck2net::kWorldSourceTitles) == titleBefore + 1,
+          "a second title request in the same day reuses the array");
+    Check(ck2net::WorldSourceCount(ck2net::kWorldSourceTitles, "mod_title") == titleCount &&
+              g_logLines.size() == 1 && Logged("mod_title") && Logged("title world source"),
+          "the second title scan by a caller in a day is attributed with one line naming title");
+    Check(ck2net::WorldSourceStep(ck2net::kWorldSourceTitles, -1, nullptr) == titleCount &&
+              ck2net::WorldSourceMaterialisations(ck2net::kWorldSourceTitles) == titleBefore + 1,
+          "the count-only title form records no scan and no materialisation");
+
+    SetWorldDate(402, 0);
+    g_logLines.clear();
+    Check(ck2net::WorldSourceCount(ck2net::kWorldSourceTitles, "mod_title") == titleCount,
+          "the next day's title request materialises the day's array");
+    const int afterDay402 = ck2net::WorldSourceMaterialisations(ck2net::kWorldSourceTitles);
+    // Free slot 5 (a null entry), mark slot 7 free and point entry 9 at the wrong record, with
+    // the pool's used count following the frees the way the pool header does.
+    void* savedEntry5 = g_titleEntries[5].slot;
+    g_titleEntries[5].slot = nullptr;
+    const std::uint32_t freeMarker = ck2net::kTitleMarkerFree;
+    std::uint32_t savedMarker7 = 0;
+    std::memcpy(&savedMarker7, StandInTitleRecord(7) + ck2net::kTitleRecordIdOffset,
+                sizeof(savedMarker7));
+    std::memcpy(StandInTitleRecord(7) + ck2net::kTitleRecordIdOffset, &freeMarker,
+                sizeof(freeMarker));
+    void* savedEntry9 = g_titleEntries[9].slot;
+    g_titleEntries[9].slot = StandInTitleRecord(8);
+    const std::uint32_t usedAfterFree = static_cast<std::uint32_t>(titleCount - 3);
+    std::memcpy(g_titlePool + ck2net::kTitlePoolUsed, &usedAfterFree, sizeof(usedAfterFree));
+    Check(ck2net::WorldSourceCount(ck2net::kWorldSourceTitles, "mod_title") == titleCount - 3 &&
+              ck2net::WorldSourceMaterialisations(ck2net::kWorldSourceTitles) == afterDay402 + 1,
+          "a pool change rematerialises the day's title array and skips the freed slots");
+    Check(ck2net::WorldSourceStep(ck2net::kWorldSourceTitles, 4, &titleId) == titleCount - 3 &&
+              titleId == 4,
+          "the freed-slot walk keeps id 4 before the first skipped id");
+    Check(ck2net::WorldSourceStep(ck2net::kWorldSourceTitles, 5, &titleId) == titleCount - 3 &&
+              titleId == 6,
+          "the free entry 5 is skipped next to the free marker 7 and the unowned entry 9");
+    Check(ck2net::WorldSourceStep(ck2net::kWorldSourceTitles, 7, &titleId) == titleCount - 3 &&
+              titleId == 10,
+          "and the walk resumes before id 10");
+    g_titleEntries[5].slot = savedEntry5;
+    std::memcpy(StandInTitleRecord(7) + ck2net::kTitleRecordIdOffset, &savedMarker7,
+                sizeof(savedMarker7));
+    g_titleEntries[9].slot = savedEntry9;
+    const std::uint32_t usedRestored = static_cast<std::uint32_t>(titleCount);
+    std::memcpy(g_titlePool + ck2net::kTitlePoolUsed, &usedRestored, sizeof(usedRestored));
+    Check(ck2net::WorldSourceCount(ck2net::kWorldSourceTitles, "mod_title") == titleCount &&
+              ck2net::WorldSourceMaterialisations(ck2net::kWorldSourceTitles) == afterDay402 + 2,
+          "restoring the pool header rebuilds the full id array again");
+
+    const int beforeHighest = ck2net::WorldSourceMaterialisations(ck2net::kWorldSourceTitles);
+    const std::uint32_t changedHighest = static_cast<std::uint32_t>(titleCount - 2);
+    std::memcpy(g_titlePool + ck2net::kTitlePoolHighestId, &changedHighest, sizeof(changedHighest));
+    Check(ck2net::WorldSourceCount(ck2net::kWorldSourceTitles, "mod_title") == titleCount &&
+              ck2net::WorldSourceMaterialisations(ck2net::kWorldSourceTitles) ==
+                  beforeHighest + 1,
+          "a changed highest id rematerialises the same day (the reuse is exact equality)");
+    const std::uint32_t savedHighest = static_cast<std::uint32_t>(titleCount - 1);
+    std::memcpy(g_titlePool + ck2net::kTitlePoolHighestId, &savedHighest, sizeof(savedHighest));
+    Check(ck2net::WorldSourceCount(ck2net::kWorldSourceTitles, "mod_title") == titleCount &&
+              ck2net::WorldSourceMaterialisations(ck2net::kWorldSourceTitles) ==
+                  beforeHighest + 2,
+          "restoring the highest id is a second tuple change");
+
+    const int beforeTitleEpoch =
+        ck2net::WorldSourceMaterialisations(ck2net::kWorldSourceTitles);
+    ck2net::WorldEpochBump();
+    Check(ck2net::WorldSourceCount(ck2net::kWorldSourceTitles, "mod_epoch") == titleCount &&
+              ck2net::WorldSourceMaterialisations(ck2net::kWorldSourceTitles) ==
+                  beforeTitleEpoch + 1,
+          "a load epoch bump rematerialises the title array the same day");
+
+    g_logLines.clear();
+    void* savedPoolCell = g_titlePoolCell;
+    g_titlePoolCell = nullptr;
+    Check(ck2net::WorldSourceCount(ck2net::kWorldSourceTitles, "mod_title") == 0 &&
+              g_logLines.size() == 1 && Logged("title pool"),
+          "an unreadable title pool answers no ids with one line");
+    Check(ck2net::WorldSourceCount(ck2net::kWorldSourceTitles, "mod_title") == 0 &&
+              g_logLines.size() == 1,
+          "a repeated unreadable title pool does not write a second line");
+    titleId = 999;
+    Check(ck2net::WorldSourceStep(ck2net::kWorldSourceTitles, 0, &titleId) == 0 &&
+              titleId == -1,
+          "no title id is served while the pool is unreadable");
+    g_titlePoolCell = savedPoolCell;
+    g_logLines.clear();
+
     FillWorldFixtures();
     SetWorldDate(350, 0);
     void* noCharacters = nullptr;

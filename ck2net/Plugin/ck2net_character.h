@@ -525,7 +525,9 @@ inline constexpr std::size_t kTitleProvinceOffset = 0x3e4;
 inline constexpr std::size_t kTitlePoolBlocks = 0x10;
 inline constexpr std::size_t kTitlePoolBlockCount = 0x18;
 inline constexpr std::size_t kTitlePoolEntries = 0x20;
-inline constexpr std::size_t kTitlePoolCount = 0x28;
+inline constexpr std::size_t kTitlePoolCount = 0x28;   // the entry array's capacity
+inline constexpr std::size_t kTitlePoolHighestId = 0x2c;
+inline constexpr std::size_t kTitlePoolUsed = 0x30;
 inline constexpr std::uint32_t kTitleBlockShift = 10;   // 0x400 slots in a block
 inline constexpr std::uint32_t kTitleSlotMask = 0x3ff;
 inline constexpr std::size_t kTitleSlotStride = 0xd38;
@@ -1192,6 +1194,21 @@ int __cdecl CharacterCultureNamed(const char* name, void** outObject) noexcept;
 int __cdecl CharacterTitleGet(int id, void** outTitle) noexcept;
 // The title route's lookup: a refused id answers 0 with no per-id line (the route logs its own 404).
 int __cdecl CharacterTitleGetQuiet(int id, void** outTitle) noexcept;
+// The header tuple the title world source keys its day cache on: the pool object, the entry array,
+// its capacity (+0x28), the highest id (+0x2c) and the used count (+0x30). 1 when readable.
+struct TitlePoolStamp {
+    const void* pool;
+    const void* entries;
+    std::uint32_t capacity;
+    std::uint32_t highestId;
+    std::uint32_t used;
+};
+int __cdecl CharacterTitlePoolStamp(TitlePoolStamp* outStamp) noexcept;
+// Walks pool ids 0..capacity-1 under TitleGet's own predicate (the entry owns the slot and the slot's
+// id word is not the free marker), writing the allocated ids in id order. 0 when the pool is
+// unreadable or the capacity is past idsCapacity; outStamp reports the header either way.
+int __cdecl CharacterTitlePoolIds(std::uint32_t* ids, int idsCapacity, int* outCount,
+                                  TitlePoolStamp* outStamp) noexcept;
 int __cdecl CharacterTitleName(void* title, char* buffer, int capacity) noexcept;
 int __cdecl CharacterTitleId(void* title) noexcept;
 // The character pointer at CTitle+0x498; null for an unheld title, and a dead holder is still answered.

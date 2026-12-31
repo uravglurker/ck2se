@@ -29,14 +29,26 @@ void Log(int level, const char* text) noexcept {
     CharacterLog(level, text);
 }
 
+const char* SourceName(int source) noexcept {
+    if (source == kWorldSourceCharacters) return "character";
+    if (source == kWorldSourceProvinces) return "province";
+    if (source == kWorldSourceTitles) return "title";
+    return "unknown";
+}
+
 struct SourceView {
     const void* world;
     const void* begin;
     const void* end;
-    std::uint32_t highest;   // the highest character id, or the province table's last index
+    std::uint32_t highest;   // the highest character id, the province table's last index or the title pool's highest id
     std::uint32_t rawDate;   // world+0x34c, the engine's own date word
     int day;                 // (rawDate - 43800000) / 0x18
     bool province;
+    bool titles;             // the title pool behind title_pool; the tuple below is its reuse stamp
+    const void* pool;
+    const void* entries;
+    std::uint32_t poolCapacity;
+    std::uint32_t poolUsed;
 };
 
 struct SourceCache {
@@ -49,9 +61,14 @@ struct SourceCache {
     unsigned int epoch;
     int day;
     int count;
-    int capacity;
+    int capacity;            // the ids buffer's capacity
     int materialisations;
     std::uint32_t* ids;
+    bool titles;
+    const void* pool;
+    const void* entries;
+    std::uint32_t poolCapacity;
+    std::uint32_t poolUsed;
 };
 
 SourceCache g_sources[kWorldSourceCount] = {};
@@ -120,10 +137,59 @@ bool ReadSourceView(int source, SourceView& view) noexcept {
         return true;
     }
 
+    if (source == kWorldSourceTitles) {
+        TitlePoolStamp stamp{};
+        if (!CharacterTitlePoolStamp(&stamp)) return false;
+        view.titles = true;
+        view.pool = stamp.pool;
+        view.entries = stamp.entries;
+        view.poolCapacity = stamp.capacity;
+        view.poolUsed = stamp.used;
+        view.highest = stamp.highestId;
+        return true;
+    }
+
     return false;
 }
 
 bool Materialise(SourceCache& cache, const SourceView& view) noexcept {
+    if (view.titles) {
+        // The pool reuses freed slots, so a pool header change costs one walk instead of the
+        // append-only reuse the character and province arrays allow.
+        for (int attempt = 0; attempt < 2; ++attempt) {
+            TitlePoolStamp stamp{};
+            if (!CharacterTitlePoolStamp(&stamp)) return false;
+            if (stamp.capacity > static_cast<std::uint32_t>(INT_MAX)) return false;
+            if (static_cast<int>(stamp.capacity) > cache.capacity) {
+                void* grown = std::realloc(cache.ids,
+                                           static_cast<std::size_t>(stamp.capacity) * sizeof(std::uint32_t));
+                if (grown == nullptr) return false;
+                cache.ids = static_cast<std::uint32_t*>(grown);
+                cache.capacity = static_cast<int>(stamp.capacity);
+            }
+            int count = 0;
+            TitlePoolStamp walked{};
+            if (!CharacterTitlePoolIds(cache.ids, cache.capacity, &count, &walked)) continue;
+            cache.valid = true;
+            cache.titles = true;
+            cache.world = view.world;
+            cache.begin = nullptr;
+            cache.end = nullptr;
+            cache.pool = walked.pool;
+            cache.entries = walked.entries;
+            cache.poolCapacity = walked.capacity;
+            cache.poolUsed = walked.used;
+            cache.highest = walked.highestId;
+            cache.rawDate = view.rawDate;
+            cache.epoch = WorldEpoch();
+            cache.day = view.day;
+            cache.count = count;
+            ++cache.materialisations;
+            return true;
+        }
+        return false;
+    }
+
     const std::uintptr_t begin = reinterpret_cast<std::uintptr_t>(view.begin);
     const std::uintptr_t end = reinterpret_cast<std::uintptr_t>(view.end);
     const std::uintptr_t span = end - begin;
@@ -163,9 +229,14 @@ bool Materialise(SourceCache& cache, const SourceView& view) noexcept {
     }
 
     cache.valid = true;
+    cache.titles = false;
     cache.world = view.world;
     cache.begin = view.begin;
     cache.end = view.end;
+    cache.pool = nullptr;
+    cache.entries = nullptr;
+    cache.poolCapacity = 0;
+    cache.poolUsed = 0;
     cache.highest = view.highest;
     cache.rawDate = view.rawDate;
     cache.epoch = WorldEpoch();
@@ -186,13 +257,23 @@ bool EnsureSource(int source, SourceView& view) noexcept {
     }
 
     if (!ReadSourceView(source, view)) {
+        // A cache from an earlier read cannot answer for a source that is unreadable now.
+        g_sources[source].valid = false;
+        g_sources[source].count = 0;
         if (!g_unreadableSaid[source]) {
             g_unreadableSaid[source] = true;
-            Log(2, source == kWorldSourceCharacters
-                       ? "the world source is unreadable: the world pointer or its character "
-                         "vector is absent - answering no ids, not a guessed range"
-                       : "the world source is unreadable: the world pointer or its province "
-                         "table is absent - answering no ids, not a guessed range");
+            const char* missing =
+                source == kWorldSourceCharacters
+                    ? "the world pointer or its character vector is absent"
+                    : source == kWorldSourceProvinces
+                          ? "the world pointer or its province table is absent"
+                          : "the title pool is absent or unreadable";
+            char text[256];
+            std::snprintf(text, sizeof(text),
+                          "the world source is unreadable: %s - answering no ids, not a guessed "
+                          "range",
+                          missing);
+            Log(2, text);
         }
         return false;
     }
@@ -202,10 +283,14 @@ bool EnsureSource(int source, SourceView& view) noexcept {
     const bool sameDay = sameWorld && cache.day == view.day;
     const bool sameEpoch = sameDay && cache.epoch == WorldEpoch();
     const bool reuse =
-        sameEpoch &&
-        reinterpret_cast<std::uintptr_t>(view.end) >=
-            reinterpret_cast<std::uintptr_t>(cache.end) &&
-        view.highest >= cache.highest && view.rawDate >= cache.rawDate;
+        view.titles
+            ? sameEpoch && cache.titles && cache.pool == view.pool &&
+                  cache.entries == view.entries && cache.poolCapacity == view.poolCapacity &&
+                  cache.poolUsed == view.poolUsed && cache.highest == view.highest
+            : sameEpoch &&
+                  reinterpret_cast<std::uintptr_t>(view.end) >=
+                      reinterpret_cast<std::uintptr_t>(cache.end) &&
+                  view.highest >= cache.highest && view.rawDate >= cache.rawDate;
     if (reuse) return true;
 
     if (!Materialise(cache, view)) {
@@ -264,8 +349,7 @@ void NoteScan(int source, const char* caller, int day) noexcept {
                           "the id array is reused, not rebuilt; this line is attribution, not "
                           "a refusal",
                           caller != nullptr && caller[0] != '\0' ? caller : "(unknown)",
-                          source == kWorldSourceCharacters ? "character" : "province",
-                          g_scans[index].count, day);
+                          SourceName(source), g_scans[index].count, day);
             Log(1, text);
         }
         return;

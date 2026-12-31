@@ -983,6 +983,10 @@ bool FillTitleFixtures() {
     std::memcpy(g_titlePool + ck2net::kTitlePoolEntries, &g_titleEntries, sizeof(void*));
     const std::uint32_t entryCount = kStandInTitleCount;
     std::memcpy(g_titlePool + ck2net::kTitlePoolCount, &entryCount, sizeof(entryCount));
+    const std::uint32_t highestId = kStandInTitleCount - 1;
+    std::memcpy(g_titlePool + ck2net::kTitlePoolHighestId, &highestId, sizeof(highestId));
+    const std::uint32_t usedCount = kStandInTitleCount;
+    std::memcpy(g_titlePool + ck2net::kTitlePoolUsed, &usedCount, sizeof(usedCount));
     g_titlePoolCell = g_titlePool;
     return true;
 }

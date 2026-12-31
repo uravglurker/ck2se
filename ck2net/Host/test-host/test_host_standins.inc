@@ -83,6 +83,12 @@
     // one is installed after the modifier fixture runs and before any mod loads.
     void* FakeCharacter = reinterpret_cast<void*>(static_cast<uintptr_t>(0x1000));
 
+    // The stand-in world's two live characters and the dead one the character vector still lists:
+    // ById refuses the dead id, as the engine's by-id registry does.
+    void* const FakeWorldCharacterA = reinterpret_cast<void*>(static_cast<uintptr_t>(0x600D));
+    void* const FakeWorldCharacterB = reinterpret_cast<void*>(static_cast<uintptr_t>(0x6011));
+    constexpr int kWorldDeadCharacterId = 4244;
+
     void Say(const char* format, ...)
     {
         va_list arguments;
@@ -541,6 +547,7 @@
         if (character != nullptr && character == g_rulerCharacter) return 7001;
         if (character != nullptr && character == g_fromfromCharacter) return 7002;
         if (character != nullptr && character == g_kingdomHolder) return 7003;
+        if (character != nullptr && character == FakeWorldCharacterB) return 4243;
         return 4242;
     }
     unsigned char __cdecl StubIsValid(void*) { return 1; }
@@ -1368,8 +1375,11 @@
         return 1;
     }
 
+    int g_titleGetCalls = 0;
+
     int __cdecl StubTitleGet(int id, void** outTitle)
     {
+        ++g_titleGetCalls;
         if (outTitle == nullptr) return 0;
         *outTitle = nullptr;
         if (id == 0) *outTitle = FakeTitleCounty;
@@ -1419,21 +1429,50 @@
 
     int __cdecl StubReligionId(void*) { return -1; }
 
-    int __cdecl StubWorldSourceCount(int, const char*) { return 0; }
-
-    int __cdecl StubWorldSourceStep(int, int, int* outId)
+    int __cdecl StubWorldSourceStep(int source, int index, int* outId)
     {
-        if (outId != nullptr) *outId = -1;
-        return 0;
+        static const int kCharacters[3] = {4242, 4243, kWorldDeadCharacterId};
+        static const int kProvinces[1] = {7};  // FakeProvinceId
+        static const int kTitles[3] = {0, 1, 2};  // the ids StubTitleGet resolves
+        const int* ids = nullptr;
+        int count = 0;
+        if (source == 0)
+        {
+            ids = kCharacters;
+            count = 3;
+        }
+        else if (source == 1)
+        {
+            ids = kProvinces;
+            count = 1;
+        }
+        else if (source == 2)
+        {
+            ids = kTitles;
+            count = 3;
+        }
+        if (outId != nullptr)
+            *outId = ids != nullptr && index >= 0 && index < count ? ids[index] : -1;
+        return count;
+    }
+
+    int __cdecl StubWorldSourceCount(int source, const char*)
+    {
+        return StubWorldSourceStep(source, -1, nullptr);
     }
 
     int __cdecl StubCharacterById(int id, void** outCharacter)
     {
+        void* resolved = nullptr;
+        if (id == 4242)
+            resolved = FakeWorldCharacterA;
+        else if (id == 4243)
+            resolved = FakeWorldCharacterB;
+        else if (id > 0 && id != kWorldDeadCharacterId)
+            resolved = FakeWorldCharacterA;
         if (outCharacter != nullptr)
-            *outCharacter = id > 0
-                                ? reinterpret_cast<void*>(static_cast<uintptr_t>(0x600D))
-                                : nullptr;
-        return id > 0 ? 1 : 0;
+            *outCharacter = resolved;
+        return resolved != nullptr ? 1 : 0;
     }
 
     // Explicit character scope stand-ins: the harness records the character, the route's mod

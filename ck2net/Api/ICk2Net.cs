@@ -23,6 +23,15 @@ namespace Ck2Net.Api
         /// <summary>True when this mod has a global entry for key, including 0, false, null and an unreadable blob.</summary>
         bool Has(string key);
 
+        /// <summary>The world's characters as call-scoped handles, walked lazily over the engine's day-cached ids. Game-thread only.</summary>
+        WorldCharacters Characters { get; }
+
+        /// <summary>The world's provinces as call-scoped handles, walked lazily over the engine's day-cached ids. Game-thread only.</summary>
+        WorldProvinces Provinces { get; }
+
+        /// <summary>The world's landed titles as call-scoped handles, walked lazily over the engine's day-cached pool ids. Game-thread only.</summary>
+        WorldTitles Titles { get; }
+
         /// <summary>The HTTP route surface: handlers run on server threads and must not touch game objects.</summary>
         HttpApi HttpApi { get; }
 
@@ -232,6 +241,12 @@ namespace Ck2Net.Api
         public bool TryGet<T>(string key, out T value) => CoSave.TryGetGlobal(key, out value);
 
         public bool Has(string key) => CoSave.HasGlobal(key);
+
+        public WorldCharacters Characters => default;
+
+        public WorldProvinces Provinces => default;
+
+        public WorldTitles Titles => default;
 
         public HttpApi HttpApi => _httpApi;
 
