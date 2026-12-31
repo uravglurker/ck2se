@@ -2047,15 +2047,20 @@ CK2SE_PLUGIN_EXPORT int Ck2NetTest_DeclareContent(
     return table.DeclareContent(kind, modId, name, order, hasOrder, fields, fieldCount);
 }
 
-// size < 0 hands a null options pointer; inConfigure 0 simulates a call outside Configure.
+// size < 0 hands a null options pointer; inConfigure 0 simulates a call outside Configure;
+// modRoot is the configured mod's root captured at record time.
 CK2SE_PLUGIN_EXPORT int Ck2NetTest_DeclareSprite(
-    const char* modId, const char* name, const char* source, int size, int version, int flags,
-    int loopCount, int transformKind, int transformA, int transformB, int reserved,
-    int inConfigure) {
-    if (inConfigure != 0)
+    const char* modId, const char* name, const char* source, const char* modRoot, int size,
+    int version, int flags, int loopCount, int transformKind, int transformA, int transformB,
+    int reserved, int inConfigure) {
+    if (inConfigure != 0) {
         std::snprintf(g_currentMod, sizeof(g_currentMod), "%s", modId != nullptr ? modId : "");
-    else
+        std::snprintf(g_currentModRoot, sizeof(g_currentModRoot), "%s",
+                      modRoot != nullptr ? modRoot : "");
+    } else {
         g_currentMod[0] = '\0';
+        g_currentModRoot[0] = '\0';
+    }
     ck2net::SpriteOptions options{};
     options.size = size;
     options.version = version;
@@ -2068,6 +2073,7 @@ CK2SE_PLUGIN_EXPORT int Ck2NetTest_DeclareSprite(
     const ck2net::SpriteOptions* pointer = size < 0 ? nullptr : &options;
     const int result = TableDeclareSprite(modId, name, source, pointer);
     g_currentMod[0] = '\0';
+    g_currentModRoot[0] = '\0';
     return result;
 }
 
@@ -2093,6 +2099,76 @@ CK2SE_PLUGIN_EXPORT int Ck2NetTest_SpriteRollbackTo(int keep) {
     ContentPendingMark mark = ContentPendingMarkNow();
     mark.sprites = keep < 0 ? 0 : static_cast<std::size_t>(keep);
     return static_cast<int>(ContentPendingRollback(mark));
+}
+
+CK2SE_PLUGIN_EXPORT int Ck2NetTest_ModRootFromNetFolder(const char* netFolder, char* out,
+                                                        int capacity) {
+    if (out == nullptr || capacity <= 0) return 0;
+    out[0] = '\0';
+    return ModRootFromNetFolder(netFolder, out, static_cast<std::size_t>(capacity)) ? 1 : 0;
+}
+
+// Returns 1 resolved, 0 refused; problem receives the refusal reason.
+CK2SE_PLUGIN_EXPORT int Ck2NetTest_SpriteResolvePath(const char* modRoot, const char* source,
+                                                     char* outUtf8, int outCapacity,
+                                                     char* problemUtf8, int problemCapacity) {
+    if (outUtf8 != nullptr && outCapacity > 0) outUtf8[0] = '\0';
+    if (problemUtf8 != nullptr && problemCapacity > 0) problemUtf8[0] = '\0';
+    if (outUtf8 == nullptr || outCapacity <= 0) return 0;
+    wchar_t wide[kSpritePathWideMax];
+    std::string problem;
+    if (!ResolveSpritePath(modRoot, source, wide, kSpritePathWideMax, &problem)) {
+        if (problemUtf8 != nullptr && problemCapacity > 0)
+            std::snprintf(problemUtf8, static_cast<std::size_t>(problemCapacity), "%s",
+                          problem.c_str());
+        return 0;
+    }
+    if (WideCharToMultiByte(CP_UTF8, 0, wide, -1, outUtf8, outCapacity, nullptr, nullptr) <= 0) {
+        if (problemUtf8 != nullptr && problemCapacity > 0)
+            std::snprintf(problemUtf8, static_cast<std::size_t>(problemCapacity),
+                          "the resolved path is too long");
+        return 0;
+    }
+    return 1;
+}
+
+CK2SE_PLUGIN_EXPORT int Ck2NetTest_SpriteReadyCount() {
+    return static_cast<int>(SpriteReadyCount());
+}
+
+CK2SE_PLUGIN_EXPORT int Ck2NetTest_SpriteReadyName(int index, char* out, int capacity) {
+    if (capacity <= 0) return 0;
+    return SpriteReadyName(index, out, static_cast<std::size_t>(capacity)) ? 1 : 0;
+}
+
+// out[0..8]: width, height, frameWidth, frameHeight, frameCount, totalPlays, looping,
+// playOnShow, delayCount.
+CK2SE_PLUGIN_EXPORT int Ck2NetTest_SpriteReadyInfo(const char* name, int* out) {
+    return SpriteReadyInfo(name, out) ? 1 : 0;
+}
+
+CK2SE_PLUGIN_EXPORT int Ck2NetTest_SpriteReadyPixel(const char* name, int x, int y, int* rgba) {
+    if (rgba == nullptr) return 0;
+    unsigned char pixel[4] = {};
+    if (!SpriteReadyPixel(name, x, y, pixel)) return 0;
+    for (int index = 0; index < 4; ++index) rgba[index] = pixel[index];
+    return 1;
+}
+
+CK2SE_PLUGIN_EXPORT int Ck2NetTest_SpriteWorkerIdle() {
+    return SpriteWorkerIdle() ? 1 : 0;
+}
+
+CK2SE_PLUGIN_EXPORT int Ck2NetTest_SpriteWorkerRunning() {
+    return SpriteWorkerRunning() ? 1 : 0;
+}
+
+CK2SE_PLUGIN_EXPORT void Ck2NetTest_SpriteShutdown() {
+    SpriteShutdown();
+}
+
+CK2SE_PLUGIN_EXPORT void Ck2NetTest_SpriteSetGameDir(const char* utf8) {
+    SpriteTestSetGameDir(utf8);
 }
 
 CK2SE_PLUGIN_EXPORT int Ck2NetTest_ReadContentFields(const char* kind, const char* name,

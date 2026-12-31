@@ -377,6 +377,7 @@ if(CK2SE_NETHOST_DIR)
     "${CK2NET_PLUGIN_DIR}/ck2net_screenshot.cpp"
     "${CK2NET_PLUGIN_DIR}/ck2net_screenshot_png.cpp"
     "${CK2NET_PLUGIN_DIR}/ck2net_image.cpp"
+    "${CK2NET_PLUGIN_DIR}/ck2net_sprite_transform.cpp"
     "${CK2NET_PLUGIN_DIR}/ck2net_image_gif.cpp"
     "${CK2NET_PLUGIN_DIR}/ck2net_image_webp.cpp"
     "${CK2NET_PLUGIN_DIR}/ck2net_webp_vendor_dec.cpp"

@@ -565,6 +565,7 @@ void OnGameTick() {
     CheckSessionReset();
     ck2net::GameTimeTick(g_saveSerialising.load(std::memory_order_acquire));
     DrainGameThreadWork();
+    SpriteTick();
 }
 
 // The hook can be live before the trampoline is stored; a frame lost that way is the documented race.

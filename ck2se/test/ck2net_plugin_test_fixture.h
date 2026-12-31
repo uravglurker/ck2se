@@ -1546,6 +1546,7 @@ void RunGameThreadDispatchTests(HMODULE module);
 void RunSaveBridgeTests(HMODULE module);
 void RunScreenshotTests();
 void RunImageDecoderTests();
+void RunSpritePipelineTests();
 void RunSpriteTests(HMODULE module);
 void RunActiveEventTests();
 void RunActiveEventTooltipTests();

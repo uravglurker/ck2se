@@ -1,6 +1,14 @@
-// The sprite declaration queue: record/refuse/rollback, HasSprite, the one-line refusals and
-// the content-window handoff that runs even for a sprite-only mod.
+// The sprite pipeline: the declaration queue (record/refuse/rollback, HasSprite), the
+// engine-free transform and strip stages, the mod-root path rules, the worker thread that
+// decodes and assembles and the pump-tick drain of the completion list.
 #include "ck2net_plugin_test_fixture.h"
+#include "ck2net_sprite.h"
+
+#include <cmath>
+#include <cstring>
+#include <cwchar>
+#include <string>
+#include <vector>
 
 namespace ck2net_test {
 
@@ -13,13 +21,296 @@ bool LoggedLine(const std::string& needle) {
     return false;
 }
 
+int CountLoggedSince(std::size_t from, const std::string& needle) {
+    int count = 0;
+    for (std::size_t index = from; index < g_pluginLog.size(); ++index) {
+        if (g_pluginLog[index].find(needle) != std::string::npos) ++count;
+    }
+    return count;
+}
+
+bool LoggedLineSince(std::size_t from, const std::string& needle) {
+    for (std::size_t index = from; index < g_pluginLog.size(); ++index) {
+        if (g_pluginLog[index].find(needle) != std::string::npos) return true;
+    }
+    return false;
+}
+
+std::string WideToUtf8(const std::wstring& value) {
+    if (value.empty()) return std::string();
+    const int bytes = WideCharToMultiByte(CP_UTF8, 0, value.c_str(), -1, nullptr, 0, nullptr,
+                                          nullptr);
+    if (bytes <= 0) return std::string();
+    std::string out(static_cast<std::size_t>(bytes - 1), '\0');
+    WideCharToMultiByte(CP_UTF8, 0, value.c_str(), -1, out.data(), bytes, nullptr, nullptr);
+    return out;
+}
+
+void DeleteTree(const std::wstring& path) {
+    const DWORD attributes = GetFileAttributesW(path.c_str());
+    if (attributes == INVALID_FILE_ATTRIBUTES) return;
+    if ((attributes & FILE_ATTRIBUTE_DIRECTORY) == 0) {
+        DeleteFileW(path.c_str());
+        return;
+    }
+    if ((attributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0) {
+        RemoveDirectoryW(path.c_str());
+        return;
+    }
+    WIN32_FIND_DATAW found{};
+    HANDLE search = FindFirstFileW((path + L"\\*").c_str(), &found);
+    if (search != INVALID_HANDLE_VALUE) {
+        do {
+            if (std::wcscmp(found.cFileName, L".") == 0 ||
+                std::wcscmp(found.cFileName, L"..") == 0)
+                continue;
+            DeleteTree(path + L"\\" + found.cFileName);
+        } while (FindNextFileW(search, &found));
+        FindClose(search);
+    }
+    RemoveDirectoryW(path.c_str());
+}
+
+bool WriteFileBytes(const std::wstring& path, const void* data, std::size_t size) {
+    HANDLE file = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS,
+                              FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file == INVALID_HANDLE_VALUE) return false;
+    DWORD written = 0;
+    const bool ok = size == 0 ||
+                    (WriteFile(file, data, static_cast<DWORD>(size), &written, nullptr) &&
+                     written == size);
+    CloseHandle(file);
+    return ok;
+}
+
+const unsigned char kPng2x2[] = {
+    0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44,
+    0x52, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x02, 0x08, 0x06, 0x00, 0x00, 0x00, 0x72,
+    0xB6, 0x0D, 0x24, 0x00, 0x00, 0x00, 0x17, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9C, 0x63, 0xF8,
+    0xCF, 0xC0, 0xF0, 0x9F, 0xE1, 0x3F, 0x43, 0x03, 0x23, 0x98, 0xFE, 0xCF, 0xF0, 0x1F, 0x00,
+    0x3D, 0xE2, 0x07, 0x7B, 0x23, 0x03, 0x54, 0x65, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4E,
+    0x44, 0xAE, 0x42, 0x60, 0x82
+};
+
+// GIF header only (no image blocks): the decoder fails it as malformed.
+const unsigned char kGifHeaderOnly[] = {0x47, 0x49, 0x46, 0x38, 0x39, 0x61};
+
+// GIF header claiming 8193 x 1: the decoder refuses it on the side limit.
+const unsigned char kGifSideLimit[] = {0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 0x01, 0x20, 0x01,
+                                       0x00, 0x00, 0x00, 0x00};
+
+ck2net::ImageFrame MakeFrame(int width, int height, int index, int delayMs) {
+    ck2net::ImageFrame frame;
+    frame.delayMs = delayMs;
+    frame.rgba.resize(static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4u);
+    for (int y = 0; y < height; ++y) {
+        for (int x = 0; x < width; ++x) {
+            const std::size_t offset =
+                (static_cast<std::size_t>(y) * static_cast<std::size_t>(width) +
+                 static_cast<std::size_t>(x)) * 4u;
+            frame.rgba[offset + 0] = static_cast<std::uint8_t>(index * 40 + x * 3 + 1);
+            frame.rgba[offset + 1] = static_cast<std::uint8_t>(y * 7 + 2);
+            frame.rgba[offset + 2] = static_cast<std::uint8_t>(index * 5 + 3);
+            frame.rgba[offset + 3] = static_cast<std::uint8_t>(200 + index);
+        }
+    }
+    return frame;
+}
+
 }  // namespace
 
-void RunSpriteTests(HMODULE module) {
-    std::printf("\n[sprites: declaration queue, rules, rollback and the worker handoff]\n");
+void RunSpritePipelineTests() {
+    std::printf("\n[sprite pipeline: transform slot, strip layout, delay clamp, loop mapping]\n");
+    using ck2net::ApplySpriteTransform;
+    using ck2net::BuildSpriteStrip;
+    using ck2net::DecodedImage;
+    using ck2net::SpriteOptions;
+    using ck2net::SpriteStrip;
 
-    using DeclareSpriteFn = int (*)(const char*, const char*, const char*, int, int, int, int, int,
-                                    int, int, int, int);
+    SpriteOptions none{};
+    none.size = ck2net::kSpriteOptionsSize;
+    none.version = ck2net::kSpriteOptionsVersion;
+    none.flags = ck2net::kSpriteFlagPlayOnShow;
+    none.loopCount = -1;
+
+    // ---- transform: kind 0 is a no-op, unknown kinds are refused ----
+    {
+        DecodedImage image;
+        image.width = 2;
+        image.height = 2;
+        image.loopCount = ck2net::kImageLoopNone;
+        image.frames.push_back(MakeFrame(2, 2, 0, 0));
+        image.frames.push_back(MakeFrame(2, 2, 1, 50));
+        const std::uint8_t firstByte = image.frames[0].rgba[0];
+        std::string error;
+        SpriteOptions transform0 = none;
+        transform0.transformKind = 0;
+        Check(ApplySpriteTransform(&image, transform0, &error) && error.empty() &&
+                  image.width == 2 && image.height == 2 && image.frames.size() == 2 &&
+                  image.frames[1].delayMs == 50 && image.frames[0].rgba[0] == firstByte,
+              "transformKind 0 is a no-op and keeps every decoded frame");
+        for (int kind : {1, 2, -1}) {
+            SpriteOptions refused = none;
+            refused.transformKind = kind;
+            error.clear();
+            Check(!ApplySpriteTransform(&image, refused, &error) &&
+                      error == "transformKind " + std::to_string(kind) +
+                                   " is not carried in this build" &&
+                      image.frames.size() == 2,
+                  "an unknown transformKind is refused with one message and leaves the frames");
+        }
+        error.clear();
+        Check(!ApplySpriteTransform(nullptr, none, &error) && !error.empty(),
+              "the transform slot refuses a null image");
+    }
+
+    // ---- strip: one frame is the strip itself ----
+    {
+        DecodedImage single;
+        single.width = 2;
+        single.height = 2;
+        single.loopCount = ck2net::kImageLoopInfinite;
+        single.frames.push_back(MakeFrame(2, 2, 0, 0));
+        SpriteStrip strip;
+        SpriteOptions looping = none;
+        looping.flags = ck2net::kSpriteFlagPlayOnShow | ck2net::kSpriteFlagLoopCount;
+        looping.loopCount = 3;
+        std::string error;
+        Check(BuildSpriteStrip(single, looping, &strip, &error) && strip.width == 2 &&
+                  strip.height == 2 && strip.frameWidth == 2 && strip.frameHeight == 2 &&
+                  strip.frameCount == 1 && strip.rgba == single.frames[0].rgba &&
+                  strip.delays.empty() && strip.totalPlays == 0 && !strip.looping,
+              "one frame is the strip itself with unused delays and loop");
+    }
+
+    // ---- strip: three frames, frame order and row stride ----
+    {
+        DecodedImage three;
+        three.width = 3;
+        three.height = 2;
+        three.loopCount = ck2net::kImageLoopNone;
+        for (int index = 0; index < 3; ++index)
+            three.frames.push_back(MakeFrame(3, 2, index, 100 + index * 10));
+        SpriteStrip strip;
+        std::string error;
+        Check(BuildSpriteStrip(three, none, &strip, &error) && strip.width == 9 &&
+                  strip.height == 2 && strip.frameWidth == 3 && strip.frameHeight == 2 &&
+                  strip.frameCount == 3 && strip.rgba.size() == 9u * 2u * 4u,
+              "three frames build a 9x2 horizontal strip");
+        bool layout = strip.rgba.size() == 9u * 2u * 4u;
+        for (int frame = 0; frame < 3 && layout; ++frame) {
+            for (int y = 0; y < 2 && layout; ++y) {
+                for (int x = 0; x < 3 && layout; ++x) {
+                    const std::size_t at =
+                        (static_cast<std::size_t>(y) * 9u +
+                         static_cast<std::size_t>(frame * 3 + x)) * 4u;
+                    if (strip.rgba[at + 0] != static_cast<std::uint8_t>(frame * 40 + x * 3 + 1) ||
+                        strip.rgba[at + 1] != static_cast<std::uint8_t>(y * 7 + 2) ||
+                        strip.rgba[at + 2] != static_cast<std::uint8_t>(frame * 5 + 3) ||
+                        strip.rgba[at + 3] != static_cast<std::uint8_t>(200 + frame))
+                        layout = false;
+                }
+            }
+        }
+        Check(layout, "frame i lands at columns [i*W, (i+1)*W) with the strip row stride");
+        Check(strip.delays.size() == 3 && std::fabs(strip.delays[0] - 0.1f) < 1e-6f &&
+                  std::fabs(strip.delays[1] - 0.11f) < 1e-6f &&
+                  std::fabs(strip.delays[2] - 0.12f) < 1e-6f,
+              "per-frame delays convert from milliseconds to seconds");
+    }
+
+    // ---- strip refusals ----
+    {
+        SpriteStrip strip;
+        std::string error;
+        DecodedImage empty;
+        Check(!BuildSpriteStrip(empty, none, &strip, &error) &&
+                  error == "the decoded image is empty",
+              "an empty decoded image is refused by the strip stage");
+        error.clear();
+        DecodedImage broken;
+        broken.width = 2;
+        broken.height = 2;
+        broken.frames.push_back(MakeFrame(2, 2, 0, 0));
+        broken.frames.push_back(MakeFrame(2, 2, 1, 0));
+        broken.frames[1].rgba.pop_back();
+        Check(!BuildSpriteStrip(broken, none, &strip, &error) &&
+                  error == "a decoded frame does not match the image canvas size",
+              "a frame of the wrong size is refused");
+        error.clear();
+        Check(!BuildSpriteStrip(broken, none, nullptr, &error) &&
+                  error == "the strip output is null",
+              "a null strip output is refused");
+    }
+
+    // ---- delay clamp: <= 0 -> 100 ms, < 10 ms -> 10 ms ----
+    {
+        DecodedImage delays;
+        delays.width = 1;
+        delays.height = 1;
+        delays.loopCount = ck2net::kImageLoopNone;
+        const int inputMs[] = {0, -5, 5, 9, 10, 11, 100, 1500};
+        for (int index = 0; index < 8; ++index)
+            delays.frames.push_back(MakeFrame(1, 1, index, inputMs[index]));
+        const float expectedSeconds[] = {0.1f, 0.1f, 0.01f, 0.01f,
+                                         0.01f, 0.011f, 0.1f, 1.5f};
+        SpriteStrip strip;
+        std::string error;
+        const bool built = BuildSpriteStrip(delays, none, &strip, &error);
+        bool delaysMatch = built && strip.delays.size() == 8;
+        for (std::size_t index = 0; delaysMatch && index < 8; ++index) {
+            if (std::fabs(strip.delays[index] - expectedSeconds[index]) > 1e-6f)
+                delaysMatch = false;
+        }
+        Check(delaysMatch,
+              "delay clamp: <= 0 becomes 100 ms and < 10 ms becomes 10 ms (seconds per frame)");
+    }
+
+    // ---- loop mapping: container loop count and the explicit LoopCount override ----
+    {
+        auto loopCase = [&](int flags, int loopCount, int container, unsigned int plays,
+                            bool looping, bool expectOk) {
+            DecodedImage image;
+            image.width = 1;
+            image.height = 1;
+            image.loopCount = container;
+            image.frames.push_back(MakeFrame(1, 1, 0, 0));
+            image.frames.push_back(MakeFrame(1, 1, 1, 0));
+            SpriteOptions options = none;
+            options.flags = flags;
+            options.loopCount = loopCount;
+            SpriteStrip strip;
+            std::string error;
+            const bool built = BuildSpriteStrip(image, options, &strip, &error);
+            return built == expectOk &&
+                   (!expectOk || (strip.totalPlays == plays && strip.looping == looping));
+        };
+        const int play = ck2net::kSpriteFlagPlayOnShow;
+        const int loop = ck2net::kSpriteFlagPlayOnShow | ck2net::kSpriteFlagLoopCount;
+        Check(loopCase(play, -1, ck2net::kImageLoopNone, 1, false, true),
+              "loop row: LoopCount -1, container -1 -> 1 play, looping 0");
+        Check(loopCase(play, -1, ck2net::kImageLoopInfinite, 0, true, true),
+              "loop row: LoopCount -1, container 0 -> infinite, looping 1");
+        Check(loopCase(play, -1, 3, 4, false, true),
+              "loop row: LoopCount -1, container n -> n + 1 plays, looping 0");
+        Check(loopCase(loop, 0, 5, 0, true, true),
+              "loop row: LoopCount 0 overrides the container -> infinite, looping 1");
+        Check(loopCase(loop, 1, ck2net::kImageLoopNone, 2, false, true),
+              "loop row: LoopCount n -> n + 1 plays, looping 0");
+        Check(loopCase(loop, 4, 0, 5, false, true),
+              "loop row: LoopCount n overrides a forever container");
+        Check(loopCase(loop, -1, ck2net::kImageLoopNone, 0, false, false),
+              "a negative loop count with the loop flag is refused");
+        Check(loopCase(play, -1, -2, 0, false, false),
+              "a container loop count below -1 is refused");
+    }
+}
+
+void RunSpriteTests(HMODULE module) {
+    std::printf("\n[sprites: declaration queue, worker pipeline, path resolution, lifetime]\n");
+
+    using DeclareSpriteFn = int (*)(const char*, const char*, const char*, const char*, int, int,
+                                    int, int, int, int, int, int, int);
     using NameFn = int (*)(const char*);
     using CountFn = int (*)();
 
@@ -40,25 +331,68 @@ void RunSpriteTests(HMODULE module) {
         GetProcAddress(module, "Ck2NetTest_ResetContentApplied"));
     auto clearPending = reinterpret_cast<void (*)()>(
         GetProcAddress(module, "Ck2NetTest_ClearPendingContent"));
+    auto modRootFrom = reinterpret_cast<int (*)(const char*, char*, int)>(
+        GetProcAddress(module, "Ck2NetTest_ModRootFromNetFolder"));
+    auto resolvePath = reinterpret_cast<int (*)(const char*, const char*, char*, int, char*, int)>(
+        GetProcAddress(module, "Ck2NetTest_SpriteResolvePath"));
+    auto readyCount = reinterpret_cast<CountFn>(
+        GetProcAddress(module, "Ck2NetTest_SpriteReadyCount"));
+    auto readyName = reinterpret_cast<int (*)(int, char*, int)>(
+        GetProcAddress(module, "Ck2NetTest_SpriteReadyName"));
+    auto readyInfo = reinterpret_cast<int (*)(const char*, int*)>(
+        GetProcAddress(module, "Ck2NetTest_SpriteReadyInfo"));
+    auto readyPixel = reinterpret_cast<int (*)(const char*, int, int, int*)>(
+        GetProcAddress(module, "Ck2NetTest_SpriteReadyPixel"));
+    auto workerIdle = reinterpret_cast<CountFn>(
+        GetProcAddress(module, "Ck2NetTest_SpriteWorkerIdle"));
+    auto workerRunning = reinterpret_cast<CountFn>(
+        GetProcAddress(module, "Ck2NetTest_SpriteWorkerRunning"));
+    auto spriteShutdown = reinterpret_cast<void (*)()>(
+        GetProcAddress(module, "Ck2NetTest_SpriteShutdown"));
+    auto setGameDir = reinterpret_cast<void (*)(const char*)>(
+        GetProcAddress(module, "Ck2NetTest_SpriteSetGameDir"));
+    auto tick = reinterpret_cast<CountFn>(GetProcAddress(module, "Ck2NetTest_Tick"));
     Check(declareSprite != nullptr && hasSprite != nullptr && pendingCount != nullptr &&
               workerCount != nullptr && markSprites != nullptr && rollbackTo != nullptr &&
-              applyContent != nullptr && resetApplied != nullptr && clearPending != nullptr,
+              applyContent != nullptr && resetApplied != nullptr && clearPending != nullptr &&
+              modRootFrom != nullptr && resolvePath != nullptr && readyCount != nullptr &&
+              readyName != nullptr && readyInfo != nullptr && readyPixel != nullptr &&
+              workerIdle != nullptr && workerRunning != nullptr && spriteShutdown != nullptr &&
+              setGameDir != nullptr && tick != nullptr,
           "the sprite seams are exported");
     if (declareSprite == nullptr || hasSprite == nullptr || pendingCount == nullptr ||
         workerCount == nullptr || markSprites == nullptr || rollbackTo == nullptr ||
-        applyContent == nullptr || resetApplied == nullptr || clearPending == nullptr)
+        applyContent == nullptr || resetApplied == nullptr || clearPending == nullptr ||
+        modRootFrom == nullptr || resolvePath == nullptr || readyCount == nullptr ||
+        readyName == nullptr || readyInfo == nullptr || readyPixel == nullptr ||
+        workerIdle == nullptr || workerRunning == nullptr || spriteShutdown == nullptr ||
+        setGameDir == nullptr || tick == nullptr)
         return;
 
     const int size = 32;
     const int version = 1;
+    auto declareIn = [&](const char* modId, const char* name, const char* source,
+                         const char* modRoot, int optionsSize, int optionsVersion, int flags,
+                         int loopCount, int transformKind, int reserved, int inConfigure) {
+        return declareSprite(modId, name, source, modRoot, optionsSize, optionsVersion, flags,
+                             loopCount, transformKind, 0, 0, reserved, inConfigure);
+    };
     auto declare = [&](const char* modId, const char* name, const char* source, int optionsSize,
                        int optionsVersion, int flags, int loopCount, int transformKind,
                        int reserved, int inConfigure) {
-        return declareSprite(modId, name, source, optionsSize, optionsVersion, flags, loopCount,
-                             transformKind, 0, 0, reserved, inConfigure);
+        return declareIn(modId, name, source, "", optionsSize, optionsVersion, flags, loopCount,
+                         transformKind, reserved, inConfigure);
     };
     auto declareValid = [&](const char* modId, const char* name, const char* source) {
         return declare(modId, name, source, size, version, 1, -1, 0, 0, 1);
+    };
+    // The worker logs from its own thread; wait until it is idle before reading g_pluginLog.
+    auto waitWorkerIdle = [&]() {
+        for (int attempt = 0; attempt < 5000; ++attempt) {
+            if (workerIdle() != 0) return true;
+            Sleep(1);
+        }
+        return workerIdle() != 0;
     };
 
     clearPending();
@@ -179,8 +513,8 @@ void RunSpriteTests(HMODULE module) {
                   "a loop count below -1");
     expectRefusal("GFX_badflags", "is negative with the loop flag set",
                   [&] {
-                      return declare("spritemod", "GFX_badflags", "gfx/a.png", size, version, 3, -1,
-                                     0, 0, 1);
+                      return declare("spritemod", "GFX_badflags", "gfx/a.png", size, version, 3,
+                                     -1, 0, 0, 1);
                   },
                   "a negative loop count with the loop flag");
     expectRefusal("GFX_badreserved", "the options reserved word is not zero",
@@ -216,6 +550,7 @@ void RunSpriteTests(HMODULE module) {
         applyContent();
         Check(workerCount() == 1,
               "the sprite-only content window runs and hands the declaration to the worker");
+        Check(waitWorkerIdle(), "the worker has finished before the log is read");
         Check(g_pluginLog.size() >= beforeLog + 1 &&
                   LoggedLine("sprite 'GFX_worker_one' (mod 'spritemod'): handed to the worker "
                              "(source 'gfx/event/one.png')"),
@@ -223,7 +558,301 @@ void RunSpriteTests(HMODULE module) {
         Check(hasSprite("GFX_worker_one") == 1,
               "HasSprite still answers 1 once the declaration is queued for the worker");
     }
+    clearPending();
+    resetApplied();
 
+    // ---- ModRootFromNetFolder: the mod root captured for a net folder ----
+    {
+        char buffer[1024] = {};
+        Check(modRootFrom("C:\\mods\\MyMod\\net", buffer, 1024) == 1 &&
+                  std::string(buffer) == "C:\\mods\\MyMod",
+              "ModRootFromNetFolder strips a trailing net folder");
+        Check(modRootFrom("C:\\mods\\MyMod\\ck2se\\net", buffer, 1024) == 1 &&
+                  std::string(buffer) == "C:\\mods\\MyMod",
+              "ModRootFromNetFolder strips the ck2se\\net suffix");
+        Check(modRootFrom("C:\\mods\\MyMod\\ck2se\\net\\", buffer, 1024) == 1 &&
+                  std::string(buffer) == "C:\\mods\\MyMod",
+              "ModRootFromNetFolder strips the suffix with a trailing separator");
+        Check(modRootFrom("C:/mods/MyMod/ck2se/net", buffer, 1024) == 1 &&
+                  std::string(buffer) == "C:/mods/MyMod",
+              "ModRootFromNetFolder accepts forward slashes");
+        Check(modRootFrom("C:\\mods\\MyMod\\CK2SE\\NET", buffer, 1024) == 1 &&
+                  std::string(buffer) == "C:\\mods\\MyMod",
+              "ModRootFromNetFolder matches the suffix case-insensitively");
+        Check(modRootFrom("C:\\mods\\MyMod\\ck2se", buffer, 1024) == 1 &&
+                  std::string(buffer) == "C:\\mods\\MyMod",
+              "ModRootFromNetFolder strips a ck2se folder without net");
+        Check(modRootFrom("C:\\mods\\MyMod", buffer, 1024) == 1 &&
+                  std::string(buffer) == "C:\\mods\\MyMod",
+              "ModRootFromNetFolder keeps a folder without a suffix");
+        Check(modRootFrom("C:\\mods\\MyMod\\net", buffer, 4) == 0,
+              "ModRootFromNetFolder refuses a short output buffer");
+        Check(modRootFrom(nullptr, buffer, 1024) == 0,
+              "ModRootFromNetFolder refuses a null net folder");
+    }
+
+    // ---- fixture tree: a mod root, an outside folder, a fake game install ----
+    wchar_t tempBase[MAX_PATH] = {};
+    const bool haveTemp = GetTempPathW(MAX_PATH, tempBase) > 0;
+    wchar_t baseBuffer[MAX_PATH * 2] = {};
+    if (haveTemp) {
+        swprintf_s(baseBuffer, L"%lsck2net-sprite-test-%lu", tempBase,
+                   static_cast<unsigned long>(GetCurrentProcessId()));
+    }
+    const std::wstring base = baseBuffer;
+    DeleteTree(base);
+    CreateDirectoryW(base.c_str(), nullptr);
+    const std::wstring modRoot = base + L"\\mod";
+    const std::wstring gfxDir = modRoot + L"\\gfx";
+    const std::wstring outside = base + L"\\outside";
+    const std::wstring gameDir = base + L"\\game";
+    const std::wstring gameModRoot = gameDir + L"\\mod";
+    CreateDirectoryW(modRoot.c_str(), nullptr);
+    CreateDirectoryW(gfxDir.c_str(), nullptr);
+    CreateDirectoryW(outside.c_str(), nullptr);
+    CreateDirectoryW(gameDir.c_str(), nullptr);
+    CreateDirectoryW(gameModRoot.c_str(), nullptr);
+    CreateDirectoryW((gameModRoot + L"\\gfx").c_str(), nullptr);
+    const bool fixtures =
+        WriteFileBytes(gfxDir + L"\\pixel.png", kPng2x2, sizeof(kPng2x2)) &&
+        WriteFileBytes(gfxDir + L"\\truncated.gif", kGifHeaderOnly, sizeof(kGifHeaderOnly)) &&
+        WriteFileBytes(gfxDir + L"\\overlimit.gif", kGifSideLimit, sizeof(kGifSideLimit)) &&
+        WriteFileBytes(outside + L"\\secret.png", kPng2x2, sizeof(kPng2x2)) &&
+        WriteFileBytes(gameModRoot + L"\\gfx\\a.png", kPng2x2, sizeof(kPng2x2));
+    Check(haveTemp && fixtures, "wrote the sprite fixture tree");
+    const std::string modRootUtf8 = WideToUtf8(modRoot);
+    const std::string gameModRootUtf8 = WideToUtf8(gameModRoot);
+    const std::string gameDirUtf8 = WideToUtf8(gameDir);
+
+    // ---- path resolution: mod-root rules, refusals and junctions ----
+    {
+        char out[1024] = {};
+        char problem[512] = {};
+        Check(resolvePath(modRootUtf8.c_str(), "gfx/pixel.png", out, 1024, problem, 512) == 1 &&
+                  _stricmp(out, (modRootUtf8 + "\\gfx\\pixel.png").c_str()) == 0,
+              "a mod-relative source resolves under the captured mod root");
+        Check(resolvePath(modRootUtf8.c_str(), "gfx\\pixel.png", out, 1024, problem, 512) == 1 &&
+                  _stricmp(out, (modRootUtf8 + "\\gfx\\pixel.png").c_str()) == 0,
+              "a backslash source resolves to the same path");
+        const std::string rootSlash = modRootUtf8 + "\\";
+        Check(resolvePath(rootSlash.c_str(), "gfx/pixel.png", out, 1024, problem, 512) == 1 &&
+                  _stricmp(out, (modRootUtf8 + "\\gfx\\pixel.png").c_str()) == 0,
+              "a trailing separator on the mod root is accepted");
+
+        auto expectPathRefused = [&](const char* root, const char* source, const char* needle,
+                                     const char* what) {
+            char refusedOut[1024] = {};
+            char refusedProblem[512] = {};
+            const int result =
+                resolvePath(root, source, refusedOut, 1024, refusedProblem, 512);
+            Check(result == 0 && refusedOut[0] == '\0' &&
+                      std::string(refusedProblem).find(needle) != std::string::npos,
+                  (std::string(what) + " (" + needle + ")").c_str());
+        };
+        expectPathRefused(modRootUtf8.c_str(), "gfx/../pixel.png", "'..'",
+                          "a path traversing out of the mod root is refused");
+        expectPathRefused(modRootUtf8.c_str(), "gfx/./pixel.png", "'.'",
+                          "a single-dot segment is refused");
+        expectPathRefused(modRootUtf8.c_str(), "../pixel.png", "'..'",
+                          "a leading parent segment is refused");
+        expectPathRefused(modRootUtf8.c_str(), "/abs.png", "rooted",
+                          "a leading '/' source is refused");
+        expectPathRefused(modRootUtf8.c_str(), "\\abs.png", "rooted",
+                          "a leading backslash source is refused");
+        expectPathRefused(modRootUtf8.c_str(), "C:/x.png", "rooted",
+                          "a drive-letter source is refused");
+        expectPathRefused(modRootUtf8.c_str(), "C:x.png", "rooted",
+                          "a drive-relative source is refused");
+        expectPathRefused(modRootUtf8.c_str(), "gfx//pixel.png", "empty path segment",
+                          "an empty path segment is refused");
+        expectPathRefused(modRootUtf8.c_str(), "gfx/pixel.png/", "ends with a separator",
+                          "a trailing separator is refused");
+        expectPathRefused(modRootUtf8.c_str(), "CON.png", "reserved device",
+                          "a reserved device name is refused");
+        expectPathRefused(modRootUtf8.c_str(), "gfx/pix?le.png", "invalid character",
+                          "a wildcard character is refused");
+        expectPathRefused("", "gfx/pixel.png", "mod root is empty",
+                          "an empty mod root is refused");
+        expectPathRefused(nullptr, "gfx/pixel.png", "mod root is empty",
+                          "a null mod root is refused");
+        expectPathRefused("relative\\mod", "gfx/pixel.png", "not an absolute path",
+                          "a relative mod root is refused");
+        char small[8] = {};
+        char smallProblem[128] = {};
+        Check(resolvePath(modRootUtf8.c_str(), "gfx/pixel.png", small, 8, smallProblem, 128) ==
+                      0 &&
+                  std::string(smallProblem) == "the resolved path is too long",
+              "a resolved path longer than the output buffer is refused");
+
+        setGameDir(gameDirUtf8.c_str());
+        expectPathRefused(gameModRootUtf8.c_str(), "gfx/a.png", "inside the game install",
+                          "a path inside the game install is refused");
+        setGameDir("");
+
+        const std::wstring linked = gfxDir + L"\\linked";
+        const std::wstring command =
+            L"cmd.exe /c mklink /J \"" + linked + L"\" \"" + outside + L"\"";
+        const bool linkedCreated = _wsystem(command.c_str()) == 0;
+        Check(linkedCreated, "created the sprite junction fixture");
+        if (linkedCreated) {
+            expectPathRefused(modRootUtf8.c_str(), "gfx/linked/secret.png", "reparse point",
+                              "a path through a junction inside the mod root is refused");
+            RemoveDirectoryW(linked.c_str());
+        }
+        const std::wstring rootLink = base + L"\\modlink";
+        const std::wstring rootCommand =
+            L"cmd.exe /c mklink /J \"" + rootLink + L"\" \"" + modRoot + L"\"";
+        const bool rootLinked = _wsystem(rootCommand.c_str()) == 0;
+        Check(rootLinked, "created the sprite mod-root junction fixture");
+        if (rootLinked) {
+            const std::string rootLinkUtf8 = WideToUtf8(rootLink);
+            expectPathRefused(rootLinkUtf8.c_str(), "gfx/pixel.png", "reparse point",
+                              "a reparse-point mod root is refused");
+            RemoveDirectoryW(rootLink.c_str());
+        }
+    }
+
+    // ---- worker: FIFO decode and the finished job in the completion list ----
+    {
+        clearPending();
+        resetApplied();
+        Check(workerRunning() == 0, "no worker thread exists before a handoff");
+        const std::size_t beforeLog = g_pluginLog.size();
+        Check(declareIn("spritemod", "GFX_worker_ok", "gfx/pixel.png", modRootUtf8.c_str(), size,
+                        version, 1, -1, 0, 0, 1) == 1,
+              "a sprite records with a non-empty captured mod root");
+        Check(declareIn("spritemod", "GFX_worker_quiet", "gfx/pixel.png", modRootUtf8.c_str(),
+                        size, version, 0, -1, 0, 0, 1) == 1,
+              "a second sprite records for the same root");
+        applyContent();
+        Check(pendingCount() == 0, "the content handoff consumes the pending queue");
+        Check(workerCount() == 2, "both declarations are handed to the worker");
+        Check(waitWorkerIdle(), "the worker drains the FIFO");
+        Check(readyCount() == 2, "two finished jobs land in the completion list");
+        char firstName[128] = {};
+        char secondName[128] = {};
+        Check(readyName(0, firstName, 128) == 1 &&
+                  std::string(firstName) == "GFX_worker_ok" &&
+                  readyName(1, secondName, 128) == 1 &&
+                  std::string(secondName) == "GFX_worker_quiet",
+              "finished jobs keep declaration (FIFO) order");
+        int info[9] = {};
+        Check(readyInfo("GFX_worker_ok", info) == 1 && info[0] == 2 && info[1] == 2 &&
+                  info[2] == 2 && info[3] == 2 && info[4] == 1 && info[5] == 0 &&
+                  info[6] == 0 && info[7] == 1 && info[8] == 0,
+              "the finished strip is one 2x2 frame, PlayOnShow true, no delays");
+        int quiet[9] = {};
+        Check(readyInfo("GFX_worker_quiet", quiet) == 1 && quiet[7] == 0,
+              "PlayOnShow false maps into the finished job");
+        int pixel[4] = {};
+        Check(readyPixel("GFX_worker_ok", 0, 0, pixel) == 1 && pixel[0] == 255 &&
+                  pixel[1] == 0 && pixel[2] == 0 && pixel[3] == 255,
+              "the worker strip keeps the top-left pixel");
+        Check(readyPixel("GFX_worker_ok", 1, 1, pixel) == 1 && pixel[0] == 255 &&
+                  pixel[1] == 255 && pixel[2] == 255 && pixel[3] == 255,
+              "the worker strip keeps the bottom-right pixel");
+        Check(readyPixel("GFX_worker_ok", 2, 0, pixel) == 0 &&
+                  readyPixel("GFX_absent", 0, 0, pixel) == 0,
+              "a pixel outside the strip or an unknown job is refused");
+        Check(CountLoggedSince(beforeLog, "handed to the worker") == 2 &&
+                  CountLoggedSince(beforeLog, "failed:") == 0,
+              "the successful handoff logs two handoff lines and no failure line");
+
+        // Re-running the content window must not hand the same declarations over again.
+        resetApplied();
+        applyContent();
+        Check(waitWorkerIdle(), "the second content window drains nothing");
+        Check(workerCount() == 2 && readyCount() == 2 && pendingCount() == 0,
+              "re-running ApplyContent does not duplicate the worker handoff");
+
+        // The pump tick drains the completion list through the no-op consumer.
+        tick();
+        Check(readyCount() == 0, "the pump tick drains the completion list");
+        Check(hasSprite("GFX_worker_ok") == 1 && hasSprite("GFX_worker_quiet") == 1,
+              "handed names stay known after the drain");
+        resetApplied();
+        applyContent();
+        Check(readyCount() == 0, "a repeated tick keeps the drained list empty");
+    }
+    clearPending();
+    resetApplied();
+
+    // ---- decoder and path failures: one warning line, no job emitted ----
+    auto runFailureCase = [&](const char* spriteName, const char* source, const char* modRoot,
+                              const char* expectedLine, const char* what) {
+        clearPending();
+        resetApplied();
+        Check(declareIn("spritemod", spriteName, source, modRoot, size, version, 1, -1, 0, 0, 1) ==
+                  1,
+              (std::string(what) + ": the declaration records").c_str());
+        const std::size_t beforeLog = g_pluginLog.size();
+        applyContent();
+        Check(waitWorkerIdle(), (std::string(what) + ": the worker finishes the job").c_str());
+        Check(readyCount() == 0, (std::string(what) + ": no finished job is emitted").c_str());
+        Check(CountLoggedSince(beforeLog, "failed:") == 1 &&
+                  LoggedLineSince(beforeLog, expectedLine),
+              (std::string(what) + ": one warning line says " + expectedLine).c_str());
+        tick();
+        Check(hasSprite(spriteName) == 0,
+              (std::string(what) + ": the failed name is no longer known after the tick").c_str());
+        clearPending();
+        resetApplied();
+    };
+    runFailureCase("GFX_missing", "gfx/missing.png", modRootUtf8.c_str(),
+                   "sprite 'GFX_missing' (mod 'spritemod'): source 'gfx/missing.png' failed: "
+                   "malformed (cannot open image file) - nothing registered",
+                   "a missing file");
+    runFailureCase("GFX_malformed", "gfx/truncated.gif", modRootUtf8.c_str(),
+                   "sprite 'GFX_malformed' (mod 'spritemod'): source 'gfx/truncated.gif' failed: "
+                   "malformed (truncated GIF header) - nothing registered",
+                   "a malformed image");
+    runFailureCase("GFX_overlimit", "gfx/overlimit.gif", modRootUtf8.c_str(),
+                   "sprite 'GFX_overlimit' (mod 'spritemod'): source 'gfx/overlimit.gif' failed: "
+                   "limit exceeded (image dimensions exceed the pixel side limit) - nothing "
+                   "registered",
+                   "an image over the decoder limits");
+    runFailureCase("GFX_noroot", "gfx/pixel.png", "",
+                   "sprite 'GFX_noroot' (mod 'spritemod'): source 'gfx/pixel.png' failed: path "
+                   "refused: the mod root is empty - nothing registered",
+                   "a declaration without a captured mod root");
+    tick();
+    Check(readyCount() == 0, "failure cases leave the completion list empty");
+
+    // ---- lifetime: shutdown stops and joins the worker; later handoffs are dropped ----
+    {
+        clearPending();
+        resetApplied();
+        Check(workerRunning() == 0, "the worker is stopped after the reset");
+        Check(declareIn("spritemod", "GFX_shutdown", "gfx/pixel.png", modRootUtf8.c_str(), size,
+                        version, 1, -1, 0, 0, 1) == 1,
+              "a sprite records before the shutdown check");
+        applyContent();
+        Check(waitWorkerIdle(), "the worker finishes the pre-shutdown job");
+        Check(workerRunning() == 1, "the worker thread runs while the plugin lives");
+        Check(readyCount() == 1, "the pre-shutdown job waits in the completion list");
+        spriteShutdown();
+        Check(workerRunning() == 0, "SpriteShutdown stops and joins the worker");
+        Check(readyCount() == 0, "SpriteShutdown drops the completion list");
+        Check(declareIn("spritemod", "GFX_after_shutdown", "gfx/pixel.png", modRootUtf8.c_str(),
+                        size, version, 1, -1, 0, 0, 1) == 1,
+              "a declaration still records after the shutdown check");
+        const std::size_t beforeLog = g_pluginLog.size();
+        resetApplied();
+        applyContent();
+        Check(workerRunning() == 0 && readyCount() == 0 &&
+                  hasSprite("GFX_after_shutdown") == 0 && workerCount() == 0,
+              "a handoff after shutdown starts no worker and emits no job");
+        Check(CountLoggedSince(beforeLog, "sprite worker: shut down - 1 declaration(s) dropped") ==
+                  1,
+              "the refused post-shutdown handoff logs one line");
+        tick();
+        Check(readyCount() == 0, "the pump tick is a no-op after shutdown");
+        clearPending();
+        resetApplied();
+    }
+
+    setGameDir("");
+    DeleteTree(base);
     clearPending();
     resetApplied();
 }

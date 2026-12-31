@@ -1689,6 +1689,7 @@ unsigned char __cdecl TableSetDecisionExtra(const char* name, int slotKind, floa
 unsigned char __cdecl TableSetEventOptionScore(const char* name, int optionIndex, float factor, void* body, void* state, const EventTimeModifierSpec* specs, int count);
 bool RebuildEventIndex();
 unsigned char __cdecl TableFireEventDelayed(const char* name, void* character, int days, int random);
+bool ModRootFromNetFolder(const char* netFolder, char* out, std::size_t capacity);
 int ConfigureFolder(const char* netFolder, const char* modId);
 std::size_t ConfigureList(const char* list, std::size_t bytes);
 void OnGameTick();
