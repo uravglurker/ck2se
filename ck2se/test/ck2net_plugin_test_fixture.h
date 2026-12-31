@@ -1545,6 +1545,7 @@ void RunPluginLoadTests(const wchar_t* pluginPath, HMODULE& module);
 void RunGameThreadDispatchTests(HMODULE module);
 void RunSaveBridgeTests(HMODULE module);
 void RunScreenshotTests();
+void RunImageDecoderTests();
 void RunActiveEventTests();
 void RunActiveEventTooltipTests();
 void RunDecisionTooltipTests();

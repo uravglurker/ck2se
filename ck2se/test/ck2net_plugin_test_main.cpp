@@ -50,6 +50,7 @@ int wmain(int argc, wchar_t** argv) {
     RunSetWalkTests();
     RunContentTests();
     RunScreenshotTests();
+    RunImageDecoderTests();
     RunActiveEventTests();
     RunActiveEventTooltipTests();
     RunDecisionTooltipTests();

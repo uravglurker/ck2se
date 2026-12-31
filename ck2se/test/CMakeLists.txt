@@ -364,6 +364,7 @@ if(CK2SE_NETHOST_DIR)
     ck2net_plugin_test_game_rule.cpp
     ck2net_plugin_test_nickname.cpp
     ck2net_plugin_test_screenshot.cpp
+    ck2net_plugin_test_image.cpp
     ck2net_plugin_test_active_events.cpp
     ck2net_plugin_test_decision_tooltips.cpp
     ck2net_modifier_fixture.cpp
@@ -374,6 +375,13 @@ if(CK2SE_NETHOST_DIR)
     "${CK2NET_PLUGIN_DIR}/ck2net_world.cpp"
     "${CK2NET_PLUGIN_DIR}/ck2net_screenshot.cpp"
     "${CK2NET_PLUGIN_DIR}/ck2net_screenshot_png.cpp"
+    "${CK2NET_PLUGIN_DIR}/ck2net_image.cpp"
+    "${CK2NET_PLUGIN_DIR}/ck2net_image_gif.cpp"
+    "${CK2NET_PLUGIN_DIR}/ck2net_image_webp.cpp"
+    "${CK2NET_PLUGIN_DIR}/ck2net_webp_vendor_dec.cpp"
+    "${CK2NET_PLUGIN_DIR}/ck2net_webp_vendor_demux.cpp"
+    "${CK2NET_PLUGIN_DIR}/ck2net_webp_vendor_dsp.cpp"
+    "${CK2NET_PLUGIN_DIR}/ck2net_webp_vendor_utils.cpp"
     "${CK2NET_PLUGIN_DIR}/ck2net_active_events.cpp"
     "${CK2NET_NATIVE_DIR}/ck2net_base.cpp"
     "${CK2NET_NATIVE_DIR}/ck2net_base_fixture.cpp"
