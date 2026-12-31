@@ -45,7 +45,7 @@
 #include "ck2ui_abi.h"
 #include "ck2keybind_abi.h"
 
-namespace ck2net { struct CreateCharacterSpec; }
+namespace ck2net { struct CreateCharacterSpec; struct SpriteOptions; }
 
 namespace
 {

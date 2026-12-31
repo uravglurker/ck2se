@@ -3857,6 +3857,35 @@
         return 1;
     }
 
+    // The test host has no sprite-type registry: a declaration is refused and no name is known.
+    unsigned char __cdecl StubDeclareSprite(const char* modId, const char* name,
+                                            const char* sourceUtf8,
+                                            const ck2net::SpriteOptions* options)
+    {
+        (void)modId;
+        (void)name;
+        (void)sourceUtf8;
+        (void)options;
+        return 0;
+    }
+
+    unsigned char __cdecl StubHasSprite(const char* name)
+    {
+        (void)name;
+        return 0;
+    }
+
+    // The test host has no sprite-type registry, so a read finds no previous definition and the
+    // builder starts from its defaults (status 1 = no previous definition).
+    unsigned char __cdecl StubReadSpriteOptions(const char* nameUtf8, int* outPlayOnShow,
+                                                int* outLoopCount)
+    {
+        (void)nameUtf8;
+        if (outPlayOnShow != nullptr) *outPlayOnShow = 1;
+        if (outLoopCount != nullptr) *outLoopCount = -1;
+        return 1;
+    }
+
     unsigned char __cdecl StubReadContent(const char* kindUtf8, void* outBuffer, int outCapacity,
                                           int* outWrittenBytes)
     {

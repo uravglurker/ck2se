@@ -32,6 +32,23 @@ internal sealed unsafe partial class ImageHost
         RefuseInt("DeclareContent", "an image has no engine registry to append to");
 
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte DeclareSpriteEntry(nint modId, nint name, nint sourceUtf8, nint options) =>
+        RefuseByte("DeclareSprite", "a frozen image has no sprite-type registry to declare into");
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte HasSpriteEntry(nint name) =>
+        RefuseByte("HasSprite", "the sprite-type registry is live plugin state");
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte ReadSpriteOptionsEntry(nint nameUtf8, int* outPlayOnShow,
+        int* outLoopCount)
+    {
+        RefuseByte("ReadSpriteOptions",
+            "a frozen image has no live sprite-type registry to read a previous definition from");
+        return 1;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
     private static byte RegisterDefinedTextEntry(nint kind, nint modId, nint name, nint entries,
         int entryCount, nint fallbackKey, byte random) =>
         RefuseByte("RegisterDefinedText",

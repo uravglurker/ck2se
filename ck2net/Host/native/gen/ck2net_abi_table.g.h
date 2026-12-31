@@ -1,15 +1,15 @@
 // GENERATED FILE - do not edit. Regenerate with: dotnet tools/Ck2se/Tools/bin/Release/net10.0/Ck2se.Tools.dll gen-abi
 //
 // Source: ck2net/gen/abi.csv
-//   sha256 01a075b08a8ef0b34ab03bad5a8819f6e6a1f0f8e0f29e15bacebc1712101b02; 210 table words, ABI version 108, 1680 bytes on x64.
+//   sha256 5990f8c1de74c5867914526156cbd51c9f0c7b56454939b18bc6a78af0169130; 213 table words, ABI version 110, 1704 bytes on x64.
 //
 // Include inside the owning namespace. The table is append-only: a new entry goes at the
 // end of abi.csv and never between two existing rows.
 
-constexpr int kAbiTableVersion = 108;
-constexpr int kAbiTableWords = 210;
-constexpr int kAbiTableBytes = 1680;
-constexpr int kAbiEntryCount = 209;
+constexpr int kAbiTableVersion = 110;
+constexpr int kAbiTableWords = 213;
+constexpr int kAbiTableBytes = 1704;
+constexpr int kAbiEntryCount = 212;
 
 // One typedef per distinct native signature. A new ABI row names its typedef in abi.csv.
 using RegisterFn = unsigned char(__cdecl*)(const char* name, int valueKind, void* body, void* state);
@@ -157,6 +157,9 @@ using RegisterDefinedTextV2Fn = unsigned char(__cdecl*)(const char* kind, const 
 using CharacterNameFn = int(__cdecl*)(void* character, char* buffer, int capacity);
 using ContentLookupFn = unsigned char(__cdecl*)(const char* kind, const char* name, int* outId);
 using SetSaveEventObserverFn = void(__cdecl*)(void* observer);
+using DeclareSpriteFn = unsigned char(__cdecl*)(const char* modId, const char* name, const char* sourceUtf8, const ck2net::SpriteOptions* options);
+using HasSpriteFn = unsigned char(__cdecl*)(const char* name);
+using ReadSpriteOptionsFn = unsigned char(__cdecl*)(const char* nameUtf8, int* outPlayOnShow, int* outLoopCount);
 
 struct Table {
     int Version;
@@ -369,6 +372,9 @@ struct Table {
     ScopeFn CharacterPrimaryTitle;
     ContentLookupFn ContentLookup;
     SetSaveEventObserverFn SetSaveEventObserver;
+    DeclareSpriteFn DeclareSprite;
+    HasSpriteFn HasSprite;
+    ReadSpriteOptionsFn ReadSpriteOptions;
 };
 
 // 1 when every function word is set: a missing mirror assignment is refused rather than called.
@@ -581,5 +587,8 @@ inline bool AbiTableComplete(const Table& table) {
            table.CharacterName != nullptr &&
            table.CharacterPrimaryTitle != nullptr &&
            table.ContentLookup != nullptr &&
-           table.SetSaveEventObserver != nullptr;
+           table.SetSaveEventObserver != nullptr &&
+           table.DeclareSprite != nullptr &&
+           table.HasSprite != nullptr &&
+           table.ReadSpriteOptions != nullptr;
 }

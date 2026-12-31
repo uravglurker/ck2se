@@ -46,3 +46,18 @@ hearthlight_welcome_traveller_named;Welcome a Traveller;;;;;;;;;;;;;x
 hearthlight_welcome_traveller_desc;Invite a court character to the wayside hearth for a meal and a night's shelter.;;;;;;;;;;;;;x
 hearthlight_tooltip_welcome_traveller;A traveller is welcomed at the hearth.;;;;;;;;;;;;;x
 hearthlight_tooltip_welcome_traveller_allow;Requires the taker to have 5 gold and 5 piety.;;;;;;;;;;;;;x
+hearthlight_event_6_title;The Lamp by the Door;;;;;;;;;;;;;x
+hearthlight_event_6_desc;A painted lantern glows beside the hearth. The sample declares this sprite from C# as a png.;;;;;;;;;;;;;x
+hearthlight_event_6_option_close;Let it burn;;;;;;;;;;;;;x
+hearthlight_event_7_title;Embers in the Grate;;;;;;;;;;;;;x
+hearthlight_event_7_desc;The coals settle into a steady warmth. The sample declares this sprite from C# as a jpeg.;;;;;;;;;;;;;x
+hearthlight_event_7_option_close;Bank the fire;;;;;;;;;;;;;x
+hearthlight_event_8_title;A Quiet Glow;;;;;;;;;;;;;x
+hearthlight_event_8_desc;The hearthstone holds the light of the day. The sample declares this sprite from C# as a webp.;;;;;;;;;;;;;x
+hearthlight_event_8_option_close;Admire the glow;;;;;;;;;;;;;x
+hearthlight_event_9_title;Sparks on the Wind;;;;;;;;;;;;;x
+hearthlight_event_9_desc;Sparks rise and fall with their own pace. The sample declares this sprite from C# as an animated gif.;;;;;;;;;;;;;x
+hearthlight_event_9_option_close;Watch the sparks;;;;;;;;;;;;;x
+hearthlight_event_10_title;The Flickering Flame;;;;;;;;;;;;;x
+hearthlight_event_10_desc;The flame pulses slowly, faster on the rise than on the fall. The sample declares this sprite from C# as an animated webp.;;;;;;;;;;;;;x
+hearthlight_event_10_option_close;Let it dance;;;;;;;;;;;;;x

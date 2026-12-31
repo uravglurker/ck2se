@@ -386,6 +386,7 @@ ContentPendingMark ContentPendingMarkNow() {
     mark.weightedBlocks = g_pendingContentWeightedBlocks.size();
     mark.definedTexts = g_pendingDefinedTexts.size();
     mark.ledger = g_contentLedger.size();
+    mark.sprites = SpritePendingMark();
     return mark;
 }
 
@@ -408,6 +409,7 @@ std::size_t ContentPendingRollback(const ContentPendingMark& mark) {
     trim(g_pendingDefinedTexts, mark.definedTexts);
     // The manifest mirrors what a mod recorded; drop its declared/recorded rows with the queues.
     if (g_contentLedger.size() > mark.ledger) g_contentLedger.resize(mark.ledger);
+    dropped += SpritePendingRollback(mark.sprites);
     return dropped;
 }
 
@@ -2055,9 +2057,9 @@ bool ContentWriteField(const ck2net::Ck2NetKindDesc& kind, void* object,
             std::memcpy(&count, base + 0x14, sizeof(count));
             bool duplicate = false;
             for (std::uint32_t slot = 0; slot < count && data != nullptr; ++slot) {
-                std::uint32_t existing = 0;
-                std::memcpy(&existing, data + slot * sizeof(std::uint32_t), sizeof(existing));
-                if (existing == token) {
+                std::uint32_t existingToken = 0;
+                std::memcpy(&existingToken, data + slot * sizeof(std::uint32_t), sizeof(existingToken));
+                if (existingToken == token) {
                     duplicate = true;
                     break;
                 }
@@ -2114,9 +2116,9 @@ bool ContentWriteField(const ck2net::Ck2NetKindDesc& kind, void* object,
             std::memcpy(&count, base + 0x14, sizeof(count));
             bool duplicate = false;
             for (std::uint32_t slot = 0; slot < count && data != nullptr; ++slot) {
-                void* existing = nullptr;
-                std::memcpy(&existing, data + slot * sizeof(void*), sizeof(existing));
-                if (existing == found) {
+                void* existingEntry = nullptr;
+                std::memcpy(&existingEntry, data + slot * sizeof(void*), sizeof(existingEntry));
+                if (existingEntry == found) {
                     duplicate = true;
                     break;
                 }
@@ -2170,9 +2172,9 @@ bool ContentWriteField(const ck2net::Ck2NetKindDesc& kind, void* object,
             std::memcpy(&cap, base + 0x10, sizeof(cap));
             bool duplicate = false;
             for (unsigned char* cursor = begin; cursor != nullptr && cursor + 4 <= end; cursor += 4) {
-                std::uint32_t existing = 0;
-                std::memcpy(&existing, cursor, sizeof(existing));
-                if (existing == token) {
+                std::uint32_t existingToken = 0;
+                std::memcpy(&existingToken, cursor, sizeof(existingToken));
+                if (existingToken == token) {
                     duplicate = true;
                     break;
                 }
@@ -3588,9 +3590,11 @@ void ApplyContent() {
         !g_pendingDefinitionClauses.empty() || !g_pendingLawClauses.empty() ||
         !g_pendingSuccessionVotingBlocks.empty() || !g_pendingSuccessionVotingStances.empty() ||
         !g_pendingContentWeightedBlocks.empty();
-    if (!hasFields && !hasTexts && !hasClauses)
+    const bool hasSprites = SpriteHasPending();
+    if (!hasFields && !hasTexts && !hasClauses && !hasSprites)
         return;
-    if (!hasFields && hasTexts && !hasClauses && DefinedTextRegistry() == nullptr) {
+    if (!hasFields && hasTexts && !hasClauses && !hasSprites &&
+        DefinedTextRegistry() == nullptr) {
         // A host without the game's provider vector cannot build this kind. One refusal line, and
         // the window stays open so a host that later supplies the vector (a harness) can apply.
         BuildDefinedTexts();
@@ -3694,6 +3698,7 @@ void ApplyContent() {
     ApplyPendingContentWeightedBlocks();
     ApplyPendingDefinitionClauses();
     BuildDefinedTexts();
+    ApplyPendingSprites();
 }
 
 

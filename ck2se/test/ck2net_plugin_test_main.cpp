@@ -5,6 +5,9 @@ using namespace ck2net_test;
 
 int wmain(int argc, wchar_t** argv) {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
+    if (argc >= 3 && std::wcscmp(argv[1], L"--sprite-exit-probe") == 0) {
+        return RunSpriteExitProbe(argv[2]);
+    }
     if (argc < 6) {
         std::printf(
             "usage: ck2net_plugin_test.exe <ck2net.dll> <plugin dir> <good net dir> <bad net dir> "
@@ -19,6 +22,7 @@ int wmain(int argc, wchar_t** argv) {
         return 1;
     }
     std::printf("[ck2al] manifest: %zu rows from %ls\n", g_manifest.size(), argv[5]);
+    RunSpriteExitCheck(argv[1]);
     if (argc >= 7) g_gameExePath = argv[6];
     if (g_gameExePath == nullptr || std::wcscmp(g_gameExePath, L"--skip-image") == 0) {
         g_skipImage = true;
@@ -50,6 +54,8 @@ int wmain(int argc, wchar_t** argv) {
     RunSetWalkTests();
     RunContentTests();
     RunScreenshotTests();
+    RunImageDecoderTests();
+    RunSpritePipelineTests();
     RunActiveEventTests();
     RunActiveEventTooltipTests();
     RunDecisionTooltipTests();
@@ -100,6 +106,8 @@ int wmain(int argc, wchar_t** argv) {
         RunGameRuleTests(module);
         dbgClones = g_scopeClones; dbgResolves = g_scopeResolves;
         RunNicknameTests(module);
+        dbgClones = g_scopeClones; dbgResolves = g_scopeResolves;
+        RunSpriteTests(module);
         dbgClones = g_scopeClones; dbgResolves = g_scopeResolves;
         RunDefinedTextTests(module);
         dbgClones = g_scopeClones; dbgResolves = g_scopeResolves;

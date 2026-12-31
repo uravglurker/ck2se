@@ -1,7 +1,7 @@
 // GENERATED FILE - do not edit. Regenerate with: dotnet tools/Ck2se/Tools/bin/Release/net10.0/Ck2se.Tools.dll gen-abi
 //
 // Source: ck2net/gen/abi.csv
-//   sha256 01a075b08a8ef0b34ab03bad5a8819f6e6a1f0f8e0f29e15bacebc1712101b02; 210 table words, ABI version 108, 1680 bytes on x64.
+//   sha256 5990f8c1de74c5867914526156cbd51c9f0c7b56454939b18bc6a78af0169130; 213 table words, ABI version 110, 1704 bytes on x64.
 
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -10,13 +10,13 @@ namespace Ck2Net.Api
 {
     internal static unsafe partial class Ck2NetRuntime
     {
-        internal const int Version = 108;
+        internal const int Version = 110;
 
-        internal const int TableWords = 210;
+        internal const int TableWords = 213;
 
-        internal const int TableBytes = 1680;
+        internal const int TableBytes = 1704;
 
-        internal const int EntryCount = 209;
+        internal const int EntryCount = 212;
 
         /// <summary>The host's function table. Append, never insert or reorder.</summary>
         [StructLayout(LayoutKind.Sequential)]
@@ -442,6 +442,12 @@ namespace Ck2Net.Api
             public delegate* unmanaged[Cdecl]<nint, nint, int*, byte> ContentLookup;
             // SetSaveEventObserver: Installs the managed save-event observer thunk, called on the game thread from SaveEventObserver for Written, AutoWritten, LoadBegin, LoadEnd and the pump's SessionReset; null clears it, and without an observer the plugin behaves as before.
             public delegate* unmanaged[Cdecl]<nint, void> SetSaveEventObserver;
+            // DeclareSprite: Records one sprite declaration for the content window: refuses outside a mod's Configure, a missing mod/name/source, a name failing the sprite-name rule (1..511 printable ASCII bytes, no path separators), a source failing the source-path rule (relative, 1..512 Unicode scalar values, no rooted or '..' segment or control character), a null or short options block, an unknown options version, a non-zero reserved word, an unknown transformKind, a loop count below -1, and a negative loopCount with the loop flag set, each with one line; nothing is queued on 0.
+            public delegate* unmanaged[Cdecl]<nint, nint, nint, nint, byte> DeclareSprite;
+            // HasSprite: Answers whether a CK2NET sprite of this exact name is pending or registered (1); 0 for a name never declared or refused (a refused declaration registers nothing, so tests read 0 once it has been refused).
+            public delegate* unmanaged[Cdecl]<nint, byte> HasSprite;
+            // ReadSpriteOptions: Reads the previous sprite definition's builder options so a net.Sprite override starts the builder from its state: an earlier pending, queued or registered CK2NET declaration of that exact name answers its declared PlayOnShow (1/0) and LoopCount (-1 container, 0 forever, n repeat count); otherwise the live engine sprite-type map lookup, for a frameAnimatedSpriteType (the engine vtable or the CK2NET patched copy) only, answers play_on_show (+0x18d) and looping (+0x18c: 1 maps to LoopCount 0, 0 has no builder value and answers -1); a plain or other sprite type answers the builder defaults (PlayOnShow 1, LoopCount -1); no definition answers 1; writes nothing on a non-zero answer; read-only, plain scalars, never a handle.
+            public delegate* unmanaged[Cdecl]<nint, int*, int*, byte> ReadSpriteOptions;
         }
 
         /// <summary>Fills every null table word with a fail-closed stub so no bound table has a null word.</summary>
@@ -865,6 +871,12 @@ namespace Ck2Net.Api
                 table.ContentLookup = &RefuseAbiWord_83;
             if (table.SetSaveEventObserver == null)
                 table.SetSaveEventObserver = &RefuseAbiWord_55;
+            if (table.DeclareSprite == null)
+                table.DeclareSprite = &RefuseAbiWord_51;
+            if (table.HasSprite == null)
+                table.HasSprite = &RefuseAbiWord_2;
+            if (table.ReadSpriteOptions == null)
+                table.ReadSpriteOptions = &RefuseAbiWord_57;
         }
 
         /// <summary>True when every function word of the table is non-null.</summary>
@@ -1078,7 +1090,10 @@ namespace Ck2Net.Api
                    table.CharacterName != null &&
                    table.CharacterPrimaryTitle != null &&
                    table.ContentLookup != null &&
-                   table.SetSaveEventObserver != null;
+                   table.SetSaveEventObserver != null &&
+                   table.DeclareSprite != null &&
+                   table.HasSprite != null &&
+                   table.ReadSpriteOptions != null;
         }
 
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]

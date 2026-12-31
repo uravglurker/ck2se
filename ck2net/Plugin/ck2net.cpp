@@ -127,6 +127,9 @@ void FillTable(Table* table, int version) {
     table->RemoveModifier = g_modifierWired ? &TableRemoveModifier : &StubRemoveModifier;
     table->RemoveModifiers = g_modifierWired ? &TableRemoveModifiers : &StubRemoveModifiers;
     table->DeclareContent = &TableDeclareContent;
+    table->DeclareSprite = &TableDeclareSprite;
+    table->HasSprite = &TableHasSprite;
+    table->ReadSpriteOptions = &TableReadSpriteOptions;
     table->TraitNamed =
         g_characterWired[kSlotTraitNamed] ? &ck2net::CharacterTraitNamed : &StubTraitNamed;
     table->HasTraitId =
@@ -489,6 +492,10 @@ CK2SE_PLUGIN_EXPORT bool Ck2sePlugin_Load(const Ck2seInterface* ck2se) {
     }
 
     ck2net::InstallScreenshotD3d();
+
+    InstallSpriteGfxHelper();
+
+    InstallSpriteAnimTick();
 
     InstallContentWindow();
 

@@ -1545,6 +1545,13 @@ void RunPluginLoadTests(const wchar_t* pluginPath, HMODULE& module);
 void RunGameThreadDispatchTests(HMODULE module);
 void RunSaveBridgeTests(HMODULE module);
 void RunScreenshotTests();
+void RunImageDecoderTests();
+void RunSpritePipelineTests();
+void RunSpriteTests(HMODULE module);
+// Child-process mode: load the test-seams plugin, start the sprite worker and exit normally
+// without SpriteShutdown; the exit code proves a live worker does not fastfail at DLL detach.
+int RunSpriteExitProbe(const wchar_t* pluginPath);
+void RunSpriteExitCheck(const wchar_t* pluginPath);
 void RunActiveEventTests();
 void RunActiveEventTooltipTests();
 void RunDecisionTooltipTests();

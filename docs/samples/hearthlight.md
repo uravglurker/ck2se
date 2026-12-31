@@ -3,13 +3,14 @@
 A small original Crusader Kings II mod whose decisions, events, triggers, effects
 and content are C# compiled against `Ck2Net.Api` and loaded by the `CK2NET`
 plugin. Every name, key and line of text is the sample's own, and the deployed
-folder holds no behaviour `.txt`, only a localisation csv. The theme is a ruler's
-wayside hearth: a lit hearth beside the road, the travellers who rest there and
-the court around it.
+folder holds no behaviour `.txt` and no `.gfx` sprite definition, only a
+localisation csv and five solid-colour images under `gfx/hearthlight`. The theme
+is a ruler's wayside hearth: a lit hearth beside the road, the travellers who
+rest there and the court around it.
 
 - mod id: `hearthlight` (prefixes every script trigger and effect key)
 - assembly: `Hearthlight.dll`
-- event namespace: `hearthlight` (`hearthlight.1` to `hearthlight.5`)
+- event namespace: `hearthlight` (`hearthlight.1` to `hearthlight.10`)
 
 ## Feature map
 
@@ -18,6 +19,9 @@ the court around it.
 | `Configure`, registration order, startup log line | `HearthlightMod.cs` |
 | Shared content names, flags and variables | `HearthKeys.cs` |
 | Events: trigger, immediate, options, option triggers, `AiChance`, event targets, delayed fires, chain `FROM`, `HideWindow`, `IsTriggeredOnly`, `MeanTimeToHappen` and modifiers, picture/border, `EffectBody` with custom tooltip, `EffectTooltip` custom and hidden | `Events/HearthEvents.cs` |
+| Sprites declared from C#: png, jpeg, webp, animated gif (explicit `PlayOnShow`/`LoopCount`) and animated webp, with no `.gfx` sprite definition | `Sprites/HearthSprites.cs` |
+| Events 6 to 10: one event picture per declared sprite, each with its option | `Events/HearthSpriteEvents.cs` |
+| Solid-colour images for the five sprites: `lantern.png`, `ember.jpg`, `glow.webp`, `spark.gif` (500 ms / 1500 ms), `flicker.webp` (800 ms / 2000 ms) | `gfx/hearthlight/` |
 | Personal decision and targeted decision with `FromPotential`, filters, `EffectBody` custom/hidden tooltips, `DiplomacyIcon`, `IsHighPrio`, `AiWillDo` weights | `Decisions/HearthDecisions.cs` |
 | Triggers (bool, int, scope-parameter), effects (plain, scope-parameter), on_action listener and event list | `Hooks/HearthHooks.cs` |
 | Buildings: `Potential`, `Trigger`, `ScopeProvince.TechLevel`, `From`/`FromfromTitle`, upgrade link, modifier block | `Content/HearthBuildings.cs` |
@@ -37,10 +41,11 @@ The sample exercises scope navigation (`Title`, `Character`, `Regent`,
 `CapitalHolding`, `From`, `Target<Character>`, `Titles`, `Courtiers`, `Vassals`,
 `FromfromTitle`, `ScopeProvince`), character reads/writes (wealth, piety,
 prestige, flags, variables, traits, opinion modifiers, nickname, minor-title
-test), five events (MTTH, triggered-only, hidden chain, yearly pulse, explicit
-`FROM` reply), a personal and a targeted decision, the content kinds above, and
-`Pick.TryPick` / `WeightedList.Roll` (a script `random_list` in C#), both unit
-tested.
+test), ten events (five hearth events: MTTH, triggered-only, hidden chain,
+yearly pulse, explicit `FROM` reply; events 6 to 10 each show one of the five
+declared sprite pictures), a personal and a targeted decision, the content kinds
+above, and `Pick.TryPick` / `WeightedList.Roll` (a script `random_list` in C#),
+both unit tested.
 
 ## Build and test
 
@@ -64,6 +69,11 @@ runtime (`ck2se deploy`) and copy the sample's mod files into `<ModsRoot>`
 samples\Hearthlight\launcher.mod                         -> <ModsRoot>\hearthlight.mod
 samples\Hearthlight\descriptor.mod                       -> <ModsRoot>\hearthlight\descriptor.mod
 samples\Hearthlight\localisation\hearthlight.csv         -> <ModsRoot>\hearthlight\localisation\hearthlight.csv
+samples\Hearthlight\gfx\hearthlight\lantern.png          -> <ModsRoot>\hearthlight\gfx\hearthlight\lantern.png
+samples\Hearthlight\gfx\hearthlight\ember.jpg            -> <ModsRoot>\hearthlight\gfx\hearthlight\ember.jpg
+samples\Hearthlight\gfx\hearthlight\glow.webp            -> <ModsRoot>\hearthlight\gfx\hearthlight\glow.webp
+samples\Hearthlight\gfx\hearthlight\spark.gif            -> <ModsRoot>\hearthlight\gfx\hearthlight\spark.gif
+samples\Hearthlight\gfx\hearthlight\flicker.webp         -> <ModsRoot>\hearthlight\gfx\hearthlight\flicker.webp
 samples\Hearthlight\bin\Release\net10.0\Hearthlight.dll  -> <ModsRoot>\hearthlight\ck2se\net\Hearthlight.dll
 samples\Hearthlight\bin\Release\net10.0\Hearthlight.deps.json -> <ModsRoot>\hearthlight\ck2se\net\Hearthlight.deps.json
 samples\Hearthlight\mod.json                             -> <ModsRoot>\hearthlight\ck2se\net\mod.json
@@ -114,4 +124,11 @@ Script keys: `hearthlight_hearth_ready`, `hearthlight_hearth_level_at_least`,
 `hearthlight_share_meal`. The game rule `hearthlight_hearth_rule` selects
 `generous` or `strict`; generous speeds `hearthlight.1` and satisfies
 `hearthlight.4`'s trigger without the piety gate. Building and mod names use the
-sample's own `hl_` prefix; pictures are base-game sprites, no third-party art.
+sample's own `hl_` prefix.
+
+Sprites: fire events 6 to 10 directly (`POST /game/event/hearthlight/6` to `10`)
+to see the five declared sprites in their event windows. They are declared from
+C# in `Sprites/HearthSprites.cs`; the mod ships no `.gfx` file. Events 1 to 5 use
+base-game pictures; events 6 to 10 use the sample's own solid-colour images under
+`gfx/hearthlight`, no third-party art. The log carries one `registered` line per
+sprite naming its kind (plain or animated), frame count and texture slot.

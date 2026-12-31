@@ -349,3 +349,27 @@ constexpr std::uint64_t kIdScoreValueInsert = 17195;      // 0x1409E2320 FUN_140
 constexpr std::uint64_t kIdScoreValueFind = 17211;        // 0x1409E3B50 FUN_1409e3b50
 constexpr std::uint64_t kIdScoreValueVtable = 201193;     // 0x141089900 PTR_FUN_141089900
 constexpr std::uint64_t kIdScoreValueMultVtable = 201101; // 0x141072330 PTR_FUN_141072330
+
+// The sprite texture seam: the texture handler's in-memory registration, lookup and release
+// (texturehandler.cpp), the sprite-type name map finder for the duplicate check, and the game
+// allocator pair the wrapper must use because FUN_140d54250 frees it with _free_base.
+constexpr std::uint64_t kIdSpriteTextureRegister = 23164; // 0x140C973C0 FUN_140c973c0
+constexpr std::uint64_t kIdSpriteTextureRelease = 23166;  // 0x140C97570 FUN_140c97570
+constexpr std::uint64_t kIdSpriteTextureLookup = 23163;   // 0x140C97250 FUN_140c97250
+constexpr std::uint64_t kIdSpriteMapFind = 4374;          // 0x1401AC900 FUN_1401ac900
+constexpr std::uint64_t kIdSpriteOperatorNew = 26477;     // 0x140DC423C operator_new
+constexpr std::uint64_t kIdSpriteFreeBase = 26486;        // 0x140DC4520 _free_base
+// Sprite-type registration: the 0x188 class constructor that sets vtable
+// 0x1410E1A90 and its defaults, the map inserter, the frameAnimatedSpriteType vtable copied
+// with slots 0x00 and 0xb0 patched, its engine destructor, and the animated instance ctor and
+// vector registration the patched factory (design 5.3) calls.
+constexpr std::uint64_t kIdSpriteTypeCtor = 23200;         // 0x140C9A550 FUN_140c9a550
+constexpr std::uint64_t kIdSpriteMapInsert = 4373;         // 0x1401AC860 FUN_1401ac860
+constexpr std::uint64_t kIdSpriteAnimatedVtable = 202133;  // 0x1410E1998 PTR_FUN_1410e1998
+constexpr std::uint64_t kIdSpriteAnimDestructor = 23217;   // 0x140C9C540 FUN_140c9c540
+constexpr std::uint64_t kIdSpriteAnimInstanceCtor = 23017; // 0x140C83950 FUN_140c83950
+constexpr std::uint64_t kIdSpriteAnimInstanceRegister = 23016; // 0x140C838B0 FUN_140c838b0
+// The GFX_<name> interface texture helper detoured by design 3.5.
+constexpr std::uint64_t kIdSpriteGfxHelper = 12289;        // 0x1406849F0 FUN_1406849f0
+// The animated instance tick detoured by design 5.1 (per-frame delay schedule).
+constexpr std::uint64_t kIdSpriteAnimTick = 23026;         // 0x140C83FC0 FUN_140c83fc0

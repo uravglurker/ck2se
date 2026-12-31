@@ -16,6 +16,12 @@ Third-party components:
   Vendored at `ck2se/third_party/nlohmann/json.hpp`; licence text at
   `ck2se/third_party/nlohmann/LICENSE.MIT`.
 
+- libwebp 1.5.0 (BSD 3-Clause License), Copyright (c) 2010, Google Inc. All
+  rights reserved.
+  Decoder and demuxer subset vendored at `ck2se/third_party/libwebp/` (no
+  SIMD, no threads); licence text at `ck2se/third_party/libwebp/COPYING` and
+  the additional patent grant at `ck2se/third_party/libwebp/PATENTS`.
+
 - Microsoft WebView2 SDK (Microsoft.Web.WebView2 1.0.4402.50), Copyright (C)
   Microsoft Corporation. All rights reserved.
   The pinned package is fetched from NuGet at configure time (`ck2ui/CMakeLists.txt`);

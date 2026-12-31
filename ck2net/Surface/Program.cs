@@ -65,7 +65,8 @@ internal static class Program
         int uiRuntime = UiRuntimeSelfTest.Run();
         int keybind = KeybindSelfTest.Run();
         int coSave = CoSaveSelfTest.Run();
-        const int Tests = 12;
+        int sprite = SpriteSelfTest.Run();
+        const int Tests = 13;
         int skipped = HarnessReport.Skipped.Count;
         Console.WriteLine("self-test: " + (Tests - skipped) + " of " + Tests + " test(s) ran, " +
             skipped + " skipped" +
@@ -83,7 +84,8 @@ internal static class Program
             : ui != 0 ? ui
             : uiRuntime != 0 ? uiRuntime
             : keybind != 0 ? keybind
-            : coSave;
+            : coSave != 0 ? coSave
+            : sprite;
     }
 
     private static int List()
