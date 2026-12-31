@@ -193,7 +193,11 @@ std::vector<std::string> g_spriteFailed;     // names whose job failed, drained 
 bool g_spriteWorkerStarted = false;
 bool g_spriteWorkerStop = false;
 bool g_spriteWorkerBusy = false;
-std::thread g_spriteWorkerThread;
+// Process exit does not run SpriteShutdown, so the thread object is heap-owned and deliberately
+// never destructed there: a static std::thread still joinable at DLL detach calls std::terminate
+// (0xC0000409 fastfail). StopSpriteWorker deletes it after joining; at process exit the OS ends
+// the worker thread and the pointer is simply dropped.
+std::thread* g_spriteWorkerThread = nullptr;
 std::atomic<bool> g_spriteShutdown{false};
 #if defined(CK2NET_TEST_SEAMS)
 char g_testSpriteGameDir[1024] = {};
@@ -2188,8 +2192,9 @@ void SpriteWorkerProc() {
 bool EnsureSpriteWorkerLocked() {
     if (g_spriteWorkerStarted) return true;
     try {
-        g_spriteWorkerThread = std::thread(&SpriteWorkerProc);
+        g_spriteWorkerThread = new std::thread(&SpriteWorkerProc);
     } catch (...) {
+        g_spriteWorkerThread = nullptr;
         return false;
     }
     g_spriteWorkerStarted = true;
@@ -2199,19 +2204,30 @@ bool EnsureSpriteWorkerLocked() {
 
 // Stops and joins the worker (when one ever started) and drops queued, finished and failed work.
 void StopSpriteWorker() {
-    std::thread joining;
+    std::thread* joining = nullptr;
     {
         std::lock_guard<std::mutex> lock(g_spriteMutex);
         g_spriteWorkerStop = true;
         g_spriteQueue.clear();
-        joining.swap(g_spriteWorkerThread);
+        joining = g_spriteWorkerThread;
+        g_spriteWorkerThread = nullptr;
     }
     g_spriteCv.notify_all();
-    if (joining.joinable()) {
+    if (joining != nullptr) {
         try {
-            joining.join();
+            if (joining->joinable()) joining->join();
         } catch (...) {
         }
+        // A failed join (for example a self-join) leaves the handle joinable; destroying a
+        // joinable std::thread calls std::terminate, so detach first and never delete one that
+        // is still joinable.
+        if (joining->joinable()) {
+            try {
+                joining->detach();
+            } catch (...) {
+            }
+        }
+        if (!joining->joinable()) delete joining;
     }
     std::lock_guard<std::mutex> lock(g_spriteMutex);
     g_spriteWorkerStarted = false;

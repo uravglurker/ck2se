@@ -323,6 +323,87 @@ void RunSpritePipelineTests() {
     }
 }
 
+int RunSpriteExitProbe(const wchar_t* pluginPath) {
+    HMODULE module = LoadLibraryW(pluginPath);
+    if (module == nullptr) return 1;
+    using DeclareSpriteFn = int (*)(const char*, const char*, const char*, const char*, int, int,
+                                    int, int, int, int, int, int, int);
+    using CountFn = int (*)();
+    auto declareSprite = reinterpret_cast<DeclareSpriteFn>(
+        GetProcAddress(module, "Ck2NetTest_DeclareSprite"));
+    auto applyContent = reinterpret_cast<CountFn>(
+        GetProcAddress(module, "Ck2NetTest_ApplyContent"));
+    auto workerIdle = reinterpret_cast<CountFn>(
+        GetProcAddress(module, "Ck2NetTest_SpriteWorkerIdle"));
+    auto workerRunning = reinterpret_cast<CountFn>(
+        GetProcAddress(module, "Ck2NetTest_SpriteWorkerRunning"));
+    if (declareSprite == nullptr || applyContent == nullptr || workerIdle == nullptr ||
+        workerRunning == nullptr)
+        return 2;
+    wchar_t tempBase[MAX_PATH] = {};
+    if (GetTempPathW(MAX_PATH, tempBase) == 0) return 3;
+    std::wstring modRoot(tempBase);
+    if (!modRoot.empty() && modRoot.back() == L'\\') modRoot.pop_back();
+    modRoot += L"\\ck2net-sprite-exit-probe";
+    const std::string modRootUtf8 = WideToUtf8(modRoot);
+    if (declareSprite("spritemod", "GFX_exit_probe", "gfx/missing.png", modRootUtf8.c_str(), 32, 1,
+                      1, -1, 0, 0, 0, 0, 1) != 1)
+        return 4;
+    applyContent();
+    const ULONGLONG deadline = GetTickCount64() + 10000;
+    while (GetTickCount64() < deadline && !(workerIdle() == 1 && workerRunning() == 1)) Sleep(10);
+    if (workerRunning() != 1) return 5;
+    std::printf("[sprite exit probe] worker running, exiting without SpriteShutdown\n");
+    return 0;
+}
+
+void RunSpriteExitCheck(const wchar_t* pluginPath) {
+    std::printf("\n[sprites: process exit with a running worker]\n");
+    wchar_t self[MAX_PATH * 4] = {};
+    const DWORD selfLength = GetModuleFileNameW(nullptr, self, MAX_PATH * 4);
+    if (selfLength == 0 || selfLength >= MAX_PATH * 4 || pluginPath == nullptr) {
+        Check(false, "the sprite exit probe can find the harness path");
+        return;
+    }
+    std::wstring command = L"\"" + std::wstring(self) +
+                           L"\" --sprite-exit-probe \"" + std::wstring(pluginPath) + L"\"";
+    STARTUPINFOW startup{};
+    startup.cb = sizeof(startup);
+    PROCESS_INFORMATION process{};
+    const BOOL started = CreateProcessW(nullptr, command.data(), nullptr, nullptr, TRUE,
+                                        CREATE_NO_WINDOW, nullptr, nullptr, &startup, &process);
+    if (!started) {
+        Check(false, "the sprite exit probe starts");
+        return;
+    }
+    const DWORD wait = WaitForSingleObject(process.hProcess, 30000);
+    if (wait != WAIT_OBJECT_0) {
+        TerminateProcess(process.hProcess, 1);
+        WaitForSingleObject(process.hProcess, 5000);
+    }
+    DWORD exitCode = 1;
+    GetExitCodeProcess(process.hProcess, &exitCode);
+    CloseHandle(process.hThread);
+    CloseHandle(process.hProcess);
+    char what[256];
+    if (wait == WAIT_TIMEOUT) {
+        std::snprintf(what, sizeof(what),
+                      "a process exiting with the sprite worker still running exits 0 (timed out "
+                      "after 30 s; child terminated)");
+    } else if (wait != WAIT_OBJECT_0) {
+        std::snprintf(what, sizeof(what),
+                      "a process exiting with the sprite worker still running exits 0 (wait "
+                      "failed, 0x%08lx)",
+                      static_cast<unsigned long>(wait));
+    } else {
+        std::snprintf(what, sizeof(what),
+                      "a process exiting with the sprite worker still running exits 0 (got "
+                      "0x%08lx)",
+                      static_cast<unsigned long>(exitCode));
+    }
+    Check(wait == WAIT_OBJECT_0 && exitCode == 0, what);
+}
+
 void RunSpriteTests(HMODULE module) {
     std::printf("\n[sprites: declaration queue, worker pipeline, path resolution, lifetime]\n");
 
