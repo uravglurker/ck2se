@@ -1,7 +1,7 @@
 // GENERATED FILE - do not edit. Regenerate with: dotnet tools/Ck2se/Tools/bin/Release/net10.0/Ck2se.Tools.dll gen-abi
 //
 // Source: ck2net/gen/abi.csv
-//   sha256 03188278192fb06b4c606f40719544066f0346e1f89fef394148c6e91ac2ed55; 227 table words, ABI version 114, 1816 bytes on x64.
+//   sha256 061c901185b606123f04ba962494a948c09f3828bf67d0051db919c1b605dff1; 227 table words, ABI version 114, 1816 bytes on x64.
 //
 // Include inside the owning namespace. The table is append-only: a new entry goes at the
 // end of abi.csv and never between two existing rows.

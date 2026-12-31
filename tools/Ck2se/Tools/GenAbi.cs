@@ -189,7 +189,8 @@ public static class GenAbi
             Fail("missing ck2net/gen/abi.csv");
         }
 
-        string text = ToolCommon.ReadText(csvPath);
+        // Normalise line endings so a CRLF working copy on Windows hashes the same as the LF checkout.
+        string text = ToolCommon.ReadText(csvPath).Replace("\r\n", "\n");
         List<CsvRecord> parsed = ParseCsv(text);
         if (parsed.Count == 0)
         {
