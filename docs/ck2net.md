@@ -242,6 +242,20 @@ foreach (Character courtier in me.Courtiers)
 
 `Get` never returns null: an unknown name answers a handle with `IsValid` false (and `Id` -1 for `Trait`/`Religion`) and one deduped warning line. A `Trait`, `Culture` or `Religion` a mod constructs to declare content is a registry record, not a resolved engine object, so it reads `IsValid` false and a test handed one answers false. A definition is one object for the whole load, so - unlike a `Character` - it may be cached and reused across calls.
 
+## Global flags
+
+`GlobalFlags` is the static class for the world's own flag store (`world+0x68`), which script reaches with `has_global_flag`, `set_global_flag` and `clr_global_flag`. There is no world handle in the managed surface, so these are static members beside `Characters`:
+
+| Member | Meaning |
+| --- | --- |
+| `GlobalFlags.Has(name)` | `bool`: `has_global_flag`; probes the flag intern table without inserting, so a name that was never interned is false and stays absent. A null or empty name is false with no line |
+| `GlobalFlags.Set(name)` | `set_global_flag`: interns the bare name and sets it in the world store, stamping or refreshing its date. A null or empty name writes nothing and logs no line |
+| `GlobalFlags.Clear(name)` | `clr_global_flag`: clears the name from the world store, probing the intern table only; an unknown name is a no-op and interns nothing |
+
+A global flag is keyed by the script name itself with the same byte-exact rules as a character flag: a plain `set_global_flag = foo` and `GlobalFlags.Set("foo")`/`Has("foo")` name the same interned id, and a flag written in a `.txt` decision, event or scripted effect is the flag C# reads and the other way round. The script's scoped form `set_global_flag = foo@<target>` is a different, engine-suffixed key. Global flags and character flags are separate stores: the same name can be held on the world and on a character independently, and a `global_` name prefix is not special for flags.
+
+`has_global_flag` is presence-only: it scans the world store's ids and reads no date, and so is `GlobalFlags.Has`. `Set` stamps the date the engine's `had_global_flag` reads and the save writer persists; this surface has no `Had` member and no timed global flags in this release. The world's `flags={ ... }` save block carries the ids and their dates through a save and load, so a global flag survives a load. All three members are game-thread only: the world flag store has no lock, like the character flag store. An unresolved world pointer or an unreadable store answers false / writes nothing with one log line naming the call (once per process); an unbound host answers false / no-op.
+
 ## What a setter does
 
 A generated Base property assignment stores what the right-hand side asked for. Each generated member has a mechanism and no setter compiles that does nothing:

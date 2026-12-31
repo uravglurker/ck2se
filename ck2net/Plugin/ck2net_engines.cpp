@@ -935,6 +935,10 @@ bool BuildCharacterEngine() {
         {kSlotHasFlag, haveFlagProbe && haveFlagProbeBody},
         {kSlotSetFlag, haveFlagIntern && haveFlagSet},
         {kSlotClearFlag, haveFlagProbe && haveFlagProbeBody && haveFlagClear},
+        {kSlotHasGlobalFlag, haveWorldPointer && haveFlagProbe && haveFlagProbeBody},
+        {kSlotSetGlobalFlag, haveWorldPointer && haveFlagIntern && haveFlagSet},
+        {kSlotClearGlobalFlag, haveWorldPointer && haveFlagProbe && haveFlagProbeBody &&
+                                   haveFlagClear},
         {kSlotLearning, haveLearningTrigger && traitRegistry != 0},
         {kSlotMartial, haveMartialTrigger && traitRegistry != 0},
         {kSlotDiplomacy, haveDiplomacyTrigger && traitRegistry != 0},

@@ -18,6 +18,9 @@ namespace character_host {
 bool g_unknownTraitSaid = false;
 bool g_unknownTraitRemoveSaid = false;
 bool g_unknownLawSaid = false;
+bool g_hasGlobalFlagWorldSaid = false;
+bool g_setGlobalFlagWorldSaid = false;
+bool g_clearGlobalFlagWorldSaid = false;
 
 static_assert(sizeof(std::string) == 0x20,
               "the engine's variable and flag setters take an MSVC std::string");
@@ -164,6 +167,34 @@ void* FlagStore(const void* character) noexcept {
     void* record = Record(character);
     if (record == nullptr) return nullptr;
     return static_cast<unsigned char*>(record) + kRecordFlagStoreOffset;
+}
+
+// The world's flag store container at world+0x68: the same 0x40-byte shape as a character's
+// record+0x70. False when the world cell did not resolve, the world is null, or the store header
+// cannot be read; the caller answers 0 / no-op and logs one line.
+bool WorldFlagStore(void*& store) noexcept {
+    store = nullptr;
+    const void* world = nullptr;
+    if (!CharacterWorld(world) || world == nullptr) return false;
+    void* base = static_cast<unsigned char*>(const_cast<void*>(world)) + kWorldFlagStoreOffset;
+    const void* begin = nullptr;
+    const void* end = nullptr;
+    if (!SafeRead(base, kFlagStoreIdBeginOffset, begin)) return false;
+    if (!SafeRead(base, kFlagStoreIdEndOffset, end)) return false;
+    if (begin != nullptr && end != nullptr && end < begin) return false;
+    store = base;
+    return true;
+}
+
+void SayGlobalFlagStoreOnce(bool& said, const char* call) noexcept {
+    if (said) return;
+    said = true;
+    char text[192];
+    std::snprintf(text, sizeof(text),
+                  "%s: the world flag store at world+0x68 is unavailable (the world pointer is "
+                  "unresolved or null, or the store is unreadable) - answering 0 / no-op",
+                  call);
+    Log(2, text);
 }
 
 void* VariableStore(const void* character) noexcept {
@@ -2817,6 +2848,45 @@ void __cdecl CharacterClearFlag(void* character, const char* name) noexcept {
     if (!Alive(character) || name == nullptr || name[0] == '\0') return;
     void* store = FlagStore(character);
     if (store == nullptr) return;
+
+    const int id = ProbeFlag(std::string(name));
+    if (id == -1) return;
+    CallFlagClear(store, id);
+}
+
+unsigned char __cdecl CharacterHasGlobalFlag(const char* name) noexcept {
+    if (name == nullptr || name[0] == '\0') return 0;
+    void* store = nullptr;
+    if (!WorldFlagStore(store)) {
+        SayGlobalFlagStoreOnce(g_hasGlobalFlagWorldSaid, "HasGlobalFlag");
+        return 0;
+    }
+
+    const int id = ProbeFlag(std::string(name));
+    if (id == -1) return 0;
+    return FlagIdPresent(store, id) ? 1 : 0;
+}
+
+void __cdecl CharacterSetGlobalFlag(const char* name) noexcept {
+    if (name == nullptr || name[0] == '\0') return;
+    void* store = nullptr;
+    if (!WorldFlagStore(store)) {
+        SayGlobalFlagStoreOnce(g_setGlobalFlagWorldSaid, "SetGlobalFlag");
+        return;
+    }
+
+    const int id = InternFlag(std::string(name));
+    if (id == -1) return;
+    CallFlagSet(store, id);
+}
+
+void __cdecl CharacterClearGlobalFlag(const char* name) noexcept {
+    if (name == nullptr || name[0] == '\0') return;
+    void* store = nullptr;
+    if (!WorldFlagStore(store)) {
+        SayGlobalFlagStoreOnce(g_clearGlobalFlagWorldSaid, "ClearGlobalFlag");
+        return;
+    }
 
     const int id = ProbeFlag(std::string(name));
     if (id == -1) return;

@@ -2605,6 +2605,111 @@ void RunCharacterAccessorTests() {
               g_flagClearCalls == flagClearCallsBeforeDestroyed,
           "a destroyed character's flag read or write reaches no engine call");
 
+    // The global flag store at world+0x68: probe-only Has and Clear, interning Set, date stamped.
+    FillLiveCharacter();
+    FillWorldFixtures();
+    ResetStandInFlags();
+    g_currentDateWord = 500;
+    g_logLines.clear();
+
+    Check(ck2net::CharacterHasGlobalFlag("ghost") == 0,
+          "HasGlobalFlag is false for a name the intern table has never seen");
+    Check(g_flagProbeCalls == 1 && g_flagInternCalls == 0 && g_flagNameCount == 0,
+          "HasGlobalFlag probes and does not intern the unknown name");
+    ck2net::CharacterClearGlobalFlag("ghost");
+    Check(g_flagProbeCalls == 2 && g_flagInternCalls == 0 && g_flagNameCount == 0 &&
+              g_flagClearCalls == 0,
+          "ClearGlobalFlag on an unknown name also only probes");
+
+    ck2net::CharacterSetGlobalFlag("world_flag");
+    Check(g_flagInternCalls == 1 && g_flagSetCalls == 1 && g_flagNameCount == 1 &&
+              g_flagNames[0].key == "world_flag",
+          "SetGlobalFlag interns the bare script name the world store keys on");
+    Check(Placed<std::int32_t*>(g_world, ck2net::kWorldFlagStoreOffset +
+                                            ck2net::kFlagStoreIdEndOffset) ==
+                  g_worldFlagIds + 1 &&
+              g_worldFlagIds[0] == g_flagNames[0].id && g_worldFlagDates[0] == 500 &&
+              Placed<std::int32_t*>(g_record, ck2net::kRecordFlagStoreOffset +
+                                                  ck2net::kFlagStoreIdEndOffset) == g_flagIds,
+          "SetGlobalFlag writes the id and the current date into the world store, not a character's");
+    Check(ck2net::CharacterHasGlobalFlag("world_flag") == 1 && g_flagInternCalls == 1,
+          "HasGlobalFlag finds the flag SetGlobalFlag just wrote without interning");
+    g_currentDateWord = 620;
+    ck2net::CharacterSetGlobalFlag("world_flag");
+    Check(g_flagNameCount == 1 && g_flagSetCalls == 2 && g_worldFlagDates[0] == 620 &&
+              Placed<std::int32_t*>(g_world, ck2net::kWorldFlagStoreOffset +
+                                                ck2net::kFlagStoreIdEndOffset) ==
+                  g_worldFlagIds + 1,
+          "a repeat SetGlobalFlag refreshes the entry's date instead of adding a second id");
+
+    ck2net::CharacterSetFlag(character, "only_character");
+    Check(ck2net::CharacterHasGlobalFlag("only_character") == 0 &&
+              ck2net::CharacterHasFlag(character, "only_character") == 1,
+          "a character flag of the same name is not the global flag");
+    ck2net::CharacterSetGlobalFlag("only_global");
+    Check(ck2net::CharacterHasFlag(character, "only_global") == 0 &&
+              ck2net::CharacterHasGlobalFlag("only_global") == 1,
+          "a global flag is not held on the character");
+
+    const int internCallsBeforeGlobalClear = g_flagInternCalls;
+    ck2net::CharacterClearGlobalFlag("world_flag");
+    Check(ck2net::CharacterHasGlobalFlag("world_flag") == 0 && g_flagClearCalls == 1 &&
+              g_flagInternCalls == internCallsBeforeGlobalClear,
+          "ClearGlobalFlag removes the id and HasGlobalFlag answers false afterwards");
+
+    ResetStandInFlags();
+    g_logLines.clear();
+    Check(ck2net::CharacterHasGlobalFlag(nullptr) == 0 &&
+              ck2net::CharacterHasGlobalFlag("") == 0,
+          "a null or empty name is no global flag");
+    ck2net::CharacterSetGlobalFlag(nullptr);
+    ck2net::CharacterSetGlobalFlag("");
+    ck2net::CharacterClearGlobalFlag(nullptr);
+    ck2net::CharacterClearGlobalFlag("");
+    Check(g_flagProbeCalls == 0 && g_flagInternCalls == 0 && g_flagSetCalls == 0 &&
+              g_flagClearCalls == 0 && g_logLines.empty(),
+          "no null or empty name reaches the world flag engine and none logs a line");
+
+    // The world is unavailable: one line naming the call, once per process.
+    g_worldCell = nullptr;
+    g_logLines.clear();
+    Check(ck2net::CharacterHasGlobalFlag("world_flag") == 0,
+          "a null world answers HasGlobalFlag false");
+    ck2net::CharacterSetGlobalFlag("world_flag");
+    ck2net::CharacterClearGlobalFlag("world_flag");
+    Check(g_flagProbeCalls == 0 && g_flagInternCalls == 0 && g_flagSetCalls == 0 &&
+              g_flagClearCalls == 0,
+          "with a null world the three calls reach no flag engine call");
+    Check(g_logLines.size() == 3 && Logged("HasGlobalFlag: the world flag store") &&
+              Logged("SetGlobalFlag: the world flag store") &&
+              Logged("ClearGlobalFlag: the world flag store"),
+          "each global flag call writes one line naming the call when the world is null");
+    ck2net::CharacterHasGlobalFlag("world_flag");
+    ck2net::CharacterSetGlobalFlag("world_flag");
+    ck2net::CharacterClearGlobalFlag("world_flag");
+    Check(g_logLines.size() == 3,
+          "a repeated null-world refusal does not write a second line");
+
+    g_worldCell = reinterpret_cast<void*>(16);
+    Check(ck2net::CharacterHasGlobalFlag("world_flag") == 0,
+          "an unreadable world store answers HasGlobalFlag false");
+    ck2net::CharacterSetGlobalFlag("world_flag");
+    ck2net::CharacterClearGlobalFlag("world_flag");
+    Check(g_flagInternCalls == 0 && g_flagSetCalls == 0 && g_flagClearCalls == 0 &&
+              g_logLines.size() == 3,
+          "an unreadable world store writes nothing and adds no line");
+    g_worldCell = g_world;
+
+    ck2net::CharacterEngine withoutWorldCell = engine;
+    withoutWorldCell.worldPointerCell = nullptr;
+    ck2net::Character_Initialize(withoutWorldCell);
+    Check(ck2net::CharacterHasGlobalFlag("world_flag") == 0,
+          "without the world pointer cell HasGlobalFlag answers false");
+    ck2net::Character_Initialize(engine);
+    FillWorldFixtures();
+    ResetStandInFlags();
+    g_worldCell = g_world;
+
     FillLiveCharacter();
     Place(g_character, ck2net::kCharacterRecordOffset, static_cast<void*>(nullptr));
     Check(ck2net::CharacterGetWealth(character) == 0 && ck2net::CharacterGetPiety(character) == 0 &&

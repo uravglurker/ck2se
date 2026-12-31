@@ -1,7 +1,7 @@
 // GENERATED FILE - do not edit. Regenerate with: dotnet tools/Ck2se/Tools/bin/Release/net10.0/Ck2se.Tools.dll gen-abi
 //
 // Source: ck2net/gen/abi.csv
-//   sha256 5990f8c1de74c5867914526156cbd51c9f0c7b56454939b18bc6a78af0169130; one assignment per table word to the image host's <Name>Entry handler.
+//   sha256 3374f66b9603118b2d6506233763bc655523860dba1138ac9d8ec6ed3618e529; one assignment per table word to the image host's <Name>Entry handler.
 //   Every word is set before Bind checks that none is zero and throws otherwise.
 
 using Ck2Net.Api;
@@ -225,5 +225,8 @@ internal sealed unsafe partial class ImageHost
         table.DeclareSprite = &DeclareSpriteEntry;
         table.HasSprite = &HasSpriteEntry;
         table.ReadSpriteOptions = &ReadSpriteOptionsEntry;
+        table.HasGlobalFlag = &HasGlobalFlagEntry;
+        table.SetGlobalFlag = &SetGlobalFlagEntry;
+        table.ClearGlobalFlag = &ClearGlobalFlagEntry;
     }
 }

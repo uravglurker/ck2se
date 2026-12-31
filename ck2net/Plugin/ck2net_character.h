@@ -102,6 +102,10 @@ enum CharacterSlot : int {
     // The abdicate and banish effect bodies.
     kSlotAbdicate,
     kSlotBanish,
+    // The world's flag store (world+0x68).
+    kSlotHasGlobalFlag,
+    kSlotSetGlobalFlag,
+    kSlotClearGlobalFlag,
     kSlotCount
 };
 
@@ -176,6 +180,7 @@ inline constexpr std::size_t kVariableEntryValueOffset = 0x20;
 
 // Flags: a 0x40-byte container at record+0x70; id vector at +0x10/+0x18, dates at +0x28/+0x30 (0x140700D00#L16-L18).
 inline constexpr std::size_t kRecordFlagStoreOffset = 0x70;
+inline constexpr std::size_t kWorldFlagStoreOffset = 0x68;
 inline constexpr std::size_t kFlagStoreIdBeginOffset = 0x10;
 inline constexpr std::size_t kFlagStoreIdEndOffset = 0x18;
 
@@ -1246,6 +1251,12 @@ void __cdecl CharacterSetVariable(void* character, const char* name, int value) 
 unsigned char __cdecl CharacterHasFlag(void* character, const char* name) noexcept;
 void __cdecl CharacterSetFlag(void* character, const char* name) noexcept;
 void __cdecl CharacterClearFlag(void* character, const char* name) noexcept;
+
+// The world's flag store at world+0x68, the same container shape as a character's record+0x70.
+// HasGlobalFlag and ClearGlobalFlag only probe; SetGlobalFlag interns on a miss.
+unsigned char __cdecl CharacterHasGlobalFlag(const char* name) noexcept;
+void __cdecl CharacterSetGlobalFlag(const char* name) noexcept;
+void __cdecl CharacterClearGlobalFlag(const char* name) noexcept;
 
 // The same intern table by a bare key: an event target's name alone, no character id. The read path only probes.
 int __cdecl InternBareName(const char* name) noexcept;  // inserts on a miss

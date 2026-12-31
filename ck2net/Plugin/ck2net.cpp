@@ -339,6 +339,16 @@ void FillTable(Table* table, int version) {
     table->ContentLookup = &ContentLookup;
     // The co-save save/load event observer (ABI 108).
     table->SetSaveEventObserver = &TableSetSaveEventObserver;
+    // The world flag store at world+0x68 (ABI 111).
+    table->HasGlobalFlag = g_characterWired[kSlotHasGlobalFlag]
+                               ? &ck2net::CharacterHasGlobalFlag
+                               : &StubHasGlobalFlag;
+    table->SetGlobalFlag = g_characterWired[kSlotSetGlobalFlag]
+                               ? &ck2net::CharacterSetGlobalFlag
+                               : &StubSetGlobalFlag;
+    table->ClearGlobalFlag = g_characterWired[kSlotClearGlobalFlag]
+                                 ? &ck2net::CharacterClearGlobalFlag
+                                 : &StubClearGlobalFlag;
 }
 }  // namespace ck2net_internal
 

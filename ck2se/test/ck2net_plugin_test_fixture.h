@@ -319,6 +319,8 @@ extern std::int32_t g_flagIds[kStandInFlagCapacity];
 extern std::int32_t g_flagDates[kStandInFlagCapacity];
 extern std::int32_t g_flagIdsB[kStandInFlagCapacity];
 extern std::int32_t g_flagDatesB[kStandInFlagCapacity];
+extern std::int32_t g_worldFlagIds[kStandInFlagCapacity];
+extern std::int32_t g_worldFlagDates[kStandInFlagCapacity];
 extern unsigned char g_traitValid;
 extern unsigned char g_titleValid;
 extern int g_titleCalls;

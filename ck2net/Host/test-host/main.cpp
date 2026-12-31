@@ -10703,6 +10703,14 @@ int wmain(int argc, wchar_t** argv)
         return 5;
     }
 
+    // The three global flag rows are wired to their stand-ins: the probe answers 0 and the writes
+    // log their name and do nothing.
+    if (table->HasGlobalFlag("table_probe") != 0)
+        return Fail("the HasGlobalFlag table stand-in answered nonzero");
+    table->SetGlobalFlag("table_probe");
+    table->ClearGlobalFlag("table_probe");
+    Say("[test-host] global flags: the three table words reach their stand-ins\n");
+
     int hostResultAgain = reinterpret_cast<int(__cdecl*)(void*)>(initializeHostPointer)(table);
     Say("[test-host] host: Ck2NetHost_Initialize (again) -> %d\n", hostResultAgain);
     if (hostResultAgain != 0)

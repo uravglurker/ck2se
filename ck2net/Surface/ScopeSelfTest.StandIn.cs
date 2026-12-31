@@ -364,6 +364,20 @@ internal static unsafe partial class ScopeSelfTest
     private static void StandInClearFlag(nint pointer, nint name) =>
         FlagCalls.Add("clear:" + Text(name));
 
+    private static readonly List<string> GlobalFlagCalls = new();
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte StandInHasGlobalFlag(nint name) =>
+        KeyEquals(name, "seen") ? (byte)1 : (byte)0;
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static void StandInSetGlobalFlag(nint name) =>
+        GlobalFlagCalls.Add("set:" + Text(name));
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static void StandInClearGlobalFlag(nint name) =>
+        GlobalFlagCalls.Add("clear:" + Text(name));
+
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
     private static int StandInOpinionOf(nint pointer, nint other) =>
         pointer == MePointer && other == LiegePointer ? 40 : 0;

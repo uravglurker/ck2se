@@ -66,6 +66,33 @@ namespace Ck2Net.Api
             return Host.ScaledWealthIs(character, ScriptUnits.ToMilliUnits(years)) != 0;
         }
 
+        /// <summary>`has_global_flag`: probes the world's flag store at world+0x68 without inserting; false for null or empty, unbound or an unresolved world.</summary>
+        internal static unsafe byte HasGlobalFlag(string? name)
+        {
+            if (!_bound || string.IsNullOrEmpty(name))
+                return 0;
+            fixed (byte* utf8 = Utf8Z(name))
+                return Host.HasGlobalFlag((nint)utf8);
+        }
+
+        /// <summary>`set_global_flag`: interns the bare name and stamps or refreshes its date in the world's flag store at world+0x68.</summary>
+        internal static unsafe void SetGlobalFlag(string? name)
+        {
+            if (!_bound || string.IsNullOrEmpty(name))
+                return;
+            fixed (byte* utf8 = Utf8Z(name))
+                Host.SetGlobalFlag((nint)utf8);
+        }
+
+        /// <summary>`clr_global_flag`: probes the intern table only and removes the bare name and its date from the world's flag store at world+0x68.</summary>
+        internal static unsafe void ClearGlobalFlag(string? name)
+        {
+            if (!_bound || string.IsNullOrEmpty(name))
+                return;
+            fixed (byte* utf8 = Utf8Z(name))
+                Host.ClearGlobalFlag((nint)utf8);
+        }
+
         /// <summary>A province id -&gt; its handle.</summary>
         internal static Province ProvinceFromId(int id) =>
             id <= 0 ? default : new Province(new Scope((nint)id, ScopeKind.Province, id));

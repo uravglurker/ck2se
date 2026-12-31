@@ -81,6 +81,9 @@ const char* SlotName(int slot) {
         case kSlotSetReligion: return "SetReligion";
         case kSlotAbdicate: return "Abdicate";
         case kSlotBanish: return "Banish";
+        case kSlotHasGlobalFlag: return "HasGlobalFlag";
+        case kSlotSetGlobalFlag: return "SetGlobalFlag";
+        case kSlotClearGlobalFlag: return "ClearGlobalFlag";
         default: return "?";
     }
 }
@@ -288,6 +291,12 @@ void __cdecl StubSetVariable(void*, const char*, int) { NotWired(kSlotSetVariabl
 void __cdecl StubAddTrait(void*, const char*) { NotWired(kSlotAddTrait, "a no-op"); }
 void __cdecl StubSetFlag(void*, const char*) { NotWired(kSlotSetFlag, "a no-op"); }
 void __cdecl StubClearFlag(void*, const char*) { NotWired(kSlotClearFlag, "a no-op"); }
+unsigned char __cdecl StubHasGlobalFlag(const char*) {
+    NotWired(kSlotHasGlobalFlag, "false");
+    return 0;
+}
+void __cdecl StubSetGlobalFlag(const char*) { NotWired(kSlotSetGlobalFlag, "a no-op"); }
+void __cdecl StubClearGlobalFlag(const char*) { NotWired(kSlotClearGlobalFlag, "a no-op"); }
 void __cdecl StubSetWealth(void*, double) { NotWired(kSlotSetWealth, "a no-op"); }
 int __cdecl StubOpinionOf(void*, void*) { NotWired(kSlotOpinion, "INT_MIN"); return kNotWiredInt; }
 unsigned char __cdecl StubCheck(void*, const char*) { NotWired(kSlotCheck, "false"); return 0; }

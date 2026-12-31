@@ -1,7 +1,7 @@
 // GENERATED FILE - do not edit. Regenerate with: dotnet tools/Ck2se/Tools/bin/Release/net10.0/Ck2se.Tools.dll gen-abi
 //
 // Source: ck2net/gen/abi.csv
-//   sha256 5990f8c1de74c5867914526156cbd51c9f0c7b56454939b18bc6a78af0169130; 213 table words, ABI version 110, 1704 bytes on x64.
+//   sha256 3374f66b9603118b2d6506233763bc655523860dba1138ac9d8ec6ed3618e529; 216 table words, ABI version 111, 1728 bytes on x64.
 
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -10,13 +10,13 @@ namespace Ck2Net.Api
 {
     internal static unsafe partial class Ck2NetRuntime
     {
-        internal const int Version = 110;
+        internal const int Version = 111;
 
-        internal const int TableWords = 213;
+        internal const int TableWords = 216;
 
-        internal const int TableBytes = 1704;
+        internal const int TableBytes = 1728;
 
-        internal const int EntryCount = 212;
+        internal const int EntryCount = 215;
 
         /// <summary>The host's function table. Append, never insert or reorder.</summary>
         [StructLayout(LayoutKind.Sequential)]
@@ -448,6 +448,12 @@ namespace Ck2Net.Api
             public delegate* unmanaged[Cdecl]<nint, byte> HasSprite;
             // ReadSpriteOptions: Reads the previous sprite definition's builder options so a net.Sprite override starts the builder from its state: an earlier pending, queued or registered CK2NET declaration of that exact name answers its declared PlayOnShow (1/0) and LoopCount (-1 container, 0 forever, n repeat count); otherwise the live engine sprite-type map lookup, for a frameAnimatedSpriteType (the engine vtable or the CK2NET patched copy) only, answers play_on_show (+0x18d) and looping (+0x18c: 1 maps to LoopCount 0, 0 has no builder value and answers -1); a plain or other sprite type answers the builder defaults (PlayOnShow 1, LoopCount -1); no definition answers 1; writes nothing on a non-zero answer; read-only, plain scalars, never a handle.
             public delegate* unmanaged[Cdecl]<nint, int*, int*, byte> ReadSpriteOptions;
+            // HasGlobalFlag: Answers whether the bare flag name is in the world's flag store at world+0x68; probes the flag intern table under the reader lock without inserting, so an unknown name is 0 and stays absent; a null or empty name is 0 with no line, an unresolved world or unreadable store answers 0 with one line.
+            public delegate* unmanaged[Cdecl]<nint, byte> HasGlobalFlag;
+            // SetGlobalFlag: Interns the bare flag name (inserting on a miss and advancing the id counter) and sets it in the world's flag store at world+0x68, stamping or refreshing its date through the engine flag set body (FUN_140700d00); a null or empty name is a no-op with no line, an unresolved world or unreadable store writes nothing with one line.
+            public delegate* unmanaged[Cdecl]<nint, void> SetGlobalFlag;
+            // ClearGlobalFlag: Clears the bare flag name from the world's flag store at world+0x68 by probing the intern table only; an unknown name is a no-op and interns nothing; an unresolved world or unreadable store writes nothing with one line.
+            public delegate* unmanaged[Cdecl]<nint, void> ClearGlobalFlag;
         }
 
         /// <summary>Fills every null table word with a fail-closed stub so no bound table has a null word.</summary>
@@ -877,6 +883,12 @@ namespace Ck2Net.Api
                 table.HasSprite = &RefuseAbiWord_2;
             if (table.ReadSpriteOptions == null)
                 table.ReadSpriteOptions = &RefuseAbiWord_57;
+            if (table.HasGlobalFlag == null)
+                table.HasGlobalFlag = &RefuseAbiWord_2;
+            if (table.SetGlobalFlag == null)
+                table.SetGlobalFlag = &RefuseAbiWord_55;
+            if (table.ClearGlobalFlag == null)
+                table.ClearGlobalFlag = &RefuseAbiWord_55;
         }
 
         /// <summary>True when every function word of the table is non-null.</summary>
@@ -1093,7 +1105,10 @@ namespace Ck2Net.Api
                    table.SetSaveEventObserver != null &&
                    table.DeclareSprite != null &&
                    table.HasSprite != null &&
-                   table.ReadSpriteOptions != null;
+                   table.ReadSpriteOptions != null &&
+                   table.HasGlobalFlag != null &&
+                   table.SetGlobalFlag != null &&
+                   table.ClearGlobalFlag != null;
         }
 
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]

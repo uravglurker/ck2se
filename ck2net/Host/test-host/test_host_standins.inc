@@ -684,6 +684,22 @@
         return 0;
     }
 
+    unsigned char __cdecl StubHasGlobalFlag(const char* name)
+    {
+        Say("[table] HasGlobalFlag(%s) -> 0\n", name);
+        return 0;
+    }
+
+    void __cdecl StubSetGlobalFlag(const char* name)
+    {
+        Say("[table] SetGlobalFlag(%s)\n", name);
+    }
+
+    void __cdecl StubClearGlobalFlag(const char* name)
+    {
+        Say("[table] ClearGlobalFlag(%s)\n", name);
+    }
+
     unsigned char __cdecl StubHasVariable(void*, const char* name)
     {
         Say("[table] HasVariable(%s) -> 0\n", name);

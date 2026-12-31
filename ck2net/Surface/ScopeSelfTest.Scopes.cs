@@ -14,6 +14,13 @@ internal static unsafe partial class ScopeSelfTest
 {
     private static int MainRun()
     {
+        Check(!GlobalFlags.Has("seen") && !GlobalFlags.Has(null) &&
+              !GlobalFlags.Has(string.Empty),
+            "GlobalFlags.Has answers false before the table is bound");
+        GlobalFlags.Set("seen");
+        GlobalFlags.Clear("seen");
+        Check(true, "GlobalFlags.Set and Clear are silent no-ops before the table is bound");
+
         var table = new Ck2NetRuntime.Table
         {
             Version = Ck2NetRuntime.Version,
@@ -62,6 +69,9 @@ internal static unsafe partial class ScopeSelfTest
             HasFlag = (delegate* unmanaged[Cdecl]<nint, nint, byte>)&StandInHasFlag,
             SetFlag = (delegate* unmanaged[Cdecl]<nint, nint, void>)&StandInSetFlag,
             ClearFlag = (delegate* unmanaged[Cdecl]<nint, nint, void>)&StandInClearFlag,
+            HasGlobalFlag = (delegate* unmanaged[Cdecl]<nint, byte>)&StandInHasGlobalFlag,
+            SetGlobalFlag = (delegate* unmanaged[Cdecl]<nint, void>)&StandInSetGlobalFlag,
+            ClearGlobalFlag = (delegate* unmanaged[Cdecl]<nint, void>)&StandInClearGlobalFlag,
             OpinionOf = (delegate* unmanaged[Cdecl]<nint, nint, int>)&StandInOpinionOf,
             Root = (delegate* unmanaged[Cdecl]<nint, nint>)&StandInRoot,
             From = (delegate* unmanaged[Cdecl]<nint, nint>)&StandInFrom,
@@ -471,6 +481,24 @@ internal static unsafe partial class ScopeSelfTest
         me.ClearFlag("gone");
         Check(FlagCalls.Count == 2 && FlagCalls[0] == "set:seen" && FlagCalls[1] == "clear:gone",
             "SetFlag and ClearFlag (set_/clr_character_flag) reach the flag entry with the name");
+
+        GlobalFlagCalls.Clear();
+        Check(!GlobalFlags.Has((string?)null) && !GlobalFlags.Has(string.Empty),
+            "GlobalFlags.Has answers false for a null or empty name");
+        GlobalFlags.Set(null!);
+        GlobalFlags.Clear(null!);
+        GlobalFlags.Set(string.Empty);
+        GlobalFlags.Clear(string.Empty);
+        Check(GlobalFlagCalls.Count == 0,
+            "a null or empty global flag name never reaches the host");
+        Check(GlobalFlags.Has("seen") && !GlobalFlags.Has("unseen"),
+            "GlobalFlags.Has (has_global_flag) asks the world flag entry with the name");
+        GlobalFlagCalls.Clear();
+        GlobalFlags.Set("world_flag");
+        GlobalFlags.Clear("world_flag");
+        Check(GlobalFlagCalls.Count == 2 && GlobalFlagCalls[0] == "set:world_flag" &&
+              GlobalFlagCalls[1] == "clear:world_flag",
+            "GlobalFlags.Set and Clear reach the world flag entry with the name");
         Check(me.OpinionOf(me.Liege) == 40,
             "OpinionOf (opinion) asks the opinion entry with both pointers");
 
