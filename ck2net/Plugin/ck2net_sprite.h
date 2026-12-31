@@ -112,7 +112,9 @@ bool ResolveSpritePath(const char* modRootUtf8, const char* sourceUtf8, wchar_t*
                        std::size_t capacity, std::string* error);
 
 // Installs the FUN_1406849f0 detour at plugin load: a CK2NET GFX_<base> resolves from the
-// map before the PHYSFS probe and returns 1; every other call takes the trampoline.
+// map before the PHYSFS probe and returns 1; every other call takes the trampoline. The origin
+// test is membership in the same plugin-side definition set as the tick, never a read past an
+// engine definition.
 void InstallSpriteGfxHelper();
 
 // Installs the FUN_140C83FC0 detour at plugin load: a CK2NET animated instance runs the
@@ -153,7 +155,7 @@ bool SpriteTestReleaseTextureSlot(const char* name) noexcept;
 // Sprite-type registration test double: the fake sprite-type map, the fake engine
 // vtable pair and counters for allocation, ctor, insert, finalise and destructor order.
 // Fault mask bits: 1 type 0x1a8 allocation, 2 delay table allocation, 4 animated vtable copy,
-// 8 animated instance allocation.
+// 8 animated instance allocation, 16 finalise slot 0x30 faults.
 void SpriteTestRegistryFault(int mask) noexcept;
 void SpriteTestRegistryMetrics(int* out) noexcept;
 bool SpriteTestTypeInfo(const char* name, int* out) noexcept;
@@ -181,6 +183,9 @@ int SpriteTestSpriteFrame(const char* name) noexcept;
 // The origin set size and whether the pointer is a CK2NET definition.
 int SpriteTestDefinitionCount() noexcept;
 int SpriteTestIsDefinition(void* definition) noexcept;
+// Drops one per-frame delay from a finished job waiting in the completion list (the worker
+// always fills frameCount delays, so this exercises the truncated-delay refusal).
+bool SpriteTestReadyTrimDelays(const char* name) noexcept;
 #endif
 
 }  // namespace ck2net_internal

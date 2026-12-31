@@ -2286,6 +2286,10 @@ CK2SE_PLUGIN_EXPORT int Ck2NetTest_SpriteIsDefinition(void* definition) {
     return SpriteTestIsDefinition(definition);
 }
 
+CK2SE_PLUGIN_EXPORT int Ck2NetTest_SpriteReadyTrimDelays(const char* name) {
+    return SpriteTestReadyTrimDelays(name) ? 1 : 0;
+}
+
 CK2SE_PLUGIN_EXPORT int Ck2NetTest_ReadContentFields(const char* kind, const char* name,
                                                      void* outBuffer, int outCapacity,
                                                      int* outWrittenBytes) {

@@ -441,6 +441,8 @@ void RunSpriteTests(HMODULE module) {
         GetProcAddress(module, "Ck2NetTest_SpriteReadyInfo"));
     auto readyPixel = reinterpret_cast<int (*)(const char*, int, int, int*)>(
         GetProcAddress(module, "Ck2NetTest_SpriteReadyPixel"));
+    auto readyTrimDelays = reinterpret_cast<int (*)(const char*)>(
+        GetProcAddress(module, "Ck2NetTest_SpriteReadyTrimDelays"));
     auto workerIdle = reinterpret_cast<CountFn>(
         GetProcAddress(module, "Ck2NetTest_SpriteWorkerIdle"));
     auto workerRunning = reinterpret_cast<CountFn>(
@@ -512,7 +514,8 @@ void RunSpriteTests(HMODULE module) {
               readyName != nullptr && readyInfo != nullptr && readyPixel != nullptr &&
               workerIdle != nullptr && workerRunning != nullptr && spriteShutdown != nullptr &&
               setGameDir != nullptr && tick != nullptr && uploadReset != nullptr &&
-              uploadScene != nullptr && uploadFault != nullptr && uploadMapHit != nullptr &&
+              readyTrimDelays != nullptr && uploadScene != nullptr && uploadFault != nullptr &&
+              uploadMapHit != nullptr &&
               uploadMetrics != nullptr && uploadPixel != nullptr && textureSlot != nullptr &&
               textureSlotKey != nullptr && releaseTextureSlot != nullptr &&
               registryFault != nullptr && registryMetrics != nullptr && typeInfo != nullptr &&
@@ -528,7 +531,8 @@ void RunSpriteTests(HMODULE module) {
         readyName == nullptr || readyInfo == nullptr || readyPixel == nullptr ||
         workerIdle == nullptr || workerRunning == nullptr || spriteShutdown == nullptr ||
         setGameDir == nullptr || tick == nullptr || uploadReset == nullptr ||
-        uploadScene == nullptr || uploadFault == nullptr || uploadMapHit == nullptr ||
+        readyTrimDelays == nullptr || uploadScene == nullptr || uploadFault == nullptr ||
+        uploadMapHit == nullptr ||
         uploadMetrics == nullptr || uploadPixel == nullptr || textureSlot == nullptr ||
         textureSlotKey == nullptr || releaseTextureSlot == nullptr || registryFault == nullptr ||
         registryMetrics == nullptr || typeInfo == nullptr || typeName == nullptr ||
@@ -1799,6 +1803,74 @@ void RunSpriteTests(HMODULE module) {
               "type failure: the retry registers normally");
     }
 
+    // ---- finalise slot 0x30 faults after the insert: warn, keep the type mapped ----
+    {
+        clearPending();
+        resetApplied();
+        uploadReset(0, 4096, 4096);
+        registryFault(16);
+        Check(queueSprite("GFX_finalise_fault", "gfx/pixel.png") && readyCount() == 1,
+              "finalise fault: the job reaches the tick");
+        const std::size_t beforeLog = g_pluginLog.size();
+        tick();
+        Check(CountLoggedSince(beforeLog, "sprite 'GFX_finalise_fault' (mod 'spritemod'): the "
+                                          "sprite type finalise (slot 0x30) faulted after the "
+                                          "insert - the type stays in the sprite-type map") == 1,
+              "finalise fault: one warning says the type stays in the sprite-type map");
+        Check(LoggedLineSince(beforeLog, "sprite 'GFX_finalise_fault' (mod 'spritemod'): "
+                                         "registered (plain, 2x2 x 1 frames, strip 2x2, texture "
+                                         "slot 0, source 'gfx/pixel.png')") &&
+                  hasSprite("GFX_finalise_fault") == 1,
+              "finalise fault: the build still succeeds and the name is registered");
+        void* object = typePointer("GFX_finalise_fault");
+        int registry[18] = {};
+        getRegistryMetrics(registry);
+        int info[18] = {};
+        Check(object != nullptr && isDefinition(object) == 1 && registry[8] == 1 &&
+                  registry[9] == -1 && typeInfo("GFX_finalise_fault", info) == 1 && info[8] == 1,
+              "finalise fault: the type is mapped and in the origin set with +0x4c set before "
+              "slot 0x30 ran");
+        int metrics[17] = {};
+        getMetrics(metrics);
+        int slot[4] = {};
+        Check(metrics[7] == 0 && metrics[13] == 1 && textureSlot("GFX_finalise_fault", slot) == 1,
+              "finalise fault: the texture slot stays registered");
+    }
+    registryFault(0);
+
+    // ---- animated job whose delay table is shorter than frameCount is refused ----
+    {
+        clearPending();
+        resetApplied();
+        uploadReset(0, 4096, 4096);
+        registryFault(0);
+        Check(queueSprite("GFX_delays_short", "gfx/anim.gif") && readyCount() == 1,
+              "delays short: the animated job reaches the tick");
+        Check(readyTrimDelays("GFX_delays_short") == 1 && readyTrimDelays("GFX_absent") == 0,
+              "delays short: the seam can drop one delay from a ready job");
+        const std::size_t beforeLog = g_pluginLog.size();
+        tick();
+        Check(CountLoggedSince(beforeLog, "sprite 'GFX_delays_short' (mod 'spritemod'): "
+                                          "registering the sprite type failed (the frame delay "
+                                          "table is missing) - the texture slot was released, "
+                                          "nothing registered") == 1 &&
+                  hasSprite("GFX_delays_short") == 0,
+              "delays short: one warning line and the name is dropped");
+        int registry[18] = {};
+        getRegistryMetrics(registry);
+        Check(registry[0] == 1 && registry[3] == 0 && registry[2] == 0 &&
+                  registry[11] == 1 && registry[10] == 0 && definitionCount() == 0 &&
+                  typePointer("GFX_delays_short") == nullptr,
+              "delays short: the type block is abandoned and the definition never enters the "
+              "origin set");
+        int metrics[17] = {};
+        getMetrics(metrics);
+        int slot[4] = {};
+        Check(metrics[0] == 1 && metrics[7] == 1 && metrics[3] == 1 && metrics[5] == 1 &&
+                  metrics[13] == 0 && metrics[14] == 0 && textureSlot("GFX_delays_short", slot) == 0,
+              "delays short: the texture, wrapper and slot are released");
+    }
+
     // ---- screen-mode switch: unload (slot 0x38) then reload (+0x4c, slot 0x30) keeps the type ----
     {
         clearPending();
@@ -1868,6 +1940,14 @@ void RunSpriteTests(HMODULE module) {
                   out[1] == 1 && out[2] == 1 && out[3] == 2 && out[5] == 1,
               "GFX helper: an engine type without the CK2NET magic takes the trampoline "
               "(PHYSFS probe and slot 0xd0 run)");
+        // Same engine type with the CK2NET magic planted at +0x190: membership, not the magic,
+        // decides, so a planted magic cannot claim an engine definition.
+        std::uint32_t plantedMagic = 0x434B3253;
+        std::memcpy(static_cast<unsigned char*>(seeded) + 0x190, &plantedMagic, 4);
+        Check(gfxHelper("engine_base", out) == 1 && out[0] == 1 && out[1] == 2 &&
+                  out[2] == 2 && out[3] == 3 && out[5] == 1,
+              "GFX helper: an engine type with the magic planted at +0x190 still takes the "
+              "trampoline (pointer-set hit test)");
         Check(typePointer("GFX_missing_type") == nullptr,
               "GFX helper: an unregistered name stays absent from the map");
     }

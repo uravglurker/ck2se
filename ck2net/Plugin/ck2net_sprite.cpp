@@ -160,8 +160,8 @@ std::vector<PendingSprite> g_workerSprites;   // handed to the worker (game thre
 std::vector<std::string> g_registeredSprites;
 std::vector<SpriteTextureSlotRecord> g_spriteSlots;  // game thread, process lifetime
 // The CK2NET sprite-type definitions BuildSpriteType inserted, kept sorted (game thread only).
-// The tick's origin test is membership here: engine definitions are 0x190 bytes, so reading a
-// field past them would be an out-of-bounds read on every engine animated sprite.
+// The tick's origin test and the GFX_ helper's hit test are membership here: engine definitions
+// are 0x190 bytes, so reading a field past them would be an out-of-bounds read on a hot path.
 std::vector<const void*> g_spriteDefinitions;
 
 bool IsSpriteDefinition(const void* definition) noexcept {
@@ -1353,15 +1353,6 @@ void* LookupSpriteTypeSafe(const SpriteRegistryBackend* registry, void* map, con
     }
 }
 
-std::uint32_t ReadSpriteTypeMagicSafe(const void* object) {
-    __try {
-        return *reinterpret_cast<const std::uint32_t*>(
-            static_cast<const unsigned char*>(object) + kSpriteTypeMagicOffset);
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-        return 0;
-    }
-}
-
 bool BuildSpriteType(const FinishedSprite& job, const std::string& key, void* graphics,
                      const SpriteRegistryBackend* registry, std::string* failure) {
     auto fail = [failure](const char* text) {
@@ -1442,8 +1433,7 @@ int SpriteGfxHelperRun(const char* baseName, const void* prefixList, int republi
     name += baseName;
     void* definition = LookupSpriteTypeSafe(
         registry, static_cast<unsigned char*>(graphics) + kSpriteTypeMapOffset, &name);
-    if (definition != nullptr && ReadSpriteTypeMagicSafe(definition) == kSpriteTypeMagic)
-        return 1;
+    if (definition != nullptr && IsSpriteDefinition(definition)) return 1;
     return original(baseName, prefixList, republicFlag);
 }
 
@@ -1814,6 +1804,8 @@ void __cdecl FakeRegistryTypeDestroy(void* object, int flags) {
 void __cdecl FakeRegistryTypeFinalise(void* object, void* graphics) {
     SpriteUploadFakeState& state = FakeUpload();
     ++state.registryFinaliseCalls;
+    if ((state.registryFaultMask & 16) != 0)
+        RaiseException(0xC0000005u, 0, 0, nullptr);
     auto* bytes = static_cast<unsigned char*>(object);
     state.registryFinaliseFlag =
         *reinterpret_cast<const unsigned char*>(bytes + kSpriteTypeLoadedFlagOffset);
@@ -2986,6 +2978,18 @@ int SpriteTestDefinitionCount() noexcept {
 
 int SpriteTestIsDefinition(void* definition) noexcept {
     return IsSpriteDefinition(definition) ? 1 : 0;
+}
+
+bool SpriteTestReadyTrimDelays(const char* name) noexcept {
+    if (name == nullptr || name[0] == '\0') return false;
+    std::lock_guard<std::mutex> lock(g_spriteMutex);
+    for (FinishedSprite& job : g_spriteReady) {
+        if (job.name != name) continue;
+        if (job.strip.delays.empty()) return false;
+        job.strip.delays.pop_back();
+        return true;
+    }
+    return false;
 }
 #endif
 
