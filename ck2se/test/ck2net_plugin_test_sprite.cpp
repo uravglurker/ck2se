@@ -5,6 +5,7 @@
 #include "ck2net_screenshot.h"
 #include "ck2net_sprite.h"
 
+#include <array>
 #include <cmath>
 #include <cstring>
 #include <cwchar>
@@ -412,6 +413,17 @@ void RunSpriteTests(HMODULE module) {
         GetProcAddress(module, "Ck2NetTest_SpriteInstanceInfo"));
     auto gfxHelper = reinterpret_cast<int (*)(const char*, int*)>(
         GetProcAddress(module, "Ck2NetTest_SpriteGfxHelper"));
+    auto animStep = reinterpret_cast<void (*)(const int*, int, int, int, const int*, float,
+                                              int*)>(
+        GetProcAddress(module, "Ck2NetTest_SpriteAnimStep"));
+    auto animTick = reinterpret_cast<int (*)(void*, float)>(
+        GetProcAddress(module, "Ck2NetTest_SpriteAnimTick"));
+    auto spriteFrame = reinterpret_cast<int (*)(const char*)>(
+        GetProcAddress(module, "Ck2NetTest_SpriteFrame"));
+    auto definitionCount = reinterpret_cast<int (*)()>(
+        GetProcAddress(module, "Ck2NetTest_SpriteDefinitionCount"));
+    auto isDefinition = reinterpret_cast<int (*)(void*)>(
+        GetProcAddress(module, "Ck2NetTest_SpriteIsDefinition"));
     Check(declareSprite != nullptr && hasSprite != nullptr && pendingCount != nullptr &&
               workerCount != nullptr && markSprites != nullptr && rollbackTo != nullptr &&
               applyContent != nullptr && resetApplied != nullptr && clearPending != nullptr &&
@@ -443,6 +455,135 @@ void RunSpriteTests(HMODULE module) {
         seedType == nullptr || simulateModeSwitch == nullptr || createInstance == nullptr ||
         destroyType == nullptr || instanceInfo == nullptr || gfxHelper == nullptr)
         return;
+
+    Check(animStep != nullptr && animTick != nullptr && spriteFrame != nullptr &&
+              definitionCount != nullptr && isDefinition != nullptr,
+          "the sprite animation seams are exported");
+    if (animStep == nullptr || animTick == nullptr || spriteFrame == nullptr ||
+        definitionCount == nullptr || isDefinition == nullptr)
+        return;
+
+    // ---- the animation schedule (engine-free): SpriteAnimAdvance ----
+    {
+        auto bits = [](float value) {
+            int valueBits = 0;
+            std::memcpy(&valueBits, &value, 4);
+            return valueBits;
+        };
+        auto asFloat = [](int valueBits) {
+            float value = 0.0f;
+            std::memcpy(&value, &valueBits, 4);
+            return value;
+        };
+        using StepState = std::array<int, 4>;  // frame, playing, accumulator bits, playsDone
+        auto stateOf = [&](int frame, int playing, float acc, int plays) {
+            return StepState{frame, playing, bits(acc), plays};
+        };
+        auto step = [&](const std::vector<float>& delays, int totalPlays, int playOnShow,
+                        const StepState& state, float delta) {
+            std::vector<int> delayBits;
+            for (float delay : delays) delayBits.push_back(bits(delay));
+            int out[4] = {};
+            animStep(delayBits.data(), static_cast<int>(delayBits.size()), totalPlays,
+                     playOnShow, state.data(), delta, out);
+            return StepState{out[0], out[1], out[2], out[3]};
+        };
+
+        // Constant delays, one play, 3 frames: advances one delay at a time and holds frame 3.
+        {
+            const std::vector<float> delays{0.1f, 0.1f, 0.1f};
+            StepState s = stateOf(1, 0, 0.0f, 0);
+            s = step(delays, 1, 1, s, 0.05f);
+            Check(s[0] == 1 && std::fabs(asFloat(s[2]) - 0.05f) < 1e-6f && s[3] == 0,
+                  "schedule: a delta below the delay only accumulates");
+            s = step(delays, 1, 1, s, 0.05f);
+            Check(s[0] == 2 && std::fabs(asFloat(s[2])) < 1e-6f,
+                  "schedule: the accumulated time reaches the delay and moves to frame 2");
+            s = step(delays, 1, 1, s, 0.29f);
+            Check(s[0] == 3 && s[3] == 1 && s[1] == 0 && std::fabs(asFloat(s[2])) < 1e-6f,
+                  "schedule: constant delays finish the play on frame 3, clear playing and stop "
+                  "on the last frame");
+            s = step(delays, 1, 1, s, 5.0f);
+            Check(s[0] == 3 && s[3] == 1 && s[1] == 0 && std::fabs(asFloat(s[2])) < 1e-6f,
+                  "schedule: a finished animation stays on the last frame with playsDone frozen");
+        }
+
+        // Variable delays (100 ms and 400 ms), forever: frame 2 lasts the 400 ms delay.
+        {
+            const std::vector<float> delays{0.1f, 0.4f};
+            StepState s = stateOf(1, 0, 0.0f, 0);
+            s = step(delays, 0, 1, s, 0.15f);
+            Check(s[0] == 2 && std::fabs(asFloat(s[2]) - 0.05f) < 1e-6f,
+                  "schedule: 150 ms lands on frame 2 with 50 ms carried");
+            s = step(delays, 0, 1, s, 0.2f);
+            Check(s[0] == 2 && std::fabs(asFloat(s[2]) - 0.25f) < 1e-6f && s[3] == 0,
+                  "schedule: 250 ms into the 400 ms frame 2 still shows frame 2");
+            s = step(delays, 0, 1, s, 0.2f);
+            Check(s[0] == 1 && std::fabs(asFloat(s[2]) - 0.05f) < 1e-6f && s[3] == 1,
+                  "schedule: frame 2 lasts its own 400 ms delay, then frame 1 returns and one "
+                  "play is done");
+            s = step(delays, 0, 1, s, 0.06f);
+            Check(s[0] == 2 && s[3] == 1,
+                  "schedule: a forever loop keeps the play count moving and never finishes");
+        }
+
+        // Loop counts 1 / n+1 / forever over two frames with 100 ms delays.
+        {
+            const std::vector<float> delays{0.1f, 0.1f};
+            StepState one = stateOf(2, 0, 0.05f, 0);
+            one = step(delays, 1, 1, one, 0.05f);
+            Check(one[0] == 2 && one[3] == 1 && one[1] == 0,
+                  "schedule: total plays 1 finishes at the end of the first play on frame 2");
+
+            StepState two = stateOf(2, 0, 0.05f, 0);
+            two = step(delays, 2, 1, two, 0.05f);
+            Check(two[0] == 1 && two[3] == 1 && two[1] == 0,
+                  "schedule: total plays 2 wraps to frame 1 after the first play");
+            two = step(delays, 2, 1, two, 0.25f);
+            Check(two[0] == 2 && two[3] == 2 && two[1] == 0,
+                  "schedule: total plays 2 holds frame 2 after the second play");
+
+            StepState forever = stateOf(2, 0, 0.05f, 0);
+            forever = step(delays, 0, 1, forever, 0.05f);
+            Check(forever[0] == 1 && forever[3] == 1,
+                  "schedule: forever wraps after a play and never stops");
+        }
+
+        // PlayOnShow off holds frame 1; the playing byte opens the gate.
+        {
+            const std::vector<float> delays{0.1f, 0.1f};
+            StepState held = stateOf(1, 0, 0.0f, 0);
+            held = step(delays, 0, 0, held, 10.0f);
+            Check(held[0] == 1 && held[3] == 0 && std::fabs(asFloat(held[2])) < 1e-6f,
+                  "schedule: PlayOnShow off with playing clear stays on frame 1 without "
+                  "accumulating");
+            StepState started = stateOf(1, 1, 0.0f, 0);
+            started = step(delays, 0, 0, started, 0.1f);
+            Check(started[0] == 2,
+                  "schedule: the playing byte opens the gate even with PlayOnShow off");
+        }
+
+        // A large delta spans several delays and several plays without skipping the last frame.
+        {
+            const std::vector<float> delays{0.1f, 0.1f, 0.1f, 0.1f};
+            StepState s = stateOf(1, 0, 0.0f, 0);
+            s = step(delays, 0, 1, s, 0.35f);
+            Check(s[0] == 4 && std::fabs(asFloat(s[2]) - 0.05f) < 1e-6f && s[3] == 0,
+                  "schedule: a 350 ms delta spans three 100 ms delays to frame 4 with 50 ms "
+                  "left");
+            StepState single = stateOf(1, 0, 0.0f, 0);
+            single = step(delays, 1, 1, single, 0.95f);
+            Check(single[0] == 4 && single[3] == 1 && single[1] == 0,
+                  "schedule: a 950 ms delta spans several delays and stops on frame 4, never "
+                  "frame 5, with the finished state");
+            StepState multiPlay = stateOf(1, 0, 0.0f, 0);
+            multiPlay = step(delays, 0, 1, multiPlay, 0.95f);
+            Check(multiPlay[0] == 2 && multiPlay[3] == 2 &&
+                      std::fabs(asFloat(multiPlay[2]) - 0.05f) < 1e-6f,
+                  "schedule: a 950 ms delta spans two plays and lands on frame 2 with two plays "
+                  "done");
+        }
+    }
 
     // The upload double: a fake device/handler scene so SpriteTick's game-thread half runs
     // without D3D or the game image.
@@ -1648,6 +1789,106 @@ void RunSpriteTests(HMODULE module) {
               "(PHYSFS probe and slot 0xd0 run)");
         Check(typePointer("GFX_missing_type") == nullptr,
               "GFX helper: an unregistered name stays absent from the map");
+    }
+
+    // ---- animation tick: pointer-set origin test, schedule on the instance, trampoline ----
+    {
+        clearPending();
+        resetApplied();
+        uploadReset(0, 4096, 4096);
+        registryFault(0);
+        Check(definitionCount() == 0 && spriteFrame("GFX_tick_anim") == 0,
+              "anim tick: no definitions and no live instances after a clear");
+        Check(queueSprite("GFX_tick_anim", "gfx/anim.gif") &&
+                  queueSprite("GFX_tick_plain", "gfx/pixel.png") && readyCount() == 2,
+              "anim tick: the animated and plain sprites reach the tick");
+        tick();
+        void* animDef = typePointer("GFX_tick_anim");
+        void* plainDef = typePointer("GFX_tick_plain");
+        Check(animDef != nullptr && plainDef != nullptr && isDefinition(animDef) == 1 &&
+                  isDefinition(plainDef) == 1 && definitionCount() == 2,
+              "anim tick: BuildSpriteType inserts both definitions into the origin set");
+
+        // An instance whose definition is not in the set takes the trampoline. Its fake
+        // engine-like definition is 0x194 bytes with the CK2NET magic planted at +0x190, so a
+        // magic-based origin test would have claimed it: the pointer set must not.
+        std::vector<unsigned char> engineDef(0x194, 0);
+        const std::uint32_t magic = 0x434B3253;
+        std::memcpy(engineDef.data() + 0x190, &magic, 4);
+        std::vector<unsigned char> engineInstance(0x200, 0);
+        void* engineDefPtr = engineDef.data();
+        std::memcpy(engineInstance.data() + 0x1e8, &engineDefPtr, sizeof(engineDefPtr));
+        Check(animTick(engineInstance.data(), 0.25f) == 1,
+              "anim tick: an unregistered definition with the magic planted takes the "
+              "trampoline (pointer-set origin test, no +0x190 read)");
+        std::vector<unsigned char> engineDefSmall(0x190, 0);
+        void* smallDefPtr = engineDefSmall.data();
+        std::memcpy(engineInstance.data() + 0x1e8, &smallDefPtr, sizeof(smallDefPtr));
+        Check(animTick(engineInstance.data(), 0.25f) == 1,
+              "anim tick: a definition exactly 0x190 bytes (engine size) takes the trampoline "
+              "without reading past it");
+        Check(animTick(nullptr, 0.25f) == 1,
+              "anim tick: a null instance takes the trampoline");
+
+        // A PlayOnShow=false animated sprite holds frame 1 and never advances.
+        Check(declareIn("spritemod", "GFX_tick_hold", "gfx/anim.gif", modRootUtf8.c_str(), size,
+                        version, 0, -1, 0, 0, 1) == 1,
+              "anim tick: a PlayOnShow=false animated declaration records");
+        resetApplied();
+        applyContent();
+        Check(waitWorkerIdle() && readyCount() == 1, "anim tick: the hold sprite reaches the tick");
+        tick();
+        void* holdDef = typePointer("GFX_tick_hold");
+        void* holdInstance = createInstance("GFX_tick_hold", 0);
+        int holdInfo[9] = {};
+        Check(holdDef != nullptr && holdInstance != nullptr &&
+                  animTick(holdInstance, 10.0f) == 0,
+              "anim tick: the PlayOnShow=false instance runs the CK2NET branch");
+        instanceInfo(holdInstance, holdInfo);
+        Check(holdInfo[1] == 1 && holdInfo[2] == 0 && holdInfo[3] == 0 && holdInfo[4] == 0 &&
+                  spriteFrame("GFX_tick_hold") == 1,
+              "anim tick: PlayOnShow=false stays on frame 1 with no accumulator and no plays");
+
+        // The CK2NET animated instance: 5 frames, delays 50/120/200/70/30 ms, 3 total plays.
+        void* instance = createInstance("GFX_tick_anim", 0);
+        int info[9] = {};
+        Check(instance != nullptr && spriteFrame("GFX_tick_anim") == 1,
+              "anim tick: the live frame query finds the displayed instance at frame 1");
+        Check(spriteFrame("GFX_tick_absent") == 0,
+              "anim tick: the live frame query answers 0 for a name with no live instance");
+        Check(animTick(instance, 0.06f) == 0,
+              "anim tick: the CK2NET definition runs the schedule, not the trampoline");
+        instanceInfo(instance, info);
+        Check(info[1] == 2 && info[3] == 0 && info[4] == 0 &&
+                  spriteFrame("GFX_tick_anim") == 2,
+              "anim tick: 60 ms crosses the 50 ms first delay to frame 2");
+        Check(animTick(instance, 0.0f) == 0 && spriteFrame("GFX_tick_anim") == 2,
+              "anim tick: a zero delta changes nothing");
+        Check(animTick(instance, 0.11f) == 0 && spriteFrame("GFX_tick_anim") == 3,
+              "anim tick: the 10 ms carried from the first step plus 110 ms crosses the 120 ms "
+              "second delay to frame 3");
+        Check(animTick(instance, 10.0f) == 0 && animTick(instance, 10.0f) == 0,
+              "anim tick: further ticks run the schedule");
+        instanceInfo(instance, info);
+        Check(info[1] == 5 && info[2] == 0 && info[3] == 0 && info[4] == 3 &&
+                  spriteFrame("GFX_tick_anim") == 5,
+              "anim tick: the animation finishes on frame 5 (never frame 6) with 3 plays, "
+              "playing cleared and accumulator reset");
+        Check(animTick(instance, 1.0f) == 0,
+              "anim tick: a finished instance still runs the CK2NET branch");
+        instanceInfo(instance, info);
+        Check(info[1] == 5 && info[2] == 0 && info[3] == 0 && info[4] == 3 &&
+                  spriteFrame("GFX_tick_anim") == 5,
+              "anim tick: a finished animation holds frame 5 with playsDone frozen");
+
+        // Destroying an animated type removes it from the origin set.
+        Check(destroyType("GFX_tick_anim") == 1 && isDefinition(animDef) == 0 &&
+                  definitionCount() == 2 && isDefinition(holdDef) == 1 &&
+                  isDefinition(plainDef) == 1,
+              "anim tick: the destroyed animated definition leaves the origin set");
+        Check(destroyType("GFX_tick_plain") == 1 && isDefinition(plainDef) == 0 &&
+                  definitionCount() == 1,
+              "anim tick: the destroyed plain definition leaves the origin set");
     }
 
     setGameDir("");

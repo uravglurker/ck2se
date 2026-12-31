@@ -2267,6 +2267,25 @@ CK2SE_PLUGIN_EXPORT int Ck2NetTest_SpriteGfxHelper(const char* baseName, int* ou
     return SpriteTestGfxHelper(baseName, out);
 }
 
+CK2SE_PLUGIN_EXPORT void Ck2NetTest_SpriteAnimStep(const int* delayBits, int frameCount,
+                                                   int totalPlays, int playOnShow,
+                                                   const int* stateIn, float delta,
+                                                   int* stateOut) {
+    SpriteTestAnimStep(delayBits, frameCount, totalPlays, playOnShow, stateIn, delta, stateOut);
+}
+
+CK2SE_PLUGIN_EXPORT int Ck2NetTest_SpriteAnimTick(void* instance, float delta) {
+    return SpriteTestAnimTick(instance, delta);
+}
+
+CK2SE_PLUGIN_EXPORT int Ck2NetTest_SpriteDefinitionCount() {
+    return SpriteTestDefinitionCount();
+}
+
+CK2SE_PLUGIN_EXPORT int Ck2NetTest_SpriteIsDefinition(void* definition) {
+    return SpriteTestIsDefinition(definition);
+}
+
 CK2SE_PLUGIN_EXPORT int Ck2NetTest_ReadContentFields(const char* kind, const char* name,
                                                      void* outBuffer, int outCapacity,
                                                      int* outWrittenBytes) {

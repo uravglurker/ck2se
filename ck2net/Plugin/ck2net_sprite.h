@@ -63,6 +63,21 @@ bool ApplySpriteTransform(DecodedImage* image, const SpriteOptions& options,
 bool BuildSpriteStrip(const DecodedImage& image, const SpriteOptions& options, SpriteStrip* out,
                       std::string* error = nullptr);
 
+// The instance state one animated tick step reads and writes (design 5.1): frame is 1-based
+// (instance + 0x62), accumulator and playsDone live in the instance extension, totalPlays 0
+// means forever. Engine-free so the schedule is unit tested without the game image.
+struct SpriteAnimState {
+    int frame = 1;                // 1-based current frame
+    bool playing = false;         // the playing byte (instance + 0x1f4)
+    float accumulator = 0.0f;     // seconds carried across ticks (instance + 0x1f0)
+    std::uint32_t playsDone = 0;  // completed plays (instance + 0x1f8)
+};
+
+// One tick step: per-frame delays in seconds, finished check before accumulating, a while loop
+// so a large delta spans several delays, and a last-frame hold that never stores frames + 1.
+void SpriteAnimAdvance(SpriteAnimState* state, const float* delays, int frameCount,
+                       std::uint32_t totalPlays, bool playOnShow, float delta) noexcept;
+
 }  // namespace ck2net
 
 namespace ck2net_internal {
@@ -99,6 +114,12 @@ bool ResolveSpritePath(const char* modRootUtf8, const char* sourceUtf8, wchar_t*
 // Installs the FUN_1406849f0 detour at plugin load: a CK2NET GFX_<base> resolves from the
 // map before the PHYSFS probe and returns 1; every other call takes the trampoline.
 void InstallSpriteGfxHelper();
+
+// Installs the FUN_140C83FC0 detour at plugin load: a CK2NET animated instance runs the
+// per-frame delay schedule, every other instance takes the trampoline. The origin test is a
+// plugin-side set of the definitions BuildSpriteType inserted (game thread only), never a read
+// past an engine definition.
+void InstallSpriteAnimTick();
 
 #if defined(CK2NET_TEST_SEAMS)
 std::size_t SpriteReadyCount() noexcept;
@@ -146,6 +167,20 @@ void* SpriteTestRegistryCreateInstance(const char* name, int flags) noexcept;
 bool SpriteTestRegistryDestroyType(const char* name) noexcept;
 void SpriteTestInstanceInfo(void* instance, int* out) noexcept;
 int SpriteTestGfxHelper(const char* baseName, int* out) noexcept;
+
+// Schedule test seam: delayBits/frameCount/totalPlays/playOnShow and stateIn (frame, playing,
+// accumulator bits, playsDone) feed one SpriteAnimAdvance step; stateOut takes the same shape.
+void SpriteTestAnimStep(const int* delayBits, int frameCount, int totalPlays, int playOnShow,
+                        const int* stateIn, float delta, int* stateOut) noexcept;
+// Runs the tick detour body against a fake instance. 1 when the instance took the trampoline
+// (engine path), 0 when the CK2NET schedule ran.
+int SpriteTestAnimTick(void* instance, float delta) noexcept;
+// The live frame query: first live animated instance whose definition name (def+0x10) matches,
+// 1-based frame (instance + 0x62), 0 when none. Game thread only.
+int SpriteTestSpriteFrame(const char* name) noexcept;
+// The origin set size and whether the pointer is a CK2NET definition.
+int SpriteTestDefinitionCount() noexcept;
+int SpriteTestIsDefinition(void* definition) noexcept;
 #endif
 
 }  // namespace ck2net_internal

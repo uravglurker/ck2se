@@ -371,3 +371,5 @@ constexpr std::uint64_t kIdSpriteAnimInstanceCtor = 23017; // 0x140C83950 FUN_14
 constexpr std::uint64_t kIdSpriteAnimInstanceRegister = 23016; // 0x140C838B0 FUN_140c838b0
 // The GFX_<name> interface texture helper detoured by design 3.5.
 constexpr std::uint64_t kIdSpriteGfxHelper = 12289;        // 0x1406849F0 FUN_1406849f0
+// The animated instance tick detoured by design 5.1 (per-frame delay schedule).
+constexpr std::uint64_t kIdSpriteAnimTick = 23026;         // 0x140C83FC0 FUN_140c83fc0

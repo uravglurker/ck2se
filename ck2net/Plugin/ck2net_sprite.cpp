@@ -6,6 +6,7 @@
 
 #include <d3d9.h>
 
+#include <algorithm>
 #include <atomic>
 #include <condition_variable>
 #include <cstring>
@@ -79,6 +80,40 @@ const char* SpriteSourceProblem(const char* text) noexcept {
     return nullptr;
 }
 
+void SpriteAnimAdvance(SpriteAnimState* state, const float* delays, int frameCount,
+                       std::uint32_t totalPlays, bool playOnShow, float delta) noexcept {
+    if (state == nullptr || delays == nullptr || frameCount < 1) return;
+    // Finished check first: a finished animation holds the last frame and playsDone stays put.
+    if (totalPlays != 0 && state->playsDone >= totalPlays) return;
+    // The tick gate: the playing byte or the definition's play_on_show opens it.
+    if (!state->playing && !playOnShow) return;
+    int cur = state->frame;
+    if (cur < 1) cur = 1;
+    if (cur > frameCount) cur = frameCount;
+    float acc = state->accumulator + delta;
+    for (;;) {
+        const float delay = delays[cur - 1];
+        // Delays are clamped positive at strip build; a bad value cannot advance the frame.
+        if (!(delay > 0.0f)) break;
+        if (!(acc >= delay)) break;
+        acc -= delay;
+        if (cur < frameCount) {
+            cur += 1;
+            continue;
+        }
+        ++state->playsDone;
+        if (totalPlays != 0 && state->playsDone >= totalPlays) {
+            cur = frameCount;  // hold the last frame, never frames + 1
+            state->playing = false;
+            acc = 0.0f;
+            break;
+        }
+        cur = 1;
+    }
+    state->accumulator = acc;
+    state->frame = cur;
+}
+
 }  // namespace ck2net
 
 namespace ck2net_internal {
@@ -124,6 +159,31 @@ std::vector<PendingSprite> g_pendingSprites;  // game thread, rolled back with a
 std::vector<PendingSprite> g_workerSprites;   // handed to the worker (game thread view, HasSprite)
 std::vector<std::string> g_registeredSprites;
 std::vector<SpriteTextureSlotRecord> g_spriteSlots;  // game thread, process lifetime
+// The CK2NET sprite-type definitions BuildSpriteType inserted, kept sorted (game thread only).
+// The tick's origin test is membership here: engine definitions are 0x190 bytes, so reading a
+// field past them would be an out-of-bounds read on every engine animated sprite.
+std::vector<const void*> g_spriteDefinitions;
+
+bool IsSpriteDefinition(const void* definition) noexcept {
+    if (definition == nullptr) return false;
+    return std::binary_search(g_spriteDefinitions.begin(), g_spriteDefinitions.end(), definition);
+}
+
+void AddSpriteDefinition(const void* definition) {
+    if (definition == nullptr) return;
+    auto at = std::lower_bound(g_spriteDefinitions.begin(), g_spriteDefinitions.end(), definition);
+    if (at != g_spriteDefinitions.end() && *at == definition) return;
+    g_spriteDefinitions.insert(at, definition);
+}
+
+void RemoveSpriteDefinition(const void* definition) {
+    if (definition == nullptr) return;
+    auto at = std::lower_bound(g_spriteDefinitions.begin(), g_spriteDefinitions.end(), definition);
+    if (at != g_spriteDefinitions.end() && *at == definition)
+        g_spriteDefinitions.erase(at);
+}
+
+void ClearSpriteDefinitions() noexcept { g_spriteDefinitions.clear(); }
 
 std::mutex g_spriteMutex;
 std::condition_variable g_spriteCv;
@@ -699,6 +759,9 @@ struct SpriteUploadFakeState {
     int gfxSlotD0Calls = 0;
     int gfxTrampolineCalls = 0;
     int gfxMissLogged = 0;
+    int animTickTrampolineCalls = 0;
+    int animTickLastDeltaBits = 0;
+    void* animTickLastInstance = nullptr;
     std::vector<SpriteFakeMapEntry> typeMap;
     std::vector<void*> typeInstances;
 };
@@ -1012,7 +1075,11 @@ struct SpriteRegistryBackend {
     void (*animInstanceCtor)(void* instance, int flags, void* definition);
     void (*animInstanceRegister)(void* instance);
     const void* (*animInstanceVtable)();
+    void* (*animVectorBegin)();
+    void* (*animVectorEnd)();
 };
+
+constexpr std::uint32_t kSpriteAnimVectorRva = 0x1777820;  // DAT_141777820 begin, +8 end
 
 const SpriteRegistryBackend* CurrentSpriteRegistryBackend();
 
@@ -1154,12 +1221,26 @@ const void* DefaultRegistryAnimInstanceVtable() {
     return g_spriteRegistryEngine.animInstanceVtable;
 }
 
+void* DefaultRegistryAnimVectorCell(std::size_t word) {
+    void** cell = static_cast<void**>(ContentResolveRva(kSpriteAnimVectorRva));
+    if (cell == nullptr) return nullptr;
+    __try {
+        return cell[word];
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return nullptr;
+    }
+}
+
+void* DefaultRegistryAnimVectorBegin() { return DefaultRegistryAnimVectorCell(0); }
+void* DefaultRegistryAnimVectorEnd() { return DefaultRegistryAnimVectorCell(1); }
+
 const SpriteRegistryBackend g_defaultSpriteRegistryBackend{
     &DefaultRegistryResolveGraphics, &DefaultRegistryAllocate, &DefaultRegistryFreeBlock,
     &DefaultRegistryConstructType, &DefaultRegistryAssignString, &DefaultRegistryInsertType,
     &DefaultRegistryFindType, &DefaultRegistryCopyVtable, &DefaultRegistryAnimatedVtable,
     &DefaultRegistryDestroyEngineAnimated, &DefaultRegistryAnimInstanceCtor,
-    &DefaultRegistryAnimInstanceRegister, &DefaultRegistryAnimInstanceVtable};
+    &DefaultRegistryAnimInstanceRegister, &DefaultRegistryAnimInstanceVtable,
+    &DefaultRegistryAnimVectorBegin, &DefaultRegistryAnimVectorEnd};
 
 // One plugin copy of the frameAnimatedSpriteType vtable 0x1410E1998, slots 0x00 (destructor
 // freeing the delay table) and 0xb0 (animated instance factory) patched (design 5.3).
@@ -1168,6 +1249,7 @@ bool g_spriteAnimDefinitionVtableReady = false;
 
 void __cdecl SpriteAnimDefinitionDestroy(void* object, int flags) {
     if (object == nullptr) return;
+    RemoveSpriteDefinition(object);
     const SpriteRegistryBackend* registry = CurrentSpriteRegistryBackend();
     auto* bytes = static_cast<unsigned char*>(object);
     void* delays = nullptr;
@@ -1328,6 +1410,9 @@ bool BuildSpriteType(const FinishedSprite& job, const std::string& key, void* gr
         *reinterpret_cast<void**>(bytes + kSpriteTypeDelaysOffset) = delays;
     }
     registry->insertType(static_cast<unsigned char*>(graphics) + kSpriteTypeMapOffset, object);
+    // The tick's origin test: the type is live in the map from here on, and a faulting slot
+    // 0x30 does not unregister it, so the definition is ours from this point.
+    AddSpriteDefinition(object);
     // The engine post-.gfx pass order (FUN_140c4bfd0): the loaded flag first, then slot 0x30.
     *reinterpret_cast<unsigned char*>(bytes + kSpriteTypeLoadedFlagOffset) = 1;
     if (CallSpriteTypeFinaliseSafe(object, graphics) == 0) {
@@ -1363,6 +1448,111 @@ ck2se::HookHandle g_spriteGfxHook{};
 int __cdecl SpriteGfxHelperDetour(const char* baseName, const void* prefixList, int republicFlag) {
     SpriteGfxHelperOriginalFn original = ck2se::hook_original<SpriteGfxHelperOriginalFn>(g_spriteGfxHook);
     return SpriteGfxHelperRun(baseName, prefixList, republicFlag, original);
+}
+
+// ---- animated instance tick detour (design 5.1) ----
+
+using SpriteAnimTickFn = void (__cdecl*)(void*, float);
+
+ck2se::HookHandle g_spriteAnimTickHook{};
+
+#if defined(CK2NET_TEST_SEAMS)
+// Reads the type name std::string at def+0x10 (MSVC layout: 16-byte buffer, size at +0x10,
+// capacity at +0x18). POD-only for the SEH guard.
+bool ReadSpriteTypeNameSafe(const void* definition, char* out, std::size_t capacity) noexcept {
+    if (out == nullptr || capacity == 0) return false;
+    out[0] = '\0';
+    if (definition == nullptr) return false;
+    __try {
+        const auto* text =
+            static_cast<const unsigned char*>(definition) + kSpriteTypeNameOffset;
+        std::uint64_t size = 0;
+        std::uint64_t cap = 0;
+        std::memcpy(&size, text + 0x10, 8);
+        std::memcpy(&cap, text + 0x18, 8);
+        if (size >= capacity || size > 511 || cap < size) return false;
+        const char* data = nullptr;
+        if (cap < 0x10) {
+            data = reinterpret_cast<const char*>(text);
+        } else {
+            std::memcpy(&data, text, 8);
+        }
+        if (data == nullptr) return false;
+        std::memcpy(out, data, static_cast<std::size_t>(size));
+        out[size] = '\0';
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        out[0] = '\0';
+        return false;
+    }
+}
+#endif
+
+// The tick body: a CK2NET-owned definition runs the per-frame schedule, anything else takes
+// the trampoline. The definition is ours only when BuildSpriteType inserted it (pointer set),
+// never by reading a field past an engine definition.
+void SpriteAnimTickRun(void* instance, float delta, SpriteAnimTickFn original) {
+    void* definition = nullptr;
+    bool ours = false;
+    if (instance != nullptr) {
+        __try {
+            definition = *reinterpret_cast<void* const*>(
+                static_cast<unsigned char*>(instance) + kSpriteAnimInstanceDefinitionOffset);
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+            definition = nullptr;
+        }
+        ours = IsSpriteDefinition(definition);
+    }
+    if (!ours) {
+        if (original != nullptr) {
+            original(instance, delta);
+            return;
+        }
+        static LONG said = 0;
+        if (InterlockedCompareExchange(&said, 1, 0) == 0)
+            Log(2, "sprite animation: tick trampoline missing at detour entry - refusing to call "
+                   "the target directly");
+        return;
+    }
+    const auto* defBytes = static_cast<const unsigned char*>(definition);
+    std::uint32_t kind = 0;
+    const float* delays = nullptr;
+    std::uint32_t frameCount = 0;
+    std::uint32_t totalPlays = 0;
+    unsigned char playOnShow = 0;
+    __try {
+        kind = *reinterpret_cast<const std::uint32_t*>(defBytes + kSpriteTypeKindOffset);
+        delays = *reinterpret_cast<const float* const*>(defBytes + kSpriteTypeDelaysOffset);
+        frameCount =
+            *reinterpret_cast<const std::uint32_t*>(defBytes + kSpriteTypeFrameCountOffset);
+        totalPlays = *reinterpret_cast<const std::uint32_t*>(defBytes + kSpriteTypeTotalPlaysOffset);
+        playOnShow = defBytes[kSpriteTypePlayOnShowOffset];
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        delays = nullptr;
+    }
+    // A CK2NET plain definition (kind 0x36, no delay table) is not animated; leave the
+    // instance alone. Set members are our 0x1a8 allocations, so +0x08 is safe to read.
+    if (kind != kSpriteTypeKindAnimated || delays == nullptr || frameCount < 1) return;
+    auto* bytes = static_cast<unsigned char*>(instance);
+    ck2net::SpriteAnimState state;
+    state.frame = *reinterpret_cast<const std::int16_t*>(bytes + kSpriteAnimInstanceFrameOffset);
+    state.playing = bytes[kSpriteAnimInstancePlayingOffset] != 0;
+    state.accumulator =
+        *reinterpret_cast<const float*>(bytes + kSpriteAnimInstanceAccumulatorOffset);
+    state.playsDone =
+        *reinterpret_cast<const std::uint32_t*>(bytes + kSpriteAnimInstancePlaysDoneOffset);
+    ck2net::SpriteAnimAdvance(&state, delays, static_cast<int>(frameCount), totalPlays,
+                              playOnShow != 0, delta);
+    *reinterpret_cast<std::int16_t*>(bytes + kSpriteAnimInstanceFrameOffset) =
+        static_cast<std::int16_t>(state.frame);
+    bytes[kSpriteAnimInstancePlayingOffset] = state.playing ? 1 : 0;
+    std::memcpy(bytes + kSpriteAnimInstanceAccumulatorOffset, &state.accumulator, 4);
+    std::memcpy(bytes + kSpriteAnimInstancePlaysDoneOffset, &state.playsDone, 4);
+}
+
+void __cdecl SpriteAnimTickDetour(void* instance, float delta) {
+    SpriteAnimTickFn original = ck2se::hook_original<SpriteAnimTickFn>(g_spriteAnimTickHook);
+    SpriteAnimTickRun(instance, delta, original);
 }
 
 #if defined(CK2NET_TEST_SEAMS)
@@ -1598,6 +1788,18 @@ const void* FakeRegistryAnimInstanceVtable() {
     return g_fakeAnimatedInstanceVtable;
 }
 
+void* FakeRegistryAnimVectorBegin() {
+    SpriteUploadFakeState& state = FakeUpload();
+    return state.typeInstances.empty() ? nullptr : state.typeInstances.data();
+}
+
+void* FakeRegistryAnimVectorEnd() {
+    SpriteUploadFakeState& state = FakeUpload();
+    return state.typeInstances.empty()
+               ? nullptr
+               : state.typeInstances.data() + state.typeInstances.size();
+}
+
 void __cdecl FakeRegistryTypeDestroy(void* object, int flags) {
     ++FakeUpload().registryDestroyCalls;
     if (object == nullptr) return;
@@ -1664,7 +1866,8 @@ const SpriteRegistryBackend g_fakeSpriteRegistryBackend{
     &FakeRegistryConstructType, &FakeRegistryAssignString, &FakeRegistryInsertType,
     &FakeRegistryFindType, &FakeRegistryCopyVtable, &FakeRegistryAnimatedVtable,
     &FakeRegistryDestroyEngineAnimated, &FakeRegistryAnimInstanceCtor,
-    &FakeRegistryAnimInstanceRegister, &FakeRegistryAnimInstanceVtable};
+    &FakeRegistryAnimInstanceRegister, &FakeRegistryAnimInstanceVtable,
+    &FakeRegistryAnimVectorBegin, &FakeRegistryAnimVectorEnd};
 #endif
 
 const SpriteRegistryBackend* CurrentSpriteRegistryBackend() {
@@ -2031,6 +2234,49 @@ const FinishedSprite* FindReadySpriteLocked(const char* name) {
 
 }  // namespace
 
+#if defined(CK2NET_TEST_SEAMS)
+// The live frame query (game thread only): walk the global animated instance vector at
+// DAT_141777820 (begin, end at +8) and answer the 1-based frame (instance + 0x62) of the first
+// instance whose definition name (def + 0x10) matches; 0 when none matches. Harness only: the
+// shipped plugin exports Ck2sePlugin_Load and Ck2sePlugin_Version and nothing else.
+int SpriteLiveFrame(const char* name) noexcept {
+    if (name == nullptr || name[0] == '\0') return 0;
+    const SpriteRegistryBackend* registry = CurrentSpriteRegistryBackend();
+    if (registry == nullptr || registry->animVectorBegin == nullptr ||
+        registry->animVectorEnd == nullptr)
+        return 0;
+    const unsigned char* begin = static_cast<const unsigned char*>(registry->animVectorBegin());
+    const unsigned char* end = static_cast<const unsigned char*>(registry->animVectorEnd());
+    if (begin == nullptr || end == nullptr || end < begin) return 0;
+    __try {
+        for (const unsigned char* slot = begin; slot + sizeof(void*) <= end;
+             slot += sizeof(void*)) {
+            const void* instance = nullptr;
+            std::memcpy(&instance, slot, sizeof(instance));
+            if (instance == nullptr) continue;
+            void* definition = nullptr;
+            std::memcpy(&definition,
+                        static_cast<const unsigned char*>(instance) +
+                            kSpriteAnimInstanceDefinitionOffset,
+                        sizeof(definition));
+            if (definition == nullptr) continue;
+            char typeName[512];
+            if (!ReadSpriteTypeNameSafe(definition, typeName, sizeof(typeName))) continue;
+            if (std::strcmp(typeName, name) != 0) continue;
+            std::int16_t frame = 0;
+            std::memcpy(&frame,
+                        static_cast<const unsigned char*>(instance) +
+                            kSpriteAnimInstanceFrameOffset,
+                        2);
+            return frame > 0 ? static_cast<int>(frame) : 0;
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return 0;
+    }
+    return 0;
+}
+#endif
+
 unsigned char __cdecl TableDeclareSprite(const char* modId, const char* name,
                                          const char* source,
                                          const ck2net::SpriteOptions* options) {
@@ -2266,6 +2512,7 @@ void SpriteShutdown() {
     g_workerSprites.clear();
     g_registeredSprites.clear();
     g_spriteSlots.clear();
+    ClearSpriteDefinitions();
 #if defined(CK2NET_TEST_SEAMS)
     FakeUpload().slots.clear();
     FakeUpload().typeMap.clear();
@@ -2281,6 +2528,7 @@ void SpriteClearPending() noexcept {
     g_workerSprites.clear();
     g_registeredSprites.clear();
     g_spriteSlots.clear();
+    ClearSpriteDefinitions();
 #if defined(CK2NET_TEST_SEAMS)
     FakeUpload().slots.clear();
     FakeUpload().typeMap.clear();
@@ -2340,6 +2588,31 @@ void InstallSpriteGfxHelper() {
     Log(0, "detour installed: GFX_ interface texture helper 0x%llx (id %llu), trampoline %p",
         static_cast<unsigned long long>(helper),
         static_cast<unsigned long long>(kIdSpriteGfxHelper), g_spriteGfxHook.trampoline);
+#endif
+}
+
+void InstallSpriteAnimTick() {
+#if defined(CK2NET_TEST_SEAMS)
+    // The harness drives SpriteAnimTickRun with a fake trampoline.
+    return;
+#else
+    std::uintptr_t tick = 0;
+    if (!ResolveId(kIdSpriteAnimTick, "the animated sprite tick", tick)) {
+        Log(1, "the animated sprite tick (FUN_140C83FC0) is not resolvable - CK2NET animated "
+               "sprites fall back to the engine tick");
+        return;
+    }
+    if (!g_trampoline->InstallByID(g_handle, kIdSpriteAnimTick,
+                                   reinterpret_cast<void*>(&SpriteAnimTickDetour),
+                                   &g_spriteAnimTickHook)) {
+        Log(1, "the detour at id %llu (0x140c83fc0) was refused - CK2NET animated sprites fall "
+               "back to the engine tick",
+            static_cast<unsigned long long>(kIdSpriteAnimTick));
+        return;
+    }
+    Log(0, "detour installed: animated sprite tick 0x%llx (id %llu), trampoline %p",
+        static_cast<unsigned long long>(tick),
+        static_cast<unsigned long long>(kIdSpriteAnimTick), g_spriteAnimTickHook.trampoline);
 #endif
 }
 
@@ -2605,6 +2878,7 @@ bool SpriteTestRegistryDestroyType(const char* name) noexcept {
         auto* vtable = *reinterpret_cast<void***>(object);
         if (vtable == nullptr || vtable[kSpriteTypeSlotDestroy] == nullptr) return false;
         reinterpret_cast<void (__cdecl*)(void*, int)>(vtable[kSpriteTypeSlotDestroy])(object, 1);
+        RemoveSpriteDefinition(object);
         return true;
     }
     return false;
@@ -2651,6 +2925,51 @@ int SpriteTestGfxHelper(const char* baseName, int* out) noexcept {
         out[5] = state.gfxMissLogged;
     }
     return result;
+}
+
+void __cdecl FakeAnimTickOriginal(void* instance, float delta) {
+    SpriteUploadFakeState& state = FakeUpload();
+    ++state.animTickTrampolineCalls;
+    state.animTickLastInstance = instance;
+    state.animTickLastDeltaBits = 0;
+    std::memcpy(&state.animTickLastDeltaBits, &delta, 4);
+}
+
+void SpriteTestAnimStep(const int* delayBits, int frameCount, int totalPlays, int playOnShow,
+                        const int* stateIn, float delta, int* stateOut) noexcept {
+    if (stateOut == nullptr) return;
+    for (int index = 0; index < 4; ++index) stateOut[index] = 0;
+    if (delayBits == nullptr || stateIn == nullptr || frameCount < 0) return;
+    std::vector<float> delays(static_cast<std::size_t>(frameCount));
+    for (int index = 0; index < frameCount; ++index)
+        std::memcpy(&delays[static_cast<std::size_t>(index)], &delayBits[index], 4);
+    ck2net::SpriteAnimState state;
+    state.frame = stateIn[0];
+    state.playing = stateIn[1] != 0;
+    std::memcpy(&state.accumulator, &stateIn[2], 4);
+    state.playsDone = static_cast<std::uint32_t>(stateIn[3]);
+    ck2net::SpriteAnimAdvance(&state, delays.data(), frameCount,
+                              static_cast<std::uint32_t>(totalPlays), playOnShow != 0, delta);
+    stateOut[0] = state.frame;
+    stateOut[1] = state.playing ? 1 : 0;
+    std::memcpy(&stateOut[2], &state.accumulator, 4);
+    stateOut[3] = static_cast<int>(state.playsDone);
+}
+
+int SpriteTestAnimTick(void* instance, float delta) noexcept {
+    const int before = FakeUpload().animTickTrampolineCalls;
+    SpriteAnimTickRun(instance, delta, &FakeAnimTickOriginal);
+    return FakeUpload().animTickTrampolineCalls != before ? 1 : 0;
+}
+
+int SpriteTestSpriteFrame(const char* name) noexcept { return SpriteLiveFrame(name); }
+
+int SpriteTestDefinitionCount() noexcept {
+    return static_cast<int>(g_spriteDefinitions.size());
+}
+
+int SpriteTestIsDefinition(void* definition) noexcept {
+    return IsSpriteDefinition(definition) ? 1 : 0;
 }
 #endif
 
@@ -2803,3 +3122,11 @@ bool SpriteReadyPixel(const char* name, int x, int y, unsigned char* rgba) {
 #endif
 
 }  // namespace ck2net_internal
+
+#if defined(CK2NET_TEST_SEAMS)
+// The live frame query seam (harness only): sample the current frame of a displayed animated
+// sprite on the game thread.
+CK2SE_PLUGIN_EXPORT int Ck2NetTest_SpriteFrame(const char* name) {
+    return ck2net_internal::SpriteLiveFrame(name);
+}
+#endif
