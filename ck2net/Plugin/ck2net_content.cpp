@@ -2057,9 +2057,9 @@ bool ContentWriteField(const ck2net::Ck2NetKindDesc& kind, void* object,
             std::memcpy(&count, base + 0x14, sizeof(count));
             bool duplicate = false;
             for (std::uint32_t slot = 0; slot < count && data != nullptr; ++slot) {
-                std::uint32_t existing = 0;
-                std::memcpy(&existing, data + slot * sizeof(std::uint32_t), sizeof(existing));
-                if (existing == token) {
+                std::uint32_t existingToken = 0;
+                std::memcpy(&existingToken, data + slot * sizeof(std::uint32_t), sizeof(existingToken));
+                if (existingToken == token) {
                     duplicate = true;
                     break;
                 }
@@ -2116,9 +2116,9 @@ bool ContentWriteField(const ck2net::Ck2NetKindDesc& kind, void* object,
             std::memcpy(&count, base + 0x14, sizeof(count));
             bool duplicate = false;
             for (std::uint32_t slot = 0; slot < count && data != nullptr; ++slot) {
-                void* existing = nullptr;
-                std::memcpy(&existing, data + slot * sizeof(void*), sizeof(existing));
-                if (existing == found) {
+                void* existingEntry = nullptr;
+                std::memcpy(&existingEntry, data + slot * sizeof(void*), sizeof(existingEntry));
+                if (existingEntry == found) {
                     duplicate = true;
                     break;
                 }
@@ -2172,9 +2172,9 @@ bool ContentWriteField(const ck2net::Ck2NetKindDesc& kind, void* object,
             std::memcpy(&cap, base + 0x10, sizeof(cap));
             bool duplicate = false;
             for (unsigned char* cursor = begin; cursor != nullptr && cursor + 4 <= end; cursor += 4) {
-                std::uint32_t existing = 0;
-                std::memcpy(&existing, cursor, sizeof(existing));
-                if (existing == token) {
+                std::uint32_t existingToken = 0;
+                std::memcpy(&existingToken, cursor, sizeof(existingToken));
+                if (existingToken == token) {
                     duplicate = true;
                     break;
                 }
