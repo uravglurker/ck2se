@@ -27,6 +27,12 @@ namespace
     constexpr std::size_t kEntryHidden = 0x1d;
     constexpr int kCapacity = 8;
 
+    constexpr int kNeverDateWord = 0x29C77F8;
+    constexpr int kDayTicks = 0x18;
+    constexpr int kMaxDateWord = 446453376;
+    // A day-aligned word after the 1.1.1 sentinel.
+    constexpr int kNowBase = 44160000;
+
     unsigned char g_character[kCharacterSize] = {};
     unsigned char g_record[kRecordSize] = {};
     void* g_entries[kCapacity] = {};
@@ -34,6 +40,9 @@ namespace
     unsigned char g_definitionB = 0;
     unsigned char g_manager = 0;
     unsigned char g_vtableMarker = 0;
+    unsigned char g_world = 0;
+    void* g_worldCell = nullptr;
+    int g_now = kNowBase;
     void* g_addVtable[15] = {};
     void* g_removeVtable[15] = {};
     void* g_mutationVtable[15] = {};
@@ -47,6 +56,9 @@ namespace
     int g_removeCalls = 0;
     int g_logLines = 0;
     int g_errorLines = 0;
+    int g_lastAddDays = 0;
+    int g_lastAddHidden = 0;
+    int g_lastAddInherit = 0;
 
     void* const kStudent = &g_definitionA;
     void* const kPlanning = &g_definitionB;
@@ -74,6 +86,13 @@ namespace
         SetCount(0);
     }
 
+    int* __cdecl StandInCurrentDate(void* world)
+    {
+        if (world != &g_world)
+            return nullptr;
+        return &g_now;
+    }
+
     void ResetCharacter()
     {
         FreeEntries();
@@ -86,6 +105,8 @@ namespace
         std::memcpy(g_record + kListOffset, &entries, sizeof(entries));
         int capacity = kCapacity;
         std::memcpy(g_record + kCapacityOffset, &capacity, sizeof(capacity));
+        g_now = kNowBase;
+        g_worldCell = &g_world;
     }
 
     void* StandInManager(void*, void*, void*, void*)
@@ -105,16 +126,22 @@ namespace
         return nullptr;
     }
 
+    // The engine's add stores the sentinel for days < 0 and now + days * 0x18 otherwise
+    // (0x1401B8160#L58-L64), overwriting the held instance's expiry in place when stacking is 0.
     void StandInAdd(void*, const void* name, int days, unsigned char hidden,
                     unsigned char inherit, unsigned char stacking)
     {
         ++g_addCalls;
+        g_lastAddDays = days;
+        g_lastAddHidden = hidden;
+        g_lastAddInherit = inherit;
         void* definition = StandInFind(&g_manager, name);
         if (definition == nullptr)
         {
             ++g_logLines;
             return;
         }
+        const int expiry = days < 0 ? kNeverDateWord : g_now + days * kDayTicks;
 
         int count = Count();
         if (stacking == 0)
@@ -126,7 +153,7 @@ namespace
                 std::memcpy(&held, entry + kEntryDefinition, sizeof(held));
                 if (held == definition)
                 {
-                    std::memcpy(entry + kEntryDate, &days, sizeof(days));
+                    std::memcpy(entry + kEntryDate, &expiry, sizeof(expiry));
                     return;
                 }
             }
@@ -139,7 +166,7 @@ namespace
             return;
         std::memset(entry, 0, kEntrySize);
         std::memcpy(entry + kEntryDefinition, &definition, sizeof(definition));
-        std::memcpy(entry + kEntryDate, &days, sizeof(days));
+        std::memcpy(entry + kEntryDate, &expiry, sizeof(expiry));
         entry[kEntryInherit] = inherit;
         entry[kEntryHidden] = hidden;
         g_entries[count] = entry;
@@ -199,7 +226,20 @@ namespace
         engine.addEffectExecute = reinterpret_cast<void*>(&StandInAddExecute);
         engine.removeEffectExecute = reinterpret_cast<void*>(&StandInRemoveExecute);
         engine.log = &StandInLog;
+        engine.worldPointerCell = &g_worldCell;
+        engine.currentDate = reinterpret_cast<void*>(&StandInCurrentDate);
         return engine;
+    }
+
+    int EntryExpiry(int index)
+    {
+        int expiry = 0;
+        if (index < 0 || index >= Count())
+            return 0;
+        std::memcpy(&expiry,
+                    static_cast<const unsigned char*>(g_entries[index]) + kEntryDate,
+                    sizeof(expiry));
+        return expiry;
     }
 }
 
@@ -220,6 +260,9 @@ int RunModifierFixtureCheck(void (*report)(const char* what, int ok))
     g_removeCalls = 0;
     g_logLines = 0;
     g_errorLines = 0;
+    g_lastAddDays = 0;
+    g_lastAddHidden = 0;
+    g_lastAddInherit = 0;
 
     static Ck2NetModifierEngine binding;
     binding = FullEngine();
@@ -280,6 +323,14 @@ int RunModifierFixtureCheck(void (*report)(const char* what, int ok))
           Ck2NetModifier_Remove(g_character, "student_of_strategy") == 0 && Count() == 0);
     check("before a complete engine Has answers false",
           Ck2NetModifier_Has(g_character, "student_of_strategy") == 0);
+    {
+        int days = 7;
+        check("before a complete engine the duration entries refuse and DaysLeft clears to -2",
+              Ck2NetModifier_DaysLeft(g_character, "student_of_strategy", &days) == 0 &&
+                  days == -2 &&
+                  Ck2NetModifier_ReduceDays(g_character, "student_of_strategy", 1, &days) == 0 &&
+                  Ck2NetModifier_ExtendDays(g_character, "student_of_strategy", 1, &days) == 0);
+    }
 
     check("the complete engine binds", Ck2NetModifier_Initialize(&full) == CK2NET_MODIFIER_BOUND);
     check("the same engine offered again binds (a reload)",
@@ -289,25 +340,16 @@ int RunModifierFixtureCheck(void (*report)(const char* what, int ok))
     check("Add resolves the name and calls the engine's add path",
           Ck2NetModifier_Add(g_character, "student_of_strategy", 30, 0) == 1);
     check("the list holds one entry", Count() == 1);
-    check("the add path received the days unchanged", [] {
-        int days = 0;
-        auto* entry = static_cast<unsigned char*>(g_entries[0]);
-        std::memcpy(&days, entry + kEntryDate, sizeof(days));
-        return days == 30;
-    }());
+    check("the add path received the days unchanged and wrote now + days * 0x18",
+          g_lastAddDays == 30 && EntryExpiry(0) == kNowBase + 30 * kDayTicks);
     check("hidden = false wrote 0 at entry+0x1d",
           static_cast<unsigned char*>(g_entries[0])[kEntryHidden] == 0);
     check("Has is true after the add", Ck2NetModifier_Has(g_character, "student_of_strategy") == 1);
 
     check("Add of a second name writes a second entry",
           Ck2NetModifier_Add(g_character, "planning_claimant_adventure", 0, 1) == 1 && Count() == 2);
-    check("days 0 reached the engine as the permanent -1",
-          [] {
-              int days = 0;
-              auto* entry = static_cast<unsigned char*>(g_entries[1]);
-              std::memcpy(&days, entry + kEntryDate, sizeof(days));
-              return days == -1;
-          }());
+    check("days 0 reached the engine as the permanent -1 and stored the sentinel",
+          g_lastAddDays == -1 && EntryExpiry(1) == kNeverDateWord);
     check("hidden = true wrote 1 at entry+0x1d",
           static_cast<unsigned char*>(g_entries[1])[kEntryHidden] == 1);
     check("Has is true for the second name",
@@ -336,6 +378,8 @@ int RunModifierFixtureCheck(void (*report)(const char* what, int ok))
 
     check("a second add of the same name refreshes the one entry",
           Ck2NetModifier_Add(g_character, "planning_claimant_adventure", 10, 0) == 1 && Count() == 1);
+    check("the re-add re-armed the expiry to now + 10 * 0x18",
+          g_lastAddDays == 10 && EntryExpiry(0) == kNowBase + 10 * kDayTicks);
 
     check("RemoveAll empties the list", Ck2NetModifier_RemoveAll(g_character) == 1 && Count() == 0);
     check("RemoveAll is true on an already empty list", Ck2NetModifier_RemoveAll(g_character) == 1);
@@ -346,24 +390,196 @@ int RunModifierFixtureCheck(void (*report)(const char* what, int ok))
     check("Remove of a known modifier the character does not hold is true (it is gone)",
           Ck2NetModifier_Remove(g_character, "student_of_strategy") == 1);
 
+    // --- modifier duration (engine API version 2) ---
+
+    ResetCharacter();
+    // Planning is permanent (the sentinel), student is timed at 10 days from kNowBase.
+    check("Add stores the sentinel for a permanent modifier",
+          Ck2NetModifier_Add(g_character, "planning_claimant_adventure", 0, 0) == 1 &&
+              EntryExpiry(0) == kNeverDateWord);
+    check("Add stores now + days * 0x18 for a timed modifier",
+          Ck2NetModifier_Add(g_character, "student_of_strategy", 10, 0) == 1 &&
+              EntryExpiry(1) == kNowBase + 10 * kDayTicks && Count() == 2);
+
+    {
+        int days = -2;
+        check("ModifierDaysLeft reads the timed expiry as 10 days",
+              Ck2NetModifier_DaysLeft(g_character, "student_of_strategy", &days) == 1 &&
+                  days == 10);
+        check("ModifierDaysLeft reads a permanent modifier as -1",
+              Ck2NetModifier_DaysLeft(g_character, "planning_claimant_adventure", &days) == 1 &&
+                  days == -1);
+        g_now = kNowBase + 4 * kDayTicks;
+        check("ModifierDaysLeft reads 6 after four days (now comes from the date accessor)",
+              Ck2NetModifier_DaysLeft(g_character, "student_of_strategy", &days) == 1 &&
+                  days == 6);
+        g_now = kNowBase + 10 * kDayTicks;
+        check("ModifierDaysLeft reads 0 on the expiry day itself",
+              Ck2NetModifier_DaysLeft(g_character, "student_of_strategy", &days) == 1 &&
+                  days == 0);
+        g_now = kNowBase + 12 * kDayTicks;
+        check("ModifierDaysLeft clamps a past expiry at 0",
+              Ck2NetModifier_DaysLeft(g_character, "student_of_strategy", &days) == 1 &&
+                  days == 0);
+        g_now = kNowBase;
+        days = 5;
+        check("ModifierDaysLeft of an unknown name answers 0 and -2",
+              Ck2NetModifier_DaysLeft(g_character, "no_such_modifier", &days) == 0 && days == -2);
+    }
+
+    {
+        // Reduce: 10 days left minus 4 is Changed with the new expiry written.
+        int days = 0;
+        check("ModifierReduceDays writes entry+0x18 and answers Changed",
+              Ck2NetModifier_ReduceDays(g_character, "student_of_strategy", 4, &days) == 1 &&
+                  days == 6 && EntryExpiry(1) == kNowBase + 6 * kDayTicks);
+        const int expiryBefore = EntryExpiry(1);
+        const int linesBefore = g_logLines;
+        check("ModifierReduceDays refuses days < 1 with one line and the expiry unchanged",
+              Ck2NetModifier_ReduceDays(g_character, "student_of_strategy", 0, &days) == 0 &&
+                  Ck2NetModifier_ReduceDays(g_character, "student_of_strategy", -3, &days) == 0 &&
+                  EntryExpiry(1) == expiryBefore && g_logLines > linesBefore);
+        check("ModifierReduceDays of a permanent modifier answers 3 and leaves the sentinel",
+              Ck2NetModifier_ReduceDays(g_character, "planning_claimant_adventure", 5, &days) == 3 &&
+                  EntryExpiry(0) == kNeverDateWord && Count() == 2);
+
+        const int removesBefore = g_removeCalls;
+        check("ModifierReduceDays to exactly today removes through the engine remove body",
+              Ck2NetModifier_ReduceDays(g_character, "student_of_strategy", 6, &days) == 2 &&
+                  days == 0 && g_removeCalls == removesBefore + 1 && Count() == 1 &&
+                  Ck2NetModifier_Has(g_character, "student_of_strategy") == 0);
+    }
+    check("ModifierReduceDays below today removes without writing a past or sentinel expiry",
+          [] {
+              if (Ck2NetModifier_Add(g_character, "student_of_strategy", 3, 0) != 1)
+                  return false;
+              int days = 0;
+              const int removesBefore = g_removeCalls;
+              return Ck2NetModifier_ReduceDays(g_character, "student_of_strategy", 5, &days) == 2 &&
+                     days == 0 && g_removeCalls == removesBefore + 1 && Count() == 1;
+          }());
+    check("ModifierReduceDays far past the sentinel removes instead of writing it",
+          [] {
+              if (Ck2NetModifier_Add(g_character, "student_of_strategy", 10, 0) != 1)
+                  return false;
+              int days = 0;
+              return Ck2NetModifier_ReduceDays(g_character, "student_of_strategy", 2000000,
+                                               &days) == 2 &&
+                     Count() == 1 && Ck2NetModifier_Has(g_character, "student_of_strategy") == 0;
+          }());
+    {
+        int days = 5;
+        const int linesBefore = g_logLines;
+        check("the duration entries refuse a known modifier the character does not hold with no line",
+              Ck2NetModifier_DaysLeft(g_character, "student_of_strategy", &days) == 0 &&
+                  days == -2 &&
+                  Ck2NetModifier_ReduceDays(g_character, "student_of_strategy", 1, &days) == 0 &&
+                  Ck2NetModifier_ExtendDays(g_character, "student_of_strategy", 1, &days) == 0 &&
+                  g_logLines == linesBefore);
+    }
+
+    check("ModifierExtendDays adds the days to the expiry and answers Changed",
+          [] {
+              if (Ck2NetModifier_Add(g_character, "student_of_strategy", 4, 0) != 1)
+                  return false;
+              int days = 0;
+              return Ck2NetModifier_ExtendDays(g_character, "student_of_strategy", 5, &days) == 1 &&
+                     days == 9 && EntryExpiry(1) == kNowBase + 9 * kDayTicks;
+          }());
+    {
+        int days = 0;
+        const int expiryBefore = EntryExpiry(1);
+        const int linesBefore = g_logLines;
+        check("ModifierExtendDays refuses days < 1 with one line and the expiry unchanged",
+              Ck2NetModifier_ExtendDays(g_character, "student_of_strategy", 0, &days) == 0 &&
+                  Ck2NetModifier_ExtendDays(g_character, "student_of_strategy", -2, &days) == 0 &&
+                  EntryExpiry(1) == expiryBefore && g_logLines > linesBefore);
+        check("ModifierExtendDays of a permanent modifier answers 3 and leaves the sentinel",
+              Ck2NetModifier_ExtendDays(g_character, "planning_claimant_adventure", 5, &days) == 3 &&
+                  EntryExpiry(0) == kNeverDateWord && Count() == 2);
+    }
+    check("ModifierExtendDays refuses an expiry past 446453376 and keeps the old expiry",
+          [] {
+              const int daysToCap = (kMaxDateWord - kNowBase) / kDayTicks;
+              if (Ck2NetModifier_Remove(g_character, "student_of_strategy") != 1 ||
+                  Ck2NetModifier_Add(g_character, "student_of_strategy", daysToCap, 0) != 1)
+                  return false;
+              if (EntryExpiry(1) != kMaxDateWord)
+                  return false;
+              int days = 0;
+              const int linesBefore = g_logLines;
+              return Ck2NetModifier_ExtendDays(g_character, "student_of_strategy", 1, &days) == 0 &&
+                     EntryExpiry(1) == kMaxDateWord && g_logLines > linesBefore;
+          }());
+
+    {
+        // Unknown names and missing pointer fields match the existing entries' pattern.
+        const int linesBefore = g_logLines;
+        int days = 0;
+        check("the duration entries refuse an unknown name with a warning line",
+              Ck2NetModifier_DaysLeft(g_character, "no_such_modifier", &days) == 0 &&
+                  Ck2NetModifier_ReduceDays(g_character, "no_such_modifier", 1, &days) == 0 &&
+                  Ck2NetModifier_ExtendDays(g_character, "no_such_modifier", 1, &days) == 0 &&
+                  g_logLines > linesBefore);
+    }
+    {
+        const int countBefore = Count();
+        const int expiryBefore = EntryExpiry(1);
+        binding.worldPointerCell = nullptr;
+        const int linesBefore = g_logLines;
+        int days = 0;
+        check("without the world pointer cell the duration entries refuse with one line each",
+              Ck2NetModifier_DaysLeft(g_character, "student_of_strategy", &days) == 0 &&
+                  days == -2 &&
+                  Ck2NetModifier_ReduceDays(g_character, "student_of_strategy", 1, &days) == 0 &&
+                  Ck2NetModifier_ExtendDays(g_character, "student_of_strategy", 1, &days) == 0 &&
+                  g_logLines >= linesBefore + 6 &&
+                  Count() == countBefore && EntryExpiry(1) == expiryBefore);
+        check("Has keeps working without the date accessor",
+              Ck2NetModifier_Has(g_character, "student_of_strategy") == 1);
+        binding.worldPointerCell = &g_worldCell;
+        binding.currentDate = nullptr;
+        check("without the date accessor the duration entries still refuse",
+              Ck2NetModifier_DaysLeft(g_character, "student_of_strategy", &days) == 0 &&
+                  Ck2NetModifier_ReduceDays(g_character, "student_of_strategy", 1, &days) == 0 &&
+                  Ck2NetModifier_ExtendDays(g_character, "student_of_strategy", 1, &days) == 0);
+        binding.currentDate = reinterpret_cast<void*>(&StandInCurrentDate);
+        check("with the accessor back the timed read works again",
+              Ck2NetModifier_DaysLeft(g_character, "student_of_strategy", &days) == 1);
+    }
+
     check("a null character refuses every entry",
           Ck2NetModifier_Has(nullptr, "student_of_strategy") == 0 &&
               Ck2NetModifier_Add(nullptr, "student_of_strategy", 0, 0) == 0 &&
               Ck2NetModifier_Remove(nullptr, "student_of_strategy") == 0 &&
-              Ck2NetModifier_RemoveAll(nullptr) == 0);
+              Ck2NetModifier_RemoveAll(nullptr) == 0 &&
+              Ck2NetModifier_DaysLeft(nullptr, "student_of_strategy", nullptr) == 0 &&
+              Ck2NetModifier_ReduceDays(nullptr, "student_of_strategy", 1, nullptr) == 0 &&
+              Ck2NetModifier_ExtendDays(nullptr, "student_of_strategy", 1, nullptr) == 0);
     g_character[kValidityOffset] = 0;
     check("a destroyed character refuses every entry",
           Ck2NetModifier_Has(g_character, "student_of_strategy") == 0 &&
               Ck2NetModifier_Add(g_character, "student_of_strategy", 0, 0) == 0 &&
-              Ck2NetModifier_RemoveAll(g_character) == 0);
+              Ck2NetModifier_RemoveAll(g_character) == 0 &&
+              Ck2NetModifier_DaysLeft(g_character, "student_of_strategy", nullptr) == 0 &&
+              Ck2NetModifier_ReduceDays(g_character, "student_of_strategy", 1, nullptr) == 0 &&
+              Ck2NetModifier_ExtendDays(g_character, "student_of_strategy", 1, nullptr) == 0);
     g_character[kValidityOffset] = kValidBit;
     void* savedRecord = nullptr;
     std::memcpy(&savedRecord, g_character + kRecordOffset, sizeof(savedRecord));
     void* none = nullptr;
     std::memcpy(g_character + kRecordOffset, &none, sizeof(none));
-    check("a character with no record refuses Add and Remove",
-          Ck2NetModifier_Add(g_character, "student_of_strategy", 0, 0) == 0 &&
-              Ck2NetModifier_Remove(g_character, "student_of_strategy") == 0);
+    {
+        int days = 0;
+        const int linesBefore = g_logLines;
+        check("a character with no record refuses Add, Remove and the duration entries",
+              Ck2NetModifier_Add(g_character, "student_of_strategy", 0, 0) == 0 &&
+                  Ck2NetModifier_Remove(g_character, "student_of_strategy") == 0 &&
+                  Ck2NetModifier_DaysLeft(g_character, "student_of_strategy", &days) == 0 &&
+                  Ck2NetModifier_ReduceDays(g_character, "student_of_strategy", 1, &days) == 0 &&
+                  Ck2NetModifier_ExtendDays(g_character, "student_of_strategy", 1, &days) == 0 &&
+                  g_logLines > linesBefore);
+    }
     std::memcpy(g_character + kRecordOffset, &savedRecord, sizeof(savedRecord));
 
     ResetCharacter();

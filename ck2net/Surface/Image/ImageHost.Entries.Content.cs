@@ -27,6 +27,23 @@ internal sealed unsafe partial class ImageHost
         RefuseByte("RemoveModifiers", "a write to a frozen image would corrupt the evidence");
 
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte ModifierDaysLeftEntry(nint character, nint name, int* outDays)
+    {
+        if (outDays != null) *outDays = -2;
+        return RefuseByte("ModifierDaysLeft", "the modifier list is live engine state");
+    }
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static int ModifierReduceDaysEntry(nint character, nint name, int days,
+        int* outDays) =>
+        RefuseInt("ModifierReduceDays", "a write to a frozen image would corrupt the evidence");
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static int ModifierExtendDaysEntry(nint character, nint name, int days,
+        int* outDays) =>
+        RefuseInt("ModifierExtendDays", "a write to a frozen image would corrupt the evidence");
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
     private static int DeclareContentEntry(nint kind, nint modId, nint name, int order,
         int hasOrder, nint fields, int fieldCount) =>
         RefuseInt("DeclareContent", "an image has no engine registry to append to");

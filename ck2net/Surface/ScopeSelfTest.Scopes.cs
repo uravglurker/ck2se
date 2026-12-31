@@ -72,6 +72,9 @@ internal static unsafe partial class ScopeSelfTest
             HasGlobalFlag = (delegate* unmanaged[Cdecl]<nint, byte>)&StandInHasGlobalFlag,
             SetGlobalFlag = (delegate* unmanaged[Cdecl]<nint, void>)&StandInSetGlobalFlag,
             ClearGlobalFlag = (delegate* unmanaged[Cdecl]<nint, void>)&StandInClearGlobalFlag,
+            ModifierDaysLeft = (delegate* unmanaged[Cdecl]<nint, nint, int*, byte>)&StandInModifierDaysLeft,
+            ModifierReduceDays = (delegate* unmanaged[Cdecl]<nint, nint, int, int*, int>)&StandInModifierReduceDays,
+            ModifierExtendDays = (delegate* unmanaged[Cdecl]<nint, nint, int, int*, int>)&StandInModifierExtendDays,
             OpinionOf = (delegate* unmanaged[Cdecl]<nint, nint, int>)&StandInOpinionOf,
             Root = (delegate* unmanaged[Cdecl]<nint, nint>)&StandInRoot,
             From = (delegate* unmanaged[Cdecl]<nint, nint>)&StandInFrom,
@@ -499,6 +502,54 @@ internal static unsafe partial class ScopeSelfTest
         Check(GlobalFlagCalls.Count == 2 && GlobalFlagCalls[0] == "set:world_flag" &&
               GlobalFlagCalls[1] == "clear:world_flag",
             "GlobalFlags.Set and Clear reach the world flag entry with the name");
+
+        ModifierDurationCalls.Clear();
+        Check(me.ModifierDaysLeft((string?)null) is null && me.ModifierDaysLeft(string.Empty) is null,
+            "ModifierDaysLeft answers null for a null or empty name");
+        Check(me.ReduceModifier((string?)null, 5) == DurationChangeResult.Refused &&
+              me.ReduceModifier(string.Empty, 5) == DurationChangeResult.Refused &&
+              me.ExtendModifier((string?)null, 5) == DurationChangeResult.Refused &&
+              me.ExtendModifier(string.Empty, 5) == DurationChangeResult.Refused,
+            "ReduceModifier and ExtendModifier refuse a null or empty name");
+        Check(ModifierDurationCalls.Count == 0,
+            "a null or empty modifier name never reaches the host");
+        _modifierDaysLeftAnswer = 0;
+        Check(me.ModifierDaysLeft("probe") is null,
+            "ModifierDaysLeft maps 0 to null (not held or refused)");
+        _modifierDaysLeftAnswer = 1;
+        _modifierDaysLeftDays = -1;
+        Check(me.ModifierDaysLeft("probe") == -1,
+            "ModifierDaysLeft reads -1 for a permanent modifier");
+        _modifierDaysLeftDays = 7;
+        Check(me.ModifierDaysLeft("probe") == 7,
+            "ModifierDaysLeft reads N whole days left");
+        _modifierDaysLeftDays = 0;
+        Check(me.ModifierDaysLeft("probe") == 0,
+            "ModifierDaysLeft reads 0 on the expiry day");
+        Check(ModifierDurationCalls.Count == 4 && ModifierDurationCalls[0] == "days:probe" &&
+              ModifierDurationCalls[3] == "days:probe",
+            "ModifierDaysLeft marshals the exact UTF-8 name");
+        ModifierDurationCalls.Clear();
+        _modifierChangeOutDays = 4;
+        _modifierChangeAnswer = 0;
+        Check(me.ReduceModifier("probe", 5) == DurationChangeResult.Refused,
+            "ReduceModifier maps 0 to Refused");
+        _modifierChangeAnswer = 1;
+        Check(me.ReduceModifier("probe", 5) == DurationChangeResult.Changed,
+            "ReduceModifier maps 1 to Changed");
+        _modifierChangeAnswer = 2;
+        Check(me.ExtendModifier("probe", 6) == DurationChangeResult.Removed,
+            "ExtendModifier maps the code to the shared enum (Removed)");
+        _modifierChangeAnswer = 3;
+        Check(me.ReduceModifier("probe", 5) == DurationChangeResult.NoDeadline &&
+              me.ExtendModifier("probe", 6) == DurationChangeResult.NoDeadline,
+            "ReduceModifier and ExtendModifier map 3 to NoDeadline");
+        Check(ModifierDurationCalls.Count == 5 && ModifierDurationCalls[0] == "reduce:probe:5" &&
+              ModifierDurationCalls[1] == "reduce:probe:5" &&
+              ModifierDurationCalls[2] == "extend:probe:6" &&
+              ModifierDurationCalls[3] == "reduce:probe:5" &&
+              ModifierDurationCalls[4] == "extend:probe:6",
+            "ReduceModifier and ExtendModifier marshal the exact name and day count");
         Check(me.OpinionOf(me.Liege) == 40,
             "OpinionOf (opinion) asks the opinion entry with both pointers");
 

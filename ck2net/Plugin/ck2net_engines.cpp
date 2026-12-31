@@ -1103,12 +1103,33 @@ void BuildModifierEngine() {
     g_modifierEngine.addEffectExecute = reinterpret_cast<void*>(addEffect);
     g_modifierEngine.removeEffectExecute = reinterpret_cast<void*>(removeEffect);
     g_modifierEngine.log = &ClauseLog;
+    std::uintptr_t worldPointerCell = 0;
+    std::uintptr_t currentDate = 0;
+    const bool haveWorldPointer =
+        ResolveId(kIdWorldPointerCell, "the world pointer cell (modifier duration)",
+                  worldPointerCell);
+    const bool haveCurrentDate =
+        ResolveId(kIdCurrentDate, "the current-date accessor (modifier duration)", currentDate);
+    g_modifierEngine.worldPointerCell =
+        haveWorldPointer ? reinterpret_cast<void*>(worldPointerCell) : nullptr;
+    g_modifierEngine.currentDate =
+        haveCurrentDate ? reinterpret_cast<void*>(currentDate) : nullptr;
     const int bound = Ck2NetModifier_Initialize(&g_modifierEngine);
     g_modifierWired = bound == CK2NET_MODIFIER_BOUND;
     if (g_modifierWired) {
         Log(0, "character modifiers: the manager, its finder, the two class vtables and the "
                "add/remove bodies are wired - Has, Add, Remove and RemoveModifiers reach the "
                "engine's own path");
+        if (haveWorldPointer && haveCurrentDate) {
+            Log(0, "character modifier duration: the world pointer cell and the date accessor "
+                   "are wired - ModifierDaysLeft, ReduceModifier and ExtendModifier reach the "
+                   "expiry field");
+        } else {
+            Log(1, "character modifier duration is not wired: the world pointer cell or the "
+                   "date accessor did not resolve - ModifierDaysLeft, ReduceModifier and "
+                   "ExtendModifier refuse, while Has, Add, Remove and RemoveModifiers keep "
+                   "working");
+        }
     } else {
         Log(2, "the modifier entries stay inert: Ck2NetModifier refused the engine");
     }

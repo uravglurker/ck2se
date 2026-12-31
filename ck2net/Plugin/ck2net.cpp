@@ -126,6 +126,12 @@ void FillTable(Table* table, int version) {
     table->AddModifier = g_modifierWired ? &TableAddModifier : &StubAddModifier;
     table->RemoveModifier = g_modifierWired ? &TableRemoveModifier : &StubRemoveModifier;
     table->RemoveModifiers = g_modifierWired ? &TableRemoveModifiers : &StubRemoveModifiers;
+    table->ModifierDaysLeft =
+        g_modifierWired ? &TableModifierDaysLeft : &StubModifierDaysLeft;
+    table->ModifierReduceDays =
+        g_modifierWired ? &TableModifierReduceDays : &StubModifierReduceDays;
+    table->ModifierExtendDays =
+        g_modifierWired ? &TableModifierExtendDays : &StubModifierExtendDays;
     table->DeclareContent = &TableDeclareContent;
     table->DeclareSprite = &TableDeclareSprite;
     table->HasSprite = &TableHasSprite;

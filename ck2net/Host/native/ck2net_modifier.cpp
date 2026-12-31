@@ -21,6 +21,11 @@ namespace
     constexpr std::size_t kRecordModifierCountOffset = 0x9f0;
 
     constexpr std::size_t kModifierEntryDefinitionOffset = 0x10;
+    constexpr std::size_t kModifierExpiryOffset = 0x18;
+
+    constexpr int kModifierNeverDateWord = 0x29C77F8;
+    constexpr int kModifierDayTicks = 0x18;
+    constexpr int kModifierMaxDateWord = 446453376;
 
     constexpr std::size_t kEffectSlotExecute = 12;
 
@@ -75,6 +80,29 @@ namespace
         kRefusalAddFault,
         kRefusalRemoveFault,
         kRefusalRemoveAllFault,
+        kRefusalUnboundDaysLeft,
+        kRefusalUnboundReduce,
+        kRefusalUnboundExtend,
+        kRefusalNoRecordReduce,
+        kRefusalNoRecordExtend,
+        kRefusalUnknownDaysLeft,
+        kRefusalUnknownReduce,
+        kRefusalUnknownExtend,
+        kRefusalDaysReduce,
+        kRefusalDaysExtend,
+        kRefusalCeilingExtend,
+        kRefusalNoDateDaysLeft,
+        kRefusalNoDateReduce,
+        kRefusalNoDateExtend,
+        kRefusalDateFaultDaysLeft,
+        kRefusalDateFaultReduce,
+        kRefusalDateFaultExtend,
+        kRefusalReadFaultDaysLeft,
+        kRefusalReadFaultReduce,
+        kRefusalReadFaultExtend,
+        kRefusalWriteFaultReduce,
+        kRefusalWriteFaultExtend,
+        kRefusalRemoveFaultReduce,
     };
 
     struct SaidLine
@@ -117,6 +145,22 @@ namespace
         __try
         {
             std::memcpy(&out, static_cast<const unsigned char*>(base) + offset, sizeof(T));
+        }
+        __except (EXCEPTION_EXECUTE_HANDLER)
+        {
+            return false;
+        }
+        return true;
+    }
+
+    template <typename T>
+    bool SafeWrite(void* base, std::size_t offset, const T& value) noexcept
+    {
+        if (base == nullptr)
+            return false;
+        __try
+        {
+            std::memcpy(static_cast<unsigned char*>(base) + offset, &value, sizeof(T));
         }
         __except (EXCEPTION_EXECUTE_HANDLER)
         {
@@ -229,16 +273,16 @@ namespace
         return true;
     }
 
-    bool HoldsDefinition(void* record, void* definition) noexcept
+    void* FindEntry(void* record, void* definition) noexcept
     {
         int count = 0;
         if (!ReadCount(record, count) || count <= 0)
-            return false;
+            return nullptr;
         void* const* begin = nullptr;
         if (!SafeRead(record, kRecordModifierListOffset, begin) || begin == nullptr)
-            return false;
+            return nullptr;
 
-        bool found = false;
+        void* found = nullptr;
         __try
         {
             for (int index = 0; index < count; ++index)
@@ -253,16 +297,55 @@ namespace
                             sizeof(held));
                 if (held == definition)
                 {
-                    found = true;
+                    found = entry;
                     break;
                 }
             }
         }
         __except (EXCEPTION_EXECUTE_HANDLER)
         {
-            return false;
+            return nullptr;
         }
         return found;
+    }
+
+    bool HoldsDefinition(void* record, void* definition) noexcept
+    {
+        return FindEntry(record, definition) != nullptr;
+    }
+
+    enum class DateRead
+    {
+        Ok,
+        Missing,
+        Fault,
+    };
+
+    // now = *(int*)FUN_140780a60(world) with world = *(void**)DAT_141666ca0: the accessor's
+    // debug-clock branch stays the engine's, and the world is re-read on every call (a load
+    // replaces it).
+    DateRead ReadCurrentDate(int& now) noexcept
+    {
+        now = 0;
+        if (g_engine == nullptr || g_engine->worldPointerCell == nullptr ||
+            g_engine->currentDate == nullptr)
+            return DateRead::Missing;
+        void* world = nullptr;
+        if (!SafeRead(g_engine->worldPointerCell, 0, world) || world == nullptr)
+            return DateRead::Missing;
+        auto date = reinterpret_cast<int* (__cdecl*)(void*)>(g_engine->currentDate);
+        __try
+        {
+            int* slot = date(world);
+            if (slot == nullptr)
+                return DateRead::Missing;
+            now = *slot;
+        }
+        __except (EXCEPTION_EXECUTE_HANDLER)
+        {
+            return DateRead::Fault;
+        }
+        return DateRead::Ok;
     }
 }
 
@@ -488,4 +571,283 @@ unsigned char Ck2NetModifier_RemoveAll(void* character)
             return 0;
     }
     return 0;
+}
+
+unsigned char Ck2NetModifier_DaysLeft(void* character, const char* name, int* outDays)
+{
+    if (outDays != nullptr)
+        *outDays = -2;
+    if (g_engine == nullptr)
+    {
+        SayOnce(CK2NET_MODIFIER_LOG_ERROR, kRefusalUnboundDaysLeft, 0,
+                "ck2net: the modifier entries are not wired in this load - answering no days, "
+                "not a guessed modifier");
+        return 0;
+    }
+    if (!Alive(character) || name == nullptr || name[0] == '\0')
+        return 0;
+
+    void* record = Record(character);
+    if (record == nullptr)
+        return 0;
+
+    std::string key(name);
+    void* definition = ResolveDefinition(&key);
+    if (definition == nullptr)
+    {
+        SayOnce(CK2NET_MODIFIER_LOG_WARNING, kRefusalUnknownDaysLeft, HashText(name),
+                "modifier days left: '%s' is not a modifier in this build's registry - answering "
+                "no days (said once per name)",
+                name);
+        return 0;
+    }
+    void* entry = FindEntry(record, definition);
+    if (entry == nullptr)
+        return 0;
+
+    int now = 0;
+    switch (ReadCurrentDate(now))
+    {
+    case DateRead::Ok:
+        break;
+    case DateRead::Missing:
+        SayOnce(CK2NET_MODIFIER_LOG_ERROR, kRefusalNoDateDaysLeft, 0,
+                "modifier days left: the date accessor is not wired in this load - refusing, "
+                "not a guessed date");
+        return 0;
+    default:
+        SayOnce(CK2NET_MODIFIER_LOG_ERROR, kRefusalDateFaultDaysLeft, 0,
+                "modifier days left: the date accessor faulted - refusing, not a guessed date");
+        return 0;
+    }
+
+    int expiry = 0;
+    if (!SafeRead(entry, kModifierExpiryOffset, expiry))
+    {
+        SayOnce(CK2NET_MODIFIER_LOG_ERROR, kRefusalReadFaultDaysLeft, HashText(name),
+                "modifier days left: the modifier entry could not be read for '%s' - answering "
+                "no days",
+                name);
+        return 0;
+    }
+    if (expiry <= kModifierNeverDateWord)
+    {
+        if (outDays != nullptr)
+            *outDays = -1;
+        return 1;
+    }
+    std::int64_t remaining = 0;
+    if (expiry > now)
+        remaining = (static_cast<std::int64_t>(expiry) - static_cast<std::int64_t>(now)) /
+                    kModifierDayTicks;
+    if (remaining > 2147483647)
+        remaining = 2147483647;
+    if (outDays != nullptr)
+        *outDays = static_cast<int>(remaining);
+    return 1;
+}
+
+int Ck2NetModifier_ReduceDays(void* character, const char* name, int days, int* outDays)
+{
+    if (g_engine == nullptr)
+    {
+        SayOnce(CK2NET_MODIFIER_LOG_ERROR, kRefusalUnboundReduce, 0,
+                "ck2net: the modifier entries are not wired in this load - nothing was reduced");
+        return 0;
+    }
+    if (!Alive(character) || name == nullptr || name[0] == '\0')
+        return 0;
+    if (days < 1)
+    {
+        SayOnce(CK2NET_MODIFIER_LOG_WARNING, kRefusalDaysReduce, 0,
+                "reduce_character_modifier: days must be at least 1 - nothing was changed");
+        return 0;
+    }
+
+    void* record = Record(character);
+    if (record == nullptr)
+    {
+        SayOnce(CK2NET_MODIFIER_LOG_WARNING, kRefusalNoRecordReduce, 0,
+                "reduce_character_modifier: the character has no record, so it holds no "
+                "modifier - nothing was changed");
+        return 0;
+    }
+
+    std::string key(name);
+    void* definition = ResolveDefinition(&key);
+    if (definition == nullptr)
+    {
+        SayOnce(CK2NET_MODIFIER_LOG_WARNING, kRefusalUnknownReduce, HashText(name),
+                "reduce_character_modifier: '%s' is not a modifier in this build's registry - "
+                "nothing was changed (said once per name)",
+                name);
+        return 0;
+    }
+    void* entry = FindEntry(record, definition);
+    if (entry == nullptr)
+        return 0;
+
+    int now = 0;
+    switch (ReadCurrentDate(now))
+    {
+    case DateRead::Ok:
+        break;
+    case DateRead::Missing:
+        SayOnce(CK2NET_MODIFIER_LOG_ERROR, kRefusalNoDateReduce, 0,
+                "reduce_character_modifier: the date accessor is not wired in this load - "
+                "nothing was changed");
+        return 0;
+    default:
+        SayOnce(CK2NET_MODIFIER_LOG_ERROR, kRefusalDateFaultReduce, 0,
+                "reduce_character_modifier: the date accessor faulted - nothing was changed");
+        return 0;
+    }
+
+    int expiry = 0;
+    if (!SafeRead(entry, kModifierExpiryOffset, expiry))
+    {
+        SayOnce(CK2NET_MODIFIER_LOG_ERROR, kRefusalReadFaultReduce, HashText(name),
+                "reduce_character_modifier: the modifier entry could not be read for '%s' - "
+                "nothing was changed",
+                name);
+        return 0;
+    }
+    if (expiry <= kModifierNeverDateWord)
+    {
+        if (outDays != nullptr)
+            *outDays = -1;
+        return 3;
+    }
+
+    const std::int64_t newExpiry =
+        static_cast<std::int64_t>(expiry) - static_cast<std::int64_t>(days) * kModifierDayTicks;
+    if (newExpiry <= static_cast<std::int64_t>(now) || newExpiry <= kModifierNeverDateWord)
+    {
+        if (!CallRemove(character, definition) ||
+            HoldsDefinition(Record(character), definition))
+        {
+            SayOnce(CK2NET_MODIFIER_LOG_ERROR, kRefusalRemoveFaultReduce, HashText(name),
+                    "reduce_character_modifier: the engine's remove call left '%s' in place - "
+                    "nothing was changed",
+                    name);
+            return 0;
+        }
+        if (outDays != nullptr)
+            *outDays = 0;
+        return 2;
+    }
+
+    const int written = static_cast<int>(newExpiry);
+    if (!SafeWrite(entry, kModifierExpiryOffset, written))
+    {
+        SayOnce(CK2NET_MODIFIER_LOG_ERROR, kRefusalWriteFaultReduce, HashText(name),
+                "reduce_character_modifier: the new expiry could not be written for '%s'",
+                name);
+        return 0;
+    }
+    if (outDays != nullptr)
+        *outDays = static_cast<int>((newExpiry - static_cast<std::int64_t>(now)) /
+                                    kModifierDayTicks);
+    return 1;
+}
+
+int Ck2NetModifier_ExtendDays(void* character, const char* name, int days, int* outDays)
+{
+    if (g_engine == nullptr)
+    {
+        SayOnce(CK2NET_MODIFIER_LOG_ERROR, kRefusalUnboundExtend, 0,
+                "ck2net: the modifier entries are not wired in this load - nothing was extended");
+        return 0;
+    }
+    if (!Alive(character) || name == nullptr || name[0] == '\0')
+        return 0;
+    if (days < 1)
+    {
+        SayOnce(CK2NET_MODIFIER_LOG_WARNING, kRefusalDaysExtend, 0,
+                "extend_character_modifier: days must be at least 1 - nothing was changed");
+        return 0;
+    }
+
+    void* record = Record(character);
+    if (record == nullptr)
+    {
+        SayOnce(CK2NET_MODIFIER_LOG_WARNING, kRefusalNoRecordExtend, 0,
+                "extend_character_modifier: the character has no record, so it holds no "
+                "modifier - nothing was changed");
+        return 0;
+    }
+
+    std::string key(name);
+    void* definition = ResolveDefinition(&key);
+    if (definition == nullptr)
+    {
+        SayOnce(CK2NET_MODIFIER_LOG_WARNING, kRefusalUnknownExtend, HashText(name),
+                "extend_character_modifier: '%s' is not a modifier in this build's registry - "
+                "nothing was changed (said once per name)",
+                name);
+        return 0;
+    }
+    void* entry = FindEntry(record, definition);
+    if (entry == nullptr)
+        return 0;
+
+    int now = 0;
+    switch (ReadCurrentDate(now))
+    {
+    case DateRead::Ok:
+        break;
+    case DateRead::Missing:
+        SayOnce(CK2NET_MODIFIER_LOG_ERROR, kRefusalNoDateExtend, 0,
+                "extend_character_modifier: the date accessor is not wired in this load - "
+                "nothing was changed");
+        return 0;
+    default:
+        SayOnce(CK2NET_MODIFIER_LOG_ERROR, kRefusalDateFaultExtend, 0,
+                "extend_character_modifier: the date accessor faulted - nothing was changed");
+        return 0;
+    }
+
+    int expiry = 0;
+    if (!SafeRead(entry, kModifierExpiryOffset, expiry))
+    {
+        SayOnce(CK2NET_MODIFIER_LOG_ERROR, kRefusalReadFaultExtend, HashText(name),
+                "extend_character_modifier: the modifier entry could not be read for '%s' - "
+                "nothing was changed",
+                name);
+        return 0;
+    }
+    if (expiry <= kModifierNeverDateWord)
+    {
+        if (outDays != nullptr)
+            *outDays = -1;
+        return 3;
+    }
+
+    const std::int64_t newExpiry =
+        static_cast<std::int64_t>(expiry) + static_cast<std::int64_t>(days) * kModifierDayTicks;
+    if (newExpiry > kModifierMaxDateWord || newExpiry > 0x7fffffff)
+    {
+        SayOnce(CK2NET_MODIFIER_LOG_WARNING, kRefusalCeilingExtend, 0,
+                "extend_character_modifier: the new expiry would pass the last exact date word "
+                "(446453376) - nothing was changed");
+        return 0;
+    }
+
+    const int written = static_cast<int>(newExpiry);
+    if (!SafeWrite(entry, kModifierExpiryOffset, written))
+    {
+        SayOnce(CK2NET_MODIFIER_LOG_ERROR, kRefusalWriteFaultExtend, HashText(name),
+                "extend_character_modifier: the new expiry could not be written for '%s'",
+                name);
+        return 0;
+    }
+    if (outDays != nullptr)
+    {
+        const std::int64_t remaining =
+            newExpiry > static_cast<std::int64_t>(now)
+                ? (newExpiry - static_cast<std::int64_t>(now)) / kModifierDayTicks
+                : 0;
+        *outDays = static_cast<int>(remaining);
+    }
+    return 1;
 }

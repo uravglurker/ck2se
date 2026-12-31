@@ -2295,6 +2295,18 @@
     {
         return Ck2NetModifier_RemoveAll(character);
     }
+    unsigned char __cdecl StubModifierDaysLeft(void* character, const char* name, int* outDays)
+    {
+        return Ck2NetModifier_DaysLeft(character, name, outDays);
+    }
+    int __cdecl StubModifierReduceDays(void* character, const char* name, int days, int* outDays)
+    {
+        return Ck2NetModifier_ReduceDays(character, name, days, outDays);
+    }
+    int __cdecl StubModifierExtendDays(void* character, const char* name, int days, int* outDays)
+    {
+        return Ck2NetModifier_ExtendDays(character, name, days, outDays);
+    }
 
     // The test host stands in for the native game-thread queue: a bare token queue the pump
     // thread drains by calling the managed executor thunk the host registered.

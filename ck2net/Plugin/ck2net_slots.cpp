@@ -530,6 +530,22 @@ unsigned char __cdecl StubRemoveModifiers(void*) {
     return 0;
 }
 
+unsigned char __cdecl StubModifierDaysLeft(void*, const char*, int* outDays) {
+    if (outDays != nullptr) *outDays = -2;
+    ModifiersNotWired();
+    return 0;
+}
+
+int __cdecl StubModifierReduceDays(void*, const char*, int, int*) {
+    ModifiersNotWired();
+    return 0;
+}
+
+int __cdecl StubModifierExtendDays(void*, const char*, int, int*) {
+    ModifiersNotWired();
+    return 0;
+}
+
 
 std::uint64_t SplitMix64(std::uint64_t& state) {
     state += 0x9E3779B97F4A7C15ull;

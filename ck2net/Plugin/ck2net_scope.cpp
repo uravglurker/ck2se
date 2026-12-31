@@ -972,6 +972,42 @@ unsigned char __cdecl TableRemoveModifiers(void* character) {
     return result;
 }
 
+unsigned char __cdecl TableModifierDaysLeft(void* character, const char* name, int* outDays) {
+    unsigned char result = 0;
+    __try {
+        result = Ck2NetModifier_DaysLeft(character, name, outDays);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        Log(2, "ModifierDaysLeft faulted (exception 0x%08lx) - answering no days",
+            GetExceptionCode());
+        result = 0;
+    }
+    return result;
+}
+
+int __cdecl TableModifierReduceDays(void* character, const char* name, int days, int* outDays) {
+    int result = 0;
+    __try {
+        result = Ck2NetModifier_ReduceDays(character, name, days, outDays);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        Log(2, "ModifierReduceDays faulted (exception 0x%08lx) - nothing was changed",
+            GetExceptionCode());
+        result = 0;
+    }
+    return result;
+}
+
+int __cdecl TableModifierExtendDays(void* character, const char* name, int days, int* outDays) {
+    int result = 0;
+    __try {
+        result = Ck2NetModifier_ExtendDays(character, name, days, outDays);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        Log(2, "ModifierExtendDays faulted (exception 0x%08lx) - nothing was changed",
+            GetExceptionCode());
+        result = 0;
+    }
+    return result;
+}
+
 namespace {
 
 // One explicit clean evaluation context for game-thread work outside a body, held until the

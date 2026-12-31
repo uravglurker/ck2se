@@ -10711,6 +10711,31 @@ int wmain(int argc, wchar_t** argv)
     table->ClearGlobalFlag("table_probe");
     Say("[test-host] global flags: the three table words reach their stand-ins\n");
 
+    // The three modifier duration rows reach the fixture's modifier engine.
+    {
+        int days = -2;
+        if (table->ModifierDaysLeft(FakeCharacter, "student_of_strategy", &days) != 0 ||
+            days != -2)
+            return Fail("the ModifierDaysLeft table word answered for an unheld modifier");
+        if (table->AddModifier(FakeCharacter, "student_of_strategy", 10, 0) != 1)
+            return Fail("the fixture refused a timed modifier before the duration rows");
+        if (table->ModifierDaysLeft(FakeCharacter, "student_of_strategy", &days) != 1 ||
+            days != 10)
+            return Fail("ModifierDaysLeft did not report the 10 days the add set (reported %d)",
+                        days);
+        if (table->ModifierReduceDays(FakeCharacter, "student_of_strategy", 3, &days) != 1 ||
+            days != 7)
+            return Fail("ModifierReduceDays did not take 3 days off (reported %d)", days);
+        if (table->ModifierExtendDays(FakeCharacter, "student_of_strategy", 5, &days) != 1 ||
+            days != 12)
+            return Fail("ModifierExtendDays did not add 5 days (reported %d)", days);
+        if (table->ModifierReduceDays(FakeCharacter, "student_of_strategy", 12, &days) != 2)
+            return Fail("ModifierReduceDays did not remove the modifier at zero");
+        if (table->HasModifier(FakeCharacter, "student_of_strategy") != 0)
+            return Fail("the modifier survived a reduce to zero");
+        Say("[test-host] modifier duration: the three table words reach their stand-ins\n");
+    }
+
     int hostResultAgain = reinterpret_cast<int(__cdecl*)(void*)>(initializeHostPointer)(table);
     Say("[test-host] host: Ck2NetHost_Initialize (again) -> %d\n", hostResultAgain);
     if (hostResultAgain != 0)

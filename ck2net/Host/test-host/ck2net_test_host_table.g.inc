@@ -1,7 +1,7 @@
 // GENERATED FILE - do not edit. Regenerate with: dotnet tools/Ck2se/Tools/bin/Release/net10.0/Ck2se.Tools.dll gen-abi
 //
 // Source: ck2net/gen/abi.csv
-//   sha256 3374f66b9603118b2d6506233763bc655523860dba1138ac9d8ec6ed3618e529; every function word points at its Stub<Name> stand-in.
+//   sha256 4a91a9704ba25809f2b22aae375f234ba190da5a094c4d339a30e47e27f9327b; every function word points at its Stub<Name> stand-in.
 
         table->RegisterTrigger = &StubRegisterTrigger;
         table->RegisterEffect = &StubRegisterEffect;
@@ -218,3 +218,6 @@
         table->HasGlobalFlag = &StubHasGlobalFlag;
         table->SetGlobalFlag = &StubSetGlobalFlag;
         table->ClearGlobalFlag = &StubClearGlobalFlag;
+        table->ModifierDaysLeft = &StubModifierDaysLeft;
+        table->ModifierReduceDays = &StubModifierReduceDays;
+        table->ModifierExtendDays = &StubModifierExtendDays;

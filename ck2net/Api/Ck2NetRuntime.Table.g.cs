@@ -1,7 +1,7 @@
 // GENERATED FILE - do not edit. Regenerate with: dotnet tools/Ck2se/Tools/bin/Release/net10.0/Ck2se.Tools.dll gen-abi
 //
 // Source: ck2net/gen/abi.csv
-//   sha256 3374f66b9603118b2d6506233763bc655523860dba1138ac9d8ec6ed3618e529; 216 table words, ABI version 111, 1728 bytes on x64.
+//   sha256 4a91a9704ba25809f2b22aae375f234ba190da5a094c4d339a30e47e27f9327b; 219 table words, ABI version 112, 1752 bytes on x64.
 
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -10,13 +10,13 @@ namespace Ck2Net.Api
 {
     internal static unsafe partial class Ck2NetRuntime
     {
-        internal const int Version = 111;
+        internal const int Version = 112;
 
-        internal const int TableWords = 216;
+        internal const int TableWords = 219;
 
-        internal const int TableBytes = 1728;
+        internal const int TableBytes = 1752;
 
-        internal const int EntryCount = 215;
+        internal const int EntryCount = 218;
 
         /// <summary>The host's function table. Append, never insert or reorder.</summary>
         [StructLayout(LayoutKind.Sequential)]
@@ -454,6 +454,12 @@ namespace Ck2Net.Api
             public delegate* unmanaged[Cdecl]<nint, void> SetGlobalFlag;
             // ClearGlobalFlag: Clears the bare flag name from the world's flag store at world+0x68 by probing the intern table only; an unknown name is a no-op and interns nothing; an unresolved world or unreadable store writes nothing with one line.
             public delegate* unmanaged[Cdecl]<nint, void> ClearGlobalFlag;
+            // ModifierDaysLeft: Reads the remaining duration of a held character modifier: resolves the name, finds the instance whose +0x10 is the definition, clears *outDays to -2 and writes -1 for a permanent modifier (expiry at or below the 1.1.1 sentinel 0x29C77F8) or the remaining whole days (expiry - now)/0x18 clamped at 0 against the engine date accessor; answers 1 held and 0 for an empty or dead character, no record, unknown name (one line per name) or an unheld modifier.
+            public delegate* unmanaged[Cdecl]<nint, nint, int*, byte> ModifierDaysLeft;
+            // ModifierReduceDays: Subtracts days (>= 1) from the remaining duration of a held character modifier and removes it outright through the engine remove body when the remainder is <= 0 or at the sentinel, otherwise writes the new expiry int at entry+0x18; a permanent modifier answers 3 untouched; answers 1 changed (*outDays days left), 2 removed (*outDays 0), 0 refused (days < 1, empty/dead character, no record, unknown name, not held, missing date accessor, ceiling/overflow or fault; nothing written).
+            public delegate* unmanaged[Cdecl]<nint, nint, int, int*, int> ModifierReduceDays;
+            // ModifierExtendDays: Adds days (>= 1) to the remaining duration of a held character modifier by writing the new expiry int at entry+0x18 while it stays at or below the last date word whose float year product is exact (446453376); a permanent modifier answers 3 untouched; answers 1 changed (*outDays days left), 3 no deadline, 0 refused (days < 1, over the ceiling, empty/dead character, no record, unknown name, not held, missing date accessor or fault; nothing written); 2 removed is never answered.
+            public delegate* unmanaged[Cdecl]<nint, nint, int, int*, int> ModifierExtendDays;
         }
 
         /// <summary>Fills every null table word with a fail-closed stub so no bound table has a null word.</summary>
@@ -889,6 +895,12 @@ namespace Ck2Net.Api
                 table.SetGlobalFlag = &RefuseAbiWord_55;
             if (table.ClearGlobalFlag == null)
                 table.ClearGlobalFlag = &RefuseAbiWord_55;
+            if (table.ModifierDaysLeft == null)
+                table.ModifierDaysLeft = &RefuseAbiWord_83;
+            if (table.ModifierReduceDays == null)
+                table.ModifierReduceDays = &RefuseAbiWord_84;
+            if (table.ModifierExtendDays == null)
+                table.ModifierExtendDays = &RefuseAbiWord_84;
         }
 
         /// <summary>True when every function word of the table is non-null.</summary>
@@ -1108,7 +1120,10 @@ namespace Ck2Net.Api
                    table.ReadSpriteOptions != null &&
                    table.HasGlobalFlag != null &&
                    table.SetGlobalFlag != null &&
-                   table.ClearGlobalFlag != null;
+                   table.ClearGlobalFlag != null &&
+                   table.ModifierDaysLeft != null &&
+                   table.ModifierReduceDays != null &&
+                   table.ModifierExtendDays != null;
         }
 
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
@@ -1445,6 +1460,10 @@ namespace Ck2Net.Api
 
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
     private static byte RefuseAbiWord_83(nint p0, nint p1, int* p2)
+    { return 0; }
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static int RefuseAbiWord_84(nint p0, nint p1, int p2, int* p3)
     { return 0; }
 
     }

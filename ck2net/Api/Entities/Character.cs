@@ -1077,5 +1077,51 @@ namespace Ck2Net.Api
         {
             return Ck2NetRuntime.Host.RemoveModifiers(RawPointer) != 0;
         }
+
+        /// <summary>Remaining whole days on a held character modifier (ABI 217): `null` when not
+        /// held, unknown, an empty or dead handle or refused; -1 for a permanent modifier (expiry
+        /// at or below the 1.1.1 sentinel 0x29C77F8); 0 on the expiry day itself; otherwise
+        /// (expiry - now) / 0x18. 0x1401B8160#L58-L64, 0x1401C7210#L34</summary>
+        public int? ModifierDaysLeft(string? name)
+        {
+            if (string.IsNullOrEmpty(name))
+                return null;
+            int days = -2;
+            return Ck2NetRuntime.ModifierDaysLeft(RawPointer, name, &days) != 0 ? days : null;
+        }
+
+        /// <summary>Subtracts days (ABI 218) from a timed modifier's remaining duration: the
+        /// new expiry is written to entry+0x18 (Changed), or the modifier is removed through the
+        /// engine remove body when the remainder is at or below today or the sentinel (Removed).
+        /// A permanent modifier answers NoDeadline, untouched; days below 1 is refused.</summary>
+        public DurationChangeResult ReduceModifier(string? name, int days)
+        {
+            if (string.IsNullOrEmpty(name))
+                return DurationChangeResult.Refused;
+            int left = 0;
+            return (DurationChangeResult)Ck2NetRuntime.ModifierReduceDays(RawPointer, name, days, &left);
+        }
+
+        /// <summary>Adds days (ABI 219) to a timed modifier's remaining duration by writing the
+        /// new expiry to entry+0x18 (Changed); a permanent modifier answers NoDeadline, untouched.
+        /// Refused when days is below 1 or the new expiry passes 446453376. 0x1401B8410#L27-L50</summary>
+        public DurationChangeResult ExtendModifier(string? name, int days)
+        {
+            if (string.IsNullOrEmpty(name))
+                return DurationChangeResult.Refused;
+            int left = 0;
+            return (DurationChangeResult)Ck2NetRuntime.ModifierExtendDays(RawPointer, name, days, &left);
+        }
+    }
+
+    /// <summary>The result of a timed-duration change (ReduceModifier/ExtendModifier and the flag
+    /// counterparts): Refused writes nothing; Changed moved the deadline; Removed (reduce only)
+    /// removed the thing outright; NoDeadline is a permanent or untimed thing left untouched.</summary>
+    public enum DurationChangeResult
+    {
+        Refused = 0,
+        Changed = 1,
+        Removed = 2,
+        NoDeadline = 3,
     }
 }

@@ -204,6 +204,26 @@ namespace Ck2Net.Api
                 return Host.RemoveProvinceModifier(provinceId, (nint)utf8);
         }
 
+        internal static unsafe byte ModifierDaysLeft(nint character, string name, int* outDays)
+        {
+            fixed (byte* utf8 = Utf8Z(name))
+                return Host.ModifierDaysLeft(character, (nint)utf8, outDays);
+        }
+
+        internal static unsafe int ModifierReduceDays(nint character, string name, int days,
+                                                       int* outDays)
+        {
+            fixed (byte* utf8 = Utf8Z(name))
+                return Host.ModifierReduceDays(character, (nint)utf8, days, outDays);
+        }
+
+        internal static unsafe int ModifierExtendDays(nint character, string name, int days,
+                                                       int* outDays)
+        {
+            fixed (byte* utf8 = Utf8Z(name))
+                return Host.ModifierExtendDays(character, (nint)utf8, days, outDays);
+        }
+
         /// <summary>`create_character = { ... }`: one native creator call, the handle it returns is
         /// the world-owned character. A null pointer is one of the pre-flight refusals; it says
         /// nothing about a fault inside the creator after the character is registered.</summary>

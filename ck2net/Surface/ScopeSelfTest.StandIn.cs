@@ -378,6 +378,36 @@ internal static unsafe partial class ScopeSelfTest
     private static void StandInClearGlobalFlag(nint name) =>
         GlobalFlagCalls.Add("clear:" + Text(name));
 
+    private static readonly List<string> ModifierDurationCalls = new();
+    private static int _modifierDaysLeftAnswer = 1;
+    private static int _modifierDaysLeftDays = 3;
+    private static int _modifierChangeAnswer = 1;
+    private static int _modifierChangeOutDays = 5;
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte StandInModifierDaysLeft(nint pointer, nint name, int* outDays)
+    {
+        ModifierDurationCalls.Add("days:" + Text(name));
+        if (outDays != null) *outDays = _modifierDaysLeftDays;
+        return (byte)_modifierDaysLeftAnswer;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static int StandInModifierReduceDays(nint pointer, nint name, int days, int* outDays)
+    {
+        ModifierDurationCalls.Add("reduce:" + Text(name) + ":" + days);
+        if (outDays != null) *outDays = _modifierChangeOutDays;
+        return _modifierChangeAnswer;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static int StandInModifierExtendDays(nint pointer, nint name, int days, int* outDays)
+    {
+        ModifierDurationCalls.Add("extend:" + Text(name) + ":" + days);
+        if (outDays != null) *outDays = _modifierChangeOutDays;
+        return _modifierChangeAnswer;
+    }
+
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
     private static int StandInOpinionOf(nint pointer, nint other) =>
         pointer == MePointer && other == LiegePointer ? 40 : 0;
