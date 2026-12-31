@@ -1621,6 +1621,10 @@ void SetActiveUserDirectorySource(ActiveUserDirectoryFn source) noexcept {
     g_activeUserDirectorySource = source;
 }
 
+ActiveUserDirectoryFn ActiveUserDirectorySource() noexcept {
+    return g_activeUserDirectorySource;
+}
+
 bool ResolveSaveEventPath(const char* streamPathUtf8, char* buffer, int capacity) noexcept {
     if (buffer != nullptr && capacity > 0) buffer[0] = '\0';
     if (streamPathUtf8 == nullptr || streamPathUtf8[0] == '\0') return false;

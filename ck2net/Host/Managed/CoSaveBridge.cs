@@ -27,8 +27,20 @@ namespace Ck2Net.Host
         private const int EventLoadBegin = 3;
         private const int EventLoadEnd = 4;
 
-        // Test-host only: set while proving an observer failure is logged and never reaches the native caller.
+        // Test-host only: the harness sets this while proving an observer failure is logged and
+        // never reaches the native caller. The game leaves it unset.
         private const string FaultVariable = "CK2NET_TEST_COSAVE_FAULT";
+        // The test host sets CK2NET_TEST_TIMEOUT_SCALE for every fixture run; the game never sets it.
+        private static readonly bool s_testHost =
+            Environment.GetEnvironmentVariable("CK2NET_TEST_TIMEOUT_SCALE") is not null;
+
+        static CoSaveBridge()
+        {
+            int size = Marshal.SizeOf<CoSaveEventNative>();
+            if (size != 40)
+                throw new InvalidOperationException(
+                    $"CoSaveEventNative is {size} bytes; the native CoSaveEvent is 40");
+        }
 
         internal static void Install()
         {
@@ -48,7 +60,7 @@ namespace Ck2Net.Host
             {
                 if (eventPointer == 0)
                     return;
-                if (Environment.GetEnvironmentVariable(FaultVariable) == "1")
+                if (s_testHost && Environment.GetEnvironmentVariable(FaultVariable) == "1")
                     throw new InvalidOperationException("injected test fault");
                 CoSaveEventNative record = *(CoSaveEventNative*)eventPointer;
                 switch (record.Event)

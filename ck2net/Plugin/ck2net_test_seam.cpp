@@ -3088,6 +3088,13 @@ CK2SE_PLUGIN_EXPORT void Ck2NetTest_SetActiveUserDirectory(const char* utf8) {
     std::snprintf(g_testActiveUserDirectory, sizeof(g_testActiveUserDirectory), "%s", utf8);
     ck2net::SetActiveUserDirectorySource(&TestActiveUserDirectory);
 }
+CK2SE_PLUGIN_EXPORT void* Ck2NetTest_ActiveUserDirectorySource() {
+    return reinterpret_cast<void*>(ck2net::ActiveUserDirectorySource());
+}
+CK2SE_PLUGIN_EXPORT void Ck2NetTest_RestoreActiveUserDirectorySource(void* source) {
+    ck2net::SetActiveUserDirectorySource(
+        reinterpret_cast<ck2net::ActiveUserDirectoryFn>(source));
+}
 CK2SE_PLUGIN_EXPORT unsigned char Ck2NetTest_WriteGameTime(const int* request, int* reply) {
     return ck2net::GameTimeWrite(request, reply);
 }

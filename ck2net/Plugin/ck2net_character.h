@@ -961,6 +961,7 @@ int __cdecl GetSaveDirectory(char* buffer, int capacity) noexcept;
 // calling (game) thread: the folder includes the enabled mods' user_dir mount when one is set.
 using ActiveUserDirectoryFn = std::uint32_t (*)(char* buffer, std::uint32_t capacity);
 void SetActiveUserDirectorySource(ActiveUserDirectoryFn source) noexcept;
+ActiveUserDirectoryFn ActiveUserDirectorySource() noexcept;
 
 // The save-event bridge's absolute save path, on the game thread: validates the relative
 // "save games/..." stream path and joins it with the live active user directory using

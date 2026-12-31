@@ -67,6 +67,8 @@ void RunSaveBridgeTests(HMODULE module) {
     using SaveSerialisingFn = int (*)();
     using SetSaveSerialisingFn = void (*)(int);
     using TickFn = int (*)();
+    using ActiveUserDirectorySourceFn = void* (*)();
+    using RestoreActiveUserDirectorySourceFn = void (*)(void*);
 
     auto setActiveUserDirectory = reinterpret_cast<SetActiveUserDirectoryFn>(
         GetProcAddress(module, "Ck2NetTest_SetActiveUserDirectory"));
@@ -83,16 +85,24 @@ void RunSaveBridgeTests(HMODULE module) {
     auto setSaveSerialising = reinterpret_cast<SetSaveSerialisingFn>(
         GetProcAddress(module, "Ck2NetTest_SetSaveSerialising"));
     auto tick = reinterpret_cast<TickFn>(GetProcAddress(module, "Ck2NetTest_Tick"));
+    auto activeUserDirectorySource = reinterpret_cast<ActiveUserDirectorySourceFn>(
+        GetProcAddress(module, "Ck2NetTest_ActiveUserDirectorySource"));
+    auto restoreActiveUserDirectorySource = reinterpret_cast<RestoreActiveUserDirectorySourceFn>(
+        GetProcAddress(module, "Ck2NetTest_RestoreActiveUserDirectorySource"));
     Check(setActiveUserDirectory != nullptr && saveEventFull != nullptr &&
               setSaveObserver != nullptr && observerInstalled != nullptr &&
               saveObserver != nullptr && saveSerialising != nullptr &&
-              setSaveSerialising != nullptr && tick != nullptr,
+              setSaveSerialising != nullptr && tick != nullptr &&
+              activeUserDirectorySource != nullptr &&
+              restoreActiveUserDirectorySource != nullptr,
           "the save-event bridge seams are exported");
     if (setActiveUserDirectory == nullptr || saveEventFull == nullptr ||
         setSaveObserver == nullptr || observerInstalled == nullptr || saveObserver == nullptr ||
-        saveSerialising == nullptr || setSaveSerialising == nullptr || tick == nullptr)
+        saveSerialising == nullptr || setSaveSerialising == nullptr || tick == nullptr ||
+        activeUserDirectorySource == nullptr || restoreActiveUserDirectorySource == nullptr)
         return;
 
+    void* const savedActiveSource = activeUserDirectorySource();
     void* const savedObserver = saveObserver();
     Check(observerInstalled() == 1,
           "the managed host installed its save-event observer through ABI 107");
@@ -232,9 +242,11 @@ void RunSaveBridgeTests(HMODULE module) {
     g_idlerCell = savedIdler;
     tick();
     setSaveObserver(savedObserver);
-    setActiveUserDirectory(nullptr);
+    restoreActiveUserDirectorySource(savedActiveSource);
     Check(observerInstalled() == (savedObserver != nullptr ? 1 : 0),
           "the managed host observer is restored after the native forwarding proof");
+    Check(activeUserDirectorySource() == savedActiveSource,
+          "the plugin's active user directory source is restored after the seam proof");
 }
 
 }  // namespace ck2net_test
