@@ -386,6 +386,32 @@ void RunSpriteTests(HMODULE module) {
         GetProcAddress(module, "Ck2NetTest_SpriteTextureSlotKey"));
     auto releaseTextureSlot = reinterpret_cast<int (*)(const char*)>(
         GetProcAddress(module, "Ck2NetTest_SpriteReleaseTextureSlot"));
+    auto registryFault = reinterpret_cast<void (*)(int)>(
+        GetProcAddress(module, "Ck2NetTest_SpriteRegistryFault"));
+    auto registryMetrics = reinterpret_cast<void (*)(int*)>(
+        GetProcAddress(module, "Ck2NetTest_SpriteRegistryMetrics"));
+    auto typeInfo = reinterpret_cast<int (*)(const char*, int*)>(
+        GetProcAddress(module, "Ck2NetTest_SpriteTypeInfo"));
+    auto typeName = reinterpret_cast<int (*)(const char*, char*, int)>(
+        GetProcAddress(module, "Ck2NetTest_SpriteTypeName"));
+    auto typeKey = reinterpret_cast<int (*)(const char*, char*, int)>(
+        GetProcAddress(module, "Ck2NetTest_SpriteTypeKey"));
+    auto typeDelayBits = reinterpret_cast<int (*)(const char*, int, int*)>(
+        GetProcAddress(module, "Ck2NetTest_SpriteTypeDelayBits"));
+    auto typePointer = reinterpret_cast<void* (*)(const char*)>(
+        GetProcAddress(module, "Ck2NetTest_SpriteTypePointer"));
+    auto seedType = reinterpret_cast<void* (*)(const char*)>(
+        GetProcAddress(module, "Ck2NetTest_SpriteRegistrySeedType"));
+    auto simulateModeSwitch = reinterpret_cast<int (*)(const char*)>(
+        GetProcAddress(module, "Ck2NetTest_SpriteRegistrySimulateModeSwitch"));
+    auto createInstance = reinterpret_cast<void* (*)(const char*, int)>(
+        GetProcAddress(module, "Ck2NetTest_SpriteRegistryCreateInstance"));
+    auto destroyType = reinterpret_cast<int (*)(const char*)>(
+        GetProcAddress(module, "Ck2NetTest_SpriteRegistryDestroyType"));
+    auto instanceInfo = reinterpret_cast<void (*)(void*, int*)>(
+        GetProcAddress(module, "Ck2NetTest_SpriteInstanceInfo"));
+    auto gfxHelper = reinterpret_cast<int (*)(const char*, int*)>(
+        GetProcAddress(module, "Ck2NetTest_SpriteGfxHelper"));
     Check(declareSprite != nullptr && hasSprite != nullptr && pendingCount != nullptr &&
               workerCount != nullptr && markSprites != nullptr && rollbackTo != nullptr &&
               applyContent != nullptr && resetApplied != nullptr && clearPending != nullptr &&
@@ -395,7 +421,12 @@ void RunSpriteTests(HMODULE module) {
               setGameDir != nullptr && tick != nullptr && uploadReset != nullptr &&
               uploadScene != nullptr && uploadFault != nullptr && uploadMapHit != nullptr &&
               uploadMetrics != nullptr && uploadPixel != nullptr && textureSlot != nullptr &&
-              textureSlotKey != nullptr && releaseTextureSlot != nullptr,
+              textureSlotKey != nullptr && releaseTextureSlot != nullptr &&
+              registryFault != nullptr && registryMetrics != nullptr && typeInfo != nullptr &&
+              typeName != nullptr && typeKey != nullptr && typeDelayBits != nullptr &&
+              typePointer != nullptr && seedType != nullptr && simulateModeSwitch != nullptr &&
+              createInstance != nullptr && destroyType != nullptr && instanceInfo != nullptr &&
+              gfxHelper != nullptr,
           "the sprite seams are exported");
     if (declareSprite == nullptr || hasSprite == nullptr || pendingCount == nullptr ||
         workerCount == nullptr || markSprites == nullptr || rollbackTo == nullptr ||
@@ -406,7 +437,11 @@ void RunSpriteTests(HMODULE module) {
         setGameDir == nullptr || tick == nullptr || uploadReset == nullptr ||
         uploadScene == nullptr || uploadFault == nullptr || uploadMapHit == nullptr ||
         uploadMetrics == nullptr || uploadPixel == nullptr || textureSlot == nullptr ||
-        textureSlotKey == nullptr || releaseTextureSlot == nullptr)
+        textureSlotKey == nullptr || releaseTextureSlot == nullptr || registryFault == nullptr ||
+        registryMetrics == nullptr || typeInfo == nullptr || typeName == nullptr ||
+        typeKey == nullptr || typeDelayBits == nullptr || typePointer == nullptr ||
+        seedType == nullptr || simulateModeSwitch == nullptr || createInstance == nullptr ||
+        destroyType == nullptr || instanceInfo == nullptr || gfxHelper == nullptr)
         return;
 
     // The upload double: a fake device/handler scene so SpriteTick's game-thread half runs
@@ -1307,6 +1342,312 @@ void RunSpriteTests(HMODULE module) {
         Check(textureSlot("GFX_release", slot) == 0 &&
                   textureSlotKey("GFX_release", releaseKey, 128) == 0,
               "slot release: the seam query no longer answers the released slot");
+    }
+
+    // ---- sprite type registration: plain spriteType (0x1a8, vtable 0x1410E1A90) ----
+    auto getRegistryMetrics = [&](int* metrics) { registryMetrics(metrics); };
+    auto floatBits = [](float value) {
+        int bits = 0;
+        std::memcpy(&bits, &value, 4);
+        return bits;
+    };
+    {
+        clearPending();
+        resetApplied();
+        uploadReset(0, 4096, 4096);
+        registryFault(0);
+        Check(queueSprite("GFX_type_plain", "gfx/pixel.png") && readyCount() == 1,
+              "type plain: the finished job reaches the tick");
+        const std::size_t beforeLog = g_pluginLog.size();
+        tick();
+        Check(readyCount() == 0 && hasSprite("GFX_type_plain") == 1,
+              "type plain: the tick registers the name");
+        int registry[18] = {};
+        getRegistryMetrics(registry);
+        Check(registry[0] == 1 && registry[1] == 0 && registry[2] == 1 &&
+                  registry[3] == 0 && registry[4] == 1 && registry[5] == 2 &&
+                  registry[6] == 1 && registry[8] == 1 && registry[9] == 1 &&
+                  registry[10] == 0 && registry[12] == 0,
+              "type plain: one 0x1a8 allocation, ctor, two string writes, insert, finalise");
+        int info[18] = {};
+        Check(typeInfo("GFX_type_plain", info) == 1 && info[0] == 1 && info[1] == 0x36 &&
+                  info[2] == 1 && info[3] == 0x434B3253 && info[4] == 1 && info[5] == 0 &&
+                  info[6] == 0 && info[7] == 0 && info[8] == 1 && info[12] == 1 &&
+                  info[13] == 0 && info[14] == 0,
+              "type plain: kind 0x36, noOfFrames 1, magic, plain vtable, +0x4c set before slot "
+              "0x30");
+        char typeNameOut[128] = {};
+        char typeKeyOut[256] = {};
+        Check(typeName("GFX_type_plain", typeNameOut, 128) == 1 &&
+                  std::string(typeNameOut) == "GFX_type_plain",
+              "type plain: the map key name at +0x10 matches");
+        Check(typeKey("GFX_type_plain", typeKeyOut, 256) == 1 &&
+                  std::string(typeKeyOut) == "ck2net/sprite/spritemod/GFX_type_plain",
+              "type plain: textureFile at +0x78 is the injected key");
+        Check(typePointer("GFX_type_plain") != nullptr,
+              "type plain: the type object is in the sprite-type map");
+        Check(LoggedLineSince(beforeLog, "sprite 'GFX_type_plain' (mod 'spritemod'): registered "
+                                         "(plain, 2x2 x 1 frames, strip 2x2, texture slot 0, "
+                                         "source 'gfx/pixel.png')"),
+              "type plain: one registration line names plain, frame and strip dims and slot");
+    }
+
+    // ---- sprite type registration: animated frameAnimatedSpriteType (vtable copy) ----
+    {
+        clearPending();
+        resetApplied();
+        uploadReset(0, 4096, 4096);
+        registryFault(0);
+        Check(queueSprite("GFX_type_anim", "gfx/anim.gif") && readyCount() == 1,
+              "type animated: the five-frame gif reaches the tick");
+        const std::size_t beforeLog = g_pluginLog.size();
+        tick();
+        Check(readyCount() == 0 && hasSprite("GFX_type_anim") == 1,
+              "type animated: the tick registers the name");
+        int registry[18] = {};
+        getRegistryMetrics(registry);
+        Check(registry[0] == 1 && registry[2] == 2 && registry[3] == 1 && registry[4] == 1 &&
+                  registry[6] == 1 && registry[8] == 1 && registry[9] == 1 &&
+                  registry[12] == 1,
+              "type animated: type + delay table allocations, one vtable copy, insert, finalise");
+        int info[18] = {};
+        Check(typeInfo("GFX_type_anim", info) == 1 && info[1] == 0x1E2 && info[2] == 5 &&
+                  info[3] == 0x434B3253 && info[4] == 5 && info[5] == 1 && info[6] == 3 &&
+                  info[7] == 0 && info[8] == 1 && info[9] == floatBits(1.0f) &&
+                  info[10] == 0 && info[11] == 1 && info[13] == 1 && info[15] == 1 &&
+                  info[16] == 1 && info[17] == 1,
+              "type animated: kind 0x1e2, 5 frames, loop 1+1=2 total plays, rate 1.0f, not "
+              "looping, PlayOnShow 1, patched vtable copy with base words identical");
+        int delayBitsOut = 0;
+        Check(typeDelayBits("GFX_type_anim", 0, &delayBitsOut) == 1 &&
+                  delayBitsOut == floatBits(0.05f) &&
+                  typeDelayBits("GFX_type_anim", 4, &delayBitsOut) == 1 &&
+                  delayBitsOut == floatBits(0.03f),
+              "type animated: the delay table holds the per-frame seconds");
+        Check(LoggedLineSince(beforeLog, "sprite 'GFX_type_anim' (mod 'spritemod'): registered "
+                                         "(animated, 4x4 x 5 frames, strip 20x4, texture slot 0, "
+                                         "source 'gfx/anim.gif')"),
+              "type animated: one registration line names animated, frame and strip dims");
+        void* instanceObject = createInstance("GFX_type_anim", 0x1234);
+        int instance[9] = {};
+        instanceInfo(instanceObject, instance);
+        Check(instanceObject != nullptr && instance[0] == 1 && instance[1] == 1 &&
+                  instance[2] == 0 && instance[3] == 0 && instance[4] == 0 &&
+                  instance[5] == 0 && instance[6] == 1 && instance[7] == 1 &&
+                  instance[8] == 0x200,
+              "type animated: the patched factory builds a 0x200 instance with +0x62 = 1, "
+              "playsDone 0 and def at +0x1e8");
+        int afterInstance[18] = {};
+        getRegistryMetrics(afterInstance);
+        Check(afterInstance[14] == 1 && afterInstance[15] == 1,
+              "type animated: the factory allocates 0x200 and registers the instance once");
+        Check(destroyType("GFX_type_anim") == 1,
+              "type animated: the map entry can be destroyed for the lifetime check");
+        int afterDestroy[18] = {};
+        getRegistryMetrics(afterDestroy);
+        Check(afterDestroy[11] == 1 && afterDestroy[1] == 2 && afterDestroy[2] == 1 &&
+                  typePointer("GFX_type_anim") == nullptr,
+              "type animated: the patched destructor frees the delay table then calls "
+              "FUN_140c9c540 (delay table and type freed; the live instance block remains)");
+    }
+
+    // ---- duplicate name: an engine (.gfx) type wins and is left untouched ----
+    {
+        clearPending();
+        resetApplied();
+        uploadReset(0, 4096, 4096);
+        registryFault(0);
+        void* seeded = seedType("GFX_gfx_collide");
+        Check(seeded != nullptr, "map collision: seeded an engine sprite-type object");
+        Check(queueSprite("GFX_gfx_collide", "gfx/pixel.png") && readyCount() == 1,
+              "map collision: the job reaches the tick");
+        const std::size_t beforeLog = g_pluginLog.size();
+        tick();
+        Check(CountLoggedSince(beforeLog, "sprite 'GFX_gfx_collide' (mod 'spritemod'): the "
+                                          "sprite-type map already holds that name - refused, "
+                                          "nothing registered") == 1,
+              "map collision: one warning line and nothing registered");
+        int metrics[17] = {};
+        getMetrics(metrics);
+        int registry[18] = {};
+        getRegistryMetrics(registry);
+        Check(hasSprite("GFX_gfx_collide") == 0 && metrics[0] == 0 && metrics[4] == 0 &&
+                  metrics[6] == 0 && registry[0] == 0 && registry[4] == 0 &&
+                  registry[6] == 0,
+              "map collision: no texture, wrapper, slot or sprite type is allocated");
+        int info[18] = {};
+        Check(typePointer("GFX_gfx_collide") == seeded &&
+                  typeInfo("GFX_gfx_collide", info) == 1 && info[3] == 0 && info[2] == 0,
+              "map collision: the engine object stays in the map untouched");
+    }
+
+    // ---- duplicate name: an earlier CK2NET sprite wins ----
+    {
+        clearPending();
+        resetApplied();
+        uploadReset(0, 4096, 4096);
+        registryFault(0);
+        Check(queueSprite("GFX_dup_typed", "gfx/pixel.png") && readyCount() == 1,
+              "net duplicate: the first declaration reaches the tick");
+        tick();
+        void* first = typePointer("GFX_dup_typed");
+        Check(first != nullptr && hasSprite("GFX_dup_typed") == 1,
+              "net duplicate: the first declaration registers its type");
+        Check(declareIn("othermod", "GFX_dup_typed", "gfx/pixel.png", modRootUtf8.c_str(), size,
+                        version, 1, -1, 0, 0, 1) == 1,
+              "net duplicate: a second mod declares the same name");
+        resetApplied();
+        applyContent();
+        Check(waitWorkerIdle() && readyCount() == 1, "net duplicate: the second job reaches the "
+                                                     "tick");
+        const std::size_t beforeLog = g_pluginLog.size();
+        tick();
+        Check(CountLoggedSince(beforeLog, "sprite 'GFX_dup_typed' (mod 'othermod'): the name is "
+                                          "already registered - refused, nothing registered") == 1,
+              "net duplicate: the later declaration is refused with one line");
+        int registry[18] = {};
+        getRegistryMetrics(registry);
+        Check(registry[0] == 1 && registry[6] == 1 && typePointer("GFX_dup_typed") == first,
+              "net duplicate: no second type is built and the first stays mapped");
+    }
+
+    // ---- type build failure after the slot was registered releases the slot and the name ----
+    {
+        struct TypeFaultCase {
+            const char* name;
+            const char* source;
+            int mask;
+            const char* reason;
+            int typeAllocs;
+            int delayAllocs;
+            int liveBlocks;
+            int engineDestroyed;
+            int destroyCalls;
+        };
+        const TypeFaultCase cases[] = {
+            {"GFX_typefail_alloc", "gfx/pixel.png", 1,
+             "the 0x1a8 sprite type allocation failed", 1, 0, 0, 0, 0},
+            {"GFX_typefail_delay", "gfx/anim.gif", 2,
+             "the frame delay table allocation failed", 1, 1, 0, 1, 0},
+            {"GFX_typefail_vtable", "gfx/anim.gif", 4,
+             "the animated definition vtable could not be built", 0, 0, 0, 0, 0},
+        };
+        for (const TypeFaultCase& fault : cases) {
+            clearPending();
+            resetApplied();
+            uploadReset(0, 4096, 4096);
+            registryFault(fault.mask);
+            Check(queueSprite(fault.name, fault.source) && readyCount() == 1,
+                  (std::string(fault.name) + ": the job reaches the tick").c_str());
+            const std::size_t beforeLog = g_pluginLog.size();
+            tick();
+            Check(CountLoggedSince(beforeLog, std::string("sprite '") + fault.name +
+                                                  "' (mod 'spritemod'): registering the sprite "
+                                                  "type failed (" + fault.reason +
+                                                  ") - the texture slot was released, nothing "
+                                                  "registered") == 1 &&
+                      hasSprite(fault.name) == 0,
+                  (std::string(fault.name) + ": one warning line and the name is dropped")
+                      .c_str());
+            int metrics[17] = {};
+            getMetrics(metrics);
+            int registry[18] = {};
+            getRegistryMetrics(registry);
+            Check(metrics[0] == 1 && metrics[7] == 1 && metrics[3] == 1 &&
+                      metrics[5] == 1 && metrics[13] == 0 && metrics[14] == 0,
+                  (std::string(fault.name) + ": the texture, wrapper and slot are released")
+                      .c_str());
+            Check(registry[0] == fault.typeAllocs && registry[3] == fault.delayAllocs &&
+                      registry[2] == fault.liveBlocks &&
+                      registry[11] == fault.engineDestroyed &&
+                      registry[10] == fault.destroyCalls,
+                  (std::string(fault.name) + ": the type build left no block behind").c_str());
+            int slot[4] = {};
+            Check(textureSlot(fault.name, slot) == 0,
+                  (std::string(fault.name) + ": the texture slot record is gone").c_str());
+        }
+
+        // The name and slot do not linger: the same name registers once the fault is cleared.
+        registryFault(0);
+        Check(queueSprite("GFX_typefail_alloc", "gfx/pixel.png") && readyCount() == 1,
+              "type failure: the same name can be declared again after the cleanup");
+        tick();
+        Check(hasSprite("GFX_typefail_alloc") == 1 &&
+                  typePointer("GFX_typefail_alloc") != nullptr,
+              "type failure: the retry registers normally");
+    }
+
+    // ---- screen-mode switch: unload (slot 0x38) then reload (+0x4c, slot 0x30) keeps the type ----
+    {
+        clearPending();
+        resetApplied();
+        uploadReset(0, 4096, 4096);
+        registryFault(0);
+        Check(queueSprite("GFX_mode_switch", "gfx/pixel.png") && readyCount() == 1,
+              "mode switch: the sprite reaches the tick");
+        tick();
+        void* object = typePointer("GFX_mode_switch");
+        int registry[18] = {};
+        getRegistryMetrics(registry);
+        Check(object != nullptr && registry[8] == 1 && registry[9] == 1,
+              "mode switch: registered and finalised once");
+        Check(simulateModeSwitch("GFX_mode_switch") == 1,
+              "mode switch: unload and reload run the engine slots");
+        int after[18] = {};
+        getRegistryMetrics(after);
+        Check(after[8] == 2 && after[9] == 1 && after[16] == 1 && after[17] == 1 &&
+                  after[5] == 2 && after[6] == 1,
+              "mode switch: the reload finalise ran with +0x4c = 1 and the release slot ran");
+        int info[18] = {};
+        char key[256] = {};
+        Check(typePointer("GFX_mode_switch") == object && typeInfo("GFX_mode_switch", info) == 1 &&
+                  info[3] == 0x434B3253 && info[8] == 1 &&
+                  typeKey("GFX_mode_switch", key, 256) == 1 &&
+                  std::string(key) == "ck2net/sprite/spritemod/GFX_mode_switch" &&
+                  hasSprite("GFX_mode_switch") == 1,
+              "mode switch: the same type object, magic, key and name survive");
+        int slot[4] = {};
+        Check(textureSlot("GFX_mode_switch", slot) == 1 && slot[0] == 2 && slot[1] == 2,
+              "mode switch: the texture slot is still mapped");
+    }
+
+    // ---- GFX_ helper detour: CK2NET names resolve before the PHYSFS probe ----
+    {
+        clearPending();
+        resetApplied();
+        uploadReset(0, 4096, 4096);
+        registryFault(0);
+        Check(queueSprite("GFX_plain_base", "gfx/pixel.png") &&
+                  queueSprite("GFX_anim_base", "gfx/anim.gif") && readyCount() == 2,
+              "GFX helper: plain and animated CK2NET sprites reach the tick");
+        tick();
+        Check(hasSprite("GFX_plain_base") == 1 && hasSprite("GFX_anim_base") == 1,
+              "GFX helper: plain and animated CK2NET sprites register");
+        int out[6] = {};
+        const std::size_t beforeLog = g_pluginLog.size();
+        Check(gfxHelper("plain_base", out) == 1 && out[0] == 1 && out[1] == 0 &&
+                  out[2] == 0 && out[3] == 0 && out[4] >= 1 && out[5] == 0,
+              "GFX helper: a plain CK2NET GFX_ name answers 1 with no PHYSFS probe, slot 0xd0 "
+              "call or trampoline");
+        Check(gfxHelper("anim_base", out) == 1 && out[0] == 1 && out[1] == 0 &&
+                  out[2] == 0 && out[3] == 0 && out[5] == 0,
+              "GFX helper: an animated CK2NET GFX_ name answers 1 with no PHYSFS probe");
+        Check(CountLoggedSince(beforeLog, "Attempting to interface texture on inexistent sprite "
+                                          "type") == 0,
+              "GFX helper: no engine miss line is logged for a CK2NET name");
+        Check(gfxHelper("no_such_base", out) == 0 && out[0] == 0 && out[1] == 0 &&
+                  out[2] == 0 && out[3] == 1 && out[5] == 1,
+              "GFX helper: an unknown base trampolines and answers 0");
+        Check(CountLoggedSince(beforeLog, "Attempting to interface texture on inexistent sprite "
+                                          "type: GFX_no_such_base") == 1,
+              "GFX helper: the engine's miss line comes from the trampoline");
+        void* seeded = seedType("GFX_engine_base");
+        Check(seeded != nullptr && gfxHelper("engine_base", out) == 1 && out[0] == 1 &&
+                  out[1] == 1 && out[2] == 1 && out[3] == 2 && out[5] == 1,
+              "GFX helper: an engine type without the CK2NET magic takes the trampoline "
+              "(PHYSFS probe and slot 0xd0 run)");
+        Check(typePointer("GFX_missing_type") == nullptr,
+              "GFX helper: an unregistered name stays absent from the map");
     }
 
     setGameDir("");

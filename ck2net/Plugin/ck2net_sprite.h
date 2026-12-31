@@ -96,6 +96,10 @@ void SpriteReleaseTextureSlot(void* handler, int index) noexcept;
 bool ResolveSpritePath(const char* modRootUtf8, const char* sourceUtf8, wchar_t* out,
                        std::size_t capacity, std::string* error);
 
+// Installs the FUN_1406849f0 detour at plugin load: a CK2NET GFX_<base> resolves from the
+// map before the PHYSFS probe and returns 1; every other call takes the trampoline.
+void InstallSpriteGfxHelper();
+
 #if defined(CK2NET_TEST_SEAMS)
 std::size_t SpriteReadyCount() noexcept;
 bool SpriteWorkerIdle() noexcept;
@@ -124,6 +128,24 @@ bool SpriteTestUploadPixel(int x, int y, unsigned char* bgra) noexcept;
 bool SpriteTestTextureSlot(const char* name, int* out) noexcept;
 bool SpriteTestTextureSlotKey(const char* name, char* out, std::size_t capacity) noexcept;
 bool SpriteTestReleaseTextureSlot(const char* name) noexcept;
+
+// Sprite-type registration test double: the fake sprite-type map, the fake engine
+// vtable pair and counters for allocation, ctor, insert, finalise and destructor order.
+// Fault mask bits: 1 type 0x1a8 allocation, 2 delay table allocation, 4 animated vtable copy,
+// 8 animated instance allocation.
+void SpriteTestRegistryFault(int mask) noexcept;
+void SpriteTestRegistryMetrics(int* out) noexcept;
+bool SpriteTestTypeInfo(const char* name, int* out) noexcept;
+bool SpriteTestTypeName(const char* name, char* out, std::size_t capacity) noexcept;
+bool SpriteTestTypeKey(const char* name, char* out, std::size_t capacity) noexcept;
+bool SpriteTestTypeDelayBits(const char* name, int index, int* out) noexcept;
+void* SpriteTestTypePointer(const char* name) noexcept;
+void* SpriteTestRegistrySeedType(const char* name) noexcept;
+bool SpriteTestRegistrySimulateModeSwitch(const char* name) noexcept;
+void* SpriteTestRegistryCreateInstance(const char* name, int flags) noexcept;
+bool SpriteTestRegistryDestroyType(const char* name) noexcept;
+void SpriteTestInstanceInfo(void* instance, int* out) noexcept;
+int SpriteTestGfxHelper(const char* baseName, int* out) noexcept;
 #endif
 
 }  // namespace ck2net_internal

@@ -2213,6 +2213,60 @@ CK2SE_PLUGIN_EXPORT int Ck2NetTest_SpriteReleaseTextureSlot(const char* name) {
     return SpriteTestReleaseTextureSlot(name) ? 1 : 0;
 }
 
+CK2SE_PLUGIN_EXPORT void Ck2NetTest_SpriteRegistryFault(int mask) {
+    SpriteTestRegistryFault(mask);
+}
+
+CK2SE_PLUGIN_EXPORT void Ck2NetTest_SpriteRegistryMetrics(int* out) {
+    SpriteTestRegistryMetrics(out);
+}
+
+CK2SE_PLUGIN_EXPORT int Ck2NetTest_SpriteTypeInfo(const char* name, int* out) {
+    return SpriteTestTypeInfo(name, out) ? 1 : 0;
+}
+
+CK2SE_PLUGIN_EXPORT int Ck2NetTest_SpriteTypeName(const char* name, char* out, int capacity) {
+    if (capacity <= 0) return 0;
+    return SpriteTestTypeName(name, out, static_cast<std::size_t>(capacity)) ? 1 : 0;
+}
+
+CK2SE_PLUGIN_EXPORT int Ck2NetTest_SpriteTypeKey(const char* name, char* out, int capacity) {
+    if (capacity <= 0) return 0;
+    return SpriteTestTypeKey(name, out, static_cast<std::size_t>(capacity)) ? 1 : 0;
+}
+
+CK2SE_PLUGIN_EXPORT int Ck2NetTest_SpriteTypeDelayBits(const char* name, int index, int* out) {
+    return SpriteTestTypeDelayBits(name, index, out) ? 1 : 0;
+}
+
+CK2SE_PLUGIN_EXPORT void* Ck2NetTest_SpriteTypePointer(const char* name) {
+    return SpriteTestTypePointer(name);
+}
+
+CK2SE_PLUGIN_EXPORT void* Ck2NetTest_SpriteRegistrySeedType(const char* name) {
+    return SpriteTestRegistrySeedType(name);
+}
+
+CK2SE_PLUGIN_EXPORT int Ck2NetTest_SpriteRegistrySimulateModeSwitch(const char* name) {
+    return SpriteTestRegistrySimulateModeSwitch(name) ? 1 : 0;
+}
+
+CK2SE_PLUGIN_EXPORT void* Ck2NetTest_SpriteRegistryCreateInstance(const char* name, int flags) {
+    return SpriteTestRegistryCreateInstance(name, flags);
+}
+
+CK2SE_PLUGIN_EXPORT int Ck2NetTest_SpriteRegistryDestroyType(const char* name) {
+    return SpriteTestRegistryDestroyType(name) ? 1 : 0;
+}
+
+CK2SE_PLUGIN_EXPORT void Ck2NetTest_SpriteInstanceInfo(void* instance, int* out) {
+    SpriteTestInstanceInfo(instance, out);
+}
+
+CK2SE_PLUGIN_EXPORT int Ck2NetTest_SpriteGfxHelper(const char* baseName, int* out) {
+    return SpriteTestGfxHelper(baseName, out);
+}
+
 CK2SE_PLUGIN_EXPORT int Ck2NetTest_ReadContentFields(const char* kind, const char* name,
                                                      void* outBuffer, int outCapacity,
                                                      int* outWrittenBytes) {

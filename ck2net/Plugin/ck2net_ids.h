@@ -359,3 +359,15 @@ constexpr std::uint64_t kIdSpriteTextureLookup = 23163;   // 0x140C97250 FUN_140
 constexpr std::uint64_t kIdSpriteMapFind = 4374;          // 0x1401AC900 FUN_1401ac900
 constexpr std::uint64_t kIdSpriteOperatorNew = 26477;     // 0x140DC423C operator_new
 constexpr std::uint64_t kIdSpriteFreeBase = 26486;        // 0x140DC4520 _free_base
+// Sprite-type registration: the 0x188 class constructor that sets vtable
+// 0x1410E1A90 and its defaults, the map inserter, the frameAnimatedSpriteType vtable copied
+// with slots 0x00 and 0xb0 patched, its engine destructor, and the animated instance ctor and
+// vector registration the patched factory (design 5.3) calls.
+constexpr std::uint64_t kIdSpriteTypeCtor = 23200;         // 0x140C9A550 FUN_140c9a550
+constexpr std::uint64_t kIdSpriteMapInsert = 4373;         // 0x1401AC860 FUN_1401ac860
+constexpr std::uint64_t kIdSpriteAnimatedVtable = 202133;  // 0x1410E1998 PTR_FUN_1410e1998
+constexpr std::uint64_t kIdSpriteAnimDestructor = 23217;   // 0x140C9C540 FUN_140c9c540
+constexpr std::uint64_t kIdSpriteAnimInstanceCtor = 23017; // 0x140C83950 FUN_140c83950
+constexpr std::uint64_t kIdSpriteAnimInstanceRegister = 23016; // 0x140C838B0 FUN_140c838b0
+// The GFX_<name> interface texture helper detoured by design 3.5.
+constexpr std::uint64_t kIdSpriteGfxHelper = 12289;        // 0x1406849F0 FUN_1406849f0

@@ -506,9 +506,13 @@ int DefaultSpriteLookupSlot(void* handler, const void* name, int* index, int* wi
 }
 
 void* DefaultSpriteFindSpriteType(void* graphics, const void* name) {
-    if (graphics == nullptr) return nullptr;
-    return g_spriteUploadEngine.mapFind(
-        static_cast<unsigned char*>(graphics) + kSpriteTypeMapOffset, name);
+    if (graphics == nullptr || name == nullptr) return nullptr;
+    __try {
+        return g_spriteUploadEngine.mapFind(
+            static_cast<unsigned char*>(graphics) + kSpriteTypeMapOffset, name);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return nullptr;
+    }
 }
 
 int DefaultSpriteDeviceState(void* graphics, void** device, void** handler, int* cooperative) {
@@ -621,6 +625,11 @@ struct SpriteUploadFakeSlot {
     int index = -1;
 };
 
+struct SpriteFakeMapEntry {
+    std::string name;
+    void* object = nullptr;
+};
+
 struct SpriteUploadFakeState {
     char graphicsToken[8] = {};
     char deviceToken[8] = {};
@@ -663,6 +672,35 @@ struct SpriteUploadFakeState {
     int capturedWidth = 0;
     int capturedHeight = 0;
     int capturedPitch = 0;
+    // Sprite-type registration double.
+    int registryFaultMask = 0;
+    int typeAllocCalls = 0;
+    int typeAllocSize = 0;
+    int typeFreeCalls = 0;
+    int liveTypeBlocks = 0;
+    int delayAllocCalls = 0;
+    int delayAllocSize = 0;
+    int registryCtorCalls = 0;
+    int registryAssignCalls = 0;
+    int registryInsertCalls = 0;
+    int registryFindCalls = 0;
+    int registryFinaliseCalls = 0;
+    int registryFinaliseFlag = -1;
+    int registryFinaliseGraphicsOk = 0;
+    int registryReleaseCalls = 0;
+    int registryDestroyCalls = 0;
+    int registryEngineAnimDestroyCalls = 0;
+    int registryVtableCopyCalls = 0;
+    int registryFactoryCalls = 0;
+    int registryInstanceAllocCalls = 0;
+    int registryInstanceAllocSize = 0;
+    int registryInstanceRegisterCalls = 0;
+    int gfxPhysfsProbes = 0;
+    int gfxSlotD0Calls = 0;
+    int gfxTrampolineCalls = 0;
+    int gfxMissLogged = 0;
+    std::vector<SpriteFakeMapEntry> typeMap;
+    std::vector<void*> typeInstances;
 };
 
 SpriteUploadFakeState& FakeUpload() {
@@ -809,9 +847,14 @@ int FakeSpriteLookupSlot(void* handler, const void* name, int* index, int* width
 
 void* FakeSpriteFindSpriteType(void* graphics, const void* name) {
     (void)graphics;
-    (void)name;
     SpriteUploadFakeState& state = FakeUpload();
-    return state.mapHasName != 0 ? static_cast<void*>(state.mapToken) : nullptr;
+    if (state.mapHasName != 0) return static_cast<void*>(state.mapToken);
+    if (name == nullptr) return nullptr;
+    const std::string& key = *static_cast<const std::string*>(name);
+    for (std::size_t at = state.typeMap.size(); at > 0; --at) {
+        if (state.typeMap[at - 1].name == key) return state.typeMap[at - 1].object;
+    }
+    return nullptr;
 }
 
 int FakeSpriteDeviceState(void* graphics, void** device, void** handler, int* cooperative) {
@@ -913,6 +956,724 @@ bool FakeSpritePixel(int x, int y, unsigned char* bgra) {
     return true;
 }
 #endif
+
+// ---- game-thread sprite-type registration (graphics+0x100) and the GFX_ helper ----
+//
+// Design 3.1/3.2/3.3/3.5: an engine spriteType (0x188 class, allocation 0x1a8 for the CK2NET
+// extension at +0x190) or frameAnimatedSpriteType (0x1a8, one plugin copy of the engine vtable
+// 0x1410E1998 with slot 0x00 and slot 0xb0 patched), name at +0x10 before the insert, the
+// injected texture key at +0x78, noOfFrames at +0x98, insert with FUN_1401ac860, then the
+// engine's finalise order: +0x4c = 1 and vtable slot 0x30.
+
+constexpr std::size_t kSpriteTypeBytes = 0x1A8;
+constexpr std::size_t kSpriteTypeVtableBytes = 248;
+constexpr std::size_t kSpriteTypeVtableSlots = kSpriteTypeVtableBytes / sizeof(void*);
+constexpr std::uint32_t kSpriteTypeMagic = 0x434B3253;  // 'CK2S'
+constexpr std::size_t kSpriteTypeKindOffset = 0x08;
+constexpr std::uint32_t kSpriteTypeKindPlain = 0x36;        // spriteType token
+constexpr std::uint32_t kSpriteTypeKindAnimated = 0x1E2;    // frameAnimatedSpriteType token
+constexpr std::size_t kSpriteTypeNameOffset = 0x10;
+constexpr std::size_t kSpriteTypeTextureFileOffset = 0x78;
+constexpr std::size_t kSpriteTypeNoOfFramesOffset = 0x98;
+constexpr std::size_t kSpriteTypeLoadedFlagOffset = 0x4C;
+constexpr std::size_t kSpriteTypeAnimationRateOffset = 0x188;
+constexpr std::size_t kSpriteTypeLoopingOffset = 0x18C;
+constexpr std::size_t kSpriteTypePlayOnShowOffset = 0x18D;
+constexpr std::size_t kSpriteTypeMagicOffset = 0x190;
+constexpr std::size_t kSpriteTypeFrameCountOffset = 0x194;
+constexpr std::size_t kSpriteTypeDelaysOffset = 0x198;
+constexpr std::size_t kSpriteTypeTotalPlaysOffset = 0x1A0;
+constexpr std::size_t kSpriteTypeReservedOffset = 0x1A4;
+constexpr std::size_t kSpriteTypeSlotDestroy = 0;           // vtable slot 0x00
+constexpr std::size_t kSpriteTypeSlotFinalise = 6;          // vtable slot 0x30
+constexpr std::size_t kSpriteTypeSlotRelease = 7;           // vtable slot 0x38
+constexpr std::size_t kSpriteTypeSlotCreateInstance = 22;   // vtable slot 0xb0
+constexpr std::size_t kSpriteAnimInstanceBytes = 0x200;
+constexpr std::size_t kSpriteAnimInstanceFrameOffset = 0x62;
+constexpr std::size_t kSpriteAnimInstanceDefinitionOffset = 0x1E8;
+constexpr std::size_t kSpriteAnimInstanceAccumulatorOffset = 0x1F0;
+constexpr std::size_t kSpriteAnimInstancePlayingOffset = 0x1F4;
+constexpr std::size_t kSpriteAnimInstancePlaysDoneOffset = 0x1F8;
+constexpr std::size_t kSpriteAnimInstanceReservedOffset = 0x1FC;
+constexpr std::uint32_t kSpriteGfxGraphicsCellRva = 0x1666BD8;      // DAT_141666bd8
+constexpr std::uint32_t kSpriteAnimInstanceVtableRva = 0x10E10A0;   // PTR_LAB_1410e10a0
+
+struct SpriteRegistryBackend {
+    void* (*resolveGraphics)();
+    void* (*allocate)(std::size_t);
+    void (*freeBlock)(void*);
+    void (*constructType)(void* object, void* graphics);
+    void* (*assignString)(void* stringObject, const char* text, std::size_t length);
+    void (*insertType)(void* map, void* object);
+    void* (*findType)(void* map, const void* nameString);
+    int (*copyVtable)(void* out, const void* source);
+    const void* (*animatedVtable)();
+    void (*destroyEngineAnimated)(void* object, int flags);
+    void (*animInstanceCtor)(void* instance, int flags, void* definition);
+    void (*animInstanceRegister)(void* instance);
+    const void* (*animInstanceVtable)();
+};
+
+const SpriteRegistryBackend* CurrentSpriteRegistryBackend();
+
+using SpriteTypeCtorFn = void* (__cdecl*)(void*, void*);
+using SpriteStringAssignFn = void* (__cdecl*)(void*, const void*, std::size_t);
+using SpriteMapInsertFn = void (__cdecl*)(void*, void*);
+using SpriteMapFindFn2 = void* (__cdecl*)(void*, const void*);
+using SpriteAnimDestroyFn = void (__cdecl*)(void*, int);
+using SpriteAnimInstanceCtorFn = void (__cdecl*)(void*, int, void*);
+using SpriteAnimInstanceRegisterFn = void (__cdecl*)(void*);
+using SpriteFinaliseFn = void (__cdecl*)(void*, void*);
+using SpriteDestroyFn = void (__cdecl*)(void*, int);
+using SpriteGfxHelperOriginalFn = int (__cdecl*)(const char*, const void*, int);
+
+struct SpriteRegistryEngine {
+    int state = 0;
+    SpriteAllocFn allocate = nullptr;
+    SpriteFreeFn freeBlock = nullptr;
+    SpriteTypeCtorFn constructType = nullptr;
+    SpriteStringAssignFn assignString = nullptr;
+    SpriteMapInsertFn insertType = nullptr;
+    SpriteMapFindFn2 findType = nullptr;
+    void* animatedVtable = nullptr;
+    SpriteAnimDestroyFn destroyEngineAnimated = nullptr;
+    SpriteAnimInstanceCtorFn animInstanceCtor = nullptr;
+    SpriteAnimInstanceRegisterFn animInstanceRegister = nullptr;
+    void* animInstanceVtable = nullptr;
+};
+
+SpriteRegistryEngine g_spriteRegistryEngine;
+
+bool EnsureSpriteRegistryEngine() {
+    if (g_spriteRegistryEngine.state == 1) return true;
+    if (g_spriteRegistryEngine.state == 2) return false;
+    g_spriteRegistryEngine.state = 2;
+    std::uintptr_t allocate = 0;
+    std::uintptr_t freeBlock = 0;
+    std::uintptr_t ctor = 0;
+    std::uintptr_t assign = 0;
+    std::uintptr_t insert = 0;
+    std::uintptr_t find = 0;
+    std::uintptr_t animVtable = 0;
+    std::uintptr_t animDestroy = 0;
+    std::uintptr_t instCtor = 0;
+    std::uintptr_t instRegister = 0;
+    const bool resolved =
+        ResolveId(kIdSpriteOperatorNew, "the sprite type allocation (operator_new)", allocate) &&
+        ResolveId(kIdSpriteFreeBase, "the sprite type free (_free_base)", freeBlock) &&
+        ResolveId(kIdSpriteTypeCtor, "the sprite type constructor", ctor) &&
+        ResolveId(kIdStringAssign, "std::string::assign", assign) &&
+        ResolveId(kIdSpriteMapInsert, "the sprite-type map inserter", insert) &&
+        ResolveId(kIdSpriteMapFind, "the sprite-type map finder", find) &&
+        ResolveId(kIdSpriteAnimatedVtable, "the frameAnimatedSpriteType vtable", animVtable) &&
+        ResolveId(kIdSpriteAnimDestructor, "the frameAnimatedSpriteType destructor", animDestroy) &&
+        ResolveId(kIdSpriteAnimInstanceCtor, "the animated sprite instance constructor", instCtor) &&
+        ResolveId(kIdSpriteAnimInstanceRegister, "the animated sprite instance register",
+                  instRegister);
+    void* instanceVtable = ContentResolveRva(kSpriteAnimInstanceVtableRva);
+    if (!resolved || instanceVtable == nullptr) {
+        Log(2, "sprite registration: the engine sprite-type seam did not resolve - sprites "
+               "cannot be registered as sprite types");
+        return false;
+    }
+    g_spriteRegistryEngine.allocate = reinterpret_cast<SpriteAllocFn>(allocate);
+    g_spriteRegistryEngine.freeBlock = reinterpret_cast<SpriteFreeFn>(freeBlock);
+    g_spriteRegistryEngine.constructType = reinterpret_cast<SpriteTypeCtorFn>(ctor);
+    g_spriteRegistryEngine.assignString = reinterpret_cast<SpriteStringAssignFn>(assign);
+    g_spriteRegistryEngine.insertType = reinterpret_cast<SpriteMapInsertFn>(insert);
+    g_spriteRegistryEngine.findType = reinterpret_cast<SpriteMapFindFn2>(find);
+    g_spriteRegistryEngine.animatedVtable = reinterpret_cast<void*>(animVtable);
+    g_spriteRegistryEngine.destroyEngineAnimated =
+        reinterpret_cast<SpriteAnimDestroyFn>(animDestroy);
+    g_spriteRegistryEngine.animInstanceCtor =
+        reinterpret_cast<SpriteAnimInstanceCtorFn>(instCtor);
+    g_spriteRegistryEngine.animInstanceRegister =
+        reinterpret_cast<SpriteAnimInstanceRegisterFn>(instRegister);
+    g_spriteRegistryEngine.animInstanceVtable = instanceVtable;
+    g_spriteRegistryEngine.state = 1;
+    return true;
+}
+
+void* DefaultRegistryResolveGraphics() {
+    void** cell = static_cast<void**>(ContentResolveRva(kSpriteGfxGraphicsCellRva));
+    if (cell == nullptr) return nullptr;
+    __try {
+        return *cell;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return nullptr;
+    }
+}
+
+void* DefaultRegistryAllocate(std::size_t size) { return g_spriteRegistryEngine.allocate(size); }
+
+void DefaultRegistryFreeBlock(void* block) {
+    if (block != nullptr) g_spriteRegistryEngine.freeBlock(block);
+}
+
+void DefaultRegistryConstructType(void* object, void* graphics) {
+    g_spriteRegistryEngine.constructType(object, graphics);
+}
+
+void* DefaultRegistryAssignString(void* stringObject, const char* text, std::size_t length) {
+    return g_spriteRegistryEngine.assignString(stringObject, text, length);
+}
+
+void DefaultRegistryInsertType(void* map, void* object) {
+    g_spriteRegistryEngine.insertType(map, object);
+}
+
+void* DefaultRegistryFindType(void* map, const void* nameString) {
+    return g_spriteRegistryEngine.findType(map, nameString);
+}
+
+int DefaultRegistryCopyVtable(void* out, const void* source) {
+    if (out == nullptr || source == nullptr) return 0;
+    __try {
+        std::memcpy(out, source, kSpriteTypeVtableBytes);
+        return 1;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return 0;
+    }
+}
+
+const void* DefaultRegistryAnimatedVtable() { return g_spriteRegistryEngine.animatedVtable; }
+
+void DefaultRegistryDestroyEngineAnimated(void* object, int flags) {
+    g_spriteRegistryEngine.destroyEngineAnimated(object, flags);
+}
+
+void DefaultRegistryAnimInstanceCtor(void* instance, int flags, void* definition) {
+    g_spriteRegistryEngine.animInstanceCtor(instance, flags, definition);
+}
+
+void DefaultRegistryAnimInstanceRegister(void* instance) {
+    g_spriteRegistryEngine.animInstanceRegister(instance);
+}
+
+const void* DefaultRegistryAnimInstanceVtable() {
+    return g_spriteRegistryEngine.animInstanceVtable;
+}
+
+const SpriteRegistryBackend g_defaultSpriteRegistryBackend{
+    &DefaultRegistryResolveGraphics, &DefaultRegistryAllocate, &DefaultRegistryFreeBlock,
+    &DefaultRegistryConstructType, &DefaultRegistryAssignString, &DefaultRegistryInsertType,
+    &DefaultRegistryFindType, &DefaultRegistryCopyVtable, &DefaultRegistryAnimatedVtable,
+    &DefaultRegistryDestroyEngineAnimated, &DefaultRegistryAnimInstanceCtor,
+    &DefaultRegistryAnimInstanceRegister, &DefaultRegistryAnimInstanceVtable};
+
+// One plugin copy of the frameAnimatedSpriteType vtable 0x1410E1998, slots 0x00 (destructor
+// freeing the delay table) and 0xb0 (animated instance factory) patched (design 5.3).
+alignas(8) void* g_spriteAnimDefinitionVtable[kSpriteTypeVtableSlots] = {};
+bool g_spriteAnimDefinitionVtableReady = false;
+
+void __cdecl SpriteAnimDefinitionDestroy(void* object, int flags) {
+    if (object == nullptr) return;
+    const SpriteRegistryBackend* registry = CurrentSpriteRegistryBackend();
+    auto* bytes = static_cast<unsigned char*>(object);
+    void* delays = nullptr;
+    __try {
+        delays = *reinterpret_cast<void* const*>(bytes + kSpriteTypeDelaysOffset);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        delays = nullptr;
+    }
+    if (delays != nullptr && registry != nullptr && registry->freeBlock != nullptr) {
+        registry->freeBlock(delays);
+        __try {
+            *reinterpret_cast<void**>(bytes + kSpriteTypeDelaysOffset) = nullptr;
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+        }
+    }
+    if (registry != nullptr && registry->destroyEngineAnimated != nullptr)
+        registry->destroyEngineAnimated(object, flags);
+}
+
+void* __cdecl SpriteAnimInstanceFactory(void* definition, int flags) {
+    const SpriteRegistryBackend* registry = CurrentSpriteRegistryBackend();
+    if (registry == nullptr || definition == nullptr || registry->allocate == nullptr)
+        return nullptr;
+    void* instance = registry->allocate(kSpriteAnimInstanceBytes);
+    if (instance == nullptr) return nullptr;
+    std::memset(instance, 0, kSpriteAnimInstanceBytes);
+    if (registry->animInstanceCtor != nullptr)
+        registry->animInstanceCtor(instance, flags, definition);
+    const void* vtable =
+        registry->animInstanceVtable != nullptr ? registry->animInstanceVtable() : nullptr;
+    if (vtable == nullptr) {
+        if (registry->freeBlock != nullptr) registry->freeBlock(instance);
+        return nullptr;
+    }
+    auto* bytes = static_cast<unsigned char*>(instance);
+    *reinterpret_cast<void**>(instance) = const_cast<void*>(vtable);
+    *reinterpret_cast<void**>(bytes + kSpriteAnimInstanceDefinitionOffset) = definition;
+    *reinterpret_cast<std::uint32_t*>(bytes + kSpriteAnimInstanceAccumulatorOffset) = 0;
+    *reinterpret_cast<unsigned char*>(bytes + kSpriteAnimInstancePlayingOffset) = 0;
+    *reinterpret_cast<std::int16_t*>(bytes + kSpriteAnimInstanceFrameOffset) = 1;
+    *reinterpret_cast<std::uint32_t*>(bytes + kSpriteAnimInstancePlaysDoneOffset) = 0;
+    *reinterpret_cast<std::uint32_t*>(bytes + kSpriteAnimInstanceReservedOffset) = 0;
+    if (registry->animInstanceRegister != nullptr) registry->animInstanceRegister(instance);
+    return instance;
+}
+
+bool EnsureSpriteAnimDefinitionVtable(const SpriteRegistryBackend* registry) {
+    if (g_spriteAnimDefinitionVtableReady) return true;
+    if (registry == nullptr || registry->animatedVtable == nullptr ||
+        registry->copyVtable == nullptr)
+        return false;
+    const void* source = registry->animatedVtable();
+    if (source == nullptr) return false;
+    if (!registry->copyVtable(g_spriteAnimDefinitionVtable, source)) return false;
+    g_spriteAnimDefinitionVtable[kSpriteTypeSlotDestroy] =
+        reinterpret_cast<void*>(&SpriteAnimDefinitionDestroy);
+    g_spriteAnimDefinitionVtable[kSpriteTypeSlotCreateInstance] =
+        reinterpret_cast<void*>(&SpriteAnimInstanceFactory);
+    g_spriteAnimDefinitionVtableReady = true;
+    return true;
+}
+
+void AbandonSpriteType(void* object, const SpriteRegistryBackend* registry) {
+    if (object == nullptr) return;
+    bool destroyed = false;
+    __try {
+        auto* vtable = *reinterpret_cast<void***>(object);
+        if (vtable != nullptr && vtable[kSpriteTypeSlotDestroy] != nullptr) {
+            reinterpret_cast<SpriteDestroyFn>(vtable[kSpriteTypeSlotDestroy])(object, 1);
+            destroyed = true;
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        destroyed = false;
+    }
+    if (!destroyed && registry != nullptr && registry->freeBlock != nullptr)
+        registry->freeBlock(object);
+}
+
+int CallSpriteTypeFinaliseSafe(void* object, void* graphics) {
+    __try {
+        auto* vtable = *reinterpret_cast<void***>(object);
+        auto finalise = vtable != nullptr
+                            ? reinterpret_cast<SpriteFinaliseFn>(vtable[kSpriteTypeSlotFinalise])
+                            : nullptr;
+        if (finalise != nullptr) finalise(object, graphics);
+        return 1;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return 0;
+    }
+}
+
+void* LookupSpriteTypeSafe(const SpriteRegistryBackend* registry, void* map, const void* name) {
+    __try {
+        return registry->findType(map, name);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return nullptr;
+    }
+}
+
+std::uint32_t ReadSpriteTypeMagicSafe(const void* object) {
+    __try {
+        return *reinterpret_cast<const std::uint32_t*>(
+            static_cast<const unsigned char*>(object) + kSpriteTypeMagicOffset);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return 0;
+    }
+}
+
+bool BuildSpriteType(const FinishedSprite& job, const std::string& key, void* graphics,
+                     const SpriteRegistryBackend* registry, std::string* failure) {
+    auto fail = [failure](const char* text) {
+        if (failure != nullptr) *failure = text;
+        return false;
+    };
+    if (registry == nullptr) return fail("the engine sprite-type seam is unavailable");
+    const ck2net::SpriteStrip& strip = job.strip;
+    const bool animated = strip.frameCount >= 2;
+    if (animated && !EnsureSpriteAnimDefinitionVtable(registry))
+        return fail("the animated definition vtable could not be built");
+    if (registry->constructType == nullptr || registry->assignString == nullptr ||
+        registry->insertType == nullptr)
+        return fail("the engine sprite-type seam is incomplete");
+    void* object = registry->allocate(kSpriteTypeBytes);
+    if (object == nullptr) return fail("the 0x1a8 sprite type allocation failed");
+    auto* bytes = static_cast<unsigned char*>(object);
+    std::memset(bytes, 0, kSpriteTypeBytes);
+    registry->constructType(object, graphics);
+    registry->assignString(bytes + kSpriteTypeNameOffset, job.name.c_str(), job.name.length());
+    registry->assignString(bytes + kSpriteTypeTextureFileOffset, key.c_str(), key.length());
+    *reinterpret_cast<std::uint32_t*>(bytes + kSpriteTypeKindOffset) =
+        animated ? kSpriteTypeKindAnimated : kSpriteTypeKindPlain;
+    *reinterpret_cast<std::int32_t*>(bytes + kSpriteTypeNoOfFramesOffset) = strip.frameCount;
+    *reinterpret_cast<std::uint32_t*>(bytes + kSpriteTypeMagicOffset) = kSpriteTypeMagic;
+    *reinterpret_cast<std::uint32_t*>(bytes + kSpriteTypeFrameCountOffset) =
+        static_cast<std::uint32_t>(strip.frameCount);
+    *reinterpret_cast<void**>(bytes + kSpriteTypeDelaysOffset) = nullptr;
+    *reinterpret_cast<std::uint32_t*>(bytes + kSpriteTypeTotalPlaysOffset) = strip.totalPlays;
+    *reinterpret_cast<std::uint32_t*>(bytes + kSpriteTypeReservedOffset) = 0;
+    if (animated) {
+        *reinterpret_cast<void**>(object) = &g_spriteAnimDefinitionVtable[0];
+        *reinterpret_cast<float*>(bytes + kSpriteTypeAnimationRateOffset) = 1.0f;
+        *reinterpret_cast<unsigned char*>(bytes + kSpriteTypeLoopingOffset) =
+            strip.looping ? 1 : 0;
+        *reinterpret_cast<unsigned char*>(bytes + kSpriteTypePlayOnShowOffset) =
+            job.playOnShow ? 1 : 0;
+        if (strip.delays.size() < static_cast<std::size_t>(strip.frameCount)) {
+            AbandonSpriteType(object, registry);
+            return fail("the frame delay table is missing");
+        }
+        void* delays =
+            registry->allocate(static_cast<std::size_t>(strip.frameCount) * sizeof(float));
+        if (delays == nullptr) {
+            AbandonSpriteType(object, registry);
+            return fail("the frame delay table allocation failed");
+        }
+        std::memcpy(delays, strip.delays.data(),
+                    static_cast<std::size_t>(strip.frameCount) * sizeof(float));
+        *reinterpret_cast<void**>(bytes + kSpriteTypeDelaysOffset) = delays;
+    }
+    registry->insertType(static_cast<unsigned char*>(graphics) + kSpriteTypeMapOffset, object);
+    // The engine post-.gfx pass order (FUN_140c4bfd0): the loaded flag first, then slot 0x30.
+    *reinterpret_cast<unsigned char*>(bytes + kSpriteTypeLoadedFlagOffset) = 1;
+    if (CallSpriteTypeFinaliseSafe(object, graphics) == 0) {
+        Log(2, "sprite '%s' (mod '%s'): the sprite type finalise (slot 0x30) faulted after the "
+               "insert - the type stays in the sprite-type map",
+            job.name.c_str(), job.modId.c_str());
+    }
+    return true;
+}
+
+int SpriteGfxHelperRun(const char* baseName, const void* prefixList, int republicFlag,
+                       SpriteGfxHelperOriginalFn original) {
+    if (original == nullptr) return 0;
+    if (baseName == nullptr || baseName[0] == '\0')
+        return original(baseName, prefixList, republicFlag);
+    const SpriteRegistryBackend* registry = CurrentSpriteRegistryBackend();
+    if (registry == nullptr || registry->findType == nullptr)
+        return original(baseName, prefixList, republicFlag);
+    void* graphics =
+        registry->resolveGraphics != nullptr ? registry->resolveGraphics() : nullptr;
+    if (graphics == nullptr) return original(baseName, prefixList, republicFlag);
+    std::string name("GFX_");
+    name += baseName;
+    void* definition = LookupSpriteTypeSafe(
+        registry, static_cast<unsigned char*>(graphics) + kSpriteTypeMapOffset, &name);
+    if (definition != nullptr && ReadSpriteTypeMagicSafe(definition) == kSpriteTypeMagic)
+        return 1;
+    return original(baseName, prefixList, republicFlag);
+}
+
+ck2se::HookHandle g_spriteGfxHook{};
+
+int __cdecl SpriteGfxHelperDetour(const char* baseName, const void* prefixList, int republicFlag) {
+    SpriteGfxHelperOriginalFn original = ck2se::hook_original<SpriteGfxHelperOriginalFn>(g_spriteGfxHook);
+    return SpriteGfxHelperRun(baseName, prefixList, republicFlag, original);
+}
+
+#if defined(CK2NET_TEST_SEAMS)
+void FakeRegistryEnsureVtables();
+void __cdecl FakeRegistryTypeDestroy(void* object, int flags);
+void __cdecl FakeRegistryTypeFinalise(void* object, void* graphics);
+void __cdecl FakeRegistryTypeRelease(void* object);
+void* __cdecl FakeRegistryTypeCreateInstance(void* definition, int flags);
+void FakeRegistryDestroyEngineAnimated(void* object, int flags);
+void* __cdecl FakeRegistryEngineAnimFactoryFake(void* definition, int flags);
+
+alignas(8) void* g_fakePlainSpriteVtable[kSpriteTypeVtableSlots] = {};
+alignas(8) void* g_fakeAnimatedSpriteVtable[kSpriteTypeVtableSlots] = {};
+alignas(8) void* g_fakeAnimatedInstanceVtable[kSpriteTypeVtableSlots] = {};
+bool g_fakeSpriteVtablesReady = false;
+
+void FakeRegistryEnsureVtables() {
+    if (g_fakeSpriteVtablesReady) return;
+    g_fakeSpriteVtablesReady = true;
+    for (std::size_t slot = 0; slot < kSpriteTypeVtableSlots; ++slot) {
+        g_fakePlainSpriteVtable[slot] =
+            reinterpret_cast<void*>(static_cast<std::uintptr_t>(0x1000 + slot));
+        g_fakeAnimatedSpriteVtable[slot] =
+            reinterpret_cast<void*>(static_cast<std::uintptr_t>(0x2000 + slot));
+        g_fakeAnimatedInstanceVtable[slot] =
+            reinterpret_cast<void*>(static_cast<std::uintptr_t>(0x3000 + slot));
+    }
+    g_fakePlainSpriteVtable[kSpriteTypeSlotDestroy] =
+        reinterpret_cast<void*>(&FakeRegistryTypeDestroy);
+    g_fakePlainSpriteVtable[kSpriteTypeSlotFinalise] =
+        reinterpret_cast<void*>(&FakeRegistryTypeFinalise);
+    g_fakePlainSpriteVtable[kSpriteTypeSlotRelease] =
+        reinterpret_cast<void*>(&FakeRegistryTypeRelease);
+    g_fakePlainSpriteVtable[kSpriteTypeSlotCreateInstance] =
+        reinterpret_cast<void*>(&FakeRegistryTypeCreateInstance);
+    g_fakeAnimatedSpriteVtable[kSpriteTypeSlotDestroy] =
+        reinterpret_cast<void*>(&FakeRegistryDestroyEngineAnimated);
+    g_fakeAnimatedSpriteVtable[kSpriteTypeSlotFinalise] =
+        reinterpret_cast<void*>(&FakeRegistryTypeFinalise);
+    g_fakeAnimatedSpriteVtable[kSpriteTypeSlotRelease] =
+        reinterpret_cast<void*>(&FakeRegistryTypeRelease);
+    g_fakeAnimatedSpriteVtable[kSpriteTypeSlotCreateInstance] =
+        reinterpret_cast<void*>(&FakeRegistryEngineAnimFactoryFake);
+}
+
+void FakeInitString(void* stringObject) {
+    auto* bytes = static_cast<unsigned char*>(stringObject);
+    std::uint64_t size = 0;
+    std::uint64_t cap = 15;
+    bytes[0] = 0;
+    std::memcpy(bytes + 0x10, &size, 8);
+    std::memcpy(bytes + 0x18, &cap, 8);
+}
+
+void FakeFreeString(void* stringObject) {
+    auto* bytes = static_cast<unsigned char*>(stringObject);
+    std::uint64_t cap = 0;
+    std::memcpy(&cap, bytes + 0x18, 8);
+    if (cap >= 0x10) {
+        void* data = nullptr;
+        std::memcpy(&data, bytes, 8);
+        if (data != nullptr && data != bytes) std::free(data);
+    }
+}
+
+void FakeAssignString(void* stringObject, const char* text, std::size_t length) {
+    auto* bytes = static_cast<unsigned char*>(stringObject);
+    FakeFreeString(stringObject);
+    const char* source = text != nullptr ? text : "";
+    std::uint64_t size = static_cast<std::uint64_t>(length);
+    if (length <= 15) {
+        std::memcpy(bytes, source, length);
+        bytes[length] = 0;
+        std::uint64_t cap = 15;
+        std::memcpy(bytes + 0x10, &size, 8);
+        std::memcpy(bytes + 0x18, &cap, 8);
+        return;
+    }
+    void* data = std::malloc(length + 1);
+    if (data != nullptr) {
+        std::memcpy(data, source, length);
+        static_cast<char*>(data)[length] = 0;
+    }
+    std::uint64_t cap = static_cast<std::uint64_t>(length) + 1;
+    std::memcpy(bytes, &data, 8);
+    std::memcpy(bytes + 0x10, &size, 8);
+    std::memcpy(bytes + 0x18, &cap, 8);
+}
+
+bool FakeReadString(const void* stringObject, std::string* out) {
+    const auto* bytes = static_cast<const unsigned char*>(stringObject);
+    std::uint64_t size = 0;
+    std::uint64_t cap = 0;
+    std::memcpy(&size, bytes + 0x10, 8);
+    std::memcpy(&cap, bytes + 0x18, 8);
+    if (size > 4096 || cap < size) return false;
+    const char* data = nullptr;
+    if (cap < 0x10) {
+        data = reinterpret_cast<const char*>(bytes);
+    } else {
+        std::memcpy(&data, bytes, 8);
+    }
+    if (data == nullptr) return false;
+    if (out != nullptr) out->assign(data, static_cast<std::size_t>(size));
+    return true;
+}
+
+void FakeRegistryFreeStrings(void* object) {
+    auto* bytes = static_cast<unsigned char*>(object);
+    FakeFreeString(bytes + kSpriteTypeNameOffset);
+    FakeFreeString(bytes + 0x58);
+    FakeFreeString(bytes + kSpriteTypeTextureFileOffset);
+    FakeFreeString(bytes + 0x160);
+}
+
+void* FakeRegistryResolveGraphics() { return FakeUpload().graphics; }
+
+void* FakeRegistryAllocate(std::size_t size) {
+    SpriteUploadFakeState& state = FakeUpload();
+    if (size == kSpriteTypeBytes) {
+        ++state.typeAllocCalls;
+        state.typeAllocSize = static_cast<int>(size);
+        if ((state.registryFaultMask & 1) != 0) return nullptr;
+    } else if (size == kSpriteAnimInstanceBytes) {
+        ++state.registryInstanceAllocCalls;
+        state.registryInstanceAllocSize = static_cast<int>(size);
+        if ((state.registryFaultMask & 8) != 0) return nullptr;
+    } else {
+        ++state.delayAllocCalls;
+        state.delayAllocSize = static_cast<int>(size);
+        if ((state.registryFaultMask & 2) != 0) return nullptr;
+    }
+    void* block = std::malloc(size);
+    if (block == nullptr) return nullptr;
+    std::memset(block, 0, size);
+    ++state.liveTypeBlocks;
+    return block;
+}
+
+void FakeRegistryFree(void* block) {
+    SpriteUploadFakeState& state = FakeUpload();
+    ++state.typeFreeCalls;
+    if (block == nullptr) return;
+    if (state.liveTypeBlocks > 0) --state.liveTypeBlocks;
+    std::free(block);
+}
+
+void FakeRegistryConstructType(void* object, void* graphics) {
+    FakeRegistryEnsureVtables();
+    SpriteUploadFakeState& state = FakeUpload();
+    auto* bytes = static_cast<unsigned char*>(object);
+    std::memset(bytes, 0, kSpriteTypeBytes);
+    FakeInitString(bytes + kSpriteTypeNameOffset);
+    FakeInitString(bytes + 0x58);
+    FakeInitString(bytes + kSpriteTypeTextureFileOffset);
+    FakeInitString(bytes + 0x160);
+    *reinterpret_cast<unsigned short*>(bytes + 0x44) = 0x101;
+    *reinterpret_cast<unsigned char*>(bytes + kSpriteTypeLoadedFlagOffset) = 0;
+    *reinterpret_cast<void**>(bytes + 0x50) = graphics;
+    *reinterpret_cast<std::int32_t*>(bytes + kSpriteTypeNoOfFramesOffset) = 1;
+    *reinterpret_cast<std::int32_t*>(bytes + 0x150) = -1;
+    *reinterpret_cast<void**>(object) = &g_fakePlainSpriteVtable[0];
+    *reinterpret_cast<std::int32_t*>(bytes + kSpriteTypeKindOffset) = 0x18e;
+    ++state.registryCtorCalls;
+}
+
+void* FakeRegistryAssignString(void* stringObject, const char* text, std::size_t length) {
+    ++FakeUpload().registryAssignCalls;
+    FakeAssignString(stringObject, text, length);
+    return stringObject;
+}
+
+void FakeRegistryInsertType(void* map, void* object) {
+    (void)map;
+    SpriteUploadFakeState& state = FakeUpload();
+    ++state.registryInsertCalls;
+    std::string name;
+    FakeReadString(static_cast<unsigned char*>(object) + kSpriteTypeNameOffset, &name);
+    state.typeMap.push_back(SpriteFakeMapEntry{name, object});
+}
+
+void* FakeRegistryFindType(void* map, const void* nameString) {
+    (void)map;
+    SpriteUploadFakeState& state = FakeUpload();
+    ++state.registryFindCalls;
+    if (state.mapHasName != 0) return static_cast<void*>(state.mapToken);
+    if (nameString == nullptr) return nullptr;
+    const std::string& key = *static_cast<const std::string*>(nameString);
+    for (std::size_t at = state.typeMap.size(); at > 0; --at) {
+        if (state.typeMap[at - 1].name == key) return state.typeMap[at - 1].object;
+    }
+    return nullptr;
+}
+
+int FakeRegistryCopyVtable(void* out, const void* source) {
+    if ((FakeUpload().registryFaultMask & 4) != 0) return 0;
+    FakeRegistryEnsureVtables();
+    if (out == nullptr || source == nullptr) return 0;
+    std::memcpy(out, source, kSpriteTypeVtableBytes);
+    ++FakeUpload().registryVtableCopyCalls;
+    return 1;
+}
+
+const void* FakeRegistryAnimatedVtable() {
+    FakeRegistryEnsureVtables();
+    return g_fakeAnimatedSpriteVtable;
+}
+
+void FakeRegistryDestroyEngineAnimated(void* object, int flags) {
+    SpriteUploadFakeState& state = FakeUpload();
+    ++state.registryEngineAnimDestroyCalls;
+    if (object == nullptr) return;
+    FakeRegistryFreeStrings(object);
+    if ((flags & 1) != 0) FakeRegistryFree(object);
+}
+
+void FakeRegistryAnimInstanceCtor(void* instance, int flags, void* definition) {
+    (void)flags;
+    auto* bytes = static_cast<unsigned char*>(instance);
+    *reinterpret_cast<void**>(bytes + 0x1A8) = definition;
+    *reinterpret_cast<void**>(bytes + 0x28) = definition;
+    *reinterpret_cast<void**>(instance) = &g_fakeAnimatedInstanceVtable[0];
+}
+
+void FakeRegistryAnimInstanceRegister(void* instance) {
+    SpriteUploadFakeState& state = FakeUpload();
+    ++state.registryInstanceRegisterCalls;
+    state.typeInstances.push_back(instance);
+}
+
+const void* FakeRegistryAnimInstanceVtable() {
+    FakeRegistryEnsureVtables();
+    return g_fakeAnimatedInstanceVtable;
+}
+
+void __cdecl FakeRegistryTypeDestroy(void* object, int flags) {
+    ++FakeUpload().registryDestroyCalls;
+    if (object == nullptr) return;
+    FakeRegistryFreeStrings(object);
+    if ((flags & 1) != 0) FakeRegistryFree(object);
+}
+
+void __cdecl FakeRegistryTypeFinalise(void* object, void* graphics) {
+    SpriteUploadFakeState& state = FakeUpload();
+    ++state.registryFinaliseCalls;
+    auto* bytes = static_cast<unsigned char*>(object);
+    state.registryFinaliseFlag =
+        *reinterpret_cast<const unsigned char*>(bytes + kSpriteTypeLoadedFlagOffset);
+    void* storedGraphics = *reinterpret_cast<void**>(bytes + 0x50);
+    state.registryFinaliseGraphicsOk =
+        (graphics != nullptr && storedGraphics == graphics) ? 1 : 0;
+}
+
+void __cdecl FakeRegistryTypeRelease(void* object) {
+    ++FakeUpload().registryReleaseCalls;
+    if (object != nullptr)
+        *reinterpret_cast<std::int32_t*>(static_cast<unsigned char*>(object) + 0x150) = -1;
+}
+
+void* __cdecl FakeRegistryTypeCreateInstance(void* definition, int flags) {
+    (void)definition;
+    (void)flags;
+    return nullptr;
+}
+
+void* __cdecl FakeRegistryEngineAnimFactoryFake(void* definition, int flags) {
+    (void)definition;
+    (void)flags;
+    return nullptr;
+}
+
+void* FakeTypeObjectFor(const char* name) {
+    if (name == nullptr) return nullptr;
+    SpriteUploadFakeState& state = FakeUpload();
+    for (std::size_t at = state.typeMap.size(); at > 0; --at) {
+        if (state.typeMap[at - 1].name == name) return state.typeMap[at - 1].object;
+    }
+    return nullptr;
+}
+
+int __cdecl FakeGfxHelperOriginal(const char* baseName, const void*, int) {
+    SpriteUploadFakeState& state = FakeUpload();
+    ++state.gfxTrampolineCalls;
+    std::string name("GFX_");
+    if (baseName != nullptr) name += baseName;
+    void* found = FakeTypeObjectFor(name.c_str());
+    if (found == nullptr) {
+        ++state.gfxMissLogged;
+        Log(1, "Attempting to interface texture on inexistent sprite type: %s", name.c_str());
+        return 0;
+    }
+    ++state.gfxPhysfsProbes;
+    ++state.gfxSlotD0Calls;
+    return 1;
+}
+
+const SpriteRegistryBackend g_fakeSpriteRegistryBackend{
+    &FakeRegistryResolveGraphics, &FakeRegistryAllocate, &FakeRegistryFree,
+    &FakeRegistryConstructType, &FakeRegistryAssignString, &FakeRegistryInsertType,
+    &FakeRegistryFindType, &FakeRegistryCopyVtable, &FakeRegistryAnimatedVtable,
+    &FakeRegistryDestroyEngineAnimated, &FakeRegistryAnimInstanceCtor,
+    &FakeRegistryAnimInstanceRegister, &FakeRegistryAnimInstanceVtable};
+#endif
+
+const SpriteRegistryBackend* CurrentSpriteRegistryBackend() {
+#if defined(CK2NET_TEST_SEAMS)
+    return &g_fakeSpriteRegistryBackend;
+#else
+    return EnsureSpriteRegistryEngine() ? &g_defaultSpriteRegistryBackend : nullptr;
+#endif
+}
 
 bool IsPowerOfTwoSize(int value) noexcept {
     return value > 0 && (value & (value - 1)) == 0;
@@ -1116,6 +1877,20 @@ void ConsumeFinishedSprite(FinishedSprite& job, const SpriteUploadContext& conte
     Log(0, "sprite '%s' (mod '%s'): texture slot %d registered (key '%s', %dx%d, %d frame(s), "
            "source '%s')", name.c_str(), mod.c_str(), index, key.c_str(), storedWidth,
         storedHeight, strip.frameCount, job.source.c_str());
+
+    const SpriteRegistryBackend* registry = CurrentSpriteRegistryBackend();
+    std::string typeFailure;
+    if (!BuildSpriteType(job, key, context.graphics, registry, &typeFailure)) {
+        Log(1, "sprite '%s' (mod '%s'): registering the sprite type failed (%s) - the texture "
+               "slot was released, nothing registered", name.c_str(), mod.c_str(),
+            typeFailure.c_str());
+        SpriteReleaseTextureSlot(context.handler, index);
+        return;
+    }
+    Log(0, "sprite '%s' (mod '%s'): registered (%s, %dx%d x %d frames, strip %dx%d, texture "
+           "slot %d, source '%s')", name.c_str(), mod.c_str(),
+        strip.frameCount >= 2 ? "animated" : "plain", strip.frameWidth, strip.frameHeight,
+        strip.frameCount, storedWidth, storedHeight, index, job.source.c_str());
 
     SpriteMarkRegistered(name.c_str());
     SpriteTextureSlotRecord record;
@@ -1493,6 +2268,9 @@ void SpriteShutdown() {
     g_spriteSlots.clear();
 #if defined(CK2NET_TEST_SEAMS)
     FakeUpload().slots.clear();
+    FakeUpload().typeMap.clear();
+    FakeUpload().typeInstances.clear();
+    g_spriteAnimDefinitionVtableReady = false;
 #endif
 }
 
@@ -1505,6 +2283,9 @@ void SpriteClearPending() noexcept {
     g_spriteSlots.clear();
 #if defined(CK2NET_TEST_SEAMS)
     FakeUpload().slots.clear();
+    FakeUpload().typeMap.clear();
+    FakeUpload().typeInstances.clear();
+    g_spriteAnimDefinitionVtableReady = false;
 #endif
 }
 
@@ -1536,6 +2317,32 @@ void SpriteReleaseTextureSlot(void* handler, int index) noexcept {
     }
 }
 
+void InstallSpriteGfxHelper() {
+#if defined(CK2NET_TEST_SEAMS)
+    // The harness has no game image; the test seam drives the detour body with a fake trampoline.
+    return;
+#else
+    std::uintptr_t helper = 0;
+    if (!ResolveId(kIdSpriteGfxHelper, "the GFX_ interface texture helper", helper)) {
+        Log(1, "the GFX_ interface texture helper (FUN_1406849f0) is not resolvable - CK2NET "
+               "sprites still resolve through the sprite-type map, only the GFX_ helper path "
+               "degrades");
+        return;
+    }
+    if (!g_trampoline->InstallByID(g_handle, kIdSpriteGfxHelper,
+                                   reinterpret_cast<void*>(&SpriteGfxHelperDetour),
+                                   &g_spriteGfxHook)) {
+        Log(1, "the detour at id %llu (0x1406849f0) was refused - CK2NET sprites still resolve "
+               "through the sprite-type map, only the GFX_ helper path degrades",
+            static_cast<unsigned long long>(kIdSpriteGfxHelper));
+        return;
+    }
+    Log(0, "detour installed: GFX_ interface texture helper 0x%llx (id %llu), trampoline %p",
+        static_cast<unsigned long long>(helper),
+        static_cast<unsigned long long>(kIdSpriteGfxHelper), g_spriteGfxHook.trampoline);
+#endif
+}
+
 #if defined(CK2NET_TEST_SEAMS)
 void SpriteTestSetGameDir(const char* utf8) noexcept {
     std::snprintf(g_testSpriteGameDir, sizeof(g_testSpriteGameDir), "%s",
@@ -1544,6 +2351,7 @@ void SpriteTestSetGameDir(const char* utf8) noexcept {
 
 void SpriteTestUploadReset(int potOption, int maxWidth, int maxHeight) noexcept {
     FakeUploadResetState(FakeUpload(), potOption, maxWidth, maxHeight);
+    g_spriteAnimDefinitionVtableReady = false;
 }
 
 void SpriteTestUploadScene(int graphics, int device, int handler, int cooperative) noexcept {
@@ -1623,6 +2431,226 @@ bool SpriteTestReleaseTextureSlot(const char* name) noexcept {
         return true;
     }
     return false;
+}
+
+void SpriteTestRegistryFault(int mask) noexcept { FakeUpload().registryFaultMask = mask; }
+
+void SpriteTestRegistryMetrics(int* out) noexcept {
+    if (out == nullptr) return;
+    for (int index = 0; index < 18; ++index) out[index] = 0;
+    SpriteUploadFakeState& state = FakeUpload();
+    out[0] = state.typeAllocCalls;
+    out[1] = state.typeFreeCalls;
+    out[2] = state.liveTypeBlocks;
+    out[3] = state.delayAllocCalls;
+    out[4] = state.registryCtorCalls;
+    out[5] = state.registryAssignCalls;
+    out[6] = state.registryInsertCalls;
+    out[7] = state.registryFindCalls;
+    out[8] = state.registryFinaliseCalls;
+    out[9] = state.registryFinaliseFlag;
+    out[10] = state.registryDestroyCalls;
+    out[11] = state.registryEngineAnimDestroyCalls;
+    out[12] = state.registryVtableCopyCalls;
+    out[13] = state.registryFactoryCalls;
+    out[14] = state.registryInstanceAllocCalls;
+    out[15] = state.registryInstanceRegisterCalls;
+    out[16] = state.registryReleaseCalls;
+    out[17] = state.registryFinaliseGraphicsOk;
+}
+
+bool SpriteTestTypeInfo(const char* name, int* out) noexcept {
+    if (out == nullptr) return false;
+    for (int index = 0; index < 18; ++index) out[index] = 0;
+    void* object = FakeTypeObjectFor(name);
+    if (object == nullptr) return false;
+    const auto* bytes = static_cast<const unsigned char*>(object);
+    void* vtable = *reinterpret_cast<void* const*>(object);
+    out[0] = 1;
+    out[1] = *reinterpret_cast<const std::int32_t*>(bytes + kSpriteTypeKindOffset);
+    out[2] = *reinterpret_cast<const std::int32_t*>(bytes + kSpriteTypeNoOfFramesOffset);
+    std::uint32_t magic = 0;
+    std::memcpy(&magic, bytes + kSpriteTypeMagicOffset, 4);
+    out[3] = static_cast<int>(magic);
+    std::uint32_t frameCount = 0;
+    std::memcpy(&frameCount, bytes + kSpriteTypeFrameCountOffset, 4);
+    out[4] = static_cast<int>(frameCount);
+    void* delays = nullptr;
+    std::memcpy(&delays, bytes + kSpriteTypeDelaysOffset, sizeof(delays));
+    out[5] = delays != nullptr ? 1 : 0;
+    std::uint32_t totalPlays = 0;
+    std::uint32_t reserved = 0;
+    std::memcpy(&totalPlays, bytes + kSpriteTypeTotalPlaysOffset, 4);
+    std::memcpy(&reserved, bytes + kSpriteTypeReservedOffset, 4);
+    out[6] = static_cast<int>(totalPlays);
+    out[7] = static_cast<int>(reserved);
+    out[8] = bytes[kSpriteTypeLoadedFlagOffset];
+    std::uint32_t rateBits = 0;
+    std::memcpy(&rateBits, bytes + kSpriteTypeAnimationRateOffset, 4);
+    out[9] = static_cast<int>(rateBits);
+    out[10] = bytes[kSpriteTypeLoopingOffset];
+    out[11] = bytes[kSpriteTypePlayOnShowOffset];
+    if (vtable == static_cast<void*>(&g_fakePlainSpriteVtable[0])) out[12] = 1;
+    if (vtable == static_cast<void*>(&g_spriteAnimDefinitionVtable[0])) {
+        out[13] = 1;
+        auto* slots = static_cast<void**>(vtable);
+        out[15] = slots[kSpriteTypeSlotDestroy] ==
+                          reinterpret_cast<void*>(&SpriteAnimDefinitionDestroy)
+                      ? 1
+                      : 0;
+        out[16] = slots[kSpriteTypeSlotCreateInstance] ==
+                          reinterpret_cast<void*>(&SpriteAnimInstanceFactory)
+                      ? 1
+                      : 0;
+        bool baseOk = true;
+        for (std::size_t slot = 0; slot < kSpriteTypeVtableSlots; ++slot) {
+            if (slot == kSpriteTypeSlotDestroy || slot == kSpriteTypeSlotCreateInstance)
+                continue;
+            if (slots[slot] != g_fakeAnimatedSpriteVtable[slot]) baseOk = false;
+        }
+        out[17] = baseOk ? 1 : 0;
+    }
+    if (vtable == static_cast<void*>(&g_fakeAnimatedSpriteVtable[0])) out[14] = 1;
+    return true;
+}
+
+bool SpriteTestTypeName(const char* name, char* out, std::size_t capacity) noexcept {
+    if (name == nullptr || out == nullptr || capacity == 0) return false;
+    out[0] = '\0';
+    void* object = FakeTypeObjectFor(name);
+    if (object == nullptr) return false;
+    std::string text;
+    if (!FakeReadString(static_cast<const unsigned char*>(object) + kSpriteTypeNameOffset,
+                        &text))
+        return false;
+    std::snprintf(out, capacity, "%s", text.c_str());
+    return true;
+}
+
+bool SpriteTestTypeKey(const char* name, char* out, std::size_t capacity) noexcept {
+    if (name == nullptr || out == nullptr || capacity == 0) return false;
+    out[0] = '\0';
+    void* object = FakeTypeObjectFor(name);
+    if (object == nullptr) return false;
+    std::string text;
+    if (!FakeReadString(static_cast<const unsigned char*>(object) +
+                            kSpriteTypeTextureFileOffset,
+                        &text))
+        return false;
+    std::snprintf(out, capacity, "%s", text.c_str());
+    return true;
+}
+
+bool SpriteTestTypeDelayBits(const char* name, int index, int* out) noexcept {
+    if (out == nullptr || index < 0) return false;
+    void* object = FakeTypeObjectFor(name);
+    if (object == nullptr) return false;
+    void* delays = nullptr;
+    std::memcpy(&delays, static_cast<const unsigned char*>(object) + kSpriteTypeDelaysOffset,
+                sizeof(delays));
+    if (delays == nullptr) return false;
+    const auto* floats = static_cast<const float*>(delays);
+    std::uint32_t bits = 0;
+    std::memcpy(&bits, &floats[index], 4);
+    *out = static_cast<int>(bits);
+    return true;
+}
+
+void* SpriteTestTypePointer(const char* name) noexcept { return FakeTypeObjectFor(name); }
+
+void* SpriteTestRegistrySeedType(const char* name) noexcept {
+    if (name == nullptr || name[0] == '\0') return nullptr;
+    void* object = std::calloc(1, kSpriteTypeBytes);
+    if (object == nullptr) return nullptr;
+    FakeUpload().typeMap.push_back(SpriteFakeMapEntry{name, object});
+    return object;
+}
+
+bool SpriteTestRegistrySimulateModeSwitch(const char* name) noexcept {
+    void* object = FakeTypeObjectFor(name);
+    if (object == nullptr) return false;
+    auto* bytes = static_cast<unsigned char*>(object);
+    auto* vtable = *reinterpret_cast<void***>(object);
+    if (vtable == nullptr) return false;
+    auto release = reinterpret_cast<void (__cdecl*)(void*)>(vtable[kSpriteTypeSlotRelease]);
+    auto finalise =
+        reinterpret_cast<void (__cdecl*)(void*, void*)>(vtable[kSpriteTypeSlotFinalise]);
+    if (release == nullptr || finalise == nullptr) return false;
+    bytes[kSpriteTypeLoadedFlagOffset] = 0;
+    release(object);
+    bytes[kSpriteTypeLoadedFlagOffset] = 1;
+    finalise(object, FakeUpload().graphics);
+    return true;
+}
+
+void* SpriteTestRegistryCreateInstance(const char* name, int flags) noexcept {
+    void* object = FakeTypeObjectFor(name);
+    if (object == nullptr) return nullptr;
+    auto* vtable = *reinterpret_cast<void***>(object);
+    if (vtable == nullptr) return nullptr;
+    auto create =
+        reinterpret_cast<void* (__cdecl*)(void*, int)>(vtable[kSpriteTypeSlotCreateInstance]);
+    if (create == nullptr) return nullptr;
+    return create(object, flags);
+}
+
+bool SpriteTestRegistryDestroyType(const char* name) noexcept {
+    if (name == nullptr) return false;
+    SpriteUploadFakeState& state = FakeUpload();
+    for (std::size_t at = state.typeMap.size(); at > 0; --at) {
+        if (state.typeMap[at - 1].name != name) continue;
+        void* object = state.typeMap[at - 1].object;
+        state.typeMap.erase(state.typeMap.begin() + static_cast<std::ptrdiff_t>(at - 1));
+        if (object == nullptr) return true;
+        auto* vtable = *reinterpret_cast<void***>(object);
+        if (vtable == nullptr || vtable[kSpriteTypeSlotDestroy] == nullptr) return false;
+        reinterpret_cast<void (__cdecl*)(void*, int)>(vtable[kSpriteTypeSlotDestroy])(object, 1);
+        return true;
+    }
+    return false;
+}
+
+void SpriteTestInstanceInfo(void* instance, int* out) noexcept {
+    if (out == nullptr) return;
+    for (int index = 0; index < 9; ++index) out[index] = 0;
+    if (instance == nullptr) return;
+    const auto* bytes = static_cast<const unsigned char*>(instance);
+    std::int16_t frame = 0;
+    std::memcpy(&frame, bytes + kSpriteAnimInstanceFrameOffset, 2);
+    out[0] = 1;
+    out[1] = frame;
+    float accumulator = 0.0f;
+    std::memcpy(&accumulator, bytes + kSpriteAnimInstanceAccumulatorOffset, 4);
+    out[2] = static_cast<int>(accumulator);
+    out[3] = bytes[kSpriteAnimInstancePlayingOffset];
+    std::uint32_t plays = 0;
+    std::uint32_t reserved = 0;
+    std::memcpy(&plays, bytes + kSpriteAnimInstancePlaysDoneOffset, 4);
+    std::memcpy(&reserved, bytes + kSpriteAnimInstanceReservedOffset, 4);
+    out[4] = static_cast<int>(plays);
+    out[5] = static_cast<int>(reserved);
+    void* definition = nullptr;
+    std::memcpy(&definition, bytes + kSpriteAnimInstanceDefinitionOffset, sizeof(definition));
+    out[6] = definition != nullptr ? 1 : 0;
+    void* vtable = *reinterpret_cast<void* const*>(instance);
+    out[7] = vtable == static_cast<void*>(&g_fakeAnimatedInstanceVtable[0]) ? 1 : 0;
+    out[8] = FakeUpload().registryInstanceAllocSize;
+}
+
+int SpriteTestGfxHelper(const char* baseName, int* out) noexcept {
+    SpriteUploadFakeState& state = FakeUpload();
+    const int beforeFind = state.registryFindCalls;
+    const int result = SpriteGfxHelperRun(baseName, nullptr, 0, &FakeGfxHelperOriginal);
+    if (out != nullptr) {
+        for (int index = 0; index < 6; ++index) out[index] = 0;
+        out[0] = result;
+        out[1] = state.gfxPhysfsProbes;
+        out[2] = state.gfxSlotD0Calls;
+        out[3] = state.gfxTrampolineCalls;
+        out[4] = state.registryFindCalls - beforeFind;
+        out[5] = state.gfxMissLogged;
+    }
+    return result;
 }
 #endif
 

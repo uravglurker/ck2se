@@ -492,6 +492,8 @@ CK2SE_PLUGIN_EXPORT bool Ck2sePlugin_Load(const Ck2seInterface* ck2se) {
 
     ck2net::InstallScreenshotD3d();
 
+    InstallSpriteGfxHelper();
+
     InstallContentWindow();
 
     // Configure never runs at Load: it would run before the script parse and number the host's namespaces ahead of it.
