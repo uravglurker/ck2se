@@ -159,6 +159,20 @@ internal static unsafe class SpriteSelfTest
             Check(HasSprite("GFX_refused_native") == 0,
                 "HasSprite answers 0 after a refused declaration");
             _accept = true;
+
+            // The source length rule counts Unicode scalar values like the native CodePointCount.
+            int astralBefore = _declareCalls;
+            var astralBuilder = new StringBuilder();
+            for (int index = 0; index < 512; ++index)
+                astralBuilder.Append("\U0001F600");
+            string astral512 = astralBuilder.ToString();
+            Check(net.Sprite("GFX_astral_source", astral512) == "GFX_astral_source" &&
+                  _declareCalls == astralBefore + 1,
+                "a 512-scalar source with supplementary-plane characters is accepted");
+            string astral513 = astral512 + "\U0001F600";
+            Check(Throws(() => net.Sprite("GFX_bad_source", astral513)) &&
+                  _declareCalls == astralBefore + 1,
+                "a 513-scalar source with supplementary-plane characters throws before any native call");
         }
         finally
         {

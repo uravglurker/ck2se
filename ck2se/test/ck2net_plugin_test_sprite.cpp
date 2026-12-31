@@ -749,13 +749,13 @@ void RunSpriteTests(HMODULE module) {
                   (std::string(what) + " leaves HasSprite at 0").c_str());
     };
 
-    expectRefusal("GFX_bad_space", "the name has a character outside printable ASCII",
+    expectRefusal("GFX bad", "the name has a character outside printable ASCII",
                   [&] { return declareValid("spritemod", "GFX bad", "gfx/a.png"); },
                   "a name with a space");
-    expectRefusal("GFX_bad_slash", "the name contains a path separator",
+    expectRefusal("a/b", "the name contains a path separator",
                   [&] { return declareValid("spritemod", "a/b", "gfx/a.png"); },
                   "a name with '/'");
-    expectRefusal("GFX_bad_backslash", "the name contains a path separator",
+    expectRefusal("a\\b", "the name contains a path separator",
                   [&] { return declareValid("spritemod", "a\\b", "gfx/a.png"); },
                   "a name with '\\'");
     expectRefusal("GFX_bad_source", "the source is missing",

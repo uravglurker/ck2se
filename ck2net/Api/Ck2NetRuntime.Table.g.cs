@@ -1,7 +1,7 @@
 // GENERATED FILE - do not edit. Regenerate with: dotnet tools/Ck2se/Tools/bin/Release/net10.0/Ck2se.Tools.dll gen-abi
 //
 // Source: ck2net/gen/abi.csv
-//   sha256 4a037afb8dda1e0368b8610ca870031fb48e6ed6de8b4bb56ed98e2f7ec89c3a; 212 table words, ABI version 109, 1696 bytes on x64.
+//   sha256 fe35fd256eb0a7004a1fdd1b4d331806a3038124ad3fb2cdae993bf8ad6182bd; 212 table words, ABI version 109, 1696 bytes on x64.
 
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -442,7 +442,7 @@ namespace Ck2Net.Api
             public delegate* unmanaged[Cdecl]<nint, nint, int*, byte> ContentLookup;
             // SetSaveEventObserver: Installs the managed save-event observer thunk, called on the game thread from SaveEventObserver for Written, AutoWritten, LoadBegin, LoadEnd and the pump's SessionReset; null clears it, and without an observer the plugin behaves as before.
             public delegate* unmanaged[Cdecl]<nint, void> SetSaveEventObserver;
-            // DeclareSprite: Records one sprite declaration for the content window: refuses outside a mod's Configure, a missing mod/name/source, a name failing the sprite-name rule (1..511 printable ASCII bytes, no path separators), an invalid or rooted/traversal source path, a null or short options block, an unknown options version, and an unknown transformKind, each with one line; nothing is queued on 0.
+            // DeclareSprite: Records one sprite declaration for the content window: refuses outside a mod's Configure, a missing mod/name/source, a name failing the sprite-name rule (1..511 printable ASCII bytes, no path separators), a source failing the source-path rule (relative, 1..512 Unicode scalar values, no rooted or '..' segment or control character), a null or short options block, an unknown options version, a non-zero reserved word, an unknown transformKind, a loop count below -1, and a negative loopCount with the loop flag set, each with one line; nothing is queued on 0.
             public delegate* unmanaged[Cdecl]<nint, nint, nint, nint, byte> DeclareSprite;
             // HasSprite: Answers whether a CK2NET sprite of this exact name is pending or registered (1); 0 for a name never declared or refused (a refused declaration registers nothing, so tests read 0 once it has been refused).
             public delegate* unmanaged[Cdecl]<nint, byte> HasSprite;

@@ -46,7 +46,8 @@ namespace Ck2Net.Api
             return null;
         }
 
-        /// <summary>The sprite source rule: a path relative to the mod root, 1..512 characters,
+        /// <summary>The sprite source rule: a path relative to the mod root, 1..512 Unicode
+        /// scalar values (counted like the native CodePointCount, so a surrogate pair is one),
         /// not rooted, no '..' segment and no control characters.</summary>
         internal static string? SpriteSourceProblem(string? text)
         {
@@ -54,7 +55,7 @@ namespace Ck2Net.Api
                 return "is null";
             if (text.Length == 0)
                 return "is empty";
-            if (text.Length > 512)
+            if (ScalarCount(text) > 512)
                 return "is longer than 512 characters";
             if (text.Length >= 2 && text[1] == ':' &&
                 ((text[0] >= 'A' && text[0] <= 'Z') || (text[0] >= 'a' && text[0] <= 'z')))
@@ -79,6 +80,19 @@ namespace Ck2Net.Api
                 start = end + 1;
             }
             return null;
+        }
+
+        private static int ScalarCount(string text)
+        {
+            int count = 0;
+            for (int index = 0; index < text.Length; ++index)
+            {
+                if (char.IsHighSurrogate(text[index]) && index + 1 < text.Length &&
+                    char.IsLowSurrogate(text[index + 1]))
+                    ++index;
+                ++count;
+            }
+            return count;
         }
 
         /// <summary>Hands one sprite declaration to the native pending queue (ABI DeclareSprite);
