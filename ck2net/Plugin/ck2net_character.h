@@ -962,6 +962,13 @@ int __cdecl GetSaveDirectory(char* buffer, int capacity) noexcept;
 using ActiveUserDirectoryFn = std::uint32_t (*)(char* buffer, std::uint32_t capacity);
 void SetActiveUserDirectorySource(ActiveUserDirectoryFn source) noexcept;
 
+// The save-event bridge's absolute save path, on the game thread: validates the relative
+// "save games/..." stream path and joins it with the live active user directory using
+// backslashes. Answers true with the buffer filled, or false with the buffer empty (no path,
+// refused path, unresolved active user directory, or truncation into capacity) and one log line
+// for each failure except an empty path.
+bool ResolveSaveEventPath(const char* streamPathUtf8, char* buffer, int capacity) noexcept;
+
 // ReadActiveSaveDirectory (ck2net/gen/abi.csv word 167) asks the active user directory source on
 // the game thread, appends "\save games", stores it as the folder LoadSave re-checks under, and
 // copies it UTF-8 into the caller's buffer: byte count excluding the NUL, or 0 on refusal.

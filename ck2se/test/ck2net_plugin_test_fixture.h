@@ -1528,6 +1528,7 @@ void RunManifestTests(HMODULE module);
 void RunModifierWiringTests(HMODULE module, bool (*load)(const Ck2seInterface*));
 void RunPluginLoadTests(const wchar_t* pluginPath, HMODULE& module);
 void RunGameThreadDispatchTests(HMODULE module);
+void RunSaveBridgeTests(HMODULE module);
 void RunScreenshotTests();
 void RunActiveEventTests();
 void RunActiveEventTooltipTests();

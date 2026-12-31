@@ -327,6 +327,8 @@ void FillTable(Table* table, int version) {
     // The explicit character scope for work outside a body (ABI 99).
     table->PushCharacterScope = &TablePushCharacterScope;
     table->PopCharacterScope = &TablePopCharacterScope;
+    // The co-save save/load event observer (ABI 107).
+    table->SetSaveEventObserver = &TableSetSaveEventObserver;
 }
 }  // namespace ck2net_internal
 

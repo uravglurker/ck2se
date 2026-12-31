@@ -1,7 +1,7 @@
 // GENERATED FILE - do not edit. Regenerate with: dotnet tools/Ck2se/Tools/bin/Release/net10.0/Ck2se.Tools.dll gen-abi
 //
 // Source: ck2net/gen/abi.csv
-//   sha256 376d6d9fb80913f1b33c20b539250ffdc03b6c5fca28da6177b8e0e81c24b947; 205 table words, ABI version 106, 1640 bytes on x64.
+//   sha256 3b82bede0717d69c5768582dc910bd27df3744f5f12c411be306b1d57eb8c45c; 206 table words, ABI version 107, 1648 bytes on x64.
 
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -10,13 +10,13 @@ namespace Ck2Net.Api
 {
     internal static unsafe partial class Ck2NetRuntime
     {
-        internal const int Version = 106;
+        internal const int Version = 107;
 
-        internal const int TableWords = 205;
+        internal const int TableWords = 206;
 
-        internal const int TableBytes = 1640;
+        internal const int TableBytes = 1648;
 
-        internal const int EntryCount = 204;
+        internal const int EntryCount = 205;
 
         /// <summary>The host's function table. Append, never insert or reorder.</summary>
         [StructLayout(LayoutKind.Sequential)]
@@ -432,6 +432,8 @@ namespace Ck2Net.Api
             public delegate* unmanaged[Cdecl]<nint, nint, nint, nint, int, nint, nint, nint, int, byte> SetContentWeightedBlock;
             // SetContentWeightedBlockFloat: Records one float-factor weighted-block replacement for a kind descriptor field whose row type is weighted-block (a float-factor block such as cb_type's worth blocks): the field offset is looked up in the kind's descriptor rather than a per-kind slot table. After the content append window the embedded block clears its old base-trigger children and 0x68 entries through the shared block writer and fills the 32-bit float factor at block+0x88, base trigger and entries through SetScoreBlock with factorIsFloat=true, keeping the block vtable. Refuses an unknown kind or field, a field that is not a weighted-block row, a missing mod/name, an unpaired body/state, an entry body without state, a missing entry array, a duplicate kind/mod/name/field or a refused declaration with one line each.
             public delegate* unmanaged[Cdecl]<nint, nint, nint, nint, float, nint, nint, nint, int, byte> SetContentWeightedBlockFloat;
+            // SetSaveEventObserver: Installs the managed save-event observer thunk, called on the game thread from SaveEventObserver for Written, AutoWritten, LoadBegin, LoadEnd and the pump's SessionReset; null clears it, and without an observer the plugin behaves as before.
+            public delegate* unmanaged[Cdecl]<nint, void> SetSaveEventObserver;
         }
 
         /// <summary>Fills every null table word with a fail-closed stub so no bound table has a null word.</summary>
@@ -845,6 +847,8 @@ namespace Ck2Net.Api
                 table.SetContentWeightedBlock = &RefuseAbiWord_80;
             if (table.SetContentWeightedBlockFloat == null)
                 table.SetContentWeightedBlockFloat = &RefuseAbiWord_81;
+            if (table.SetSaveEventObserver == null)
+                table.SetSaveEventObserver = &RefuseAbiWord_55;
         }
 
         /// <summary>True when every function word of the table is non-null.</summary>
@@ -1053,7 +1057,8 @@ namespace Ck2Net.Api
                    table.HasScoreValue != null &&
                    table.ReadContentFields != null &&
                    table.SetContentWeightedBlock != null &&
-                   table.SetContentWeightedBlockFloat != null;
+                   table.SetContentWeightedBlockFloat != null &&
+                   table.SetSaveEventObserver != null;
         }
 
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]

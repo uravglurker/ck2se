@@ -575,6 +575,24 @@ inline std::atomic<unsigned long long> g_gameThreadWorkDrained{0};
 inline std::atomic<unsigned long long> g_gameThreadWorkRefused{0};
 inline std::atomic<unsigned long long> g_gameThreadWorkDeferredSave{0};
 
+// The record the bridge hands the installed save-event observer; mirrors
+// ck2net/Host/Managed/CoSaveBridge.cs. event: 0 SessionReset, 1 Written, 2 AutoWritten,
+// 3 LoadBegin, 4 LoadEnd; every string is valid only for the call.
+struct CoSaveEvent {
+    std::int32_t event;
+    std::int32_t flags;
+    std::int32_t result;
+    std::int32_t ironman;
+    const char* streamPath;
+    const char* saveName;
+    const char* absolutePath;
+};
+static_assert(std::is_standard_layout<CoSaveEvent>::value, "CoSaveEvent crosses the ABI");
+static_assert(std::is_trivially_copyable<CoSaveEvent>::value, "CoSaveEvent crosses the ABI");
+static_assert(sizeof(CoSaveEvent) == 40, "CoSaveEvent is 40 bytes on x64");
+using CoSaveEventObserverFn = void(__cdecl*)(const CoSaveEvent* event);
+inline std::atomic<CoSaveEventObserverFn> g_saveEventObserver{nullptr};
+
 // The mod folder name whose Configure is running: the script key prefix.
 inline char g_currentMod[ck2net::kModIdMax + 1] = {};
 
@@ -1627,6 +1645,7 @@ void OnGameTick();
 int ManagedHostStatus();
 void DeferRegistration(const ck2se::RegistrySignal& signal);
 void __cdecl TableSetGameThreadExecutor(void* executor);
+void __cdecl TableSetSaveEventObserver(void* observer);
 int __cdecl TableQueueGameThreadWork(void* item);
 void DrainGameThreadWork();
 void InstallSaveGuard(const Ck2seInterface* ck2se);

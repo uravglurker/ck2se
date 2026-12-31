@@ -337,6 +337,11 @@ void __cdecl TableSetGameThreadExecutor(void* executor) {
                                std::memory_order_release);
 }
 
+void __cdecl TableSetSaveEventObserver(void* observer) {
+    g_saveEventObserver.store(reinterpret_cast<CoSaveEventObserverFn>(observer),
+                              std::memory_order_release);
+}
+
 int __cdecl TableQueueGameThreadWork(void* item) {
     AcquireSRWLockExclusive(&g_gameThreadWorkLock);
     bool queued = item != nullptr && g_gameThreadWorkCount < kGameThreadWorkCapacity;
@@ -405,6 +410,44 @@ void SaveEventObserver(const Ck2seSaveEvent* event) {
         default:
             break;
     }
+
+    // The serialiser events only drive the guard; the co-save observer sees the completed
+    // save/load events with the relative path the game used.
+    std::int32_t mapped = -1;
+    switch (event->event) {
+        case kSaveEvent_Written: mapped = 1; break;
+        case kSaveEvent_AutoWritten: mapped = 2; break;
+        case kSaveEvent_LoadBegin: mapped = 3; break;
+        case kSaveEvent_LoadEnd: mapped = 4; break;
+        default: return;
+    }
+    CoSaveEventObserverFn observer = g_saveEventObserver.load(std::memory_order_acquire);
+    if (observer == nullptr) return;
+
+    CoSaveEvent record{};
+    record.event = mapped;
+    record.flags = static_cast<std::int32_t>(event->flags);
+    record.result = event->result;
+    record.ironman = event->ironman != 0 ? 1 : 0;
+    char saveName[512] = {};
+    char absolutePath[1024] = {};
+    const char* stream = event->stream_path;
+    if (stream != nullptr && stream[0] != '\0') {
+        record.streamPath = stream;
+        const char* leaf = stream;
+        for (const char* at = stream; *at != '\0'; ++at) {
+            if (*at == '/' || *at == '\\') leaf = at + 1;
+        }
+        if (*leaf != '\0') {
+            std::snprintf(saveName, sizeof(saveName), "%s", leaf);
+            record.saveName = saveName;
+        }
+        if (ck2net::ResolveSaveEventPath(stream, absolutePath,
+                                         static_cast<int>(sizeof(absolutePath)))) {
+            record.absolutePath = absolutePath;
+        }
+    }
+    observer(&record);
 }
 
 void InstallSaveGuard(const Ck2seInterface* ck2se) {
@@ -427,6 +470,28 @@ void NoteGameThread() {
     unsigned long expected = 0;
     g_gameThreadId.compare_exchange_strong(expected, GetCurrentThreadId(),
                                            std::memory_order_acq_rel);
+}
+
+bool g_sessionWasInGame = false;
+
+// Leaves the loaded session when the phase no longer reports inGame; the observer clears the
+// co-save store once per transition, and the save guard defers the transition while it is held.
+void CheckSessionReset() {
+    void* world = nullptr;
+    void* idler = nullptr;
+    const int phase = ck2net::SessionWorldIdlerRead(&world, &idler);
+    if (phase == 3) {
+        g_sessionWasInGame = true;
+        return;
+    }
+    if (!g_sessionWasInGame) return;
+    if (g_saveSerialising.load(std::memory_order_acquire)) return;
+    g_sessionWasInGame = false;
+    CoSaveEventObserverFn observer = g_saveEventObserver.load(std::memory_order_acquire);
+    if (observer == nullptr) return;
+    CoSaveEvent record{};
+    record.event = 0;
+    observer(&record);
 }
 
 void OnGameTick() {
@@ -457,6 +522,7 @@ void OnGameTick() {
             }
         }
     }
+    CheckSessionReset();
     ck2net::GameTimeTick(g_saveSerialising.load(std::memory_order_acquire));
     DrainGameThreadWork();
 }

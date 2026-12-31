@@ -61,6 +61,7 @@ int wmain(int argc, wchar_t** argv) {
     RunPluginLoadTests(argv[1], module);
     if (module != nullptr) {
         RunGameThreadDispatchTests(module);
+        RunSaveBridgeTests(module);
         // Before the managed host test: that test closes the clause module, and this one builds
         // four real clauses.
         RunMinorTitleTests(module);

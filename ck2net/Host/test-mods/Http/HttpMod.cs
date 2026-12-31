@@ -287,6 +287,39 @@ namespace TestMods.Http
                 return HttpResult.Ok(reply);
             });
 
+            // Save-event bridge fixtures: set one global and one entity value before a save
+            // event, then read them back after the load event.
+            net.HttpApi.MapGetAsync("/httptest/cosave/writevalue", async request =>
+            {
+                var reply = await request.OnGameThread(() =>
+                {
+                    net.Set("save_value", 12);
+                    Character character = Characters.ById(4242);
+                    character.Set("save_visit", 34);
+                    return new
+                    {
+                        value = net.Get<int>("save_value"),
+                        visit = character.Get<int>("save_visit"),
+                    };
+                });
+                return HttpResult.Ok(reply);
+            });
+
+            net.HttpApi.MapGetAsync("/httptest/cosave/readvalue", async request =>
+            {
+                var reply = await request.OnGameThread(() =>
+                {
+                    Character character = Characters.ById(4242);
+                    return new
+                    {
+                        value = net.Get<int>("save_value"),
+                        visit = character.Get<int>("save_visit"),
+                        has = net.Has("save_value"),
+                    };
+                });
+                return HttpResult.Ok(reply);
+            });
+
             // The world collections over HTTP: a bare Kestrel handler is not the game thread, so
             // every member fails closed without reading the world; the OnGameThread job runs on
             // the pump thread and walks the stand-in world and the store fast path.

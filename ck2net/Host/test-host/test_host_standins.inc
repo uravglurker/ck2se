@@ -2378,6 +2378,69 @@
     // records the path, phase and thread and simulates the loaded game's session fields on success.
     std::string g_testHostSaveDirectory;
     std::string g_testHostActiveSaveDirectory;
+    // The active user directory the co-save save-event stand-in joins with the relative path
+    // (the parent of save games, with a mod user_dir folder when the harness simulates one).
+    std::string g_testHostActiveUserDirectory;
+
+    // Stand-in for ABI word 206 SetSaveEventObserver: stores the managed observer thunk and
+    // fires hand-built 40-byte CoSaveEvent records at it like the native bridge does.
+    struct TestHostCoSaveEvent
+    {
+        int event;
+        int flags;
+        int result;
+        int ironman;
+        const char* streamPath;
+        const char* saveName;
+        const char* absolutePath;
+    };
+    static_assert(sizeof(TestHostCoSaveEvent) == 40, "the CoSaveEvent mirror is 40 bytes on x64");
+    using TestHostCoSaveObserverFn = void(__cdecl*)(const TestHostCoSaveEvent* event);
+    TestHostCoSaveObserverFn g_testHostSaveObserver = nullptr;
+    int g_testHostSaveEventCalls = 0;
+
+    void __cdecl StubSetSaveEventObserver(void* observer)
+    {
+        g_testHostSaveObserver = reinterpret_cast<TestHostCoSaveObserverFn>(observer);
+    }
+
+    bool EmitTestSaveEvent(int event, const char* streamPath, int flags, int result, int ironman)
+    {
+        if (g_testHostSaveObserver == nullptr) return false;
+        ++g_testHostSaveEventCalls;
+        TestHostCoSaveEvent record{};
+        record.event = event;
+        record.flags = flags;
+        record.result = result;
+        record.ironman = ironman;
+        std::string saveName;
+        std::string absolutePath;
+        if (streamPath != nullptr && streamPath[0] != '\0')
+        {
+            record.streamPath = streamPath;
+            const char* leaf = streamPath;
+            for (const char* at = streamPath; *at != '\0'; ++at)
+            {
+                if (*at == '/' || *at == '\\') leaf = at + 1;
+            }
+            saveName = leaf;
+            record.saveName = saveName.c_str();
+            if (!g_testHostActiveUserDirectory.empty())
+            {
+                absolutePath = g_testHostActiveUserDirectory;
+                while (!absolutePath.empty() &&
+                       (absolutePath.back() == '\\' || absolutePath.back() == '/'))
+                    absolutePath.pop_back();
+                absolutePath += '\\';
+                for (const char* at = streamPath; *at != '\0'; ++at)
+                    absolutePath += *at == '/' ? '\\' : *at;
+                record.absolutePath = absolutePath.c_str();
+            }
+        }
+        g_testHostSaveObserver(&record);
+        return true;
+    }
+
     int g_testHostReadSaveDirectoryCalls = 0;
     DWORD g_testHostReadSaveDirectoryLastThreadId = 0;
     int g_testHostLoadStatus = -1;  // -1 derives from the phase; otherwise the status byte returned

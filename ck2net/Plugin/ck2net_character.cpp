@@ -1621,6 +1621,58 @@ void SetActiveUserDirectorySource(ActiveUserDirectoryFn source) noexcept {
     g_activeUserDirectorySource = source;
 }
 
+bool ResolveSaveEventPath(const char* streamPathUtf8, char* buffer, int capacity) noexcept {
+    if (buffer != nullptr && capacity > 0) buffer[0] = '\0';
+    if (streamPathUtf8 == nullptr || streamPathUtf8[0] == '\0') return false;
+    if (!SavePathValid(streamPathUtf8)) {
+        char text[1024];
+        std::snprintf(text, sizeof(text),
+                      "save event: refused a path outside save games/ (%s) - no co-save path",
+                      streamPathUtf8);
+        Log(1, text);
+        return false;
+    }
+    static bool activeDirectorySaid = false;
+    ActiveUserDirectoryFn source = g_activeUserDirectorySource;
+    char user[kSaveDirectoryMax] = {};
+    std::uint32_t bytes = 0;
+    if (source != nullptr) bytes = source(user, static_cast<std::uint32_t>(sizeof(user) - 16));
+    if (source == nullptr || bytes == 0 || bytes >= sizeof(user) - 16 || user[0] == '\0') {
+        if (!activeDirectorySaid) {
+            activeDirectorySaid = true;
+            Log(1, "save event: the active user directory did not resolve - no co-save path");
+        }
+        return false;
+    }
+    std::size_t userLength = bytes;
+    while (userLength > 0 && (user[userLength - 1] == '\\' || user[userLength - 1] == '/'))
+        --userLength;
+    if (userLength == 0) {
+        if (!activeDirectorySaid) {
+            activeDirectorySaid = true;
+            Log(1, "save event: the active user directory did not resolve - no co-save path");
+        }
+        return false;
+    }
+    const std::size_t streamLength = std::strlen(streamPathUtf8);
+    const std::size_t needed = userLength + 1 + streamLength + 1;
+    if (buffer == nullptr || capacity <= 0 || needed > static_cast<std::size_t>(capacity)) {
+        char text[1024];
+        std::snprintf(text, sizeof(text),
+                      "save event: the save path for '%s' is too long - no co-save path",
+                      streamPathUtf8);
+        Log(1, text);
+        return false;
+    }
+    std::memcpy(buffer, user, userLength);
+    std::size_t at = userLength;
+    buffer[at++] = '\\';
+    for (std::size_t index = 0; index < streamLength; ++index)
+        buffer[at++] = streamPathUtf8[index] == '/' ? '\\' : streamPathUtf8[index];
+    buffer[at] = '\0';
+    return true;
+}
+
 int __cdecl ReadActiveSaveDirectory(char* buffer, int capacity) noexcept {
     if (buffer == nullptr || capacity <= 0) return 0;
     buffer[0] = '\0';
