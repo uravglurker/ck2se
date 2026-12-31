@@ -1,7 +1,7 @@
 // GENERATED FILE - do not edit. Regenerate with: dotnet tools/Ck2se/Tools/bin/Release/net10.0/Ck2se.Tools.dll gen-abi
 //
 // Source: ck2net/gen/abi.csv
-//   sha256 5990f8c1de74c5867914526156cbd51c9f0c7b56454939b18bc6a78af0169130; 213 table words, ABI version 110, 1704 bytes on x64.
+//   sha256 061c901185b606123f04ba962494a948c09f3828bf67d0051db919c1b605dff1; 227 table words, ABI version 114, 1816 bytes on x64.
 
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -10,13 +10,13 @@ namespace Ck2Net.Api
 {
     internal static unsafe partial class Ck2NetRuntime
     {
-        internal const int Version = 110;
+        internal const int Version = 114;
 
-        internal const int TableWords = 213;
+        internal const int TableWords = 227;
 
-        internal const int TableBytes = 1704;
+        internal const int TableBytes = 1816;
 
-        internal const int EntryCount = 212;
+        internal const int EntryCount = 226;
 
         /// <summary>The host's function table. Append, never insert or reorder.</summary>
         [StructLayout(LayoutKind.Sequential)]
@@ -448,6 +448,34 @@ namespace Ck2Net.Api
             public delegate* unmanaged[Cdecl]<nint, byte> HasSprite;
             // ReadSpriteOptions: Reads the previous sprite definition's builder options so a net.Sprite override starts the builder from its state: an earlier pending, queued or registered CK2NET declaration of that exact name answers its declared PlayOnShow (1/0) and LoopCount (-1 container, 0 forever, n repeat count); otherwise the live engine sprite-type map lookup, for a frameAnimatedSpriteType (the engine vtable or the CK2NET patched copy) only, answers play_on_show (+0x18d) and looping (+0x18c: 1 maps to LoopCount 0, 0 has no builder value and answers -1); a plain or other sprite type answers the builder defaults (PlayOnShow 1, LoopCount -1); no definition answers 1; writes nothing on a non-zero answer; read-only, plain scalars, never a handle.
             public delegate* unmanaged[Cdecl]<nint, int*, int*, byte> ReadSpriteOptions;
+            // HasGlobalFlag: Answers whether the bare flag name is in the world's flag store at world+0x68; probes the flag intern table under the reader lock without inserting, so an unknown name is 0 and stays absent; a null or empty name is 0 with no line, an unresolved world or unreadable store answers 0 with one line.
+            public delegate* unmanaged[Cdecl]<nint, byte> HasGlobalFlag;
+            // SetGlobalFlag: Interns the bare flag name (inserting on a miss and advancing the id counter) and sets it in the world's flag store at world+0x68, stamping or refreshing its date through the engine flag set body (FUN_140700d00); a null or empty name is a no-op with no line, an unresolved world or unreadable store writes nothing with one line.
+            public delegate* unmanaged[Cdecl]<nint, void> SetGlobalFlag;
+            // ClearGlobalFlag: Clears the bare flag name from the world's flag store at world+0x68 by probing the intern table only; an unknown name is a no-op and interns nothing; an unresolved world or unreadable store writes nothing with one line.
+            public delegate* unmanaged[Cdecl]<nint, void> ClearGlobalFlag;
+            // ModifierDaysLeft: Reads the remaining duration of a held character modifier: resolves the name, finds the instance whose +0x10 is the definition, clears *outDays to -2 and writes -1 for a permanent modifier (expiry at or below the 1.1.1 sentinel 0x29C77F8) or the remaining whole days (expiry - now)/0x18 clamped at 0 against the engine date accessor; answers 1 held and 0 for an empty or dead character, no record, unknown name (one line per name) or an unheld modifier.
+            public delegate* unmanaged[Cdecl]<nint, nint, int*, byte> ModifierDaysLeft;
+            // ModifierReduceDays: Subtracts days (>= 1) from the remaining duration of a held character modifier and removes it outright through the engine remove body when the remainder is <= 0 or at the sentinel, otherwise writes the new expiry int at entry+0x18; a permanent modifier answers 3 untouched; answers 1 changed (*outDays days left), 2 removed (*outDays 0), 0 refused (days < 1, empty/dead character, no record, unknown name, not held, missing date accessor, ceiling/overflow or fault; nothing written).
+            public delegate* unmanaged[Cdecl]<nint, nint, int, int*, int> ModifierReduceDays;
+            // ModifierExtendDays: Adds days (>= 1) to the remaining duration of a held character modifier by writing the new expiry int at entry+0x18 while it stays at or below the last date word whose float year product is exact (446453376); a permanent modifier answers 3 untouched; answers 1 changed (*outDays days left), 3 no deadline, 0 refused (days < 1, over the ceiling, empty/dead character, no record, unknown name, not held, missing date accessor or fault; nothing written); 2 removed is never answered.
+            public delegate* unmanaged[Cdecl]<nint, nint, int, int*, int> ModifierExtendDays;
+            // FlagDaysLeft: Reads the remaining days of a held timed character flag from the date vector parallel to the character flag store ids: probes the bare name without inserting, clears *outDays to -2 and writes -1 for a held flag with no future deadline (date word at or before now) or the whole days (deadline - now)/0x18 for a deadline after now; answers 1 held and 0 for not held, unknown name, an empty or dead character, no record, an unwired date accessor or a fault.
+            public delegate* unmanaged[Cdecl]<nint, nint, int*, byte> FlagDaysLeft;
+            // SetTimedFlag: Sets the bare flag name on the character with a deadline now + days*0x18 by interning the name, setting it through the engine flag set body and overwriting its date word; an already held flag (plain or timed) becomes timed with the new deadline, overwriting the old one; refuses with one line and writes nothing when days < 1, the deadline exceeds 446453376 or the int32 range, the daily sweep hook is not installed, the date accessor is missing, or the engine faults.
+            public delegate* unmanaged[Cdecl]<nint, nint, int, void> SetTimedFlag;
+            // ReduceFlagDays: Subtracts days (>= 1) from the deadline of a held timed character flag (date word after now) and clears the flag outright through the engine flag clear body when the new deadline is at or before now; a held flag with no future deadline answers 3 untouched; answers 1 changed (*outDays days left), 2 removed (*outDays 0), 0 refused (days < 1, not held, unknown name, empty/dead character, no record, unwired date accessor or fault; nothing written).
+            public delegate* unmanaged[Cdecl]<nint, nint, int, int*, int> ReduceFlagDays;
+            // ExtendFlagDays: Adds days (>= 1) to the deadline of a held timed character flag (date word after now) by writing the new deadline date word; a held flag with no future deadline answers 3 untouched; answers 1 changed (*outDays days left), 3 no deadline, 0 refused (days < 1, new deadline over 446453376 or the int32 range, not held, unknown name, empty/dead character, no record, the daily sweep hook is not installed, unwired date accessor or fault; nothing written); 2 removed is never answered.
+            public delegate* unmanaged[Cdecl]<nint, nint, int, int*, int> ExtendFlagDays;
+            // HasArtifact: Answers whether the character owns any artifact of the named definition: resolves the name through the artifact registry hash and requires the definition's validity check, then scans the owned world id list at record+0xd3c comparing each live instance's definition pointer at +0xd0; type level, so two copies of one type answer 1; 0 for a null or empty name, empty or dead character, missing record, unknown name (one line) or a stale list id.
+            public delegate* unmanaged[Cdecl]<nint, nint, byte> HasArtifact;
+            // AddArtifact: Creates a new artifact instance for the named definition through the engine's artifact create and add bodies, sets its created date to today, and answers 1 only when the new world id survives the add (a non-stacking definition already owned destroys the new instance and answers 0 with one line); 0 for a null or empty name, empty or dead character, missing record or unknown name (one line).
+            public delegate* unmanaged[Cdecl]<nint, nint, byte> AddArtifact;
+            // DestroyArtifact: Destroys the first owned instance of the named artifact definition: resolves the name, requires the definition to be valid and not indestructible, removes the world id from the owner's list and frees the pool object; answers 1 when the id left the list and the object was freed, 0 for a null or empty name, empty or dead character, missing record, unknown name (one line), not owned or an indestructible definition (one line).
+            public delegate* unmanaged[Cdecl]<nint, nint, byte> DestroyArtifact;
+            // ArtifactSet: Returns the character's live owned artifact count and, when 0 <= index < count and the instance at that index is live, writes its 32-bit world id, its definition's script name into the caller buffer (nul-terminated) and the active and equipped bytes when those outputs are given; a dead or stale id leaves id -1 with an empty name so the walk skips it; clears the outputs to -1, an empty string and 0 on a miss, answers -1 for an unreadable character or record or a short name buffer, and a negative index is the count-only form.
+            public delegate* unmanaged[Cdecl]<nint, int, int*, nint, int, nint, nint, int> ArtifactSet;
         }
 
         /// <summary>Fills every null table word with a fail-closed stub so no bound table has a null word.</summary>
@@ -877,6 +905,34 @@ namespace Ck2Net.Api
                 table.HasSprite = &RefuseAbiWord_2;
             if (table.ReadSpriteOptions == null)
                 table.ReadSpriteOptions = &RefuseAbiWord_57;
+            if (table.HasGlobalFlag == null)
+                table.HasGlobalFlag = &RefuseAbiWord_2;
+            if (table.SetGlobalFlag == null)
+                table.SetGlobalFlag = &RefuseAbiWord_55;
+            if (table.ClearGlobalFlag == null)
+                table.ClearGlobalFlag = &RefuseAbiWord_55;
+            if (table.ModifierDaysLeft == null)
+                table.ModifierDaysLeft = &RefuseAbiWord_83;
+            if (table.ModifierReduceDays == null)
+                table.ModifierReduceDays = &RefuseAbiWord_84;
+            if (table.ModifierExtendDays == null)
+                table.ModifierExtendDays = &RefuseAbiWord_84;
+            if (table.FlagDaysLeft == null)
+                table.FlagDaysLeft = &RefuseAbiWord_83;
+            if (table.SetTimedFlag == null)
+                table.SetTimedFlag = &RefuseAbiWord_6;
+            if (table.ReduceFlagDays == null)
+                table.ReduceFlagDays = &RefuseAbiWord_84;
+            if (table.ExtendFlagDays == null)
+                table.ExtendFlagDays = &RefuseAbiWord_84;
+            if (table.HasArtifact == null)
+                table.HasArtifact = &RefuseAbiWord_4;
+            if (table.AddArtifact == null)
+                table.AddArtifact = &RefuseAbiWord_4;
+            if (table.DestroyArtifact == null)
+                table.DestroyArtifact = &RefuseAbiWord_4;
+            if (table.ArtifactSet == null)
+                table.ArtifactSet = &RefuseAbiWord_85;
         }
 
         /// <summary>True when every function word of the table is non-null.</summary>
@@ -1093,7 +1149,21 @@ namespace Ck2Net.Api
                    table.SetSaveEventObserver != null &&
                    table.DeclareSprite != null &&
                    table.HasSprite != null &&
-                   table.ReadSpriteOptions != null;
+                   table.ReadSpriteOptions != null &&
+                   table.HasGlobalFlag != null &&
+                   table.SetGlobalFlag != null &&
+                   table.ClearGlobalFlag != null &&
+                   table.ModifierDaysLeft != null &&
+                   table.ModifierReduceDays != null &&
+                   table.ModifierExtendDays != null &&
+                   table.FlagDaysLeft != null &&
+                   table.SetTimedFlag != null &&
+                   table.ReduceFlagDays != null &&
+                   table.ExtendFlagDays != null &&
+                   table.HasArtifact != null &&
+                   table.AddArtifact != null &&
+                   table.DestroyArtifact != null &&
+                   table.ArtifactSet != null;
         }
 
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
@@ -1430,6 +1500,14 @@ namespace Ck2Net.Api
 
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
     private static byte RefuseAbiWord_83(nint p0, nint p1, int* p2)
+    { return 0; }
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static int RefuseAbiWord_84(nint p0, nint p1, int p2, int* p3)
+    { return 0; }
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static int RefuseAbiWord_85(nint p0, int p1, int* p2, nint p3, int p4, nint p5, nint p6)
     { return 0; }
 
     }

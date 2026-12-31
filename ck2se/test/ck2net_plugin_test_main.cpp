@@ -66,6 +66,7 @@ int wmain(int argc, wchar_t** argv) {
     int dbgResolves = g_scopeResolves;
     RunPluginLoadTests(argv[1], module);
     if (module != nullptr) {
+        RunTimedFlagTests(module);
         RunGameThreadDispatchTests(module);
         RunSaveBridgeTests(module);
         // Before the managed host test: that test closes the clause module, and this one builds
@@ -129,6 +130,8 @@ int wmain(int argc, wchar_t** argv) {
         dbgClones = g_scopeClones; dbgResolves = g_scopeResolves;
         RunManagedHostTests(module, argv[2], argv[3], argv[4]);
     }
+
+    RunArtifactRuntimeTests();
 
     ck2net::Character_Shutdown();
     int carriedClones = 0;

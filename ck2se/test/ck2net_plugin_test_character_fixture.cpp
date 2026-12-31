@@ -59,8 +59,23 @@ void SetWorldDate(std::int64_t day, std::uint32_t tick) {
     std::memcpy(g_world + ck2net::kWorldDateOffset, &date, sizeof(date));
 }
 
+// The world's flag store container at world+0x68: the same 0x40-byte shape as a character's.
+void InstallWorldFlagStore() {
+    const std::size_t store = ck2net::kWorldFlagStoreOffset;
+    Place(g_world, store + ck2net::kFlagStoreIdBeginOffset,
+          static_cast<void*>(g_worldFlagIds));
+    Place(g_world, store + ck2net::kFlagStoreIdEndOffset,
+          static_cast<void*>(g_worldFlagIds));
+    Place(g_world, store + 0x20, static_cast<void*>(g_worldFlagIds + kStandInFlagCapacity));
+    Place(g_world, store + 0x28, static_cast<void*>(g_worldFlagDates));
+    Place(g_world, store + 0x30, static_cast<void*>(g_worldFlagDates));
+    Place(g_world, store + 0x38,
+          static_cast<void*>(g_worldFlagDates + kStandInFlagCapacity));
+}
+
 void FillWorldFixtures() {
     FillProvinceFixtures();
+    InstallWorldFlagStore();
     std::memset(g_worldCharacters, 0, sizeof(g_worldCharacters));
     std::memset(g_nullCharacter, 0, sizeof(g_nullCharacter));
     for (int index = 0; index < kStandInWorldCharacterCount; ++index) {
@@ -138,6 +153,8 @@ std::int32_t g_flagIds[kStandInFlagCapacity];
 std::int32_t g_flagDates[kStandInFlagCapacity];
 std::int32_t g_flagIdsB[kStandInFlagCapacity];
 std::int32_t g_flagDatesB[kStandInFlagCapacity];
+std::int32_t g_worldFlagIds[kStandInFlagCapacity];
+std::int32_t g_worldFlagDates[kStandInFlagCapacity];
 
 unsigned char g_traitValid = 1;
 unsigned char g_titleValid = 1;
@@ -213,6 +230,7 @@ unsigned int g_relationKindAnswer = 0;
 void* g_locationProvinceCharacter = nullptr;
 void* g_locationProvinceAnswer = nullptr;
 std::int32_t g_currentDateWord = 0;
+bool g_currentDateFault = false;
 
 unsigned char __cdecl TraitIsValid(void*) { return g_traitValid; }
 unsigned char __cdecl UnknownTraitIsValid(void*) { return 0; }
@@ -508,6 +526,7 @@ void* __cdecl StandInLocationProvince(void* character) {
 std::int32_t* __cdecl StandInCurrentDate(void* world) {
     ++g_currentDateCalls;
     (void)world;
+    if (g_currentDateFault) return reinterpret_cast<std::int32_t*>(16);
     return &g_currentDateWord;
 }
 
@@ -776,6 +795,8 @@ void ResetStandInFlags() {
         g_flagDates[index] = 0;
         g_flagIdsB[index] = 0;
         g_flagDatesB[index] = 0;
+        g_worldFlagIds[index] = 0;
+        g_worldFlagDates[index] = 0;
     }
 }
 
@@ -846,7 +867,7 @@ void __cdecl StandInFlagSet(void* store, int id) {
     StandInFlagVectors vectors = ReadStandInFlagVectors(store);
     for (std::int32_t* flag = vectors.idsBegin; flag != vectors.idsEnd; ++flag) {
         if (*flag == id) {
-            vectors.datesBegin[flag - vectors.idsBegin] = 1;  // the date moved; value untested
+            vectors.datesBegin[flag - vectors.idsBegin] = g_currentDateWord;
             return;
         }
     }
@@ -854,7 +875,7 @@ void __cdecl StandInFlagSet(void* store, int id) {
     *vectors.idsEnd = id;
     Place(store, ck2net::kFlagStoreIdEndOffset, vectors.idsEnd + 1);
     if (vectors.datesEnd != nullptr) {
-        *vectors.datesEnd = 1;
+        *vectors.datesEnd = g_currentDateWord;
         Place(store, 0x30, vectors.datesEnd + 1);
     }
 }
@@ -998,6 +1019,7 @@ void BuildStandInCharacters() {
     g_relationKindAnswer = 0;
     g_locationProvinceAnswer = nullptr;
     g_currentDateWord = 0;
+    g_currentDateFault = false;
 }
 
 void FillLiveCharacter() {

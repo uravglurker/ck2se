@@ -1,7 +1,7 @@
 // GENERATED FILE - do not edit. Regenerate with: dotnet tools/Ck2se/Tools/bin/Release/net10.0/Ck2se.Tools.dll gen-abi
 //
 // Source: ck2net/gen/abi.csv
-//   sha256 5990f8c1de74c5867914526156cbd51c9f0c7b56454939b18bc6a78af0169130; one assignment per table word to the image host's <Name>Entry handler.
+//   sha256 061c901185b606123f04ba962494a948c09f3828bf67d0051db919c1b605dff1; one assignment per table word to the image host's <Name>Entry handler.
 //   Every word is set before Bind checks that none is zero and throws otherwise.
 
 using Ck2Net.Api;
@@ -225,5 +225,19 @@ internal sealed unsafe partial class ImageHost
         table.DeclareSprite = &DeclareSpriteEntry;
         table.HasSprite = &HasSpriteEntry;
         table.ReadSpriteOptions = &ReadSpriteOptionsEntry;
+        table.HasGlobalFlag = &HasGlobalFlagEntry;
+        table.SetGlobalFlag = &SetGlobalFlagEntry;
+        table.ClearGlobalFlag = &ClearGlobalFlagEntry;
+        table.ModifierDaysLeft = &ModifierDaysLeftEntry;
+        table.ModifierReduceDays = &ModifierReduceDaysEntry;
+        table.ModifierExtendDays = &ModifierExtendDaysEntry;
+        table.FlagDaysLeft = &FlagDaysLeftEntry;
+        table.SetTimedFlag = &SetTimedFlagEntry;
+        table.ReduceFlagDays = &ReduceFlagDaysEntry;
+        table.ExtendFlagDays = &ExtendFlagDaysEntry;
+        table.HasArtifact = &HasArtifactEntry;
+        table.AddArtifact = &AddArtifactEntry;
+        table.DestroyArtifact = &DestroyArtifactEntry;
+        table.ArtifactSet = &ArtifactSetEntry;
     }
 }

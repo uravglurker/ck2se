@@ -102,6 +102,20 @@ enum CharacterSlot : int {
     // The abdicate and banish effect bodies.
     kSlotAbdicate,
     kSlotBanish,
+    // The world's flag store (world+0x68).
+    kSlotHasGlobalFlag,
+    kSlotSetGlobalFlag,
+    kSlotClearGlobalFlag,
+    // Timed character flags: the flag date word deadline and the daily sweep.
+    kSlotFlagDaysLeft,
+    kSlotSetTimedFlag,
+    kSlotReduceFlagDays,
+    kSlotExtendFlagDays,
+    // Character artifacts: the owned world-id list and the definition registry.
+    kSlotHasArtifact,
+    kSlotAddArtifact,
+    kSlotDestroyArtifact,
+    kSlotArtifactSet,
     kSlotCount
 };
 
@@ -176,8 +190,17 @@ inline constexpr std::size_t kVariableEntryValueOffset = 0x20;
 
 // Flags: a 0x40-byte container at record+0x70; id vector at +0x10/+0x18, dates at +0x28/+0x30 (0x140700D00#L16-L18).
 inline constexpr std::size_t kRecordFlagStoreOffset = 0x70;
+inline constexpr std::size_t kWorldFlagStoreOffset = 0x68;
 inline constexpr std::size_t kFlagStoreIdBeginOffset = 0x10;
 inline constexpr std::size_t kFlagStoreIdEndOffset = 0x18;
+inline constexpr std::size_t kFlagStoreDateBeginOffset = 0x28;
+inline constexpr std::size_t kFlagStoreDateEndOffset = 0x30;
+
+// Timed flag deadlines: a deadline is now + days * 0x18, a parallel date word in the same flag
+// store. The last exact deadline is the last day word whose float year product is exact
+// (year index 45,964); above it the flag age arithmetic and the save date text lose a day.
+inline constexpr std::int64_t kFlagDeadlineDayTicks = 0x18;
+inline constexpr std::int64_t kFlagDeadlineMaxDateWord = 446453376;
 
 // The flag intern table's id -> name vector: begin at DAT_141770048, end +8, cap +0x10, one
 // 0x20-byte std::string per id (0x1405697E0#L104-L154 appends; 0x1407016E0#L18 inserts the key).
@@ -194,6 +217,37 @@ inline constexpr std::size_t kRecordModifierListOffset = 0x9e4;
 inline constexpr std::size_t kRecordModifierCountOffset = 0x9f0;
 inline constexpr std::size_t kModifierEntryDefinitionOffset = 0x10;
 inline constexpr std::size_t kModifierDefinitionNameOffset = 0x368;
+
+// A character's owned artifacts: the container at record+0xd3c, data (u32 world ids) at
+// record+0xd44, live count at record+0xd50 (0x14037CDA0#L17-L20, 0x14037C110#L52-L54). Each id
+// resolves through the artifact pool lookup to a 0x180-byte world object: id word +0x18,
+// definition pointer +0xd0, active byte +0x130, equipped byte +0x131 (0x14017C380, 0x140178450).
+inline constexpr std::size_t kRecordArtifactListOffset = 0xd3c;
+inline constexpr std::size_t kRecordArtifactDataOffset = 0xd44;
+inline constexpr std::size_t kRecordArtifactCountOffset = 0xd50;
+inline constexpr std::size_t kArtifactIdOffset = 0x18;
+inline constexpr std::size_t kArtifactDefinitionOffset = 0xd0;
+inline constexpr std::size_t kArtifactCreatedOffset = 0xe8;
+inline constexpr std::size_t kArtifactActiveOffset = 0x130;
+inline constexpr std::size_t kArtifactEquippedOffset = 0x131;
+// The artifact registry object's name hash starts at +0x18 (kinds.csv artifact registry row).
+inline constexpr std::size_t kArtifactRegistryHashOffset = 0x18;
+inline constexpr std::uint32_t kArtifactNoWorldId = 0xffffffffu;
+// An artifact definition: its script name std::string at +0x368 (the vtable name accessor's
+// inline path 0x140177320), indestructible byte +0x450 and stacking byte +0x451
+// (0x140177430#L5-L22), IsValid vtable slot +0xd0.
+inline constexpr std::size_t kArtifactDefinitionNameOffset = 0x368;
+inline constexpr std::size_t kArtifactDefinitionIndestructibleOffset = 0x450;
+inline constexpr std::size_t kArtifactDefinitionStackingOffset = 0x451;
+inline constexpr std::size_t kArtifactIsValidSlot = 0xd0;
+// The artifact registry (hash at +0x18), the no-definition and no-object sentinels and the pool:
+// four pointer cells read from the pinned image only. The finder (0x14017C760) at its manifest RVA
+// proves the image; the cell RVAs are DAT_141665D78, DAT_14185A658, DAT_14185A660 and DAT_14185A668.
+inline constexpr std::uintptr_t kArtifactFinderRva = 0x17C760;
+inline constexpr std::uintptr_t kArtifactRegistryCellRva = 0x1665D78;
+inline constexpr std::uintptr_t kArtifactNoDefinitionCellRva = 0x185A658;
+inline constexpr std::uintptr_t kArtifactPoolCellRva = 0x185A660;
+inline constexpr std::uintptr_t kArtifactNoObjectCellRva = 0x185A668;
 
 
 // `in_command`'s two legs, both on the record at character+0x28: the object at +0xcf0 answers
@@ -871,9 +925,22 @@ struct CharacterEngine {
     // POST /game/return-to-menu).
     void* sdlPushEvent;       // SDL2.dll SDL_PushEvent: pushes the engine's own SDL_QUIT (0x100) clean-exit event
     void* returnToMenu;       // FUN_14064BA80: (idler) sets idler+0x6611 = 1 so the idler tick tears the session down to mainMenu
+    // Character artifacts: the registry finder, pool lookup, create/add/remove/free bodies, the
+    // stale-id-filtered scan witness and the four pinned-image pointer cells.
+    void* artifactFind;       // FUN_14017c760: artifact definition name hash finder (registry+0x18)
+    void* artifactLookup;     // FUN_14017c380: pool world id -> instance, sentinel on a miss
+    void* artifactCreate;     // FUN_14079d710: (world, definition, 0) -> fresh instance
+    void* artifactHasScan;    // FUN_14037cda0: the engine's type-level scan (witness)
+    void* artifactAdd;        // FUN_14037c110: (character, &id) inserts the id and applies the duplicate rule
+    void* artifactRemove;     // FUN_14037c8d0: (character, &id) removes the id from the owned list
+    void* artifactFree;       // FUN_140269670: (pool, id) destroys and frees the world object
+    void* artifactRegistryCell;    // &DAT_141665d78: the cell that holds the artifact registry
+    void* artifactNoDefinitionCell;  // &DAT_14185a658: the cell that holds the no-definition sentinel
+    void* artifactPoolCell;        // &DAT_14185a660: the cell that holds the artifact pool
+    void* artifactNoObjectCell;    // &DAT_14185a668: the cell that holds the no-object sentinel
 };
 
-inline constexpr int kCharacterEngineVersion = 47;
+inline constexpr int kCharacterEngineVersion = 48;
 
 // The creator call's argument block: the fields 0x1405C10E0 parses and 0x1405C1940 reads. A C POD
 // only - ints, pointers and a long long - so the managed CreateCharacterSpec marshals into exactly
@@ -1246,6 +1313,29 @@ void __cdecl CharacterSetVariable(void* character, const char* name, int value) 
 unsigned char __cdecl CharacterHasFlag(void* character, const char* name) noexcept;
 void __cdecl CharacterSetFlag(void* character, const char* name) noexcept;
 void __cdecl CharacterClearFlag(void* character, const char* name) noexcept;
+
+// The world's flag store at world+0x68, the same container shape as a character's record+0x70.
+// HasGlobalFlag and ClearGlobalFlag only probe; SetGlobalFlag interns on a miss.
+unsigned char __cdecl CharacterHasGlobalFlag(const char* name) noexcept;
+void __cdecl CharacterSetGlobalFlag(const char* name) noexcept;
+void __cdecl CharacterClearGlobalFlag(const char* name) noexcept;
+
+// Timed character flags: the deadline is the flag's own date word (now + days * 0x18) and a
+// plugin index rebuilt after a load; the daily update sweep clears members at date <= now.
+unsigned char __cdecl CharacterFlagDaysLeft(void* character, const char* name, int* outDays) noexcept;
+void __cdecl CharacterSetTimedFlag(void* character, const char* name, int days) noexcept;
+int __cdecl CharacterReduceFlagDays(void* character, const char* name, int days, int* outDays) noexcept;
+int __cdecl CharacterExtendFlagDays(void* character, const char* name, int days, int* outDays) noexcept;
+
+// Character artifacts: HasArtifact is type-level (has_artifact); AddArtifact creates a new instance
+// through the engine create/add bodies; DestroyArtifact removes the first owned instance of the
+// named definition; ArtifactSet is the live owned-list walk behind Character.Artifacts.
+unsigned char __cdecl CharacterHasArtifact(void* character, const char* name) noexcept;
+unsigned char __cdecl CharacterAddArtifact(void* character, const char* name) noexcept;
+unsigned char __cdecl CharacterDestroyArtifact(void* character, const char* name) noexcept;
+int __cdecl CharacterArtifactSet(void* character, int index, int* outId, char* outName,
+                                 int nameCapacity, unsigned char* outActive,
+                                 unsigned char* outEquipped) noexcept;
 
 // The same intern table by a bare key: an event target's name alone, no character id. The read path only probes.
 int __cdecl InternBareName(const char* name) noexcept;  // inserts on a miss

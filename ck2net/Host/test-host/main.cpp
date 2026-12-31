@@ -10703,6 +10703,72 @@ int wmain(int argc, wchar_t** argv)
         return 5;
     }
 
+    // The three global flag rows are wired to their stand-ins: the probe answers 0 and the writes
+    // log their name and do nothing.
+    if (table->HasGlobalFlag("table_probe") != 0)
+        return Fail("the HasGlobalFlag table stand-in answered nonzero");
+    table->SetGlobalFlag("table_probe");
+    table->ClearGlobalFlag("table_probe");
+    Say("[test-host] global flags: the three table words reach their stand-ins\n");
+
+    // The three modifier duration rows reach the fixture's modifier engine.
+    {
+        int days = -2;
+        if (table->ModifierDaysLeft(FakeCharacter, "student_of_strategy", &days) != 0 ||
+            days != -2)
+            return Fail("the ModifierDaysLeft table word answered for an unheld modifier");
+        if (table->AddModifier(FakeCharacter, "student_of_strategy", 10, 0) != 1)
+            return Fail("the fixture refused a timed modifier before the duration rows");
+        if (table->ModifierDaysLeft(FakeCharacter, "student_of_strategy", &days) != 1 ||
+            days != 10)
+            return Fail("ModifierDaysLeft did not report the 10 days the add set (reported %d)",
+                        days);
+        if (table->ModifierReduceDays(FakeCharacter, "student_of_strategy", 3, &days) != 1 ||
+            days != 7)
+            return Fail("ModifierReduceDays did not take 3 days off (reported %d)", days);
+        if (table->ModifierExtendDays(FakeCharacter, "student_of_strategy", 5, &days) != 1 ||
+            days != 12)
+            return Fail("ModifierExtendDays did not add 5 days (reported %d)", days);
+        if (table->ModifierReduceDays(FakeCharacter, "student_of_strategy", 12, &days) != 2)
+            return Fail("ModifierReduceDays did not remove the modifier at zero");
+        if (table->HasModifier(FakeCharacter, "student_of_strategy") != 0)
+            return Fail("the modifier survived a reduce to zero");
+        Say("[test-host] modifier duration: the three table words reach their stand-ins\n");
+    }
+
+    // The four timed-flag rows reach the stand-ins: the read writes outDays and answers held.
+    {
+        int days = -2;
+        if (table->FlagDaysLeft(FakeCharacter, "table_probe", &days) != 1 || days != 3)
+            return Fail("the FlagDaysLeft table stand-in did not answer 3 days");
+        table->SetTimedFlag(FakeCharacter, "table_probe", 4);
+        if (table->ReduceFlagDays(FakeCharacter, "table_probe", 1, &days) != 1 || days != 1)
+            return Fail("the ReduceFlagDays table stand-in did not answer changed");
+        if (table->ExtendFlagDays(FakeCharacter, "table_probe", 2, &days) != 1 || days != 2)
+            return Fail("the ExtendFlagDays table stand-in did not answer changed");
+        Say("[test-host] timed flags: the four table words reach their stand-ins\n");
+    }
+
+    // The four artifact rows reach the stand-ins: the name rows record the name, ArtifactSet
+    // writes the id, name and the two bytes and answers the live count.
+    {
+        if (table->HasArtifact(FakeCharacter, "crown") != 1 ||
+            table->HasArtifact(FakeCharacter, "none") != 0)
+            return Fail("the HasArtifact table stand-in did not answer present/absent");
+        if (table->AddArtifact(FakeCharacter, "crown") != 1 ||
+            table->DestroyArtifact(FakeCharacter, "crown") != 1)
+            return Fail("the AddArtifact or DestroyArtifact table stand-in did not answer 1");
+        int id = -1;
+        char name[32] = {};
+        unsigned char active = 0;
+        unsigned char equipped = 0;
+        if (table->ArtifactSet(FakeCharacter, 0, &id, name, static_cast<int>(sizeof(name)),
+                               &active, &equipped) != 1 ||
+            id != 101 || std::strcmp(name, "iron_crown") != 0 || active != 1 || equipped != 1)
+            return Fail("the ArtifactSet table stand-in did not answer the entry");
+        Say("[test-host] artifacts: the four table words reach their stand-ins\n");
+    }
+
     int hostResultAgain = reinterpret_cast<int(__cdecl*)(void*)>(initializeHostPointer)(table);
     Say("[test-host] host: Ck2NetHost_Initialize (again) -> %d\n", hostResultAgain);
     if (hostResultAgain != 0)

@@ -204,6 +204,76 @@ namespace Ck2Net.Api
                 return Host.RemoveProvinceModifier(provinceId, (nint)utf8);
         }
 
+        internal static unsafe byte ModifierDaysLeft(nint character, string name, int* outDays)
+        {
+            fixed (byte* utf8 = Utf8Z(name))
+                return Host.ModifierDaysLeft(character, (nint)utf8, outDays);
+        }
+
+        internal static unsafe int ModifierReduceDays(nint character, string name, int days,
+                                                       int* outDays)
+        {
+            fixed (byte* utf8 = Utf8Z(name))
+                return Host.ModifierReduceDays(character, (nint)utf8, days, outDays);
+        }
+
+        internal static unsafe int ModifierExtendDays(nint character, string name, int days,
+                                                       int* outDays)
+        {
+            fixed (byte* utf8 = Utf8Z(name))
+                return Host.ModifierExtendDays(character, (nint)utf8, days, outDays);
+        }
+
+        internal static unsafe byte FlagDaysLeft(nint character, string name, int* outDays)
+        {
+            fixed (byte* utf8 = Utf8Z(name))
+                return Host.FlagDaysLeft(character, (nint)utf8, outDays);
+        }
+
+        internal static unsafe void SetTimedFlag(nint character, string name, int days)
+        {
+            fixed (byte* utf8 = Utf8Z(name))
+                Host.SetTimedFlag(character, (nint)utf8, days);
+        }
+
+        internal static unsafe int ReduceFlagDays(nint character, string name, int days,
+                                                   int* outDays)
+        {
+            fixed (byte* utf8 = Utf8Z(name))
+                return Host.ReduceFlagDays(character, (nint)utf8, days, outDays);
+        }
+
+        internal static unsafe int ExtendFlagDays(nint character, string name, int days,
+                                                   int* outDays)
+        {
+            fixed (byte* utf8 = Utf8Z(name))
+                return Host.ExtendFlagDays(character, (nint)utf8, days, outDays);
+        }
+
+        internal static unsafe byte HasArtifact(nint character, string name)
+        {
+            fixed (byte* utf8 = Utf8Z(name))
+                return Host.HasArtifact(character, (nint)utf8);
+        }
+
+        internal static unsafe void AddArtifact(nint character, string name)
+        {
+            fixed (byte* utf8 = Utf8Z(name))
+                Host.AddArtifact(character, (nint)utf8);
+        }
+
+        internal static unsafe void DestroyArtifact(nint character, string name)
+        {
+            fixed (byte* utf8 = Utf8Z(name))
+                Host.DestroyArtifact(character, (nint)utf8);
+        }
+
+        internal static unsafe int ArtifactSet(nint character, int index, int* outId,
+                                                byte* outName, int nameCapacity,
+                                                byte* outActive, byte* outEquipped) =>
+            Host.ArtifactSet(character, index, outId, (nint)outName, nameCapacity, (nint)outActive,
+                             (nint)outEquipped);
+
         /// <summary>`create_character = { ... }`: one native creator call, the handle it returns is
         /// the world-owned character. A null pointer is one of the pre-flight refusals; it says
         /// nothing about a fault inside the creator after the character is registered.</summary>

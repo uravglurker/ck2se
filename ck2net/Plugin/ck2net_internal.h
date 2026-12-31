@@ -5,6 +5,7 @@
 #include "ck2se_plugin_api.h"
 
 #include "ck2net_character.h"
+#include "ck2net_timed_flags.h"
 #include "ck2net_world.h"
 #include "ck2net_rules.h"
 #include "ck2net_screenshot.h"
@@ -256,6 +257,11 @@ inline ck2se::HookHandle g_actionHook{};
 inline Ck2NetActionEngine g_actionEngine{};
 inline bool g_actionWired = false;
 
+// The daily update detour the timed flag sweep rides on.
+inline ck2se::HookHandle g_dailyUpdateHook{};
+bool InstallDailyUpdateHook();
+void __cdecl DailyUpdateDetour(void* world);
+
 // Defined with the ScopeLink entry below. The clause engine holds it so a
 // scope-typed value goes through the same resolution core a navigation key does.
 int ResolveScopeValue(void* scope, int tokenId, const char* text, int declaredKind,
@@ -413,6 +419,14 @@ inline void** g_traitRegistryOverride = nullptr;
 // The title database cell (DAT_141667508) the title reads dereference. Null in game -
 // BuildCharacterEngine computes main+RVA - and set by a harness with no game image.
 inline void** g_titleDatabaseOverride = nullptr;
+
+// The four artifact pointer cells (registry, no-definition sentinel, pool, no-object sentinel).
+// Null in game - BuildCharacterEngine computes main+RVA behind the pinned-image proof - and set
+// by a harness with no game image.
+inline void** g_artifactRegistryCellOverride = nullptr;
+inline void** g_artifactNoDefinitionCellOverride = nullptr;
+inline void** g_artifactPoolCellOverride = nullptr;
+inline void** g_artifactNoObjectCellOverride = nullptr;
 
 // Tracks one fire call so a refusal inside the engine cannot leave the depth raised.
 struct FireDepthGuard {
@@ -699,6 +713,17 @@ using ck2net::kSlotSetCulture;
 using ck2net::kSlotSetReligion;
 using ck2net::kSlotAbdicate;
 using ck2net::kSlotBanish;
+using ck2net::kSlotHasGlobalFlag;
+using ck2net::kSlotSetGlobalFlag;
+using ck2net::kSlotClearGlobalFlag;
+using ck2net::kSlotFlagDaysLeft;
+using ck2net::kSlotSetTimedFlag;
+using ck2net::kSlotReduceFlagDays;
+using ck2net::kSlotExtendFlagDays;
+using ck2net::kSlotHasArtifact;
+using ck2net::kSlotAddArtifact;
+using ck2net::kSlotDestroyArtifact;
+using ck2net::kSlotArtifactSet;
 using ck2net::kSlotIsValid;
 using ck2net::kSlotLocationProvince;
 using ck2net::kSlotLanded;
@@ -1409,6 +1434,17 @@ void __cdecl StubSetVariable(void*, const char*, int);
 void __cdecl StubAddTrait(void*, const char*);
 void __cdecl StubSetFlag(void*, const char*);
 void __cdecl StubClearFlag(void*, const char*);
+unsigned char __cdecl StubHasGlobalFlag(const char*);
+void __cdecl StubSetGlobalFlag(const char*);
+void __cdecl StubClearGlobalFlag(const char*);
+unsigned char __cdecl StubFlagDaysLeft(void*, const char*, int* outDays);
+void __cdecl StubSetTimedFlag(void*, const char*, int days);
+int __cdecl StubReduceFlagDays(void*, const char*, int days, int* outDays);
+int __cdecl StubExtendFlagDays(void*, const char*, int days, int* outDays);
+unsigned char __cdecl StubHasArtifact(void*, const char*);
+unsigned char __cdecl StubAddArtifact(void*, const char*);
+unsigned char __cdecl StubDestroyArtifact(void*, const char*);
+int __cdecl StubArtifactSet(void*, int, int*, char*, int, unsigned char*, unsigned char*);
 void __cdecl StubSetWealth(void*, double);
 int __cdecl StubOpinionOf(void*, void*);
 unsigned char __cdecl StubCheck(void*, const char*);
@@ -1448,6 +1484,9 @@ unsigned char __cdecl StubHasModifier(void*, const char*);
 unsigned char __cdecl StubAddModifier(void*, const char*, int, unsigned char);
 unsigned char __cdecl StubRemoveModifier(void*, const char*);
 unsigned char __cdecl StubRemoveModifiers(void*);
+unsigned char __cdecl StubModifierDaysLeft(void*, const char*, int*);
+int __cdecl StubModifierReduceDays(void*, const char*, int, int*);
+int __cdecl StubModifierExtendDays(void*, const char*, int, int*);
 void NoteGameThread();
 void SeedRandom(std::uint64_t seed);
 int __cdecl TableRandom(void* character, int min, int max);
@@ -1584,6 +1623,19 @@ unsigned char __cdecl TableHasModifier(void* character, const char* name);
 unsigned char __cdecl TableAddModifier(void* character, const char* name, int days, unsigned char hidden);
 unsigned char __cdecl TableRemoveModifier(void* character, const char* name);
 unsigned char __cdecl TableRemoveModifiers(void* character);
+unsigned char __cdecl TableModifierDaysLeft(void* character, const char* name, int* outDays);
+int __cdecl TableModifierReduceDays(void* character, const char* name, int days, int* outDays);
+int __cdecl TableModifierExtendDays(void* character, const char* name, int days, int* outDays);
+unsigned char __cdecl TableFlagDaysLeft(void* character, const char* name, int* outDays);
+void __cdecl TableSetTimedFlag(void* character, const char* name, int days);
+int __cdecl TableReduceFlagDays(void* character, const char* name, int days, int* outDays);
+int __cdecl TableExtendFlagDays(void* character, const char* name, int days, int* outDays);
+unsigned char __cdecl TableHasArtifact(void* character, const char* name);
+unsigned char __cdecl TableAddArtifact(void* character, const char* name);
+unsigned char __cdecl TableDestroyArtifact(void* character, const char* name);
+int __cdecl TableArtifactSet(void* character, int index, int* outId, char* outName,
+                             int nameCapacity, unsigned char* outActive,
+                             unsigned char* outEquipped);
 const ModifierSlotRow* FindKindBlockField(const char* kind, const char* script);
 bool AppendBlockValue(PendingContentDeclaration& declaration, const char* kind, const char* modId, const char* name, const ModifierSlotRow& row, const ck2net::content::DeclaredField& wire, std::uint32_t blockOffset = 0, bool hasBlockOffset = false);
 int __cdecl TableDeclareContent(const char* kind, const char* modId, const char* name, int order, int hasOrder, const ck2net::content::DeclaredField* fields, int fieldCount);

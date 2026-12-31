@@ -684,6 +684,22 @@
         return 0;
     }
 
+    unsigned char __cdecl StubHasGlobalFlag(const char* name)
+    {
+        Say("[table] HasGlobalFlag(%s) -> 0\n", name);
+        return 0;
+    }
+
+    void __cdecl StubSetGlobalFlag(const char* name)
+    {
+        Say("[table] SetGlobalFlag(%s)\n", name);
+    }
+
+    void __cdecl StubClearGlobalFlag(const char* name)
+    {
+        Say("[table] ClearGlobalFlag(%s)\n", name);
+    }
+
     unsigned char __cdecl StubHasVariable(void*, const char* name)
     {
         Say("[table] HasVariable(%s) -> 0\n", name);
@@ -2278,6 +2294,75 @@
     unsigned char __cdecl StubRemoveModifiers(void* character)
     {
         return Ck2NetModifier_RemoveAll(character);
+    }
+    unsigned char __cdecl StubModifierDaysLeft(void* character, const char* name, int* outDays)
+    {
+        return Ck2NetModifier_DaysLeft(character, name, outDays);
+    }
+    int __cdecl StubModifierReduceDays(void* character, const char* name, int days, int* outDays)
+    {
+        return Ck2NetModifier_ReduceDays(character, name, days, outDays);
+    }
+    int __cdecl StubModifierExtendDays(void* character, const char* name, int days, int* outDays)
+    {
+        return Ck2NetModifier_ExtendDays(character, name, days, outDays);
+    }
+
+    unsigned char __cdecl StubFlagDaysLeft(void*, const char* name, int* outDays)
+    {
+        Say("[table] FlagDaysLeft(%s)\n", name != nullptr ? name : "");
+        if (outDays != nullptr) *outDays = 3;
+        return 1;
+    }
+
+    void __cdecl StubSetTimedFlag(void*, const char* name, int days)
+    {
+        Say("[table] SetTimedFlag(%s, %d)\n", name != nullptr ? name : "", days);
+    }
+
+    int __cdecl StubReduceFlagDays(void*, const char* name, int days, int* outDays)
+    {
+        Say("[table] ReduceFlagDays(%s, %d)\n", name != nullptr ? name : "", days);
+        if (outDays != nullptr) *outDays = 1;
+        return 1;
+    }
+
+    int __cdecl StubExtendFlagDays(void*, const char* name, int days, int* outDays)
+    {
+        Say("[table] ExtendFlagDays(%s, %d)\n", name != nullptr ? name : "", days);
+        if (outDays != nullptr) *outDays = 2;
+        return 1;
+    }
+
+    unsigned char __cdecl StubHasArtifact(void*, const char* name)
+    {
+        Say("[table] HasArtifact(%s)\n", name != nullptr ? name : "");
+        return name != nullptr && std::strcmp(name, "crown") == 0 ? 1 : 0;
+    }
+
+    unsigned char __cdecl StubAddArtifact(void*, const char* name)
+    {
+        Say("[table] AddArtifact(%s)\n", name != nullptr ? name : "");
+        return 1;
+    }
+
+    unsigned char __cdecl StubDestroyArtifact(void*, const char* name)
+    {
+        Say("[table] DestroyArtifact(%s)\n", name != nullptr ? name : "");
+        return 1;
+    }
+
+    int __cdecl StubArtifactSet(void*, int index, int* outId, char* outName, int nameCapacity,
+                                unsigned char* outActive, unsigned char* outEquipped)
+    {
+        Say("[table] ArtifactSet(%d)\n", index);
+        if (outId != nullptr) *outId = index == 0 ? 101 : -1;
+        if (outName != nullptr && nameCapacity > 0)
+            std::snprintf(outName, static_cast<std::size_t>(nameCapacity), "%s",
+                          index == 0 ? "iron_crown" : "");
+        if (outActive != nullptr) *outActive = index == 0 ? 1 : 0;
+        if (outEquipped != nullptr) *outEquipped = index == 0 ? 1 : 0;
+        return 1;
     }
 
     // The test host stands in for the native game-thread queue: a bare token queue the pump

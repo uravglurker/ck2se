@@ -1,6 +1,7 @@
 // The Character accessors, engine-free half.
 #include "ck2net_character_internal.h"
 #include "ck2net_active_events.h"
+#include "ck2net_timed_flags.h"
 
 #include <windows.h>
 
@@ -18,6 +19,14 @@ namespace character_host {
 bool g_unknownTraitSaid = false;
 bool g_unknownTraitRemoveSaid = false;
 bool g_unknownLawSaid = false;
+bool g_hasGlobalFlagWorldSaid = false;
+bool g_setGlobalFlagWorldSaid = false;
+bool g_clearGlobalFlagWorldSaid = false;
+bool g_timedDaysSaid = false;
+bool g_timedCapSaid = false;
+bool g_timedHookSaid = false;
+bool g_timedUnwiredSaid = false;
+bool g_timedFaultSaid = false;
 
 static_assert(sizeof(std::string) == 0x20,
               "the engine's variable and flag setters take an MSVC std::string");
@@ -166,6 +175,34 @@ void* FlagStore(const void* character) noexcept {
     return static_cast<unsigned char*>(record) + kRecordFlagStoreOffset;
 }
 
+// The world's flag store container at world+0x68: the same 0x40-byte shape as a character's
+// record+0x70. False when the world cell did not resolve, the world is null, or the store header
+// cannot be read; the caller answers 0 / no-op and logs one line.
+bool WorldFlagStore(void*& store) noexcept {
+    store = nullptr;
+    const void* world = nullptr;
+    if (!CharacterWorld(world) || world == nullptr) return false;
+    void* base = static_cast<unsigned char*>(const_cast<void*>(world)) + kWorldFlagStoreOffset;
+    const void* begin = nullptr;
+    const void* end = nullptr;
+    if (!SafeRead(base, kFlagStoreIdBeginOffset, begin)) return false;
+    if (!SafeRead(base, kFlagStoreIdEndOffset, end)) return false;
+    if (begin != nullptr && end != nullptr && end < begin) return false;
+    store = base;
+    return true;
+}
+
+void SayGlobalFlagStoreOnce(bool& said, const char* call) noexcept {
+    if (said) return;
+    said = true;
+    char text[192];
+    std::snprintf(text, sizeof(text),
+                  "%s: the world flag store at world+0x68 is unavailable (the world pointer is "
+                  "unresolved or null, or the store is unreadable) - answering 0 / no-op",
+                  call);
+    Log(2, text);
+}
+
 void* VariableStore(const void* character) noexcept {
     void* record = Record(character);
     if (record == nullptr) return nullptr;
@@ -264,6 +301,78 @@ bool FlagIdPresent(void* store, int id) noexcept {
         return false;
     }
     return false;
+}
+
+void SayTimedOnce(bool& said, int level, const char* text) noexcept {
+    if (said) return;
+    said = true;
+    Log(level, text);
+}
+
+int CharacterIdWord(const void* character) noexcept {
+    std::uint32_t id = 0;
+    if (!SafeRead(character, kCharacterIdOffset, id)) return 0;
+    return static_cast<int>(id);
+}
+
+// Finds the flag id in the store's id vector and reads the parallel date word at the same index.
+// False for not held or an unreadable store vector.
+bool ReadFlagEntry(void* store, int id, int& outIndex, int& outDate) noexcept {
+    const void* idsBegin = nullptr;
+    const void* idsEnd = nullptr;
+    const void* datesBegin = nullptr;
+    const void* datesEnd = nullptr;
+    if (!SafeRead(store, kFlagStoreIdBeginOffset, idsBegin)) return false;
+    if (!SafeRead(store, kFlagStoreIdEndOffset, idsEnd)) return false;
+    if (!SafeRead(store, kFlagStoreDateBeginOffset, datesBegin)) return false;
+    if (!SafeRead(store, kFlagStoreDateEndOffset, datesEnd)) return false;
+    if (idsBegin == nullptr || idsEnd == nullptr || datesBegin == nullptr || datesEnd == nullptr)
+        return false;
+    const std::uintptr_t idBegin = reinterpret_cast<std::uintptr_t>(idsBegin);
+    const std::uintptr_t idEnd = reinterpret_cast<std::uintptr_t>(idsEnd);
+    const std::uintptr_t dateBegin = reinterpret_cast<std::uintptr_t>(datesBegin);
+    const std::uintptr_t dateEnd = reinterpret_cast<std::uintptr_t>(datesEnd);
+    if (idEnd < idBegin || dateEnd < dateBegin) return false;
+    if ((idEnd - idBegin) % sizeof(std::int32_t) != 0 ||
+        (dateEnd - dateBegin) % sizeof(std::int32_t) != 0)
+        return false;
+    const int count = static_cast<int>((idEnd - idBegin) / sizeof(std::int32_t));
+    const int dateCount = static_cast<int>((dateEnd - dateBegin) / sizeof(std::int32_t));
+    __try {
+        const auto* ids = static_cast<const std::int32_t*>(idsBegin);
+        const auto* dates = static_cast<const std::int32_t*>(datesBegin);
+        for (int index = 0; index < count; ++index) {
+            if (ids[index] != id) continue;
+            if (index >= dateCount) return false;
+            outIndex = index;
+            outDate = dates[index];
+            return true;
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+    return false;
+}
+
+bool WriteFlagDateAt(void* store, int index, int date) noexcept {
+    if (store == nullptr || index < 0) return false;
+    const void* datesBegin = nullptr;
+    const void* datesEnd = nullptr;
+    if (!SafeRead(store, kFlagStoreDateBeginOffset, datesBegin)) return false;
+    if (!SafeRead(store, kFlagStoreDateEndOffset, datesEnd)) return false;
+    if (datesBegin == nullptr || datesEnd == nullptr) return false;
+    const std::uintptr_t begin = reinterpret_cast<std::uintptr_t>(datesBegin);
+    const std::uintptr_t end = reinterpret_cast<std::uintptr_t>(datesEnd);
+    if (end < begin || (end - begin) % sizeof(std::int32_t) != 0) return false;
+    if (static_cast<std::size_t>(index) >= (end - begin) / sizeof(std::int32_t)) return false;
+    __try {
+        std::memcpy(const_cast<unsigned char*>(static_cast<const unsigned char*>(datesBegin)) +
+                        static_cast<std::size_t>(index) * sizeof(std::int32_t),
+                    &date, sizeof(date));
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+    return true;
 }
 
 bool ResolveTrait(const char* name, void*& trait, std::uint32_t& id) noexcept {
@@ -2810,6 +2919,8 @@ void __cdecl CharacterSetFlag(void* character, const char* name) noexcept {
     const int id = InternFlag(std::string(name));
     if (id == -1) return;
     CallFlagSet(store, id);
+    const int characterId = CharacterIdWord(character);
+    if (characterId > 0) TimedFlagIndexDrop(characterId, id);
 }
 
 // ClearFlag: clr_character_flag. Probe only - an unknown name is nothing to remove and
@@ -2821,6 +2932,274 @@ void __cdecl CharacterClearFlag(void* character, const char* name) noexcept {
     const int id = ProbeFlag(std::string(name));
     if (id == -1) return;
     CallFlagClear(store, id);
+    const int characterId = CharacterIdWord(character);
+    if (characterId > 0) TimedFlagIndexDrop(characterId, id);
+}
+
+unsigned char __cdecl CharacterHasGlobalFlag(const char* name) noexcept {
+    if (name == nullptr || name[0] == '\0') return 0;
+    void* store = nullptr;
+    if (!WorldFlagStore(store)) {
+        SayGlobalFlagStoreOnce(g_hasGlobalFlagWorldSaid, "HasGlobalFlag");
+        return 0;
+    }
+
+    const int id = ProbeFlag(std::string(name));
+    if (id == -1) return 0;
+    return FlagIdPresent(store, id) ? 1 : 0;
+}
+
+void __cdecl CharacterSetGlobalFlag(const char* name) noexcept {
+    if (name == nullptr || name[0] == '\0') return;
+    void* store = nullptr;
+    if (!WorldFlagStore(store)) {
+        SayGlobalFlagStoreOnce(g_setGlobalFlagWorldSaid, "SetGlobalFlag");
+        return;
+    }
+
+    const int id = InternFlag(std::string(name));
+    if (id == -1) return;
+    CallFlagSet(store, id);
+}
+
+void __cdecl CharacterClearGlobalFlag(const char* name) noexcept {
+    if (name == nullptr || name[0] == '\0') return;
+    void* store = nullptr;
+    if (!WorldFlagStore(store)) {
+        SayGlobalFlagStoreOnce(g_clearGlobalFlagWorldSaid, "ClearGlobalFlag");
+        return;
+    }
+
+    const int id = ProbeFlag(std::string(name));
+    if (id == -1) return;
+    CallFlagClear(store, id);
+}
+
+unsigned char __cdecl CharacterFlagDaysLeft(void* character, const char* name,
+                                            int* outDays) noexcept {
+    if (outDays != nullptr) *outDays = -2;
+    if (!Alive(character) || name == nullptr || name[0] == '\0') return 0;
+    void* store = FlagStore(character);
+    if (store == nullptr) return 0;
+    if (g_engine.flagProbe == nullptr || g_engine.currentDate == nullptr) {
+        SayTimedOnce(g_timedUnwiredSaid, 2,
+                     "the character flag pointers or the date accessor are not wired in this load "
+                     "- FlagDaysLeft answers no days");
+        return 0;
+    }
+
+    const int id = ProbeFlag(std::string(name));
+    if (id == -1) return 0;
+    int index = -1;
+    int date = 0;
+    if (!ReadFlagEntry(store, id, index, date)) return 0;
+    int now = 0;
+    if (!CurrentTimedNow(now)) {
+        SayTimedOnce(g_timedFaultSaid, 2,
+                     "FlagDaysLeft: the current date could not be read - answering no days");
+        return 0;
+    }
+    if (date <= now) {
+        if (outDays != nullptr) *outDays = -1;
+        return 1;
+    }
+    std::int64_t remaining =
+        (static_cast<std::int64_t>(date) - static_cast<std::int64_t>(now)) /
+        kFlagDeadlineDayTicks;
+    if (remaining < 1) remaining = 1;
+    if (remaining > 2147483647) remaining = 2147483647;
+    if (outDays != nullptr) *outDays = static_cast<int>(remaining);
+    return 1;
+}
+
+void __cdecl CharacterSetTimedFlag(void* character, const char* name, int days) noexcept {
+    if (!Alive(character) || name == nullptr || name[0] == '\0') return;
+    void* store = FlagStore(character);
+    if (store == nullptr) return;
+    if (g_engine.flagIntern == nullptr || g_engine.flagSet == nullptr ||
+        g_engine.currentDate == nullptr) {
+        SayTimedOnce(g_timedUnwiredSaid, 2,
+                     "the character flag pointers or the date accessor are not wired in this load "
+                     "- SetFlag(name, days) writes nothing");
+        return;
+    }
+    if (days < 1) {
+        SayTimedOnce(g_timedDaysSaid, 1,
+                     "set_character_flag: days must be at least 1 - nothing was written");
+        return;
+    }
+    if (!TimedFlagsHookInstalled()) {
+        SayTimedOnce(g_timedHookSaid, 2,
+                     "the daily update hook is not installed - SetFlag(name, days) refuses so no "
+                     "future deadline is left uncleared");
+        return;
+    }
+    int now = 0;
+    if (!CurrentTimedNow(now)) {
+        SayTimedOnce(g_timedFaultSaid, 2,
+                     "SetFlag(name, days): the current date could not be read - nothing was "
+                     "written");
+        return;
+    }
+    const std::int64_t deadline =
+        static_cast<std::int64_t>(now) + static_cast<std::int64_t>(days) * kFlagDeadlineDayTicks;
+    if (deadline > kFlagDeadlineMaxDateWord || deadline > 0x7fffffff) {
+        SayTimedOnce(g_timedCapSaid, 1,
+                     "set_character_flag: the deadline would pass the last exact date word "
+                     "(446453376) - nothing was written");
+        return;
+    }
+
+    const int id = InternFlag(std::string(name));
+    if (id == -1) return;
+    CallFlagSet(store, id);
+    int index = -1;
+    int date = 0;
+    if (!ReadFlagEntry(store, id, index, date)) {
+        SayTimedOnce(g_timedFaultSaid, 2,
+                     "SetFlag(name, days): the flag store entry could not be read after the set - "
+                     "the deadline was not written");
+        return;
+    }
+    if (!WriteFlagDateAt(store, index, static_cast<int>(deadline))) {
+        SayTimedOnce(g_timedFaultSaid, 2,
+                     "SetFlag(name, days): the deadline date could not be written - the flag "
+                     "stays a plain flag");
+        return;
+    }
+    const int characterId = CharacterIdWord(character);
+    if (characterId > 0) TimedFlagIndexUpsert(characterId, id, static_cast<int>(deadline));
+}
+
+int __cdecl CharacterReduceFlagDays(void* character, const char* name, int days,
+                                    int* outDays) noexcept {
+    if (!Alive(character) || name == nullptr || name[0] == '\0') return 0;
+    if (days < 1) {
+        SayTimedOnce(g_timedDaysSaid, 1,
+                     "reduce_character_flag: days must be at least 1 - nothing was changed");
+        return 0;
+    }
+    void* store = FlagStore(character);
+    if (store == nullptr) return 0;
+    if (g_engine.flagProbe == nullptr || g_engine.flagClear == nullptr ||
+        g_engine.currentDate == nullptr) {
+        SayTimedOnce(g_timedUnwiredSaid, 2,
+                     "the character flag pointers or the date accessor are not wired in this load "
+                     "- ReduceFlag changes nothing");
+        return 0;
+    }
+
+    const int id = ProbeFlag(std::string(name));
+    if (id == -1) return 0;
+    int index = -1;
+    int date = 0;
+    if (!ReadFlagEntry(store, id, index, date)) return 0;
+    int now = 0;
+    if (!CurrentTimedNow(now)) {
+        SayTimedOnce(g_timedFaultSaid, 2,
+                     "ReduceFlag: the current date could not be read - nothing was changed");
+        return 0;
+    }
+    if (date <= now) {
+        if (outDays != nullptr) *outDays = -1;
+        return 3;
+    }
+
+    const std::int64_t newDeadline =
+        static_cast<std::int64_t>(date) - static_cast<std::int64_t>(days) * kFlagDeadlineDayTicks;
+    const int characterId = CharacterIdWord(character);
+    if (newDeadline <= static_cast<std::int64_t>(now)) {
+        CallFlagClear(store, id);
+        if (FlagIdPresent(store, id)) {
+            SayTimedOnce(g_timedFaultSaid, 2,
+                         "ReduceFlag: the engine flag clear body left the flag in place - nothing "
+                         "was changed");
+            return 0;
+        }
+        if (characterId > 0) TimedFlagIndexDrop(characterId, id);
+        if (outDays != nullptr) *outDays = 0;
+        return 2;
+    }
+    if (!WriteFlagDateAt(store, index, static_cast<int>(newDeadline))) {
+        SayTimedOnce(g_timedFaultSaid, 2,
+                     "ReduceFlag: the new deadline could not be written - nothing was changed");
+        return 0;
+    }
+    if (characterId > 0) TimedFlagIndexUpsert(characterId, id, static_cast<int>(newDeadline));
+    if (outDays != nullptr) {
+        *outDays = static_cast<int>((newDeadline - static_cast<std::int64_t>(now)) /
+                                    kFlagDeadlineDayTicks);
+    }
+    return 1;
+}
+
+int __cdecl CharacterExtendFlagDays(void* character, const char* name, int days,
+                                    int* outDays) noexcept {
+    if (!Alive(character) || name == nullptr || name[0] == '\0') return 0;
+    if (days < 1) {
+        SayTimedOnce(g_timedDaysSaid, 1,
+                     "extend_character_flag: days must be at least 1 - nothing was changed");
+        return 0;
+    }
+    void* store = FlagStore(character);
+    if (store == nullptr) return 0;
+    if (g_engine.flagProbe == nullptr || g_engine.currentDate == nullptr) {
+        SayTimedOnce(g_timedUnwiredSaid, 2,
+                     "the character flag pointers or the date accessor are not wired in this load "
+                     "- ExtendFlag changes nothing");
+        return 0;
+    }
+
+    const int id = ProbeFlag(std::string(name));
+    if (id == -1) return 0;
+    int index = -1;
+    int date = 0;
+    if (!ReadFlagEntry(store, id, index, date)) return 0;
+    int now = 0;
+    if (!CurrentTimedNow(now)) {
+        SayTimedOnce(g_timedFaultSaid, 2,
+                     "ExtendFlag: the current date could not be read - nothing was changed");
+        return 0;
+    }
+    if (date <= now) {
+        if (outDays != nullptr) *outDays = -1;
+        return 3;
+    }
+    if (!TimedFlagsHookInstalled()) {
+        SayTimedOnce(g_timedHookSaid, 2,
+                     "the daily update hook is not installed - ExtendFlag refuses so no future "
+                     "deadline is left uncleared");
+        return 0;
+    }
+
+    const std::int64_t newDeadline =
+        static_cast<std::int64_t>(date) + static_cast<std::int64_t>(days) * kFlagDeadlineDayTicks;
+    if (newDeadline > kFlagDeadlineMaxDateWord || newDeadline > 0x7fffffff) {
+        SayTimedOnce(g_timedCapSaid, 1,
+                     "extend_character_flag: the new deadline would pass the last exact date word "
+                     "(446453376) - nothing was changed");
+        return 0;
+    }
+    if (!WriteFlagDateAt(store, index, static_cast<int>(newDeadline))) {
+        SayTimedOnce(g_timedFaultSaid, 2,
+                     "ExtendFlag: the new deadline could not be written - nothing was changed");
+        return 0;
+    }
+    const int characterId = CharacterIdWord(character);
+    if (characterId > 0) TimedFlagIndexUpsert(characterId, id, static_cast<int>(newDeadline));
+    if (outDays != nullptr) {
+        *outDays = static_cast<int>((newDeadline - static_cast<std::int64_t>(now)) /
+                                    kFlagDeadlineDayTicks);
+    }
+    return 1;
+}
+
+void ResetTimedFlagRefusals() noexcept {
+    g_timedDaysSaid = false;
+    g_timedCapSaid = false;
+    g_timedHookSaid = false;
+    g_timedUnwiredSaid = false;
+    g_timedFaultSaid = false;
 }
 
 

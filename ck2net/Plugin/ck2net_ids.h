@@ -116,6 +116,16 @@ constexpr std::uint64_t kIdGameRuleSelected = 13357;             // 0x140730F40 
 constexpr std::uint64_t kIdCharacterLocation = 4773;           // 0x1402026F0 FUN_1402026f0
 // `is_alive`: the clock the window test reads - world+0x34c, or the debug clock's +0xcc.
 constexpr std::uint64_t kIdCurrentDate = 13722;                 // 0x140780A60 FUN_140780a60
+// The world day update the daily tick calls after bumping the date word: the timed flag sweep hook.
+constexpr std::uint64_t kIdDailyUpdate = 13736;                 // 0x140788A10 FUN_140788a10
+// Character artifacts (0x14017C760 is also the law map finder, id 4122).
+constexpr std::uint64_t kIdArtifactLookup = 4113;               // 0x14017C380 FUN_14017c380
+constexpr std::uint64_t kIdArtifactFinder = 4122;               // 0x14017C760 FUN_14017c760
+constexpr std::uint64_t kIdArtifactFree = 5193;                 // 0x140269670 FUN_140269670
+constexpr std::uint64_t kIdArtifactAdd = 7190;                  // 0x14037C110 FUN_14037c110
+constexpr std::uint64_t kIdArtifactRemove = 7191;               // 0x14037C8D0 FUN_14037c8d0
+constexpr std::uint64_t kIdArtifactHasScan = 7192;              // 0x14037CDA0 FUN_14037cda0
+constexpr std::uint64_t kIdArtifactCreate = 13947;              // 0x14079D710 FUN_14079d710
 // `is_powerful_vassal`: the whole test, (character) -> bool.
 constexpr std::uint64_t kIdPowerfulVassal = 8336;               // 0x140421BD0 FUN_140421bd0
 // `is_patrician`: the family_palace nav body, (character) -> the family-palace title.

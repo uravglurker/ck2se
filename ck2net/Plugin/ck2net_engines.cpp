@@ -767,6 +767,71 @@ bool BuildCharacterEngine() {
         }
     }
 
+    // Character artifacts: the registry finder, pool lookup, create/add/remove/free bodies and the
+    // four pinned-image pointer cells. The finder at its manifest RVA proves the image; a harness
+    // with no image supplies the four cells directly.
+    std::uintptr_t artifactLookup = 0;
+    std::uintptr_t artifactFind = 0;
+    std::uintptr_t artifactCreate = 0;
+    std::uintptr_t artifactAdd = 0;
+    std::uintptr_t artifactRemove = 0;
+    std::uintptr_t artifactFree = 0;
+    std::uintptr_t artifactHasScan = 0;
+    const bool haveArtifactLookup = ResolveId(
+        kIdArtifactLookup, "the artifact pool lookup (HasArtifact, Artifacts)", artifactLookup);
+    const bool haveArtifactFind = ResolveId(
+        kIdArtifactFinder, "the artifact registry finder (HasArtifact, AddArtifact, DestroyArtifact)",
+        artifactFind);
+    const bool haveArtifactCreate = ResolveId(
+        kIdArtifactCreate, "the artifact create body (AddArtifact)", artifactCreate);
+    const bool haveArtifactAdd =
+        ResolveId(kIdArtifactAdd, "the artifact add body (AddArtifact)", artifactAdd);
+    const bool haveArtifactRemove = ResolveId(
+        kIdArtifactRemove, "the artifact remove body (DestroyArtifact)", artifactRemove);
+    const bool haveArtifactFree = ResolveId(
+        kIdArtifactFree, "the artifact free body (DestroyArtifact)", artifactFree);
+    const bool haveArtifactHasScan = ResolveId(
+        kIdArtifactHasScan, "the artifact has scan body (HasArtifact)", artifactHasScan);
+    std::uintptr_t artifactRegistryCell = 0;
+    std::uintptr_t artifactNoDefinitionCell = 0;
+    std::uintptr_t artifactPoolCell = 0;
+    std::uintptr_t artifactNoObjectCell = 0;
+    bool haveArtifactCells = false;
+    if (g_artifactRegistryCellOverride != nullptr &&
+        g_artifactNoDefinitionCellOverride != nullptr && g_artifactPoolCellOverride != nullptr &&
+        g_artifactNoObjectCellOverride != nullptr) {
+        artifactRegistryCell =
+            reinterpret_cast<std::uintptr_t>(g_artifactRegistryCellOverride);
+        artifactNoDefinitionCell =
+            reinterpret_cast<std::uintptr_t>(g_artifactNoDefinitionCellOverride);
+        artifactPoolCell = reinterpret_cast<std::uintptr_t>(g_artifactPoolCellOverride);
+        artifactNoObjectCell = reinterpret_cast<std::uintptr_t>(g_artifactNoObjectCellOverride);
+        haveArtifactCells = true;
+    } else if (haveArtifactFind) {
+        HMODULE main = GetModuleHandleW(nullptr);
+        const std::uintptr_t base = reinterpret_cast<std::uintptr_t>(main);
+        if (main != nullptr && artifactFind == base + ck2net::kArtifactFinderRva) {
+            artifactRegistryCell = base + ck2net::kArtifactRegistryCellRva;
+            artifactNoDefinitionCell = base + ck2net::kArtifactNoDefinitionCellRva;
+            artifactPoolCell = base + ck2net::kArtifactPoolCellRva;
+            artifactNoObjectCell = base + ck2net::kArtifactNoObjectCellRva;
+            haveArtifactCells = true;
+        } else {
+            Log(2, "the artifact finder is not at main+0x%llx, so the main module is not the "
+                   "pinned image - the artifact entries stay fail-closed",
+                static_cast<unsigned long long>(ck2net::kArtifactFinderRva));
+        }
+    }
+    const bool haveArtifactSurface =
+        haveArtifactLookup && haveArtifactFind && haveArtifactCreate && haveArtifactAdd &&
+        haveArtifactRemove && haveArtifactFree && haveArtifactHasScan && haveCurrentDate &&
+        haveArtifactCells;
+    if (!haveArtifactSurface) {
+        Log(2, "the artifact entries are not wired: an id, the date accessor or the pinned-image "
+               "cells did not resolve - HasArtifact, AddArtifact and DestroyArtifact answer "
+               "false, nothing is added or destroyed and Artifacts is empty");
+    }
+
     ck2net::CharacterEngine engine{};
     engine.version = ck2net::kCharacterEngineVersion;
     engine.primaryTitle = reinterpret_cast<void*>(primaryTitle);
@@ -892,6 +957,17 @@ bool BuildCharacterEngine() {
     engine.realmCulture = reinterpret_cast<void*>(realmCulture);
     engine.abdicateEffect = reinterpret_cast<void*>(abdicateEffect);
     engine.banishEffect = reinterpret_cast<void*>(banishEffect);
+    engine.artifactFind = reinterpret_cast<void*>(artifactFind);
+    engine.artifactLookup = reinterpret_cast<void*>(artifactLookup);
+    engine.artifactCreate = reinterpret_cast<void*>(artifactCreate);
+    engine.artifactHasScan = reinterpret_cast<void*>(artifactHasScan);
+    engine.artifactAdd = reinterpret_cast<void*>(artifactAdd);
+    engine.artifactRemove = reinterpret_cast<void*>(artifactRemove);
+    engine.artifactFree = reinterpret_cast<void*>(artifactFree);
+    engine.artifactRegistryCell = reinterpret_cast<void*>(artifactRegistryCell);
+    engine.artifactNoDefinitionCell = reinterpret_cast<void*>(artifactNoDefinitionCell);
+    engine.artifactPoolCell = reinterpret_cast<void*>(artifactPoolCell);
+    engine.artifactNoObjectCell = reinterpret_cast<void*>(artifactNoObjectCell);
     engine.log = &ClauseLog;
     ck2net::Character_Initialize(engine);
 
@@ -935,6 +1011,19 @@ bool BuildCharacterEngine() {
         {kSlotHasFlag, haveFlagProbe && haveFlagProbeBody},
         {kSlotSetFlag, haveFlagIntern && haveFlagSet},
         {kSlotClearFlag, haveFlagProbe && haveFlagProbeBody && haveFlagClear},
+        {kSlotHasGlobalFlag, haveWorldPointer && haveFlagProbe && haveFlagProbeBody},
+        {kSlotSetGlobalFlag, haveWorldPointer && haveFlagIntern && haveFlagSet},
+        {kSlotClearGlobalFlag, haveWorldPointer && haveFlagProbe && haveFlagProbeBody &&
+                                   haveFlagClear},
+        {kSlotFlagDaysLeft, haveFlagProbe && haveFlagProbeBody && haveCurrentDate},
+        {kSlotSetTimedFlag, haveFlagIntern && haveFlagSet && haveCurrentDate},
+        {kSlotReduceFlagDays, haveFlagProbe && haveFlagProbeBody && haveFlagClear &&
+                                  haveCurrentDate},
+        {kSlotExtendFlagDays, haveFlagProbe && haveFlagProbeBody && haveCurrentDate},
+        {kSlotHasArtifact, haveArtifactSurface},
+        {kSlotAddArtifact, haveArtifactSurface},
+        {kSlotDestroyArtifact, haveArtifactSurface},
+        {kSlotArtifactSet, haveArtifactSurface},
         {kSlotLearning, haveLearningTrigger && traitRegistry != 0},
         {kSlotMartial, haveMartialTrigger && traitRegistry != 0},
         {kSlotDiplomacy, haveDiplomacyTrigger && traitRegistry != 0},
@@ -1099,12 +1188,33 @@ void BuildModifierEngine() {
     g_modifierEngine.addEffectExecute = reinterpret_cast<void*>(addEffect);
     g_modifierEngine.removeEffectExecute = reinterpret_cast<void*>(removeEffect);
     g_modifierEngine.log = &ClauseLog;
+    std::uintptr_t worldPointerCell = 0;
+    std::uintptr_t currentDate = 0;
+    const bool haveWorldPointer =
+        ResolveId(kIdWorldPointerCell, "the world pointer cell (modifier duration)",
+                  worldPointerCell);
+    const bool haveCurrentDate =
+        ResolveId(kIdCurrentDate, "the current-date accessor (modifier duration)", currentDate);
+    g_modifierEngine.worldPointerCell =
+        haveWorldPointer ? reinterpret_cast<void*>(worldPointerCell) : nullptr;
+    g_modifierEngine.currentDate =
+        haveCurrentDate ? reinterpret_cast<void*>(currentDate) : nullptr;
     const int bound = Ck2NetModifier_Initialize(&g_modifierEngine);
     g_modifierWired = bound == CK2NET_MODIFIER_BOUND;
     if (g_modifierWired) {
         Log(0, "character modifiers: the manager, its finder, the two class vtables and the "
                "add/remove bodies are wired - Has, Add, Remove and RemoveModifiers reach the "
                "engine's own path");
+        if (haveWorldPointer && haveCurrentDate) {
+            Log(0, "character modifier duration: the world pointer cell and the date accessor "
+                   "are wired - ModifierDaysLeft, ReduceModifier and ExtendModifier reach the "
+                   "expiry field");
+        } else {
+            Log(1, "character modifier duration is not wired: the world pointer cell or the "
+                   "date accessor did not resolve - ModifierDaysLeft, ReduceModifier and "
+                   "ExtendModifier refuse, while Has, Add, Remove and RemoveModifiers keep "
+                   "working");
+        }
     } else {
         Log(2, "the modifier entries stay inert: Ck2NetModifier refused the engine");
     }

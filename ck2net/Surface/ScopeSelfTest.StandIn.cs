@@ -364,6 +364,152 @@ internal static unsafe partial class ScopeSelfTest
     private static void StandInClearFlag(nint pointer, nint name) =>
         FlagCalls.Add("clear:" + Text(name));
 
+    private static readonly List<string> GlobalFlagCalls = new();
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte StandInHasGlobalFlag(nint name) =>
+        KeyEquals(name, "seen") ? (byte)1 : (byte)0;
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static void StandInSetGlobalFlag(nint name) =>
+        GlobalFlagCalls.Add("set:" + Text(name));
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static void StandInClearGlobalFlag(nint name) =>
+        GlobalFlagCalls.Add("clear:" + Text(name));
+
+    private static readonly List<string> ModifierDurationCalls = new();
+    private static int _modifierDaysLeftAnswer = 1;
+    private static int _modifierDaysLeftDays = 3;
+    private static int _modifierChangeAnswer = 1;
+    private static int _modifierChangeOutDays = 5;
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte StandInModifierDaysLeft(nint pointer, nint name, int* outDays)
+    {
+        ModifierDurationCalls.Add("days:" + Text(name));
+        if (outDays != null) *outDays = _modifierDaysLeftDays;
+        return (byte)_modifierDaysLeftAnswer;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static int StandInModifierReduceDays(nint pointer, nint name, int days, int* outDays)
+    {
+        ModifierDurationCalls.Add("reduce:" + Text(name) + ":" + days);
+        if (outDays != null) *outDays = _modifierChangeOutDays;
+        return _modifierChangeAnswer;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static int StandInModifierExtendDays(nint pointer, nint name, int days, int* outDays)
+    {
+        ModifierDurationCalls.Add("extend:" + Text(name) + ":" + days);
+        if (outDays != null) *outDays = _modifierChangeOutDays;
+        return _modifierChangeAnswer;
+    }
+
+    private static readonly List<string> TimedFlagCalls = new();
+    private static int _flagDaysLeftAnswer = 1;
+    private static int _flagDaysLeftDays = 3;
+    private static int _flagChangeAnswer = 1;
+    private static int _flagChangeOutDays = 4;
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte StandInFlagDaysLeft(nint pointer, nint name, int* outDays)
+    {
+        TimedFlagCalls.Add("days:" + Text(name));
+        if (outDays != null) *outDays = _flagDaysLeftDays;
+        return (byte)_flagDaysLeftAnswer;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static void StandInSetTimedFlag(nint pointer, nint name, int days) =>
+        TimedFlagCalls.Add("set:" + Text(name) + ":" + days);
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static int StandInReduceFlagDays(nint pointer, nint name, int days, int* outDays)
+    {
+        TimedFlagCalls.Add("reduce:" + Text(name) + ":" + days);
+        if (outDays != null) *outDays = _flagChangeOutDays;
+        return _flagChangeAnswer;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static int StandInExtendFlagDays(nint pointer, nint name, int days, int* outDays)
+    {
+        TimedFlagCalls.Add("extend:" + Text(name) + ":" + days);
+        if (outDays != null) *outDays = _flagChangeOutDays;
+        return _flagChangeAnswer;
+    }
+
+    private static readonly List<string> ArtifactCalls = new();
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte StandInHasArtifact(nint pointer, nint name)
+    {
+        ArtifactCalls.Add("has:" + Text(name));
+        return pointer == MePointer && KeyEquals(name, "iron_crown") ? (byte)1 : (byte)0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte StandInAddArtifact(nint pointer, nint name)
+    {
+        ArtifactCalls.Add("add:" + Text(name));
+        return pointer == MePointer ? (byte)1 : (byte)0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte StandInDestroyArtifact(nint pointer, nint name)
+    {
+        ArtifactCalls.Add("destroy:" + Text(name));
+        return pointer == MePointer ? (byte)1 : (byte)0;
+    }
+
+    private static int StandInArtifactSetWrite(nint pointer, int index, int* outId, nint outName,
+        int nameCapacity, nint outActive, nint outEquipped)
+    {
+        if (outId != null) *outId = -1;
+        if (outName != 0 && nameCapacity > 0) ((byte*)outName)[0] = 0;
+        if (outActive != 0) ((byte*)outActive)[0] = 0;
+        if (outEquipped != 0) ((byte*)outEquipped)[0] = 0;
+        if (pointer != MePointer)
+            return -1;
+        const int count = 3;
+        if (index < 0)
+            return count;
+        if (index >= count)
+            return count;
+        if (outName == 0 || nameCapacity <= 0)
+            return -1;
+        (uint id, string type, bool active, bool equipped) = index switch
+        {
+            0 => (101u, "iron_crown", true, true),
+            1 => (unchecked((uint)-1), "", false, false),
+            _ => (0x80000065u, "finger_of_st_john", false, true),
+        };
+        if (id == unchecked((uint)-1))
+            return count;
+        byte[] bytes = Encoding.UTF8.GetBytes(type);
+        if (bytes.Length + 1 > nameCapacity)
+            return -1;
+        for (int offset = 0; offset < bytes.Length; ++offset)
+            ((byte*)outName)[offset] = bytes[offset];
+        ((byte*)outName)[bytes.Length] = 0;
+        if (outId != null) *outId = unchecked((int)id);
+        if (outActive != 0) ((byte*)outActive)[0] = (byte)(active ? 1 : 0);
+        if (outEquipped != 0) ((byte*)outEquipped)[0] = (byte)(equipped ? 1 : 0);
+        return count;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static int StandInArtifactSet(nint pointer, int index, int* outId, nint outName,
+        int nameCapacity, nint outActive, nint outEquipped)
+    {
+        ArtifactCalls.Add("set:" + index);
+        return StandInArtifactSetWrite(pointer, index, outId, outName, nameCapacity, outActive,
+            outEquipped);
+    }
+
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
     private static int StandInOpinionOf(nint pointer, nint other) =>
         pointer == MePointer && other == LiegePointer ? 40 : 0;

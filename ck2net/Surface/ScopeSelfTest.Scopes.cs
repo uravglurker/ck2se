@@ -14,6 +14,13 @@ internal static unsafe partial class ScopeSelfTest
 {
     private static int MainRun()
     {
+        Check(!GlobalFlags.Has("seen") && !GlobalFlags.Has(null) &&
+              !GlobalFlags.Has(string.Empty),
+            "GlobalFlags.Has answers false before the table is bound");
+        GlobalFlags.Set("seen");
+        GlobalFlags.Clear("seen");
+        Check(true, "GlobalFlags.Set and Clear are silent no-ops before the table is bound");
+
         var table = new Ck2NetRuntime.Table
         {
             Version = Ck2NetRuntime.Version,
@@ -62,6 +69,20 @@ internal static unsafe partial class ScopeSelfTest
             HasFlag = (delegate* unmanaged[Cdecl]<nint, nint, byte>)&StandInHasFlag,
             SetFlag = (delegate* unmanaged[Cdecl]<nint, nint, void>)&StandInSetFlag,
             ClearFlag = (delegate* unmanaged[Cdecl]<nint, nint, void>)&StandInClearFlag,
+            HasGlobalFlag = (delegate* unmanaged[Cdecl]<nint, byte>)&StandInHasGlobalFlag,
+            SetGlobalFlag = (delegate* unmanaged[Cdecl]<nint, void>)&StandInSetGlobalFlag,
+            ClearGlobalFlag = (delegate* unmanaged[Cdecl]<nint, void>)&StandInClearGlobalFlag,
+            ModifierDaysLeft = (delegate* unmanaged[Cdecl]<nint, nint, int*, byte>)&StandInModifierDaysLeft,
+            ModifierReduceDays = (delegate* unmanaged[Cdecl]<nint, nint, int, int*, int>)&StandInModifierReduceDays,
+            ModifierExtendDays = (delegate* unmanaged[Cdecl]<nint, nint, int, int*, int>)&StandInModifierExtendDays,
+            FlagDaysLeft = (delegate* unmanaged[Cdecl]<nint, nint, int*, byte>)&StandInFlagDaysLeft,
+            SetTimedFlag = (delegate* unmanaged[Cdecl]<nint, nint, int, void>)&StandInSetTimedFlag,
+            ReduceFlagDays = (delegate* unmanaged[Cdecl]<nint, nint, int, int*, int>)&StandInReduceFlagDays,
+            ExtendFlagDays = (delegate* unmanaged[Cdecl]<nint, nint, int, int*, int>)&StandInExtendFlagDays,
+            HasArtifact = (delegate* unmanaged[Cdecl]<nint, nint, byte>)&StandInHasArtifact,
+            AddArtifact = (delegate* unmanaged[Cdecl]<nint, nint, byte>)&StandInAddArtifact,
+            DestroyArtifact = (delegate* unmanaged[Cdecl]<nint, nint, byte>)&StandInDestroyArtifact,
+            ArtifactSet = (delegate* unmanaged[Cdecl]<nint, int, int*, nint, int, nint, nint, int>)&StandInArtifactSet,
             OpinionOf = (delegate* unmanaged[Cdecl]<nint, nint, int>)&StandInOpinionOf,
             Root = (delegate* unmanaged[Cdecl]<nint, nint>)&StandInRoot,
             From = (delegate* unmanaged[Cdecl]<nint, nint>)&StandInFrom,
@@ -330,6 +351,38 @@ internal static unsafe partial class ScopeSelfTest
             "RemoveTrait reaches the engine's remove entry with the name");
         Check(default(Character).Traits.Count == 0, "an empty handle has no traits");
 
+        ArtifactCalls.Clear();
+        Check(me.HasArtifact("iron_crown") && !me.HasArtifact("not_an_artifact"),
+            "HasArtifact asks the artifact row for the name and answers false for an unknown name");
+        Check(!me.HasArtifact((string?)null) && !me.HasArtifact(string.Empty) &&
+                  ArtifactCalls.Count == 2,
+            "a null or empty artifact name never calls the host");
+        me.AddArtifact("iron_crown");
+        me.DestroyArtifact("iron_crown");
+        me.AddArtifact("");
+        me.DestroyArtifact(null);
+        Check(ArtifactCalls.Count == 4 && ArtifactCalls[2] == "add:iron_crown" &&
+              ArtifactCalls[3] == "destroy:iron_crown",
+            "AddArtifact and DestroyArtifact forward the exact UTF-8 name and skip empty names");
+        ArtifactCalls.Clear();
+        Check(me.Artifacts.Count == 3 && ArtifactCalls.Count == 1 && ArtifactCalls[0] == "set:-1",
+            "Artifacts.Count is the count-only form (index -1)");
+        var artifacts = new List<OwnedArtifact>();
+        foreach (OwnedArtifact artifact in me.Artifacts)
+            artifacts.Add(artifact);
+        Check(artifacts.Count == 2 && artifacts[0].Id == 101u &&
+              artifacts[0].Type == "iron_crown" && artifacts[0].IsActive &&
+              artifacts[0].IsEquipped && artifacts[1].Id == 0x80000065u &&
+              artifacts[1].Type == "finger_of_st_john" && !artifacts[1].IsActive &&
+              artifacts[1].IsEquipped,
+            "enumeration yields OwnedArtifact id, type, active and equipped and skips a dead id");
+        OwnedArtifact[] snapshot = me.Artifacts.ToArray();
+        Check(snapshot.Length == 2 && snapshot[0].Id == 101u &&
+              snapshot[1].Type == "finger_of_st_john",
+            "Artifacts.ToArray stops at the live count and keeps the live elements");
+        Check(default(Character).Artifacts.Count == 0 && default(Character).Artifacts.ToArray().Length == 0,
+            "an empty handle has no artifacts");
+
         Check(me.Religion.IsValid && me.Religion.Id == 4 && me.Religion.Name == "catholic",
             "Religion answers the public faith, its registry ordinal and its name");
         Check(me.SecretReligion.IsValid && me.SecretReligion.Id == 8 &&
@@ -471,6 +524,118 @@ internal static unsafe partial class ScopeSelfTest
         me.ClearFlag("gone");
         Check(FlagCalls.Count == 2 && FlagCalls[0] == "set:seen" && FlagCalls[1] == "clear:gone",
             "SetFlag and ClearFlag (set_/clr_character_flag) reach the flag entry with the name");
+
+        GlobalFlagCalls.Clear();
+        Check(!GlobalFlags.Has((string?)null) && !GlobalFlags.Has(string.Empty),
+            "GlobalFlags.Has answers false for a null or empty name");
+        GlobalFlags.Set(null!);
+        GlobalFlags.Clear(null!);
+        GlobalFlags.Set(string.Empty);
+        GlobalFlags.Clear(string.Empty);
+        Check(GlobalFlagCalls.Count == 0,
+            "a null or empty global flag name never reaches the host");
+        Check(GlobalFlags.Has("seen") && !GlobalFlags.Has("unseen"),
+            "GlobalFlags.Has (has_global_flag) asks the world flag entry with the name");
+        GlobalFlagCalls.Clear();
+        GlobalFlags.Set("world_flag");
+        GlobalFlags.Clear("world_flag");
+        Check(GlobalFlagCalls.Count == 2 && GlobalFlagCalls[0] == "set:world_flag" &&
+              GlobalFlagCalls[1] == "clear:world_flag",
+            "GlobalFlags.Set and Clear reach the world flag entry with the name");
+
+        ModifierDurationCalls.Clear();
+        Check(me.ModifierDaysLeft((string?)null) is null && me.ModifierDaysLeft(string.Empty) is null,
+            "ModifierDaysLeft answers null for a null or empty name");
+        Check(me.ReduceModifier((string?)null, 5) == DurationChangeResult.Refused &&
+              me.ReduceModifier(string.Empty, 5) == DurationChangeResult.Refused &&
+              me.ExtendModifier((string?)null, 5) == DurationChangeResult.Refused &&
+              me.ExtendModifier(string.Empty, 5) == DurationChangeResult.Refused,
+            "ReduceModifier and ExtendModifier refuse a null or empty name");
+        Check(ModifierDurationCalls.Count == 0,
+            "a null or empty modifier name never reaches the host");
+        _modifierDaysLeftAnswer = 0;
+        Check(me.ModifierDaysLeft("probe") is null,
+            "ModifierDaysLeft maps 0 to null (not held or refused)");
+        _modifierDaysLeftAnswer = 1;
+        _modifierDaysLeftDays = -1;
+        Check(me.ModifierDaysLeft("probe") == -1,
+            "ModifierDaysLeft reads -1 for a permanent modifier");
+        _modifierDaysLeftDays = 7;
+        Check(me.ModifierDaysLeft("probe") == 7,
+            "ModifierDaysLeft reads N whole days left");
+        _modifierDaysLeftDays = 0;
+        Check(me.ModifierDaysLeft("probe") == 0,
+            "ModifierDaysLeft reads 0 on the expiry day");
+        Check(ModifierDurationCalls.Count == 4 && ModifierDurationCalls[0] == "days:probe" &&
+              ModifierDurationCalls[3] == "days:probe",
+            "ModifierDaysLeft marshals the exact UTF-8 name");
+        ModifierDurationCalls.Clear();
+        _modifierChangeOutDays = 4;
+        _modifierChangeAnswer = 0;
+        Check(me.ReduceModifier("probe", 5) == DurationChangeResult.Refused,
+            "ReduceModifier maps 0 to Refused");
+        _modifierChangeAnswer = 1;
+        Check(me.ReduceModifier("probe", 5) == DurationChangeResult.Changed,
+            "ReduceModifier maps 1 to Changed");
+        _modifierChangeAnswer = 2;
+        Check(me.ExtendModifier("probe", 6) == DurationChangeResult.Removed,
+            "ExtendModifier maps the code to the shared enum (Removed)");
+        _modifierChangeAnswer = 3;
+        Check(me.ReduceModifier("probe", 5) == DurationChangeResult.NoDeadline &&
+              me.ExtendModifier("probe", 6) == DurationChangeResult.NoDeadline,
+            "ReduceModifier and ExtendModifier map 3 to NoDeadline");
+        Check(ModifierDurationCalls.Count == 5 && ModifierDurationCalls[0] == "reduce:probe:5" &&
+              ModifierDurationCalls[1] == "reduce:probe:5" &&
+              ModifierDurationCalls[2] == "extend:probe:6" &&
+              ModifierDurationCalls[3] == "reduce:probe:5" &&
+              ModifierDurationCalls[4] == "extend:probe:6",
+            "ReduceModifier and ExtendModifier marshal the exact name and day count");
+        TimedFlagCalls.Clear();
+        Check(me.FlagDaysLeft((string?)null) is null && me.FlagDaysLeft(string.Empty) is null,
+            "FlagDaysLeft answers null for a null or empty name");
+        Check(me.ReduceFlag((string?)null, 5) == DurationChangeResult.Refused &&
+              me.ReduceFlag(string.Empty, 5) == DurationChangeResult.Refused &&
+              me.ExtendFlag((string?)null, 5) == DurationChangeResult.Refused &&
+              me.ExtendFlag(string.Empty, 5) == DurationChangeResult.Refused,
+            "ReduceFlag and ExtendFlag refuse a null or empty name");
+        me.SetFlag(string.Empty, 5);
+        me.SetFlag(null!, 5);
+        Check(TimedFlagCalls.Count == 0,
+            "a null or empty timed flag name never reaches the host");
+        _flagDaysLeftAnswer = 0;
+        Check(me.FlagDaysLeft("probe") is null,
+            "FlagDaysLeft maps 0 to null (not held or refused)");
+        _flagDaysLeftAnswer = 1;
+        _flagDaysLeftDays = -1;
+        Check(me.FlagDaysLeft("probe") == -1,
+            "FlagDaysLeft reads -1 for a held flag with no deadline");
+        _flagDaysLeftDays = 7;
+        Check(me.FlagDaysLeft("probe") == 7,
+            "FlagDaysLeft reads N whole days left");
+        Check(TimedFlagCalls.Count == 3 && TimedFlagCalls[0] == "days:probe" &&
+              TimedFlagCalls[2] == "days:probe",
+            "FlagDaysLeft marshals the exact UTF-8 name");
+        TimedFlagCalls.Clear();
+        me.SetFlag("probe", 30);
+        Check(TimedFlagCalls.Count == 1 && TimedFlagCalls[0] == "set:probe:30",
+            "SetFlag(name, days) reaches SetTimedFlag with the exact name and day count");
+        TimedFlagCalls.Clear();
+        Check(me.ReduceFlag("probe", 5) == DurationChangeResult.Changed,
+            "ReduceFlag maps 1 to Changed");
+        _flagChangeAnswer = 2;
+        Check(me.ReduceFlag("probe", 6) == DurationChangeResult.Removed,
+            "ReduceFlag maps 2 to Removed");
+        _flagChangeAnswer = 3;
+        Check(me.ExtendFlag("probe", 7) == DurationChangeResult.NoDeadline,
+            "ExtendFlag maps 3 to NoDeadline");
+        _flagChangeAnswer = 0;
+        Check(me.ExtendFlag("probe", 8) == DurationChangeResult.Refused,
+            "ExtendFlag maps 0 to Refused");
+        Check(TimedFlagCalls.Count == 4 && TimedFlagCalls[0] == "reduce:probe:5" &&
+              TimedFlagCalls[1] == "reduce:probe:6" &&
+              TimedFlagCalls[2] == "extend:probe:7" &&
+              TimedFlagCalls[3] == "extend:probe:8",
+            "ReduceFlag and ExtendFlag marshal the exact name and day count");
         Check(me.OpinionOf(me.Liege) == 40,
             "OpinionOf (opinion) asks the opinion entry with both pointers");
 

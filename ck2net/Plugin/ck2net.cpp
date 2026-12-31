@@ -126,6 +126,12 @@ void FillTable(Table* table, int version) {
     table->AddModifier = g_modifierWired ? &TableAddModifier : &StubAddModifier;
     table->RemoveModifier = g_modifierWired ? &TableRemoveModifier : &StubRemoveModifier;
     table->RemoveModifiers = g_modifierWired ? &TableRemoveModifiers : &StubRemoveModifiers;
+    table->ModifierDaysLeft =
+        g_modifierWired ? &TableModifierDaysLeft : &StubModifierDaysLeft;
+    table->ModifierReduceDays =
+        g_modifierWired ? &TableModifierReduceDays : &StubModifierReduceDays;
+    table->ModifierExtendDays =
+        g_modifierWired ? &TableModifierExtendDays : &StubModifierExtendDays;
     table->DeclareContent = &TableDeclareContent;
     table->DeclareSprite = &TableDeclareSprite;
     table->HasSprite = &TableHasSprite;
@@ -339,6 +345,42 @@ void FillTable(Table* table, int version) {
     table->ContentLookup = &ContentLookup;
     // The co-save save/load event observer (ABI 108).
     table->SetSaveEventObserver = &TableSetSaveEventObserver;
+    // The world flag store at world+0x68 (ABI 111).
+    table->HasGlobalFlag = g_characterWired[kSlotHasGlobalFlag]
+                               ? &ck2net::CharacterHasGlobalFlag
+                               : &StubHasGlobalFlag;
+    table->SetGlobalFlag = g_characterWired[kSlotSetGlobalFlag]
+                               ? &ck2net::CharacterSetGlobalFlag
+                               : &StubSetGlobalFlag;
+    table->ClearGlobalFlag = g_characterWired[kSlotClearGlobalFlag]
+                                 ? &ck2net::CharacterClearGlobalFlag
+                                 : &StubClearGlobalFlag;
+    // Timed character flags (ABI 113).
+    table->FlagDaysLeft = g_characterWired[kSlotFlagDaysLeft]
+                              ? &TableFlagDaysLeft
+                              : &StubFlagDaysLeft;
+    table->SetTimedFlag = g_characterWired[kSlotSetTimedFlag]
+                              ? &TableSetTimedFlag
+                              : &StubSetTimedFlag;
+    table->ReduceFlagDays = g_characterWired[kSlotReduceFlagDays]
+                                ? &TableReduceFlagDays
+                                : &StubReduceFlagDays;
+    table->ExtendFlagDays = g_characterWired[kSlotExtendFlagDays]
+                                ? &TableExtendFlagDays
+                                : &StubExtendFlagDays;
+    // Character artifacts (ABI 114).
+    table->HasArtifact = g_characterWired[kSlotHasArtifact]
+                             ? &TableHasArtifact
+                             : &StubHasArtifact;
+    table->AddArtifact = g_characterWired[kSlotAddArtifact]
+                             ? &TableAddArtifact
+                             : &StubAddArtifact;
+    table->DestroyArtifact = g_characterWired[kSlotDestroyArtifact]
+                                 ? &TableDestroyArtifact
+                                 : &StubDestroyArtifact;
+    table->ArtifactSet = g_characterWired[kSlotArtifactSet]
+                             ? &TableArtifactSet
+                             : &StubArtifactSet;
 }
 }  // namespace ck2net_internal
 
@@ -442,6 +484,8 @@ CK2SE_PLUGIN_EXPORT bool Ck2sePlugin_Load(const Ck2seInterface* ck2se) {
     BuildActiveEventEngine();
 
     BuildActionEngine();
+
+    InstallDailyUpdateHook();
 
     std::uintptr_t creator = 0;
     if (!ResolveId(kIdClauseCreator, "the clause creator", creator)) return false;

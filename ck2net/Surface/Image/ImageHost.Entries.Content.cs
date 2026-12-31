@@ -27,6 +27,67 @@ internal sealed unsafe partial class ImageHost
         RefuseByte("RemoveModifiers", "a write to a frozen image would corrupt the evidence");
 
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte ModifierDaysLeftEntry(nint character, nint name, int* outDays)
+    {
+        if (outDays != null) *outDays = -2;
+        return RefuseByte("ModifierDaysLeft", "the modifier list is live engine state");
+    }
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static int ModifierReduceDaysEntry(nint character, nint name, int days,
+        int* outDays) =>
+        RefuseInt("ModifierReduceDays", "a write to a frozen image would corrupt the evidence");
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static int ModifierExtendDaysEntry(nint character, nint name, int days,
+        int* outDays) =>
+        RefuseInt("ModifierExtendDays", "a write to a frozen image would corrupt the evidence");
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte FlagDaysLeftEntry(nint character, nint name, int* outDays)
+    {
+        if (outDays != null) *outDays = -2;
+        return RefuseByte("FlagDaysLeft", "the flag store is live engine state");
+    }
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static void SetTimedFlagEntry(nint character, nint name, int days) =>
+        RefuseVoid("SetTimedFlag", "a write to a frozen image would corrupt the evidence");
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static int ReduceFlagDaysEntry(nint character, nint name, int days,
+        int* outDays) =>
+        RefuseInt("ReduceFlagDays", "a write to a frozen image would corrupt the evidence");
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static int ExtendFlagDaysEntry(nint character, nint name, int days,
+        int* outDays) =>
+        RefuseInt("ExtendFlagDays", "a write to a frozen image would corrupt the evidence");
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte HasArtifactEntry(nint character, nint name) =>
+        RefuseByte("HasArtifact", "the artifact registry and owned list are live engine state");
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte AddArtifactEntry(nint character, nint name) =>
+        RefuseByte("AddArtifact", "a write to a frozen image would corrupt the evidence");
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte DestroyArtifactEntry(nint character, nint name) =>
+        RefuseByte("DestroyArtifact", "a write to a frozen image would corrupt the evidence");
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static int ArtifactSetEntry(nint character, int index, int* outId, nint outName,
+        int nameCapacity, nint outActive, nint outEquipped)
+    {
+        if (outId != null) *outId = -1;
+        if (outName != 0 && nameCapacity > 0) ((byte*)outName)[0] = 0;
+        if (outActive != 0) ((byte*)outActive)[0] = 0;
+        if (outEquipped != 0) ((byte*)outEquipped)[0] = 0;
+        return RefuseInt("ArtifactSet", "the artifact registry and owned list are live engine state");
+    }
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
     private static int DeclareContentEntry(nint kind, nint modId, nint name, int order,
         int hasOrder, nint fields, int fieldCount) =>
         RefuseInt("DeclareContent", "an image has no engine registry to append to");

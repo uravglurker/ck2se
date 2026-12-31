@@ -488,6 +488,77 @@ CK2SE_PLUGIN_EXPORT int Ck2NetTest_CharacterById(int id, void** outCharacter) {
     return table.CharacterById(id, outCharacter);
 }
 
+CK2SE_PLUGIN_EXPORT void Ck2NetTest_ResetTimedFlags() {
+    if (g_dailyUpdateHook.detour != nullptr && g_trampoline != nullptr &&
+        g_trampoline->Uninstall != nullptr) {
+        g_trampoline->Uninstall(g_handle, &g_dailyUpdateHook);
+    }
+    g_dailyUpdateHook = ck2se::HookHandle{};
+    ck2net::ResetTimedFlagsState();
+}
+
+CK2SE_PLUGIN_EXPORT int Ck2NetTest_InstallDailyUpdateHook() {
+    return InstallDailyUpdateHook() ? 1 : 0;
+}
+
+CK2SE_PLUGIN_EXPORT void Ck2NetTest_RunDailyUpdateDetour(void* world) {
+    DailyUpdateDetour(world);
+}
+
+CK2SE_PLUGIN_EXPORT int Ck2NetTest_TimedFlagsHookInstalled() {
+    return ck2net::TimedFlagsHookInstalled() ? 1 : 0;
+}
+
+CK2SE_PLUGIN_EXPORT void Ck2NetTest_SetTimedFlagsHookInstalled(int installed) {
+    ck2net::TimedFlagsSetHookInstalled(installed != 0);
+}
+
+CK2SE_PLUGIN_EXPORT int Ck2NetTest_TimedFlagIndexCount() {
+    return ck2net::TimedFlagIndexCount();
+}
+
+CK2SE_PLUGIN_EXPORT int Ck2NetTest_TimedFlagIndexEntry(int index, int* outCharacterId,
+                                                       int* outFlagId, int* outDeadline) {
+    ck2net::TimedFlagIndexEntry entry{};
+    if (!ck2net::TimedFlagIndexAt(index, entry)) return 0;
+    if (outCharacterId != nullptr) *outCharacterId = entry.characterId;
+    if (outFlagId != nullptr) *outFlagId = entry.flagId;
+    if (outDeadline != nullptr) *outDeadline = entry.deadline;
+    return 1;
+}
+
+CK2SE_PLUGIN_EXPORT int Ck2NetTest_RunTimedFlagSweep() {
+    ck2net::SweepTimedFlags();
+    return ck2net::TimedFlagIndexCount();
+}
+
+CK2SE_PLUGIN_EXPORT int Ck2NetTest_FlagDaysLeft(void* character, const char* name,
+                                                int* outDays) {
+    Table table{};
+    FillTable(&table, 2);
+    return table.FlagDaysLeft(character, name, outDays);
+}
+
+CK2SE_PLUGIN_EXPORT void Ck2NetTest_SetTimedFlag(void* character, const char* name, int days) {
+    Table table{};
+    FillTable(&table, 2);
+    table.SetTimedFlag(character, name, days);
+}
+
+CK2SE_PLUGIN_EXPORT int Ck2NetTest_ReduceFlagDays(void* character, const char* name, int days,
+                                                  int* outDays) {
+    Table table{};
+    FillTable(&table, 2);
+    return table.ReduceFlagDays(character, name, days, outDays);
+}
+
+CK2SE_PLUGIN_EXPORT int Ck2NetTest_ExtendFlagDays(void* character, const char* name, int days,
+                                                  int* outDays) {
+    Table table{};
+    FillTable(&table, 2);
+    return table.ExtendFlagDays(character, name, days, outDays);
+}
+
 CK2SE_PLUGIN_EXPORT int Ck2NetTest_BaseRowCount() { return ck2net::BaseRowCount(); }
 
 CK2SE_PLUGIN_EXPORT int Ck2NetTest_BaseWiredCount() { return ck2net::BaseWiredCount(); }

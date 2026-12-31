@@ -337,6 +337,92 @@ namespace Ck2Net.Api
                 host.ClearFlag(RawPointer, (nint)utf8);
         }
 
+        /// <summary>`has_artifact`: the character owns an artifact of the named definition (ABI 224).
+        /// Type level: two copies of one type answer true; the count is NumOfArtifacts or
+        /// Artifacts.Count. The name resolves live at the call, so a net.Artifact appended at the
+        /// content window is visible. False for a null or unknown name, an empty or dead handle or
+        /// a missing record (one log line for the handle, record and name refusals).</summary>
+        public bool HasArtifact(string? name)
+        {
+            if (string.IsNullOrEmpty(name))
+                return false;
+            return Ck2NetRuntime.HasArtifact(RawPointer, name!) != 0;
+        }
+
+        /// <summary>`add_artifact = <name>` (ABI 225): creates a new instance of the named artifact
+        /// definition through the engine's create and add bodies, with its created date set to
+        /// today. A non-stacking definition already owned is refused (the engine destroys the new
+        /// instance) with one log line; an unknown name, an empty or dead handle or a missing
+        /// record are refused with one line. Like AddTrait this is void: nothing is thrown.</summary>
+        public void AddArtifact(string name)
+        {
+            if (string.IsNullOrEmpty(name))
+                return;
+            Ck2NetRuntime.AddArtifact(RawPointer, name);
+        }
+
+        /// <summary>`destroy_artifact = <name>` (ABI 226): destroys the first owned instance of the
+        /// named artifact definition through the engine's remove and free bodies. An indestructible
+        /// definition, a type the character does not own, an unknown name, an empty or dead handle
+        /// or a missing record are refused with one log line and change nothing. The force form
+        /// (`unsafe_destroy_artifact`) is not exposed.</summary>
+        public void DestroyArtifact(string? name)
+        {
+            if (string.IsNullOrEmpty(name))
+                return;
+            Ck2NetRuntime.DestroyArtifact(RawPointer, name!);
+        }
+
+        /// <summary>The character's owned artifacts, walked live (ABI 227 `ArtifactSet`). Each
+        /// element is an OwnedArtifact: the 32-bit world id, the definition script name, and the
+        /// active and equipped bytes. A dead id is skipped; Count is the list word.</summary>
+        public ArtifactSpan Artifacts => new(RawPointer);
+
+        /// <summary>Remaining whole days on a held timed character flag (ABI 220): `null` when not
+        /// held, unknown or refused; -1 when held with no deadline (a plain flag, or a deadline at
+        /// or before now); otherwise (deadline - now) / 0x18 whole days.</summary>
+        public int? FlagDaysLeft(string? name)
+        {
+            if (string.IsNullOrEmpty(name))
+                return null;
+            int days = -2;
+            return Ck2NetRuntime.FlagDaysLeft(RawPointer, name!, &days) != 0 ? days : null;
+        }
+
+        /// <summary>Sets the flag with a deadline now + days * 0x18 (ABI 221): an already held
+        /// plain or timed flag becomes timed with this deadline (re-arm, overwrite). `days` below
+        /// 1 is refused with one log line and writes nothing. The plain set is SetFlag(name).</summary>
+        public void SetFlag(string name, int days)
+        {
+            if (string.IsNullOrEmpty(name))
+                return;
+            Ck2NetRuntime.SetTimedFlag(RawPointer, name, days);
+        }
+
+        /// <summary>Subtracts days (ABI 222) from a timed flag's deadline: the new deadline is
+        /// written (Changed), or the flag is cleared through the engine flag clear body when the
+        /// new deadline is at or before now (Removed). A held flag with no deadline answers
+        /// NoDeadline, untouched; days below 1 is refused.</summary>
+        public DurationChangeResult ReduceFlag(string? name, int days)
+        {
+            if (string.IsNullOrEmpty(name))
+                return DurationChangeResult.Refused;
+            int left = 0;
+            return (DurationChangeResult)Ck2NetRuntime.ReduceFlagDays(RawPointer, name!, days, &left);
+        }
+
+        /// <summary>Adds days (ABI 223) to a timed flag's deadline by writing the new date word
+        /// (Changed); a held flag with no deadline answers NoDeadline, untouched. Refused when days
+        /// is below 1, the daily update hook is not installed or the new deadline passes
+        /// 446453376. Never answers Removed.</summary>
+        public DurationChangeResult ExtendFlag(string? name, int days)
+        {
+            if (string.IsNullOrEmpty(name))
+                return DurationChangeResult.Refused;
+            int left = 0;
+            return (DurationChangeResult)Ck2NetRuntime.ExtendFlagDays(RawPointer, name!, days, &left);
+        }
+
         /// <summary>`opinion` (manifest Opinion): the opinion this character holds of other, the number the script's opinion = { who = X value = N } compares. 0x1404124C0#L2657</summary>
         public int OpinionOf(Character other) =>
             Ck2NetRuntime.Host.OpinionOf(RawPointer, other.RawPointer);
@@ -1077,5 +1163,51 @@ namespace Ck2Net.Api
         {
             return Ck2NetRuntime.Host.RemoveModifiers(RawPointer) != 0;
         }
+
+        /// <summary>Remaining whole days on a held character modifier (ABI 217): `null` when not
+        /// held, unknown, an empty or dead handle or refused; -1 for a permanent modifier (expiry
+        /// at or below the 1.1.1 sentinel 0x29C77F8); 0 on the expiry day itself; otherwise
+        /// (expiry - now) / 0x18. 0x1401B8160#L58-L64, 0x1401C7210#L34</summary>
+        public int? ModifierDaysLeft(string? name)
+        {
+            if (string.IsNullOrEmpty(name))
+                return null;
+            int days = -2;
+            return Ck2NetRuntime.ModifierDaysLeft(RawPointer, name, &days) != 0 ? days : null;
+        }
+
+        /// <summary>Subtracts days (ABI 218) from a timed modifier's remaining duration: the
+        /// new expiry is written to entry+0x18 (Changed), or the modifier is removed through the
+        /// engine remove body when the remainder is at or below today or the sentinel (Removed).
+        /// A permanent modifier answers NoDeadline, untouched; days below 1 is refused.</summary>
+        public DurationChangeResult ReduceModifier(string? name, int days)
+        {
+            if (string.IsNullOrEmpty(name))
+                return DurationChangeResult.Refused;
+            int left = 0;
+            return (DurationChangeResult)Ck2NetRuntime.ModifierReduceDays(RawPointer, name, days, &left);
+        }
+
+        /// <summary>Adds days (ABI 219) to a timed modifier's remaining duration by writing the
+        /// new expiry to entry+0x18 (Changed); a permanent modifier answers NoDeadline, untouched.
+        /// Refused when days is below 1 or the new expiry passes 446453376. 0x1401B8410#L27-L50</summary>
+        public DurationChangeResult ExtendModifier(string? name, int days)
+        {
+            if (string.IsNullOrEmpty(name))
+                return DurationChangeResult.Refused;
+            int left = 0;
+            return (DurationChangeResult)Ck2NetRuntime.ModifierExtendDays(RawPointer, name, days, &left);
+        }
+    }
+
+    /// <summary>The result of a timed-duration change (ReduceModifier/ExtendModifier and the flag
+    /// counterparts): Refused writes nothing; Changed moved the deadline; Removed (reduce only)
+    /// removed the thing outright; NoDeadline is a permanent or untimed thing left untouched.</summary>
+    public enum DurationChangeResult
+    {
+        Refused = 0,
+        Changed = 1,
+        Removed = 2,
+        NoDeadline = 3,
     }
 }

@@ -1,7 +1,7 @@
 // GENERATED FILE - do not edit. Regenerate with: dotnet tools/Ck2se/Tools/bin/Release/net10.0/Ck2se.Tools.dll gen-abi
 //
 // Source: ck2net/gen/abi.csv
-//   sha256 5990f8c1de74c5867914526156cbd51c9f0c7b56454939b18bc6a78af0169130; every function word points at its Stub<Name> stand-in.
+//   sha256 061c901185b606123f04ba962494a948c09f3828bf67d0051db919c1b605dff1; every function word points at its Stub<Name> stand-in.
 
         table->RegisterTrigger = &StubRegisterTrigger;
         table->RegisterEffect = &StubRegisterEffect;
@@ -215,3 +215,17 @@
         table->DeclareSprite = &StubDeclareSprite;
         table->HasSprite = &StubHasSprite;
         table->ReadSpriteOptions = &StubReadSpriteOptions;
+        table->HasGlobalFlag = &StubHasGlobalFlag;
+        table->SetGlobalFlag = &StubSetGlobalFlag;
+        table->ClearGlobalFlag = &StubClearGlobalFlag;
+        table->ModifierDaysLeft = &StubModifierDaysLeft;
+        table->ModifierReduceDays = &StubModifierReduceDays;
+        table->ModifierExtendDays = &StubModifierExtendDays;
+        table->FlagDaysLeft = &StubFlagDaysLeft;
+        table->SetTimedFlag = &StubSetTimedFlag;
+        table->ReduceFlagDays = &StubReduceFlagDays;
+        table->ExtendFlagDays = &StubExtendFlagDays;
+        table->HasArtifact = &StubHasArtifact;
+        table->AddArtifact = &StubAddArtifact;
+        table->DestroyArtifact = &StubDestroyArtifact;
+        table->ArtifactSet = &StubArtifactSet;

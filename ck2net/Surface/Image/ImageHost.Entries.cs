@@ -154,6 +154,18 @@ internal sealed unsafe partial class ImageHost
         RefuseByte("HasFlag", "the flag store is a live container");
 
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte HasGlobalFlagEntry(nint name) =>
+        RefuseByte("HasGlobalFlag", "the world flag store is a live container");
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static void SetGlobalFlagEntry(nint name) =>
+        RefuseVoid("SetGlobalFlag", "a write to a frozen image would corrupt the evidence");
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static void ClearGlobalFlagEntry(nint name) =>
+        RefuseVoid("ClearGlobalFlag", "a write to a frozen image would corrupt the evidence");
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
     private static byte HasVariableEntry(nint character, nint name) =>
         RefuseByte("HasVariable", "the variable store is a live container");
 

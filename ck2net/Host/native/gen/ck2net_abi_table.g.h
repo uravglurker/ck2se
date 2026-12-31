@@ -1,15 +1,15 @@
 // GENERATED FILE - do not edit. Regenerate with: dotnet tools/Ck2se/Tools/bin/Release/net10.0/Ck2se.Tools.dll gen-abi
 //
 // Source: ck2net/gen/abi.csv
-//   sha256 5990f8c1de74c5867914526156cbd51c9f0c7b56454939b18bc6a78af0169130; 213 table words, ABI version 110, 1704 bytes on x64.
+//   sha256 061c901185b606123f04ba962494a948c09f3828bf67d0051db919c1b605dff1; 227 table words, ABI version 114, 1816 bytes on x64.
 //
 // Include inside the owning namespace. The table is append-only: a new entry goes at the
 // end of abi.csv and never between two existing rows.
 
-constexpr int kAbiTableVersion = 110;
-constexpr int kAbiTableWords = 213;
-constexpr int kAbiTableBytes = 1704;
-constexpr int kAbiEntryCount = 212;
+constexpr int kAbiTableVersion = 114;
+constexpr int kAbiTableWords = 227;
+constexpr int kAbiTableBytes = 1816;
+constexpr int kAbiEntryCount = 226;
 
 // One typedef per distinct native signature. A new ABI row names its typedef in abi.csv.
 using RegisterFn = unsigned char(__cdecl*)(const char* name, int valueKind, void* body, void* state);
@@ -160,6 +160,12 @@ using SetSaveEventObserverFn = void(__cdecl*)(void* observer);
 using DeclareSpriteFn = unsigned char(__cdecl*)(const char* modId, const char* name, const char* sourceUtf8, const ck2net::SpriteOptions* options);
 using HasSpriteFn = unsigned char(__cdecl*)(const char* name);
 using ReadSpriteOptionsFn = unsigned char(__cdecl*)(const char* nameUtf8, int* outPlayOnShow, int* outLoopCount);
+using HasGlobalFlagFn = unsigned char(__cdecl*)(const char* name);
+using SetGlobalFlagFn = void(__cdecl*)(const char* name);
+using ClearGlobalFlagFn = void(__cdecl*)(const char* name);
+using DaysLeftFn = unsigned char(__cdecl*)(void* character, const char* name, int* outDays);
+using DurationChangeFn = int(__cdecl*)(void* character, const char* name, int days, int* outDays);
+using ArtifactSetFn = int(__cdecl*)(void* character, int index, int* outId, char* outName, int nameCapacity, unsigned char* outActive, unsigned char* outEquipped);
 
 struct Table {
     int Version;
@@ -375,6 +381,20 @@ struct Table {
     DeclareSpriteFn DeclareSprite;
     HasSpriteFn HasSprite;
     ReadSpriteOptionsFn ReadSpriteOptions;
+    HasGlobalFlagFn HasGlobalFlag;
+    SetGlobalFlagFn SetGlobalFlag;
+    ClearGlobalFlagFn ClearGlobalFlag;
+    DaysLeftFn ModifierDaysLeft;
+    DurationChangeFn ModifierReduceDays;
+    DurationChangeFn ModifierExtendDays;
+    DaysLeftFn FlagDaysLeft;
+    VoidNameIntFn SetTimedFlag;
+    DurationChangeFn ReduceFlagDays;
+    DurationChangeFn ExtendFlagDays;
+    ByteNameFn HasArtifact;
+    ByteNameFn AddArtifact;
+    ByteNameFn DestroyArtifact;
+    ArtifactSetFn ArtifactSet;
 };
 
 // 1 when every function word is set: a missing mirror assignment is refused rather than called.
@@ -590,5 +610,19 @@ inline bool AbiTableComplete(const Table& table) {
            table.SetSaveEventObserver != nullptr &&
            table.DeclareSprite != nullptr &&
            table.HasSprite != nullptr &&
-           table.ReadSpriteOptions != nullptr;
+           table.ReadSpriteOptions != nullptr &&
+           table.HasGlobalFlag != nullptr &&
+           table.SetGlobalFlag != nullptr &&
+           table.ClearGlobalFlag != nullptr &&
+           table.ModifierDaysLeft != nullptr &&
+           table.ModifierReduceDays != nullptr &&
+           table.ModifierExtendDays != nullptr &&
+           table.FlagDaysLeft != nullptr &&
+           table.SetTimedFlag != nullptr &&
+           table.ReduceFlagDays != nullptr &&
+           table.ExtendFlagDays != nullptr &&
+           table.HasArtifact != nullptr &&
+           table.AddArtifact != nullptr &&
+           table.DestroyArtifact != nullptr &&
+           table.ArtifactSet != nullptr;
 }

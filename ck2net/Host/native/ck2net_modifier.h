@@ -1,5 +1,5 @@
-// Ck2NetModifier: has/add/remove a character modifier through the engine's own bodies
-// (add 0x1401B8160, remove 0x1401B8410).
+// Ck2NetModifier: has/add/remove a character modifier and read or change its expiry through
+// the engine's own bodies (add 0x1401B8160, remove 0x1401B8410).
 
 #ifndef CK2NET_MODIFIER_H
 #define CK2NET_MODIFIER_H
@@ -11,7 +11,7 @@
 extern "C" {
 #endif
 
-#define CK2NET_MODIFIER_API_VERSION 1
+#define CK2NET_MODIFIER_API_VERSION 2
 
 enum
 {
@@ -36,6 +36,11 @@ typedef struct Ck2NetModifierEngine
     void** removeEffectVtable;
     void* addEffectExecute;
     void* removeEffectExecute;
+
+    // Appended at API version 2 (optional for Has/Add/Remove): the world pointer cell
+    // (&DAT_141666ca0) and the current-date accessor, int* (__cdecl*)(void* world).
+    void* worldPointerCell;
+    void* currentDate;
 } Ck2NetModifierEngine;
 
 // Validates once: a version mismatch, a null pointer, a wrong slot 12 or a second engine
@@ -60,6 +65,19 @@ unsigned char Ck2NetModifier_AddWith(void* character, const char* name, int days
                                      unsigned char hidden, unsigned char inherit);
 unsigned char Ck2NetModifier_Remove(void* character, const char* name);
 unsigned char Ck2NetModifier_RemoveAll(void* character);
+
+// The three duration entries (docs/ABI.md entries 217-219), Cdecl. The expiry is the int at
+// entry+0x18; at or below the 1.1.1 sentinel 0x29C77F8 the modifier never expires.
+// DaysLeft writes -2 to *outDays first, then -1 for a permanent modifier or the remaining
+// whole days clamped at 0, and answers 1 held / 0 not held or refused.
+unsigned char Ck2NetModifier_DaysLeft(void* character, const char* name, int* outDays);
+// ReduceDays subtracts days (>= 1) from a timed modifier's expiry, removes the modifier
+// through the engine remove body when the new expiry is at or before now or the sentinel,
+// and answers 1 changed, 2 removed, 3 permanent untouched, 0 refused.
+int Ck2NetModifier_ReduceDays(void* character, const char* name, int days, int* outDays);
+// ExtendDays adds days (>= 1) to a timed modifier's expiry while it stays at or below the
+// last exact date word (446453376); answers 1 changed, 3 permanent untouched, 0 refused.
+int Ck2NetModifier_ExtendDays(void* character, const char* name, int days, int* outDays);
 
 #ifdef __cplusplus
 }
