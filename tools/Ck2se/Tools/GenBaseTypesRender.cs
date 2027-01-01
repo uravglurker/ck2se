@@ -507,7 +507,33 @@ public static class GenBaseTypesRender
             "    // The script-defined names are not properties: the hand part records them through the string accessor.",
             "    public sealed partial class ModifierBlock",
             "    {",
+            "        public const int SlotCount = " + GenBaseTypesModel.ModifierSlots + ";",
+            "",
+            "        // The script key of each built-in slot, in slot order, for the value form's slot read-back.",
+            "        private static readonly string[] BuiltInScripts =",
+            "        {",
         };
+        foreach (ModifierProperty property in modifierTable.Properties)
+        {
+            lines.Add("            " + GenBaseTypesRules.Quote(property.Key) + ",");
+        }
+
+        lines.Add("        };");
+        lines.Add("");
+        lines.Add("        // The slot of a built-in script key, or -1 for a script-defined name.");
+        lines.Add("        private static int BuiltInSlot(string script)");
+        lines.Add("        {");
+        lines.Add("            switch (script)");
+        lines.Add("            {");
+        foreach (ModifierProperty property in modifierTable.Properties)
+        {
+            lines.Add("                case " + GenBaseTypesRules.Quote(property.Key) + ": return " + property.Slot + ";");
+        }
+
+        lines.Add("                default: return -1;");
+        lines.Add("            }");
+        lines.Add("        }");
+        lines.Add("");
         List<string> blocks = modifierTable.Properties.Select(property => string.Join("\n", new[]
         {
             "        public float " + property.Member,

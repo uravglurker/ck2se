@@ -694,9 +694,12 @@ internal static class BaseTypesTests
             Check.Match(building, "public ModifierBlock Modifiers");
             Check.Match(building, @"new ModifierBlock\(Values, Set\)");
             string block = OutputText(result, "ModifierBlock.g.cs");
+            Check.Match(block, @"public const int SlotCount = 191;");
             Check.Match(block, @"public float Key0\b");
             Check.Match(block, @"get => Get\(""key_0""\);");
             Check.Match(block, @"set => Set\(""key_0"", value\);");
+            Check.Match(block, "\"key_7\",");
+            Check.Match(block, @"case ""key_7"": return 7;");
             Check.DoesNotMatch(block, "HorseArchers", "a script-defined name has no property: its token is interned at load");
             string title = OutputText(result, "Title.g.cs");
             Check.DoesNotMatch(title, "Modifiers", "a kind without the vocabulary carries no block");
