@@ -76,6 +76,9 @@ namespace Ck2Net.Api
         /// <summary>Registers one modifier provider under id and answers id: a pure function of a character answering zero or more (modifier definition name, block) pairs, recorded during Configure and handed to the host after Configure returns. The id follows the script-key text rule and is unique per mod (the second registration of the same id by one mod is refused at apply, first wins).</summary>
         string ModifierProvider(string id, Func<Character, IReadOnlyList<(string Name, ModifierBlock Block)>> body);
 
+        /// <summary>Declares one custom modifier at Configure: the definition key (also its localisation key), the shared base block the body writes (script units; null for a base with no values) and an optional tooltip icon (below 0 leaves the definition's default). The definition is declared through EventModifier; the base block is kept for the additive merge with each character's custom block (Character.SetCustomModifier and its siblings). A second declaration of a key this process already declared is refused with one log line, and a call outside a mod's Configure is refused with one log line.</summary>
+        void CustomModifier(string key, Action<ModifierBlock>? baseBody = null, int icon = -1);
+
         /// <summary>Records a listener for the action, applied after Configure returns: it runs every time the engine fires the action, with the action's scope as a Character.</summary>
         string OnAction(OnActionKind action, Action<ActionContext> body);
 
@@ -390,6 +393,33 @@ namespace Ck2Net.Api
             Ck2NetRuntime.QueueModifierProvider(id, Ck2NetRuntime.ModifierProviderBody(),
                 Ck2NetRuntime.Store(body));
             return id;
+        }
+
+        public void CustomModifier(string key, Action<ModifierBlock>? baseBody = null, int icon = -1)
+        {
+            ArgumentNullException.ThrowIfNull(key);
+            if (string.IsNullOrWhiteSpace(key))
+                throw new ArgumentException("a custom modifier needs a key", nameof(key));
+
+            // The base values are materialised first: a body that throws rejects the Configure
+            // before the key is declared.
+            var baseBlock = new ModifierBlock();
+            if (baseBody != null)
+                baseBody(baseBlock);
+
+            string? refusal = CustomModifierStore.Declare(key, baseBlock, icon);
+            if (refusal != null)
+            {
+                Ck2NetRuntime.WriteWarning(refusal);
+                return;
+            }
+            EventModifier(key, m =>
+            {
+                if (icon >= 0)
+                    m.Icon = icon;
+                baseBody?.Invoke(m.Modifiers);
+            });
+            Ck2NetRuntime.QueueCustomModifierProvider();
         }
 
         public string OnAction(OnActionKind action, Action<ActionContext> body) =>

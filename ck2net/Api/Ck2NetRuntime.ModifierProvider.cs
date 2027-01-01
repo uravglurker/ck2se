@@ -30,6 +30,27 @@ namespace Ck2Net.Api
             return false;
         }
 
+        /// <summary>Registers CK2NET's one internal modifier provider for the custom-modifier store, once for the process: the first Configure that declares a custom modifier registers it, and a rejected Configure that discarded its queue leaves it to the next one.</summary>
+        internal static void QueueCustomModifierProvider()
+        {
+            if (CustomModifierProviderQueued())
+                return;
+            Registry.ModifierProvider(CustomModifierStore.ProviderId, CustomModifierStore.Contribute);
+        }
+
+        /// <summary>True when the internal provider is already applied or queued by the Configure running now.</summary>
+        private static bool CustomModifierProviderQueued()
+        {
+            foreach ((string ModId, string Id) pair in ModifierProviderList)
+                if (string.Equals(pair.Id, CustomModifierStore.ProviderId, StringComparison.Ordinal))
+                    return true;
+            foreach (PendingOp op in Pending)
+                if (op is PendingModifierProvider provider &&
+                    string.Equals(provider.Id, CustomModifierStore.ProviderId, StringComparison.Ordinal))
+                    return true;
+            return false;
+        }
+
         private static readonly HashSet<nint> ProviderRefusalsReported = new();
 
         /// <summary>One line per provider state whose answer held an entry with no name or no block; the recalculation may call it every pass.</summary>

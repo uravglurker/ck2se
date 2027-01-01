@@ -163,6 +163,24 @@ namespace TestMods
                                : "ck2net: good_modifier failed");
             });
 
+            // Custom modifiers: one with a shared base of +2 martial and icon 3, one with no base.
+            net.CustomModifier("good_custom_martial", b => b.Martial = 2, 3);
+            net.CustomModifier("good_custom_bare");
+            net.Effect("good_custom_modifier", (Character me) =>
+            {
+                bool before = !me.HasCustomModifier("good_custom_martial");
+                bool set = me.SetCustomModifier("good_custom_martial", b => b.Martial = 10);
+                bool held = me.HasCustomModifier("good_custom_martial");
+                bool changed = me.ChangeCustomModifier("good_custom_martial", b => b.Martial -= 3);
+                bool noBlock = !me.ChangeCustomModifier("good_custom_bare", b => b.Martial = 1);
+                bool stillHeld = me.HasCustomModifier("good_custom_martial");
+                bool removed = me.RemoveCustomModifier("good_custom_martial");
+                bool gone = !me.HasCustomModifier("good_custom_martial");
+                bool passed = before && set && held && changed && noBlock && stillHeld && removed && gone;
+                net.Log(passed ? "ck2net: good_custom_modifier ok"
+                               : "ck2net: good_custom_modifier failed");
+            });
+
             net.Trigger("good_demesne", (Character me) =>
             {
                 int count = me.DemesneProvinces.Count;

@@ -713,8 +713,8 @@ bool ManagedHost::Load(HMODULE module, const wchar_t* goodNet, const wchar_t* ba
           "the range's base is the namespace counter's value, in the engine's numbering");
     Check(PluginLogged("base 1000000, 100000 ids from the namespace counter, which is now 1100000"),
           "the block line names the step the counter actually took (one namespace block)");
-    Check(keyCount() == 18,
-          "ten trigger keys and eight effect keys were registered through the table");
+    Check(keyCount() == 19,
+          "ten trigger keys and nine effect keys were registered through the table");
     Check(keyText(0) != nullptr && std::strcmp(keyText(0), "boredom_good_is_bored") == 0,
           "the trigger key is <mod id>_<name>: the folder prefixes the registered name");
     Check(keyText(1) != nullptr && std::strcmp(keyText(1), "boredom_good_bore") == 0,
@@ -857,17 +857,25 @@ bool ManagedHost::Load(HMODULE module, const wchar_t* goodNet, const wchar_t* ba
             pendingClauseCount != nullptr && pendingWeightedCount != nullptr) {
             const int pendingCount = pendingContentCount();
             const char* pendingFirst = pendingContentName(0);
+            const char* pendingSecond = pendingContentName(1);
+            const char* pendingThird = pendingContentName(2);
             const int clauseCount = pendingClauseCount();
             const int weightedCount = pendingWeightedCount();
             const std::string pendingDetail =
                 std::string("the rejected mod's religion_feature declarations, clause and weighted block ") +
-                "were dropped; only the good mod's applied trait declaration stays queued (content " +
+                "were dropped; only the good mod's own declarations stay queued - the two custom " +
+                "modifier definitions and the phase trait, in Configure order (content " +
                 std::to_string(pendingCount) + " '" +
-                (pendingFirst != nullptr ? pendingFirst : "<null>") + "', clauses " +
+                (pendingFirst != nullptr ? pendingFirst : "<null>") + "', '" +
+                (pendingSecond != nullptr ? pendingSecond : "<null>") + "', '" +
+                (pendingThird != nullptr ? pendingThird : "<null>") + "', clauses " +
                 std::to_string(clauseCount) + ", weighted " + std::to_string(weightedCount) +
                 ")";
-            Check(pendingCount == 1 && pendingFirst != nullptr &&
-                      std::strcmp(pendingFirst, "good_phase_trait") == 0 &&
+            Check(pendingCount == 3 && pendingFirst != nullptr && pendingSecond != nullptr &&
+                      pendingThird != nullptr &&
+                      std::strcmp(pendingFirst, "good_custom_martial") == 0 &&
+                      std::strcmp(pendingSecond, "good_custom_bare") == 0 &&
+                      std::strcmp(pendingThird, "good_phase_trait") == 0 &&
                       clauseCount == 0 && weightedCount == 0 &&
                       PluginLogged("4 content record(s) dropped"),
                   pendingDetail.c_str());

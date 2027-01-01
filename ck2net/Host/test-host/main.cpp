@@ -10924,6 +10924,7 @@ int wmain(int argc, wchar_t** argv)
     bool nativeFixtureFailed = false;
     bool goodDelayedFireInvoked = false;
     bool goodBoreInvoked = false;
+    bool goodCustomModifierInvoked = false;
     bool goodTargetReadInvoked = false;
     bool goodRoundTripInvoked = false;
     bool goodFireFromInvoked = false;
@@ -11345,6 +11346,8 @@ int wmain(int argc, wchar_t** argv)
             goodFireFromInvoked = true;
         if (registration.name == "good_bore")
             goodBoreInvoked = true;
+        if (registration.name == "good_custom_modifier")
+            goodCustomModifierInvoked = true;
         if (registration.name == "good_target_read")
             goodTargetReadInvoked = true;
         if (registration.name == "round_trip")
@@ -11406,6 +11409,31 @@ int wmain(int argc, wchar_t** argv)
     if (g_goodModifierFailed)
         return Fail("the good_modifier effect reported a failed round-trip - Add/Has/Remove "
                     "did not reach the shipped table");
+
+    // The custom-modifier fixture: the declaration reached the content window and the surface
+    // (Set/Change/Remove/Has) answered through the managed host, which registered its one
+    // internal modifier provider.
+    if (g_goodCustomModifierFailed)
+        return Fail("the good_custom_modifier effect reported a failed custom-modifier round-trip "
+                    "- net.CustomModifier or Set/Change/Remove/HasCustomModifier did not answer");
+    if (goodCustomModifierInvoked) {
+        if (g_goodCustomModifierOk != 1)
+            return Fail("the good_custom_modifier effect reported ok %d time(s), expected once",
+                        g_goodCustomModifierOk);
+        if (g_modifierProviderCount != 1 ||
+            g_lastModifierProviderId != "ck2net_custom_modifier")
+            return Fail("the custom-modifier store registered %d modifier provider(s), the last "
+                        "id '%s': expected one internal provider named ck2net_custom_modifier",
+                        g_modifierProviderCount, g_lastModifierProviderId.c_str());
+        bool declared = false;
+        for (const EventModifierRecord& record : g_eventModifierRecords)
+            if (record.name == "good_custom_martial" && record.hasIcon && record.icon == 3 &&
+                record.hasMartial)
+                declared = true;
+        if (!declared)
+            return Fail("net.CustomModifier's event_modifier declaration did not reach the "
+                        "content window with its icon and base slot");
+    }
 
     // The holding effects, answered through the table. A run that does not
     // register the fixture's effect (the sample's own run) has none of them to answer.

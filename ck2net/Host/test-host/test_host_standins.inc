@@ -450,6 +450,8 @@
     std::vector<DelayedFire> g_delayedFires;
     bool g_negativeDelayLogged = false;
     bool g_goodModifierFailed = false;
+    bool g_goodCustomModifierFailed = false;
+    int g_goodCustomModifierOk = 0;
     bool g_goodTargetFailed = false;
     // The good fixture's `AddVariable("boredom", 1)` is a script-unit write: the table must see 1 * 1000.
     int g_addVariableCalls = 0;
@@ -1704,6 +1706,10 @@
             if (line.find("negative delay") != std::string::npos) g_negativeDelayLogged = true;
             if (line.find("good_modifier failed") != std::string::npos)
                 g_goodModifierFailed = true;
+            if (line.find("good_custom_modifier failed") != std::string::npos)
+                g_goodCustomModifierFailed = true;
+            if (line.find("good_custom_modifier ok") != std::string::npos)
+                ++g_goodCustomModifierOk;
             if (line.find("good_target_read failed") != std::string::npos)
                 g_goodTargetFailed = true;
             if (line.find("round_trip ok") != std::string::npos)
@@ -2017,11 +2023,15 @@
         return name != nullptr && name[0] != '\0' ? 1 : 0;
     }
 
+    int g_modifierProviderCount = 0;
+    std::string g_lastModifierProviderId;
     unsigned char __cdecl StubRegisterModifierProvider(const char* id, void* body,
                                                        void* state) {
         Say("[table] RegisterModifierProvider(id=%s body=%s state=%s)\n",
             id != nullptr ? id : "?", body != nullptr ? "yes" : "no",
             state != nullptr ? "yes" : "no");
+        ++g_modifierProviderCount;
+        g_lastModifierProviderId = id != nullptr ? id : "";
         return id != nullptr && id[0] != '\0' && body != nullptr && state != nullptr;
     }
 

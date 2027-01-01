@@ -32,6 +32,16 @@ namespace Ck2Net.Api
             _scriptValues = new Dictionary<string, int>(StringComparer.Ordinal);
         }
 
+        /// <summary>A standalone value block primed with the engine's stored x1000 ints in slot order and an unset script-key map: the merged base + custom block.</summary>
+        internal ModifierBlock(ReadOnlySpan<int> slots)
+            : this()
+        {
+            if (slots.Length != SlotCount)
+                throw new ArgumentException(
+                    "a value block holds " + SlotCount + " slots", nameof(slots));
+            slots.CopyTo(_slots!);
+        }
+
         /// <summary>A script-defined modifier name, one of the 224 names common/modifier_definitions defines. 0x14086D420#L50-L78</summary>
         public float this[string script]
         {

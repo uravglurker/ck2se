@@ -1199,6 +1199,21 @@ namespace Ck2Net.Api
             return (DurationChangeResult)Ck2NetRuntime.ModifierExtendDays(RawPointer, name, days, &left);
         }
         /// <summary>Requests this character's modifier recalculation now (ABI 229): sets the record's
+        /// <summary>Replaces this character's custom block for the declared custom modifier key with a fresh standalone block body writes (script units; the body is only the block's writer, not a merge into the previous custom block). The block is stored in CK2NET's own co-save section and mirrored for the recalculation, then the modifier recalculation is requested in this call chain (<see cref="InvalidateModifiers"/>). The value the character gets is the declared base block plus this block, slot by slot in the engine's x1000 ints: a slot the custom block leaves 0 keeps the base value. A custom modifier is not an engine modifier - HasModifier does not see it. True when the block was stored. False, with one log line and no change, for an undeclared key, an empty or invalid handle or a call off the game thread.</summary>
+        public bool SetCustomModifier(string key, Action<ModifierBlock> body) =>
+            CustomModifierStore.Set(this, key, body);
+
+        /// <summary>Hands this character's current custom block for the declared key to body, which reads and mutates it, and stores the result: every slot body does not write keeps the value it had. Then the modifier recalculation is requested (<see cref="InvalidateModifiers"/>). True when the character had a custom block for the key and the changed block was stored; false, with no change and no line, when it had none. An undeclared key, an empty or invalid handle or a call off the game thread answers false with one log line.</summary>
+        public bool ChangeCustomModifier(string key, Action<ModifierBlock> body) =>
+            CustomModifierStore.Change(this, key, body);
+
+        /// <summary>Drops this character's custom block for the declared key; the declared base is never held as an instance, so nothing of the modifier remains on the character. Then the modifier recalculation is requested (<see cref="InvalidateModifiers"/>). True when a custom block was present and removed; false, with no change and no line, when there was none. An undeclared key, an empty or invalid handle or a call off the game thread answers false with one log line.</summary>
+        public bool RemoveCustomModifier(string key) =>
+            CustomModifierStore.Remove(this, key);
+
+        /// <summary>True when this character holds a stored custom block for the declared key - its custom modifier presence. False, with one log line, for an undeclared key, an empty or invalid handle or a call off the game thread.</summary>
+        public bool HasCustomModifier(string key) =>
+            CustomModifierStore.Has(this, key);
         /// stale bit (record+0xd6d |= 0x10) and the companion byte (character+0x1c8 = 1) - the two
         /// the engine's own add and remove writers set (0x1401B8160#L113-L118) - then calls the
         /// engine's dirty flush FUN_1401B8100, which runs the recalculation only when the bit is set
