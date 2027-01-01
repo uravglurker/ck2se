@@ -7537,36 +7537,70 @@ namespace
                 if (!problem.empty()) return Fail("%s", problem.c_str());
                 g_testHostLaunchDelayMs = 0;
 
-                // An armed launch whose simulated frontend tick never completes: the poll
-                // deadline answers 503 naming the loaded save, and status stays mainMenu.
+                // An armed launch whose simulated frontend tick never completes: the save is
+                // loaded and the launch armed, so the wait ends with 202 launch pending (not a
+                // failure) and status stays mainMenu.
                 SetTestHostGameStatus(2, 0, 0, 0, 1, 0, 0, 0, 0, "");
                 g_testHostArmStatus = 0;
-                const auto launchTimeoutStart = std::chrono::steady_clock::now();
-                HttpTestResponse launchTimeout;
+                const auto launchWaitStart = std::chrono::steady_clock::now();
+                HttpTestResponse launchPending;
                 if (!HttpCallTo("127.0.0.1", port, "POST", "/game/load",
-                                "{\"save\":\"autosave\"}", launchTimeout, 28000))
-                    return Fail("load mainMenu launch timeout request failed (%s)",
-                                launchTimeout.error.c_str());
-                const long long launchTimeoutMs =
+                                "{\"save\":\"autosave\"}", launchPending, 28000))
+                    return Fail("load mainMenu launch pending request failed (%s)",
+                                launchPending.error.c_str());
+                const long long launchPendingMs =
                     std::chrono::duration_cast<std::chrono::milliseconds>(
-                        std::chrono::steady_clock::now() - launchTimeoutStart)
+                        std::chrono::steady_clock::now() - launchWaitStart)
                         .count();
-                Say("[test-host] http load mainMenu launch timeout: %d %s (%lld ms)\n",
-                    launchTimeout.status, launchTimeout.body.c_str(), launchTimeoutMs);
-                if (launchTimeout.status != 503 ||
-                    launchTimeout.body.find("\"status\":503") == std::string::npos ||
-                    launchTimeout.body.find(
-                        "the save loaded but the frontend launch did not reach inGame within 20 s") ==
-                        std::string::npos)
-                    return Fail("load mainMenu launch timeout answered %d %s, expected 503 JSON",
-                                launchTimeout.status, launchTimeout.body.c_str());
-                if (launchTimeoutMs < ScaleTestMs(15000))
-                    return Fail("load mainMenu launch timeout fired after only %lld ms",
-                                launchTimeoutMs);
-                problem = CheckHttp(port, "load mainMenu launch timeout status stays mainMenu",
+                Say("[test-host] http load mainMenu launch pending: %d %s (%lld ms)\n",
+                    launchPending.status, launchPending.body.c_str(), launchPendingMs);
+                if (launchPending.status != 202 ||
+                    launchPending.body.find(
+                        "{\"ok\":true,\"accepted\":true,\"save\":\"save games/autosave.ck2\","
+                        "\"phase\":\"mainMenu\",\"launch\":\"pending\"}") == std::string::npos)
+                    return Fail("load mainMenu launch wait answered %d %s, expected 202 pending JSON",
+                                launchPending.status, launchPending.body.c_str());
+                if (launchPendingMs < ScaleTestMs(15000))
+                    return Fail("load mainMenu launch wait ended after only %lld ms",
+                                launchPendingMs);
+                problem = CheckHttp(port, "load mainMenu launch pending status stays mainMenu",
                                     "GET", "/game/status", "", 200,
                                     {"{\"phase\":\"mainMenu\"}"});
                 if (!problem.empty()) return Fail("%s", problem.c_str());
+
+                // A slow world load that reaches inGame after the wait: the route answers 202
+                // launch pending and a status poll sees the load complete in the loaded save.
+                SetTestHostGameStatus(2, 0, 0, 0, 1, 0, 0, 0, 0, "");
+                g_testHostArmStatus = -1;
+                g_testHostLaunchArmed = false;
+                g_testHostLaunchDelayMs = static_cast<unsigned long long>(ScaleTestMs(26000));
+                problem = CheckHttp(port, "load mainMenu slow world load 202 pending", "POST",
+                                    "/game/load", "{\"save\":\"autosave\"}", 202,
+                                    {"{\"ok\":true,\"accepted\":true,\"save\":"
+                                     "\"save games/autosave.ck2\",\"phase\":\"mainMenu\","
+                                     "\"launch\":\"pending\"}"});
+                if (!problem.empty()) return Fail("%s", problem.c_str());
+                const DWORD loadAfterWait = GetTickCount();
+                bool loadedLater = false;
+                while (GetTickCount() - loadAfterWait < 5000)
+                {
+                    HttpTestResponse lateStatus;
+                    if (!HttpCallTo("127.0.0.1", port, "GET", "/game/status", "", lateStatus, 5000))
+                        return Fail("load late status request failed (%s)",
+                                    lateStatus.error.c_str());
+                    if (lateStatus.status == 200 &&
+                        lateStatus.body.find("{\"phase\":\"inGame\",\"paused\":false,\"speed\":2,"
+                                             "\"date\":\"09720311\",\"player\":{\"id\":7,"
+                                             "\"name\":\"Bjorn\"}}") != std::string::npos)
+                    {
+                        loadedLater = true;
+                        break;
+                    }
+                    Sleep(10);
+                }
+                if (!loadedLater)
+                    return Fail("the slow world load never reached inGame in the status poll");
+                g_testHostLaunchDelayMs = 0;
                 g_testHostArmStatus = -1;
                 g_testHostLaunchArmed = false;
 

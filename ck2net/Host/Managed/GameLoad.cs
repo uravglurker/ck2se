@@ -134,8 +134,9 @@ namespace Ck2Net.Host
             internal ArmFrontendLaunchStatus Arm { get; }
         }
 
-        // A live loading-screen tick took ~7 s to reach inGame; the window covers a slow tick while
-        // a launch that never completes still fails at the deadline.
+        // How long the route waits for the frontend tick to reach inGame before answering 202
+        // (launch pending). The loading-screen world load runs for minutes on a large mod set, so
+        // an armed launch that has not reached inGame yet is still loading, not a failure.
         private const int LaunchWaitSeconds = 20;
         private static readonly TimeSpan LaunchWait =
             TestTimeoutScale.Scale(TimeSpan.FromSeconds(LaunchWaitSeconds));
@@ -144,7 +145,8 @@ namespace Ck2Net.Host
         // The menu's loader half ran into the world from mainMenu and the same game-thread job
         // already armed the frontend launch (the 0x14075DED0 tail: Launch session install,
         // frontend+0x328 = 0, frontend+0x1425 = 1). Wait for the next frontend tick's 0x140710A00
-        // launch to create the session idler, so the route answers 200 only once status is inGame.
+        // launch to create the session idler, so the route answers 200 only once status is inGame;
+        // a launch still loading when the wait ends answers 202 with launch pending.
         private static async Task<HttpResult> CompleteMainMenuLoadAsync(HttpRequest request,
             string enginePath, ArmFrontendLaunchStatus arm)
         {
@@ -172,6 +174,7 @@ namespace Ck2Net.Host
             }
 
             long deadline = Environment.TickCount64 + (long)LaunchWait.TotalMilliseconds;
+            GamePhase lastPhase = GamePhase.MainMenu;
             while (true)
             {
                 GameStatusSnapshot snapshot;
@@ -188,13 +191,13 @@ namespace Ck2Net.Host
                 catch (GameThreadUnavailableException)
                 {
                     // A slow frame (for example the loading-screen frame) can miss one 250 ms
-                    // read; keep polling until the launch deadline instead of failing at once.
+                    // read; keep polling until the wait ends instead of failing at once.
                     if (Environment.TickCount64 >= deadline)
-                        return HttpResult.Unavailable(
-                            $"the save loaded but the frontend launch did not reach inGame within {LaunchWaitSeconds} s");
+                        return LaunchPending(enginePath, lastPhase);
                     await Task.Delay(LaunchPollInterval).ConfigureAwait(false);
                     continue;
                 }
+                lastPhase = snapshot.Phase;
                 if (snapshot.Phase == GamePhase.InGame)
                     return HttpResult.Ok(new GameLoadReply
                     {
@@ -203,10 +206,24 @@ namespace Ck2Net.Host
                         Phase = "inGame",
                     });
                 if (Environment.TickCount64 >= deadline)
-                    return HttpResult.Unavailable(
-                        $"the save loaded but the frontend launch did not reach inGame within {LaunchWaitSeconds} s");
+                    return LaunchPending(enginePath, lastPhase);
                 await Task.Delay(LaunchPollInterval).ConfigureAwait(false);
             }
+        }
+
+        // The save is loaded and the launch is armed; its frontend tick has not reached inGame
+        // within the wait. The session starts on a later tick, so the route answers 202 (not an
+        // error) and the caller polls GET /game/status for the inGame phase.
+        private static HttpResult LaunchPending(string enginePath, GamePhase phase)
+        {
+            return HttpResult.Accepted(new GameLoadReply
+            {
+                Ok = true,
+                Accepted = true,
+                Save = enginePath,
+                Phase = PhaseName((int)phase),
+                Launch = "pending",
+            });
         }
 
         // A save name or a path relative to the save games folder: "/" and "\\" both separate;
