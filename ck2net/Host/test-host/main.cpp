@@ -42,6 +42,7 @@
 #include "ck2net_clause.h"
 #include "ck2net_content.h"
 #include "ck2net_modifier_fixture.h"
+#include "ck2net_modifier_provider_fixture.h"
 #include "ck2ui_abi.h"
 #include "ck2keybind_abi.h"
 
@@ -10544,6 +10545,11 @@ int wmain(int argc, wchar_t** argv)
     FakeCharacter = ck2net::ModifierFixtureCharacter();
     if (FakeCharacter == nullptr)
         return Fail("the modifier fixture left no character");
+
+    Say("[test-host] modifier providers: fixture proof\n");
+    const int providerFailures = ck2net::RunModifierProviderFixtureCheck(&ReportModifierProviderCheck);
+    if (providerFailures != 0)
+        return Fail("the modifier provider fixture check failed (%d)", providerFailures);
 
     std::wstring exeDir = ExeDirectory();
     std::wstring runtimeConfig = exeDir + L"\\managed\\ck2net.host.runtimeconfig.json";

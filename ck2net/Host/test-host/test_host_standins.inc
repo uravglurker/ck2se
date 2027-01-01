@@ -109,6 +109,11 @@
         Say("[modifier] %s %s\n", ok != 0 ? "ok  " : "FAIL", what);
     }
 
+    void ReportModifierProviderCheck(const char* what, int ok)
+    {
+        Say("[modifier provider] %s %s\n", ok != 0 ? "ok  " : "FAIL", what);
+    }
+
     int Fail(const char* format, ...)
     {
         va_list arguments;
@@ -2000,6 +2005,14 @@
     unsigned char __cdecl StubHasScoreValue(const char* name) {
         Say("[table] HasScoreValue(name=%s)\n", name != nullptr ? name : "?");
         return name != nullptr && name[0] != '\0' ? 1 : 0;
+    }
+
+    unsigned char __cdecl StubRegisterModifierProvider(const char* id, void* body,
+                                                       void* state) {
+        Say("[table] RegisterModifierProvider(id=%s body=%s state=%s)\n",
+            id != nullptr ? id : "?", body != nullptr ? "yes" : "no",
+            state != nullptr ? "yes" : "no");
+        return id != nullptr && id[0] != '\0' && body != nullptr && state != nullptr;
     }
 
     unsigned char __cdecl StubRegisterBuilding(const char* kind, const char* modId,

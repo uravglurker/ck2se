@@ -99,6 +99,21 @@ namespace Ck2Net.Api
             return milli != 0;
         }
 
+        /// <summary>Copies the built-in slots' stored x1000 ints in slot order into destination, which must hold SlotCount ints: the bulk read the host's modifier-provider bridge takes.</summary>
+        public void CopyMilli(Span<int> destination)
+        {
+            if (destination.Length < SlotCount)
+                throw new ArgumentException(
+                    "destination must hold at least " + SlotCount + " slots", nameof(destination));
+            if (_slots is not null)
+            {
+                _slots.AsSpan().CopyTo(destination);
+                return;
+            }
+            for (int slot = 0; slot < SlotCount; slot += 1)
+                destination[slot] = GetMilli(slot);
+        }
+
         /// <summary>Records the pair the loader reads: the script key, in script units. A standalone block stores the engine's x1000 int instead.</summary>
         private void Set(string script, float value)
         {

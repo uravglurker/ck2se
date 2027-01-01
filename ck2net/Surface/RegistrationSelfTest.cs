@@ -175,6 +175,13 @@ internal static unsafe class RegistrationSelfTest
     private static string _hasScoreValueName = string.Empty;
     private static byte _hasScoreValueAnswer = 1;
 
+    private static int _providerCalls;
+    private static string _providerId = string.Empty;
+    private static nint _providerBody;
+    private static nint _providerState;
+    private static bool _providerAccept = true;
+    private static readonly List<(string Name, int[] Milli)> _delivered = new();
+
     private static nint _buildingPotentialBody;
     private static nint _minorTitleHoldBody;
     private static nint _minorTitleGrantBody;
@@ -289,6 +296,8 @@ internal static unsafe class RegistrationSelfTest
                     (delegate* unmanaged[Cdecl]<nint, int, nint, nint, byte>)&StandInRegisterScoreValue,
                 HasScoreValue =
                     (delegate* unmanaged[Cdecl]<nint, byte>)&StandInHasScoreValue,
+                RegisterModifierProvider =
+                    (delegate* unmanaged[Cdecl]<nint, nint, nint, byte>)&StandInRegisterModifierProvider,
                 RegisterBuilding =
                     (delegate* unmanaged[Cdecl]<nint, nint, nint, int, int, nint, int, nint, nint, nint, nint, byte>)&StandInRegisterBuilding,
                 RegisterMinorTitle =
@@ -481,6 +490,8 @@ internal static unsafe class RegistrationSelfTest
                       Bodies().Count == beforeRefusedScore,
                 "a refused score-value registration releases its state and records nothing");
             _scoreValueAccept = true;
+
+            CheckModifierProvider(net);
 
             _logLines.Clear();
             _eventTimeKind = 0;
@@ -1278,6 +1289,131 @@ internal static unsafe class RegistrationSelfTest
         }
     }
 
+    /// <summary>The modifier provider: validated and queued during Configure, registered at
+    /// apply, listed once accepted, its body thunk delivering the block as a contribution; a
+    /// refused registration releases its state; a bad id or a null body throws.</summary>
+    private static void CheckModifierProvider(ICk2Net net)
+    {
+        _providerAccept = true;
+        _providerCalls = 0;
+        _providerId = string.Empty;
+        _providerBody = 0;
+        _providerState = 0;
+        int beforeProvider = Bodies().Count;
+
+        var returned = new ModifierBlock();
+        returned["martial"] = 2f;
+        returned["monthly_character_prestige"] = -0.05f;
+        Character seenCharacter = default;
+        bool seenCalled = false;
+        string providerId = net.ModifierProvider("catalog", me =>
+        {
+            seenCharacter = me;
+            seenCalled = true;
+            return new[] { ("cf_arms_mastery", returned) };
+        });
+        Check(providerId == "catalog" && _providerCalls == 0 && _providerBody == 0,
+            "net.ModifierProvider answers the id and makes no host call during Configure");
+        Check(!ProviderListed("regtest", "catalog"),
+            "a queued provider is not listed before apply");
+        Ck2NetRuntime.ApplyPending();
+        Check(_providerCalls == 1 && _providerId == "catalog" && _providerBody != 0 &&
+              _providerState != 0,
+            "apply hands the id, the body thunk and the state to RegisterModifierProvider");
+        Check(Alive(_providerState) && Bodies().Contains(_providerState) &&
+              Bodies().Count == beforeProvider + 1,
+            "an accepted provider records its state against the mod");
+        Check(ProviderListed("regtest", "catalog"),
+            "the accepted provider is listed under its mod and id");
+
+        int delivered = CallProviderBody(FakeCharacter);
+        Check(delivered == 1 && _delivered.Count == 1,
+            "the provider body delivers one contribution for the character (got " + delivered + ")");
+        Check(_delivered.Count == 1 && _delivered[0].Name == "cf_arms_mastery",
+            "the delivered contribution carries the modifier name");
+        bool slotsMatch = _delivered.Count == 1;
+        for (int slot = 0; slot < ModifierBlock.SlotCount && slotsMatch; slot += 1)
+            slotsMatch = _delivered[0].Milli[slot] == returned.GetMilli(slot);
+        Check(slotsMatch && _delivered.Count == 1 && _delivered[0].Milli[ModifierBlock.SlotCount / 2] ==
+              returned.GetMilli(ModifierBlock.SlotCount / 2),
+            "the delivered contribution carries every slot in slot order");
+        Check(seenCalled && seenCharacter.RawPointer == FakeCharacter,
+            "the provider body receives the character handle the host passed");
+
+        // A refused registration releases its state and leaves nothing behind.
+        _providerAccept = false;
+        int beforeRefusedProvider = Bodies().Count;
+        net.ModifierProvider("refused_provider", me => new[] { ("cf_other", new ModifierBlock()) });
+        Ck2NetRuntime.ApplyPending();
+        nint refusedProviderState = _providerState;
+        Check(refusedProviderState != 0 && !Alive(refusedProviderState) &&
+              Bodies().Count == beforeRefusedProvider,
+            "a refused provider registration releases its state and records nothing");
+        Check(!ProviderListed("regtest", "refused_provider"),
+            "a refused provider is not listed");
+        _providerAccept = true;
+
+        // A bad id or a null body throws inside Configure and queues nothing.
+        int callsBeforeBad = _providerCalls;
+        bool idThrew = false;
+        try
+        {
+            net.ModifierProvider("Catalog", me => new[] { ("cf_other", new ModifierBlock()) });
+        }
+        catch (ArgumentException)
+        {
+            idThrew = true;
+        }
+        Check(idThrew && _providerCalls == callsBeforeBad,
+            "a provider id with an upper-case letter throws ArgumentException and queues nothing");
+        bool bodyThrew = false;
+        try
+        {
+            net.ModifierProvider("catalog", null!);
+        }
+        catch (ArgumentNullException)
+        {
+            bodyThrew = true;
+        }
+        Check(bodyThrew && _providerCalls == callsBeforeBad,
+            "a null provider body throws ArgumentNullException and queues nothing");
+
+        // Same-mod duplicate: the first stands, the second is refused at apply with one line.
+        _logLines.Clear();
+        _providerCalls = 0;
+        int beforeDuplicate = Bodies().Count;
+        net.ModifierProvider("catalog", me => new[] { ("cf_second", new ModifierBlock()) });
+        Ck2NetRuntime.ApplyPending();
+        Check(_providerCalls == 0 && Bodies().Count == beforeDuplicate &&
+              _logLines.Count == 1 && _logLines[0].Contains("modifier provider 'catalog'") &&
+              _logLines[0].Contains("already registered a provider under that id"),
+            "a same-mod duplicate provider id is refused at apply without a host call: " +
+            string.Join(" | ", _logLines));
+
+        // A body that answers nothing, a null list and an entry with no block all deliver nothing.
+        net.ModifierProvider("empty_provider", me => Array.Empty<(string Name, ModifierBlock Block)>());
+        Ck2NetRuntime.ApplyPending();
+        Check(_providerId == "empty_provider" && CallProviderBody(FakeCharacter) == 0,
+            "a provider answering no contribution delivers none");
+        net.ModifierProvider("null_provider", me => null!);
+        Ck2NetRuntime.ApplyPending();
+        Check(_providerId == "null_provider" && CallProviderBody(FakeCharacter) == 0 &&
+              Bodies().Contains(_providerState),
+            "a provider body answering a null list delivers nothing");
+        _logLines.Clear();
+        net.ModifierProvider("blank_provider", me => new (string Name, ModifierBlock Block)[]
+        {
+            ("", new ModifierBlock()),
+            ("cf_kept", null!),
+            ("cf_ok", new ModifierBlock()),
+        });
+        Ck2NetRuntime.ApplyPending();
+        int kept = CallProviderBody(FakeCharacter);
+        Check(kept == 1 && _delivered.Count == 1 && _delivered[0].Name == "cf_ok" &&
+              _logLines.Count == 1 && _logLines[0].Contains("blank_provider"),
+            "an entry with no name or no block is skipped with one line and the rest are delivered");
+    }
+
     private static void InConfigure(string modId, Action<ICk2Net> body)
     {
         Ck2NetRuntime.BeginMod(modId);
@@ -1311,6 +1447,8 @@ internal static unsafe class RegistrationSelfTest
         _registeredName = string.Empty;
         _scoreValueName = string.Empty;
         _scoreValueCalls = 0;
+        _providerId = string.Empty;
+        _providerCalls = 0;
         _actionEventCalls = 0;
         _actionEventName = string.Empty;
         _actionEventEventName = string.Empty;
@@ -1324,6 +1462,8 @@ internal static unsafe class RegistrationSelfTest
             net.OverrideTrigger("is_landed", (Character me) => false);
             net.WrapEffect("add_trait", (Character me, Action original) => original());
             net.ScoreValue("phase_score", v => v.Multiply = me => 2.0);
+            net.ModifierProvider("phase_provider",
+                me => Array.Empty<(string Name, ModifierBlock Block)>());
             net.OnAction(OnActionKind.OnBirth, (ActionContext ctx) => { });
             net.AddActionEvent("on_birth", "phase_ns.1");
             net.Decision("phase_decision", d => d.Potential = me => true);
@@ -1337,12 +1477,13 @@ internal static unsafe class RegistrationSelfTest
             Check(phaseNs.Base == -1 && phaseNs.IsValid,
                 "a pending namespace claim reports Base -1 and IsValid true during Configure");
             Check(_namespaceCalls == 0 && _eventAtCalls == 0 && _decisionName.Length == 0 &&
-                  _registeredName.Length == 0 && _scoreValueName.Length == 0,
-                "during Configure the fake table saw no namespace, event, decision, action or score value");
+                  _registeredName.Length == 0 && _scoreValueName.Length == 0 &&
+                  _providerCalls == 0 && _providerId.Length == 0,
+                "during Configure the fake table saw no namespace, event, decision, action, score value or provider");
             Ck2NetRuntime.ApplyPending();
             string applied = string.Join(",", _tableCalls);
             Check(applied ==
-                  "trigger,effect,override,override,score_value,action,add_action_event,decision,namespace,event:phase_ns.1",
+                  "trigger,effect,override,override,score_value,modifier_provider,action,add_action_event,decision,namespace,event:phase_ns.1",
                 "after Configure returns every deferred kind reached the host table in FIFO order: " +
                 applied);
             Check(Bodies().Count > bodiesBefore,
@@ -1350,8 +1491,9 @@ internal static unsafe class RegistrationSelfTest
             Check(phaseNs.Base == 1000 && phaseNs.IsValid,
                 "after apply the namespace handle carries the range base (got " + phaseNs.Base + ")");
             Check(_decisionName == "phase_decision" && _eventAtName == "phase_ns.1" &&
-                  _scoreValueName == "phase_score" && _actionEventEventName == "phase_ns.1",
-                "after apply the host saw the decision, the event, the score value and the action event");
+                  _scoreValueName == "phase_score" && _actionEventEventName == "phase_ns.1" &&
+                  _providerId == "phase_provider",
+                "after apply the host saw the decision, the event, the score value, the provider and the action event");
         }
         finally
         {
@@ -3376,6 +3518,37 @@ internal static unsafe class RegistrationSelfTest
     }
 
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte StandInRegisterModifierProvider(nint id, nint body, nint state)
+    {
+        ++_providerCalls;
+        _tableCalls.Add("modifier_provider");
+        _providerId = Marshal.PtrToStringUTF8(id) ?? string.Empty;
+        _providerBody = body;
+        _providerState = state;
+        return _providerAccept ? (byte)1 : (byte)0;
+    }
+
+    // The host's contribution sink: copies the name and the 191 slots before the next call.
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static void StandInProviderSink(nint sinkState, nint name, nint milli)
+    {
+        var slots = new int[ModifierBlock.SlotCount];
+        Marshal.Copy(milli, slots, 0, ModifierBlock.SlotCount);
+        _delivered.Add((Marshal.PtrToStringUTF8(name) ?? string.Empty, slots));
+    }
+
+    // Calls the provider body the stand-in was handed, the way the character recalculation
+    // will: one character, the sink above, and the delivered count back.
+    private static int CallProviderBody(nint character)
+    {
+        _delivered.Clear();
+        if (_providerBody == 0)
+            return 0;
+        var body = (delegate* unmanaged[Cdecl]<nint, nint, nint, nint, int>)_providerBody;
+        return body(character, _providerState, (nint)(delegate* unmanaged[Cdecl]<nint, nint, nint, void>)&StandInProviderSink, 0);
+    }
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
     private static byte StandInSetSuccessionVotingStances(nint modId, nint name, nint stances,
         int count)
     {
@@ -3864,6 +4037,17 @@ internal static unsafe class RegistrationSelfTest
 
     private static IDictionary Bodies() =>
         (IDictionary)BodiesField.GetValue(null)!;
+
+    private static IReadOnlyList<(string ModId, string Id)> ModifierProviders() =>
+        Ck2NetRuntime.ModifierProviders;
+
+    private static bool ProviderListed(string modId, string id)
+    {
+        foreach ((string ModId, string Id) pair in ModifierProviders())
+            if (pair.ModId == modId && pair.Id == id)
+                return true;
+        return false;
+    }
 
     private static void Check(bool ok, string what)
     {

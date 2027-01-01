@@ -374,5 +374,56 @@ namespace Ck2Net.Api
 
         internal static nint ScoreValueWrapBody() =>
             (nint)(delegate* unmanaged[Cdecl]<nint, double, nint, double>)&ScoreValueWrap;
+
+        // The modifier provider body: (character, state, sink, sinkState) -> the number of
+        // contributions delivered. The sink is called once per contribution with the modifier
+        // definition name (UTF-8, nul-terminated) and the block's 191 built-in slots as the
+        // engine's x1000 ints; both stay valid for that call only.
+        [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+        private static int ModifierProvider(nint character, nint state, nint sink, nint sinkState)
+        {
+            int* milli = stackalloc int[ModifierBlock.SlotCount];
+            string? previous = EnterBody(state);
+            try
+            {
+                if (sink == 0)
+                    return 0;
+                IReadOnlyList<(string Name, ModifierBlock Block)>? contributions =
+                    Load<Func<Character, IReadOnlyList<(string Name, ModifierBlock Block)>>>(state)(
+                        FromPointer(character));
+                if (contributions == null)
+                    return 0;
+
+                var deliver = (delegate* unmanaged[Cdecl]<nint, nint, nint, void>)sink;
+                var slots = new Span<int>(milli, ModifierBlock.SlotCount);
+                int delivered = 0;
+                for (int index = 0; index < contributions.Count; index += 1)
+                {
+                    (string name, ModifierBlock block) = contributions[index];
+                    if (string.IsNullOrEmpty(name) || block == null)
+                    {
+                        ReportModifierProviderRefusal(state);
+                        continue;
+                    }
+                    block.CopyMilli(slots);
+                    fixed (byte* nameUtf8 = Utf8Z(name))
+                        deliver(sinkState, (nint)nameUtf8, (nint)milli);
+                    delivered += 1;
+                }
+                return delivered;
+            }
+            catch (Exception exception)
+            {
+                Report(exception, state, character);
+                return 0;
+            }
+            finally
+            {
+                ExitBody(previous);
+            }
+        }
+
+        internal static nint ModifierProviderBody() =>
+            (nint)(delegate* unmanaged[Cdecl]<nint, nint, nint, nint, int>)&ModifierProvider;
     }
 }

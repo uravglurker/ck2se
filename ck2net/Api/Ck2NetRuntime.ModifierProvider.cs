@@ -1,0 +1,49 @@
+using System;
+using System.Collections.Generic;
+
+namespace Ck2Net.Api
+{
+    internal static unsafe partial class Ck2NetRuntime
+    {
+        // The providers the host accepted at apply, in registration order.
+        private static readonly List<(string ModId, string Id)> ModifierProviderList = new();
+
+        /// <summary>The accepted modifier providers in registration order: the (mod id, provider id) pairs the host holds.</summary>
+        internal static IReadOnlyList<(string ModId, string Id)> ModifierProviders => ModifierProviderList;
+
+        /// <summary>Records one modifier provider for the apply pass; answers the id.</summary>
+        internal static string QueueModifierProvider(string id, nint body, nint state)
+        {
+            if (!EnsureConfigure("modifier provider", id, state))
+                return id;
+            Pending.Add(new PendingModifierProvider(CurrentModId, id, body, state));
+            return id;
+        }
+
+        /// <summary>True when this mod already registered a provider under id: the managed half of the duplicate refusal, which the host answers too.</summary>
+        private static bool ModifierProviderTaken(string modId, string id)
+        {
+            foreach ((string ModId, string Id) pair in ModifierProviderList)
+                if (string.Equals(pair.ModId, modId, StringComparison.Ordinal) &&
+                    string.Equals(pair.Id, id, StringComparison.Ordinal))
+                    return true;
+            return false;
+        }
+
+        private static readonly HashSet<nint> ProviderRefusalsReported = new();
+
+        /// <summary>One line per provider state whose answer held an entry with no name or no block; the recalculation may call it every pass.</summary>
+        private static void ReportModifierProviderRefusal(nint state)
+        {
+            bool first;
+            lock (ProviderRefusalsReported)
+                first = ProviderRefusalsReported.Add(state);
+            if (!first)
+                return;
+            string text = Bodies.TryGetValue(state, out BodyOwner? owner)
+                ? $"ck2net: mod '{owner.ModId}': {owner.Kind} '{owner.Key}' answered an entry with no name or no block - skipped"
+                : "ck2net: a modifier provider answered an entry with no name or no block - skipped";
+            LogLine(LogLevelWarning, text);
+        }
+    }
+}

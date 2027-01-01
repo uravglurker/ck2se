@@ -186,7 +186,7 @@ namespace Ck2Net.Api
         /// The body checks and the EffectBody compile stay here so a throw still rejects the mod.</summary>
         internal static void QueueDecision(string name, Decision definition)
         {
-            string? problem = DecisionNameProblem(name);
+            string? problem = KeyTextProblem(name);
             if (problem != null)
                 throw new ArgumentException($"'{name}' is not a usable decision name: {problem}", nameof(name));
 
@@ -564,8 +564,8 @@ namespace Ck2Net.Api
             slot->State = state;
         }
 
-        /// <summary>The script-key rule of docs/ck2net.md, applied to a decision or event name: lower-case [a-z0-9_.], no leading digit or hyphen, at most 511 bytes.</summary>
-        private static string? DecisionNameProblem(string text)
+        /// <summary>The script-key text rule of docs/ck2net.md, applied to a decision, event or modifier provider name: lower-case [a-z0-9_.], no leading digit or hyphen, at most 511 bytes.</summary>
+        internal static string? KeyTextProblem(string text)
         {
             if (text.Length == 0)
                 return "empty";

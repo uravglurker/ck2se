@@ -15,7 +15,7 @@ namespace Ck2Net.Api
         {
             ArgumentNullException.ThrowIfNull(name);
 
-            string? problem = DecisionNameProblem(name);
+            string? problem = KeyTextProblem(name);
             if (problem != null)
                 throw new ArgumentException($"'{name}' is not a usable namespace name: {problem}", nameof(name));
             if (name.IndexOf('.') >= 0)
@@ -86,7 +86,7 @@ namespace Ck2Net.Api
             ArgumentNullException.ThrowIfNull(definition);
             ArgumentNullException.ThrowIfNull(range);
 
-            string? problem = DecisionNameProblem(name);
+            string? problem = KeyTextProblem(name);
             if (problem != null)
                 throw new ArgumentException($"'{name}' is not a usable event name: {problem}", nameof(name));
 

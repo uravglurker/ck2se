@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 
 namespace Ck2Net.Api
 {
@@ -71,6 +72,9 @@ namespace Ck2Net.Api
 
         /// <summary>Whether the engine's scripted score-value name map holds this exact name or a mode-5 define for it is queued in the current Configure.</summary>
         bool HasScoreValue(string name);
+
+        /// <summary>Registers one modifier provider under id and answers id: a pure function of a character answering zero or more (modifier definition name, block) pairs, recorded during Configure and handed to the host after Configure returns. The id follows the script-key text rule and is unique per mod (the second registration of the same id by one mod is refused at apply, first wins).</summary>
+        string ModifierProvider(string id, Func<Character, IReadOnlyList<(string Name, ModifierBlock Block)>> body);
 
         /// <summary>Records a listener for the action, applied after Configure returns: it runs every time the engine fires the action, with the action's scope as a Character.</summary>
         string OnAction(OnActionKind action, Action<ActionContext> body);
@@ -370,6 +374,22 @@ namespace Ck2Net.Api
         {
             ArgumentNullException.ThrowIfNull(name);
             return Ck2NetRuntime.HasScoreValue(name);
+        }
+
+        public string ModifierProvider(string id,
+            Func<Character, IReadOnlyList<(string Name, ModifierBlock Block)>> body)
+        {
+            ArgumentNullException.ThrowIfNull(id);
+            ArgumentNullException.ThrowIfNull(body);
+
+            string? problem = Ck2NetRuntime.KeyTextProblem(id);
+            if (problem != null)
+                throw new ArgumentException(
+                    $"'{id}' is not a usable modifier provider id: {problem}", nameof(id));
+
+            Ck2NetRuntime.QueueModifierProvider(id, Ck2NetRuntime.ModifierProviderBody(),
+                Ck2NetRuntime.Store(body));
+            return id;
         }
 
         public string OnAction(OnActionKind action, Action<ActionContext> body) =>

@@ -1520,7 +1520,7 @@ The target block is validated before it is touched: its class word at `+0x08` is
 
 `net.EventModifier("hearthlight_hearth_glow", m => { m.Icon = 1; m.Modifiers.MonthlyCharacterPrestige = 0.05f; })` appends to the event-modifier manager. The icon is a field of the entry (`int`, default -1); every stat key is a slot in the embedded `ModifierBlock`. `Ck2Net.Api.ModifierBlock` exposes the 191 built-in slots as typed properties (`ck2net/Api/Entities/ModifierBlock.g.cs`), the script-defined names on the string accessor, and every value in script units: `-0.1` is stored as `-100` (half away from zero). `b.Modifiers.MonthlyCharacterPiety = -0.1` records `(-0.1, monthly_character_piety)` in the bag and the applier writes the slot in the same window as every other field.
 
-A definition's `Modifiers` is a write builder: it reads back only what the current builder set, and a block on an existing definition starts empty. `new ModifierBlock()` is a standalone value block not bound to a definition: typed slots and script-defined keys store the engine's x1000 ints (half away from zero, `ModifierBlock.ToMilliUnits`) and read back in script units through the typed properties, the string accessor, `Get(string)` and `TryGet(string, out float)`; `GetMilli(int slot)` and `TryGet(int slot, out int)` read the stored int at one of the `ModifierBlock.SlotCount` (191) built-in slots, and an unset slot reads 0. On a definition builder `GetMilli` answers the milli value of what that builder recorded. The builder's recording semantics are unchanged.
+A definition's `Modifiers` is a write builder: it reads back only what the current builder set, and a block on an existing definition starts empty. `new ModifierBlock()` is a standalone value block not bound to a definition: typed slots and script-defined keys store the engine's x1000 ints (half away from zero, `ModifierBlock.ToMilliUnits`) and read back in script units through the typed properties, the string accessor, `Get(string)` and `TryGet(string, out float)`; `GetMilli(int slot)` and `TryGet(int slot, out int)` read the stored int at one of the `ModifierBlock.SlotCount` (191) built-in slots, and an unset slot reads 0; `CopyMilli(Span<int>)` copies every slot's stored int in slot order into a buffer that holds `SlotCount` ints. On a definition builder `GetMilli` and `CopyMilli` answer the milli value of what that builder recorded. The builder's recording semantics are unchanged.
 
 The eighteen kinds with a modifier block are `artifact`, `bloodline`, `building`, `culture`, `event_modifier`, `government`, `job_action`, `law`, `objective`, `offmap_policy`, `offmap_status`, `retinue_subunit`, `society`, `trade_route`, `trait`, `triggered_modifier`, `wonder_upgrade` and `wonder_stage`; all but `society`, `triggered_modifier` and the nested `wonder_stage` are declarable through `ICk2Net` in this build. Their blocks sit at offset 0 except `job_action`'s embedded event_modifier at `+0x188` (has-value byte `+0x519`), `culture`'s embedded `character_modifier` at `+0x400` (has-value byte `+0x791`), `retinue_subunit`'s embedded modifier at `+0x48` (has-value byte `+0x3d9`), `trade_route`'s modifier at `+0x50` (its second block at `+0x3e8` is unkeyed and not carried), government's three named blocks at `+0xc88`/`+0x10a8`/`+0x14c8` (`UnitModifier`, `UnitHomeModifier`, `CharacterModifier`) and wonder_upgrade's two named blocks at `+0x218`/`+0x5b0` (`LocalModifier`, `OwnerModifier`); the per-kind block offset in the writer handles them. A declaration naming a definition the registry already answers writes its `Modifiers` block values onto that existing object too, leaving the slots it does not name as loaded. The vocabulary keys the Hearthlight definitions use (member and script key):
 
@@ -1869,6 +1869,29 @@ A 23-slot modifier class vtable is copied through slot 22; the host reads slot 2
 **Late load and scope-change `score_value`.** `Configure` runs after the script parse; the score-value operation applies right after `Configure` returns and no engine parse happens between the two, so the late-load limit is unchanged. A `.txt` reference to a name that did not exist at parse time was logged and dropped by the engine, so a name defined only with `ScoreValue` works only for blocks parsed after registration (a CK2NET-built weighted block or a later parse), not for shipped `.txt` files. A `score_value = { ... }` inline block in a scope-change effect (`any_courtier = { score_value = { ... } }`) is not a named map entry and cannot be overridden by name; a **named** score value referenced inside that inline block goes through the same map and is affected normally. A score value's own definition cannot reference another score value at top level.
 
 **Stale tooltips.** Slots 17, 21 and 22 and the ai_chance tooltip builder still read the anchor's original `+0x60` factor/points, so a tooltip shows the original numbers after an override. That is accepted in this build.
+
+## Modifier providers
+
+A modifier provider is a pure function of a character that answers the modifier blocks the character should receive from C#, one `(name, block)` pair each. `Configure` registers it once; the host keeps the provider for the process so the character recalculation can ask every registered provider for its contributions.
+
+```csharp
+net.ModifierProvider("catalog", me =>
+{
+    var block = new ModifierBlock();
+    block.Martial = 2;
+    block["monthly_character_prestige"] = 0.05f;
+    return new[] { ("cf_arms_mastery", block) };
+});
+```
+
+| Member | What it does |
+| --- | --- |
+| `net.ModifierProvider(id, body)` | Registers the provider `body` under `id` for this mod and answers `id` |
+| `body(Character me)` | `Func<Character, IReadOnlyList<(string Name, ModifierBlock Block)>>`: zero or more `(name, block)` pairs for that character. The name is the modifier definition name (its localisation key); the block is a `new ModifierBlock()` value |
+
+**Two-phase, like every engine-facing registration.** The call is checked during `Configure` (a null id, an id outside the script-key text rule and a null body throw an `ArgumentException`), recorded, and the host entry is called after `Configure` returns, in call order with the other deferred members. The id follows the script-key text rule of [Names](#names): lower-case `[a-z0-9_.]`, no leading digit or hyphen, at most 511 bytes. An id is unique per mod: the second registration of the same id by the same mod is refused at apply with one log line and the first stands; another mod may use the same id. A refused registration releases its state and a rejected `Configure` registers nothing. There is no unregister.
+
+**What reaches the host.** The registered body is the managed thunk the host calls per character: it evaluates `body`, and for each pair hands the host the name and the block's `ModifierBlock.SlotCount` (191) built-in slots in slot order as the engine's x1000 ints. `ModifierBlock.CopyMilli(Span<int>)` reads all 191 stored ints out at once; `GetMilli` and `TryGet` read one slot. An entry with no name or no block is skipped and the provider logs one line; a body that returns null delivers nothing; a body that throws delivers nothing and logs one line naming the mod and the provider id. A registered provider is held and enumerable by the host; this build does not yet add its returned blocks to a character's stat totals.
 
 ## Scope stack and event chain
 

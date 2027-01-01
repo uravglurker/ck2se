@@ -47,6 +47,10 @@ internal sealed unsafe partial class ImageHost
         RefuseByte("HasScoreValue", "the score-value name map is live engine state");
 
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte RegisterModifierProviderEntry(nint id, nint body, nint state) =>
+        RefuseByte("RegisterModifierProvider", "a provider body is a managed callback the character recalculation calls; a frozen image runs none");
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
     private static byte CallOriginalTriggerEntry() => 0;
 
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]

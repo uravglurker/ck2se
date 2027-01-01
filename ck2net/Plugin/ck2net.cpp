@@ -13,6 +13,8 @@ void FillTable(Table* table, int version) {
     table->RegisterEffectOverride = &TableRegisterEffectOverride;
     table->RegisterScoreValue = &TableRegisterScoreValue;
     table->HasScoreValue = &TableHasScoreValue;
+    // The Configure-time modifier provider (ABI 214).
+    table->RegisterModifierProvider = &TableRegisterModifierProvider;
     table->ReadContentFields = &TableReadContentFields;
     table->CallOriginalTrigger = &TableCallOriginalTrigger;
     table->CallOriginalEffect = &TableCallOriginalEffect;

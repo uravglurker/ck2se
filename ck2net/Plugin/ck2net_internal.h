@@ -17,6 +17,7 @@
 #include "ck2net_content.h"
 #include "ck2net_content_table.g.h"
 #include "ck2net_modifier.h"
+#include "ck2net_modifier_provider.h"
 #if defined(CK2NET_TEST_SEAMS)
 #include "ck2net_base_fixture.h"
 #endif
@@ -1496,6 +1497,8 @@ unsigned char __cdecl TableRegisterEffect(const char* name, int valueKind, void*
 unsigned char __cdecl TableRegisterTriggerOverride(const char* name, int wrap, void* body, void* state);
 unsigned char __cdecl TableHasScoreValue(const char* name);
 unsigned char __cdecl TableRegisterScoreValue(const char* name, int mode, void* body, void* state);
+// A Configure-time modifier provider: id (mod-unique), the managed body thunk, its state.
+unsigned char __cdecl TableRegisterModifierProvider(const char* id, void* body, void* state);
 std::size_t ScoreValueMark();
 void ScoreValueRollback(std::size_t mark);
 unsigned char __cdecl TableRegisterEffectOverride(const char* name, int wrap, void* body, void* state);
