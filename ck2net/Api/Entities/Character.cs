@@ -1214,6 +1214,20 @@ namespace Ck2Net.Api
         /// <summary>True when this character holds a stored custom block for the declared key - its custom modifier presence. False, with one log line, for an undeclared key, an empty or invalid handle or a call off the game thread.</summary>
         public bool HasCustomModifier(string key) =>
             CustomModifierStore.Has(this, key);
+
+        /// <summary>Records this character's presence for the dynamic modifier key declared with net.DynamicModifier: its slots are the declaration's lambdas, evaluated for this character at every recalculation. Presence is stored in CK2NET's own co-save section and mirrored for the recalculation, then the modifier recalculation is requested in this call chain (<see cref="InvalidateModifiers"/>). A dynamic modifier has no value-editing member and is not an engine modifier - HasModifier does not see it. True when presence was newly added; false, with no change and no line, when the character already held the key. An undeclared key, an empty or invalid handle or a call off the game thread answers false with one log line.</summary>
+        public bool AddDynamicModifier(string key) =>
+            DynamicModifierStore.Add(this, key);
+
+        /// <summary>Clears this character's presence for the dynamic modifier key declared with net.DynamicModifier, then requests the modifier recalculation (<see cref="InvalidateModifiers"/>). True when presence was present and removed; false, with no change and no line, when it was not present. An undeclared key, an empty or invalid handle or a call off the game thread answers false with one log line.</summary>
+        public bool RemoveDynamicModifier(string key) =>
+            DynamicModifierStore.Remove(this, key);
+
+        /// <summary>True when this character holds presence for the dynamic modifier key declared with net.DynamicModifier. False, with one log line, for an undeclared key, an empty or invalid handle or a call off the game thread.</summary>
+        public bool HasDynamicModifier(string key) =>
+            DynamicModifierStore.Has(this, key);
+
+        /// <summary>Requests this character's modifier recalculation now (ABI 229): sets the record's
         /// stale bit (record+0xd6d |= 0x10) and the companion byte (character+0x1c8 = 1) - the two
         /// the engine's own add and remove writers set (0x1401B8160#L113-L118) - then calls the
         /// engine's dirty flush FUN_1401B8100, which runs the recalculation only when the bit is set

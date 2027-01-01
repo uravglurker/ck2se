@@ -549,6 +549,55 @@ public static class GenBaseTypesRender
         return string.Join("\n", lines);
     }
 
+    public static string CsDynamicModifierBlock(ModifierTable modifierTable)
+    {
+        var lines = new List<string>
+        {
+            CsBanner(),
+            "",
+            "#nullable enable",
+            "",
+            "using System;",
+            "",
+            "namespace Ck2Net.Api",
+            "{",
+            "    // " + GenBaseTypesModel.ModifierSlots + " built-in slots, one per-character slot lambda each:",
+            "    // script units; a null lambda leaves the slot unset and contributes 0.",
+            "    public sealed partial class DynamicModifierBlock",
+            "    {",
+            "        public const int SlotCount = " + GenBaseTypesModel.ModifierSlots + ";",
+            "",
+            "        private readonly Func<Character, float>?[] _slots = new Func<Character, float>?[SlotCount];",
+            "",
+            "        // The script key of each built-in slot, in slot order, for the evaluation's failure line.",
+            "        internal static readonly string[] SlotScripts =",
+            "        {",
+        };
+        foreach (ModifierProperty property in modifierTable.Properties)
+        {
+            lines.Add("            " + GenBaseTypesRules.Quote(property.Key) + ",");
+        }
+
+        lines.Add("        };");
+        lines.Add("");
+        lines.Add("        // Copies the slots in slot order: the snapshot a dynamic modifier declaration keeps.");
+        lines.Add("        internal Func<Character, float>?[] CopySlots() => (Func<Character, float>?[])_slots.Clone();");
+        lines.Add("");
+        List<string> blocks = modifierTable.Properties.Select(property => string.Join("\n", new[]
+        {
+            "        public Func<Character, float>? " + property.Member,
+            "        {",
+            "            get => _slots[" + property.Slot + "];",
+            "            set => _slots[" + property.Slot + "] = value;",
+            "        }",
+        })).ToList();
+        lines.Add(string.Join("\n\n", blocks));
+        lines.Add("    }");
+        lines.Add("}");
+        lines.Add("");
+        return string.Join("\n", lines);
+    }
+
     public static string CsBase(BaseInfo baseInfo, GenerationContext context, BaseTypesCounts counts)
     {
         _ = counts;

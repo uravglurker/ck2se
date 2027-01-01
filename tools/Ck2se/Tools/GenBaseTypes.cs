@@ -419,6 +419,11 @@ public static class GenBaseTypes
                 Path = Path.Combine(apiDir, "ModifierBlock.g.cs"),
                 Text = GenBaseTypesRender.CsModifierBlock(modifierTable),
             });
+            outputs.Add(new BaseTypesOutput
+            {
+                Path = Path.Combine(apiDir, "DynamicModifierBlock.g.cs"),
+                Text = GenBaseTypesRender.CsDynamicModifierBlock(modifierTable),
+            });
         }
 
         outputs.Add(new BaseTypesOutput

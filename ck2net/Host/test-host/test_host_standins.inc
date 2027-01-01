@@ -452,6 +452,8 @@
     bool g_goodModifierFailed = false;
     bool g_goodCustomModifierFailed = false;
     int g_goodCustomModifierOk = 0;
+    bool g_goodDynamicModifierFailed = false;
+    int g_goodDynamicModifierOk = 0;
     bool g_goodTargetFailed = false;
     // The good fixture's `AddVariable("boredom", 1)` is a script-unit write: the table must see 1 * 1000.
     int g_addVariableCalls = 0;
@@ -1710,6 +1712,10 @@
                 g_goodCustomModifierFailed = true;
             if (line.find("good_custom_modifier ok") != std::string::npos)
                 ++g_goodCustomModifierOk;
+            if (line.find("good_dynamic_modifier failed") != std::string::npos)
+                g_goodDynamicModifierFailed = true;
+            if (line.find("good_dynamic_modifier ok") != std::string::npos)
+                ++g_goodDynamicModifierOk;
             if (line.find("good_target_read failed") != std::string::npos)
                 g_goodTargetFailed = true;
             if (line.find("round_trip ok") != std::string::npos)

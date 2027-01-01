@@ -181,6 +181,29 @@ namespace TestMods
                                : "ck2net: good_custom_modifier failed");
             });
 
+            // Dynamic modifiers: no engine definition, presence only, slots evaluated per character.
+            net.DynamicModifier("good_dynamic_martial", b =>
+            {
+                b.Martial = ch => 3f;
+                b.MonthlyCharacterPrestige = ch => 1.5f;
+            });
+            net.Effect("good_dynamic_modifier", (Character me) =>
+            {
+                bool before = !me.HasDynamicModifier("good_dynamic_martial");
+                bool added = me.AddDynamicModifier("good_dynamic_martial");
+                bool held = me.HasDynamicModifier("good_dynamic_martial");
+                bool twice = !me.AddDynamicModifier("good_dynamic_martial");
+                bool undeclared = !me.AddDynamicModifier("good_dynamic_missing");
+                bool refused = !me.HasDynamicModifier("good_dynamic_missing");
+                bool removed = me.RemoveDynamicModifier("good_dynamic_martial");
+                bool gone = !me.HasDynamicModifier("good_dynamic_martial");
+                bool twiceRemoved = !me.RemoveDynamicModifier("good_dynamic_martial");
+                bool passed = before && added && held && twice && undeclared && refused &&
+                              removed && gone && twiceRemoved;
+                net.Log(passed ? "ck2net: good_dynamic_modifier ok"
+                               : "ck2net: good_dynamic_modifier failed");
+            });
+
             net.Trigger("good_demesne", (Character me) =>
             {
                 int count = me.DemesneProvinces.Count;

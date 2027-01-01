@@ -293,7 +293,7 @@ Tables marked "native, C#" exist under `ck2net/Host/native/gen/` and
 | `gen-content` | `kinds.csv`, `fields.csv`, `enums.csv`, `base/bases.csv` | content tables (native, C#) |
 | `import-base-members` | censuses (`runtime-members`, `content-fields`, `content-kinds`, `scope-links`, `modifier-keys`, `events-decisions`), `base/` inputs (`bases`, `overrides`, `seeds`, `shared-paths`, `modifier-kinds`, `enums`, `exemptions`), `enums.csv`, `fields.csv`, the manifest | `base/members.csv`, `base/modifier-keys.csv` |
 | `gen-native-keys` | `key-dispatch.csv`, `vtable-classes.csv`, `key-token-map.csv`, `writer-bodies.csv`, `base/members.csv`, `bases.csv`, `exemptions.csv`, the manifest | `base/native-keys.csv` |
-| `gen-base-types` | `base/bases.csv`, `members.csv`, `enums.csv`, `modifier-keys.csv`, `native-keys.csv`, `enums.csv`, `kinds.csv`, `fields.csv`, `events-decisions`, `key-dispatch.csv`, the manifest | `Provenance.g.cs`, `Enums.g.cs`, `<Base>.g.cs`, `ModifierBlock.g.cs`; native provenance, base and modifier tables |
+| `gen-base-types` | `base/bases.csv`, `members.csv`, `enums.csv`, `modifier-keys.csv`, `native-keys.csv`, `enums.csv`, `kinds.csv`, `fields.csv`, `events-decisions`, `key-dispatch.csv`, the manifest | `Provenance.g.cs`, `Enums.g.cs`, `<Base>.g.cs`, `ModifierBlock.g.cs`, `DynamicModifierBlock.g.cs`; native provenance, base and modifier tables |
 | `gen-scope-links` | `scope-links-2026-11-30.csv` | `ck2net_scope_link_table.h` |
 | `gen-override-table` | `key-dispatch.csv`, `vtable-classes.csv`, `factory-arms.csv`, the manifest | `ck2net_override_table.h` |
 | `gen-key-precedence` | `key-dispatch.csv` | `ck2net_key_precedence.h` |

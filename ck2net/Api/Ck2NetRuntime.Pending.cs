@@ -536,7 +536,7 @@ namespace Ck2Net.Api
                 claim.Handle.Accepted = false;
             }
 
-            CustomModifierStore.DiscardMod(modId);
+            ModifierSurface.DiscardMod(modId);
         }
     }
 }

@@ -10925,6 +10925,7 @@ int wmain(int argc, wchar_t** argv)
     bool goodDelayedFireInvoked = false;
     bool goodBoreInvoked = false;
     bool goodCustomModifierInvoked = false;
+    bool goodDynamicModifierInvoked = false;
     bool goodTargetReadInvoked = false;
     bool goodRoundTripInvoked = false;
     bool goodFireFromInvoked = false;
@@ -11348,6 +11349,8 @@ int wmain(int argc, wchar_t** argv)
             goodBoreInvoked = true;
         if (registration.name == "good_custom_modifier")
             goodCustomModifierInvoked = true;
+        if (registration.name == "good_dynamic_modifier")
+            goodDynamicModifierInvoked = true;
         if (registration.name == "good_target_read")
             goodTargetReadInvoked = true;
         if (registration.name == "round_trip")
@@ -11433,6 +11436,27 @@ int wmain(int argc, wchar_t** argv)
         if (!declared)
             return Fail("net.CustomModifier's event_modifier declaration did not reach the "
                         "content window with its icon and base slot");
+    }
+
+    // The dynamic-modifier fixture: the declaration created no engine definition, the surface
+    // (Add/Remove/Has) answered through the managed host and the one internal provider serves
+    // both modifier surfaces.
+    if (g_goodDynamicModifierFailed)
+        return Fail("the good_dynamic_modifier effect reported a failed dynamic-modifier "
+                    "round-trip - net.DynamicModifier or Add/Remove/HasDynamicModifier did not answer");
+    if (goodDynamicModifierInvoked) {
+        if (g_goodDynamicModifierOk != 1)
+            return Fail("the good_dynamic_modifier effect reported ok %d time(s), expected once",
+                        g_goodDynamicModifierOk);
+        if (g_modifierProviderCount != 1 ||
+            g_lastModifierProviderId != "ck2net_custom_modifier")
+            return Fail("the dynamic-modifier store registered %d modifier provider(s), the last "
+                        "id '%s': expected the one internal provider named ck2net_custom_modifier",
+                        g_modifierProviderCount, g_lastModifierProviderId.c_str());
+        for (const EventModifierRecord& record : g_eventModifierRecords)
+            if (record.name == "good_dynamic_martial")
+                return Fail("net.DynamicModifier declared an event_modifier definition for "
+                            "'good_dynamic_martial': a dynamic modifier has no definition");
     }
 
     // The holding effects, answered through the table. A run that does not

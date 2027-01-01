@@ -30,23 +30,23 @@ namespace Ck2Net.Api
             return false;
         }
 
-        /// <summary>Registers CK2NET's one internal modifier provider for the custom-modifier store, once for the process: the first Configure that declares a custom modifier registers it, and a rejected Configure that discarded its queue leaves it to the next one.</summary>
-        internal static void QueueCustomModifierProvider()
+        /// <summary>Registers CK2NET's one internal modifier provider for the custom- and dynamic-modifier stores, once for the process: the first Configure that declares a custom or a dynamic modifier registers it, and a rejected Configure that discarded its queue leaves it to the next one.</summary>
+        internal static void QueueModifierSurfaceProvider()
         {
-            if (CustomModifierProviderQueued())
+            if (ModifierSurfaceProviderQueued())
                 return;
-            Registry.ModifierProvider(CustomModifierStore.ProviderId, CustomModifierStore.Contribute);
+            Registry.ModifierProvider(ModifierSurface.ProviderId, ModifierSurface.Contribute);
         }
 
         /// <summary>True when the internal provider is already applied or queued by the Configure running now.</summary>
-        private static bool CustomModifierProviderQueued()
+        private static bool ModifierSurfaceProviderQueued()
         {
             foreach ((string ModId, string Id) pair in ModifierProviderList)
-                if (string.Equals(pair.Id, CustomModifierStore.ProviderId, StringComparison.Ordinal))
+                if (string.Equals(pair.Id, ModifierSurface.ProviderId, StringComparison.Ordinal))
                     return true;
             foreach (PendingOp op in Pending)
                 if (op is PendingModifierProvider provider &&
-                    string.Equals(provider.Id, CustomModifierStore.ProviderId, StringComparison.Ordinal))
+                    string.Equals(provider.Id, ModifierSurface.ProviderId, StringComparison.Ordinal))
                     return true;
             return false;
         }

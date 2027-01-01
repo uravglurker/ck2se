@@ -61,6 +61,7 @@ namespace Ck2Net.Api
                 _pending = null;
             }
             CustomModifierStore.Reset();
+            DynamicModifierStore.Reset();
         }
 
         /// <summary>LoadBegin: clears the store, computes the save identity from the file on disk and remembers it for LoadEnd.</summary>
@@ -78,6 +79,7 @@ namespace Ck2Net.Api
                 _pending = null;
             }
             CustomModifierStore.Reset();
+            DynamicModifierStore.Reset();
             SaveIdentity? identity = ComputeIdentity(path, out string? problem);
             if (identity is null)
             {
@@ -143,6 +145,7 @@ namespace Ck2Net.Api
                 _pending = null;
             }
             CustomModifierStore.Loaded();
+            DynamicModifierStore.Loaded();
             if (renamed)
                 Say($"co-save: was written for {OneLine(storedName)}, loading {OneLine(current.SaveName)}");
         }

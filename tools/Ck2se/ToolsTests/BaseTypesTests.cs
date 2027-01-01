@@ -701,6 +701,13 @@ internal static class BaseTypesTests
             Check.Match(block, "\"key_7\",");
             Check.Match(block, @"case ""key_7"": return 7;");
             Check.DoesNotMatch(block, "HorseArchers", "a script-defined name has no property: its token is interned at load");
+            string delegates = OutputText(result, "DynamicModifierBlock.g.cs");
+            Check.Match(delegates, @"public const int SlotCount = 191;");
+            Check.Match(delegates, @"public Func<Character, float>\? Key0\b");
+            Check.Match(delegates, @"get => _slots\[0\];");
+            Check.Match(delegates, @"set => _slots\[0\] = value;");
+            Check.Match(delegates, "\"key_7\",");
+            Check.DoesNotMatch(delegates, "HorseArchers", "the delegate block follows the same slot table");
             string title = OutputText(result, "Title.g.cs");
             Check.DoesNotMatch(title, "Modifiers", "a kind without the vocabulary carries no block");
             string slots = OutputText(result, "ck2net_modifier_table.g.h");
