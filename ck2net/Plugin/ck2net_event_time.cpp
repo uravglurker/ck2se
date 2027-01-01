@@ -28,16 +28,10 @@ int __cdecl TableRegisterEventNamespace(const char* name) {
         return -1;
     }
     NoteContentDeclared(g_currentMod, "namespaces", name);
-    const char* problem = ck2net::KeyTextProblem(name);
+    const char* problem = ck2net::NamespaceNameProblem(name);
     if (problem != nullptr) {
         Log(2, "event namespace '%s' (mod '%s') is not a usable name: '%s' %s", name,
             g_currentMod, name, problem);
-        return -1;
-    }
-    if (std::strchr(name, '.') != nullptr) {
-        Log(2, "event namespace '%s' (mod '%s') contains a dot - a namespace name is the part "
-               "before the dot, so an id would read '%s.<n>.<n>' - refused",
-            name, g_currentMod, name);
         return -1;
     }
     if (!g_eventWired) {

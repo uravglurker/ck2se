@@ -13,6 +13,8 @@ void FillTable(Table* table, int version) {
     table->RegisterEffectOverride = &TableRegisterEffectOverride;
     table->RegisterScoreValue = &TableRegisterScoreValue;
     table->HasScoreValue = &TableHasScoreValue;
+    // The Configure-time modifier provider (ABI 214).
+    table->RegisterModifierProvider = &TableRegisterModifierProvider;
     table->ReadContentFields = &TableReadContentFields;
     table->CallOriginalTrigger = &TableCallOriginalTrigger;
     table->CallOriginalEffect = &TableCallOriginalEffect;
@@ -132,6 +134,8 @@ void FillTable(Table* table, int version) {
         g_modifierWired ? &TableModifierReduceDays : &StubModifierReduceDays;
     table->ModifierExtendDays =
         g_modifierWired ? &TableModifierExtendDays : &StubModifierExtendDays;
+    table->InvalidateModifiers =
+        g_modifierInvalidateWired ? &TableInvalidateModifiers : &StubInvalidateModifiers;
     table->DeclareContent = &TableDeclareContent;
     table->DeclareSprite = &TableDeclareSprite;
     table->HasSprite = &TableHasSprite;
@@ -469,6 +473,10 @@ CK2SE_PLUGIN_EXPORT bool Ck2sePlugin_Load(const Ck2seInterface* ck2se) {
     BuildCharacterEngine();
 
     BuildModifierEngine();
+
+    InstallModifierRecalcHook();
+
+    InstallModifierInvalidation();
 
     BuildScopeLinkEngine();
 

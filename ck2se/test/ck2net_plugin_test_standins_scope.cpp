@@ -20,6 +20,9 @@ void* g_contextField20Cell = &g_scopeMarker;
 void* g_contextFieldA0Cell = &g_scopeMarker;
 void* g_nullCharacterCell = &g_scopeNullCharacter;
 void* g_contextField28Cell = &g_scopeMarker;
+// The world pointer cell (202250): null, so the recalculation stop flag the source hook
+// checks reads as clear if the detour is ever called.
+void* g_modifierSourceWorldCell = nullptr;
 
 void* __cdecl StandInCurrentBodyContext() { return g_scopeLive; }
 
@@ -537,6 +540,9 @@ std::uintptr_t __cdecl StubLookup(std::uint64_t id) {
     if (address == 0x141666C78) return reinterpret_cast<std::uintptr_t>(&g_contextFieldA0Cell);
     if (address == 0x141666C80) return reinterpret_cast<std::uintptr_t>(&g_nullCharacterCell);
     if (address == 0x141666C90) return reinterpret_cast<std::uintptr_t>(&g_contextField28Cell);
+    if (address == 0x141666CA0) {
+        return reinterpret_cast<std::uintptr_t>(&g_modifierSourceWorldCell);
+    }
     if (address == 0x141089CF0) {
         return reinterpret_cast<std::uintptr_t>(g_titleRecordClass);
     }
@@ -891,6 +897,7 @@ std::uintptr_t __cdecl StubLookup(std::uint64_t id) {
         case 0x1404654C0:
         case 0x140465890:
         case 0x14086DF90:
+        case 0x14086CD20:  // the modifier block ctor: the recalc hook's wiring check only
         case 0x1406996A0:
             return address;
         case 0x1400AF430:
@@ -995,6 +1002,10 @@ std::uintptr_t __cdecl StubLookup(std::uint64_t id) {
             return ck2net_test::ModifierFixtureManagerMissing()
                        ? 0
                        : reinterpret_cast<std::uintptr_t>(ck2net_test::ModifierFixtureRemove());
+        case 0x1401B8100:
+            return ck2net_test::ModifierFixtureFlushMissing()
+                       ? 0
+                       : reinterpret_cast<std::uintptr_t>(ck2net_test::ModifierFixtureFlush());
         case 0x141042838:
             return reinterpret_cast<std::uintptr_t>(ck2net_test::ModifierFixtureAddVtable());
         case 0x14104D0C0:

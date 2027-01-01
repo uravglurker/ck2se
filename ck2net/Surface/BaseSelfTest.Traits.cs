@@ -115,9 +115,43 @@ internal static unsafe partial class BaseSelfTest
             "ScriptUnits.FromMilliUnits(150000) answers 150.0 exactly, unrounded");
         Check(ScriptUnits.ToMilliUnits(0.25) == 250, "ScriptUnits.ToMilliUnits(0.25) answers 250");
 
+        var empty = new ModifierBlock();
+        Check(empty.Learning == 0f && empty.GetMilli(89) == 0 && !empty.TryGet(89, out _),
+            "a standalone ModifierBlock reads 0 for an unset slot");
+        Check(!empty.TryGet("unset_opinion", out _) && empty["unset_opinion"] == 0f,
+            "a standalone ModifierBlock reads 0 for an unset script key");
+
+        var value = new ModifierBlock { Martial = 1f };
+        Check(value.GetMilli(85) == 1000,
+            "new ModifierBlock { Martial = 1f } stores 1000 at the Martial slot (85)");
+        Check(value.Martial == 1f && value.Get("martial") == 1f &&
+            value.TryGet("martial", out float martialRead) && martialRead == 1f,
+            "a standalone slot reads back what was set");
+        Check(value.TryGet(85, out int martialMilli) && martialMilli == 1000,
+            "a standalone slot TryGet reads the stored x1000 int");
+
+        value.Health = -0.1f;
+        value.MonthlyCharacterPrestige = 0.05f;
+        Check(value.GetMilli(91) == -100 && value.GetMilli(41) == 50,
+            "a standalone slot stores the engine's x1000 ints, half away from zero");
+        Check(value.Health == -0.1f && value.MonthlyCharacterPrestige == 0.05f,
+            "a standalone slot reads back in script units");
+
+        value["ambitious_opinion"] = 0.25f;
+        Check(value["ambitious_opinion"] == 0.25f &&
+            ModifierBlock.ToMilliUnits(value["ambitious_opinion"]) == 250,
+            "a script-defined key set through the indexer reads back what was set");
+        Check(value.TryGet("ambitious_opinion", out float opinion) && opinion == 0.25f,
+            "TryGet reads a set script-defined key");
+        value["martial"] = 2f;
+        Check(value.GetMilli(85) == 2000,
+            "a built-in script key through the indexer writes its engine slot");
+
         var artifact = new Artifact("loot_axe");
         artifact.Modifiers.Martial = 2f;
         Check(artifact.Modifiers.Martial == 2f, "Artifact.Modifiers.Martial round-trips 2");
+        Check(artifact.Modifiers.GetMilli(85) == 2000,
+            "a definition builder's recorded slot reads the same x1000 int");
         Check(Recorded(artifact, "martial") is float martial && martial == 2f,
             "Artifact.Modifiers records the script key 'martial' for the loader");
         Check(ModifierBlock.ToMilliUnits(2f) == 2000, "the engine store is x1000: 2 is 2000");

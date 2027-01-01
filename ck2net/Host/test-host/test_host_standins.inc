@@ -109,6 +109,21 @@
         Say("[modifier] %s %s\n", ok != 0 ? "ok  " : "FAIL", what);
     }
 
+    void ReportModifierProviderCheck(const char* what, int ok)
+    {
+        Say("[modifier provider] %s %s\n", ok != 0 ? "ok  " : "FAIL", what);
+    }
+
+    void ReportModifierSourceCheck(const char* what, int ok)
+    {
+        Say("[modifier source] %s %s\n", ok != 0 ? "ok  " : "FAIL", what);
+    }
+
+    void ReportModifierInvalidateCheck(const char* what, int ok)
+    {
+        Say("[modifier invalidation] %s %s\n", ok != 0 ? "ok  " : "FAIL", what);
+    }
+
     int Fail(const char* format, ...)
     {
         va_list arguments;
@@ -435,6 +450,10 @@
     std::vector<DelayedFire> g_delayedFires;
     bool g_negativeDelayLogged = false;
     bool g_goodModifierFailed = false;
+    bool g_goodCustomModifierFailed = false;
+    int g_goodCustomModifierOk = 0;
+    bool g_goodDynamicModifierFailed = false;
+    int g_goodDynamicModifierOk = 0;
     bool g_goodTargetFailed = false;
     // The good fixture's `AddVariable("boredom", 1)` is a script-unit write: the table must see 1 * 1000.
     int g_addVariableCalls = 0;
@@ -1689,6 +1708,14 @@
             if (line.find("negative delay") != std::string::npos) g_negativeDelayLogged = true;
             if (line.find("good_modifier failed") != std::string::npos)
                 g_goodModifierFailed = true;
+            if (line.find("good_custom_modifier failed") != std::string::npos)
+                g_goodCustomModifierFailed = true;
+            if (line.find("good_custom_modifier ok") != std::string::npos)
+                ++g_goodCustomModifierOk;
+            if (line.find("good_dynamic_modifier failed") != std::string::npos)
+                g_goodDynamicModifierFailed = true;
+            if (line.find("good_dynamic_modifier ok") != std::string::npos)
+                ++g_goodDynamicModifierOk;
             if (line.find("good_target_read failed") != std::string::npos)
                 g_goodTargetFailed = true;
             if (line.find("round_trip ok") != std::string::npos)
@@ -2000,6 +2027,18 @@
     unsigned char __cdecl StubHasScoreValue(const char* name) {
         Say("[table] HasScoreValue(name=%s)\n", name != nullptr ? name : "?");
         return name != nullptr && name[0] != '\0' ? 1 : 0;
+    }
+
+    int g_modifierProviderCount = 0;
+    std::string g_lastModifierProviderId;
+    unsigned char __cdecl StubRegisterModifierProvider(const char* id, void* body,
+                                                       void* state) {
+        Say("[table] RegisterModifierProvider(id=%s body=%s state=%s)\n",
+            id != nullptr ? id : "?", body != nullptr ? "yes" : "no",
+            state != nullptr ? "yes" : "no");
+        ++g_modifierProviderCount;
+        g_lastModifierProviderId = id != nullptr ? id : "";
+        return id != nullptr && id[0] != '\0' && body != nullptr && state != nullptr;
     }
 
     unsigned char __cdecl StubRegisterBuilding(const char* kind, const char* modId,
@@ -2363,6 +2402,11 @@
         if (outActive != nullptr) *outActive = index == 0 ? 1 : 0;
         if (outEquipped != nullptr) *outEquipped = index == 0 ? 1 : 0;
         return 1;
+    }
+
+    unsigned char __cdecl StubInvalidateModifiers(void* character)
+    {
+        return Ck2NetModifier_Invalidate(character);
     }
 
     // The test host stands in for the native game-thread queue: a bare token queue the pump

@@ -142,6 +142,52 @@ void RunKeyRuleTests() {
     }
 }
 
+void RunNamespaceRuleTests() {
+    std::printf("\n[namespace name rules]\n");
+
+    Check(ck2net::NamespaceNameProblem("LF_Core_Genetics") == nullptr,
+          "a mixed-case underscore namespace is valid");
+    Check(ck2net::NamespaceNameProblem("ADV") == nullptr, "an upper-case vanilla namespace is valid");
+    Check(ck2net::NamespaceNameProblem("LoR") == nullptr, "a mixed-case vanilla namespace is valid");
+    Check(ck2net::NamespaceNameProblem("RoI") == nullptr, "a mixed-case vanilla namespace is valid");
+    Check(ck2net::NamespaceNameProblem("puer") == nullptr, "a lower-case namespace is valid");
+    Check(ck2net::NamespaceNameProblem("bulk_ns_01") == nullptr,
+          "digits after the first character and underscores are valid");
+    Check(ck2net::NamespaceNameProblem("has.dot") != nullptr, "a dot is refused");
+    Check(ck2net::NamespaceNameProblem("") != nullptr, "an empty namespace is refused");
+    Check(ck2net::NamespaceNameProblem(nullptr) != nullptr, "a null namespace is refused");
+    Check(ck2net::NamespaceNameProblem("1namespace") != nullptr, "a leading digit is refused");
+    Check(ck2net::NamespaceNameProblem("-namespace") != nullptr, "a leading hyphen is refused");
+    Check(ck2net::NamespaceNameProblem("name-dash") != nullptr, "a hyphen is refused");
+    Check(ck2net::NamespaceNameProblem("name space") != nullptr, "a space is refused");
+
+    std::string longNamespace(512, 'a');
+    Check(ck2net::NamespaceNameProblem(longNamespace.c_str()) != nullptr,
+          "a 512-byte namespace name is refused: the token's text holds 511");
+    std::string longest(511, 'a');
+    Check(ck2net::NamespaceNameProblem(longest.c_str()) == nullptr,
+          "a 511-byte namespace name is the longest valid one");
+
+    Check(ck2net::EventNameProblem("LF_Core_Genetics.7") == nullptr,
+          "an event under a mixed-case namespace is a valid event name");
+    Check(ck2net::EventNameProblem("LoR.830") == nullptr,
+          "a vanilla mixed-case event id is a valid event name");
+    Check(ck2net::EventNameProblem("walkmod_first") == nullptr,
+          "a plain script-key event name is still valid");
+    Check(ck2net::EventNameProblem("overmod.old") == nullptr,
+          "a dotted plain event name is still valid");
+    Check(ck2net::EventNameProblem("") != nullptr, "an empty event name is refused");
+    Check(ck2net::EventNameProblem("1event") != nullptr,
+          "an event name with a leading digit is refused");
+    Check(ck2net::EventNameProblem("event name") != nullptr,
+          "an event name with a space is refused");
+    Check(ck2net::EventNameProblem("event/name") != nullptr,
+          "an event name with a slash is refused");
+    std::string longEventName(512, 'a');
+    Check(ck2net::EventNameProblem(longEventName.c_str()) != nullptr,
+          "a 512-byte event name is refused");
+}
+
 void RunTokenReadTests() {
     std::printf("\n[token read]\n");
 

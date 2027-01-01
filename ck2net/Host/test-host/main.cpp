@@ -42,6 +42,9 @@
 #include "ck2net_clause.h"
 #include "ck2net_content.h"
 #include "ck2net_modifier_fixture.h"
+#include "ck2net_modifier_provider_fixture.h"
+#include "ck2net_modifier_source_fixture.h"
+#include "ck2net_modifier_invalidate_fixture.h"
 #include "ck2ui_abi.h"
 #include "ck2keybind_abi.h"
 
@@ -7534,36 +7537,70 @@ namespace
                 if (!problem.empty()) return Fail("%s", problem.c_str());
                 g_testHostLaunchDelayMs = 0;
 
-                // An armed launch whose simulated frontend tick never completes: the poll
-                // deadline answers 503 naming the loaded save, and status stays mainMenu.
+                // An armed launch whose simulated frontend tick never completes: the save is
+                // loaded and the launch armed, so the wait ends with 202 launch pending (not a
+                // failure) and status stays mainMenu.
                 SetTestHostGameStatus(2, 0, 0, 0, 1, 0, 0, 0, 0, "");
                 g_testHostArmStatus = 0;
-                const auto launchTimeoutStart = std::chrono::steady_clock::now();
-                HttpTestResponse launchTimeout;
+                const auto launchWaitStart = std::chrono::steady_clock::now();
+                HttpTestResponse launchPending;
                 if (!HttpCallTo("127.0.0.1", port, "POST", "/game/load",
-                                "{\"save\":\"autosave\"}", launchTimeout, 28000))
-                    return Fail("load mainMenu launch timeout request failed (%s)",
-                                launchTimeout.error.c_str());
-                const long long launchTimeoutMs =
+                                "{\"save\":\"autosave\"}", launchPending, 28000))
+                    return Fail("load mainMenu launch pending request failed (%s)",
+                                launchPending.error.c_str());
+                const long long launchPendingMs =
                     std::chrono::duration_cast<std::chrono::milliseconds>(
-                        std::chrono::steady_clock::now() - launchTimeoutStart)
+                        std::chrono::steady_clock::now() - launchWaitStart)
                         .count();
-                Say("[test-host] http load mainMenu launch timeout: %d %s (%lld ms)\n",
-                    launchTimeout.status, launchTimeout.body.c_str(), launchTimeoutMs);
-                if (launchTimeout.status != 503 ||
-                    launchTimeout.body.find("\"status\":503") == std::string::npos ||
-                    launchTimeout.body.find(
-                        "the save loaded but the frontend launch did not reach inGame within 20 s") ==
-                        std::string::npos)
-                    return Fail("load mainMenu launch timeout answered %d %s, expected 503 JSON",
-                                launchTimeout.status, launchTimeout.body.c_str());
-                if (launchTimeoutMs < ScaleTestMs(15000))
-                    return Fail("load mainMenu launch timeout fired after only %lld ms",
-                                launchTimeoutMs);
-                problem = CheckHttp(port, "load mainMenu launch timeout status stays mainMenu",
+                Say("[test-host] http load mainMenu launch pending: %d %s (%lld ms)\n",
+                    launchPending.status, launchPending.body.c_str(), launchPendingMs);
+                if (launchPending.status != 202 ||
+                    launchPending.body.find(
+                        "{\"ok\":true,\"accepted\":true,\"save\":\"save games/autosave.ck2\","
+                        "\"phase\":\"mainMenu\",\"launch\":\"pending\"}") == std::string::npos)
+                    return Fail("load mainMenu launch wait answered %d %s, expected 202 pending JSON",
+                                launchPending.status, launchPending.body.c_str());
+                if (launchPendingMs < ScaleTestMs(15000))
+                    return Fail("load mainMenu launch wait ended after only %lld ms",
+                                launchPendingMs);
+                problem = CheckHttp(port, "load mainMenu launch pending status stays mainMenu",
                                     "GET", "/game/status", "", 200,
                                     {"{\"phase\":\"mainMenu\"}"});
                 if (!problem.empty()) return Fail("%s", problem.c_str());
+
+                // A slow world load that reaches inGame after the wait: the route answers 202
+                // launch pending and a status poll sees the load complete in the loaded save.
+                SetTestHostGameStatus(2, 0, 0, 0, 1, 0, 0, 0, 0, "");
+                g_testHostArmStatus = -1;
+                g_testHostLaunchArmed = false;
+                g_testHostLaunchDelayMs = static_cast<unsigned long long>(ScaleTestMs(26000));
+                problem = CheckHttp(port, "load mainMenu slow world load 202 pending", "POST",
+                                    "/game/load", "{\"save\":\"autosave\"}", 202,
+                                    {"{\"ok\":true,\"accepted\":true,\"save\":"
+                                     "\"save games/autosave.ck2\",\"phase\":\"mainMenu\","
+                                     "\"launch\":\"pending\"}"});
+                if (!problem.empty()) return Fail("%s", problem.c_str());
+                const DWORD loadAfterWait = GetTickCount();
+                bool loadedLater = false;
+                while (GetTickCount() - loadAfterWait < 5000)
+                {
+                    HttpTestResponse lateStatus;
+                    if (!HttpCallTo("127.0.0.1", port, "GET", "/game/status", "", lateStatus, 5000))
+                        return Fail("load late status request failed (%s)",
+                                    lateStatus.error.c_str());
+                    if (lateStatus.status == 200 &&
+                        lateStatus.body.find("{\"phase\":\"inGame\",\"paused\":false,\"speed\":2,"
+                                             "\"date\":\"09720311\",\"player\":{\"id\":7,"
+                                             "\"name\":\"Bjorn\"}}") != std::string::npos)
+                    {
+                        loadedLater = true;
+                        break;
+                    }
+                    Sleep(10);
+                }
+                if (!loadedLater)
+                    return Fail("the slow world load never reached inGame in the status poll");
+                g_testHostLaunchDelayMs = 0;
                 g_testHostArmStatus = -1;
                 g_testHostLaunchArmed = false;
 
@@ -10545,6 +10582,22 @@ int wmain(int argc, wchar_t** argv)
     if (FakeCharacter == nullptr)
         return Fail("the modifier fixture left no character");
 
+    Say("[test-host] modifier providers: fixture proof\n");
+    const int providerFailures = ck2net::RunModifierProviderFixtureCheck(&ReportModifierProviderCheck);
+    if (providerFailures != 0)
+        return Fail("the modifier provider fixture check failed (%d)", providerFailures);
+
+    Say("[test-host] modifier sources: fixture proof\n");
+    const int sourceFailures = ck2net::RunModifierSourceFixtureCheck(&ReportModifierSourceCheck);
+    if (sourceFailures != 0)
+        return Fail("the modifier source fixture check failed (%d)", sourceFailures);
+
+    Say("[test-host] modifier invalidation: fixture proof\n");
+    const int invalidateFailures =
+        ck2net::RunModifierInvalidateFixtureCheck(&ReportModifierInvalidateCheck);
+    if (invalidateFailures != 0)
+        return Fail("the modifier invalidation fixture check failed (%d)", invalidateFailures);
+
     std::wstring exeDir = ExeDirectory();
     std::wstring runtimeConfig = exeDir + L"\\managed\\ck2net.host.runtimeconfig.json";
     std::wstring hostAssembly = exeDir + L"\\managed\\ck2net.host.dll";
@@ -10905,6 +10958,8 @@ int wmain(int argc, wchar_t** argv)
     bool nativeFixtureFailed = false;
     bool goodDelayedFireInvoked = false;
     bool goodBoreInvoked = false;
+    bool goodCustomModifierInvoked = false;
+    bool goodDynamicModifierInvoked = false;
     bool goodTargetReadInvoked = false;
     bool goodRoundTripInvoked = false;
     bool goodFireFromInvoked = false;
@@ -11326,6 +11381,10 @@ int wmain(int argc, wchar_t** argv)
             goodFireFromInvoked = true;
         if (registration.name == "good_bore")
             goodBoreInvoked = true;
+        if (registration.name == "good_custom_modifier")
+            goodCustomModifierInvoked = true;
+        if (registration.name == "good_dynamic_modifier")
+            goodDynamicModifierInvoked = true;
         if (registration.name == "good_target_read")
             goodTargetReadInvoked = true;
         if (registration.name == "round_trip")
@@ -11387,6 +11446,52 @@ int wmain(int argc, wchar_t** argv)
     if (g_goodModifierFailed)
         return Fail("the good_modifier effect reported a failed round-trip - Add/Has/Remove "
                     "did not reach the shipped table");
+
+    // The custom-modifier fixture: the declaration reached the content window and the surface
+    // (Set/Change/Remove/Has) answered through the managed host, which registered its one
+    // internal modifier provider.
+    if (g_goodCustomModifierFailed)
+        return Fail("the good_custom_modifier effect reported a failed custom-modifier round-trip "
+                    "- net.CustomModifier or Set/Change/Remove/HasCustomModifier did not answer");
+    if (goodCustomModifierInvoked) {
+        if (g_goodCustomModifierOk != 1)
+            return Fail("the good_custom_modifier effect reported ok %d time(s), expected once",
+                        g_goodCustomModifierOk);
+        if (g_modifierProviderCount != 1 ||
+            g_lastModifierProviderId != "ck2net_custom_modifier")
+            return Fail("the custom-modifier store registered %d modifier provider(s), the last "
+                        "id '%s': expected one internal provider named ck2net_custom_modifier",
+                        g_modifierProviderCount, g_lastModifierProviderId.c_str());
+        bool declared = false;
+        for (const EventModifierRecord& record : g_eventModifierRecords)
+            if (record.name == "good_custom_martial" && record.hasIcon && record.icon == 3 &&
+                record.hasMartial)
+                declared = true;
+        if (!declared)
+            return Fail("net.CustomModifier's event_modifier declaration did not reach the "
+                        "content window with its icon and base slot");
+    }
+
+    // The dynamic-modifier fixture: the declaration created no engine definition, the surface
+    // (Add/Remove/Has) answered through the managed host and the one internal provider serves
+    // both modifier surfaces.
+    if (g_goodDynamicModifierFailed)
+        return Fail("the good_dynamic_modifier effect reported a failed dynamic-modifier "
+                    "round-trip - net.DynamicModifier or Add/Remove/HasDynamicModifier did not answer");
+    if (goodDynamicModifierInvoked) {
+        if (g_goodDynamicModifierOk != 1)
+            return Fail("the good_dynamic_modifier effect reported ok %d time(s), expected once",
+                        g_goodDynamicModifierOk);
+        if (g_modifierProviderCount != 1 ||
+            g_lastModifierProviderId != "ck2net_custom_modifier")
+            return Fail("the dynamic-modifier store registered %d modifier provider(s), the last "
+                        "id '%s': expected the one internal provider named ck2net_custom_modifier",
+                        g_modifierProviderCount, g_lastModifierProviderId.c_str());
+        for (const EventModifierRecord& record : g_eventModifierRecords)
+            if (record.name == "good_dynamic_martial")
+                return Fail("net.DynamicModifier declared an event_modifier definition for "
+                            "'good_dynamic_martial': a dynamic modifier has no definition");
+    }
 
     // The holding effects, answered through the table. A run that does not
     // register the fixture's effect (the sample's own run) has none of them to answer.

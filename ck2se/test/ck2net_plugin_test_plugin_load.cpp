@@ -350,6 +350,8 @@ void RunPluginLoadTests(const wchar_t* pluginPath, HMODULE& module) {
           "the creator install is logged with its address");
     Check(PluginLogged("detour installed: effect factory"),
           "the effect install is logged with its address");
+    Check(PluginLogged("detour installed: character recalculation"),
+          "the character recalculation detour was installed with its trampoline");
     Check(PluginLogged("content registration deferred"),
           "the registry is not up in this image, so registration is deferred, not skipped");
     Check(!PluginLogged("[2] content registration"),
@@ -405,8 +407,8 @@ void RunPluginLoadTests(const wchar_t* pluginPath, HMODULE& module) {
                   "is not ready (launcher-phase HTTP routes are live before Play)");
             Check(registrationState() == 0, "mod Configure stays gated on the registry handshake");
             Check(PluginLogged("managed host ready"), "the managed host bind is logged");
-            Check(PluginLogged("ABI 114"), "the ABI version agreed");
-            Check(PluginLogged("table 1816 bytes"), "the table size agreed");
+            Check(PluginLogged("ABI 115"), "the ABI version agreed");
+            Check(PluginLogged("table 1832 bytes"), "the table size agreed");
             Check(PluginLogged("managed host started on pump tick 1"),
                   "the start line names the pump tick it ran on");
             Check(!PluginLogged("content registration ran"),
@@ -421,6 +423,18 @@ void RunPluginLoadTests(const wchar_t* pluginPath, HMODULE& module) {
 }
 
 
+struct OffThreadInvalidateCall {
+    int (*call)(void*);
+    void* character;
+    int answer;
+};
+
+DWORD WINAPI OffThreadInvalidateProc(LPVOID parameter) {
+    auto* call = static_cast<OffThreadInvalidateCall*>(parameter);
+    call->answer = call->call(call->character);
+    return 0;
+}
+
 void RunModifierWiringTests(HMODULE module, bool (*load)(const Ck2seInterface*)) {
     std::printf("\n[modifiers: the shipped table and a stand-in list]\n");
 
@@ -433,11 +447,15 @@ void RunModifierWiringTests(HMODULE module, bool (*load)(const Ck2seInterface*))
         GetProcAddress(module, "Ck2NetTest_RemoveModifier"));
     auto removeAll = reinterpret_cast<int (*)(void*)>(
         GetProcAddress(module, "Ck2NetTest_RemoveModifiers"));
+    auto invalidate = reinterpret_cast<int (*)(void*)>(
+        GetProcAddress(module, "Ck2NetTest_InvalidateModifiers"));
+    auto invalidateWired = reinterpret_cast<int (*)()>(
+        GetProcAddress(module, "Ck2NetTest_InvalidateWired"));
     Check(wired != nullptr && has != nullptr && add != nullptr && remove != nullptr &&
-              removeAll != nullptr,
+              removeAll != nullptr && invalidate != nullptr && invalidateWired != nullptr,
           "the modifier seams are exported");
     if (wired == nullptr || has == nullptr || add == nullptr || remove == nullptr ||
-        removeAll == nullptr) {
+        removeAll == nullptr || invalidate == nullptr || invalidateWired == nullptr) {
         return;
     }
 
@@ -459,6 +477,42 @@ void RunModifierWiringTests(HMODULE module, bool (*load)(const Ck2seInterface*))
           "an unknown name refuses and writes nothing");
     Check(removeAll(character) == 1 && ck2net_test::ModifierFixtureCount() == 0,
           "RemoveModifiers empties the list");
+
+    // InvalidateModifiers (ABI 229): the stale bit, the companion byte and the dirty flush.
+    Check(invalidateWired() == 1,
+          "the invalidation entry is wired when the character dirty flush resolves");
+    ck2net_test::ModifierFixtureResetFlush();
+    ck2net_test::ModifierFixtureSetStaleByte(0x01);
+    Check(invalidate(character) == 1,
+          "InvalidateModifiers requests the recalculation through the shipped table");
+    Check(ck2net_test::ModifierFixtureFlushCalls() == 1 &&
+              ck2net_test::ModifierFixtureFlushCharacter() == character,
+          "the dirty flush ran once with the character handle");
+    Check(ck2net_test::ModifierFixtureStaleByte() == 0x11 &&
+              ck2net_test::ModifierFixtureCompanionByte() == 1,
+          "the stale bit was set beside the other bits and the companion byte is 1");
+    Check(invalidate(nullptr) == 0, "an empty handle requests nothing");
+
+    ck2net_test::ModifierFixtureReset();
+    ck2net_test::ModifierFixtureResetFlush();
+    g_pluginLog.clear();
+    OffThreadInvalidateCall offThread{invalidate, character, -1};
+    HANDLE thread = CreateThread(nullptr, 0, &OffThreadInvalidateProc, &offThread, 0, nullptr);
+    Check(thread != nullptr, "a mod thread starts for an off-thread InvalidateModifiers call");
+    if (thread != nullptr) {
+        WaitForSingleObject(thread, 5000);
+        CloseHandle(thread);
+    }
+    Check(offThread.answer == 0 && ck2net_test::ModifierFixtureFlushCalls() == 0 &&
+              ck2net_test::ModifierFixtureStaleByte() == 0 &&
+              ck2net_test::ModifierFixtureCompanionByte() == 0,
+          "an off-thread InvalidateModifiers call is refused and changes nothing");
+    int offThreadLines = 0;
+    for (const std::string& line : g_pluginLog)
+        if (line.find("InvalidateModifiers called off the game thread - refused") !=
+            std::string::npos)
+            ++offThreadLines;
+    Check(offThreadLines == 1, "the off-thread refusal logs one line");
 
     ck2net_test::ModifierFixtureSetVtableMismatch(true);
     g_pluginLog.clear();
@@ -490,6 +544,22 @@ void RunModifierWiringTests(HMODULE module, bool (*load)(const Ck2seInterface*))
     g_pluginLog.clear();
     Check(load(&g_interface), "the plugin loads again with the registry");
     Check(wired() == 1, "and the modifier entries are wired again");
+
+    ck2net_test::ModifierFixtureSetFlushMissing(true);
+    g_pluginLog.clear();
+    Check(load(&g_interface), "with the character dirty flush missing the plugin still loads");
+    Check(invalidateWired() == 0,
+          "no invalidation entry is wired when the dirty flush did not resolve");
+    Check(invalidate(character) == 0,
+          "the missing flush leaves InvalidateModifiers answering 0");
+    Check(PluginLogged("the modifier invalidation entry is refused"),
+          "the refusal names the invalidation entry");
+    Check(PluginLogged("InvalidateModifiers is not wired"),
+          "the stub says the entry requests nothing");
+    ck2net_test::ModifierFixtureSetFlushMissing(false);
+    g_pluginLog.clear();
+    Check(load(&g_interface), "the plugin loads again with the dirty flush");
+    Check(invalidateWired() == 1, "and the invalidation entry is wired again");
 }
 
 }  // namespace ck2net_test

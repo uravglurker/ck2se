@@ -1,7 +1,7 @@
 // GENERATED FILE - do not edit. Regenerate with: dotnet tools/Ck2se/Tools/bin/Release/net10.0/Ck2se.Tools.dll gen-abi
 //
 // Source: ck2net/gen/abi.csv
-//   sha256 061c901185b606123f04ba962494a948c09f3828bf67d0051db919c1b605dff1; 227 table words, ABI version 114, 1816 bytes on x64.
+//   sha256 31c15c095b5597fb89b33bc7e059f099908d419a0243c2596d1b6d34da9c8d35; 229 table words, ABI version 115, 1832 bytes on x64.
 
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -10,13 +10,13 @@ namespace Ck2Net.Api
 {
     internal static unsafe partial class Ck2NetRuntime
     {
-        internal const int Version = 114;
+        internal const int Version = 115;
 
-        internal const int TableWords = 227;
+        internal const int TableWords = 229;
 
-        internal const int TableBytes = 1816;
+        internal const int TableBytes = 1832;
 
-        internal const int EntryCount = 226;
+        internal const int EntryCount = 228;
 
         /// <summary>The host's function table. Append, never insert or reorder.</summary>
         [StructLayout(LayoutKind.Sequential)]
@@ -172,7 +172,7 @@ namespace Ck2Net.Api
             public delegate* unmanaged[Cdecl]<nint, int> GetStewardship;
             // GetIntrigue: Computes intrigue from base +0x1e4 plus record+0x794/1000 and penalty +0x898 or trait walk (0x140B0D490#L31-L117).
             public delegate* unmanaged[Cdecl]<nint, int> GetIntrigue;
-            // RegisterEventNamespace: Returns the base of the id range a namespace numbers from, sharing the engine parse's entry when one exists and letting only the first mod own the range; refuses an illegal name and a base that is not a namespace base.
+            // RegisterEventNamespace: Returns the base of the id range a namespace numbers from, sharing the engine parse's entry when one exists and letting only the first mod own the range; refuses a name outside [A-Za-z0-9_] (no leading digit or hyphen, no dot, at most 511 bytes) and a base that is not a namespace base.
             public delegate* unmanaged[Cdecl]<nint, int> RegisterEventNamespace;
             // RegisterEventAt: Builds the Record entry 15 files at base(namespace)+ordinal for ordinal 0..99999; a taken id is overridden through 0x1406CD890 rather than refused - also when the id is held by an event this API already built, where the two records collapse into one and the line names both mods - while an id the engine holds when the take-over address did not resolve is refused.
             public delegate* unmanaged[Cdecl]<nint, nint, int, nint, nint, nint, nint, int, nint, int, byte> RegisterEventAt;
@@ -476,6 +476,10 @@ namespace Ck2Net.Api
             public delegate* unmanaged[Cdecl]<nint, nint, byte> DestroyArtifact;
             // ArtifactSet: Returns the character's live owned artifact count and, when 0 <= index < count and the instance at that index is live, writes its 32-bit world id, its definition's script name into the caller buffer (nul-terminated) and the active and equipped bytes when those outputs are given; a dead or stale id leaves id -1 with an empty name so the walk skips it; clears the outputs to -1, an empty string and 0 on a miss, answers -1 for an unreadable character or record or a short name buffer, and a negative index is the count-only form.
             public delegate* unmanaged[Cdecl]<nint, int, int*, nint, int, nint, nint, int> ArtifactSet;
+            // RegisterModifierProvider: Registers one Configure-time modifier provider under its mod: refuses a call outside a mod's Configure, a null body, an id failing the script-key text rule (lower-case [a-z0-9_.], no leading digit or hyphen, at most 511 bytes) and a repeated (mod, id) pair (first wins, the table holds 64) with one line each. body is the managed provider thunk: int __cdecl(void* character, void* state, sink, void* sinkState), where sink is void __cdecl(void* sinkState, const char* name, const int* milli) called once per contribution (the modifier definition name as UTF-8 and the block's 191 built-in slots in slot order as the engine's x1000 ints, both valid for the call only); it answers the number of contributions it delivered. The provider stays registered for the process; the character recalculation enumerates the registered providers and calls each body.
+            public delegate* unmanaged[Cdecl]<nint, nint, nint, byte> RegisterModifierProvider;
+            // InvalidateModifiers: Requests the character's modifier recalculation through the engine's dirty flush 0x1401B8100: writes the stale bit record+0xd6d |= 0x10 and the companion byte character+0x1c8 = 1 (the two the engine's own add and remove writers set, 0x1401B8160#L113-L118, 0x1401B8410#L42-L49), then calls the flush, which runs the recalculation 0x1401B9300 only when the bit is set (0x1401B8100#L17-L20); answers 1 only when the request was accepted for a live character with a record and the flush ran the recalculation, and 0 with one log line for an empty, dead or record-less character, an unwired entry, a call off the game thread or a fault, changing nothing on a refusal.
+            public delegate* unmanaged[Cdecl]<nint, byte> InvalidateModifiers;
         }
 
         /// <summary>Fills every null table word with a fail-closed stub so no bound table has a null word.</summary>
@@ -933,6 +937,10 @@ namespace Ck2Net.Api
                 table.DestroyArtifact = &RefuseAbiWord_4;
             if (table.ArtifactSet == null)
                 table.ArtifactSet = &RefuseAbiWord_85;
+            if (table.RegisterModifierProvider == null)
+                table.RegisterModifierProvider = &RefuseAbiWord_35;
+            if (table.InvalidateModifiers == null)
+                table.InvalidateModifiers = &RefuseAbiWord_2;
         }
 
         /// <summary>True when every function word of the table is non-null.</summary>
@@ -1163,7 +1171,9 @@ namespace Ck2Net.Api
                    table.HasArtifact != null &&
                    table.AddArtifact != null &&
                    table.DestroyArtifact != null &&
-                   table.ArtifactSet != null;
+                   table.ArtifactSet != null &&
+                   table.RegisterModifierProvider != null &&
+                   table.InvalidateModifiers != null;
         }
 
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]

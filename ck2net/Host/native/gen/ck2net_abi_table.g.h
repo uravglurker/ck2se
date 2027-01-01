@@ -1,15 +1,15 @@
 // GENERATED FILE - do not edit. Regenerate with: dotnet tools/Ck2se/Tools/bin/Release/net10.0/Ck2se.Tools.dll gen-abi
 //
 // Source: ck2net/gen/abi.csv
-//   sha256 061c901185b606123f04ba962494a948c09f3828bf67d0051db919c1b605dff1; 227 table words, ABI version 114, 1816 bytes on x64.
+//   sha256 31c15c095b5597fb89b33bc7e059f099908d419a0243c2596d1b6d34da9c8d35; 229 table words, ABI version 115, 1832 bytes on x64.
 //
 // Include inside the owning namespace. The table is append-only: a new entry goes at the
 // end of abi.csv and never between two existing rows.
 
-constexpr int kAbiTableVersion = 114;
-constexpr int kAbiTableWords = 227;
-constexpr int kAbiTableBytes = 1816;
-constexpr int kAbiEntryCount = 226;
+constexpr int kAbiTableVersion = 115;
+constexpr int kAbiTableWords = 229;
+constexpr int kAbiTableBytes = 1832;
+constexpr int kAbiEntryCount = 228;
 
 // One typedef per distinct native signature. A new ABI row names its typedef in abi.csv.
 using RegisterFn = unsigned char(__cdecl*)(const char* name, int valueKind, void* body, void* state);
@@ -166,6 +166,7 @@ using ClearGlobalFlagFn = void(__cdecl*)(const char* name);
 using DaysLeftFn = unsigned char(__cdecl*)(void* character, const char* name, int* outDays);
 using DurationChangeFn = int(__cdecl*)(void* character, const char* name, int days, int* outDays);
 using ArtifactSetFn = int(__cdecl*)(void* character, int index, int* outId, char* outName, int nameCapacity, unsigned char* outActive, unsigned char* outEquipped);
+using RegisterModifierProviderFn = unsigned char(__cdecl*)(const char* id, void* body, void* state);
 
 struct Table {
     int Version;
@@ -395,6 +396,8 @@ struct Table {
     ByteNameFn AddArtifact;
     ByteNameFn DestroyArtifact;
     ArtifactSetFn ArtifactSet;
+    RegisterModifierProviderFn RegisterModifierProvider;
+    ByteFn InvalidateModifiers;
 };
 
 // 1 when every function word is set: a missing mirror assignment is refused rather than called.
@@ -624,5 +627,7 @@ inline bool AbiTableComplete(const Table& table) {
            table.HasArtifact != nullptr &&
            table.AddArtifact != nullptr &&
            table.DestroyArtifact != nullptr &&
-           table.ArtifactSet != nullptr;
+           table.ArtifactSet != nullptr &&
+           table.RegisterModifierProvider != nullptr &&
+           table.InvalidateModifiers != nullptr;
 }

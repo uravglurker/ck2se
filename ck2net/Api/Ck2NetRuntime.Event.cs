@@ -15,11 +15,9 @@ namespace Ck2Net.Api
         {
             ArgumentNullException.ThrowIfNull(name);
 
-            string? problem = DecisionNameProblem(name);
+            string? problem = NamespaceNameProblem(name);
             if (problem != null)
                 throw new ArgumentException($"'{name}' is not a usable namespace name: {problem}", nameof(name));
-            if (name.IndexOf('.') >= 0)
-                throw new ArgumentException($"'{name}' is not a usable namespace name: a namespace name is the part before the dot", nameof(name));
 
             string modId = CurrentModId;
             if (modId.Length == 0)
@@ -86,7 +84,7 @@ namespace Ck2Net.Api
             ArgumentNullException.ThrowIfNull(definition);
             ArgumentNullException.ThrowIfNull(range);
 
-            string? problem = DecisionNameProblem(name);
+            string? problem = EventNameProblem(name);
             if (problem != null)
                 throw new ArgumentException($"'{name}' is not a usable event name: {problem}", nameof(name));
 

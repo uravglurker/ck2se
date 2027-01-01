@@ -129,7 +129,17 @@ namespace Ck2Net.Api
         {
             mod = Ck2NetRuntime.CurrentCaller;
             if (mod.Length != 0)
+            {
+                if (IsSystemSection(mod))
+                {
+                    string reserved = OneLine(key);
+                    SayOnce("reserved|" + call + "|" + reserved,
+                        $"co-save: {call}('{reserved}') refused: the mod id '{mod}' is reserved for CK2NET's own store");
+                    mod = string.Empty;
+                    return false;
+                }
                 return true;
+            }
             string shown = OneLine(key);
             SayOnce("mod|" + call + "|" + shown,
                 $"co-save: {call}('{shown}') refused: no calling mod");

@@ -9,6 +9,404 @@ namespace Ck2Net.Api
     // The script-defined names are not properties: the hand part records them through the string accessor.
     public sealed partial class ModifierBlock
     {
+        public const int SlotCount = 191;
+
+        // The script key of each built-in slot, in slot order, for the value form's slot read-back.
+        private static readonly string[] BuiltInScripts =
+        {
+            "build_cost_modifier",
+            "build_time_modifier",
+            "local_build_time_modifier",
+            "local_build_cost_modifier",
+            "levy_size",
+            "global_levy_size",
+            "minimum_revolt_risk",
+            "local_revolt_risk",
+            "global_revolt_risk",
+            "tax_income",
+            "local_tax_modifier",
+            "global_tax_modifier",
+            "city_tax_modifier",
+            "castle_tax_modifier",
+            "temple_tax_modifier",
+            "tribal_tax_modifier",
+            "nomad_tax_modifier",
+            "city_vassal_tax_modifier",
+            "castle_vassal_tax_modifier",
+            "temple_vassal_tax_modifier",
+            "tribal_vassal_tax_modifier",
+            "city_vassal_min_levy",
+            "castle_vassal_min_levy",
+            "temple_vassal_min_levy",
+            "tribal_vassal_min_levy",
+            "city_vassal_max_levy",
+            "castle_vassal_max_levy",
+            "temple_vassal_max_levy",
+            "tribal_vassal_max_levy",
+            "land_morale",
+            "max_attrition",
+            "attrition",
+            "supply_limit",
+            "fort_level",
+            "tech_growth_modifier",
+            "tech_growth_modifier_military",
+            "tech_growth_modifier_economy",
+            "tech_growth_modifier_culture",
+            "garrison_size",
+            "global_garrison_size",
+            "monthly_character_wealth",
+            "monthly_character_prestige",
+            "monthly_character_piety",
+            "land_organisation",
+            "siege_speed",
+            "light_infantry",
+            "light_infantry_perc",
+            "light_infantry_morale",
+            "light_infantry_offensive",
+            "light_infantry_defensive",
+            "heavy_infantry",
+            "heavy_infantry_perc",
+            "heavy_infantry_morale",
+            "heavy_infantry_offensive",
+            "heavy_infantry_defensive",
+            "pikemen",
+            "pikemen_perc",
+            "pikemen_morale",
+            "pikemen_offensive",
+            "pikemen_defensive",
+            "light_cavalry",
+            "light_cavalry_perc",
+            "light_cavalry_morale",
+            "light_cavalry_offensive",
+            "light_cavalry_defensive",
+            "knights",
+            "knights_perc",
+            "knights_morale",
+            "knights_offensive",
+            "knights_defensive",
+            "archers",
+            "archers_perc",
+            "archers_morale",
+            "archers_offensive",
+            "archers_defensive",
+            "special_troops",
+            "special_troops_perc",
+            "special_troops_morale",
+            "special_troops_offensive",
+            "special_troops_defensive",
+            "galleys",
+            "galleys_perc",
+            "galleys_morale",
+            "galleys_offensive",
+            "galleys_defensive",
+            "martial",
+            "intrigue",
+            "diplomacy",
+            "stewardship",
+            "learning",
+            "fertility",
+            "health",
+            "disease_defence",
+            "levy_reinforce_rate",
+            "army_reinforce_rate",
+            "add_piety_modifier",
+            "add_prestige_modifier",
+            "culture_flex",
+            "religion_flex",
+            "city_levy_size",
+            "castle_levy_size",
+            "temple_levy_size",
+            "tribal_levy_size",
+            "arrest_chance_modifier",
+            "assassinate_chance_modifier",
+            "general_opinion",
+            "church_opinion",
+            "castle_opinion",
+            "town_opinion",
+            "tribal_opinion",
+            "unreformed_tribal_opinion",
+            "vassal_opinion",
+            "liege_opinion",
+            "sex_appeal_opinion",
+            "same_religion_opinion",
+            "male_opinion",
+            "female_opinion",
+            "plot_discovery_chance",
+            "siege_defence",
+            "short_reign_length",
+            "global_supply_limit",
+            "tradevalue",
+            "tradevalue_mult",
+            "retinuesize",
+            "retinuesize_perc",
+            "num_subunits",
+            "demesne_size",
+            "local_movement_speed",
+            "global_movement_speed",
+            "plot_power_modifier",
+            "defensive_plot_power_modifier",
+            "murder_plot_power_modifier",
+            "combat_rating",
+            "trade_route_value",
+            "trade_route_wealth",
+            "max_manpower",
+            "max_manpower_mult",
+            "max_population",
+            "max_population_mult",
+            "manpower_growth",
+            "population_growth",
+            "retinue_maintenence_cost",
+            "horde_maintenence_cost",
+            "clan_sentiment",
+            "global_winter_supply",
+            "days_of_supply",
+            "global_trade_route_wealth",
+            "global_trade_route_value",
+            "global_tradevalue",
+            "global_tradevalue_mult",
+            "martial_penalty",
+            "intrigue_penalty",
+            "diplomacy_penalty",
+            "stewardship_penalty",
+            "learning_penalty",
+            "fertility_penalty",
+            "health_penalty",
+            "hospital_level",
+            "hospital_tax_modifier",
+            "hospital_levy_size",
+            "military_techpoints",
+            "economy_techpoints",
+            "culture_techpoints",
+            "threat_decay_speed",
+            "society_influence",
+            "multiplicative_trade_post_income_modifier",
+            "build_cost_city_modifier",
+            "build_cost_castle_modifier",
+            "build_cost_temple_modifier",
+            "build_cost_tribal_modifier",
+            "build_time_city_modifier",
+            "build_time_castle_modifier",
+            "build_time_temple_modifier",
+            "build_time_tribal_modifier",
+            "local_build_cost_city_modifier",
+            "local_build_cost_castle_modifier",
+            "local_build_cost_temple_modifier",
+            "local_build_cost_tribal_modifier",
+            "local_build_time_city_modifier",
+            "local_build_time_castle_modifier",
+            "local_build_time_temple_modifier",
+            "local_build_time_tribal_modifier",
+            "dynasty_opinion",
+            "male_dynasty_opinion",
+            "female_dynasty_opinion",
+            "child_opinion",
+            "rel_head_opinion",
+            "wonder_build_cost_modifier",
+            "wonder_build_time_modifier",
+            "court_size_modifier",
+            "court_size_maintenance_cost_modifier",
+        };
+
+        // The slot of a built-in script key, or -1 for a script-defined name.
+        private static int BuiltInSlot(string script)
+        {
+            switch (script)
+            {
+                case "build_cost_modifier": return 0;
+                case "build_time_modifier": return 1;
+                case "local_build_time_modifier": return 2;
+                case "local_build_cost_modifier": return 3;
+                case "levy_size": return 4;
+                case "global_levy_size": return 5;
+                case "minimum_revolt_risk": return 6;
+                case "local_revolt_risk": return 7;
+                case "global_revolt_risk": return 8;
+                case "tax_income": return 9;
+                case "local_tax_modifier": return 10;
+                case "global_tax_modifier": return 11;
+                case "city_tax_modifier": return 12;
+                case "castle_tax_modifier": return 13;
+                case "temple_tax_modifier": return 14;
+                case "tribal_tax_modifier": return 15;
+                case "nomad_tax_modifier": return 16;
+                case "city_vassal_tax_modifier": return 17;
+                case "castle_vassal_tax_modifier": return 18;
+                case "temple_vassal_tax_modifier": return 19;
+                case "tribal_vassal_tax_modifier": return 20;
+                case "city_vassal_min_levy": return 21;
+                case "castle_vassal_min_levy": return 22;
+                case "temple_vassal_min_levy": return 23;
+                case "tribal_vassal_min_levy": return 24;
+                case "city_vassal_max_levy": return 25;
+                case "castle_vassal_max_levy": return 26;
+                case "temple_vassal_max_levy": return 27;
+                case "tribal_vassal_max_levy": return 28;
+                case "land_morale": return 29;
+                case "max_attrition": return 30;
+                case "attrition": return 31;
+                case "supply_limit": return 32;
+                case "fort_level": return 33;
+                case "tech_growth_modifier": return 34;
+                case "tech_growth_modifier_military": return 35;
+                case "tech_growth_modifier_economy": return 36;
+                case "tech_growth_modifier_culture": return 37;
+                case "garrison_size": return 38;
+                case "global_garrison_size": return 39;
+                case "monthly_character_wealth": return 40;
+                case "monthly_character_prestige": return 41;
+                case "monthly_character_piety": return 42;
+                case "land_organisation": return 43;
+                case "siege_speed": return 44;
+                case "light_infantry": return 45;
+                case "light_infantry_perc": return 46;
+                case "light_infantry_morale": return 47;
+                case "light_infantry_offensive": return 48;
+                case "light_infantry_defensive": return 49;
+                case "heavy_infantry": return 50;
+                case "heavy_infantry_perc": return 51;
+                case "heavy_infantry_morale": return 52;
+                case "heavy_infantry_offensive": return 53;
+                case "heavy_infantry_defensive": return 54;
+                case "pikemen": return 55;
+                case "pikemen_perc": return 56;
+                case "pikemen_morale": return 57;
+                case "pikemen_offensive": return 58;
+                case "pikemen_defensive": return 59;
+                case "light_cavalry": return 60;
+                case "light_cavalry_perc": return 61;
+                case "light_cavalry_morale": return 62;
+                case "light_cavalry_offensive": return 63;
+                case "light_cavalry_defensive": return 64;
+                case "knights": return 65;
+                case "knights_perc": return 66;
+                case "knights_morale": return 67;
+                case "knights_offensive": return 68;
+                case "knights_defensive": return 69;
+                case "archers": return 70;
+                case "archers_perc": return 71;
+                case "archers_morale": return 72;
+                case "archers_offensive": return 73;
+                case "archers_defensive": return 74;
+                case "special_troops": return 75;
+                case "special_troops_perc": return 76;
+                case "special_troops_morale": return 77;
+                case "special_troops_offensive": return 78;
+                case "special_troops_defensive": return 79;
+                case "galleys": return 80;
+                case "galleys_perc": return 81;
+                case "galleys_morale": return 82;
+                case "galleys_offensive": return 83;
+                case "galleys_defensive": return 84;
+                case "martial": return 85;
+                case "intrigue": return 86;
+                case "diplomacy": return 87;
+                case "stewardship": return 88;
+                case "learning": return 89;
+                case "fertility": return 90;
+                case "health": return 91;
+                case "disease_defence": return 92;
+                case "levy_reinforce_rate": return 93;
+                case "army_reinforce_rate": return 94;
+                case "add_piety_modifier": return 95;
+                case "add_prestige_modifier": return 96;
+                case "culture_flex": return 97;
+                case "religion_flex": return 98;
+                case "city_levy_size": return 99;
+                case "castle_levy_size": return 100;
+                case "temple_levy_size": return 101;
+                case "tribal_levy_size": return 102;
+                case "arrest_chance_modifier": return 103;
+                case "assassinate_chance_modifier": return 104;
+                case "general_opinion": return 105;
+                case "church_opinion": return 106;
+                case "castle_opinion": return 107;
+                case "town_opinion": return 108;
+                case "tribal_opinion": return 109;
+                case "unreformed_tribal_opinion": return 110;
+                case "vassal_opinion": return 111;
+                case "liege_opinion": return 112;
+                case "sex_appeal_opinion": return 113;
+                case "same_religion_opinion": return 114;
+                case "male_opinion": return 115;
+                case "female_opinion": return 116;
+                case "plot_discovery_chance": return 117;
+                case "siege_defence": return 118;
+                case "short_reign_length": return 119;
+                case "global_supply_limit": return 120;
+                case "tradevalue": return 121;
+                case "tradevalue_mult": return 122;
+                case "retinuesize": return 123;
+                case "retinuesize_perc": return 124;
+                case "num_subunits": return 125;
+                case "demesne_size": return 126;
+                case "local_movement_speed": return 127;
+                case "global_movement_speed": return 128;
+                case "plot_power_modifier": return 129;
+                case "defensive_plot_power_modifier": return 130;
+                case "murder_plot_power_modifier": return 131;
+                case "combat_rating": return 132;
+                case "trade_route_value": return 133;
+                case "trade_route_wealth": return 134;
+                case "max_manpower": return 135;
+                case "max_manpower_mult": return 136;
+                case "max_population": return 137;
+                case "max_population_mult": return 138;
+                case "manpower_growth": return 139;
+                case "population_growth": return 140;
+                case "retinue_maintenence_cost": return 141;
+                case "horde_maintenence_cost": return 142;
+                case "clan_sentiment": return 143;
+                case "global_winter_supply": return 144;
+                case "days_of_supply": return 145;
+                case "global_trade_route_wealth": return 146;
+                case "global_trade_route_value": return 147;
+                case "global_tradevalue": return 148;
+                case "global_tradevalue_mult": return 149;
+                case "martial_penalty": return 150;
+                case "intrigue_penalty": return 151;
+                case "diplomacy_penalty": return 152;
+                case "stewardship_penalty": return 153;
+                case "learning_penalty": return 154;
+                case "fertility_penalty": return 155;
+                case "health_penalty": return 156;
+                case "hospital_level": return 157;
+                case "hospital_tax_modifier": return 158;
+                case "hospital_levy_size": return 159;
+                case "military_techpoints": return 160;
+                case "economy_techpoints": return 161;
+                case "culture_techpoints": return 162;
+                case "threat_decay_speed": return 163;
+                case "society_influence": return 164;
+                case "multiplicative_trade_post_income_modifier": return 165;
+                case "build_cost_city_modifier": return 166;
+                case "build_cost_castle_modifier": return 167;
+                case "build_cost_temple_modifier": return 168;
+                case "build_cost_tribal_modifier": return 169;
+                case "build_time_city_modifier": return 170;
+                case "build_time_castle_modifier": return 171;
+                case "build_time_temple_modifier": return 172;
+                case "build_time_tribal_modifier": return 173;
+                case "local_build_cost_city_modifier": return 174;
+                case "local_build_cost_castle_modifier": return 175;
+                case "local_build_cost_temple_modifier": return 176;
+                case "local_build_cost_tribal_modifier": return 177;
+                case "local_build_time_city_modifier": return 178;
+                case "local_build_time_castle_modifier": return 179;
+                case "local_build_time_temple_modifier": return 180;
+                case "local_build_time_tribal_modifier": return 181;
+                case "dynasty_opinion": return 182;
+                case "male_dynasty_opinion": return 183;
+                case "female_dynasty_opinion": return 184;
+                case "child_opinion": return 185;
+                case "rel_head_opinion": return 186;
+                case "wonder_build_cost_modifier": return 187;
+                case "wonder_build_time_modifier": return 188;
+                case "court_size_modifier": return 189;
+                case "court_size_maintenance_cost_modifier": return 190;
+                default: return -1;
+            }
+        }
+
         public float BuildCostModifier
         {
             get => Get("build_cost_modifier");

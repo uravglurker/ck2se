@@ -226,6 +226,10 @@ flag in one game-thread job, then polls status up to 20 s (250 ms read wait, 15 
 launch reaches `inGame`; that poll publishes the status snapshot. `200` JSON `{ "ok": true, "save": "save
 games/autosave.ck2", "phase": "inGame" }`. If the launch cannot be armed, the phase stays `mainMenu` and `202` answers
 `{ "ok": true, "accepted": true, "save": "save games/autosave.ck2", "phase": "mainMenu", "launch": "unavailable" }`.
+A launch still running when the 20 s wait ends is not a failure - the loading-screen world load takes minutes with a
+large mod set - and `202` answers the same accepted JSON with `"launch": "pending"` and `phase` set to the last status
+phase the poll read (`mainMenu` when every read stalled); the session starts on a later tick, so the caller polls
+`GET /game/status` until `phase` is `inGame`.
 
 From `inGame`: refused before any engine call; the live session is untouched. `409` JSON `{ "status": 409, "error": "a
 save cannot be loaded while a game session is in progress (phase: inGame): the engine has no in-game load; the live
@@ -237,8 +241,8 @@ properties ignored); `404` `no save file named '<save>' under the save games fol
 or a loaded session (phase: launcher|unknown)`, the `inGame` refusal, or `the game is not in the main menu to start
 the loaded session` (defensive); `200`/`202` above; `503` no readable `player={id,type}` header, saved player
 unavailable/restore faulted, active save folder unresolved (`the save games folder is unavailable: the game's active
-user directory did not resolve`), loader unresolved/faulted, launch not reaching `inGame` within 20 s, or dispatcher
-timeout (a missed 250 ms poll read retries until the deadline).
+user directory did not resolve`), loader unresolved/faulted, or dispatcher timeout (a missed 250 ms poll read retries
+until the wait ends).
 
 Check order: path `400`, file-existence `404` and the `player={id,type}` header `503` checks run before the phase
 refusal (`409`); the existence check reads the active save folder as the engine currently publishes it. That folder
@@ -247,10 +251,12 @@ launcher phase, and `<user dir>\save games` may not exist there yet. From the la
 not resolve in that folder therefore answers `404` before any `409`; the launcher-phase `409` above applies only
 once the path resolves to a readable save file.
 
-Notes: the loader and arm run in one job, so `200` means the observable `inGame` session. Concurrent loads queue FIFO
-and serialize (the later wins). The file is re-checked on the game thread right before the loader opens it; a swap in
-that window can still reach the engine as a missing/different stream. `LoadBegin`/`LoadEnd` clear an armed `pauseOn`
-and set/clear the save guard; the load runs inside the drain loop. The native side logs one line per outcome.
+Notes: the loader and arm run in one job, so `200` means the observable `inGame` session, while `202` with `launch:
+pending` means the world load is still running and the session starts on a later tick without another request.
+Concurrent loads queue FIFO and serialize (the later wins). The file is re-checked on the game thread right before the
+loader opens it; a swap in that window can still reach the engine as a missing/different stream. `LoadBegin`/`LoadEnd`
+clear an armed `pauseOn` and set/clear the save guard; the load runs inside the drain loop. The native side logs one
+line per outcome.
 
 ## POST /game/launch
 

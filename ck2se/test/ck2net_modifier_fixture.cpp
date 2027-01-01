@@ -17,6 +17,8 @@ namespace
         alignas(16) unsigned char character[0x200];
         alignas(16) unsigned char record[0x1000];
         void* entries[8];
+        int flushCalls;
+        void* flushCharacter;
         unsigned char manager;
         unsigned char definitionA;
         unsigned char definitionB;
@@ -25,6 +27,7 @@ namespace
 
     bool g_managerMissing = false;
     bool g_vtableMismatch = false;
+    bool g_flushMissing = false;
 
     void* const kAddExecuteAddress = reinterpret_cast<void*>(0x140566A10);
     void* const kRemoveExecuteAddress = reinterpret_cast<void*>(0x140568BB0);
@@ -106,6 +109,14 @@ namespace
             --count;
         }
         SetCount(count);
+    }
+
+    unsigned char __cdecl StandInFlush(void* character)
+    {
+        ModifierFixture* fixture = Fixture();
+        ++fixture->flushCalls;
+        fixture->flushCharacter = character;
+        return 1;
     }
 
     ModifierFixture* Fixture()
@@ -202,5 +213,51 @@ void ModifierFixtureSetVtableMismatch(bool mismatch)
 {
     g_vtableMismatch = mismatch;
     Fixture()->addVtable[12] = mismatch ? reinterpret_cast<void*>(&StandInAdd) : kAddExecuteAddress;
+}
+
+void* ModifierFixtureFlush()
+{
+    return reinterpret_cast<void*>(&StandInFlush);
+}
+
+void ModifierFixtureSetFlushMissing(bool missing)
+{
+    g_flushMissing = missing;
+}
+
+bool ModifierFixtureFlushMissing()
+{
+    return g_flushMissing;
+}
+
+void ModifierFixtureResetFlush()
+{
+    Fixture()->flushCalls = 0;
+    Fixture()->flushCharacter = nullptr;
+}
+
+int ModifierFixtureFlushCalls()
+{
+    return Fixture()->flushCalls;
+}
+
+void* ModifierFixtureFlushCharacter()
+{
+    return Fixture()->flushCharacter;
+}
+
+unsigned char ModifierFixtureStaleByte()
+{
+    return Fixture()->record[0xd6d];
+}
+
+void ModifierFixtureSetStaleByte(unsigned char value)
+{
+    Fixture()->record[0xd6d] = value;
+}
+
+unsigned char ModifierFixtureCompanionByte()
+{
+    return Fixture()->character[0x1c8];
 }
 }

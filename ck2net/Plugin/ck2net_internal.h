@@ -17,6 +17,9 @@
 #include "ck2net_content.h"
 #include "ck2net_content_table.g.h"
 #include "ck2net_modifier.h"
+#include "ck2net_modifier_provider.h"
+#include "ck2net_modifier_source.h"
+#include "ck2net_modifier_invalidate.h"
 #if defined(CK2NET_TEST_SEAMS)
 #include "ck2net_base_fixture.h"
 #endif
@@ -285,6 +288,10 @@ inline std::uintptr_t g_tier2NameMax = 0;
 // only when the two effect bodies, the manager pair and both mutation bodies resolved.
 inline Ck2NetModifierEngine g_modifierEngine{};
 inline bool g_modifierWired = false;
+// InvalidateModifiers (ABI 229): true only when the dirty flush 0x1401B8100 resolved and the
+// invalidation engine bound.
+inline Ck2NetModifierInvalidateEngine g_modifierInvalidateEngine{};
+inline bool g_modifierInvalidateWired = false;
 
 // The decision half. g_decisionWired is true only when every id a decision needs
 // resolved; otherwise RegisterDecision refuses and says why, and nothing is built.
@@ -980,6 +987,7 @@ constexpr std::uint64_t kIdTierMap = 17933;                // 0x140A4E9D0 tier n
 constexpr std::uint64_t kIdGraphicalCultureManager = 14124; // 0x1407B9820 graphical culture DB
 constexpr std::uint64_t kIdGraphicalCultureLookup = 14128;  // 0x1407BA2E0 graphical culture find
 constexpr std::uint64_t kIdCultureBlockName = 15268;      // 0x140870910 name the embedded modifier block
+constexpr std::uint64_t kIdModifierBlockCtor = 15231;     // 0x14086CD20 the 0x398 modifier block ctor
 constexpr std::uint64_t kIdReligionLinker = 16817;       // 0x14099D5C0 religion parent/reformed resolution and inheritance
 
 // defined_text: the loader builds the 0x58 provider inline (0x140463530#L208-L216),
@@ -1487,6 +1495,7 @@ unsigned char __cdecl StubRemoveModifiers(void*);
 unsigned char __cdecl StubModifierDaysLeft(void*, const char*, int*);
 int __cdecl StubModifierReduceDays(void*, const char*, int, int*);
 int __cdecl StubModifierExtendDays(void*, const char*, int, int*);
+unsigned char __cdecl StubInvalidateModifiers(void*);
 void NoteGameThread();
 void SeedRandom(std::uint64_t seed);
 int __cdecl TableRandom(void* character, int min, int max);
@@ -1496,6 +1505,8 @@ unsigned char __cdecl TableRegisterEffect(const char* name, int valueKind, void*
 unsigned char __cdecl TableRegisterTriggerOverride(const char* name, int wrap, void* body, void* state);
 unsigned char __cdecl TableHasScoreValue(const char* name);
 unsigned char __cdecl TableRegisterScoreValue(const char* name, int mode, void* body, void* state);
+// A Configure-time modifier provider: id (mod-unique), the managed body thunk, its state.
+unsigned char __cdecl TableRegisterModifierProvider(const char* id, void* body, void* state);
 std::size_t ScoreValueMark();
 void ScoreValueRollback(std::size_t mark);
 unsigned char __cdecl TableRegisterEffectOverride(const char* name, int wrap, void* body, void* state);
@@ -1636,6 +1647,9 @@ unsigned char __cdecl TableDestroyArtifact(void* character, const char* name);
 int __cdecl TableArtifactSet(void* character, int index, int* outId, char* outName,
                              int nameCapacity, unsigned char* outActive,
                              unsigned char* outEquipped);
+// Character.InvalidateModifiers (ABI 229): sets the record stale bit and the companion byte,
+// then calls the engine dirty flush 0x1401B8100; game-thread only.
+unsigned char __cdecl TableInvalidateModifiers(void* character);
 const ModifierSlotRow* FindKindBlockField(const char* kind, const char* script);
 bool AppendBlockValue(PendingContentDeclaration& declaration, const char* kind, const char* modId, const char* name, const ModifierSlotRow& row, const ck2net::content::DeclaredField& wire, std::uint32_t blockOffset = 0, bool hasBlockOffset = false);
 int __cdecl TableDeclareContent(const char* kind, const char* modId, const char* name, int order, int hasOrder, const ck2net::content::DeclaredField* fields, int fieldCount);
@@ -1713,6 +1727,8 @@ void BuildDefinedTexts();
 void DefinedTextClearCallbacks();
 bool InstallContentWindow();
 bool InstallWorldEpoch();
+bool InstallModifierRecalcHook();
+bool InstallModifierInvalidation();
 void ContentAfterConfigure();
 void FillTable(Table* table, int version);
 bool BuildCharacterEngine();

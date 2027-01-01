@@ -136,6 +136,54 @@ const char* KeyTextProblem(const char* text) noexcept {
     return nullptr;
 }
 
+const char* NamespaceNameProblem(const char* text) noexcept {
+    if (text == nullptr) return "null";
+    if (text[0] == '\0') return "empty";
+    if (text[0] >= '0' && text[0] <= '9') return "starts with a digit - the lexer reads a number";
+    if (text[0] == '-') return "starts with a hyphen - the lexer reads a number";
+
+    std::size_t length = 0;
+    while (length <= kKeyTextMax && text[length] != '\0') {
+        const char ch = text[length];
+        const bool letter = (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z');
+        const bool digit = ch >= '0' && ch <= '9';
+        if (!letter && !digit && ch != '_') {
+            if (ch == '.') return "contains a dot - a namespace name is the part before the dot";
+            return "has a character outside [A-Za-z0-9_]";
+        }
+        ++length;
+    }
+    if (length > kKeyTextMax) {
+        static const std::string kMessage =
+            "is longer than a token's text (" + std::to_string(kKeyTextMax) + " bytes)";
+        return kMessage.c_str();
+    }
+    return nullptr;
+}
+
+const char* EventNameProblem(const char* text) noexcept {
+    if (text == nullptr) return "null";
+    if (text[0] == '\0') return "empty";
+    if (text[0] >= '0' && text[0] <= '9') return "starts with a digit - the lexer reads a number";
+    if (text[0] == '-') return "starts with a hyphen - the lexer reads a number";
+
+    std::size_t length = 0;
+    while (length <= kKeyTextMax && text[length] != '\0') {
+        const char ch = text[length];
+        const bool letter = (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z');
+        const bool digit = ch >= '0' && ch <= '9';
+        if (!letter && !digit && ch != '_' && ch != '.')
+            return "has a character outside [A-Za-z0-9_.]";
+        ++length;
+    }
+    if (length > kKeyTextMax) {
+        static const std::string kMessage =
+            "is longer than a token's text (" + std::to_string(kKeyTextMax) + " bytes)";
+        return kMessage.c_str();
+    }
+    return nullptr;
+}
+
 KeyTable::AddResult KeyTable::Add(const char* scriptKey, const char* source, void* body,
                                   void* state, void (*releaseState)(void*),
                                   KeyKind kind, std::int32_t valueKind) noexcept {

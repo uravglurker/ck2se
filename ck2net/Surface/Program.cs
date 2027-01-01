@@ -65,8 +65,10 @@ internal static class Program
         int uiRuntime = UiRuntimeSelfTest.Run();
         int keybind = KeybindSelfTest.Run();
         int coSave = CoSaveSelfTest.Run();
+        int customModifier = CustomModifierSelfTest.Run();
+        int dynamicModifier = DynamicModifierSelfTest.Run();
         int sprite = SpriteSelfTest.Run();
-        const int Tests = 13;
+        const int Tests = 15;
         int skipped = HarnessReport.Skipped.Count;
         Console.WriteLine("self-test: " + (Tests - skipped) + " of " + Tests + " test(s) ran, " +
             skipped + " skipped" +
@@ -85,6 +87,8 @@ internal static class Program
             : uiRuntime != 0 ? uiRuntime
             : keybind != 0 ? keybind
             : coSave != 0 ? coSave
+            : customModifier != 0 ? customModifier
+            : dynamicModifier != 0 ? dynamicModifier
             : sprite;
     }
 

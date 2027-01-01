@@ -10,6 +10,8 @@ namespace Ck2Net.Api
         private readonly IReadOnlyList<ContentValue> _values;
         private readonly Action<string, object?> _record;
         private readonly string _prefix;
+        private readonly int[]? _slots;
+        private readonly Dictionary<string, int>? _scriptValues;
 
         /// <summary>One block per definition instance.</summary>
         internal ModifierBlock(IReadOnlyList<ContentValue> values, Action<string, object?> record,
@@ -18,6 +20,26 @@ namespace Ck2Net.Api
             _values = values;
             _record = record;
             _prefix = prefix;
+        }
+
+        /// <summary>A standalone value block, not bound to a definition: typed slots and script keys are stored in the engine's x1000 ints and read back. 0x140C352D0#L21-L22</summary>
+        public ModifierBlock()
+        {
+            _values = Array.Empty<ContentValue>();
+            _record = static (_, _) => { };
+            _prefix = "";
+            _slots = new int[SlotCount];
+            _scriptValues = new Dictionary<string, int>(StringComparer.Ordinal);
+        }
+
+        /// <summary>A standalone value block primed with the engine's stored x1000 ints in slot order and an unset script-key map: the merged base + custom block.</summary>
+        internal ModifierBlock(ReadOnlySpan<int> slots)
+            : this()
+        {
+            if (slots.Length != SlotCount)
+                throw new ArgumentException(
+                    "a value block holds " + SlotCount + " slots", nameof(slots));
+            slots.CopyTo(_slots!);
         }
 
         /// <summary>A script-defined modifier name, one of the 224 names common/modifier_definitions defines. 0x14086D420#L50-L78</summary>
@@ -30,34 +52,92 @@ namespace Ck2Net.Api
         /// <summary>The x1000 fixed-point store (0x140C352D0#L21-L22): 2 is 2000 and 0.05 is 50. 0x140C352D0#L21-L22</summary>
         public static int ToMilliUnits(float value) => ScriptUnits.ToMilliUnits(value);
 
-        /// <summary>The last value recorded under script, or 0.</summary>
-        private float Get(string script)
+        /// <summary>The value of a script key in script units, or 0 when unset. On a definition builder it replays the last value this builder recorded.</summary>
+        public float Get(string script) => TryGet(script, out float value) ? value : 0f;
+
+        /// <summary>Tries to read a script key: a standalone block answers when its stored x1000 int is non-zero; a definition builder answers when it recorded the key.</summary>
+        public bool TryGet(string script, out float value)
         {
+            value = 0f;
             if (string.IsNullOrEmpty(script))
-                return 0f;
+                return false;
+            if (_slots is not null)
+            {
+                int slot = BuiltInSlot(script);
+                int stored;
+                if (slot >= 0)
+                    stored = _slots[slot];
+                else if (!_scriptValues!.TryGetValue(script, out stored))
+                    return false;
+                if (stored == 0)
+                    return false;
+                value = (float)ScriptUnits.FromMilliUnits(stored);
+                return true;
+            }
             string key = _prefix + script;
             for (int index = _values.Count - 1; index >= 0; index -= 1)
             {
-                ContentValue value = _values[index];
-                if (!string.Equals(value.Field, key, StringComparison.Ordinal))
+                ContentValue recorded = _values[index];
+                if (!string.Equals(recorded.Field, key, StringComparison.Ordinal))
                     continue;
-                switch (value.Value)
+                value = recorded.Value switch
                 {
-                    case float recorded:
-                        return recorded;
-                    case int recorded:
-                        return recorded;
-                    default:
-                        return 0f;
-                }
+                    float number => number,
+                    int number => number,
+                    _ => 0f,
+                };
+                return true;
             }
-            return 0f;
+            return false;
         }
 
-        /// <summary>Records the pair the loader reads: the script key, in script units.</summary>
+        /// <summary>The engine's x1000 int at a built-in slot: the stored int on a standalone block, or the milli value of what a definition builder recorded; 0 when unset.</summary>
+        public int GetMilli(int slot)
+        {
+            if (slot < 0 || slot >= SlotCount)
+                throw new ArgumentOutOfRangeException(nameof(slot), slot,
+                    "the modifier block has " + SlotCount + " built-in slots");
+            if (_slots is not null)
+                return _slots[slot];
+            return ScriptUnits.ToMilliUnits(Get(BuiltInScripts[slot]));
+        }
+
+        /// <summary>Tries to read a built-in slot: true when its x1000 int is non-zero.</summary>
+        public bool TryGet(int slot, out int milli)
+        {
+            milli = GetMilli(slot);
+            return milli != 0;
+        }
+
+        /// <summary>Copies the built-in slots' stored x1000 ints in slot order into destination, which must hold SlotCount ints: the bulk read the host's modifier-provider bridge takes.</summary>
+        public void CopyMilli(Span<int> destination)
+        {
+            if (destination.Length < SlotCount)
+                throw new ArgumentException(
+                    "destination must hold at least " + SlotCount + " slots", nameof(destination));
+            if (_slots is not null)
+            {
+                _slots.AsSpan().CopyTo(destination);
+                return;
+            }
+            for (int slot = 0; slot < SlotCount; slot += 1)
+                destination[slot] = GetMilli(slot);
+        }
+
+        /// <summary>Records the pair the loader reads: the script key, in script units. A standalone block stores the engine's x1000 int instead.</summary>
         private void Set(string script, float value)
         {
             ArgumentException.ThrowIfNullOrEmpty(script);
+            if (_slots is not null)
+            {
+                int milli = ScriptUnits.ToMilliUnits(value);
+                int slot = BuiltInSlot(script);
+                if (slot >= 0)
+                    _slots[slot] = milli;
+                else
+                    _scriptValues![script] = milli;
+                return;
+            }
             _record(_prefix + script, value);
         }
     }

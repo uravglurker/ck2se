@@ -235,6 +235,51 @@ namespace Ck2Net.Api
             }
         }
 
+        private sealed class PendingModifierProvider : PendingOp
+        {
+            internal PendingModifierProvider(string modId, string id, nint body, nint state)
+                : base(modId)
+            {
+                Id = id;
+                Body = body;
+                State = state;
+            }
+
+            internal string Id { get; }
+
+            internal nint Body { get; }
+
+            internal nint State { get; }
+
+            internal override string Label => "modifier provider";
+
+            internal override string Target => Id;
+
+            internal override void Apply()
+            {
+                if (ModifierProviderTaken(ModId, Id))
+                {
+                    LogLine(LogLevelError,
+                        $"ck2net: mod '{ModId}': modifier provider '{Id}' refused: this mod already registered a provider under that id - the first registration wins");
+                    ReleaseState(State);
+                    return;
+                }
+                Table host = Host;
+                byte registered;
+                fixed (byte* idUtf8 = Utf8Z(Id))
+                    registered = host.RegisterModifierProvider((nint)idUtf8, Body, State);
+                if (registered == 0)
+                {
+                    ReleaseState(State);
+                    return;
+                }
+                RecordBody(ModId, State, "modifier provider", Id);
+                ModifierProviderList.Add((ModId, Id));
+            }
+
+            internal override void Discard() => ReleaseState(State);
+        }
+
         private sealed class PendingAction : PendingOp
         {
             internal PendingAction(string modId, string name, nint body, nint state) : base(modId)
@@ -490,6 +535,8 @@ namespace Ck2Net.Api
                 claim.Handle.Base = -1;
                 claim.Handle.Accepted = false;
             }
+
+            ModifierSurface.DiscardMod(modId);
         }
     }
 }

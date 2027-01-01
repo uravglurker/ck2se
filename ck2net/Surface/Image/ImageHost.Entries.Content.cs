@@ -88,6 +88,11 @@ internal sealed unsafe partial class ImageHost
     }
 
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte InvalidateModifiersEntry(nint character) =>
+        RefuseByte("InvalidateModifiers",
+            "a frozen image has no recalculation to run and a write to it would corrupt the evidence");
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
     private static int DeclareContentEntry(nint kind, nint modId, nint name, int order,
         int hasOrder, nint fields, int fieldCount) =>
         RefuseInt("DeclareContent", "an image has no engine registry to append to");

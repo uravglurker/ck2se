@@ -36,6 +36,15 @@ constexpr std::size_t kModIdMax = 63;
 // A script key is lower-case [a-z0-9_.], no leading digit or hyphen, at most kKeyTextMax bytes.
 const char* KeyTextProblem(const char* text) noexcept;
 
+// A namespace name is [A-Za-z0-9_], no leading digit or hyphen, no dot, at most kKeyTextMax bytes:
+// the engine stores the `namespace =` token text verbatim (0x1406CC5B0#L409-L470) and splits an
+// event id on '.', and vanilla ships upper-case and mixed-case names (ADV, LoR, RoI).
+const char* NamespaceNameProblem(const char* text) noexcept;
+
+// An event name is `[A-Za-z0-9_.]`, no leading digit or hyphen, at most kKeyTextMax bytes: the
+// namespace part may hold upper-case letters, and a plain name used by RegisterEvent may carry a dot.
+const char* EventNameProblem(const char* text) noexcept;
+
 // The two shapes are different engine classes, so each hook matches only its own kind.
 enum class KeyKind {
     Trigger = 1,
