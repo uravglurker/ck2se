@@ -501,6 +501,51 @@ internal static unsafe class RegistrationSelfTest
             _logLines.Clear();
             _eventTimeKind = 0;
             _eventTimeDays = 0;
+            // The engine stores the namespace token verbatim and splits an event id on '.', so
+            // the namespace name takes either case, digits and underscore (vanilla ships ADV,
+            // LoR, RoI); a dot, space, leading digit and empty name still throw during Configure.
+            _namespaceCalls = 0;
+            _eventAtCalls = 0;
+            EventNamespace mixedCase = net.Namespace("LF_Core_Genetics");
+            Check(mixedCase.Name == "LF_Core_Genetics" && mixedCase.IsValid,
+                "a mixed-case namespace name is accepted (got '" + mixedCase.Name + "')");
+            string mixedEventId = mixedCase.Event(7, e =>
+            {
+                e.Title = "lf_event_title";
+                e.Desc = "lf_event_desc";
+                e.Option(o => o.Text = "lf_event_ok");
+            });
+            Check(mixedEventId == "LF_Core_Genetics.7",
+                "an event under the mixed-case namespace is named LF_Core_Genetics.7 (got '" +
+                mixedEventId + "')");
+            foreach (string acceptedName in new[] { "ADV", "LoR", "RoI", "ns_2" })
+            {
+                EventNamespace accepted = net.Namespace(acceptedName);
+                Check(accepted.Name == acceptedName && accepted.IsValid,
+                    "the engine-style namespace name '" + acceptedName + "' is accepted");
+            }
+            Check(_namespaceCalls == 0 && _eventAtCalls == 0,
+                "the accepted namespace names queue without calling the host during Configure");
+            int refusedNames = 0;
+            string[] refusedShapes = { "", "1ns", "-ns", "has.dot", "has space", "has-dash", "has/slash" };
+            foreach (string refusedName in refusedShapes)
+            {
+                try
+                {
+                    net.Namespace(refusedName);
+                }
+                catch (ArgumentException)
+                {
+                    refusedNames += 1;
+                }
+            }
+            Check(refusedNames == refusedShapes.Length && _namespaceCalls == 0 && _eventAtCalls == 0,
+                "the refused namespace shapes throw ArgumentException and queue nothing");
+            Ck2NetRuntime.ApplyPending();
+            Check(_namespaceCalls == 5 && _eventAtCalls == 1,
+                "the accepted namespace names reach the host at apply (namespaces " +
+                _namespaceCalls + ", events " + _eventAtCalls + ")");
+
             // An event id is a namespace and an ordinal: one handle, one ordinal per fixture.
             _namespaceCalls = 0;
             _eventAtCalls = 0;

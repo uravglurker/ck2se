@@ -588,7 +588,7 @@ bool ValidateEventRequest(const char* name, const char*& modId, const char* titl
         return false;
     }
 
-    const char* problem = ck2net::KeyTextProblem(name);
+    const char* problem = ck2net::EventNameProblem(name);
     if (problem != nullptr) {
         Log(2, "event '%s' (mod '%s') is not a usable name: '%s' %s", name, modId, name, problem);
         return false;

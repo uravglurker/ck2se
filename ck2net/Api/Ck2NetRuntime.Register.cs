@@ -589,5 +589,53 @@ namespace Ck2Net.Api
             }
             return null;
         }
+
+        /// <summary>The namespace name rule: the engine stores the `namespace =` token text verbatim and splits an event id on '.', so letters of either case, digits and underscore are legal (vanilla ships ADV, LoR, RoI); no leading digit or hyphen, no dot, at most 511 bytes.</summary>
+        internal static string? NamespaceNameProblem(string text)
+        {
+            if (text.Length == 0)
+                return "empty";
+            if (text[0] >= '0' && text[0] <= '9')
+                return "starts with a digit - the lexer reads a number";
+            if (text[0] == '-')
+                return "starts with a hyphen - the lexer reads a number";
+            if (text.Length > 511)
+                return "is longer than a token's text (511 bytes)";
+
+            foreach (char ch in text)
+            {
+                bool letter = (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z');
+                bool digit = ch >= '0' && ch <= '9';
+                if (!letter && !digit && ch != '_')
+                {
+                    if (ch == '.')
+                        return "contains a dot - a namespace name is the part before the dot";
+                    return "has a character outside [A-Za-z0-9_]";
+                }
+            }
+            return null;
+        }
+
+        /// <summary>The event name rule: [A-Za-z0-9_.], no leading digit or hyphen, at most 511 bytes. The namespace part may hold upper-case letters; a namespace name itself has no dot.</summary>
+        internal static string? EventNameProblem(string text)
+        {
+            if (text.Length == 0)
+                return "empty";
+            if (text[0] >= '0' && text[0] <= '9')
+                return "starts with a digit - the lexer reads a number";
+            if (text[0] == '-')
+                return "starts with a hyphen - the lexer reads a number";
+            if (text.Length > 511)
+                return "is longer than a token's text (511 bytes)";
+
+            foreach (char ch in text)
+            {
+                bool letter = (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z');
+                bool digit = ch >= '0' && ch <= '9';
+                if (!letter && !digit && ch != '_' && ch != '.')
+                    return "has a character outside [A-Za-z0-9_.]";
+            }
+            return null;
+        }
     }
 }

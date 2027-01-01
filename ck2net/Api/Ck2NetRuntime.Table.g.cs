@@ -1,7 +1,7 @@
 // GENERATED FILE - do not edit. Regenerate with: dotnet tools/Ck2se/Tools/bin/Release/net10.0/Ck2se.Tools.dll gen-abi
 //
 // Source: ck2net/gen/abi.csv
-//   sha256 c358edbad9dea1339d8a51371e5325994447b5b733a0f177b2e4874a7e0146f6; 229 table words, ABI version 115, 1832 bytes on x64.
+//   sha256 31c15c095b5597fb89b33bc7e059f099908d419a0243c2596d1b6d34da9c8d35; 229 table words, ABI version 115, 1832 bytes on x64.
 
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -172,7 +172,7 @@ namespace Ck2Net.Api
             public delegate* unmanaged[Cdecl]<nint, int> GetStewardship;
             // GetIntrigue: Computes intrigue from base +0x1e4 plus record+0x794/1000 and penalty +0x898 or trait walk (0x140B0D490#L31-L117).
             public delegate* unmanaged[Cdecl]<nint, int> GetIntrigue;
-            // RegisterEventNamespace: Returns the base of the id range a namespace numbers from, sharing the engine parse's entry when one exists and letting only the first mod own the range; refuses an illegal name and a base that is not a namespace base.
+            // RegisterEventNamespace: Returns the base of the id range a namespace numbers from, sharing the engine parse's entry when one exists and letting only the first mod own the range; refuses a name outside [A-Za-z0-9_] (no leading digit or hyphen, no dot, at most 511 bytes) and a base that is not a namespace base.
             public delegate* unmanaged[Cdecl]<nint, int> RegisterEventNamespace;
             // RegisterEventAt: Builds the Record entry 15 files at base(namespace)+ordinal for ordinal 0..99999; a taken id is overridden through 0x1406CD890 rather than refused - also when the id is held by an event this API already built, where the two records collapse into one and the line names both mods - while an id the engine holds when the take-over address did not resolve is refused.
             public delegate* unmanaged[Cdecl]<nint, nint, int, nint, nint, nint, nint, int, nint, int, byte> RegisterEventAt;

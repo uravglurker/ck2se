@@ -205,6 +205,7 @@ void SetRecord(unsigned char* record, std::int32_t kind, const char* text);
 void SetStatement(FakeStatement& statement, const char* key, std::int32_t operatorKind,
                   std::int32_t valueKind, const char* value);
 void RunKeyRuleTests();
+void RunNamespaceRuleTests();
 void RunTokenReadTests();
 void RunMatchTests();
 extern volatile int g_creatorCalls;

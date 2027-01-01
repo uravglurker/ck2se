@@ -1198,6 +1198,37 @@ void ManagedHost::Teardown() {
               "the option slot names the hidden wrapper the block holds");
     }
 
+    std::printf("\n[event namespace names: engine token spelling]\n");
+    {
+        const int savedTestCounter = g_testEventCounter;
+        g_testEventCounter = 15000000;
+        g_pluginLog.clear();
+        const int mixedBase = eventNamespace("mixedmod", "LF_Core_Genetics");
+        Check(mixedBase == 15000000,
+              "a mixed-case namespace name (LF_Core_Genetics) is accepted");
+        Check(eventNamespace("vanillamod", "LoR") == 15100000,
+              "a mixed-case vanilla namespace name (LoR) is accepted");
+        Check(eventNamespace("vanillamod", "ADV") == 15200000,
+              "an upper-case namespace name (ADV) is accepted");
+        const int eventBefore = eventCount();
+        Check(registerEventAt("mixedmod", "LF_Core_Genetics", 7, "LF_Core_Genetics.7",
+                              "lf_title", "lf_desc", "lf_ok") == 1,
+              "an event under an upper-case namespace registers");
+        Check(eventCount() == eventBefore + 1 && eventId(eventBefore) == mixedBase + 7,
+              "the event is filed at the upper-case namespace base plus its ordinal");
+
+        g_pluginLog.clear();
+        Check(eventNamespace("mixedmod", "has.dot") < 0, "a namespace name with a dot is refused");
+        Check(PluginLogged("contains a dot"), "the dot refusal names the dot");
+        Check(eventNamespace("mixedmod", "1bad") < 0,
+              "a namespace name with a leading digit is refused");
+        Check(eventNamespace("mixedmod", "bad-dash") < 0,
+              "a namespace name with a hyphen is refused");
+        Check(eventNamespace("mixedmod", "name space") < 0,
+              "a namespace name with a space is refused");
+        g_testEventCounter = savedTestCounter;
+    }
+
     std::printf("\n[host tables: more than 64 events, decisions, namespaces and blocks]\n");
     {
         constexpr int kBulk = 70;
@@ -1263,6 +1294,7 @@ void ManagedHost::Teardown() {
               "every decision record, including the bulk ones, tears down");
         g_testEventCounter = savedTestCounter;
     }
+
 }
 
 }  // namespace ck2net_test
