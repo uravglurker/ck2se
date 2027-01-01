@@ -591,6 +591,22 @@ int __cdecl StubModifierExtendDays(void*, const char*, int, int*) {
     return 0;
 }
 
+// InvalidateModifiers fails closed as false: no recalculation is requested. One line, since a
+// mod may call it in a loop.
+bool g_modifierInvalidateSaid = false;
+
+void ModifierInvalidationNotWired() {
+    if (g_modifierInvalidateSaid) return;
+    g_modifierInvalidateSaid = true;
+    Log(2, "InvalidateModifiers is not wired in this build - nothing is requested, not a "
+           "guessed recalculation");
+}
+
+unsigned char __cdecl StubInvalidateModifiers(void*) {
+    ModifierInvalidationNotWired();
+    return 0;
+}
+
 
 std::uint64_t SplitMix64(std::uint64_t& state) {
     state += 0x9E3779B97F4A7C15ull;

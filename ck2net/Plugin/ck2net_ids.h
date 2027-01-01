@@ -342,6 +342,9 @@ constexpr std::uint64_t kIdTraitFindName = 18444;              // 0x140AAB200 FU
 constexpr std::uint64_t kIdCreateCharacter = 7033;       // 0x1403629B0 FUN_1403629b0
 constexpr std::uint64_t kIdDynastySet = 4799;            // 0x14020D440 FUN_14020d440
 constexpr std::uint64_t kIdCharacterFinalise = 4515;     // 0x1401B9300 FUN_1401b9300
+// The dirty flush of the character recalculation (InvalidateModifiers): runs FUN_1401B9300 only
+// when the record's stale bit 0x10 is set (0x1401B8100#L17-L20).
+constexpr std::uint64_t kIdCharacterDirtyFlush = 4506;   // 0x1401B8100 FUN_1401b8100
 constexpr std::uint64_t kIdDnaInsert = 16172;            // 0x140906AE0 FUN_140906ae0
 constexpr std::uint64_t kIdDnaMove = 4865;               // 0x140232250 FUN_140232250
 constexpr std::uint64_t kIdVectorFree = 2691;            // 0x1400B1800 FUN_1400b1800

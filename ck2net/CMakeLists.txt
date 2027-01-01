@@ -46,6 +46,8 @@ if(CK2SE_NETHOST_DIR)
     Host/native/ck2net_modifier_provider_fixture.cpp
     Host/native/ck2net_modifier_source.cpp
     Host/native/ck2net_modifier_source_fixture.cpp
+    Host/native/ck2net_modifier_invalidate.cpp
+    Host/native/ck2net_modifier_invalidate_fixture.cpp
     Host/native/gen/ck2net_base_table.g.cpp
   )
   ck2se_target_defaults(test-host)

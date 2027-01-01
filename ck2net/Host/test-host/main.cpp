@@ -44,6 +44,7 @@
 #include "ck2net_modifier_fixture.h"
 #include "ck2net_modifier_provider_fixture.h"
 #include "ck2net_modifier_source_fixture.h"
+#include "ck2net_modifier_invalidate_fixture.h"
 #include "ck2ui_abi.h"
 #include "ck2keybind_abi.h"
 
@@ -10556,6 +10557,12 @@ int wmain(int argc, wchar_t** argv)
     const int sourceFailures = ck2net::RunModifierSourceFixtureCheck(&ReportModifierSourceCheck);
     if (sourceFailures != 0)
         return Fail("the modifier source fixture check failed (%d)", sourceFailures);
+
+    Say("[test-host] modifier invalidation: fixture proof\n");
+    const int invalidateFailures =
+        ck2net::RunModifierInvalidateFixtureCheck(&ReportModifierInvalidateCheck);
+    if (invalidateFailures != 0)
+        return Fail("the modifier invalidation fixture check failed (%d)", invalidateFailures);
 
     std::wstring exeDir = ExeDirectory();
     std::wstring runtimeConfig = exeDir + L"\\managed\\ck2net.host.runtimeconfig.json";

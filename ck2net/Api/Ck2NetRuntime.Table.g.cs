@@ -1,7 +1,7 @@
 // GENERATED FILE - do not edit. Regenerate with: dotnet tools/Ck2se/Tools/bin/Release/net10.0/Ck2se.Tools.dll gen-abi
 //
 // Source: ck2net/gen/abi.csv
-//   sha256 257b3f3afb9d6af8f00c6b589a806361aba5e24b3ea98a802b2f8b32bd52bd1d; 228 table words, ABI version 115, 1824 bytes on x64.
+//   sha256 c358edbad9dea1339d8a51371e5325994447b5b733a0f177b2e4874a7e0146f6; 229 table words, ABI version 115, 1832 bytes on x64.
 
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -12,11 +12,11 @@ namespace Ck2Net.Api
     {
         internal const int Version = 115;
 
-        internal const int TableWords = 228;
+        internal const int TableWords = 229;
 
-        internal const int TableBytes = 1824;
+        internal const int TableBytes = 1832;
 
-        internal const int EntryCount = 227;
+        internal const int EntryCount = 228;
 
         /// <summary>The host's function table. Append, never insert or reorder.</summary>
         [StructLayout(LayoutKind.Sequential)]
@@ -478,6 +478,8 @@ namespace Ck2Net.Api
             public delegate* unmanaged[Cdecl]<nint, int, int*, nint, int, nint, nint, int> ArtifactSet;
             // RegisterModifierProvider: Registers one Configure-time modifier provider under its mod: refuses a call outside a mod's Configure, a null body, an id failing the script-key text rule (lower-case [a-z0-9_.], no leading digit or hyphen, at most 511 bytes) and a repeated (mod, id) pair (first wins, the table holds 64) with one line each. body is the managed provider thunk: int __cdecl(void* character, void* state, sink, void* sinkState), where sink is void __cdecl(void* sinkState, const char* name, const int* milli) called once per contribution (the modifier definition name as UTF-8 and the block's 191 built-in slots in slot order as the engine's x1000 ints, both valid for the call only); it answers the number of contributions it delivered. The provider stays registered for the process; the character recalculation enumerates the registered providers and calls each body.
             public delegate* unmanaged[Cdecl]<nint, nint, nint, byte> RegisterModifierProvider;
+            // InvalidateModifiers: Requests the character's modifier recalculation through the engine's dirty flush 0x1401B8100: writes the stale bit record+0xd6d |= 0x10 and the companion byte character+0x1c8 = 1 (the two the engine's own add and remove writers set, 0x1401B8160#L113-L118, 0x1401B8410#L42-L49), then calls the flush, which runs the recalculation 0x1401B9300 only when the bit is set (0x1401B8100#L17-L20); answers 1 only when the request was accepted for a live character with a record and the flush ran the recalculation, and 0 with one log line for an empty, dead or record-less character, an unwired entry, a call off the game thread or a fault, changing nothing on a refusal.
+            public delegate* unmanaged[Cdecl]<nint, byte> InvalidateModifiers;
         }
 
         /// <summary>Fills every null table word with a fail-closed stub so no bound table has a null word.</summary>
@@ -937,6 +939,8 @@ namespace Ck2Net.Api
                 table.ArtifactSet = &RefuseAbiWord_85;
             if (table.RegisterModifierProvider == null)
                 table.RegisterModifierProvider = &RefuseAbiWord_35;
+            if (table.InvalidateModifiers == null)
+                table.InvalidateModifiers = &RefuseAbiWord_2;
         }
 
         /// <summary>True when every function word of the table is non-null.</summary>
@@ -1168,7 +1172,8 @@ namespace Ck2Net.Api
                    table.AddArtifact != null &&
                    table.DestroyArtifact != null &&
                    table.ArtifactSet != null &&
-                   table.RegisterModifierProvider != null;
+                   table.RegisterModifierProvider != null &&
+                   table.InvalidateModifiers != null;
         }
 
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]

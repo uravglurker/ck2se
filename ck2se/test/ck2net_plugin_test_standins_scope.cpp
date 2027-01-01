@@ -1002,6 +1002,10 @@ std::uintptr_t __cdecl StubLookup(std::uint64_t id) {
             return ck2net_test::ModifierFixtureManagerMissing()
                        ? 0
                        : reinterpret_cast<std::uintptr_t>(ck2net_test::ModifierFixtureRemove());
+        case 0x1401B8100:
+            return ck2net_test::ModifierFixtureFlushMissing()
+                       ? 0
+                       : reinterpret_cast<std::uintptr_t>(ck2net_test::ModifierFixtureFlush());
         case 0x141042838:
             return reinterpret_cast<std::uintptr_t>(ck2net_test::ModifierFixtureAddVtable());
         case 0x14104D0C0:

@@ -204,6 +204,9 @@ internal static unsafe class RegistrationSelfTest
     private static nint _hasTraitIdCharacter;
     private static int _hasTraitIdValue = -1;
     private static byte _hasTraitIdAnswer = 1;
+    private static int _invalidateCalls;
+    private static nint _invalidateCharacter;
+    private static byte _invalidateAnswer = 1;
 
     private const int ValueTypeInt32 = 1;
     private const int ValueTypeInt64 = 2;
@@ -316,6 +319,8 @@ internal static unsafe class RegistrationSelfTest
                     (delegate* unmanaged[Cdecl]<nint, nint, int*, byte>)&StandInContentLookup,
                 HasTraitId =
                     (delegate* unmanaged[Cdecl]<nint, int, byte>)&StandInHasTraitId,
+                InvalidateModifiers =
+                    (delegate* unmanaged[Cdecl]<nint, byte>)&StandInInvalidateModifiers,
             };
             Ck2NetRuntime.FillUnsetTableWords(ref table);
             Check(Ck2NetRuntime.AllWordsFilled(table),
@@ -1995,6 +2000,18 @@ internal static unsafe class RegistrationSelfTest
               _hasTraitIdValue == 7,
             "Character.HasTrait(ContentRef) answers the trait vector scan result");
         _hasTraitIdAnswer = 1;
+
+        _invalidateCalls = 0;
+        _invalidateCharacter = 0;
+        _invalidateAnswer = 1;
+        Check(character.InvalidateModifiers() && _invalidateCalls == 1 &&
+              _invalidateCharacter == FakeCharacter,
+            "Character.InvalidateModifiers hands the handle to the host entry and answers its byte");
+        _invalidateAnswer = 0;
+        Check(!character.InvalidateModifiers() && _invalidateCalls == 2 &&
+              _invalidateCharacter == FakeCharacter,
+            "Character.InvalidateModifiers answers false when the host refuses the request");
+        _invalidateAnswer = 1;
 
         _contentLookupStatus = 0;
         _contentLookupId = -1;
@@ -3992,6 +4009,14 @@ internal static unsafe class RegistrationSelfTest
         _hasTraitIdCharacter = character;
         _hasTraitIdValue = id;
         return _hasTraitIdAnswer;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte StandInInvalidateModifiers(nint character)
+    {
+        ++_invalidateCalls;
+        _invalidateCharacter = character;
+        return _invalidateAnswer;
     }
 
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]

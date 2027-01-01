@@ -380,6 +380,16 @@ CK2SE_PLUGIN_EXPORT int Ck2NetTest_Invoke(int slot, void* character, const char*
 
 CK2SE_PLUGIN_EXPORT int Ck2NetTest_ModifierWired() { return g_modifierWired ? 1 : 0; }
 
+CK2SE_PLUGIN_EXPORT int Ck2NetTest_InvalidateWired() {
+    return g_modifierInvalidateWired ? 1 : 0;
+}
+
+CK2SE_PLUGIN_EXPORT int Ck2NetTest_InvalidateModifiers(void* character) {
+    Table table{};
+    FillTable(&table, 2);
+    return table.InvalidateModifiers(character);
+}
+
 CK2SE_PLUGIN_EXPORT int Ck2NetTest_HasModifier(void* character, const char* name) {
     Table table{};
     FillTable(&table, 2);

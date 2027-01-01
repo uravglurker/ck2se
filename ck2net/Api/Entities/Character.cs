@@ -1198,6 +1198,17 @@ namespace Ck2Net.Api
             int left = 0;
             return (DurationChangeResult)Ck2NetRuntime.ModifierExtendDays(RawPointer, name, days, &left);
         }
+        /// <summary>Requests this character's modifier recalculation now (ABI 229): sets the record's
+        /// stale bit (record+0xd6d |= 0x10) and the companion byte (character+0x1c8 = 1) - the two
+        /// the engine's own add and remove writers set (0x1401B8160#L113-L118) - then calls the
+        /// engine's dirty flush FUN_1401B8100, which runs the recalculation only when the bit is set
+        /// (0x1401B8100#L17-L20). The totals the recalculation rebuilds (the record's cached
+        /// modifier block at record+0x614, and the breakdown lines built from it) are current when
+        /// the call returns true. Game-thread only: a call off the game thread is refused. False,
+        /// with one log line and no change, for a dead or empty handle, a character without a
+        /// record, a load where the flush did not resolve, or a fault.</summary>
+        public bool InvalidateModifiers() =>
+            Ck2NetRuntime.Host.InvalidateModifiers(RawPointer) != 0;
     }
 
     /// <summary>The result of a timed-duration change (ReduceModifier/ExtendModifier and the flag

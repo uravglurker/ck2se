@@ -119,6 +119,11 @@
         Say("[modifier source] %s %s\n", ok != 0 ? "ok  " : "FAIL", what);
     }
 
+    void ReportModifierInvalidateCheck(const char* what, int ok)
+    {
+        Say("[modifier invalidation] %s %s\n", ok != 0 ? "ok  " : "FAIL", what);
+    }
+
     int Fail(const char* format, ...)
     {
         va_list arguments;
@@ -2381,6 +2386,11 @@
         if (outActive != nullptr) *outActive = index == 0 ? 1 : 0;
         if (outEquipped != nullptr) *outEquipped = index == 0 ? 1 : 0;
         return 1;
+    }
+
+    unsigned char __cdecl StubInvalidateModifiers(void* character)
+    {
+        return Ck2NetModifier_Invalidate(character);
     }
 
     // The test host stands in for the native game-thread queue: a bare token queue the pump

@@ -134,6 +134,8 @@ void FillTable(Table* table, int version) {
         g_modifierWired ? &TableModifierReduceDays : &StubModifierReduceDays;
     table->ModifierExtendDays =
         g_modifierWired ? &TableModifierExtendDays : &StubModifierExtendDays;
+    table->InvalidateModifiers =
+        g_modifierInvalidateWired ? &TableInvalidateModifiers : &StubInvalidateModifiers;
     table->DeclareContent = &TableDeclareContent;
     table->DeclareSprite = &TableDeclareSprite;
     table->HasSprite = &TableHasSprite;
@@ -473,6 +475,8 @@ CK2SE_PLUGIN_EXPORT bool Ck2sePlugin_Load(const Ck2seInterface* ck2se) {
     BuildModifierEngine();
 
     InstallModifierRecalcHook();
+
+    InstallModifierInvalidation();
 
     BuildScopeLinkEngine();
 
