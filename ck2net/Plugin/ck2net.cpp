@@ -472,6 +472,8 @@ CK2SE_PLUGIN_EXPORT bool Ck2sePlugin_Load(const Ck2seInterface* ck2se) {
 
     BuildModifierEngine();
 
+    InstallModifierRecalcHook();
+
     BuildScopeLinkEngine();
 
     BuildBaseEngine();

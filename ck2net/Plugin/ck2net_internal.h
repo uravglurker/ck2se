@@ -18,6 +18,7 @@
 #include "ck2net_content_table.g.h"
 #include "ck2net_modifier.h"
 #include "ck2net_modifier_provider.h"
+#include "ck2net_modifier_source.h"
 #if defined(CK2NET_TEST_SEAMS)
 #include "ck2net_base_fixture.h"
 #endif
@@ -981,6 +982,7 @@ constexpr std::uint64_t kIdTierMap = 17933;                // 0x140A4E9D0 tier n
 constexpr std::uint64_t kIdGraphicalCultureManager = 14124; // 0x1407B9820 graphical culture DB
 constexpr std::uint64_t kIdGraphicalCultureLookup = 14128;  // 0x1407BA2E0 graphical culture find
 constexpr std::uint64_t kIdCultureBlockName = 15268;      // 0x140870910 name the embedded modifier block
+constexpr std::uint64_t kIdModifierBlockCtor = 15231;     // 0x14086CD20 the 0x398 modifier block ctor
 constexpr std::uint64_t kIdReligionLinker = 16817;       // 0x14099D5C0 religion parent/reformed resolution and inheritance
 
 // defined_text: the loader builds the 0x58 provider inline (0x140463530#L208-L216),
@@ -1716,6 +1718,7 @@ void BuildDefinedTexts();
 void DefinedTextClearCallbacks();
 bool InstallContentWindow();
 bool InstallWorldEpoch();
+bool InstallModifierRecalcHook();
 void ContentAfterConfigure();
 void FillTable(Table* table, int version);
 bool BuildCharacterEngine();

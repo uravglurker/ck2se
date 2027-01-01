@@ -414,7 +414,8 @@ namespace Ck2Net.Api
             }
             catch (Exception exception)
             {
-                Report(exception, state, character);
+                // The recalculation calls the body once per character: one line per provider, not per character.
+                ReportOnce(exception, state, character);
                 return 0;
             }
             finally

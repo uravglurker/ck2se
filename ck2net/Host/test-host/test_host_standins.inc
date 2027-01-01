@@ -114,6 +114,11 @@
         Say("[modifier provider] %s %s\n", ok != 0 ? "ok  " : "FAIL", what);
     }
 
+    void ReportModifierSourceCheck(const char* what, int ok)
+    {
+        Say("[modifier source] %s %s\n", ok != 0 ? "ok  " : "FAIL", what);
+    }
+
     int Fail(const char* format, ...)
     {
         va_list arguments;

@@ -350,6 +350,8 @@ void RunPluginLoadTests(const wchar_t* pluginPath, HMODULE& module) {
           "the creator install is logged with its address");
     Check(PluginLogged("detour installed: effect factory"),
           "the effect install is logged with its address");
+    Check(PluginLogged("detour installed: character recalculation"),
+          "the character recalculation detour was installed with its trampoline");
     Check(PluginLogged("content registration deferred"),
           "the registry is not up in this image, so registration is deferred, not skipped");
     Check(!PluginLogged("[2] content registration"),
